@@ -140,7 +140,7 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   assert.deepEqual(await opened(page, go, url), [], "opening the project sends only GET");
   assert.deepEqual(snapshot(), files, "opening the project changes no file");
   assert.equal(feedRequests, asked, "opening the project asks no feed");
-  await shows(page, /Value unavailable[\s\S]*No feed value cached/);
+  await shows(page, /No value yet[\s\S]*No feed value cached/);
 
   await press(page, "Refresh feed values");
   await shows(page, /42[\s\S]*Feed values fetched just now/);
@@ -159,4 +159,9 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   } finally {
     feedStatus = 200;
   }
+  // Opened again it still says so, and not that there is no value yet.
+  const failed = snapshot();
+  assert.deepEqual(await opened(page, go, url), []);
+  assert.deepEqual(snapshot(), failed);
+  await shows(page, /Not all of it can be read[\s\S]*Value unavailable/);
 });

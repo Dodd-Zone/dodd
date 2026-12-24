@@ -66,3 +66,6 @@ export function refusalOf(issues: readonly Issue[], error: string): { fields: Pa
 
 /** Whether the file still says what stood in the changed fields when somebody began to change them. */
 export const untouched = (now: ProjectSettingsForm, from: Partial<Draft>) => Object.entries(from).every(([name, was]) => draftOf(now)[name as keyof Draft] === was);
+
+/** Under what name this browser keeps what is typed in a project's Settings and not saved. */
+export const typedFor = (key: string) => `project-settings:${key}`;

@@ -25,8 +25,8 @@ const handlers = new Map(["SIGINT", "SIGTERM"].map((signal) => [signal, () => {
 }]));
 for (const [signal, handler] of handlers) process.on(signal, handler);
 
-const run = (bin, args, cwd) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [require.resolve(bin), ...args], { cwd, stdio: "inherit", windowsHide: true });
+const run = (script, args, cwd) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [script, ...args], { cwd, stdio: "inherit", windowsHide: true });
   active = child;
   let error;
   child.once("error", (failure) => { error = failure; });
@@ -53,7 +53,7 @@ export default { ...config, distDir: ".next", typescript: { ...config.typescript
     compilerOptions: {},
     include: ["app", "next-env.d.ts", ".next/types/**/*.ts"],
   });
-  process.exitCode = await run("next/dist/bin/next", ["typegen"], generator);
+  process.exitCode = await run(require.resolve("next/dist/bin/next"), ["typegen"], generator);
   if (process.exitCode === 0 && !interrupted) {
     // The validator imports ../../app. Keeping types two levels below the
     // actual dashboard makes those imports resolve to the real route modules.
@@ -69,7 +69,11 @@ export default { ...config, distDir: ".next", typescript: { ...config.typescript
       compilerOptions: { incremental: false },
       include: [...sources.map((entry) => `../${entry}`), "next-env.d.ts", "types/**/*.ts"],
     });
-    process.exitCode = await run("typescript/bin/tsc", ["--noEmit", "--project", path.join(scratch, "tsconfig.json")], app);
+    // TypeScript 7 does the check. `typescript` stays version 5: Next and this
+    // script use it as a library, which the main entry of 7 does not offer.
+    // 7 does not export its bin, so it is found beside its package.json.
+    const tsc = path.join(path.dirname(require.resolve("typescript-7/package.json")), "bin", "tsc");
+    process.exitCode = await run(tsc, ["--noEmit", "--project", path.join(scratch, "tsconfig.json")], app);
   }
 } finally {
   try {

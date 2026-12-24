@@ -10,6 +10,8 @@
 //     and the owner at its foot.
 // Tab-bar clearance is case 15's.
 import assert from "node:assert/strict";
+import { expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -231,20 +233,15 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
-  // More (0186): Projects, Knowledge, Activity and System pages, installed packs, Task settings; the owner at the foot.
+  // More (0069): the destinations that are not tabs under the menu's names, Task settings, Search and Feedback.
   await go("/");
   await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
-  const sheet = page.getByRole("dialog").last();
-  await sheet.locator(".phone-more-foot").waitFor();
-  const more = await sheet.evaluate((d) => ({
-    hrefs: [...d.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-    sections: [...d.querySelectorAll("h3")].map((h) => h.textContent.trim()),
-    foot: d.querySelector(".phone-more-foot").textContent,
-  }));
-  for (const h of ["/projects", "/library/lessons", "/activity", "/system?tab=versions", "/system?tab=providers", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
-  assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its tabs, not More");
-  assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
-  assert.match(more.foot, /Fixture Owner · Owner/);
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await sheet.waitFor();
+  const rows = await sheet.locator("[data-part='row']").evaluateAll((all) => all.map((e) => [e.querySelector("[data-part='label']").textContent.trim(), e.getAttribute("href")]));
+  assert.deepEqual(rows, [["Projects", "/projects"], ["Knowledge", "/library"], ["Activity", "/sessions"], ["System", "/system"], ["Task settings", "/tasks/settings"], ["Search", null], ["Feedback", null]]);
+  await expectTargets(page, { scope: "#more" });
+  await expectAccessible(page, "#more");
 });
 
 flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {

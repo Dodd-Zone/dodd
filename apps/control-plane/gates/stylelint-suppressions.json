@@ -78,7 +78,7 @@
   },
   "apps/control-plane/app/styles/shell.css": {
     "selector-disallowed-list": {
-      "count": 31
+      "count": 7
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {

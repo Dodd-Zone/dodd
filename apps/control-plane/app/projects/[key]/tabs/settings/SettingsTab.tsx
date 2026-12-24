@@ -13,7 +13,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import type { Issue, ProjectSettingsForm, SavedProjectSettings } from "@/lib/project-settings-form";
 import { AppAccess } from "./AppAccess";
-import { draftOf, NAMES, refusalOf, saveOf, untouched, type Draft } from "./form";
+import { draftOf, NAMES, refusalOf, saveOf, typedFor, untouched, type Draft } from "./form";
 import { Folders } from "./Folders";
 import { LogoField } from "./LogoField";
 import { Places } from "./Places";
@@ -64,7 +64,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   }
 
   const stored = draftOf(form);
-  const { values, set, bar } = useDraft(stored, NAMES, save, { keep: `project-settings:${project.key}` });
+  const { values, set, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
   const change = (name: keyof Draft, value: string) => {
     setWrong(({ [name]: _, ...rest }) => rest);
     set(name, value);

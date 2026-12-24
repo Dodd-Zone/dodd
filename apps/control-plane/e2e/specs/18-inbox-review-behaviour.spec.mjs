@@ -115,7 +115,7 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
   const archive = panel.getByRole("button", { name: "Archive in Dodd", exact: true });
   await archive.waitFor();
   // Said before it is done, on every width: the words beside the button say that the request leaves Review too.
-  assert.match(await panel.innerText(), /Hides it here and in Review/, "the record does not warn that the request leaves Review");
+  assert.match(await panel.innerText(), /hides it here and in Review/i, "the record does not warn that the request leaves Review");
   await page.waitForTimeout(550); // the panel refuses a press right after it appeared
   await archive.click();
   const receipt = page.locator(".dodd-toasts [data-part='toast']").filter({ hasText: "Archived in Dodd, the source is unchanged" });

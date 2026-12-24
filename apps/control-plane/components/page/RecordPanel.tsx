@@ -54,7 +54,7 @@ export interface RecordKind<T extends object, R = never> {
 
 /**
  * The open record of a list page: `record` and `panel` go into the ListPage, `link(id)` into every row.
- * The kind is one object outside the component. `form: "sheet"` is for a page that is no list, such as a roadmap: the record lies over it, on a
+ * The kind is one object outside the component. `form: "sheet"` is for a page that is no list, such as a mission: the record lies over it, on a
  * phone it is the page, `go(id)` opens it, and `panel` stands anywhere in the page.
  */
 export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { form }: { form?: "sheet" } = {}) {

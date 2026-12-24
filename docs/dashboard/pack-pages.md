@@ -34,4 +34,4 @@ that place. Any other link does nothing.
 | Something that could name the page can't be read (the settings, the pack's folder, a file of a module) | The pack's open row, which says what can't be read |
 | No pack here has the page | "Pack page not found", with the status 404 |
 
-On a phone, More lists every pack page.
+The pack's open row in Versions and updates leads to its pages, on a phone too.

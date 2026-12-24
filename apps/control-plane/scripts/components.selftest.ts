@@ -12,7 +12,7 @@
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
-//     owner at the foot; MoreSheet (0186): Search, Refresh and Feedback, the sections,
+//     owner at the foot; MoreSheet (0069): the destinations that are not tabs, Task settings, Search and Feedback,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
 //   - kit v0.53: StatusTag (tone, glyph, word; the tone of a status word),
@@ -37,7 +37,7 @@ const { LineDiff } = await import("../components/ui/LineDiff");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
-const { moreSections } = await import("../lib/nav");
+const { moreDestinations } = await import("../lib/nav");
 const { Select, triggerName } = await import("../components/primitives/Select");
 const { RunStrip } = await import("../components/ui/Chips");
 const { StatusTag, tagTone } = await import("../components/ui/StatusTag");
@@ -214,12 +214,6 @@ check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner 
   assert.match(rail({ counts: many }), />120<\/span><span data-part="name">120 waiting for a decision</);
 });
 
-check("The styles of the owner's line in the phone's More exist", () => {
-  const css = readFileSync(new URL("../app/styles/shell.css", import.meta.url), "utf8");
-  const source = readFileSync(new URL("../components/shell/PhoneTabs.tsx", import.meta.url), "utf8");
-  for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
-});
-
 check("RailNav: the current destination is the page (Overview) or holds it (the others)", () => {
   const marks = (current: string) =>
     [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
@@ -249,35 +243,19 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.match(html(h(DestinationTabs, { nav: byQuery, address: "/system?tab=versions", badges: {} })), /data-page="versions"[^>]*aria-current="page"/);
 });
 
-const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>
-  html(h(MoreSheet, { sections: moreSections(resolveNav().destinations), current: "work", currentPage: "tasks", badges: {}, packs, owner: "D. Chen", date: "Dec 14, 2026", counts, tasks: true, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} }));
+const more = (tasks = true, current = "work", badges: Record<string, number | null> = {}) =>
+  html(h(MoreSheet, { rows: moreDestinations(resolveNav().destinations), current, badges, tasks, onClose: () => {}, onSearch: () => {}, onFeedback: () => {} }));
 
-check("MoreSheet (0186): a labelled modal dialog: Search, Refresh and Feedback, the sections, Task settings, the counts and owner at the foot", () => {
-  const m = more([]);
-  assert.match(m, /role="dialog" aria-modal="true" aria-labelledby="phone-more-title"/);
-  assert.match(m, /<h2 id="phone-more-title">More<\/h2>/);
-  const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
-  assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
-  assert.match(m, /class="dodd-button dodd-more-feedback"[\s\S]*?aria-haspopup="dialog"[\s\S]*?>Feedback</);
-  assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
-  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
-  assert.match(m, /href="\/system\?tab=versions"/);
-  assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
-  assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
-  assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
-  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
-});
-
-check("MoreSheet: installed packs only when there are some, one row per pack page with the pack id", () => {
-  assert.doesNotMatch(more([]), /phone-more-packs|\/packs\//, "no pack installed: no Installed packs section and no pack page");
-  const m = more([
-    { id: "worktree-monitoring", label: "Worktree monitoring and cleanup", pages: [ { id: "about", label: "About", href: "/packs/worktree-monitoring" }, { id: "list", label: "Worktrees", href: "/packs/worktree-monitoring/list" } ] },
-    { id: "github", label: "GitHub", pages: [ { id: "about", label: "About", href: "/packs/github" } ] },
-  ]);
-  assert.match(m, /<h3 id="phone-more-packs">Installed packs<\/h3>/);
-  assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
-  assert.match(m, /href="\/system\?tab=versions&amp;pack=github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its record in Versions");
-  assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
+check("MoreSheet (0069): a modal dialog of seven rows, the menu's names, Task settings, Search and Feedback", () => {
+  const m = more();
+  assert.match(m, /<dialog [^>]*aria-modal="true"/);
+  assert.match(m, />More</);
+  assert.deepEqual([...m.matchAll(/data-part="label"[^>]*>([^<]+)<\/span>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Task settings", "Search", "Feedback"]);
+  assert.deepEqual([...m.matchAll(/<a [^>]*href="([^"]+)"/g)].map((x) => x[1]), ["/projects", "/library", "/sessions", "/system", "/tasks/settings"]);
+  assert.equal((m.match(/aria-haspopup="dialog"/g) ?? []).length, 2);
+  assert.doesNotMatch(more(false), /Task settings/, "no Tasks page: no Task settings row");
+  assert.match(more(true, "knowledge"), /<a [^>]*aria-current="page"[^>]*href="\/library"|<a [^>]*href="\/library"[^>]*aria-current="page"/);
+  assert.match(more(true, "work", { versions: 3 }), /3 releases waiting/, "what waits on a page of a destination stands on its row");
 });
 
 check("every @dodd/ui component that a page draws has its styles in globals.css", () => {

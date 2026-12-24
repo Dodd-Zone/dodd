@@ -23,7 +23,7 @@ async function check(name, fn) {
 const ports = [];
 /** A host page holding one kit document in an iframe; returns the frame's window and what it posted to the host:
  *  `ready` on the window, then everything else over the port the host hands over (D28), unless `port: false`. */
-async function frame(body, { app = false, port = true, hash = "" } = {}) {
+async function frame(body, { app = false, port = true, hash = "", before } = {}) {
   const dom = new JSDOM(`<!doctype html><body><iframe></iframe></body>`, { runScripts: "outside-only", pretendToBeVisual: true });
   const host = dom.window;
   const messages = [];
@@ -33,6 +33,9 @@ async function frame(body, { app = false, port = true, hash = "" } = {}) {
   win.document.open();
   win.document.write(`<!doctype html><html${app ? ' data-dodd-mode="app"' : ""}><head><title>Fixture</title></head><body>${body}</body></html>`);
   win.document.close();
+  // jsdom lays nothing out: no scrollbar takes room.
+  Object.defineProperty(win.document.documentElement, "clientHeight", { configurable: true, get: () => win.innerHeight });
+  before?.(win);
   win.eval(js);
   await tick();
   const channel = new MessageChannel();
@@ -251,7 +254,7 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   await app.handOver(app.win);
   assert.equal(app.messages.filter((m) => m.type === "action").length, 0);
   await app.handOver();
-  assert.deepEqual(app.messages.filter((m) => m.type !== "ready").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
+  assert.deepEqual(app.messages.filter((m) => m.type !== "ready" && m.type !== "resize").map((m) => [m.type, m.nonce ?? null]).slice(0, 2), [["hello", nonce], ["action", null]], "hello with the nonce first, then the queue");
   const sent = app.messages.find((m) => m.type === "action");
   assert.ok(sent, "the queued action is sent over the port once it arrives");
   // A reply on the window is never trusted; only the port's.
@@ -261,6 +264,201 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   assert.equal(await done, "port");
   const bad = await frame("<p>x</p>", { port: false, hash: "#n=short" });
   assert.equal(bad.messages[0].nonce, "", "a malformed fragment gives no nonce");
+});
+
+/**
+ * A page and a document that answer each other, as jsdom lays nothing out. `tall(frame, content)`: how tall the document is in a frame of
+ * that height, with so much in it. The browser's window leaves the frame 700.
+ */
+async function sized(body, tall = (_, content) => content, { content = 200, app = false, before = () => {}, wide = () => 500 } = {}) {
+  const it = { view: 700, content, said: [] };
+  let changed = () => {};
+  const own = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
+  const { win, channel, messages } = await frame(body, { app, before: (win) => {
+    before(win);
+    own(win, "innerHeight", () => it.view);
+    own(win, "innerWidth", () => wide(it.view));
+    own(win.document.body, "scrollHeight", () => tall(it.view, it.content));
+    win.matchMedia = (media) => ({ matches: !/print|max-width/.test(media) });
+    win.CSS = { supports: (what) => !/nothing/.test(what) };
+    win.ResizeObserver = class { constructor(fn) { changed = fn; } observe() {} };
+  } });
+  let answer = Promise.resolve();
+  const hear = (m) => {
+    if (m.type !== "resize") return;
+    it.said.push(m.fills ? "fills" : m.height);
+    answer = answer.then(tick).then(() => {
+      const next = m.fills ? 700 : Math.max(120, Math.min(20000, m.height));
+      if (next === it.view) return;
+      it.view = next;
+      win.dispatchEvent(new win.Event("resize"));
+    });
+  };
+  messages.forEach(hear);
+  channel.port1.on("message", hear);
+  it.doc = win.document;
+  it.set = (next) => { it.content = next; changed(); };
+  /** What was said until nothing is said any more. */
+  it.rest = async () => {
+    for (let last = -1; last !== it.said.length;) { last = it.said.length; await new Promise((resolve) => setTimeout(resolve, 150)); }
+    return it.said.splice(0);
+  };
+  return it;
+}
+
+await check("size: a document that takes a height from its window gets the window, and nothing more is said", async () => {
+  const uses = {
+    "a part with 100vh": "<div style='height:100vh'>x</div>",
+    "min-height in a sum": "<style>main{min-height:calc(100dvh - 2rem)}</style><main>x</main>",
+    "max-height with .5svh": "<style>.box{max-height:50.5svh}</style><div class='box'>x</div>",
+    "a value with a name": "<style>:root{--desk:100vh}</style><p>x</p>",
+    "rows of a grid": "<style>main{grid-template-rows:auto 80lvh}</style><main>x</main>",
+    "fixed": "<div style='position:fixed;top:0'>x</div>",
+    "height in percent on the page": "<style>html,body{height:100%}</style><p>x</p>",
+    "min-height in percent on the body": "<style>body{min-height:100%}</style><p>x</p>",
+    "inside another rule": "<style>@supports (display:grid){main{height:100vh}}</style><main>x</main>",
+    "vmin": "<style>p{height:60vmin}</style><p>x</p>",
+    "a font by the window's height": "<style>p{font-size:5vh}</style><p>x</p>",
+    "a rule for the shape of the frame": "<style>@media (min-height:900px){p{color:red}}</style><p>x</p>",
+    "drawn before it": "<style>p::before{content:'';height:50vh}</style><p>x</p>",
+    "a padding of the window's height": "<div style='padding-top:100vh'>x</div>",
+    "many small margins": `<style>li{margin-top:1vh}</style><ul>${"<li>x</li>".repeat(45)}</ul>`,
+    "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
+    "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
+    "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
+    "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
+    "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
+  };
+  for (const [name, body] of Object.entries(uses)) {
+    const it = await sized(body, (view, content) => view + content);
+    assert.deepEqual(await it.rest(), ["fills"], name);
+    it.set(5000);
+    assert.deepEqual(await it.rest(), [], `${name}, more in it`);
+    assert.equal(it.view, 700, name);
+  }
+  const app = await sized("<p>x</p>", undefined, { app: true, content: 3000 });
+  assert.deepEqual([await app.rest(), app.view], [["fills"], 700], "an app always");
+});
+
+await check("size: every other document is as tall as what is in it, up and down, with one height for each change", async () => {
+  const others = {
+    "plain": "<p>x</p>",
+    "a rule that nothing uses": "<style>.modal{position:fixed;height:100vh}</style><p>x</p>",
+    "a height in percent inside": "<style>.bar{height:100%}</style><div class='bar'>x</div>",
+    "a width and a font by the window's width": "<style>p{width:50vw;font-size:clamp(1rem,2vw,2rem)}</style><p>x</p>",
+    "rules that don't apply": "<style>@media print{body{height:100vh}}@media (max-width:10px){p{height:100vh}}@supports (nothing:here){p{height:100vh}}</style><style media='print'>p{height:100vh}</style><p>x</p>",
+    "a layer drawn behind it": "<style>body::before{content:'';position:fixed;top:0;bottom:0}</style><p>x</p>",
+    "lines by a share of the font": "<style>html{line-height:150%}body{line-height:150%}</style><p>x</p>",
+    "a movement that nothing uses": "<style>@keyframes up{from{transform:translateY(100vh);height:100vh}}</style><p>x</p>",
+    "a picture in its own words": "<style>p{background:url(data:image/png;base64,AAAA/64vh+AAAA)}</style><p>x</p>",
+    "placed in a part of its own": "<style>.in{position:absolute;bottom:0}</style><div style='position:relative'><p class='in'>x</p></div>",
+  };
+  for (const [name, body] of Object.entries(others)) {
+    const it = await sized(body);
+    assert.deepEqual(await it.rest(), [200], name);
+    for (const content of [2000, 200, 90, 1200]) {
+      it.set(content);
+      assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
+    }
+  }
+});
+
+await check("size: folds and movements are followed to their end", async () => {
+  const it = await sized("<p>x</p>");
+  for (let n = 0; n < 20; n++) { it.set(n % 2 ? 200 : 2000); await tick(); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 200);
+  for (let n = 1; n <= 40; n++) { it.set(200 + n * 45); await tick(); }
+  await it.rest();
+  assert.equal(it.view, 2000);
+});
+
+await check("size: a rule that matches later makes it one that uses its window, and it stays one", async () => {
+  const it = await sized("<style>details[open] .x{height:60vh}</style><details><summary>More</summary><p class='x'>x</p></details>");
+  assert.deepEqual(await it.rest(), [200]);
+  it.doc.querySelector("details").setAttribute("open", "");
+  assert.deepEqual([await it.rest(), it.view], [["fills"], 700]);
+  it.doc.querySelector("details").removeAttribute("open");
+  it.set(300);
+  assert.deepEqual(await it.rest(), []);
+});
+
+await check("size: what is still taken from the frame comes to rest by itself", async () => {
+  // The most that is left as a report's own height.
+  const it = await sized("<div style='padding-top:39vh'>x</div>", (view, content) => Math.ceil(0.39 * view) + content, { content: 1600 });
+  const said = await it.rest();
+  assert.ok(said.length <= 12 && Math.abs(it.view - 1600 / 0.61) <= 2, String(said));
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+await check("size, the net: a height that the styles don't tell ends at the window's, and is the same 3 seconds later", async () => {
+  const nets = {
+    "a little more than its window": (view) => view + 48,
+    "its window and a long text": (view) => view + 1650,
+    "a part of its window, and one that is as tall": (view) => Math.ceil(1.2 * view) + 90,
+    "up and down with its window": (view) => (view > 900 ? 500 : 1000),
+    "a scrollbar that comes and goes beside it": (view) => (view > 750 ? 740 : 800),
+  };
+  await Promise.all(Object.entries(nets).map(async ([name, tall]) => {
+    const it = await sized("<p>x</p>", tall, { wide: (view) => (name.includes("scrollbar") && view > 750 ? 485 : 500) });
+    for (let n = 0; n < 60 && it.said.at(-1) !== "fills"; n++) await wait(100);
+    assert.ok(it.said.length > 1 && it.said.at(-1) === "fills", `${name}: ${it.said.slice(-3)}`);
+    await wait(100);
+    const { length } = it.said;
+    await wait(3000);
+    assert.deepEqual([it.said.length, it.view], [length, 700], name);
+  }));
+});
+
+await check("size, the net: a movement without end ends at the window's height; one that somebody began, and a late height, don't", async () => {
+  /** Another height every 50 ms, for so long. */
+  const moves = async (it, ms, each = () => {}) => { for (let n = 0; n * 50 < ms; n++) { each(n); it.set(400 + (n % 20) * 9); await wait(50); } };
+  await Promise.all([
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await moves(it, 3500);
+      assert.equal(it.said.at(-1), "fills", "without end");
+      await moves(it, 500);
+      assert.equal(it.view, 700);
+    })(),
+    ...["pointerdown", "keydown", "click", "input", "change", "toggle"].map(async (type) => {
+      const it = await sized("<p>x</p>");
+      await wait(2300);
+      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type));
+      await moves(it, 600);
+      assert.ok(!it.said.includes("fills"), type);
+    }),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await moves(it, 4000, (n) => { if (n % 20 === 0) it.doc.body.append(it.doc.createElement("p")); });
+      assert.ok(!it.said.includes("fills"), "rows that come one by one");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      await wait(2300);
+      it.set(900);
+      await it.rest();
+      assert.equal(it.view, 900, "one height that comes late");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      const over = (screenX) => it.doc.body.dispatchEvent(new it.doc.defaultView.MouseEvent("pointerover", { screenX }));
+      await moves(it, 4000, () => over(5));
+      assert.equal(it.said.at(-1), "fills", "the page moves under a pointer that rests");
+    })(),
+    (async () => {
+      const it = await sized("<p>x</p>");
+      const over = (screenX) => it.doc.body.dispatchEvent(new it.doc.defaultView.MouseEvent("pointerover", { screenX }));
+      await moves(it, 4000, (n) => { if (n % 20 === 0) over(n); });
+      assert.ok(!it.said.includes("fills"), "a pointer that moves");
+    })(),
+  ]);
+});
+
+await check("size, the net: a sheet that may not be read doesn't stop the height", async () => {
+  const it = await sized("<style>p{color:red}</style><p>x</p>", undefined, { before: (win) => Object.defineProperty(win.document.styleSheets[0], "cssRules", { get() { throw new Error("no"); } }) });
+  assert.deepEqual(await it.rest(), [200]);
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

@@ -5,7 +5,9 @@
 import type { DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
+import { taskStore } from "@/lib/data/tasks";
 import { ago } from "@/lib/format/display";
+import type { InboundTask } from "@/lib/inbound-task";
 import { describeFreshness } from "@/lib/format/freshness";
 import { plainProblem } from "@/lib/format/plain-problem";
 import { sourceFailure } from "@/lib/format/source-failure";
@@ -56,6 +58,10 @@ export interface InboundRecord extends ListedRecord {
   archivable: boolean;
   /** What the source's columns and its own detail say. */
   detail: DashboardDetail;
+  /** The task made from it, its status in words; null where it has none. */
+  task: InboundTask | null;
+  /** Why `task` may be null although there is one: the tasks, or a task file, can't be read. */
+  tasksUnread: string | null;
 }
 
 /** A source's words stand in one line: no line breaks, and nothing that turns the direction of the text around it. */
@@ -145,8 +151,9 @@ export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], fi
   return archive ? { ...page, partial: [...page.partial, { name: "Inbound archive", reason: archive }] } : page;
 });
 
-/** One record with what its source says about it, or null where no source sends it. It throws where its source can't be read. */
-export function inboundRecordOf(feed: InboundFeed, id: string): InboundRecord | null {
+/** One record with what its source says about it, or null where no source sends it. It throws where its source can't be read.
+ *  `word` gives a task status as the task settings call it. */
+export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: string) => string = (status) => status): InboundRecord | null {
   for (const tab of feed.tabs) {
     if (!id.startsWith(`${tab.id}:`)) continue;
     const source = feed.sources[tab.id]!;
@@ -165,9 +172,20 @@ export function inboundRecordOf(feed: InboundFeed, id: string): InboundRecord | 
       activityAt: typeof row.age_iso === "string" ? row.age_iso : null,
       archivable: Boolean(row.id),
       detail: { ...item?.detail, title: item?.detail?.title ?? "", facts: [...columns, ...(item?.detail?.facts ?? [])] },
+      task: row.task ? { ...row.task, status: word(row.task.status) } : null,
+      tasksUnread: feed.tasksUnread ?? null,
     };
   }
   return null;
 }
 
-export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => inboundRecordOf(await buildInboundFeed(), id));
+/** The task settings are read only for a record that has a task. Where they can't be, the status says its id. */
+function statusWord(status: string): string {
+  try {
+    return taskStore().settings().statuses.find((s) => s.id === status)?.label ?? status;
+  } catch {
+    return status;
+  }
+}
+
+export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => inboundRecordOf(await buildInboundFeed(), id, statusWord));

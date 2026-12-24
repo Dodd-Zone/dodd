@@ -8,7 +8,8 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
   - its name, state, source and what runs it, by the same rules as the row;
   - **Needs attention**, only when something is wrong: failed (how often in a row, and why), late, a schedule or a definition that
     can't be used, tools that were refused to the agent, a restart that is needed. A job whose definition breaks while Dodd runs does
-    not start by itself until the file is correct. If the name is defined twice and one definition can be used, it goes on starting by itself, until the restart by the definition that Dodd read when it started;
+    not start by itself until the file is correct. If the name is defined twice and one definition can be used, it goes on starting by itself, until the restart by the definition that Dodd read when it
+    started. For a job that is off it says that instead;
   - **What it does**: one sentence, and the full `description` in a fold;
   - **Runs by itself**: the switch (writes `jobs.<name>.enabled`; switching on records the fire that just passed as skipped, so the job
     first runs at its next fire), since when it is on, and **Run now**. A job of an agent asks before it is turned on or run, and
@@ -28,7 +29,7 @@ This takes the place of "The open job" in [dashboard.md](../dashboard.md), "Syst
   switch or Run now. The switch, the schedule and the note stand in `dodd.config.yaml`: while that file can't be used, they are not known,
   and the defaults that the scheduler goes by then are not shown in their place. A job of a pack, and one whose folder nobody may look
   into, is then "can't be read" and never "gone". The list says the same: without that file no job can be paused or run by hand, so
-  "Pause all jobs" is not there.
+  "Pause all jobs" is not there, and a question that it had asked is closed.
 - **What came of it is said**, also to a screen reader: how a run of Run now ended, and that a schedule was saved.
 - **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
   after it was opened by hand, so that it can be folded again.
@@ -42,7 +43,8 @@ one page says what runs by itself. Dodd doesn't own them: it switches none, star
 
 - **Three groups** at the end: "Scheduled in Claude Code", "Scheduled in Codex", "Scheduled in T3". A row has the tool, the name, On or
   Off, when it runs in words, the next run ("none known" where the tool doesn't say it) and where it is edited, as plain text. The time is
-  that of the schedule's own zone, which is named where the clock of the workspace says another time.
+  that of the schedule's own zone, which is named where the clock of the workspace says another time; for "Every hour at :05" only where
+  the two are not whole hours apart.
 - **A tool with none** has no group. In a workspace that several people share there are no groups: they would be the server's.
 - **A tool that can't be read**, as a whole or in part, has its group with an alert, the reason and Retry, above the schedules that could be
   read. Its number then is "2+", or "–" where none could be read, never 0, and the count of the list has a "+". Where a

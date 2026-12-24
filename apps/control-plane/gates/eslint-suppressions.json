@@ -254,11 +254,8 @@
     }
   },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
     "dodd/raw-button": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/control-plane/components/shell/Shell.tsx": {

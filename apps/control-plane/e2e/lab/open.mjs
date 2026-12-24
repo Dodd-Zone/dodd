@@ -89,8 +89,16 @@ export const CACHES = {
 };
 /** A cache that is a file is written beside its place first, as `<file>.<process>.<time>.tmp`. */
 const isCache = (rel) => Object.keys(CACHES).some((cache) => (cache.endsWith("/") ? rel.startsWith(cache) : rel === cache || (rel.startsWith(`${cache}.`) && /^\d+\.\d+\.tmp$/.test(rel.slice(cache.length + 1)))));
+/** All there is in a folder. A folder in it that goes away meanwhile ends the reading, so it begins again a moment later. Windows has its own words for it. */
+export function allIn(dir, tries = 5) {
+  try { return fs.readdirSync(dir, { withFileTypes: true, recursive: true }); } catch (e) {
+    if (!["ENOENT", "EPERM", "EBUSY"].includes(e.code) || tries <= 1) throw e;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    return allIn(dir, tries - 1);
+  }
+}
 /** Every other file of the workspace with its time and size. */
-const filesOf = (ws) => new Map(fs.readdirSync(ws, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
+const filesOf = (ws) => new Map(allIn(ws).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
   .map((file) => [path.relative(ws, file).replaceAll("\\", "/"), file]).filter(([rel]) => !isCache(rel))
   .flatMap(([rel, file]) => { const stat = fs.statSync(file, { throwIfNoEntry: false }); return stat ? [[rel, `${stat.mtimeMs} ${stat.size}`]] : []; }));
 const changedIn = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter((rel) => before.get(rel) !== after.get(rel));
