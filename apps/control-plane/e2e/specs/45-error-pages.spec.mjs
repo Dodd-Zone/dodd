@@ -157,6 +157,9 @@ flow("error-pages.unknown-address", {}, async ({ page, go, phone, shot }) => {
   await go("/tasks/T-9999");
   await main.getByRole("link", { name: "All tasks", exact: true }).waitFor();
   await says(page, "Task not found · Dodd");
+  // That is the server's title. The page in the browser, which knows only the number, must not write over it.
+  await page.waitForTimeout(1500);
+  assert.equal(await page.title(), "Task not found · Dodd", "and still does a moment later");
 });
 
 flow("error-pages.menu-names", { kinds: ["desktop"] }, async ({ page, go }) => {

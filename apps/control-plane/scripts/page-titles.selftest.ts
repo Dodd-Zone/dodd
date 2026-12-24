@@ -126,7 +126,7 @@ check("a record's own page keeps the title it came with until the record is read
   assert.equal(liveTitle("/missions/2026-plan", {}, [], "2026-plan"), null);
   assert.equal(liveTitle("/missions/2026-plan", { task: "T-0008" }, [task], "2026-plan"), null, "also with a task open over it");
   assert.equal(liveTitle("/missions/2026-plan", {}, [plan], "2026-plan"), "Payments 2027 · Work · Missions · Dodd");
-  assert.equal(liveTitle("/tasks/T-0009", {}, [{ id: "T-0009", title: "T-0009" }], "T-0009"), "T-0009 · Work · Tasks · Dodd", "one that isn't there is called by its id");
+  assert.equal(liveTitle("/tasks/T-0009", {}, [], "T-0009"), null, "one that isn't there has no name, so the server's \"Task not found\" stays");
   assert.equal(liveTitle("/tasks", { task: "T-0008" }, []), "T-0008 · Work · Tasks · Dodd", "a list has no record of its own");
   for (const file of ["app/tasks/[id]/page.tsx", "app/missions/[slug]/page.tsx"]) assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle own=/, file);
 });
