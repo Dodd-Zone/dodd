@@ -269,7 +269,7 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   for (const name of names) await rail.getByRole("link", { name: new RegExp(`^${name}`) }).waitFor();
   // The longest number stands at the corner of its entry and leaves the icon to be seen.
   const covered = await rail.locator('[data-page="review"]').evaluate((entry) => {
-    const badge = entry.appendChild(Object.assign(document.createElement("span"), { className: "dodd-count-badge", textContent: "14+" }));
+    const badge = entry.appendChild(Object.assign(document.createElement("span"), { className: "dodd-count-badge", textContent: "999+" }));
     const [icon, number] = [entry.querySelector("svg"), badge].map((e) => e.getBoundingClientRect());
     badge.remove();
     return Math.max(0, Math.min(icon.right, number.right) - Math.max(icon.left, number.left)) * Math.max(0, Math.min(icon.bottom, number.bottom) - Math.max(icon.top, number.top));
