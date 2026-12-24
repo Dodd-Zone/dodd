@@ -369,13 +369,16 @@ flow("task.comment-lost", desktop, async ({ page, go }) => {
   });
   const gate = () => { let open; const opened = new Promise((done) => { open = done; }); return { open, opened }; };
   const at = (u) => u.pathname === `/api/tasks/${id("ATLAS-160")}/comments`, record = (u) => u.pathname === "/api/tasks/record";
-  await go(url(`?task=${id("ATLAS-160")}`));
-  await comment(page).waitFor();
-  await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
+  let sent = false;
+  await page.route(at, async (route) => { await route.fetch(); sent = true; await route.abort(); });
   for (const turns of [0, 1, 2, 3]) {
+    sent = false;
+    await go(url(`?task=${id("ATLAS-160")}`));
+    await comment(page).waitFor();
     const words = `Saved, and answered after ${turns} turns`;
     const reading = gate(), answer = gate();
     await page.route(record, async (route) => {
+      if (!sent) return route.continue(); // one that the page began by itself, before
       const response = await route.fetch().catch(() => null);
       reading.open();
       await answer.opened;
@@ -383,13 +386,14 @@ flow("task.comment-lost", desktop, async ({ page, go }) => {
     });
     await comment(page).fill(words);
     await settled(page);
-    await page.evaluate(() => { globalThis.holding = true; globalThis.readings = 0; });
+    await page.evaluate(() => { globalThis.holding = true; });
     await comment(page).press("Control+Enter");
     await reading.opened;
     for (let turn = 0; turn < turns; turn++) {
       await page.evaluate(() => globalThis.letGo());
       await page.waitForTimeout(50);
     }
+    await page.evaluate(() => { globalThis.readings = 0; });
     answer.open();
     await page.waitForFunction(() => globalThis.readings > 0); // it is read, and nothing is drawn yet
     await page.evaluate(() => { globalThis.holding = false; globalThis.letGo(); });
