@@ -23,7 +23,7 @@ export const P07 = {
     default: { act: ({ page }) => dialog(page).waitFor(), expect: ["Linked to", "Steps that are still to do"] },
     filled: { act: then(async () => {}), expect: typed },
     "wrong-input": { act: async ({ page }) => { await dialog(page).waitFor(); await submit(page); }, expect: "Give the task a title." },
-    "save-fails": { act: then(async (page) => { await answer(500, { error: "The task's file can't be written now (EACCES). Try again." })(page); await submit(page); }), expect: "The task was not created" },
+    "save-fails": { act: then(async (page) => { await answer(500, { error: "The task's file can't be written now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again." })(page); await submit(page); }), expect: "The task was not created" },
     "discard-asked": { act: then((page) => dialog(page).getByRole("button", { name: "Cancel", exact: true }).press("Enter")), expect: [holds, "Keep editing"] },
     "draft-kept": {
       act: then(async (page) => {
