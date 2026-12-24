@@ -12,6 +12,7 @@ import { toast } from "@/components/shell/ToastHost";
 import type { TaskLinks } from "@/lib/pages/new-task";
 import type { PageView } from "@/lib/pages/page-view";
 import { priorityWords, type TasksView } from "@/lib/pages/task-fields";
+import { named } from "@/lib/pages/words";
 import { ApiError, createTask, type Task } from "@/lib/tasks-client";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { afterSending, useTyped } from "@/lib/typed-text";
@@ -96,7 +97,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     try {
       const task = await createTask(fieldsOf(form, usual));
       setForm(afterSending(form, NEW_TASK));
-      const label = `Created ${task.key ?? task.id} · ${view.statuses.find((s) => s.id === task.status)?.label ?? task.status}`;
+      const label = `Created ${named(task.title)} · ${view.statuses.find((s) => s.id === task.status)?.label ?? task.status}`;
       if (task.stepError) toast(`${label}. Its roadmap step was not linked: ${task.stepError}`, { tone: "error" });
       if (stays()) {
         if (!task.stepError) toast(label);

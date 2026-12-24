@@ -49,6 +49,10 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
 
 /** What is said when the dashboard answers with an error that has no words of its own. */
 export const answeredWith = (status: number): string => `The dashboard answered with an error (${status}).`;
+
+/** A record by its title, in a question or a message: of a long one the beginning. */
+export const named = (title: string): string => `“${title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title}”`;
+
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 

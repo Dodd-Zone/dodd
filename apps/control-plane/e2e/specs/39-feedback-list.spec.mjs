@@ -94,7 +94,7 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     await panel(page).getByText("This report can't be shown: it is damaged or from a newer Dodd.").waitFor();
     await settled(page); // a panel refuses a press just after it appeared
     await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
-    await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
+    await panel(page).getByText("Reject this report for good?", { exact: false }).waitFor();
     await settled(page);
     await shot("reject");
     // One that fails says what failed and what to do, and the report stays.
@@ -108,7 +108,7 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     const again = async () => {
       await settled(page);
       await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
-      await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
+      await panel(page).getByText("Reject this report for good?", { exact: false }).waitFor();
       await page.waitForTimeout(600);
       await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
     };

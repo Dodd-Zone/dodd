@@ -115,7 +115,7 @@ function RejectUnread({ id, digest }: { id: string; digest: string }) {
         {record?.current ? (
           <InlineConfirm
             record={id} tone="destructive" layout="stacked" busy={busy} busyLabel="Rejecting…"
-            question="Delete this report for good? It can't be read, so there is no copy of it." confirmLabel="Reject" onConfirm={reject}
+            question="Reject this report for good? It can't be read, so there is no copy of it." confirmLabel="Reject" onConfirm={reject}
             trigger={<Button variant="destructive">Reject</Button>}
           />
         ) : null}

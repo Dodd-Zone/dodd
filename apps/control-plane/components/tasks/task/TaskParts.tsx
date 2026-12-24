@@ -11,6 +11,7 @@ import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskPath, TaskRecord } from "@/lib/pages/task";
+import { named } from "@/lib/pages/words";
 import { classifyLink } from "@/lib/task-links";
 import { deleteTask, getTaskSessions, restoreFromTrash, type TaskSessionInfo } from "@/lib/tasks-client";
 
@@ -94,10 +95,10 @@ export function TaskDelete({ task }: { task: TaskRecord["task"] }) {
   /** The task is still the open one. An answer that comes later closes no other. */
   const here = useRef(false);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  const undo = () => change(async () => {
+  const undo = (): Promise<boolean> => change(async () => {
     await restoreFromTrash("task", task.id);
     toast(`“${task.title}” is back`);
-  }, `“${task.title}” is still in the trash`);
+  }, `“${task.title}” is still in the trash`, undefined, () => void undo());
   const remove = () => change(async () => {
     await deleteTask(task.id);
     toast(`“${task.title}” is in the trash`, { action: { label: "Undo", onSelect: () => void undo() } });
@@ -109,7 +110,7 @@ export function TaskDelete({ task }: { task: TaskRecord["task"] }) {
         {error && !busy ? <InlineAlert tone="error" text={`Could not delete the task: ${error}`} /> : null}
         {current && !trashed ? (
           <InlineConfirm
-            question="Move to trash? You can restore it in Task settings." confirmLabel="Move to trash" tone="destructive" busy={busy} busyLabel="Moving to trash…"
+            question={`Move ${named(task.title)} to trash? You can restore it in Task settings.`} confirmLabel="Move to trash" tone="destructive" busy={busy} busyLabel="Moving to trash…"
             trigger={<Button variant="quiet" icon="trash">Delete</Button>} onConfirm={() => void remove()}
           />
         ) : null}
