@@ -26,14 +26,19 @@ export interface ListField<R> {
   /** The values a row answers to. It is kept when one of them is chosen. */
   of?: (row: R) => string | readonly string[];
   words?: (row: R) => readonly (string | null | undefined)[];
+  /** Of a search: the words that put a row before the others when all that was typed stands in them, the strongest first. */
+  first?: readonly ListField<R>["words"][];
   compare?: Record<string, (a: R, b: R) => number>;
 }
 /** The fields by the name of their address parameter: `q`, `project`, `status`, `sort`. */
 export type ListFields<R> = Record<string, ListField<R>>;
 export type ListValues = Record<string, string | string[]>;
 
-/** Free text: a row is kept when its words hold every word that was typed. */
-export const search = <R>(label: string, words: ListField<R>["words"]): ListField<R> => ({ kind: "search", label, param: text(), options: [], words });
+/**
+ * Free text: a row is kept when its words hold every word that was typed. With `first` the rows that hold them there come first, then the
+ * others, each part in the order of the list: words that are found later, such as by the server, then move no row that is there.
+ */
+export const search = <R>(label: string, words: ListField<R>["words"], ...first: ListField<R>["words"][]): ListField<R> => ({ kind: "search", label, param: text(), options: [], words, ...(first.length ? { first } : {}) });
 
 /** One of a few fixed values, or All. A row may answer to several: a task that is `doing` is also `open`. A link may ask for one that it doesn't have: the list says so. */
 export const pick = <R>(label: string, options: Record<string, string>, of: ListField<R>["of"], first = ALL): ListField<R> => ({
@@ -91,15 +96,28 @@ export function isSet<R>({ param }: ListField<R>, value: string | string[]): boo
   return value !== (param.kind === "one" ? param.fallback : "");
 }
 
+/** Every word of `value` stands in what `words` says of the row. */
+function holds<R>(words: NonNullable<ListField<R>["words"]>, value: string | string[], row: R): boolean {
+  const said = words(row).filter(Boolean).join(" ").toLowerCase();
+  return String(value).toLowerCase().split(/\s+/).every((word) => said.includes(word));
+}
+
 function keeps<R>({ words, of }: ListField<R>, value: string | string[], row: R): boolean {
-  if (words) {
-    const said = words(row).filter(Boolean).join(" ").toLowerCase();
-    return String(value).toLowerCase().split(/\s+/).every((word) => said.includes(word));
-  }
+  if (words) return holds(words, value, row);
   const wanted = [value].flat().filter((v) => v && v !== ALL);
   if (!of || !wanted.length) return true;
   const answers = [of(row)].flat();
   return wanted.some((v) => answers.includes(v));
+}
+
+/** The rows with the strongest match first; those that match alike stay in their order. */
+function strongestFirst<R>(first: NonNullable<ListField<R>["first"]>, value: string | string[], rows: R[]): R[] {
+  const parts: R[][] = Array.from({ length: first.length + 1 }, () => []);
+  for (const row of rows) {
+    const at = first.findIndex((words) => words && holds(words, value, row));
+    parts[at < 0 ? first.length : at]!.push(row);
+  }
+  return parts.flat();
 }
 
 /** The rows that answer to `values`, sorted. A field without a value keeps them all. */
@@ -107,5 +125,7 @@ export function matching<R>(fields: ListFields<R>, values: ListValues, rows: rea
   const given = Object.entries(fields).filter(([name]) => values[name] !== undefined);
   const kept = rows.filter((row) => given.every(([name, field]) => keeps(field, values[name]!, row)));
   const compare = given.map(([name, field]) => field.compare?.[String(values[name])]).find(Boolean);
-  return compare ? kept.sort(compare) : kept;
+  if (compare) kept.sort(compare);
+  const [name, box] = given.find(([name, field]) => field.first && String(values[name]).trim()) ?? [];
+  return name && box?.first ? strongestFirst(box.first, values[name]!, kept) : kept;
 }

@@ -3,8 +3,8 @@
 // One mission: its header and its sections, for the panel beside the list. What waits and who works on it comes from the ties.
 
 import Link from "next/link";
-import { useContext, useState } from "react";
-import { Button, Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
+import { useContext } from "react";
+import { Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { ListContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -18,19 +18,21 @@ import { MissionStatus, StillStatus } from "./MissionStatus";
 
 type At = { level: 2 | 3 };
 
-/** The open tasks that are drawn before "Show all". */
+/** The open tasks that the panel draws; the mission's page has all of them. */
 const FIRST_TASKS = 8;
 const TASK_COLUMNS = { key: 72, cells: [56, { width: 88, end: true as const }], status: 72 };
-const STEP: Record<Checkpoint["status"], { kind: StatusName; label: string }> = {
+export const STEP: Record<Checkpoint["status"], { kind: StatusName; label: string }> = {
   done: { kind: "done", label: "Done" }, doing: { kind: "running", label: "Doing" }, waiting: { kind: "waiting", label: "Waiting" },
   blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
 };
 
-const taskHref = (id: string) => `/tasks?task=${encodeURIComponent(id)}`;
-const streamHref = (s: MissionStream) => `/roadmaps/${encodeURIComponent(s.roadmap)}#stream-${s.id.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+/** The mission's own page, and on it a task or a section: a task opened from a mission opens beside it (page-specs 7.4). */
+const pageHref = (slug: string) => `/missions/${encodeURIComponent(slug)}`;
+const taskHref = (slug: string, id: string) => `${pageHref(slug)}?task=${encodeURIComponent(id)}`;
+export const streamHref = (s: MissionStream) => `/roadmaps/${encodeURIComponent(s.roadmap)}#stream-${s.id.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
 
 /** What is tied to the mission, and the clock for its times. The ties are read after the page, so something in them can be newer than that. */
-function useTie(slug: string) {
+export function useTie(slug: string) {
   const tie = useContext(TiesContext)?.missions[slug];
   const { asOf } = useContext(ListContext);
   const timeZone = useWorkspaceZone() ?? "UTC";
@@ -54,15 +56,16 @@ function Ahead({ mission: { slug, progress }, none = "\u00a0" }: { mission: Pick
   );
 }
 
-function WaitingOnMe({ slug, ...at }: { slug: string } & At) {
+/** `page`: on the mission's own page the section says how many there are, and each row its state. */
+export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolean } & At) {
   const { waiting, clock } = useTie(slug);
   return waiting.length ? (
-    <PanelSection title="Waiting on me" {...at}>
+    <PanelSection title="Waiting on me" count={page ? waiting.length : undefined} {...at}>
       <RowList label="Waiting on me" className="dodd-rows-waiting">
         {waiting.map((w) => (
           <Row
             key={w.id} as={Link} href={w.href} title={w.title} note={w.askedBy && `${w.askedBy.task ? "Your answer goes to" : "From"} ${w.askedBy.label}`}
-            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]}
+            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]} status={page ? STEP.waiting : undefined}
           />
         ))}
       </RowList>
@@ -71,7 +74,7 @@ function WaitingOnMe({ slug, ...at }: { slug: string } & At) {
 }
 
 /** What a step says beside its status: that it can begin, what it waits on, that its task says something else, and without a task whose it is and by when. */
-const noteOf = ({ ready, waitsOn, drift, owner, due }: Checkpoint, clock: { now: number; timeZone: string }) => [
+export const noteOf = ({ ready, waitsOn, drift, owner, due }: Checkpoint, clock: { now: number; timeZone: string }) => [
   ready ? "Ready to start" : null, waitsOn.length ? `Waits on ${waitsOn.join(", ")}` : null, drift,
   owner && (owner === "me" ? "Me" : "Agent"), due && timeWords({ ...clock, value: due, format: "due" })?.text,
 ].filter(Boolean).join(" · ") || null;
@@ -88,10 +91,11 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
         <Disclosure key={`${s.roadmap}/${s.id}`} className="dodd-stream" label={`${s.title} · ${counts[i]!.done} of ${counts[i]!.total}`} defaultOpen={i === next}>
           <RowList label={s.title}>
             {s.steps.map((c) => (
-              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
+              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(slug, c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
-          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} />
+          {/* The name says which stream: several can be of one roadmap. */}
+          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} aria-label={`Open in ${s.roadmapTitle}: ${s.title}`} />
         </Disclosure>
       ))}
     </PanelSection>
@@ -99,16 +103,15 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
 }
 
 function OpenTasks({ mission: { slug, tasks, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
-  const [all, setAll] = useState(false);
   const { clock } = useTie(slug);
   return (
     <PanelSection title="Open tasks" count={tasks.length || !partial.length ? tasks.length : undefined} {...at}>
       {tasks.length ? (
         <RowList label="Open tasks" layout={TASK_COLUMNS}>
-          {tasks.slice(0, all ? undefined : FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
+          {tasks.slice(0, FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(slug, t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
         </RowList>
-      ) : <p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
-      {!all && tasks.length > FIRST_TASKS ? <div><Button variant="quiet" onClick={() => setAll(true)}>Show all {tasks.length}</Button></div> : null}
+      ) :<p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
+      {tasks.length > FIRST_TASKS ? <TextLink as={Link} kind="more" href={`${pageHref(slug)}#tasks`} label={`All ${tasks.length} on the mission page`} /> : null}
     </PanelSection>
   );
 }
@@ -117,6 +120,7 @@ export const MISSION: RecordKind<MissionRecord, ListedMission> = {
   noun: "mission",
   param: "mission",
   from: "/api/missions/record",
+  page: pageHref,
   all: { href: "/missions", label: "All missions" },
   of: (row) => row.slug,
   known: (row) => ({ title: row.title, recordKey: row.project, status: <StillStatus status={row.status} />, details: <Ahead mission={row} /> }),
@@ -134,7 +138,7 @@ export const MISSION: RecordKind<MissionRecord, ListedMission> = {
         links={[
           { what: "Project", label: mission.project ?? "", href: mission.project && `/projects/${encodeURIComponent(mission.project)}` },
           ...[...new Map(mission.streams.map((s) => [s.roadmap, s.roadmapTitle]))].map(([slug, label]) => ({ what: "Roadmap", label, href: `/roadmaps/${encodeURIComponent(slug)}` })),
-          { what: "README", label: `content/${mission.file}`, href: `/library?item=${encodeURIComponent(mission.file)}` },
+          { what: "README", label: `content/${mission.file}`, href: `${pageHref(mission.slug)}#readme` },
         ]}
       />
     </>

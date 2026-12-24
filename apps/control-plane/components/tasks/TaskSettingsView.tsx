@@ -16,6 +16,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/shell/ToastHost";
 import {
   ApiError,
   restoreFromTrash,
@@ -36,8 +37,8 @@ import { Combobox } from "@/components/primitives/Combobox";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { HowThisWorks } from "@/components/ui/HowThisWorks";
-import { ProjectModal } from "@/components/tasks/ProjectModal";
-import { ProjectDot } from "@/components/tasks/Pickers";
+import { AddProject } from "@/components/projects/AddProject";
+import { ProjectDot } from "@/components/tasks/ProjectDot";
 import { PathList } from "@/components/tasks/PathList";
 import { PROJECT_COLORS } from "@/lib/tasks-view";
 import { shortDateTime } from "@/lib/format/fixed-date";
@@ -59,7 +60,7 @@ const CATEGORY_HELP: Record<string, string> = {
   active: "in progress (Doing)",
   waiting: "on someone else",
   blocked: "blocked",
-  closed: "finished: left out of Today and the counts",
+  closed: "finished: left out of Overview and the counts",
 };
 const TONE_OPTIONS = [
   { value: "none", label: "Plain" },
@@ -150,13 +151,16 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
     setNotice(null);
     const r: SettingsRemap = {};
     for (const k of ["statuses", "priorities", "projects"] as Kind[]) {
-      const entries = Object.entries(remap[k]).filter(([, to]) => to);
+      // A removed project without a target is sent too: a second save of a cut-short one then clears its tasks.
+      const entries = Object.entries(remap[k]).filter(([, to]) => to || k === "projects");
       if (entries.length) r[k] = Object.fromEntries(entries);
     }
     try {
       const res = await saveTaskSettings({ projects, defaultProject: defaultProject || undefined, statuses, priorities }, saved.mtime, r, saved.identityRevision);
       setRemap({ statuses: {}, priorities: {}, projects: {} });
       setNotice(`Saved.${res.moved ? ` ${res.moved} task${res.moved === 1 ? "" : "s"} moved.` : ""}`);
+      // A toast: the page starts anew after a save, and a task left behind must not go unsaid.
+      if (res.notMoved.length) toast(`Saved, but not every task was moved: ${res.notMoved.map((t) => t.id).join(", ")}. Change ${res.notMoved.length === 1 ? "it" : "them"} on the Tasks page.`, { tone: "error" });
       void refreshWhenBack(router);
     } catch (e) {
       if (e instanceof ApiError && e.issues.length) setError(e.issues.map((i) => `${i.field}: ${i.message}`).join("; "));
@@ -218,7 +222,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       {saved.error && saved.error !== saved.identityError ? (
         <div className="tk-error" role="alert">
           <Icon name="warning" size={14} />
-          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Saving here replaces the file.
+          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Nothing can be saved until the file is repaired.
         </div>
       ) : null}
 
@@ -335,7 +339,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
             </tbody>
           </table>
         ) : (
-          <p className="ts-note">No projects yet. Add one here or from a task&apos;s Project field.</p>
+          <p className="ts-note">No projects yet. Add one here or on the Projects page.</p>
         )}
         <RemapRows kind="projects" fallback="No project" options={projects.map((p) => ({ value: p.key, label: `${p.name} (${p.key})` }))} />
       </section>
@@ -368,7 +372,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
             <Icon name="plus" size={14} /> Add status
           </button>
         </header>
-        <p>In board and menu order. The category says what a status means; Today, the board and what counts as finished follow it. Keep at least one open and one closed status.</p>
+        <p>In board and menu order. The category says what a status means; Overview, the board and what counts as finished follow it. Keep at least one open and one closed status.</p>
         <p className="ts-note">{CATEGORIES.map((c) => `${c}: ${CATEGORY_HELP[c]}`).join(" · ")}</p>
         <table className="ts-table">
           <thead>
@@ -493,13 +497,10 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       ) : null}
 
       {adding ? (
-        <ProjectModal
+        <AddProject
           takenKeys={projects.map((p) => p.key)}
           onClose={() => setAdding(false)}
-          onCreated={() => {
-            setAdding(false);
-            void refreshWhenBack(router);
-          }}
+          onCreated={() => setAdding(false)}
         />
       ) : null}
     </div>

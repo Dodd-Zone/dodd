@@ -76,7 +76,7 @@ list show, in order inside their destination ([dashboard.md](dashboard.md), "Rai
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
-- The destinations Today, Review, Projects, Work, Knowledge, Activity and System, and
+- The destinations Overview, Review, Projects, Work, Knowledge, Activity and System, and
   Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
   `status`, `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.
@@ -291,7 +291,9 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 **`statuses`**: mission statuses, in picker order. Default: `active`, `draft`,
 `on-hold`, `complete`.
 
-**`stale`**: rules for the Stale view, each `{kind, status?, days}`. Defaults:
+**`stale`**: rules that say after how many days an item counts as stale, each
+`{kind, status?, days}`. No dashboard page uses them. Only
+`GET /api/items?view=stale` answers by them. Defaults:
 - active missions, 14 days;
 - draft missions, 30 days;
 - inbox items, 7 days.
@@ -377,7 +379,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_FS_ROOTS` | dashboard | empty | Extra folders, separated by `;` on Windows and `:` elsewhere, that the path picker (`POST /api/fs`) may list, besides the workspace, the org folder, the core and the git repositories beside the org folder. Any other folder answers 403, as does a path reached only through a link from outside these folders. A network or device path (`\\server\share`, `\\?\`) is never accepted: an entry like that here is ignored, and it is not asked about. |
 | `DODD_CSP` | dashboard | `report-only` | The page Content-Security-Policy: `enforce` (the browser blocks what the policy refuses), `report-only` (violations are only logged in the browser console) or `off`. Read per request. |
 | `DODD_CSP_EXTRA` | dashboard | empty | Extra script sources for the CSP, space or comma separated origins (for example a mod that loads a remote script). `'unsafe-inline'` and `'unsafe-eval'` are ignored. |
-| `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard asks before an agent runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`. |
+| `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard blocks an agent that runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`, and names the option. |
 | `DODD_SELFTEST_TIMEOUT_MS` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | `900000` (15 min) | Time limit for each suite a parallel runner starts. A suite still running at the limit has its process tree killed and fails, named in the output, even if it printed "passed". The slowest suite takes about 260 s on a loaded PC. |
 | `DODD_SELFTEST_CONCURRENCY` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | the CPU count, at least 4, at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners) | How many suites a parallel runner runs at once. Lower it on a busy PC when a local `release.mjs --prepare` or `ci-local.mjs` replay is starved. |
 | other `DODD_*` and `JARVIS_*` variables | the `ops/scripts/ci-parallel-*.mjs` runners, `run-scripts.mjs` | dropped | A suite never sees the switches of the session that starts it (`DODD_LESSONS_TOOL=0`, say), so they cannot change its result. Only the variables that steer self-tests are passed on (`selftestEnv`, `packages/core-lib/src/test-env.mjs`). |
@@ -401,7 +403,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_MODEL_ADVICE` | `dodd` plugin hooks | on | `0` turns off the model advisor, which suggests a better-fitting model or effort on a clear mismatch ([lessons.md](lessons.md), "The model advisor"). The scheduler sets it for Claude jobs. |
 | `DODD_GIT_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard, which denies mutating git commands in protected checkouts and base clones ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_PROTECTED_PATHS` | `dodd` plugin hooks | empty | Extra checkouts the git guard protects, separated by semicolons. |
-| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which asks before a PR, issue, release or commit message to Dodd-Zone/dodd carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
+| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which blocks a PR, issue, release or commit message to Dodd-Zone/dodd that carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_OUTWARD_REPOS` | `dodd` plugin hooks | empty | Extra `owner/name` repos (`;`-separated) whose outward text the git guard scans. |
 | `LEAK_SCAN_IDENTITY` | `leak-scan.mjs --text`, release.mjs, the git guard | on (off in CI) | `0` drops the rules for this machine's home folder, account name in a path and host name from the text scan. |
 

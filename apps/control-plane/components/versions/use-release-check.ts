@@ -37,6 +37,12 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
   const wasRunning = useRef(false);
   const shown = useRef(checkedAt);
   useEffect(() => { shown.current = checkedAt; });
+  /** For a status line: a check has ended well. One that failed has its alert. */
+  const [done, setDone] = useState("");
+  const newest = useRef(0);
+  /** Whose end is still to be said: a run that was seen running, and after a press here any run but the newest one of before. */
+  const following = useRef<number | null>(null);
+  const after = useRef<number | null>(null);
 
   /** A run that is older than its time limit never finished: the dashboard stopped during it. */
   const runs = (r: CheckRun | null, minutes: number) => r?.status === "running" && Date.now() - Date.parse(r.startedAt) < (minutes + 2) * 60_000;
@@ -56,6 +62,16 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
         void refreshWhenBack(router);
       }
       wasRunning.current = now;
+      if (r) {
+        newest.current = r.id;
+        if (now) {
+          following.current = r.id;
+          setDone("");
+        } else if (r.id === following.current || (after.current !== null && r.id !== after.current)) {
+          following.current = after.current = null;
+          setDone(r.status === "success" ? "Releases checked" : "");
+        }
+      }
       return now;
     } catch {
       return false;
@@ -91,6 +107,8 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
     setNote(null);
     // Started elsewhere since the last look: then it is only followed.
     if (await ask()) return;
+    const before = newest.current;
+    setDone("");
     setPosting(true);
     let started = false;
     try {
@@ -106,7 +124,8 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
         answer = await triggerJobRun(JOB, { confirmStaging: true });
       }
       started = true;
-      if (!answer.ran) setNote("The release check did not start, because another job is running and jobs run one at a time. Try again in a minute.");
+      if (answer.ran) after.current = before;
+      else setNote("The release check did not start, because another job is running and jobs run one at a time. Try again in a minute.");
     } catch (err) {
       await showNotice((err as Error).message, { title: "Could not run the release check" });
     } finally {
@@ -118,5 +137,5 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
     }
   };
 
-  return { run, running: running || posting, stuck: run?.status === "running" && !running, start, note, paused };
+  return { run, running: running || posting, stuck: run?.status === "running" && !running, start, note, done, paused };
 }

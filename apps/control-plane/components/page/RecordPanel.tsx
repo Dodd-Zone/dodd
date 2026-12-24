@@ -9,6 +9,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
+import { cameByLink } from "@/components/shell/arrival";
 import { leave } from "@/components/shell/leave-guard";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
@@ -28,6 +29,8 @@ export interface RecordKind<T extends object, R = never> {
   parts?: readonly string[];
   /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
   words?: { missing: string | ((id: string) => string); gone?: string };
+  /** An id says nothing to a reader, such as a session's. One that can't be shown is then called "Not found", not by its id. */
+  idIsNoName?: true;
   /** Takes one back out of the trash. Its loader then says `trashed`. */
   restore?: (id: string) => Promise<unknown>;
   /** What a new reading leaves of the last one. */
@@ -36,8 +39,8 @@ export interface RecordKind<T extends object, R = never> {
   from: string;
   /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
   all: Crumb;
-  /** The address of its own page. */
-  page?: (id: string) => string;
+  /** The address of its own page. `query`: that of the list, for what goes along: its filter, the open part of the record. */
+  page?: (id: string, query: URLSearchParams) => string;
   /** The id of a row's record. */
   of: (row: R) => string;
   /** What the row knows already, shown while the rest is read. */
@@ -51,20 +54,23 @@ export interface RecordKind<T extends object, R = never> {
 
 /**
  * The open record of a list page: `record` and `panel` go into the ListPage, `link(id)` into every row.
- * The kind is one object outside the component.
+ * The kind is one object outside the component. `form: "sheet"` is for a page that is no list, such as a roadmap: the record lies over it, on a
+ * phone it is the page, `go(id)` opens it, and `panel` stands anywhere in the page.
  */
-export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
+export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { form }: { form?: "sheet" } = {}) {
   const { value: id, open, close } = useDetailParam(kind.param, { shallow: true, parts: kind.parts });
   const path = usePathname();
   const query = useSearchParams();
-  // The focus stays where it is for a record that was in the address from the start, and while the keys move through the list.
-  const [stepped, setStepped] = useState(Boolean(id));
-  const show = (next: string, byKey: boolean) => {
+  // The focus stays where it is for a record in the address that the browser loaded, and while the keys move through the list. A link
+  // of another page, such as a row of Overview, asked for its record: the focus goes to it.
+  const [stepped, setStepped] = useState(() => Boolean(id) && !cameByLink(path));
+  const show = (next: string, byKey: boolean, step = false) => {
     // The live address: `id` comes a moment later, and then Down and Up in a row would end on the wrong record.
     if (new URL(window.location.href).searchParams.get(kind.param) === next) return;
     leave(() => {
       setStepped(byKey);
-      open(next);
+      if (step) window.history.pushState(null, "", hrefWith(next));
+      else open(next);
     });
   };
   const hrefWith = (next?: string) => {
@@ -86,6 +92,8 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
     record: { id, of: kind.of, open: (next: string) => show(next, true) },
     /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */
     go: (next: string) => show(next, false),
+    /** The same from a link in the open one: a step of its own, so Back returns to the one before. */
+    follow: (next: string) => show(next, false, true),
     close: onClose,
     link: (next: string) => ({
       href: hrefWith(next),
@@ -99,17 +107,20 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
         },
       },
     }),
-    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={onClose} /> : null,
+    panel: id ? within(form, <RecordPanel kind={kind} id={id} form={form} listHref={hrefWith()} takeFocus={!stepped} onClose={onClose} />) : null,
   };
 }
 
-function RecordPanel<T extends object>({ kind, id, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; listHref: string; takeFocus: boolean; onClose: () => void }) {
+const within = (form: "sheet" | undefined, panel: ReactNode) => (form ? <div className="dodd-over">{panel}</div> : panel);
+
+function RecordPanel<T extends object>({ kind, id, form, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; form?: "sheet"; listHref: string; takeFocus: boolean; onClose: () => void }) {
   const { list, rows, asOf } = useContext(ListContext);
   const read = useRecord<T>(kind.from, id, { listAsOf: asOf, follow: kind.follow });
-  const covers = usePanelForm() === "page";
+  const query = useSearchParams();
+  const covers = usePanelForm(form) === "page";
   usePhoneBack(covers ? listHref : null, onClose);
   const row = (rows as never[]).find((r) => kind.of(r) === id);
-  return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id) }} />;
+  return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ form, list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id, new URLSearchParams(query)) }} />;
 }
 
 /** The record in the Side panel, in all its states. Without `panel` it is a part of its own page. */
@@ -118,7 +129,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   id: string;
   read: ReadRecord<T>;
   known?: RecordHeaderProps;
-  panel?: Pick<Extract<Parameters<typeof SidePanel>[0], { onClose: () => void }>, "list" | "takeFocus" | "onClose" | "as" | "fullPage">;
+  panel?: Pick<Extract<Parameters<typeof SidePanel>[0], { onClose: () => void }>, "form" | "list" | "takeFocus" | "onClose" | "as" | "fullPage">;
 }) {
   const { record, state, gone, trashed, error, reading, read: again } = read;
   const router = useRouter();
@@ -127,15 +138,15 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const param = panel ? kind.param : undefined;
   const { noun } = kind;
   const missing = kind.words?.missing;
-  const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
+  const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
-  useRecordName(param && id, header.title);
+  useRecordName(id, header.title);
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});
   useEffect(() => { away.current = close ?? (() => router.push(kind.all.href)); });
   const inTrash = trashed !== undefined;
-  const context = useMemo(() => ({ id, title, param, read: again, current, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, inTrash, footer]);
+  const context = useMemo(() => ({ id, title, param, read: again, current, gone, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, gone, inTrash, footer]);
   const renaming = useChangeOf(context);
   const restoring = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;

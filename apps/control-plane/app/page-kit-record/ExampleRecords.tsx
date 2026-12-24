@@ -83,6 +83,17 @@ export function ExampleRecords({ view }: { view: Loading<{ rows: ExampleTask[] }
   );
 }
 
+/** A record over a page that is no list. */
+export function ExampleOver() {
+  const task = useRecordPanel(TASK, { form: "sheet" });
+  return (
+    <div>
+      <p>{["T-0002", "T-0003"].map((id) => <Button key={id} onClick={() => task.go(id)}>{`Open ${id}`}</Button>)}</p>
+      {task.panel}
+    </div>
+  );
+}
+
 export function ExampleRecordPage({ id, view }: { id: string; view: Loading<ExampleRecord> }) {
   return <RecordPage kind={TASK} id={id} view={view} trail={(task) => [{ href: "/page-kit-record", label: "Records" }, ...(task && task.project !== NONE ? [{ href: `/page-kit-record?q=${task.project}`, label: task.project }] : [])]} />;
 }

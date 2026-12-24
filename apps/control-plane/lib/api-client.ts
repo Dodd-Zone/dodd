@@ -11,17 +11,13 @@ import type {
   View,
   TagCount,
   JobSummary,
-  JobDetailResponse,
   TriggerResponse,
   EnabledResponse,
-  RenderResponse,
   CreateResult,
   MoveMissionResult,
   ReportsResponse,
   InboundResponse,
   PulseResponse,
-  SessionListRow,
-  SessionDetail,
 } from "@/lib/types";
 
 async function fetchJSON<T>(url: string): Promise<T> {
@@ -63,10 +59,6 @@ export function getItems(query: ItemsQuery = {}): Promise<ItemsResponse> {
 export function searchItems(q: string, limit = 50): Promise<SearchResponse> {
   const params = new URLSearchParams({ q, limit: String(limit) });
   return fetchJSON<SearchResponse>(`/api/search?${params}`);
-}
-
-export function renderItem(id: string): Promise<RenderResponse> {
-  return fetchJSON<RenderResponse>(`/api/items/render?id=${encodeURIComponent(id)}`);
 }
 
 export function getViews(): Promise<View[]> {
@@ -112,48 +104,7 @@ export function getPulse(): Promise<PulseResponse> {
   return fetchJSON<PulseResponse>("/api/pulse");
 }
 
-// Sessions list: an agent's transcripts (Claude Code's by default; scripts/<agent>-sessions.cjs). Optional filter/project/since/limit.
-export interface SessionsQuery {
-  agent?: string;
-  filter?: string;
-  project?: string;
-  since?: string;
-  limit?: number;
-  all?: boolean;
-}
-
-export function getSessions(query: SessionsQuery = {}): Promise<SessionListRow[]> {
-  const params = new URLSearchParams();
-  if (query.agent && query.agent !== "claude") params.set("agent", query.agent);
-  if (query.filter) params.set("filter", query.filter);
-  if (query.project) params.set("project", query.project);
-  if (query.since) params.set("since", query.since);
-  if (query.limit) params.set("limit", String(query.limit));
-  if (query.all) params.set("all", "1");
-  const qs = params.toString();
-  return fetchJSON<SessionListRow[]>(`/api/sessions${qs ? `?${qs}` : ""}`);
-}
-
-// Deep session detail (tokens, cost, topics, user messages). Never cached.
-export function getSessionDetail(id: string, agent = "claude"): Promise<SessionDetail> {
-  const a = agent !== "claude" ? `&agent=${encodeURIComponent(agent)}` : "";
-  return fetchJSON<SessionDetail>(`/api/sessions?detail=${encodeURIComponent(id)}${a}`);
-}
-
 // ----- Pulse: per-job health detail + controls -----
-
-// GET /api/jobs/[name]?tail=N&run=<id> — config + state + the last 20 runs (+ the log tail of the latest run, or of run <id>, which can be older).
-export async function getJobDetail(name: string, tail = 0, run?: number | string): Promise<JobDetailResponse> {
-  const q = new URLSearchParams();
-  if (tail > 0) q.set("tail", String(tail));
-  if (tail > 0 && run != null) q.set("run", String(run));
-  const qs = q.size ? `?${q}` : "";
-  const r = await fetch(`/api/jobs/${encodeURIComponent(name)}${qs}`);
-  if (r.ok) return (await r.json().catch(() => { throw new Error("The dashboard's answer can't be read."); })) as JobDetailResponse;
-  // The route says what is missing, for example a run that is gone.
-  const said = (await r.json().catch(() => ({}))) as { error?: string };
-  throw Object.assign(new Error(said.error || `The dashboard answered with HTTP ${r.status}.`), { missing: r.status === 404 });
-}
 
 // POST /api/jobs/[name]/trigger — run NOW. SPENDS TOKENS for runner: claude jobs;
 // the caller is responsible for the confirm gate before calling this.
@@ -166,7 +117,9 @@ export async function triggerJobRun(name: string, opts: { confirmStaging?: boole
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(opts.confirmStaging ? { confirmStaging: true } : {}),
   });
-  const data = (await r.json().catch(() => ({}))) as { error?: string; staging?: boolean };
+  const data = (await r.json().catch(() => null)) as { error?: string; staging?: boolean } | null;
+  // Not the dashboard's own words: the connection broke, or something between here and there gave up waiting. As if nobody had answered.
+  if (!data) throw new TypeError("The dashboard did not answer, so the job may be running.");
   if (r.status === 409 && data.staging) throw new StagingConfirmNeeded(data.error || "staging");
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data as TriggerResponse;
@@ -178,9 +131,10 @@ export function setJobEnabled(name: string, enabled: boolean | null): Promise<En
   return postJSON<EnabledResponse>(`/api/jobs/${encodeURIComponent(name)}/enabled`, { enabled });
 }
 
-// POST /api/jobs/[name]/note — why the job is set as it is (jobs.<name>.note); null clears it.
-export function setJobNote(name: string, note: string | null): Promise<{ job: string; note: string | null }> {
-  return postJSON(`/api/jobs/${encodeURIComponent(name)}/note`, { note });
+// POST /api/jobs/[name]/note — why the job is set as it is (jobs.<name>.note); null clears it. `before`: the note that stood there
+// when the typing began; where another one stands there by now, nothing is saved.
+export function setJobNote(name: string, note: string | null, before?: string): Promise<{ job: string; note: string | null }> {
+  return postJSON(`/api/jobs/${encodeURIComponent(name)}/note`, { note, before });
 }
 
 // POST /api/jobs/[name]/schedule — set (cron) or clear (null) the schedule override. `timezone` is the zone the
@@ -235,19 +189,24 @@ export interface ProcessPayload {
   toDomain?: string;
 }
 
-/** What a processing result reports, read after the change (errata E5). */
-export interface ProcessingCounts {
-  inbox: number;
-  openTasks: number;
+/** One note into an item of another kind. `warning`: the item is there, but the note is still in the Inbox, and why. */
+export function moveInbox(payload: ProcessPayload): Promise<{ id: string; warning?: string }> {
+  return postJSON("/api/items/move-inbox", payload);
 }
 
-export function moveInbox(payload: ProcessPayload): Promise<CreateResult & { counts: ProcessingCounts }> {
-  return postJSON<CreateResult & { counts: ProcessingCounts }>("/api/items/move-inbox", payload);
+/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. `warning` as in moveInbox. */
+export function triageInboxNote(noteId: string, task: { title: string; project?: string }): Promise<{ archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; warning?: string }> {
+  return postJSON("/api/inbox/triage", { noteId, tasks: [task] });
 }
 
-/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. */
-export function triageInboxNote(noteId: string, title: string): Promise<{ note: string; archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; counts: ProcessingCounts }> {
-  return postJSON("/api/inbox/triage", { noteId, tasks: [{ title }] });
+/** Out of the Inbox without a task. `archivedAs`: where it is then, for unarchiveInboxNote. */
+export function archiveInboxNote(noteId: string, reason: string): Promise<{ archivedAs: string }> {
+  return postJSON("/api/inbox/archive", { noteId, reason });
+}
+
+/** An archived note back into the Inbox. `restored`: its address there. */
+export function unarchiveInboxNote(id: string): Promise<{ restored: string }> {
+  return postJSON("/api/inbox/restore", { id });
 }
 
 // Report read/unread. Logical ids carry the "ops-runs/" prefix; the reports API
@@ -287,18 +246,18 @@ export interface InboxNoteSave {
   fields?: Record<string, string | null>;
 }
 
-export function getInboxNote(id: string): Promise<InboxNoteDoc> {
-  return fetchJSON<InboxNoteDoc>(`/api/inbox/note?id=${encodeURIComponent(id)}`);
-}
-
-export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc> {
-  const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
+export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
+  const r = await fetch(`/api/inbox/note?id=${encodeURIComponent(id)}`);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
   return data as InboxNoteDoc;
 }
 
-/** Add "- [[to|title]]" under "## Related" in the document `from`. */
-export function addLinkFrom(from: string, to: string): Promise<{ added: boolean; line: string }> {
-  return postJSON(`/api/items/link`, { from, to });
+/** `notRelinked`: the note is saved, but in these documents a link to it could not be changed. */
+export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc & { notRelinked?: string[] }> {
+  const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  return data as InboxNoteDoc & { notRelinked?: string[] };
 }
+

@@ -2,7 +2,7 @@
 // grouped how, in what order.
 //
 // The rail is seven destinations, always in this order (D17), with number keys
-// 1-7: Today, Review, Projects, Work, Knowledge, Activity, System. Five of them
+// 1-7: Overview, Review, Projects, Work, Knowledge, Activity, System. Five of them
 // hold pages, drawn as tabs under the top bar rather than in the rail:
 //   Review     Waiting, History
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
@@ -24,8 +24,8 @@
 // from the tabs and the phone More list, and its URL still works. Library and
 // Sessions are always shown; naming or omitting them changes nothing.
 //
-// On a phone (760px and below) the rail gives way to a tab bar: Today, Review,
-// Capture, Work, More (Today, Work, Capture, More without Review). More lists
+// On a phone (760px and below) the rail gives way to a tab bar: Overview, Review,
+// Capture, Work, More (Overview, Work, Capture, More without Review). More lists
 // the pages of the destinations that are not tabs, then the packs.
 //
 // Pure and client-safe: the server resolves it, the client Shell renders it.
@@ -59,13 +59,13 @@ export interface NavPage extends PageDef {
 }
 
 export interface NavDestination extends NavPage {
-  /** The pages inside this destination, in tab order (none for Today and Projects). */
+  /** The pages inside this destination, in tab order (none for Overview and Projects). */
   children: NavPage[];
 }
 
 /** The destinations, in rail order. One with pages opens its first page. */
 const DESTINATIONS: PageDef[] = [
-  { id: "today", href: "/", label: "Today", icon: "today", group: "today" },
+  { id: "today", href: "/", label: "Overview", icon: "today", group: "today" },
   { id: "review", href: "/review", label: "Review", icon: "decision", group: "review" },
   // The project directory and each project's page.
   { id: "projects", href: "/projects", label: "Projects", icon: "folder", group: "projects" },
@@ -91,7 +91,7 @@ export const CORE_PAGES: PageDef[] = [
   // Was Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
   { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions" },
   { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers" },
-  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback", ready: false },
+  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback" },
 ];
 
 /** The workspace's pages; display.pages picks them. */
@@ -113,7 +113,7 @@ const ORDER = ["waiting", "history", "tasks", "missions", "roadmaps", "inbox", "
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
  *  investigations: a page that was removed.
- *  overview, pulse: the destinations Today and System now. status: Versions and updates, which every workspace has. */
+ *  overview, pulse: the destinations Overview and System now. status: Versions and updates, which every workspace has. */
 const RETIRED = new Set(["investigations", "overview", "pulse", "today", "missions", "projects", "system", "status"]);
 
 export interface ResolvedNav {
@@ -199,8 +199,8 @@ export type PhoneTab =
   | { kind: "page"; id: string; href: string; label: string; icon: IconName }
   | { kind: "action"; id: "capture" | "more"; label: string; icon: IconName };
 
-/** The phone tab bar. The frames' order is Today, Review, Capture, Work, More;
- *  without a Review page it is Today, Work, Capture, More. */
+/** The phone tab bar. The frames' order is Overview, Review, Capture, Work, More;
+ *  without a Review page it is Overview, Work, Capture, More. */
 export function phoneTabs(destinations: NavDestination[]): PhoneTab[] {
   const tab = (id: string): PhoneTab | null => {
     const d = destinations.find((x) => x.id === id);
@@ -220,7 +220,7 @@ export interface MoreSection {
 }
 
 /** The phone More list (frame 0186), one section per destination that is not
- *  a phone tab, in rail order: its pages, or itself when it has none. Today,
+ *  a phone tab, in rail order: its pages, or itself when it has none. Overview,
  *  Review and Work are tabs and have no section (Work's pages are its
  *  tabs); Projects has no tab on a phone, so it leads the list. The shell adds the installed packs and Work's Task settings. */
 export function moreSections(destinations: NavDestination[]): MoreSection[] {
@@ -234,7 +234,7 @@ export function moreSections(destinations: NavDestination[]): MoreSection[] {
   return out;
 }
 
-/** The destination a number key selects ("1" Today ... "7" System, in rail order), or null:
+/** The destination a number key selects ("1" Overview ... "7" System, in rail order), or null:
  *  only destinations have keys, so 8, 9 and every other key select nothing. */
 export function destinationForKey(destinations: NavDestination[], key: string): NavDestination | null {
   if (!/^[1-9]$/.test(key)) return null;

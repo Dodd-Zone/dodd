@@ -195,29 +195,12 @@ export interface JobSummary {
   source?: { id: string; label: string; kind: "core" | "pack" };
 }
 
-// The jobs_state row half of GET /api/jobs/[name] (runtime overrides + pointers).
-export interface JobStateRow {
-  jobName: string;
-  enabled: boolean | null;
-  lastRunId: number | null;
-  lastSuccessAt: string | null;
-  nextDueAt: string | null;
-}
-
-// GET /api/jobs/[name]?tail=N → { config, state, recent, logTail }
-export interface JobDetailResponse {
-  config: Record<string, unknown>;
-  state: JobStateRow | null;
-  recent: JobRunRow[];
-  /** The run that was asked for. */
-  run?: JobRunRow;
-  logTail: string | null;
-}
-
-// POST /api/jobs/[name]/trigger → { job, ran, result }
+// POST /api/jobs/[name]/trigger → { job, ran, run, result }
 export interface TriggerResponse {
   job: string;
   ran: boolean;
+  /** Its number in the history; null when nothing ran. */
+  run: number | null;
   result: {
     status: "success" | "failed";
     exitCode: number | null;
@@ -235,7 +218,7 @@ export interface EnabledResponse {
   enabled: boolean;
 }
 
-// ----- Reader extras (GET /api/items/render → extras) -----
+// ----- What is tied to a document (GET /api/items/render → extras) -----
 export interface SessionSibling {
   filename: string;
   id: string;
@@ -282,7 +265,7 @@ export interface RenderResponse {
   html: string;
   relPath: string;
   extras?: RenderExtras;
-  /** Inbox notes only: the body as markdown, rendered as elements in the reader. */
+  /** Inbox notes only: the body as markdown, rendered as elements. */
   markdown?: string;
 }
 
@@ -527,11 +510,14 @@ export interface SessionDetail {
   /** Links that exist, as in the list. */
   project?: string | null;
   task?: string | null;
+  taskKey?: string | null;
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;
-  /** A session log can't be read: `mission` and `log` say nothing then. */
+  /** A session log can't be read: a null `mission` or `log` says nothing then. */
   logsUnread?: boolean;
+  /** A task file can't be read: a null `task` or `project` says nothing then. */
+  tasksUnread?: boolean;
   /** A subagent's: the address of the session that started it. */
   parent?: string | null;
   [key: string]: unknown;
@@ -539,8 +525,9 @@ export interface SessionDetail {
 
 /** One block of a reply: text, or a run of tool calls (name -> count). */
 export type SessionReplyPart =
-  | { type: "text"; text: string; truncated?: boolean }
-  | { type: "tools"; calls: Record<string, number> };
+  /** `timestamp` and `list` only for a session asked for by its address: when it was said, and the first 100 calls of the run. */
+  | { type: "text"; text: string; truncated?: boolean; timestamp?: string | null }
+  | { type: "tools"; calls: Record<string, number>; list?: SessionToolCall[] };
 
 export type SessionMessage =
   | { role: "user"; timestamp: string | null; text: string; truncated?: boolean; command?: boolean }

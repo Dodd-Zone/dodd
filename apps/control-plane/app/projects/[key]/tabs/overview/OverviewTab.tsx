@@ -4,6 +4,7 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
+import { useState } from "react";
 import { CopyButton, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
 import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
@@ -18,12 +19,16 @@ import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { TieAgent } from "@/lib/ties";
 import { dateInZone } from "@/lib/zone-time";
-import { Part } from "./Part";
+import { Part } from "@/components/projects/Part";
 import type { Fact, Overview } from "./load";
 
 const enc = encodeURIComponent;
+/** As many worktrees stand there until all are asked for. */
+const FEW = 5;
 /** A mission without a change for this long is quiet. */
 const QUIET_MS = 3 * 86_400_000;
+
+const noneActive = (n: number, one: string) => (n === 1 ? `Its only ${one} isn't active` : `None of the ${n} ${one}s is active`);
 
 /** The first agent of each task, for a row that has room for one mark. */
 const first = (working: readonly TieAgent[] = []) => (working[0] ? { startedAt: working[0].startedAt, href: working[0].href } : null);
@@ -35,10 +40,11 @@ function FactValue({ fact: { label, state, value, unit, asOf } }: { fact: Fact }
 
 function Agent({ agent: { task, branch, href, startedAt }, tasks }: { agent: TieAgent; tasks: (id: string) => string }) {
   const { clock } = useProjectPage();
+  const title = task?.title ?? (branch ? `Branch ${branch}` : "No task");
   return (
     <Row
-      as={Link} recordKey={task ? task.key ?? task.id : null} title={task?.title ?? (branch ? `Branch ${branch}` : "No task")} href={task ? tasks(task.id) : null}
-      meta={[<WorkingNow key="mark" {...clock} as={Link} startedAt={startedAt} href={href} />]}
+      as={Link} recordKey={task ? task.key ?? task.id : null} title={title} href={task ? tasks(task.id) : null}
+      meta={[<WorkingNow key="mark" {...clock} as={Link} startedAt={startedAt} href={href} of={title} />]}
     />
   );
 }
@@ -58,7 +64,7 @@ function Worktree({ row }: { row: WorktreeRow }) {
     <Row
       title={repo} lead={null} note={<Tag kind="source" label={branch} />}
       meta={[
-        usedBy ? <Link key="used" className="dodd-focus" href={usedBy.href}><Status kind="running" label="Agent working now" /></Link> : null,
+        usedBy ? <Link key="used" className="dodd-focus" href={usedBy.href} aria-label={`Agent working now: ${repo}, ${branch ?? "no branch"}`}><Status kind="running" label="Agent working now" /></Link> : null,
         <RowFact key="state" {...worktreeWords(row)} />,
         changedAt ? <Time key="at" value={changedAt} {...clock} format="ago" exact="row" /> : null,
       ]}
@@ -71,6 +77,8 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
   const { clock, ties } = useProjectPage();
   const facts = useLast(view.facts), missions = useLast(view.missions), roadmaps = useLast(view.roadmaps);
   const tasks = useLast(view.tasks), worktrees = useLast(view.worktrees), activity = useLast(view.activity);
+  const [allTrees, setAllTrees] = useState(false);
+  const trees = worktrees?.worktrees?.rows ?? [];
   const tab = (id: string) => `/projects/${enc(key)}?tab=${id}`;
   const taskHref = (id: string) => recordHref(key, "tasks", id);
   const active = (rows: Awaited<Overview["missions"]>["rows"]) => rows.filter((m) => m.status === "active");
@@ -87,7 +95,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         </Part>
         <Part
           id="missions" title="Active missions" view={missions} all={{ href: tab("missions"), label: "All missions", tab: true }}
-          none={(v) => (active(v.rows).length ? null : v.rows.length ? `None of the ${counted(v.rows.length, "mission")} is active` : "No missions yet")}
+          none={(v) => (active(v.rows).length ? null : v.rows.length ? noneActive(v.rows.length, "mission") : "No missions yet")}
         >
           {(v) => (
             <RowList label="Active missions" layout="mission">
@@ -97,7 +105,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                   <MissionRow
                     key={m.slug} {...clock} as={Link} href={recordHref(key, "missions", m.slug)} recordKey={key} title={m.title} progress={m.progress}
                     session={session} waiting={tie?.waiting.length ? { count: tie.waiting.length, href: `/review?project=${enc(key)}` } : undefined} lastActivity={m.lastActivity}
-                    status={session ? { kind: "running", label: "Running" } : clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
+                    status={session || clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
                   />
                 );
               })}
@@ -106,7 +114,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         </Part>
         <Part
           id="roadmaps" title="Roadmap progress" view={roadmaps} all={{ href: tab("roadmaps"), label: "All roadmaps", tab: true }}
-          none={(v) => (v.rows.length ? null : v.others ? `None of the ${counted(v.others, "roadmap")} is active` : "No roadmaps yet")} rows={2}
+          none={(v) => (v.rows.length ? null : v.others ? noneActive(v.others, "roadmap") : "No roadmaps yet")} rows={2}
         >
           {(v) => (
             <ul data-part="bars">
@@ -132,10 +140,10 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         </Part>
         <Part
           id="worktrees" title="Worktrees" view={worktrees} hidden={(v) => !v.worktrees && !v.partial.length} count={(v) => (v.worktrees?.state === "ok" ? v.worktrees.total : undefined)}
-          all={worktrees?.worktrees?.more ? { href: worktrees.worktrees.more.href, label: "All worktrees" } : undefined}
-          none={({ worktrees: w }) => (!w || w.rows.length ? null : w.state === "old" ? "The installed Worktrees pack doesn't say whose a worktree is. Update it." : w.state === "waiting" ? "The worktrees were not looked for yet" : "No worktrees")}
+          all={trees.length > FEW ? { label: allTrees ? "Show fewer" : worktrees!.worktrees!.total > trees.length ? `Show ${trees.length} of ${worktrees!.worktrees!.total}` : `Show all ${trees.length}`, open: allTrees, onToggle: () => setAllTrees(!allTrees) } : undefined}
+          none={({ worktrees: w }) => (!w || w.rows.length ? null : w.state === "waiting" ? "The worktrees were not looked for yet" : "No worktrees")}
         >
-          {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
+          {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.slice(0, allTrees ? undefined : FEW).map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
         </Part>
         <Part id="activity" title="Recent activity" view={activity} all={{ href: `/activity?project=${enc(key)}`, label: "All activity" }} none={(v) => (v.rows.length ? null : "Nothing happened yet")} rows={5}>
           {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} ago />)}</RowList>}

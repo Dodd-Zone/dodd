@@ -1,6 +1,6 @@
 // Old queries on addresses that stay: /tasks?scope=overdue, /system?tab=activity. The page calls these itself,
 // because only it knows which query it reads today; an address that moves as a whole is a row in lib/redirects.mjs.
-// Pure. Tasks uses tasksRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
+// Pure. Tasks uses tasksRedirect, the start page startRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
 // renamedQuery holds the redesign's names (page-specs, "Address"): a page calls it from the slice that rebuilds it.
 // Pinned by scripts/old-urls.selftest.ts and scripts/detail-param.selftest.ts.
 
@@ -61,6 +61,13 @@ export function tasksRedirect(query: string | URLSearchParams, statuses: readonl
 
 type Params = Record<string, string | string[] | undefined>;
 
+/** Where a record that the former start page opened has its page now: /?task=, /?question=. Null: no such address. */
+export function startRedirect({ task, question }: Params): string | null {
+  const [t, q] = [task, question].map((given) => (Array.isArray(given) ? given[0] : given));
+  if (t) return `/tasks?task=${encodeURIComponent(t)}`;
+  return q ? `/review?item=question:${encodeURIComponent(q)}` : null;
+}
+
 const HEALTH_TABS: Record<string, string> = { next: "/tasks", knowledge: "/library/health", install: "/system?tab=versions" };
 
 /** Where an old Library Health tab lives now, or null when `tab` is not one of them (the page stays on Health). */
@@ -80,8 +87,11 @@ export function systemTabRedirect(sp: Params): string | null {
   return q.size ? `/activity?${q}` : "/activity";
 }
 
-/** What an old parameter becomes: another name, with its values mapped (null: a value that is dropped). `null` drops the parameter. */
-type Rename = { to: string; values?: Record<string, string | null>; prefix?: string } | null;
+/**
+ * What an old parameter becomes: another name, with its values mapped (null: a value that is dropped). `null` drops the parameter.
+ * `add`: its words join those that the new name already has, as in a search, where every word has to stand.
+ */
+type Rename = { to: string; values?: Record<string, string | null>; prefix?: string; add?: true } | null;
 
 const RENAMES = {
   "/sessions": { id: { to: "session", prefix: "claude-code:" }, view: null },
@@ -91,19 +101,21 @@ const RENAMES = {
   "/system": {
     tab: { to: "tab", values: { jobs: null } },
     status: { to: "status", values: { failed: "failing" } },
-    jstate: { to: "status", values: { attention: "failing", elsewhere: null } },
+    // "elsewhere" has no successor: it goes on as it is, and the list says that Status has no such value.
+    jstate: { to: "status", values: { attention: "failing" } },
     jrunner: { to: "runner", values: { claude: "agent", node: "script" } },
     jq: { to: "q" },
-    jcat: null,
+    // The list has no filter for a job's category, but its search reads it.
+    jcat: { to: "q", add: true },
     jgroup: null,
   },
-  // project= and sourceId= come with the row of /library/project-context (lib/redirects.mjs).
+  // project= and sourceId= come from /library/project-context (app/library/project-context/route.ts).
   "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } }, project: null, sourceId: { to: "item" } },
 } satisfies Record<string, Record<string, Rename>>;
 
 export type RenamedPage = keyof typeof RENAMES;
 
-/** The query a rebuilt page reads for an old one, or null when it needs no change. Parameters without a new name are kept; a new name already there wins. */
+/** The query a rebuilt page reads for an old one, or null when it needs no change. Parameters without a new name are kept; a new name already there wins, except for `add`. */
 export function renamedQuery(page: RenamedPage, query: string | URLSearchParams): string | null {
   const old = new URLSearchParams(query);
   const rules: Record<string, Rename> = RENAMES[page];
@@ -111,9 +123,9 @@ export function renamedQuery(page: RenamedPage, query: string | URLSearchParams)
   for (const [name, value] of old) if (!Object.hasOwn(rules, name)) q.append(name, value);
   for (const [name, rule] of Object.entries(rules)) {
     const value = old.get(name);
-    if (!rule || value === null || q.has(rule.to)) continue;
+    if (!rule || value === null || (q.has(rule.to) && !rule.add)) continue;
     const mapped = rule.values && Object.hasOwn(rule.values, value) ? rule.values[value] : value;
-    if (mapped !== null) q.set(rule.to, `${rule.prefix ?? ""}${mapped}`);
+    if (mapped !== null) q.set(rule.to, [rule.add && q.get(rule.to), `${rule.prefix ?? ""}${mapped}`].filter(Boolean).join(" "));
   }
   const same = (a: URLSearchParams) => [...a].map((e) => e.join("=")).sort().join("&");
   return same(q) === same(old) ? null : q.toString();

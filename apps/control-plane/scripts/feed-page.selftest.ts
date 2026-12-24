@@ -205,6 +205,7 @@ test("what the Feed page says", async (t) => {
       ["inbox.archived", "Todo", {}, 'Note archived "Todo"'],
       ["inbox.deleted", "Todo", { detail: "moved to the trash" }, 'Note "Todo" moved to the trash'],
       ["inbox.restored", "Todo", { detail: "restored from the trash" }, 'Note "Todo" restored from the trash'],
+      ["inbox.restored", "Todo", { detail: "back from the archive" }, 'Note "Todo" moved back to the Inbox'],
       ["session.started", "Retry payouts", { ref: S }, '"Retry payouts" started'],
       ["session.started", "Session c1a0de00", { ref: S }, "Session c1a0de00 started"],
       ["session.started", "Session c1a0de00 started (codex) in atlas", { ref: S }, "Session c1a0de00 started in atlas"],

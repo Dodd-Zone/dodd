@@ -71,7 +71,6 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");
   assert.equal(tab("/packs/fx-notes-pack/notes"), "notes · fx-notes-pack · Packs · Dodd");
   assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Knowledge · Library · Dodd");
-  assert.equal(tab("/sessions/codex"), "Activity · Codex sessions · Dodd");
 });
 
 check("the redesign's addresses have their titles already", () => {
@@ -90,6 +89,13 @@ check("the redesign's addresses have their titles already", () => {
     ["/sessions?session=codex:01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
     ["/sessions?id=01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
   ]) assert.equal(tab(url), `${title} · Dodd`, url);
+});
+
+check("an item's own page is called by its title once the page has read it", () => {
+  const at = "/review/inbound/github/acme%2Fapp/12", named = { id: "inbound:github/acme/app/12", title: "Move the preview" };
+  assert.equal(documentTitle(at), "github/acme/app/12 · Review");
+  assert.equal(documentTitle(at, {}, named), "Move the preview · Review");
+  assert.equal(documentTitle(at, {}, { ...named, id: "inbound:github/acme/app/13" }), "github/acme/app/12 · Review", "another one's name");
 });
 
 check("an unknown address and a bad query get a sane title", () => {
@@ -112,7 +118,7 @@ check("a view name from the address cannot reach Object.prototype, and a long na
 check("a repeated key names the first record, as the page opens it", () => {
   const params = new URLSearchParams("task=A&task=B&view=week");
   assert.equal(params.get("task"), "A", "the page opens the first");
-  assert.equal(fullTitle("/", titleQueryOf(params)), "A · Today · Dodd");
+  assert.equal(fullTitle("/", titleQueryOf(params)), "A · Overview · Dodd");
   assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Work · Tasks · Week · Dodd");
 });
 
@@ -126,14 +132,15 @@ check("the open record is called by its title once the page has read it", () => 
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: "🚲".repeat(50) }), `${"🚲".repeat(39)}… · Work · Tasks · Dodd`, "no half sign at the cut");
 });
 
-check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {
+check("a title names a record only while it is open (Overview, Tasks, Missions, Sessions)", () => {
   // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
-  for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "id", "c1a0de00-0000"], ["/sessions/codex", "id", "c1a0de00-0000"]] as const) {
+  for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "session", "codex:c1a0de00-0000"]] as const) {
     const open = fullTitle(path, { [param]: id });
     const closed = fullTitle(path, {});
     assert.notEqual(open, closed, path);
-    assert.ok(open.includes(id.slice(0, 8)), `${path}: ${open}`);
-    assert.ok(!closed.includes(id.slice(0, 8)), `${path}: ${closed}`);
+    const short = id.replace("codex:", "").slice(0, 8);
+    assert.ok(open.includes(short), `${path}: ${open}`);
+    assert.ok(!closed.includes(short), `${path}: ${closed}`);
   }
 });
 
@@ -178,11 +185,11 @@ check("every PAGE_TITLES entry is a page that exists and the titles are distinct
 });
 
 check("the pages that open records by shallow routing keep their tab title in step", () => {
-  for (const file of ["components/today/TodayView.tsx", "app/tasks/page.tsx", "app/missions/page.tsx", "app/system/page.tsx", "components/sessions/SessionsView.tsx"]) {
+  for (const file of ["app/tasks/page.tsx", "app/missions/page.tsx", "app/system/page.tsx", "app/sessions/page.tsx"]) {
     assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
   }
   assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");
-  assert.match(fs.readFileSync(path.join(APP, "sessions", "[agent]", "page.tsx"), "utf8"), /await searchParams\)/, "a direct load of /sessions/<agent>?id=");
+  assert.match(fs.readFileSync(path.join(APP, "sessions", "page.tsx"), "utf8"), /pageMeta\("\/sessions", await searchParams\)/, "a direct load of /sessions?session=");
 });
 
 check("the error boundaries are titled in the same shape", () => {
@@ -196,7 +203,7 @@ check("the layout and the not-found pages carry titles", () => {
   assert.ok(/template: TITLE_TEMPLATE/.test(layout) && /default: SITE_TITLE/.test(layout), "layout title template");
   assert.ok(fs.readFileSync(path.join(APP, "not-found.tsx"), "utf8").includes("title: NOT_FOUND_TITLES.page"), "not-found.tsx");
   // A dynamic page answers its own metadata before its not-found page is read, so it picks the missing-page title itself.
-  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["sessions/[agent]/page.tsx", "page"]] as const) {
+  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"]] as const) {
     assert.ok(fs.readFileSync(path.join(APP, file), "utf8").includes(`title: NOT_FOUND_TITLES.${key}`), file);
   }
   assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 4);

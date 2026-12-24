@@ -19,7 +19,6 @@ void (async () => {
   const { scaffoldItem } = await import("../lib/capture");
   const { daySpark } = await import("../lib/day-spark");
   const { buildProjects } = await import("../lib/projects-model");
-  const { buildSide } = await import("../lib/data/today-side");
   const { getContentHealth } = await import("../lib/data/content-health");
 
   let passed = 0;
@@ -75,22 +74,38 @@ void (async () => {
     assert.equal(meta.m, "Mission · active · 2026-11-20");
   });
 
-  await check("the side panel counts a question's age from its local day", AHEAD, () => {
-    const at = (when: string) => buildSide({
-      attention: [{ id: "question:Q-1", source: "question", severity: "attention", title: "Ship?", reason: "", href: "/", when }],
-      agentRunning: [], agentReady: [], agentReadyTotal: 0, unreleased: [], releases: [], releaseCheckedAt: null, jobs: null, reportsToday: [], notices: [], today: "2026-11-20",
-    }).flatMap((t) => t.groups).flatMap((g) => g.rows).find((r) => r.id === "question:Q-1")?.age;
-    assert.equal(at("2026-11-19T12:00:00.000Z"), "today", "20 November, 02:00, on Kiritimati");
-    assert.equal(at("2026-11-19T09:00:00.000Z"), "1d");
-    assert.equal(at("2026-11-19"), "1d", "a day written without a time stays as written");
-  });
-
   await check("an old note with no date of its own shows the local day of its file", AHEAD, async () => {
     const note = path.join(root, "content", "inbox", "undated.md");
     fs.writeFileSync(note, "# Undated\n\nBody.\n");
     fs.utimesSync(note, new Date("2026-01-10T12:00:00Z"), new Date("2026-01-10T12:00:00Z"));
     const row = (await getContentHealth()).staleInbox.find((r) => r.id.endsWith("undated.md"));
     assert.equal(row?.date, "2026-01-11");
+  });
+
+  await check("an inbox note's age is counted in the workspace's days, east and west of UTC", AHEAD, async () => {
+    const { contentHealth } = await import("../lib/data/content-health");
+    const { bumpContentGeneration } = await import("../lib/content-watch");
+    const note = (day: string) => fs.writeFileSync(path.join(root, "content", "inbox", `${day}-note.md`), `---\ncaptured: "${day}"\n---\n\nBody.\n`);
+    const realNow = Date.now;
+    /** The age of the note written on `day`, with the clock at `at`; absent: not old yet (14 days or less). */
+    const age = async (zone: string, at: string, day: string) => {
+      process.env.TZ = zone;
+      bumpContentGeneration(); // no list kept from before: the clock here is another one
+      Date.now = () => Date.parse(at);
+      try {
+        return (await contentHealth(() => [])).staleInbox.find((r) => r.id.endsWith(`${day}-note.md`))?.ageDays;
+      } finally {
+        Date.now = realNow;
+      }
+    };
+    note("2026-12-05");
+    note("2026-12-06");
+    // Kiritimati, 20 December, 00:30: UTC still says the 19th.
+    assert.equal(await age(AHEAD, "2026-12-19T10:30:00Z", "2026-12-05"), 15, "east, after its midnight");
+    // Pago Pago, 19 December, 13:30, shortly after UTC's midnight: UTC already says the 20th.
+    assert.equal(await age(BEHIND, "2026-12-20T00:30:00Z", "2026-12-05"), undefined, "west, after UTC's midnight: 14 days");
+    // Pago Pago, 21 December, 00:30.
+    assert.equal(await age(BEHIND, "2026-12-21T11:30:00Z", "2026-12-06"), 15, "west, after its midnight");
   });
 
   fs.rmSync(root, { recursive: true, force: true });

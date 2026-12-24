@@ -292,7 +292,7 @@ same state as `scheduler`. Neither one exposes paths or lease ids.
 - One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid, stale after 60
   minutes). A cron fire and Run now cannot double-run.
 - There are no automatic retries. Three failures in a row put the job on the
-  Today as failing. A run still `running` after 30 minutes shows as stuck.
+  brief as failing. A run still `running` after 30 minutes shows as stuck.
 - At each fire, a switched-off job is skipped without a run row. A paused fire is
   recorded as a skip.
 
@@ -315,6 +315,46 @@ sooner, use **Run now**. Saving a job that is already on settles nothing.
 
 Switching on by editing `dodd.config.yaml` by hand does not settle anything,
 so the passed fire can still run within 15 minutes.
+
+### Reads for the Jobs page
+
+The switch also keeps **on since**: the time a job last went from off to on,
+in the table `job_switches` of `run-state.db`. A job that was on before this
+record, or was switched by editing the file, has no date (or keeps an older
+one); none is guessed from the run history. The date can also be older than the
+last switch in two cases: the job was switched in an older Dodd after going
+back to it, or the run database was locked during a switch.
+
+Four routes only read, with the same access as the other job reads. Each names
+what it can't read instead of showing it as empty; `facts` counts the folders of
+job definitions it isn't allowed to look into.
+
+| Route | What |
+| --- | --- |
+| `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). After an edit of a definition they go by the one the scheduler runs until the restart, as the list does. |
+| `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. `about` says what the run was (outcome, trigger, start, duration, exit code, cost, error) and `path` where its log file is. It goes by the run history, so a run is found also when the job's definition is broken or gone. |
+| `GET /api/jobs/record?id=<name>` | One job for the panel of System > Jobs: its row, its last 20 runs, since when it is on and the tokens of the last agent run. |
+| `GET /api/jobs/outside` | What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
+
+The outside schedules come from the files the tools' own apps write, and only
+these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
+(not Cowork, cloud routines or a session's own `/loop`), Codex's
+`automations/<id>/automation.toml` and `sqlite/codex.db`, and T3 Code's
+`userdata/statev2.sqlite`. A shared or staging workspace reads none of them.
+The files' formats belong to the tools and can change; a form Dodd doesn't know
+shows as `unreadable`. A schedule whose rule Dodd doesn't understand as a whole
+reads "Custom schedule" and gets no next run worked out here. A linked folder of
+an account or an automation is not followed, and what is in it is not named.
+
+Reading makes no file in a tool's folder. A database (with its `-wal` or
+`-journal`) of up to 64 MB is copied to a private temporary folder, read there
+and removed, so the tool's own file is never opened as a database. A larger one
+is read where it lies: through a read-only connection while its `-wal` and `-shm`
+both stand, as unchangeable while it is closed, and not at all after a crash,
+until the tool has been started once. The read-only connection leaves its mark as
+a reader in the `-shm`, as every reader does. In one rare case a file can appear: a large
+database whose tool closes at the very moment it is opened keeps an empty `-wal`
+and a `-shm` until the tool next closes it.
 
 ## State and logs
 

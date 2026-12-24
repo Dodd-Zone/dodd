@@ -31,11 +31,15 @@ export interface SessionRow {
   startedAt: string | null;
   lastAt: string | null;
   live: boolean;
+  /** "failed": the run of a job that failed. */
+  outcome: "failed" | null;
   /** The time between messages, pauses over 30 minutes left out; null: unknown. */
   activeMs: number | null;
   /** Links that exist: the task that lists the session, the mission whose log names it, and the project of either. */
   project: string | null;
   task: string | null;
+  /** What the owner calls the task: its key, where it has one. */
+  taskKey: string | null;
   mission: string | null;
   /** Always null in the list: a subagent stands only below its parent. */
   parent: string | null;
@@ -54,7 +58,7 @@ export interface SessionList {
   /** All sessions, whatever the filters say. */
   all: number;
   /** What could not be read; the rest is shown. */
-  sources: { where: SessionWhere | "logs"; reason: string }[];
+  sources: { where: SessionWhere | "logs" | "tasks"; reason: string }[];
   /** "Searched N of M sessions", over the sessions the filters show. Null without a search. */
   search: { searched: number; of: number; building: boolean; reason: string | null } | null;
 }
@@ -152,8 +156,8 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
   const by = query.by ?? "me";
   const isLive = (at: string | null) => !!at && now - Date.parse(at) < LIVE_MS;
   const childLive = (c: Pick<FoundChild, "lastAt" | "outcome">) => c.outcome === null && isLive(c.lastAt);
-  // A session whose subagent works is at work, also when it only waits for it.
-  const live = (s: Pick<FoundSession, "lastAt" | "children">) => isLive(s.lastAt) || s.children.some(childLive);
+  // A session whose subagent works is at work, also when it only waits for it. A run that failed is over, however short ago.
+  const live = (s: Pick<FoundSession, "lastAt" | "outcome" | "children">) => s.outcome === null && (isLive(s.lastAt) || s.children.some(childLive));
   const shown = found.filter((s) =>
     (by === "all" || s.startedBy === (by === "agents" ? "agent" : "me"))
     && (!query.where?.length || query.where.includes(s.where))
@@ -169,7 +173,7 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
     rows: page.map(({ key, sessionId, children, ...s }) => ({
       ...s,
       id: `${s.where}:${sessionId}`,
-      live: live({ lastAt: s.lastAt, children }),
+      live: live({ ...s, children }),
       activeMs: index.activeMs(key),
       parent: null,
       children: children.map(({ key: childKey, ...c }) => ({ ...c, live: childLive(c), activeMs: index.activeMs(childKey), ...hit(childKey) })),

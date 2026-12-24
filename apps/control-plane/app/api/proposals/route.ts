@@ -1,4 +1,4 @@
-// POST /api/proposals  body { cid, action, title?, summary?, into?, force?, note?, expected?, expectedInto?, expectedText? }
+// POST /api/proposals  body { cid, action, title?, summary?, into?, force?, again?, note?, expected?, expectedInto?, expectedText? }
 //   preview the issue text "issue" would post, the repo, and the leak scan's findings
 //   issue   opens a GitHub issue in the core repo from the proposal (title and summary
 //           edits applied). An owner click only: a request that is not the dashboard
@@ -6,6 +6,8 @@
 //           agent can never post, and so never force. The text is leak-scanned first:
 //           on a work install any finding refuses (422); elsewhere the first try
 //           returns 409 with the findings, and a second click with force: true posts it.
+//           While an earlier attempt has no recorded result (the issue may exist), 409 with
+//           `again`, the attempt's id: sent back after the owner has confirmed it, it posts.
 //   task    makes a Dodd task (project: the source mission) and records its id
 //   lesson  queues it as a lesson candidate (decided in Review)
 //   merge   folds it into proposal `into` (its mentions count for that one)
@@ -84,11 +86,13 @@ async function decide(req: Request) {
         if (expected && !expectedText) return NextResponse.json({ error: "expectedText (from the preview that was read) is required with expected" }, { status: 400 });
         const inst = instanceOf();
         try {
-          const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name, expected, expectedText });
+          const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name, expected, expectedText, again: str(body.again) });
           log.info("proposal issue opened", { cid, url: r.outcome?.ref });
           return NextResponse.json(r);
         } catch (e) {
           const msg = (e as Error).message;
+          const unknown = e as { code?: string; attempt?: string };
+          if (unknown.code === "POSTING_UNKNOWN") return NextResponse.json({ error: msg, again: unknown.attempt }, { status: 409 });
           if (/work install/.test(msg)) return NextResponse.json({ error: msg }, { status: 422 });
           if (/confirm to post anyway/.test(msg)) return NextResponse.json({ error: msg, needsConfirm: true }, { status: 409 });
           throw e;

@@ -1,16 +1,11 @@
-// Self-test for Today's work plan (lib/data/today-plan.ts) and side panel
-// (lib/data/today-side.ts). Both are pure: fixtures only, no workspace.
+// Self-test for the work plan (lib/data/today-plan.ts: the week of Tasks, and which task a live session works on) and for the
+// links that a count opens on Tasks. Pure: fixtures only, no workspace.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
 import { buildBrief, type Task } from "@dodd/tasks";
 import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
-import { buildSide, type SideInput } from "../lib/data/today-side.ts";
-import { groupTasks } from "../lib/tasks-view.ts";
 import { tasksAt } from "./lib/tasks-at.ts";
 import { countScope, projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
-import type { AttentionItem } from "../lib/data/attention.ts";
-import { buildAgenda } from "../lib/data/today-agenda.ts";
-import { answersOf, decisionIdOf, isShortAnswer } from "../lib/today-answer.ts";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -90,7 +85,7 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
     assert.deepEqual(opened(plan.links.overdue), plan.overdue.map((t) => t.id).sort());
     assert.equal(plan.load.overdue, opened(plan.links.overdue).length);
   });
-  check("overdue including waiting or blocked is its own scope: it holds the waiting task Today leaves out", () => {
+  check("overdue including waiting or blocked is its own scope: it holds the waiting task the plan leaves out", () => {
     assert.deepEqual(tasksAt("/tasks?scope=overdue", all, TODAY).map((t) => t.title).sort(), ["late 13", "late 6", "waiting late"]);
   });
   check("in progress counts every started task, late ones too, and its link opens them", () => {
@@ -128,10 +123,6 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
     assert.deepEqual([listedBy("/tasks?project=APP"), listedBy("/tasks?unfiled=1")], [["app", "old app"], ["unfiled"]]);
     assert.deepEqual(listedBy(scopeHref("open", { unfiled: true })), ["unfiled"]);
   });
-  check("group by project puts an alias's tasks in its project's lane", () => {
-    const lanes = groupTasks(px, "project", { statuses: [], priorities: [], projects: choices });
-    assert.deepEqual(lanes.map((g) => [g.id, g.tasks.length]), [["APP", 2], ["misc", 1], ["", 1]]);
-  });
 }
 
 // ---------------------------------------------------------------- live sessions
@@ -157,82 +148,18 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
   check("live: idle sessions and closed tasks are not live", () => assert.ok(!m.has(closed.id) && m.size === 3));
 }
 
-// ---------------------------------------------------------------- side
-const att = (f: Partial<AttentionItem> & { id: string; source: string }): AttentionItem => ({ severity: "attention", title: f.id, reason: "", href: "/", ...f });
-const base: SideInput = {
-  attention: [
-    att({ id: "task:T-0001:overdue", source: "tasks" }),
-    att({ id: "question:Q-1", source: "question", title: "PR merged, mark done?", reason: "asked by T-0002", actions: [{ label: "Yes", post: { url: "/a" } }] }),
-    att({ id: "github:reviews", source: "github", title: "4 pull requests awaiting review" }),
-    att({ id: "lesson:a:recurred", source: "lessons", title: "Lesson A" }),
-    att({ id: "lesson:b:recurred", source: "lessons", title: "Lesson B" }),
-    att({ id: "sessions:untracked", source: "sessions", severity: "notice", title: "59 untracked sessions" }),
-  ],
-  agentRunning: [],
-  agentReady: [],
-  agentReadyTotal: 0,
-  unreleased: [{ name: "dodd-acme", count: 2, base: "0.8.0", prepared: null, titles: ["#22 a", "#21 b"] }, { name: "dodd-core", count: 0, base: "0.28.0", prepared: null, titles: [] }],
-  releases: [],
-  releaseCheckedAt: "2026-11-12T08:44:00Z",
-  jobs: { on: 15, failing: 0 },
-  reportsToday: ["tc-sync-health-check"],
-  notices: [{ at: "2026-11-12T08:32:00Z", kind: "release.done", text: "Core 0.28.0 is released" }],
-  today: TODAY,
-};
-const tabs = buildSide(base);
-const tab = (id: string) => tabs.find((t) => t.id === id)!;
-const groupIds = (id: string) => tab(id).groups.map((g) => `${g.id}:${g.rows.length}`);
-
-check("tasks never reach the side panel", () => assert.ok(!tabs.some((t) => t.groups.some((g) => g.rows.some((r) => r.id.startsWith("task:"))))));
-check("needs you: decide, review, then a calm empty Broken", () => assert.deepEqual(groupIds("need"), ["decide:1", "review:1", "broken:0"]));
-check("a question keeps its buttons always visible and links its task", () => {
-  const q = tab("need").groups[0].rows[0];
-  assert.equal(q.always, true);
-  assert.equal(q.task, "T-0002");
-});
-check("a failing job puts Broken first and turns the tab red", () => {
-  const t = buildSide({ ...base, attention: [...base.attention, att({ id: "job:ci:failing", source: "jobs", severity: "critical" })] });
-  assert.equal(t[0].groups[0].id, "broken");
-  assert.equal(t[0].tone, "danger");
-});
-check("a broken task file is the one task row the panel shows", () => {
-  const rows = ["task:T-0099:broken", "task:T-0098:overdue"].map((id) => att({ id, source: "tasks", severity: "attention" }));
-  const t = buildSide({ ...base, attention: rows });
-  assert.deepEqual(t.flatMap((x) => x.groups.flatMap((g) => g.rows.filter((r) => r.id.startsWith("task:")).map((r) => `${g.id} ${r.id}`))), ["broken task:T-0099:broken"]);
-});
-check("dodd: release ready, cleanup, learning loop, FYI folded", () => {
-  // Cleanup holds untracked sessions only: worktrees are the Worktrees pack's (Needs you, when one needs the owner).
-  assert.deepEqual(groupIds("dodd"), ["release:1", "cleanup:1", "learning:1", "fyi:2"]);
-  assert(!JSON.stringify(tab("dodd")).includes("safe to remove"), "no worktree cleanup row");
-  assert.equal(tab("dodd").groups.at(-1)!.fyi, true);
-});
-check("recurred lessons fold into one row that lists them", () => assert.deepEqual(tab("dodd").groups[2].rows[0].expand, ["Lesson A", "Lesson B"]));
-check("nothing unreleased says so once, quietly", () => {
-  const t = buildSide({ ...base, unreleased: [{ name: "dodd-core", count: 0, base: "0.28.0", prepared: null, titles: [] }] });
-  assert.equal(t[2].groups[0].rows[0].id, "release:current");
-});
-check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.deepEqual(tabs.map((t) => t.tone), ["accent", "none", "accent"]));
-
 {
-  // The Agents panel's ready preview, its "and N more" total and that row's link are one scope: `ready`.
-  // A ready task that the plan files as overdue used to drop out of the preview while the total kept it,
-  // and the link opened bare /tasks.
+  // The ready preview, its total and the link are one scope: `ready`. A ready task that the plan files as overdue is in all three.
   const brief = "## Brief\nDo it.";
   const readyLate = task({ title: "ready late", owner: "ai", body: brief, due: "2026-11-01" });
   const readyA = task({ title: "ready a", owner: "ai", body: brief });
   const readyB = task({ title: "ready b", owner: "ai", body: brief });
   const ready = [readyLate, readyA, readyB, task({ title: "mine", owner: "me" })];
   const p = buildWorkPlan(ready, TODAY, [], { openLimit: 2 });
-  const side = buildSide({ ...base, agentReady: p.agent, agentReadyTotal: p.readyTotal });
-  const rows = side.find((t) => t.id === "agents")!.groups.flatMap((g) => g.rows).filter((r) => r.id.startsWith("ready:"));
-  const more = rows.find((r) => r.id === "ready:more")!;
-  const opens = (href: string) => tasksAt(href, ready, TODAY).map((t) => t.id).sort();
   check("agents: the ready preview is the ready scope, overdue ones included, most urgent first", () => assert.deepEqual(p.agent.map((t) => t.title), ["ready late", "ready a"]));
-  check("agents: the ready total is the scope's count and the more row opens exactly those records", () => {
+  check("agents: the ready total is the scope's count, and its link opens exactly those records", () => {
     assert.equal(p.readyTotal, 3);
-    assert.equal(more.title, "and 1 more ready");
-    assert.equal(more.actions[0].href, scopeHref("ready"));
-    assert.equal(opens(more.actions[0].href!).length, p.readyTotal);
+    assert.equal(tasksAt(scopeHref("ready"), ready, TODAY).length, p.readyTotal);
   });
 }
 
@@ -246,61 +173,7 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
 }
 
 {
-  // Today's Open agenda (frame 0111): Now is the first of the plan, "All open" groups the rest without it,
-  // the other views are flat and include it; a short question is one tap (Q91), a long one opens a sheet.
-  const agenda = buildAgenda(plan);
-  check("agenda: Now is the first overdue, and All open leaves it out", () => {
-    assert.equal(agenda.now?.title, "late 13");
-    assert.ok(!agenda.groups.all.some((g) => g.tasks.some((t) => t.id === agenda.now?.id)));
-  });
-  check("agenda: All open keeps the plan's groups, waiting or blocked folded last", () => {
-    assert.deepEqual(agenda.groups.all.map((g) => [g.id, g.folded ?? false]), [["overdue", false], ["doing", false], ["open", false], ["stuck", true]]);
-  });
-  check("agenda: the view counts match their rows", () => {
-    for (const v of agenda.views.filter((x) => x.id !== "all")) assert.equal(v.count, agenda.groups[v.id].reduce((n, g) => n + g.tasks.length, 0), v.id);
-  });
-  check("agenda: Planned today is a planned day on or before today", () => {
-    assert.deepEqual(agenda.groups.planned.flatMap((g) => g.tasks.map((t) => t.title)), ["due fri"]);
-  });
-  // V60-13 and V60-54: each count is the records its name says, from the scope Tasks and the Board use.
-  const brief = "## Brief\nDo it.";
-  const counted = [
-    ...Array.from({ length: 7 }, (_, i) => task({ title: `plan check ${i + 1}`, scheduled: TODAY, priority: "p3" })),
-    task({ title: "pick a" }), task({ title: "pick b" }),
-    task({ title: "agent planned", owner: "ai", body: brief, scheduled: TODAY }),
-    task({ title: "later", scheduled: "2026-12-01" }),
-    task({ title: "on hold", status: "waiting" }),
-    task({ title: "stuck", status: "blocked", category: "blocked" } as Partial<Task> & { title: string }),
-    task({ title: "closed", status: "done", category: "closed" } as Partial<Task> & { title: string }),
-  ];
-  const cPlan = buildWorkPlan(counted, TODAY, []);
-  const cAgenda = buildAgenda(cPlan);
-  const view = (id: string) => cAgenda.views.find((v) => v.id === id)!;
-  check("agenda: Planned today lists every planned task, not only the top five picks", () => {
-    const planned = cAgenda.groups.planned.flatMap((g) => g.tasks.map((t) => t.title)).sort();
-    assert.deepEqual(planned, [...Array.from({ length: 7 }, (_, i) => `plan check ${i + 1}`), "agent planned"].sort());
-    assert.equal(view("planned").count, 8);
-  });
-  check("agenda: All open is the Tasks page's open count; the cut is named with what is not listed", () => {
-    assert.equal(view("all").count, tasksAt("/tasks", counted, TODAY).length);
-    assert.equal(view("all").count, 13);
-    // The header the page renders: the five picks are the four rows plus the one Now shows.
-    const canWork = cAgenda.groups.all.find((g) => g.id === "open")!;
-    assert.equal(`${canWork.title} · ${canWork.tasks.length} · ${canWork.detail}`, "Can work on · 4 · top 5 of 9, 1 shown as Now");
-    const withLate = buildAgenda(buildWorkPlan([task({ title: "late", due: "2026-11-01" }), ...counted], TODAY, [])).groups.all.find((g) => g.id === "open")!;
-    assert.equal(`${withLate.title} · ${withLate.tasks.length} · ${withLate.detail}`, "Can work on · 5 · top 5 of 9", "Now is the overdue task, not a pick");
-    assert.equal(cAgenda.omitted?.count, 6);
-    assert.equal(cAgenda.omitted?.text, "Showing 7 of 13 open tasks. Not listed here: 4 more you can work on beyond the top 5, and 2 ready for an agent or planned for a later day.");
-    assert.equal(cAgenda.omitted?.href, scopeHref("open"));
-    assert.equal(buildAgenda(buildWorkPlan([task({ title: "only" })], TODAY, [])).omitted, null, "nothing cut, nothing said");
-  });
-  check("agenda: the combined filter says so and splits into the Board's Waiting and Blocked", () => {
-    assert.equal(view("blocked").label, "Waiting or blocked");
-    assert.equal(view("blocked").count, countScope(counted, "waiting", TODAY) + countScope(counted, "blocked", TODAY));
-    assert.equal(cAgenda.groups.blocked[0].detail, `${countScope(counted, "waiting", TODAY)} waiting · ${countScope(counted, "blocked", TODAY)} blocked`);
-    assert.equal(cAgenda.groups.blocked[0].detail, "1 waiting · 1 blocked");
-  });
-  check("agenda: Planned today, the brief and /tasks?scope=planned count the same tasks, in any open status", () => {
+  check("planned: the brief and /tasks?scope=planned count the same tasks, in any open status", () => {
     const st = (status: string, category: string) => ({ status, category }) as Partial<Task>;
     const mixed = [
       task({ title: "todo today", scheduled: TODAY }),
@@ -311,29 +184,10 @@ check("tab tones: needs you and dodd have actions, agents is FYI", () => assert.
       task({ title: "tomorrow", scheduled: "2026-11-13" }),
       task({ title: "done today", scheduled: TODAY, ...st("done", "closed") }),
     ];
-    const agendaCount = buildAgenda(buildWorkPlan(mixed, TODAY, [])).views.find((v) => v.id === "planned")!.count;
     const brief = buildBrief({ now: new Date(`${TODAY}T12:00:00`), tasks: mixed, decisions: [], missions: [], jobs: [], paused: false, untracked: null, needsYou: [], source: "selftest" });
     const briefCount = Number(/^Planned for today: (\d+)/m.exec(brief)?.[1]);
     const listed = tasksAt("/tasks?scope=planned", mixed, TODAY).length;
-    assert.deepEqual([agendaCount, briefCount, listed], [5, 5, 5], brief);
-  });
-  check("answers: two or three options of a few words are short; long or many are not", () => {
-    assert.ok(isShortAnswer(["yes", "no", "later"]));
-    assert.ok(isShortAnswer(["Friday", "wait"]));
-    assert.ok(!isShortAnswer(["Hot tier for 30 days, then cool", "Cool tier from day one (cheaper, slower restore)"]));
-    assert.ok(!isShortAnswer(["a", "b", "c", "d"]));
-    assert.ok(!isShortAnswer([]));
-  });
-  check("answers: the options leave out Other... and Dismiss, and the decision id comes from the URL", () => {
-    const url = "/api/decisions/Q%2D7";
-    const actions = [
-      { label: "yes", post: { url: `${url}/answer`, body: { choice: "yes" } } },
-      { label: "Other...", post: { url: `${url}/answer` }, input: { field: "choice", placeholder: "Your answer" } },
-      { label: "Dismiss", post: { url: `${url}/withdraw` } },
-    ];
-    assert.deepEqual(answersOf(actions).map((a) => a.label), ["yes"]);
-    assert.equal(decisionIdOf(actions), "Q-7");
-    assert.equal(decisionIdOf([{ label: "Open", href: "/x" }]), null);
+    assert.deepEqual([briefCount, listed], [5, 5], brief);
   });
 }
 

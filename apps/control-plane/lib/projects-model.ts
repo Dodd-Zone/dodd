@@ -64,7 +64,10 @@ export interface ProjectCard {
   closed: number;
   late: number;
   dueToday: number;
-  questions: number;
+  /** What waits for the owner (`ProjectInput.waiting`); null: not known. */
+  questions: number | null;
+  /** More may wait than `questions` says: something could only be read in part. */
+  atLeast?: boolean;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
   missions: ProjectMission[];
@@ -103,6 +106,9 @@ export interface ProjectInput {
   /** Recorded session logs, each under the mission folder it was filed in, with the time it was logged. */
   sessions: readonly { id: string; title: string; mission: string; mtime: number }[];
   questions: readonly { id: string; question: string; taskId?: string | null }[];
+  /** What waits for the owner in a project, everything that does and not only questions (lib/data/projects.ts).
+   *  Without it: the open questions of the project's tasks. */
+  waiting?: (key: string) => Pick<ProjectCard, "questions" | "atLeast">;
   today: string;
 }
 
@@ -155,7 +161,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
       closed: mine.filter((t) => !isOpen(t)).length,
       late: mine.filter((t) => isOverdue(t, today)).length,
       dueToday: mine.filter((t) => isDueToday(t, today)).length,
-      questions: questionsOf(key).length,
+      ...(input.waiting?.(key) ?? { questions: questionsOf(key).length }),
       // A task of another project can belong to one of its missions.
       lastActivity: Math.max(recentWork(key)[0]?.when ?? 0, ...missions.map((m) => m.lastActivity)) || null,
       missions,

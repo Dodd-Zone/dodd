@@ -14,11 +14,14 @@ import type { ManifestRecord } from "@dodd/core-lib/project-identity";
 import { approvedApp } from "@dodd/project-context/project-views";
 import { projectPath, readProjectFile, ProjectFileError } from "@dodd/project-context/project-files";
 import { kitAssets } from "@dodd/view-kit";
+import { pausedLine } from "@/lib/review-paused";
 
 export const REPORT_MAX_BYTES = 1024 * 1024;
 export const KIT_CSS_MAX_BYTES = 64 * 1024;
 /** Tab ids a project file can never take. */
 export const RESERVED_TABS = new Set(["overview", "tasks", "missions", "roadmaps", "context", "settings", "configuration", "access", "app"]);
+/** The ones a project could take until 0.65: its page keeps its place under another id. */
+const TAKEN_LATER = new Set(["missions", "roadmaps", "context", "configuration"]);
 const TAB_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export interface Mount {
@@ -28,10 +31,15 @@ export interface Mount {
   path: string;
   state: "ok" | "unavailable";
   reason?: string;
+  /** There is no such file; else it is there and can't be shown. */
+  missing?: boolean;
   provenance?: { sha256: string; bytes: number; modifiedAt: string };
+  /** The id it had in project.yaml or by its file name, where that is now the name of one of Dodd's own tabs. */
+  was?: string;
 }
 
 const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const provenanceOf = ({ bytes, modifiedAt }: { bytes: Buffer; modifiedAt: string }) => ({ sha256: sha256(bytes), bytes: bytes.length, modifiedAt });
 const reasonOf = (error: unknown) => {
   const code = error instanceof ProjectFileError ? error.code : "unreadable";
   return ({ missing: "The file does not exist.", linked: "The path runs through a link; links are not followed.", outside: "The path leaves the project folder.",
@@ -42,23 +50,30 @@ const reasonOf = (error: unknown) => {
 function mount(dir: string, id: string, label: string, relative: string): Mount {
   try {
     if (!relative.endsWith(".html")) throw new ProjectFileError("invalid");
-    const { bytes, modifiedAt } = readProjectFile(dir, relative, REPORT_MAX_BYTES);
-    return { id, label, path: relative, state: "ok", provenance: { sha256: sha256(bytes), bytes: bytes.length, modifiedAt } };
+    return { id, label, path: relative, state: "ok", provenance: provenanceOf(readProjectFile(dir, relative, REPORT_MAX_BYTES)) };
   } catch (error) {
-    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error) };
+    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error), missing: error instanceof ProjectFileError && error.code === "missing" };
   }
 }
 
 /**
  * The report tabs of a project, in order: `ui.nav[]` as written, then every other `*.html`
  * in the project folder or its `views/` folder by name. Reserved ids are not mounted and are
- * listed in `refused`.
+ * listed in `refused`, except those that were free until 0.65.
  */
 export function projectMounts(workspaceRoot: string, record: ManifestRecord): { mounts: Mount[]; refused: { id: string; path: string; reason: string }[] } {
   const dir = path.join(workspaceRoot, record.directory);
   const mounts: Mount[] = [], refused: { id: string; path: string; reason: string }[] = [];
   const taken = new Set<string>(), used = new Set<string>();
+  const written = new Set((record.manifest.ui?.nav ?? []).map((nav) => nav.id));
   for (const nav of record.manifest.ui?.nav ?? []) {
+    if (TAKEN_LATER.has(nav.id) && !taken.has(nav.id)) {
+      let id = `${nav.id}-page`;
+      for (let n = 2; written.has(id); n++) id = `${nav.id}-page-${n}`;
+      taken.add(nav.id).add(id); used.add(nav.path);
+      mounts.push({ ...mount(dir, id, nav.label, nav.path), was: nav.id });
+      continue;
+    }
     if (RESERVED_TABS.has(nav.id) || !TAB_ID.test(nav.id) || taken.has(nav.id)) { refused.push({ id: nav.id, path: nav.path, reason: RESERVED_TABS.has(nav.id) ? "reserved tab id" : "duplicate or invalid tab id" }); continue; }
     taken.add(nav.id); used.add(nav.path);
     mounts.push(mount(dir, nav.id, nav.label, nav.path));
@@ -75,8 +90,9 @@ export function projectMounts(workspaceRoot: string, record: ManifestRecord): { 
       const base = `${folder ? `${folder}-` : ""}${name.slice(0, -5)}`.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 60) || "page";
       let id = base;
       for (let n = 2; RESERVED_TABS.has(id) || taken.has(id); n++) id = `${base}-${n}`;
-      taken.add(id);
-      mounts.push(mount(dir, id, name, relative));
+      const was = TAKEN_LATER.has(base) && !taken.has(base) ? base : undefined;
+      taken.add(base).add(id);
+      mounts.push({ ...mount(dir, id, name, relative), ...(was ? { was } : {}) });
     }
   }
   return { mounts, refused };
@@ -139,14 +155,39 @@ export function errorDocument(title: string, reason: string): { html: string; ha
   return { html: `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>${text(title)}</title><style>${css}</style></head><body><main role="alert" data-error><h1>${text(title)}</h1><p>${text(reason)}</p></main></body></html>\n`, hashes: [] };
 }
 
-/** A report tab's document, or why it cannot be shown. */
-export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string): { ok: true; html: string; hashes: string[] } | { ok: false; status: number; reason: string } {
+/** The tag of a script that only holds data. */
+const HOLDS_DATA = /\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-))/i;
+/** Whether a report brings a script that would run elsewhere: here none does, so what it draws is missing. Read once from start to end. */
+export function bringsScript(markup: string): boolean {
+  const next = /<!--|<script\b[^>]*/gi, end = /<\/script/gi;
+  for (let found; (found = next.exec(markup)); ) {
+    if (found[0] === "<!--") {
+      const close = markup.indexOf("-->", found.index + 2); // "<!-->" is a whole comment
+      if (close < 0) return false;
+      next.lastIndex = close + 3;
+    } else {
+      if (!HOLDS_DATA.test(found[0])) return true;
+      end.lastIndex = next.lastIndex;
+      if (!end.test(markup)) return false;
+      next.lastIndex = end.lastIndex;
+    }
+  }
+  return false;
+}
+/** What a document is made of: another one needs a new frame. */
+export const versionOf = (html: string) => sha256(html);
+
+export interface ReportDocument { ok: true; html: string; hashes: string[]; version: string; provenance: NonNullable<Mount["provenance"]>; ownScript: boolean; kitNotice?: string }
+
+/** A report tab's document and what is said about it, from one reading of its file, or why it cannot be shown. `version`: only this one. */
+export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string, version?: string | null): ReportDocument | { ok: false; status: number; reason: string } {
   const found = projectMounts(workspaceRoot, record).mounts.find((m) => m.id === tab);
   if (!found) return { ok: false, status: 404, reason: "No such tab." };
   if (found.state !== "ok") return { ok: false, status: 409, reason: found.reason ?? "Unavailable." };
-  const markup = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES).bytes.toString("utf8");
-  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kitOverride(workspaceRoot).css });
-  return { ok: true, ...doc };
+  const file = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES), markup = file.bytes.toString("utf8"), kit = kitOverride(workspaceRoot);
+  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kit.css }), is = versionOf(doc.html);
+  if (version && version !== is) return { ok: false, status: 409, reason: "The report has changed since this page was read." };
+  return { ok: true, ...doc, version: is, provenance: provenanceOf(file), ownScript: bringsScript(markup), kitNotice: kit.notice };
 }
 
 /** The app's document from the approved objects only; `rev` must be the approved digest. */
@@ -162,11 +203,11 @@ export function appDocument(workspaceRoot: string, record: ManifestRecord, rev: 
   } catch { return { ok: false, status: 409, reason: appReason("damaged") }; }
 }
 
-/** The one notice the Overview shows when the app cannot run (4.9). */
+/** Why the app's document is refused (4.9). The page says it in its own words (lib/project-access.ts). */
 export function appReason(status: string): string {
   return ({
-    none: "Project apps are paused on this machine until the current set is approved on /review/activation.",
-    corrupt: "The activation state is damaged, so no project app runs.",
+    none: pausedLine("activation", false),
+    corrupt: pausedLine("activation", true),
     unapproved: "This app has not been approved. Review it on /review/activation.",
     damaged: "The approved copy of this app is damaged, so it does not run.",
     invalid: "The approved view.yaml is not valid, so the app does not run.",

@@ -8,19 +8,18 @@
 // Building the new page or deleting the old one is all a slice does; nobody edits a row or switches it on.
 // The rows run in order and the first match wins, so a record comes before its list.
 // An old query on an address that stays (/tasks?scope=overdue) is the page's own: lib/old-addresses.ts.
+// An address whose new one depends on what the workspace holds is a route under app/: app/library/project-context/route.ts.
 // Pinned by scripts/redirects.selftest.ts, which follows every row in both worlds. Plain ESM: Next reads it as is.
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** A project's key, as every project file and the task settings write it. */
-const KEY = "[A-Z][A-Z0-9]{1,9}";
 const has = (key, value) => ({ type: "query", key, ...(value ? { value } : {}) });
 
 // The page files the rows ask for.
 const TASK = "tasks/[id]/page.tsx";
 const MISSION = "missions/[slug]/page.tsx";
-const LIBRARY_ITEM = "library/item/[...id]/page.tsx";
+const LIBRARY_ITEM = "(library)/library/item/[...id]/page.tsx";
 const REVIEW_ITEM = "review/[kind]/[...id]/page.tsx";
 const LESSONS = "review/lessons/page.tsx";
 const UPDATES = "review/updates/page.tsx";
@@ -37,7 +36,7 @@ export const ROWS = [
   { from: "/tasks/:id((?!settings$)[^/]+)", to: "/tasks?task=:id", without: TASK },
   { from: "/missions/:slug", to: "/missions?mission=:slug", without: MISSION },
   { from: "/library/item/:id(.+)", to: "/library?item=:id", without: LIBRARY_ITEM },
-  { from: "/review/question/:id", to: "/?question=:id", without: REVIEW_ITEM }, // questions are answered on Today
+  { from: "/review/question/:id", to: "/?question=:id", without: REVIEW_ITEM }, // "/" leads a question on to its page (lib/old-addresses.ts)
   { from: "/review/lesson/:id", to: "/review/lessons?lesson=:id", without: REVIEW_ITEM },
   { from: "/review/candidate/:id", to: "/review?kind=candidate&item=candidate::id", without: REVIEW_ITEM },
   { from: "/review/update/:project/:id", to: "/review/updates?project=:project&proposalId=:id", without: REVIEW_ITEM },
@@ -65,11 +64,11 @@ export const ROWS = [
   { from: "/review/activation", to: "/review?kind=activation", without: ACTIVATION },
   { from: "/library/proposals", has: [has("idea", "(?<id>.+)")], to: "/review?kind=proposal&item=proposal::id", without: PROPOSALS },
   { from: "/library/proposals", to: "/review?kind=proposal", without: PROPOSALS },
-  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id" },
-  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`)], to: "/projects/:project?tab=context" },
-  { from: "/library/project-context", to: "/projects" },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
+  // The list calls it by its whole name.
+  { from: "/sessions/claude", has: [has("id", "(?<id>.+)")], to: "/sessions?session=claude-code::id", without: AGENT },
+  { from: "/sessions/claude", to: "/sessions?where=claude-code", without: AGENT },
   { from: "/sessions/:agent", has: [has("id", "(?<id>.+)")], to: "/sessions?where=:agent&session=:agent::id", without: AGENT },
   { from: "/sessions/:agent", to: "/sessions?where=:agent", without: AGENT },
   { from: "/status", to: "/system?tab=versions" },

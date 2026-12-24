@@ -2,8 +2,8 @@
 
 // The phone shell (760px and below; app/styles/dodd-phone.css shows it, dodd-rail.css hides the menu): a
 // tab bar fixed along the bottom, over the safe area (component sheet 0009,
-// frame 0039), and the More sheet: Today, Review with
-// its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
+// frame 0039), and the More sheet: Overview, Review with
+// its count, Capture, Work, More (Overview, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
 // More (frame 0186) starts with the actions a phone would otherwise lose,
@@ -38,7 +38,7 @@ interface Common {
   current: string;
   /** The page inside it, when there is one. */
   currentPage: string;
-  /** Live counts per page id (Inbound, Versions and updates); hidden when null or 0. */
+  /** Live counts per page id (Inbox, Inbound, Versions and updates); hidden when null or 0. */
   badges: Record<string, number | null>;
   packs: PhonePackGroup[];
   /** The workspace owner's name (identity card). */
@@ -48,6 +48,13 @@ interface Common {
   /** The workspace counts at the foot of More (null: not arrived yet; a null count: the source could not be read). */
   counts: { unreadReports: number | null; activeMissions: number | null } | null;
 }
+
+/** What the number beside a page of More counts, by the page's id. */
+const COUNTED: Record<string, (n: number) => string> = {
+  waiting: () => "waiting for a decision",
+  inbound: () => "waiting in Inbound",
+  versions: (n) => (n === 1 ? "release waiting" : "releases waiting"),
+};
 
 const count = (n: number | null, one: string, many: string) => (n == null ? `? ${many}` : `${n} ${n === 1 ? one : many}`);
 
@@ -143,7 +150,12 @@ export function MoreSheet({
                     <Link href={e.href} className="phone-more-row" aria-current={here ? "page" : undefined} onClick={onClose}>
                       <Icon name={e.icon} />
                       <span>{e.label}</span>
-                      {n != null && n > 0 ? <span className="nav-badge" title={`${n}`}>{n > 99 ? "99+" : n}</span> : null}
+                      {n != null && n > 0 ? (
+                        <span className="nav-badge" title={`${n}`}>
+                          <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
+                          <span className="sr-only">{`${n} ${COUNTED[e.id]?.(n) ?? "new"}`}</span>
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -262,6 +274,8 @@ export function PhoneTabs({
               {...shared}
               data-action={t.id}
               data-current={(t.id === "more" && moreCurrent) || undefined}
+              // The page is one of those behind it.
+              aria-current={t.id === "more" && moreCurrent ? "true" : undefined}
               aria-haspopup={t.id === "more" ? "dialog" : undefined}
               aria-expanded={t.id === "more" ? moreOpen : undefined}
               onClick={() => (t.id === "capture" ? onCapture() : setMoreOpen(true))}

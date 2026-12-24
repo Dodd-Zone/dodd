@@ -50,11 +50,6 @@
 /* Pages scroll themselves vertically. Anything wider than its column scrolls
    sideways here rather than being cut off without a sign. */
 .page-container { flex: 1 1 auto; min-height: 0; overflow-x: auto; overflow-y: hidden; position: relative; }
-/* A sideways scroller must be the containing block of what it holds. An
-   absolutely positioned descendant (the .sr-only text in a board card or a
-   register cell) otherwise belongs to .page-container, is not clipped by the
-   scroller, and stretches the page frame (desktop) or the whole .app (phone). */
-.tk-board { position: relative; }
 
 /* ---- The phone's More sheet (components/shell/PhoneTabs.tsx); the tab bar and the phone's top bar are dodd-phone.css ---- */
 .phone-more-backdrop { align-items: flex-end; }

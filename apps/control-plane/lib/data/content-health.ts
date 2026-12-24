@@ -5,7 +5,7 @@ import { cache } from "react";
 import { listSessionFolders, parentLabel } from "@dodd/lessons/session-roots";
 
 import { CONTENT_DIRS, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
-import { localDate } from "@dodd/tasks/derive";
+import { daysBetween, localDate } from "@dodd/tasks/derive";
 import { auditRoadmaps, type RoadmapHealthProblem } from "@dodd/roadmaps";
 import { contentModel } from "@/lib/content-model";
 import { readDoc } from "@/lib/data/doc-cache";
@@ -28,7 +28,7 @@ import "@/lib/workspace-settings"; // the workspace names its acronyms before ti
 //    (@dodd/lessons/session-roots).
 //  - The wiki-link name index. Resolving against the renderer's own index
 //    (lib/links.ts) is what keeps "broken" here identical to the links the
-//    Reader draws as broken. Rebuilding the keys locally would drift.
+//    Library says lead nowhere. Rebuilding the keys locally would drift.
 
 /** Inbox items older than this are flagged. */
 const STALE_DAYS = 14;
@@ -84,18 +84,14 @@ export interface HealthReport {
 
 // ---------------------------------------------------------------- helpers
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Age is measured from the document's own date, not its mtime: a checkout
- *  or a bulk edit touches every file and would make the whole tier look new. */
+ *  or a bulk edit touches every file and would make the whole tier look new.
+ *  It counts the workspace's calendar days, as olderThanDays does. */
 function ageOf(item: Item, now: number): { date: string; ageDays: number } {
   const written = /^\d{4}-\d{2}-\d{2}/.test(item.date || "") ? item.date.slice(0, 10) : "";
   const dated = written ? Date.parse(written) : NaN;
-  const at = Number.isFinite(dated) ? dated : item.mtime;
-  return {
-    date: Number.isFinite(dated) ? written : localDate(new Date(at)),
-    ageDays: Math.floor((now - at) / DAY_MS),
-  };
+  const date = Number.isFinite(dated) ? written : localDate(new Date(item.mtime));
+  return { date, ageDays: daysBetween(date, localDate(new Date(now))) };
 }
 
 function bodyOf(id: string): string | null {

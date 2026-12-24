@@ -43,6 +43,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @media (min-width: 1241px) {
   .dodd-project .dodd-page[data-panel] { grid-template-columns: minmax(0, 1fr) 560px; }
   .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) > .dodd-alert { margin-inline-end: var(--frame-px); }
 }
 @media (min-width: 761px) and (max-width: 1240px) {
   /* The sheet covers the window; a container around it would hold it inside. */
@@ -52,6 +53,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   /* The record is the page. */
   .dodd-project:has(> [data-part='tab'] > .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-record-header { display: none; }
   .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) { padding: 0; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-alert { margin: var(--dodd-space-lg) var(--dodd-space-lg) 0; }
 }
 
 /* ---- The Overview: what is planned beside what happens now; one column under 1100px ---- */
@@ -86,3 +88,94 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 /* Rows stay one line here as in the frame: they answer to the width of the page, not to that of their column, as @dodd/ui's Row does by itself. */
 @container (width > 1500px) { .dodd-project-overview .dodd-rows { container-type: normal; } }
+
+/* ---- Settings: one column of sections in the middle, and the Save bar across the page under it ---- */
+.dodd-project-settings { min-width: 0; }
+.dodd-project-settings > [data-part='column'] { display: grid; gap: var(--dodd-space-xl); max-width: var(--dodd-size-reading-width); margin-inline: auto; min-width: 0; }
+.dodd-project-settings > [data-part='column'] > * { min-width: 0; }
+.dodd-project-settings [data-part='hint'] { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-settings > .dodd-draft-bar { margin: var(--dodd-space-xl) calc(-1 * var(--frame-px)) 0; }
+.dodd-project-settings .dodd-pj-access { scroll-margin-top: var(--dodd-space-xxl); }
+.dodd-project-settings [data-part='changed'] { margin-inline-start: var(--dodd-space-sm); color: var(--dodd-color-amber); font-weight: var(--dodd-type-meta-weight); }
+.dodd-project-settings .dodd-field:has([data-part='changed']) .dodd-input:not([aria-invalid='true']) { border-color: var(--dodd-color-amber); }
+.dodd-project-settings [data-part='logo'] { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-project-settings [data-part='logo-actions'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); }
+.dodd-project-settings [data-part='logo-actions'] > img { width: var(--dodd-size-control); height: var(--dodd-size-control); object-fit: contain; }
+.dodd-project-settings [data-part='shown'] { display: grid; gap: var(--dodd-space-xs); margin: 0; }
+.dodd-project-settings [data-part='shown'] > dt { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-project-settings [data-part='shown'] > dd { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-settings [data-part='shown'] > [data-part='note'], .dodd-project-settings [data-part='nothing'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-project-settings .dodd-form-section > p { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-settings [data-part='trouble'] { color: var(--dodd-color-amber); }
+.dodd-project-settings [data-part='closed'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-lg); }
+.dodd-project-settings ul { margin: 0; padding: 0; list-style: none; }
+.dodd-project-settings ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
+.dodd-project-settings [data-part='places'] { display: grid; gap: var(--dodd-space-sm); }
+.dodd-project-settings [data-part='places'] > li { min-height: var(--dodd-size-row-min); box-sizing: border-box; padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-settings [data-part='places'] > li > svg { flex: none; }
+.dodd-project-settings [data-part='place'] { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-project-settings [data-part='remote'] { display: block; color: var(--dodd-color-text-muted); }
+.dodd-project-settings [data-part='pj-access-list'] > li { padding-block: var(--dodd-space-md); }
+.dodd-project-settings [data-part='pj-access-list'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-project-settings [data-part='what'] { display: grid; flex: 1 1 260px; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
+.dodd-project-settings [data-part='what'] > span:not([data-part]) { color: var(--dodd-color-text-secondary); }
+
+/* ---- Context: the sources beside what the project is; one column under 1000px. An open source stands beside both. ---- */
+.dodd-project-context [data-part='columns'] { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
+.dodd-project-context [data-part='columns'] > div { min-width: 0; }
+.dodd-project-context :is([data-part='rows'], [data-part='about']) { display: grid; align-content: start; gap: var(--dodd-space-xl); min-width: 0; }
+.dodd-project-context [data-part='rows'] { margin-top: var(--dodd-space-lg); }
+.dodd-project-context section { min-width: 0; }
+.dodd-project-context section > .dodd-section-header { margin-bottom: var(--dodd-space-md); }
+.dodd-project-context p { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-context .dodd-empty { --empty-padding: var(--dodd-space-lg); }
+.dodd-project-context [data-part='purpose'] > [data-part='box'] { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-context :is([data-part='setup'], [data-part='more']) { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-project-context [data-part='setup'] code { color: var(--dodd-color-text); }
+.dodd-project-context [data-part='more'] { margin-top: var(--dodd-space-sm); }
+/* It belongs to the part above it. */
+.dodd-project-context [data-part='decided'] { margin-top: calc(-1 * var(--dodd-space-md)); }
+@container (width > 1000px) {
+  .dodd-project-context [data-part='columns'] { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; }
+  /* A source has little beside its title: one line holds it, also in half of the page. */
+  .dodd-project-context [data-part='sources'] :is(.dodd-rows, .dodd-disclosure) { container-type: normal; }
+}
+@container (width > 1500px) { .dodd-project-context .dodd-rows { container-type: normal; } }
+
+/* The open source. */
+.dodd-project-context [data-part='facts'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
+.dodd-project-context [data-part='facts'] > dt { color: var(--dodd-color-text-secondary); }
+.dodd-project-context [data-part='facts'] > dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.dodd-project-context [data-part='facts'] + p { margin-top: var(--dodd-space-md); }
+.dodd-project-context .dodd-document { max-width: var(--dodd-size-reading-width); }
+
+/* ---- The list of projects, and its dialog "Add project" ---- */
+/* A long description would make one row five lines high beside one of a single line. All of it is in the project's settings. */
+.dodd-page[data-list='projects'] .dodd-row > [data-part='main'] > [data-part='note'] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dodd-add-project form { display: grid; gap: var(--dodd-space-lg); min-width: 0; padding-top: var(--dodd-space-sm); }
+.dodd-add-project textarea { resize: vertical; }
+.dodd-add-project [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-add-project [data-part='buttons'] button { min-height: var(--dodd-size-control-phone); }
+}
+
+/* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
+.dodd-project-document { display: grid; gap: var(--dodd-space-md); min-width: 0; }
+/* What it is, with Reload beside the first line; a fold under that takes the full width. */
+.dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
+.dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] { display: contents; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > p[data-part='source'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+.dodd-project-document > [data-mode] { position: relative; min-width: 0; }
+/* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
+.dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
+.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
+.dodd-project-document iframe { display: block; box-sizing: border-box; width: 100%; min-height: 120px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document [data-part='facts'], .dodd-project-question dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
+.dodd-project-document [data-part='facts'] > dt, .dodd-project-question dt { color: var(--dodd-color-text-muted); }
+.dodd-project-document [data-part='facts'] > dd, .dodd-project-question dd { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-question [data-part='body'] { display: grid; justify-items: start; gap: var(--dodd-space-md); }
+.dodd-project-question p { margin: 0; overflow-wrap: anywhere; }
+.dodd-project-question [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }

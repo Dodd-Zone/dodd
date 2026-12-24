@@ -7,6 +7,7 @@ import { workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import type { ProjectStatus } from "@/lib/projects-model";
 import { dateInZone } from "@/lib/zone-time";
 import { pageLoader } from "./page-view";
+import { whyUnread } from "./unread";
 import { counted } from "./words";
 
 /** What waits in a project, and when it last changed. `null` could not be read. */
@@ -14,7 +15,10 @@ export interface ProjectWork {
   status: ProjectStatus;
   overdue: number;
   dueToday: number;
+  /** What waits for the owner, by the shared counter. */
   decisions: number | null;
+  /** More may wait than `decisions` says. */
+  atLeast?: boolean;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
   /** A task file of this project can't be read: the task may be overdue. */
@@ -25,7 +29,7 @@ export interface ProjectWork {
 export type ProjectState = "Needs attention" | "On track" | "Quiet" | "Paused" | "Archived" | "Unknown";
 
 /**
- * A project needs attention while a decision waits for you or a task is overdue, is on track while a task is due today or something
+ * A project needs attention while something waits for you or a task is overdue, is on track while a task is due today or something
  * changed today or yesterday, and is quiet otherwise. "Unknown" is a project where something that can't be read could change that.
  */
 export function projectState({ status, overdue, dueToday, decisions, lastActivity, tasksUnread, activityUnread }: ProjectWork, today: string, timeZone: string): ProjectState {
@@ -37,7 +41,7 @@ export function projectState({ status, overdue, dueToday, decisions, lastActivit
   return activityUnread ? "Unknown" : "Quiet";
 }
 
-/** What comes first: a decision counts most, then an overdue task, then one that is due today. Equal ones stand by their last change. */
+/** What comes first: what waits for you counts most, then an overdue task, then one that is due today. Equal ones stand by their last change. */
 export const projectWeight = ({ overdue, dueToday, decisions }: ProjectWork): number => 3 * (decisions ?? 0) + 2 * overdue + dueToday;
 
 export interface ListedProject extends ProjectWork {
@@ -58,10 +62,13 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
   const read = await loadProjects();
   if (!read.ok) throw new Error(read.error);
   const { projects, invalid, unassigned, otherLabels, unreadable } = read.model;
-  const { questions, items, settings } = read.unread;
+  const { questions, questionFiles = [], items, activity, waiting = [], settings } = read.unread;
+  const missions = items ?? activity;
+  const tasksShut = Boolean(whyUnread("tasks"));
   const [today, timeZone] = [workspaceToday(), workspaceTimeZone()];
-  const rows = projects.map(({ key, name, purpose, status, open, late: overdue, dueToday, questions: waiting, lastActivity }): ListedProject => {
-    const work = { status, overdue, dueToday, decisions: questions ? null : waiting, lastActivity, tasksUnread: unreadable.some((t) => t.project === key), activityUnread: Boolean(items) };
+  const rows = projects.map(({ key, name, purpose, status, open, late: overdue, dueToday, questions: decisions, atLeast, lastActivity }): ListedProject => {
+    // The task rule is the one of the project's page (lib/pages/project.ts): a file whose project isn't known may be anyone's.
+    const work = { status, overdue, dueToday, decisions, atLeast, lastActivity, tasksUnread: tasksShut || unreadable.some((t) => t.project === key || !t.project), activityUnread: Boolean(missions) };
     return { key, name, purpose, open, ...work, state: projectState(work, today, timeZone), weight: projectWeight(work) };
   });
   return {
@@ -70,14 +77,19 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
     labels: settings ? [] : otherLabels,
     counts: {
       projects: rows.length,
-      attention: questions || unreadable.length ? null : rows.filter((r) => r.state === "Needs attention").length,
+      attention: questions || unreadable.length || rows.some((r) => r.decisions === null) ? null : rows.filter((r) => r.state === "Needs attention").length,
       unfiled: unassigned,
     },
     partial: [
       ...invalid.map(({ file, key, open }) => ({ name: key, reason: `${file} is not a valid project file. ${open ? `${counted(open, "open task")} of this project ${open === 1 ? "is" : "are"} not counted here. ` : ""}Correct the file, then retry.`, item: true })),
       ...unreadable.map(({ id, path, why }) => ({ name: `Task ${id}`, reason: `${path} can't be read: ${why}. The task is in none of the numbers. Correct the file, then retry.` })),
       ...(questions ? [{ name: "Decisions", reason: `Which decisions wait for you is not known. Check the folder .dodd/decisions, then retry. The system says: ${questions}` }] : []),
-      ...(items ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}` }] : []),
+      ...questionFiles.map(({ id, reason }) => ({ name: `Question ${id}`, reason: `.dodd/decisions/${id}.json can't be read: ${reason}. It may be one more that waits. Correct the file, then retry.` })),
+      // The folder of the questions has its own line above.
+      ...(questions ? [] : waiting.map((reason) => ({ name: "What waits for you", reason }))),
+      ...(items
+        ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}` }]
+        : activity ? [{ name: "Missions and sessions", reason: `A project may have changed later than its last activity says. Correct what can't be read, then retry. ${activity}` }] : []),
       ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],
   };

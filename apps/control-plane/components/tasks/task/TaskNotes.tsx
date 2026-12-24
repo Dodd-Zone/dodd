@@ -4,9 +4,10 @@
 // stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Document, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField } from "@dodd/ui";
+import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField } from "@dodd/ui";
 import { DraftBar } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
 import { checklistOf, notesOf, plainOf, tick, type ChecklistItem, type Detail } from "@/lib/pages/task-text";
@@ -57,7 +58,7 @@ function Checklist({ items, onTick, sent = [], error, ...at }: { items: Checklis
 }
 
 const Notes = ({ html, partial }: { html: TaskRecord["notes"]; partial?: boolean }) =>
-  html.trim() ? <Document html={html} headingLevel={4} /> : <p className="dodd-none">{partial ? "They can't be read." : "No notes."}</p>;
+  html.trim() ? <RenderedDocument html={html} headingLevel={4} /> : <p className="dodd-none">{partial ? "They can't be read." : "No notes."}</p>;
 
 /** What was typed while the task could still be changed here, such as the brief of one that is an agent's by now. */
 function Unsaved({ task, ...at }: { task: Task } & At) {

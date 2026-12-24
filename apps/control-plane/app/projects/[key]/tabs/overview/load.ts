@@ -15,16 +15,16 @@ import type { ProjectWorktrees } from "@/lib/project-worktrees";
 import { widgetFeeds } from "@/lib/project-widgets";
 import { loadProjectTasks } from "../tasks/load";
 
-/** How many rows a part shows; its heading leads to the rest. */
-const TASKS = 8, WORKTREES = 5, EVENTS = 8;
+/** How many rows a part gets. The heading of the tasks and the events leads to the rest; of the worktrees the first few show, and the others on a press. */
+const TASKS = 8, WORKTREES = 500, EVENTS = 8;
 
 export interface Fact { id: string; label: string; state: "ok" | "invalid" | "revoked"; value?: string; unit?: string; asOf?: string }
 export interface Facts { facts: Fact[]; /** How old the values of the feeds are; null: none comes from a feed. */ feeds: string | null }
 export type RecentTask = Pick<Task, "id" | "key" | "title" | "owner" | "status" | "due">;
 export interface RecentTasks extends Pick<TasksView, "statuses"> { rows: RecentTask[] }
 export type RoadmapProgress = Pick<ListedRoadmap, "slug" | "title" | "counts">;
-/** null: no pack brings worktrees. */
-export interface Worktrees { worktrees: Pick<ProjectWorktrees, "state" | "rows" | "total" | "more"> | null }
+/** null: no pack brings worktrees, or the installed one is too old to say whose they are. */
+export interface Worktrees { worktrees: Pick<ProjectWorktrees, "state" | "rows" | "total"> | null }
 
 export interface Overview {
   facts: Promise<PageView<Facts>>;
@@ -81,8 +81,8 @@ const loadRecentTasks = pageLoader("Tasks", { rows: [], statuses: [] } as Recent
 const loadWorktrees = pageLoader("Worktrees", { worktrees: null } as Worktrees, (key: string) => {
   const read = loadProjectWorktrees(key, WORKTREES);
   if (!read) return { worktrees: null };
-  const { state, rows, total, more, unread } = read;
-  return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "content/projects" : source, reason })) };
+  const { state, rows, total, unread } = read;
+  return { worktrees: state === "off" || state === "old" ? null : { state, rows, total }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "content/projects" : source, reason })) };
 });
 
 const loadActivity = pageLoader("Recent activity", { rows: [] as FeedEvent[] }, async (key: string) => {

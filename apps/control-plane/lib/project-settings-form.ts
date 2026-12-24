@@ -24,11 +24,13 @@ export interface ProjectSettingsForm {
   kind: ProjectKind;
   /** Opaque; a save sends it back as `ifRevision`. */
   revision: string;
+  /** ISO time from before it was read: of two forms, the later one is what is stored. */
+  readAt: string;
   values: ProjectValues;
   /** Which of `values`, and "logo", this kind can store. A save that names another one is refused. */
   editable: string[];
-  /** `path` is inside the project's folder, as project.yaml names it. */
-  logo: { href: string; path: string } | null;
+  /** `path` is inside the project's folder, as project.yaml names it; without a `href` it can't be shown, and `unread` says why. */
+  logo: { href: string | null; path: string } | null;
   folder: string | null;
   repositories: ProjectRepository[];
   unread: { source: string; reason: string }[];

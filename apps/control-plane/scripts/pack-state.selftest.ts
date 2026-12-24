@@ -3,6 +3,7 @@
 // fixture in a temporary workspace:
 //   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import { once } from "node:events";
 import { registerHooks } from "node:module";
@@ -183,6 +184,7 @@ async function main() {
     // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
     registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
     const { loadVersionsPage } = await import("../lib/pages/versions");
+    const { loadVersion } = await import("../lib/pages/version");
     const readFiles = () => fs.readdirSync(ws, { recursive: true, encoding: "utf8" }).sort().join("\n");
     const filesBefore = readFiles();
     const page = await loadVersionsPage();
@@ -190,10 +192,43 @@ async function main() {
     const listed = Object.fromEntries(page.rows.map((r) => [r.id, r]));
     assert.deepEqual([listed["fx-incompat"]?.state.label, listed["damaged-pack"]?.state.label], ["Not compatible", "Unavailable"]);
     assert.equal(listed[CONTRACT_PACK_ID]?.facts?.includes("page"), true, JSON.stringify(listed[CONTRACT_PACK_ID]));
-    assert.deepEqual(page.rows.filter((r) => r.id !== "core" && !page.about[r.id]), [], "a panel for each");
-    assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack");
-    assert.equal(page.about["fx-incompat"]?.kind, "unavailable");
+    for (const { id } of page.rows) assert.equal((await loadVersion(id)).row?.id, id, "each one opens");
+    assert.equal((await loadVersion(CONTRACT_PACK_ID)).kind, "pack");
+    assert.equal((await loadVersion("fx-incompat")).kind, "held");
+    const torn = await loadVersion("damaged-pack"); // its dodd.pack.yaml can't be read
+    assert.deepEqual([torn.kind, torn.modules, torn.jobs], ["held", [], []]);
+    assert.ok(torn.why && torn.words.length, "it says why, in the words of the check too");
     assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
+    // A checkout whose changes `git status` can't count is not called clean: the row, the panel and a notice say so.
+    const checkout = path.join(ws, "packs", "legacy-pack");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", ...args], { cwd: checkout, stdio: "pipe" });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "made up");
+    const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Release")?.value;
+    const clean = await loadVersionsPage();
+    assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
+    const index = path.join(ws, "not-an-index");
+    fs.writeFileSync(index, "not an index\n".repeat(20));
+    process.env.GIT_INDEX_FILE = index; // `git status` fails in every checkout, and nothing else does
+    try {
+      const blind = await loadVersionsPage();
+      assert.deepEqual([await said("legacy-pack"), unknown(blind)], ["Not at a release tag, local changes not known", ["Dodd core", "legacy-pack"]]);
+      assert.doesNotMatch((await said("core")) ?? "", /no local changes/, "the core's open row does not call itself clean");
+      for (const [id, name] of [["core", "Dodd core"], ["legacy-pack", "legacy-pack"]] as const) assert.deepEqual(unknown(await loadVersion(id)), [name], "each names its own checkout only");
+      assert.deepEqual(blind.partial.filter((e) => /local changes are not known/.test(e.reason) && /[\\/]/.test(e.reason)), [], "without the folders of this PC");
+    } finally {
+      delete process.env.GIT_INDEX_FILE;
+    }
+    fs.rmSync(index);
+    // Tags that can't be listed are not "no release waits".
+    const { releasesWaiting } = await import("../lib/data/install");
+    assert.ok(Array.isArray(await releasesWaiting()));
+    fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
+    await assert.rejects(releasesWaiting(), /can't be listed/);
+    fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });
+
     // One store that can't be read is named, and the rest is shown.
     writeMachineFile(ws, "version: 1\npackOverrides: [\n");
     const damaged = await loadVersionsPage();

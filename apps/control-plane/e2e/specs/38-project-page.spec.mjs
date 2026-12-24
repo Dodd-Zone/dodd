@@ -136,7 +136,7 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByRole("link", { name: /Payments platform/ }).first().click();
   await tabs(page).waitFor();
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
-  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Display name/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
+  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Lifecycle/], ["Weekly report", "weekly", /report from the project folder/], ["Gone report (unavailable)", "gone", /This report file is missing: reports\/gone\.html/]]) {
     await tab(page, name).click();
     await opened(page, name, id);
     await eventually(async () => assert.match(await text(body(page)), said, name));
@@ -206,8 +206,9 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   // An own page under the name of another tab is not lost without a word, and Settings opens only when somebody asks for it.
   await changed("content/projects/shadow/project.yaml", "version: 1\nkey: SHADOW\nname: Shadow\nui:\n  defaultTab: settings\n  nav:\n    - {id: missions, label: Plan, path: reports/plan.html}\n", async () => {
     await go(url("SHADOW"));
-    await eventually(async () => assert.match(await text(alerts(page).first()), /The page reports\/plan\.html has no tab: “missions”/));
+    await eventually(async () => assert.match(await text(alerts(page).first()), /“missions” is now one of Dodd's own tabs, so the page reports\/plan\.html has the id “missions-page”/));
     assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
+    assert.equal((await tabs(page).getByRole("link").allInnerTexts()).at(-1), "Plan (unavailable)");
   });
   // A link to one task opens it, also a finished one that the filters leave out.
   await changed("content/tasks/T-9996-finished.md", "---\nid: T-9996\ntitle: Finished long ago\nstatus: done\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {
@@ -217,7 +218,7 @@ flow("project.addresses", desktop, async ({ page, go }) => {
 
   for (const [from, to] of [
     ["/projects/ATLAS?tab=configuration", "/projects/ATLAS?tab=settings"],
-    ["/projects/ATLAS?tab=access", "/projects/ATLAS?tab=settings#access"],
+    ["/projects/ATLAS?tab=access", "/projects/ATLAS?tab=settings#pj-access"],
     ["/library/project-context", "/projects"],
     ["/library/project-context?project=ATLAS", "/projects/ATLAS?tab=context"],
     ["/library/project-context?project=ATLAS&q=pay&sourceId=s1&view=raw", "/projects/ATLAS?item=s1&q=pay&tab=context&view=raw"],
@@ -231,17 +232,19 @@ flow("project.addresses", desktop, async ({ page, go }) => {
 });
 
 flow("project.failures", desktop, async ({ page, go }) => {
-  // One task that can't be read: the numbers say that they miss something, the rest of the page stands.
+  // One task that can't be read: the numbers say that they miss something, and why. No alert pushes the page down for it.
   await changed("content/tasks/T-9998-broken.md", "---\nid: [\n---\n", async () => {
     await go(url("ATLAS", "?tab=missions"));
-    await eventually(async () => assert.match(await text(alerts(page).first()), /Some of what stands above can't be read: Tasks/));
-    assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /9\+/);
+    await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /9\+.*1 task file can't be read/));
+    assert.equal(await alerts(page).count(), 0);
+    assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Done this week" })), /\d\+(?!.*last week)/);
     assert.match(await text(body(page)), /Payout rounding/);
   });
   // A mission that can't be read is named by the page and by the tab, and the others stay.
   await changed("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n", async () => {
     await go(url("ATLAS", "?tab=missions"));
-    await eventually(async () => assert.match(await text(alerts(page).last()), /Some of Missions can't be read: 2026-12-03-damaged/));
+    await eventually(async () => assert.match(await text(alerts(page).last()), /Some of this page can't be read: 2026-12-03-damaged/));
+    assert.equal(await alerts(page).count(), 1, "said once");
     assert.match(await text(body(page)), /Payout rounding/);
   });
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {
@@ -293,6 +296,20 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
 });
 
+flow("project.worktrees", desktop, async ({ page, go }) => {
+  // More than five: the rest opens here, so only those of this project are there.
+  const scan = JSON.parse(fs.readFileSync(path.join(ws, "scan.json"), "utf8"));
+  await changed("scan.json", JSON.stringify({ ...scan, rows: [...scan.rows, ...[1, 2, 3, 4].map((n) => tree(`feat/more-${n}`, {}))] }), async () => {
+    await go(url());
+    const rows = part(page, "Worktrees").getByRole("button", { name: /^Copy path of core, / });
+    await eventually(async () => assert.equal(await rows.count(), 5));
+    await part(page, "Worktrees").getByRole("button", { name: "Show all 7" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 7));
+    await part(page, "Worktrees").getByRole("button", { name: "Show fewer" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 5));
+  });
+});
+
 flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
   if (!phone) await page.setViewportSize({ width: 1920, height: 1080 });
   const TASK = /Task \d+ of ATLAS/;
@@ -335,6 +352,23 @@ flow("project.parts", desktop, async ({ page, go }) => {
       assert.deepEqual(others, also, `${rel}: who says so beside ${name}`);
     });
   }
+});
+
+flow("project.without-worktrees", desktop, async ({ page, go }) => {
+  // Without a pack that says whose a worktree is, the Overview has no such part and no word about it. An older pack gives rows without the facts.
+  const older = JSON.stringify({ cached: true, fetchedAt: hoursAgo(1), stale: false, rows: [{ key: "fix/payout-retry", type: "worktree", title: "fix/payout-retry" }] });
+  for (const [rel, content] of [["scan.json", older], ["dodd.config.yaml", "moduleRoots: []\n"]]) {
+    await changed(rel, content, () => eventually(async () => {
+      await go(url("ATLAS", "?tab=overview"));
+      await part(page, "Recent activity").getByRole("link").first().waitFor();
+      assert.equal(await body(page).locator(".dodd-skeleton").count(), 0);
+      assert.equal(await part(page, "Worktrees").count(), 0, rel);
+      assert.doesNotMatch(await text(body(page)), /worktree/i, rel);
+      assert.deepEqual(await alerts(page).allInnerTexts(), [], rel);
+    }));
+  }
+  // The dashboard looks for a change of the packs every two seconds, so the page is opened until it has seen this one.
+  await eventually(async () => { await go(url("ATLAS", "?tab=overview")); await part(page, "Worktrees").getByText("fix/payout-retry").first().waitFor({ timeout: 2_000 }); });
 });
 
 flow("project.quiet", desktop, async ({ page, go }) => {
@@ -380,14 +414,14 @@ flow("project.typed", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=missions"));
   await tab(page, "Settings").click();
   await opened(page, "Settings", "settings");
-  const purpose = page.getByLabel("Purpose");
-  await purpose.fill("Half a senten");
+  const about = page.getByLabel("Description");
+  await about.fill("Half a senten");
   // Another file changes and the page reads again: what was typed stays.
   const read = page.waitForResponse((r) => r.url().includes("/projects/ATLAS") && r.request().method() === "GET");
   await meanwhile(async () => {
     await read;
     await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /10/));
-    assert.equal(await purpose.inputValue(), "Half a senten");
+    assert.equal(await about.inputValue(), "Half a senten");
   });
   await tab(page, "Tasks").click();
   const dialog = page.getByRole("alertdialog");
@@ -395,7 +429,7 @@ flow("project.typed", desktop, async ({ page, go }) => {
   assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  assert.equal(await purpose.inputValue(), "Half a senten");
+  assert.equal(await about.inputValue(), "Half a senten");
   // Back goes to the tab before, so it asks, too.
   await page.evaluate(() => history.back());
   await dialog.waitFor();
@@ -406,50 +440,16 @@ flow("project.typed", desktop, async ({ page, go }) => {
 
 flow("project.unread", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=settings"));
-  const purpose = page.getByLabel("Purpose");
-  await purpose.fill("Half a senten");
+  const about = page.getByLabel("Description");
+  await about.fill("Half a senten");
   // Its file can't be read for a moment: the page stays, says so, and keeps what was typed.
   await changed("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: [\n", () => meanwhile(async () => {
     await alerts(page).filter({ hasText: "Payments platform can't be read now. This is from before." }).waitFor();
-    assert.equal(await purpose.inputValue(), "Half a senten");
+    assert.equal(await about.inputValue(), "Half a senten");
   }));
   await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.deepEqual(await alerts(page).filter({ hasText: "from before" }).allInnerTexts(), []));
-  assert.equal(await purpose.inputValue(), "Half a senten");
-});
-
-flow("project.proposal", desktop, async ({ page, go }) => {
-  await go(url("ATLAS", "?tab=context&item=guide"));
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  const draft = page.getByLabel("New text"), reason = page.getByLabel("Reason"), dialog = page.getByRole("alertdialog");
-  const typed = async (when) => assert.deepEqual([await draft.inputValue(), await reason.inputValue()], ["My long draft", "My reason"], when);
-  // Nothing is typed yet: the editor takes the text as it stands now.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA first change.\n", () => meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /A first change/))));
-  await meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /What stands there/)));
-  await draft.fill("My long draft");
-  await reason.fill("My reason");
-  // The document changes: the draft stays, says so, and can't replace what it doesn't know.
-  await changed("content/projects/atlas/guide.md", "# The guide\n\nA line from an agent.\n", () => meanwhile(async () => {
-    await body(page).getByText("This document has changed since you began to write").waitFor();
-    await typed("the document changed");
-    assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
-  }));
-  // The raw text leaves it there; another source and Back ask first.
-  await page.getByRole("link", { name: "Raw text" }).click();
-  await page.waitForURL(/view=raw/);
-  await typed("the raw text");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  await typed("another source");
-  assert.equal(new URL(page.url()).searchParams.get("item"), "guide");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await page.waitForURL(/item=rules/);
-  await page.getByRole("button", { name: "Propose a change" }).click();
-  await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
-  assert.equal(await reason.inputValue(), "");
+  assert.equal(await about.inputValue(), "Half a senten");
 });
 
 flow("project.other", desktop, async ({ page, go }) => {

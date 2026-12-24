@@ -20,11 +20,11 @@ import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
 import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
 import { installPageErrors } from "@/lib/page-errors";
-import { ProcessModal } from "@/components/shell/ProcessModal";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
+import { useRememberMoves } from "@/components/shell/arrival";
 import { leave } from "@/components/shell/leave-guard";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
 import { ToastHost } from "@/components/shell/ToastHost";
@@ -62,6 +62,8 @@ const PENDING_GIVE_UP_MS = 15_000;
 export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
+  /** The notes that wait in the Inbox. */
+  inboxNotes: number | null;
   inboundItems: number | null;
   releasesWaiting: number | null;
   /** What waits for a decision on the Review page (null: it could not be counted). */
@@ -78,7 +80,7 @@ export interface PackNavGroup {
 }
 
 /** Every count unknown: what a failed read shows, and what draws no badge before the first answer. */
-const NO_SIGNALS: ShellSignals = { unreadReports: null, activeMissions: null, inboundItems: null, releasesWaiting: null, reviewItems: null, reviewPartial: false };
+const NO_SIGNALS: ShellSignals = { unreadReports: null, activeMissions: null, inboxNotes: null, inboundItems: null, releasesWaiting: null, reviewItems: null, reviewPartial: false };
 
 /** The counts once they have arrived (null before the first answer). After a refresh the old ones stay until the new ones are here. */
 function useArrived(incoming: Promise<ShellSignals | null>): ShellSignals | null {
@@ -95,6 +97,15 @@ function useArrived(incoming: Promise<ShellSignals | null>): ShellSignals | null
     };
   }, [incoming]);
   return arrived;
+}
+
+/**
+ * The page, inside <main>. It looks like nothing, but the page can be a child that is still on its way (the server names the module of
+ * app/error.tsx in it, a file of its own), and React stops at whatever holds such a child and may repeat it a moment later. While React
+ * takes over the server's HTML it can repeat a component, but not an HTML element: it reports error #418 and draws the page again.
+ */
+function PageContent({ children }: { children: React.ReactNode }) {
+  return children;
 }
 
 function ShellInner({
@@ -116,6 +127,7 @@ function ShellInner({
   const signals = arrived ?? NO_SIGNALS;
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
+  useRememberMoves(pathname);
   const query = useSearchParams().toString();
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
@@ -186,9 +198,9 @@ function ShellInner({
   }, [nav]);
   // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.
   const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};
-  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Versions and updates = releases
+  // Live counts of pages (their tabs, More): Inbox = the notes that wait, Inbound = actionable feed size, Versions and updates = releases
   // waiting to be installed, Waiting = the menu's number of Review. Hidden when null (source failed) or 0.
-  const badges: Record<string, number | null> = { waiting: signals.reviewItems, inbound: signals.inboundItems, versions: signals.releasesWaiting };
+  const badges: Record<string, number | null> = { waiting: signals.reviewItems, inbox: signals.inboxNotes, inbound: signals.inboundItems, versions: signals.releasesWaiting };
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
@@ -252,9 +264,9 @@ function ShellInner({
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbound"]} />
+        <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbox", "inbound"]} />
         {/* ============== PAGES ============== */}
-        <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
+        <main id="main-content" className="page-container" tabIndex={-1}><PageContent>{children}</PageContent></main>
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
@@ -264,7 +276,6 @@ function ShellInner({
       <Palette nav={pages} />
       <CaptureModal />
       <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
-      <ProcessModal />
       <AppDialogHost />
       <ToastHost />
     </div>

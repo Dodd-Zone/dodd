@@ -18,6 +18,8 @@ interface OpenedRecord {
   read: () => Promise<void>;
   /** False while what stands here is from before: the record is gone, or can't be read now. Nothing may then be decided from it. */
   current: boolean;
+  /** It was there while it was open and is not any more. Unlike after an outage, no second press can help. */
+  gone: boolean;
   /** It lies in the trash. */
   trashed: boolean;
   /** Leaves the record: closes the panel, or goes from its own page to the list. */
@@ -38,6 +40,9 @@ export function useChange() {
   return useChangeOf(useContext(RecordContext));
 }
 
+/** Why a change failed, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
+export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && err.message) || "The change did not go through");
+
 /** For the kit, which stands around the record. */
 export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {
   const router = useRouter();
@@ -50,17 +55,15 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
     here.current = id;
     return () => { here.current = null; };
   }, [id]);
-  /** `words`: how the toast begins, "“Payouts” was not changed". */
-  const change = async (send: () => Promise<unknown>, words = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
+  /** `words`: how the toast begins, "“Payouts” was not changed"; a function where that depends on how it failed. */
+  const change = async (send: () => Promise<unknown>, words: string | (() => string) = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
-    // A browser's own words for "no answer" are "Failed to fetch" and the like.
-    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
-    const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
+    const failed = await send().then(() => null, reasonOf);
     if (changed) changed();
     else void refreshWhenBack(router);
     await record?.read();
-    if (failed !== null && here.current !== id) toast(`${words}: ${failed}`, { tone: "error" });
+    if (failed !== null && here.current !== id) toast(`${typeof words === "function" ? words() : words}: ${failed}`, { tone: "error" });
     if (mine === last.current) set({ busy: false, error: failed });
     return failed === null;
   };

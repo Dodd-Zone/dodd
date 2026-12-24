@@ -1,7 +1,7 @@
-/* Capture new item and File inbox item (J6a; frames 0115, 0116, 0132).
-   Visual only: the markup keeps its ids and the dialogs keep their behaviour.
-   Scoped to .cm (the two dialogs) so the shared .capture-* rules,
-   which AppDialog, ProjectModal and PathPicker also use, stay as they are. */
+/* Capture new item (J6a; frames 0115, 0132).
+   Visual only: the markup keeps its ids and the dialog keeps its behaviour.
+   Scoped to .cm (the dialog) so the shared .capture-* rules,
+   which AppDialog and PathPicker also use, stay as they are. */
 
 /* ---- Dialogs ---- */
 /* .modal.cm: a lone .cm ties with .modal in globals.css, which loads after this file. */
@@ -21,16 +21,10 @@
 .cm .capture-body textarea { box-sizing: border-box; width: 100%; padding: 8px 12px; background: var(--surface-0); border: 1px solid var(--line); border-radius: var(--radius); color: var(--fg); font: inherit; font-size: 14px; resize: vertical; }
 .cm .capture-body textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
-/* A fact panel: a mono label over the value (frames: "Original captured text", "Destination"). */
+/* A fact panel: a mono label over the value ("Destination"). */
 .cm .cm-fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface-0); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .cm .cm-fact-label { font-family: var(--font-mono); font-size: var(--text-mono); font-weight: 500; color: var(--fg-3); }
 .cm .cm-fact-value { font-family: var(--font-mono); font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
-/* The note's own words: wrapped, a few lines, in the text colour (not the accent a key or id has). */
-.cm .cm-fact-value.cm-original { color: var(--fg); font-family: var(--font-sans); font-size: 13px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-/* The counts after processing (errata E5). */
-.cm .cm-counts { margin: 0; padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-weak); color: var(--fg-2); font: 500 13px/18px var(--font-mono); }
-.cm .cm-counts b { color: var(--fg); font-weight: 600; }
-.cm .cm-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--fg-2); text-wrap: pretty; }
 
 .cm .capture-footer { align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; }
 .cm .cm-foot-note { font-family: var(--font-mono); font-size: var(--text-mono); color: var(--fg-3); min-width: 0; }

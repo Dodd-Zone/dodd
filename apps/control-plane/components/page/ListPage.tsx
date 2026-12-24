@@ -50,9 +50,11 @@ export interface ListGroups<R> {
   keep?: string;
   folded?: readonly string[];
   within?: Pick<ListGroups<R>, "of" | "head" | "keep">;
+  /** What stands between the header of a group and its rows: what is done to all that are found of it. */
+  top?: (id: string, found: R[]) => ReactNode;
 }
 
-type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
+type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection" | "atLeast">;
 
 /** `V`: what the page's loader returns: its rows, and whatever else its choices come from. */
 export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
@@ -74,8 +76,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   events?: string;
   /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
   ready?: (view: V | undefined) => ReactNode;
-  /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it. */
-  notes?: (view: PageView<V>, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
+  /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it, and `found` the rows that match. */
+  notes?: (view: PageView<V>, alert: { focusAfter: RefObject<HTMLDivElement | null>; found: PageView<V>["rows"] }) => ReactNode;
   /** Before Retry reads the page again: for a source that keeps what it read, also what it could not read. */
   reread?: () => Promise<unknown>;
   /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
@@ -92,9 +94,9 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
   /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. A button that can do nothing now is left out. */
-  toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
+  toolbar?: Toolbar | ((shown: R[], found: R[], view: PageView<V> | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
-  draw?: (rows: R[], view: V) => ReactNode;
+  draw?: (rows: R[], view: V, clock: RowClock) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
   /** The panel holds texts to compare, and takes about half of a large screen. */
@@ -161,13 +163,14 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   useRecordName(record?.id, called?.title ?? called?.name);
   const enter = usePanelEntry(list, record?.id);
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
-  const set = (patch: ListValues) => {
-    chosen();
-    write(patch);
-  };
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
-  useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const set = (patch: ListValues) => {
+    chosen();
+    stay();
+    write(patch);
+  };
   // The same rows in the same order are the same `found`: a letter in the search that changes nothing draws no record again.
   const host = useMemo(() => ({ list, rows: good?.rows ?? [], found: inRow, asOf: good?.asOf, changed: again }), [list, good, again, foundIds]); // eslint-disable-line react-hooks/exhaustive-deps -- `inRow` by its ids
 
@@ -198,7 +201,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const all = grouped.get(id)!;
     const head = headOf(groups!, id, all);
     const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
-    return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
+    return <GroupHeader key={id} {...head} {...folds}>{groups!.top?.(id, all)}{rowList(String(head.label), rows)}</GroupHeader>;
   };
   const partial = good?.partial ?? [];
   const retry = () => {
@@ -230,7 +233,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           active={free.filter(([name, field]) => field.kind === "filter" && hides(values[name]!)).length}
           onClear={changed.length ? () => set(first) : undefined}
           // How many are found, not how many of them are drawn: "Show 50 more" says that.
-          shown={draw ? undefined : good ? found.filter(counts).length : view ? null : undefined}
+          shown={good ? found.filter(counts).length : view ? null : undefined}
+          // A board shows how many each of its columns has: the number of all that are found is only said.
+          countUnseen={Boolean(draw)}
           total={good ? scope.filter(counts).length : null}
           {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />
@@ -251,7 +256,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}
-        {good ? notes?.(good, { focusAfter: list }) : null}
+        {good ? notes?.(good, { focusAfter: list, found }) : null}
         {partial.length && !view?.error ? (
           <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} can't be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
@@ -263,7 +268,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             const folds = within.keep ? { open: outer.isOpen(id), onOpenChange: folding(all.filter((r) => unfolded(groups.of(r))).length, (open) => outer.fold(id, open)) } : {};
             return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
-          {draw && good && found.length ? draw(found, good) : null}
+          {draw && good && found.length ? draw(found, good, { now, timeZone }) : null}
           {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (

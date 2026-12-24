@@ -2,12 +2,19 @@
 import fs from "node:fs";
 import * as lessons from "@dodd/lessons";
 import { lessonFile, writeLesson, writeLessons } from "../../fixtures/lessons.mjs";
+import { settled } from "../../lib/record.mjs";
 
 const USED = "Preserve idempotency keys across refund retries";
 const FOLDER = "content/vault/lessons";
 const APPROVALS = ".dodd/lessons/activations.json";
 const at = (id) => `/library/lessons?lesson=${id}`;
-const verify = (page) => page.locator(".dodd-panel").getByRole("button", { name: "Mark verified", exact: true }).click();
+/** A panel that has just come refuses a press. */
+const verify = async (page) => {
+  const button = page.locator(".dodd-panel").getByRole("button", { name: "Mark verified", exact: true });
+  await button.waitFor();
+  await settled(page);
+  await button.press("Enter");
+};
 const approveAll = ({ ws, remove }) => {
   remove(APPROVALS);
   lessons.createBaseline(ws, (id) => fs.readFileSync(lessonFile(ws, id), "utf8"));
@@ -18,7 +25,7 @@ export const P23 = {
   write: ({ ws }) => writeLessons(ws, lessons),
   states: {
     default: { expect: [USED, "2 lesson candidates wait", "2 changes wait for approval"] },
-    paused: { change: ({ remove }) => remove(APPROVALS), expect: "Lessons are paused: no session gets one until you approve them on this machine" },
+    paused: { change: ({ remove }) => remove(APPROVALS), expect: /^Lessons are paused on this machine\. No lesson is approved here yet\./ },
     problem: { change: ({ put }) => put(`${FOLDER}/prefer-small-prs/README.md`, "---\ntitle: a: b\n---\n"), url: at("prefer-small-prs"), expect: /^Its file has a problem: / },
     waiting: { url: at("name-the-ledger"), expect: "No session gets it before you approve it." },
     recurring: { url: at("check-bank-cutoff-times"), expect: ["Bank B timeout log review", "Proposed: Always", "Give it to every session"] },

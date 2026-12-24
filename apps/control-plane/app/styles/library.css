@@ -1,16 +1,12 @@
 /* =============================================================
-   The other pages of the Library (their heading and the room under it), and the
-   document in its side panel (components/library/Reader.tsx). The list itself is
-   dodd-library.css.
+   The other pages of the Library: their heading and the room under it. The list
+   and its open document are dodd-library.css.
    ============================================================= */
 
 .libpage { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .libhead { flex: none; padding: var(--frame-pt) var(--frame-px) 0; }
 .libpage-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
-/* Reader: a toolbar with the state, the path and the actions. */
-.reader-toolbar { gap: 8px; padding: 12px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.reader-toolbar .crumbs { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
 .markdown h1 { font: 600 18px/1.25 var(--font-display); letter-spacing: 0; }
 .markdown h2, .markdown h3 { font-family: var(--font-display); }
 
@@ -20,18 +16,3 @@
 @media (max-width: 760px) {
   .libpage-body { overflow: visible; }
 }
-
-/* Links in a document: the text color with a coral underline, never the accent as a font color. */
-.reader-body .markdown a, .reader-body .markdown .wiki-link, .reader-body .markdown a.wiki {
-  color: var(--fg);
-  text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.reader-body .markdown a:hover, .reader-body .markdown .wiki-link:hover { color: var(--accent); }
-.reader-body .markdown .wiki-link.broken { color: var(--danger); text-decoration-color: var(--danger); }
-
-/* The reader's actions stay one group, pushed to the end of whichever line they land on; the destructive one is last with a gap (V60-62). */
-.reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.reader-actions button[aria-label^="Delete note"] { margin-left: var(--space-4); }

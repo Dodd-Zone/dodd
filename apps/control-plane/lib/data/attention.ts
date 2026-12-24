@@ -12,7 +12,8 @@ import { jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
-import type { AttentionAction } from "@/components/shell/AttentionActions";
+import type { AttentionAction } from "@/lib/attention-actions";
+import { pausedWords } from "@/lib/review-paused";
 
 export type { AttentionAction };
 
@@ -266,8 +267,8 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       items.push({
         id: "lessons:paused",
         severity: "attention",
-        title: n < 0 ? "Lessons are paused: the approval state is damaged" : `Lessons are paused: approve the current ${n} lesson${n === 1 ? "" : "s"} once`,
-        reason: "no lesson is injected on this machine until you approve the current set in Review",
+        title: pausedWords("lesson", n < 0).title,
+        reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `approve the current ${n} lesson${n === 1 ? "" : "s"} once; agents get none before that`,
         href: "/review/lessons",
         source: "lessons",
       });
@@ -392,7 +393,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       severity: "notice",
       title: `${untracked.length} untracked session${untracked.length === 1 ? "" : "s"} this week`,
       reason: untracked.slice(0, 3).map((s) => s.label || s.sessionId.slice(0, 8)).join(" · ") + (untracked.length > 3 ? " …" : ""),
-      href: "/sessions?view=untracked",
+      href: "/sessions",
       source: "sessions",
     });
   }
@@ -424,7 +425,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   });
 }
 
-/** Rows one provider rule may put on Today; the rest are counted in one "more" row. */
+/** Rows one provider rule may put into what needs you; the rest are counted in one "more" row. */
 export const ATTENTION_SHOWN = 20;
 
 /** Where every item of a source is listed: the pack page that shows it, else its Inbound tab. */
@@ -457,7 +458,7 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
           // "#" is outside the key alphabet, so no provider item can take this id.
           id: `${rule.key}#more`, source, severity,
           title: `${hidden.length} more from ${source}`,
-          reason: `Today lists the first ${ATTENTION_SHOWN}; the rest are on the source's page.`,
+          reason: `Only the first ${ATTENTION_SHOWN} are listed; the rest are on the source's page.`,
           href: sourceHref(source),
         }];
       } catch {

@@ -10,8 +10,9 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { ago, writeCheck, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { expectAccessible, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
+import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-versions-list-")));
@@ -31,7 +32,8 @@ after(() => {
 const url = (query = "") => `${dashboard.base}/system?tab=versions${query}`;
 const row = (page, name) => rows(page).filter({ has: page.getByRole("link", { name, exact: true }) });
 const said = async (page, name) => (await row(page, name).innerText()).replace(/\s+/g, " ").trim();
-const panel = (page) => page.locator(".rg-inspector");
+const section = (page, name) => panel(page).getByRole("region", { name, exact: true });
+const fold = (page, name) => panel(page).locator("details").filter({ has: page.locator("summary").filter({ hasText: name }) });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const updateNow = (page) => page.getByRole("button", { name: /^Update now/ });
 const alert = (page, text) => page.locator(".dodd-page .dodd-alert").filter({ hasText: text });
@@ -100,15 +102,12 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await focused(page), "backups");
     await page.keyboard.press("Enter");
   }
-  await panel(page).waitFor();
+  await heading(page).filter({ hasText: "backups" }).waitFor();
   await page.waitForURL((u) => u.search === "?tab=versions&pack=backups");
-  assert.match(await panel(page).innerText(), /backups/);
-  assert.match(await page.title(), /^backups · /);
-  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the pack"));
-  if (phone) {
-    await expectWholeScreen(panel(page), "the pack takes the whole screen");
-    await page.goBack();
-  } else {
+  await eventually(async () => assert.match(await page.title(), /^backups · /));
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "Enter leads to the title of the pack"));
+  if (phone) await page.goBack();
+  else {
     assert.notEqual(await row(page, "backups").getAttribute("data-selected"), null, "the open row is marked");
     await expectAccessible(page);
     await page.keyboard.press("Escape");
@@ -130,14 +129,9 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   await go(url("&pack=core"));
   await panel(page).getByRole("heading", { name: "Full check" }).waitFor();
   await go(url("&pack=maps"));
-  await panel(page).getByText(/outside the tested range/).first().waitFor();
+  await panel(page).getByText(/It is made for core/).waitFor();
   await go(url("&pack=never-there"));
-  await panel(page).getByText("Not installed").first().waitFor();
   await panel(page).getByText('There is no pack "never-there" in this workspace.').waitFor();
-  // What a pack has, with its links.
-  await go(url("&pack=worktrees"));
-  assert.equal(await panel(page).getByRole("link", { name: "Open page" }).getAttribute("href"), "/packs/worktrees/trees");
-  assert.equal(await panel(page).getByRole("link", { name: "Open in Jobs" }).first().getAttribute("href"), "/system?job=tree-cleanup");
   // Typed over by hand, and the history: Back closes, Forward opens.
   await go(url());
   await links(page).nth(5).click();
@@ -149,6 +143,106 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   assert.match(page.url(), /pack=worktrees$/);
 });
 
+flow("versions.record", { server: "empty" }, async ({ page, phone, go }) => {
+  await stop(page);
+  await expectRecord(page, go, { url: url(), param: "pack", name: "worktrees", noun: "version", from: "/api/versions/record", phone, missing: 'There is no pack "gone-for-good" in this workspace.' });
+});
+
+flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
+  const calls = await stop(page);
+  await go(url("&pack=worktrees"));
+  const words = async (at) => (await at.innerText()).replace(/\s+/g, " ").trim();
+  await section(page, "Pages").waitFor();
+  assert.match(await words(panel(page).locator(".dodd-record-header")), /Up to date.*Version 2\.1\.0/);
+  assert.equal(await panel(page).locator("code", { hasText: /^Stale$/ }).count(), 1, "a mark for code is drawn as code");
+  assert.doesNotMatch(await panel(page).innerText(), /`/);
+  assert.equal(await section(page, "Pages").getByRole("link", { name: "Trees" }).getAttribute("href"), "/packs/worktrees/trees");
+  assert.equal(await section(page, "Jobs").getByRole("link", { name: "1 of 2 on" }).getAttribute("href"), "/system?source=worktrees");
+  await fold(page, "Each job").locator("summary").press("Enter");
+  assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
+  assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
+  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Release At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
+  const details = fold(page, "Details");
+  assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
+  await details.locator("summary").press("Enter");
+  assert.match(await words(details), /keepDays 14 .*FX_TREES_TOKEN/);
+  const left = (at) => at.evaluate((e) => Math.round(e.getBoundingClientRect().left));
+  assert.equal(await left(details.locator(".dodd-path [data-part='text']")), await left(details.locator("dd > code").first()), "the folder stands under the other values");
+  for (const name of ["Pages", "Jobs"]) {
+    const at = await section(page, name).getByRole("listitem").first().evaluate((li) => {
+      const [r, t, i] = [li, li.querySelector("a"), li.querySelector("svg")].map((e) => e.getBoundingClientRect());
+      return { fromRight: r.right - i.right, offLine: Math.abs((t.top + t.bottom - i.top - i.bottom) / 2) };
+    });
+    assert.ok(at.fromRight < 24 && at.offLine < 6, `the arrow of ${name} ends the line of its title: ${JSON.stringify(at)}`);
+  }
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-row" });
+
+  // Why a pack does not run, and what stays of it.
+  await go(url("&pack=notes"));
+  await panel(page).getByText("This pack is turned off. It keeps its settings, caches and history").waitFor();
+  assert.equal(await panel(page).getByRole("link", { name: "Open Versions and updates" }).count(), 0, "nothing beside the list leads back to it");
+  await go(url("&pack=maps"));
+  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core >=9\.0\.0, and this is /).waitFor();
+  await press(panel(page).locator(".dodd-alert summary"));
+  await panel(page).locator(".dodd-alert").getByText(/outside the tested range/).waitFor();
+  await expectAccessible(page);
+
+  // The commands of the core can be scrolled and copied with the keys.
+  await go(url("&pack=core"));
+  await section(page, "Full check").getByText("node ops/scripts/doctor.mjs --ws <workspace>").waitFor();
+  await section(page, "Full check").getByRole("button", { name: /Copy/ }).waitFor();
+  assert.match(await words(section(page, "Release")), /Branch/, "a development copy says its branch");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  assert.deepEqual(calls, [], "reading starts nothing");
+});
+
+flow("versions.long", { server: "empty" }, async ({ page, phone, go }) => {
+  await stop(page);
+  const file = path.join(ws, "dodd.config.yaml");
+  const good = fs.readFileSync(file, "utf8");
+  const long = `${"A pack whose name goes on for as long as anybody could type it ".repeat(2)}${"without-a-place-to-break-".repeat(4)}`;
+  let dir = path.join(ws, "packs", "deep");
+  while (dir.length < 200) dir = path.join(dir, "a-folder-of-a-made-up-pack");
+  fs.mkdirSync(path.join(dir, "modules", "fx-deep"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "dodd.pack.yaml"), `schema: dodd.pack/1\nid: fx-deep\nlabel: ${long}\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.41.0 <1.0.0"\n`);
+  fs.writeFileSync(path.join(dir, "modules", "fx-deep", "dodd.module.yaml"), `name: fx-deep\nconfig:\n  aSettingWithAVeryLongName: { default: "${"no-place-to-break".repeat(8)}" }\n`);
+  fs.writeFileSync(file, good.replace("moduleRoots:\n", `moduleRoots:\n  - ${dir.replaceAll("\\", "/")}/modules\n`));
+  try {
+    for (const width of phone ? [390, 360] : [1920, 1440, 1024, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      await go(url("&pack=fx-deep"));
+      await fold(page, "Details").locator("summary").press("Enter");
+      await fold(page, "Details").getByText("aSettingWithAVeryLongName").waitFor();
+      await expectNotClipped(page);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px`);
+    }
+  } finally {
+    fs.writeFileSync(file, good);
+    fs.rmSync(path.join(ws, "packs", "deep"), { recursive: true, force: true });
+  }
+});
+
+flow("versions.stopped", { server: "empty" }, async ({ page, phone, go }) => {
+  // A page of a pack that does not run: the same words, with the way to its switch.
+  await stop(page);
+  const answer = await go(`${dashboard.base}/packs/notes/anything`);
+  assert.equal(answer.status(), 200);
+  await page.getByText("This pack is turned off. It keeps its settings, caches and history").waitFor();
+  assert.equal(await page.locator("main").getByRole("heading", { name: "notes" }).count(), 1, "its name once");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  await settled(page); // this record refuses early presses on a page of its own too
+  await page.getByRole("link", { name: "Open Versions and updates" }).click();
+  await page.waitForURL((u) => u.search === "?tab=versions&pack=notes");
+  await heading(page).filter({ hasText: "notes" }).waitFor();
+  await go(`${dashboard.base}/packs/maps/anything`);
+  await page.getByText(/it does not run\. It is made for core >=9\.0\.0/).waitFor();
+});
+
 flow("versions.widths", desktop, async ({ page, go }) => {
   await stop(page);
   await go(url());
@@ -157,14 +251,14 @@ flow("versions.widths", desktop, async ({ page, go }) => {
   // What is open stays open over a change of the width and a page that is read again.
   await links(page).nth(1).click();
   await panel(page).waitFor();
-  const fold = page.locator(".dodd-versions details").filter({ hasText: "Last release check" });
-  await fold.locator("summary").click();
+  const check = page.locator(".dodd-versions details").filter({ hasText: "Last release check" });
+  await check.locator("summary").click();
   for (const width of [1920, 1024, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expectNotClipped(page);
     assert.equal(await panel(page).isVisible(), true, `the pack stays open at ${width}px`);
   }
-  assert.equal(await fold.evaluate((d) => d.open), true, "the fold stays open");
+  assert.equal(await check.evaluate((d) => d.open), true, "the fold stays open");
 });
 
 flow("versions.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
@@ -186,10 +280,10 @@ flow("versions.states", desktop, async ({ page, go }) => {
     await button(page, "Clear message").waitFor();
     assert.match(await said(page, "Dodd core"), /Update failed/);
     await expectAccessible(page);
-    const fold = page.locator(".dodd-versions details").filter({ hasText: "Last one-click update" });
-    assert.match(await fold.innerText(), /Failed, rolled back/);
-    await fold.locator("summary").click();
-    assert.match(await fold.innerText(), /core 0\.63\.0 to 0\.64\.0/);
+    const last = page.locator(".dodd-versions details").filter({ hasText: "Last one-click update" });
+    assert.match(await last.innerText(), /Failed, rolled back/);
+    await last.locator("summary").click();
+    assert.match(await last.innerText(), /core 0\.63\.0 to 0\.64\.0/);
 
     await again({ state: "blocked", error: "Two programs use the folders.", blockers: ["editor (412)", "terminal (97)"] });
     await alert(page, "The last update was blocked, so nothing was stopped or changed.").waitFor();
@@ -242,6 +336,14 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
     await said.getByText("Details").click();
     await said.getByText("The settings of this workspace are not valid, so its packs are not loaded.").waitFor();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
+    // An open pack can't be told from one that is gone, so that is not said.
+    await go(url("&pack=worktrees"));
+    await panel(page).getByText("This version can't be read").waitFor();
+    await press(panel(page).locator(".dodd-alert summary"));
+    await panel(page).getByText('Whether "worktrees" is installed is not known: dodd.config.yaml.').waitFor();
+    assert.equal(await panel(page).getByText("There is no pack").count(), 0);
+    await go(url());
+    await said.waitFor();
     fs.writeFileSync(file, good);
     await said.getByRole("button", { name: "Retry" }).press("Enter");
     await row(page, "worktrees").waitFor();

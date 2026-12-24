@@ -1,0 +1,650 @@
+// Self-test: what is typed is never lost, and never lands on another record. The real forms in jsdom, with a browser's storage; only the
+// server's answers are stood in for, and each comes when the test says so.
+//   - a draft that is the same as what is stored by now is over: it doesn't come back as a conflict later;
+//   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
+//   - the answer for one note is not shown at another, and a later note with the same name gets nothing that was typed about the first;
+//   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
+//   - a comment whose fate can't be read is not said to be either saved or not;
+//   - an idea's edited words ask before they are left, and a second issue is posted only after a question.
+// Run: node --import tsx scripts/typed-text.selftest.ts
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import type { ReactNode } from "react";
+import type { Task } from "@/lib/tasks-client";
+
+const { JSDOM } = createRequire(path.resolve(import.meta.dirname, "../../../packages/view-kit/package.json"))("jsdom");
+const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1:4000/projects/ATLAS?tab=tasks", pretendToBeVisual: true });
+for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "getComputedStyle"])
+  Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
+// jsdom has no media queries and watches no sizes: the frame of a record asks for both. This is a wide screen.
+page.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+Object.assign(globalThis, { innerWidth: 1600, innerHeight: 900, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, matchMedia: page.matchMedia, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
+
+/** What was asked of the server and not answered yet. */
+interface Asked { url: string; body: Record<string, unknown>; answer: (body: unknown, status?: number) => Promise<void>; drop: () => Promise<void> }
+const asked: Asked[] = [];
+const went: string[] = [];
+let forms: { unmount: () => void }[] = [];
+beforeEach(() => {
+  asked.length = went.length = 0;
+  page.localStorage.clear();
+});
+
+const parts = (async () => {
+  const React = await import("react");
+  Object.assign(globalThis, { React });
+  const { createRoot } = await import("react-dom/client");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { ToastHost } = await import("@/components/shell/ToastHost");
+  const act = async (go: () => unknown) => { await React.act(async () => { await go(); }); };
+  globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((done, fail) => {
+    const settled = (go: () => void) => act(async () => { go(); await new Promise((r) => setTimeout(r, 5)); });
+    asked.push({
+      url: String(url), body: init?.body ? JSON.parse(init.body as string) : {},
+      answer: (body, status = 200) => settled(() => done(Response.json(body, { status }))),
+      drop: () => settled(() => fail(new TypeError("Failed to fetch"))),
+    });
+  })) as typeof fetch;
+  const router = { push: (to: string) => void went.push(to), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
+  /** Draws a form as its page would. Drawing it again changes what the page has read; `leave` goes to another page. */
+  const open = async () => {
+    const place = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(place);
+    const form = {
+      place,
+      draw: (what: ReactNode) => act(() => root.render(React.createElement(AppRouterContext.Provider, { value: router as never }, what))),
+      leave: () => act(() => { root.unmount(); place.remove(); }),
+    };
+    forms.push({ unmount: () => { root.unmount(); place.remove(); } });
+    return form;
+  };
+  return { React, act, open, ToastHost };
+})();
+afterEach(async () => {
+  const { act } = await parts;
+  await act(() => { for (const form of forms) form.unmount(); });
+  forms = [];
+});
+
+const field = (name: string) => {
+  const label = [...document.querySelectorAll("label")].find((one) => one.textContent!.startsWith(name));
+  return (label && (document.getElementById(label.htmlFor) ?? label.querySelector("input, textarea"))) as HTMLTextAreaElement | null;
+};
+async function type(name: string, text: string) {
+  const { act } = await parts, at = field(name);
+  assert.ok(at, `there is a field ${name}`);
+  await act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), "value")!.set!.call(at, text);
+    at.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+/** What a button says. The words for a running action wait in it, hidden. */
+const says = (one: Element) => [one, ...one.querySelectorAll("[aria-hidden='true']")].map((e) => e.textContent!).reduce((all, hidden) => all.replace(hidden, "")).trim();
+const button = (name: string) => [...document.querySelectorAll("button")].find((one) => says(one) === name);
+async function press(name: string) {
+  const { act } = await parts;
+  assert.ok(button(name), `there is a button ${name}`);
+  await act(() => button(name)!.click());
+}
+/** The one request to this address that waits for its answer. */
+function waiting(url: string): Asked {
+  const at = asked.findIndex((one) => one.url.startsWith(url));
+  assert.notEqual(at, -1, `${url} was asked`);
+  return asked.splice(at, 1)[0]!;
+}
+/** The same for a request that the page makes from a timer of its own: whether that has fired when a step ends is a matter of a millisecond. */
+async function soonAsked(url: string): Promise<Asked> {
+  const { act } = await parts;
+  for (let i = 0; i < 100 && !asked.some((one) => one.url.startsWith(url)); i++) await act(() => new Promise((r) => setTimeout(r, 5)));
+  return waiting(url);
+}
+
+/** A form of texts on useDraft, as a page draws it. */
+async function draftForm(keep?: string) {
+  const { React, open } = await parts;
+  const { useDraft } = await import("@/components/page/use-draft");
+  type Fields = { note: string; place: string };
+  const now = {} as { draft: ReturnType<typeof useDraft<Fields>> };
+  const saves: { sent: Partial<Fields>; from: Partial<Fields>; done: (kept?: Partial<Fields>) => void }[] = [];
+  const Form = ({ stored }: { stored: Fields }) => {
+    now.draft = useDraft(stored, { note: "note", place: "place" }, (sent, from) => new Promise<Partial<Fields> | void>((done) => { saves.push({ sent, from, done }); }), { keep, at: "tab" });
+    return null;
+  };
+  const form = await open();
+  return { ...form, now, saves, read: (note: string, place = "") => form.draw(React.createElement(Form, { stored: { note, place } })) };
+}
+
+test("a kept draft that is what is stored by now is over, and no conflict later", async () => {
+  const { act } = await parts;
+  const form = await draftForm("task:T-0001");
+  await form.read("Old.");
+  await act(() => form.now.draft.set("note", "The same words."));
+  assert.equal(form.now.draft.bar.state, "dirty");
+  await form.read("The same words."); // an agent wrote them, too
+  assert.equal(form.now.draft.bar.state, "clean");
+  assert.equal(page.localStorage.length, 0, "nothing is left in the browser");
+  await form.read("Newer words of an agent.");
+  assert.deepEqual([form.now.draft.bar.state, form.now.draft.values.note], ["clean", "Newer words of an agent."]);
+});
+
+test("a kept draft that was stored while its page was closed is over as well", async () => {
+  const { act } = await parts;
+  const before = await draftForm("task:T-0002");
+  await before.read("Old.");
+  await act(() => before.now.draft.set("note", "The same words."));
+  await before.leave();
+  const after = await draftForm("task:T-0002");
+  await after.read("The same words.");
+  await after.read("Newer words of an agent.");
+  assert.deepEqual([after.now.draft.bar.state, after.now.draft.values.note], ["clean", "Newer words of an agent."]);
+});
+
+test("text that is typed back to an older state in another tab is not taken from there", async () => {
+  const { act } = await parts;
+  const behind = await draftForm("task:T-0003"), here = await draftForm("task:T-0003");
+  await behind.read("One."); // this tab has not read the newer state yet
+  await here.read("Two.");
+  await act(() => here.now.draft.set("note", "One."));
+  assert.deepEqual([here.now.draft.bar.state, here.now.draft.values.note], ["dirty", "One."]);
+});
+
+test("while a text is kept, no other build is loaded under it", async () => {
+  const { act } = await parts;
+  const { kept } = await import("@/components/shell/not-saved");
+  const form = await draftForm("task:T-0004");
+  await form.read("Old.");
+  assert.equal(kept.size, 0);
+  await act(() => form.now.draft.set("note", "Half a senten"));
+  assert.equal(kept.size, 1);
+  await act(() => form.now.draft.bar.onDiscard!());
+  assert.equal(kept.size, 0);
+});
+
+test("a change from elsewhere that nobody here has seen stays a conflict after a save", async () => {
+  const { act } = await parts;
+  const form = await draftForm();
+  await form.read("Old.", "Here");
+  await act(() => form.now.draft.set("note", "Mine."));
+  await act(() => form.now.draft.save());
+  await act(() => form.now.draft.set("place", "There"));
+  // The answer has the whole record, with a place that somebody else has written meanwhile.
+  await act(async () => { form.saves[0]!.done({ note: "Mine.", place: "Elsewhere" }); await new Promise((r) => setTimeout(r, 5)); });
+  await form.read("Mine.", "Elsewhere");
+  assert.deepEqual([form.now.draft.bar.state, form.now.draft.moved], ["conflict", ["place"]]);
+});
+
+test("typing on while a task is saved is no conflict with that save", async () => {
+  const { React, act, open } = await parts;
+  const { useTaskDraft } = await import("@/components/tasks/task/use-task-draft");
+  const now = {} as { draft: ReturnType<typeof useTaskDraft> };
+  const Form = ({ task }: { task: Task }) => { now.draft = useTaskDraft(task); return null; };
+  const form = await open();
+  const task = (over: Partial<Task>) => ({ id: "T-0009", title: "Mine", status: "todo", owner: "me", body: "", updated: "2026-12-01T08:00:00.000Z", ...over }) as Task;
+  await form.draw(React.createElement(Form, { task: task({}) }));
+  await act(() => now.draft.set("notes", "One line.\n"));
+  await act(() => now.draft.set("labels", "bank,refund"));
+  await act(() => now.draft.save());
+  const sent = waiting("/api/tasks/T-0009");
+  assert.deepEqual([sent.body.body, sent.body.labels], ["One line.\n", ["bank", "refund"]]);
+  await act(() => now.draft.set("notes", "One line.\nAnd a second."));
+  await act(() => now.draft.set("labels", "bank,refund,urgent"));
+  // The file keeps the notes without the line break, and the page shows the labels with a space between them.
+  const saved = task({ body: "One line.\n", labels: ["bank", "refund"], updated: "2026-12-01T08:00:01.000Z" });
+  await sent.answer(saved);
+  await form.draw(React.createElement(Form, { task: saved }));
+  assert.deepEqual([now.draft.bar.state, now.draft.moved], ["dirty", []]);
+  await act(() => now.draft.save());
+  const next = waiting("/api/tasks/T-0009");
+  assert.deepEqual([next.body.body, next.body.labels], ["One line.\nAnd a second.", ["bank", "refund", "urgent"]]);
+  await next.answer(task({ body: "One line.\nAnd a second.\n", labels: ["bank", "refund", "urgent"], updated: "2026-12-01T08:00:02.000Z" }));
+});
+
+test("what is typed about a note stays with it, and so does the answer", async () => {
+  const { React, open, ToastHost } = await parts;
+  const { NOTE } = await import("@/components/inbox/NotePanel");
+  const { RecordContext } = await import("@/components/page/record-context");
+  const { asCleanHtml } = await import("@dodd/ui");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+  Object.assign(page, { matchMedia: globalThis.matchMedia });
+  const footer = document.body.appendChild(document.createElement("div"));
+  const form = await open();
+  const toasts = await open();
+  await toasts.draw(React.createElement(ToastHost));
+  let left = 0;
+  const show = (name: string, over: Record<string, unknown> = {}, gone = false) => {
+    const note = { id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title: `Note ${name}`, text: `Text ${name}`, body: `Text ${name}`, html: asCleanHtml(`<p>Text ${name}</p>`), when: "2026-12-12T09:12:00Z", captured: "2026-12-12T09:12:00Z", became: [], projects: [], partial: [], counts: {}, asOf: "2026-12-15T10:00:00Z", ...over };
+    const record = { id: note.id, title: note.title, param: "note", read: async () => {}, current: !gone, gone, trashed: false, leave: () => { left++; }, footer };
+    return form.draw(React.createElement(PathnameContext.Provider, { value: "/inbox" }, React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, React.createElement(RecordContext.Provider, { value: record }, NOTE.sections(note as never, { level: 3 })))));
+  };
+  const value = (name: string) => field(name)?.value;
+  const text = () => form.place.textContent!;
+
+  await show("a");
+  await type("Title", "A better title");
+  await type("Reason", "Because");
+  await show("b");
+  assert.deepEqual([value("Title"), value("Reason")], ["Note b", ""], "another note");
+  await show("a", { captured: "2026-12-13T09:12:00Z" });
+  assert.deepEqual([value("Title"), value("Reason")], ["Note a", ""], "a later note with the same name");
+  await show("a");
+  assert.deepEqual([value("Title"), value("Reason")], ["A better title", "Because"], "back again");
+
+  // The answer comes when another note is open.
+  await press("Create");
+  const a = waiting("/api/inbox/triage");
+  assert.deepEqual(a.body, { noteId: "inbox/a.md", tasks: [{ title: "A better title" }] });
+  await show("b");
+  await a.answer({ tasks: [{ id: "T-0100", title: "A better title" }] });
+  assert.doesNotMatch(text(), /T-0100|better/);
+  assert.match(document.body.textContent!, /“Note a” became a task/);
+  await press("Open");
+  assert.deepEqual(went, ["/tasks?task=T-0100"]);
+  assert.equal(value("Title"), "Note b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ error: "The file is locked" }, 500);
+  assert.match(text(), /Could not create it: The file is locked/);
+
+  // It was made, but the note could not be taken out: both are said, and what is typed stays for the next try.
+  await type("Title", "Title for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", title: "Title for b" }], warning: "The note is still in the Inbox, because it could not be moved (EPERM)." });
+  assert.match(document.body.textContent!, /“Note b” became a task\. The note is still in the Inbox, because it could not be moved \(EPERM\)/);
+  assert.equal(value("Title"), "Title for b");
+
+  // Somebody else made a task of the note a moment before: this title is in no task, so it stays.
+  await type("Title", "Mine for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0102", title: "Theirs" }], repeated: true });
+  assert.match(document.body.textContent!, /“Note b” had already become a task\. Nothing was created again, and your title is not in it\./);
+  assert.equal(value("Title"), "Mine for b");
+  await show("b", { status: "processed", became: [{ id: "T-0102", title: "Theirs", gone: false }] });
+  assert.match(text(), /Typed and not saved[\s\S]*Mine for b/);
+  await show("b");
+
+  // The note goes away while something is typed about it: the words can be copied, and nothing is offered.
+  await type("Title", "Half a senten");
+  await show("b", {}, true);
+  assert.match(text(), /Typed and not saved[\s\S]*Half a senten/);
+  assert.deepEqual([Boolean(button("Create")), Boolean(button("Archive")), Boolean(button("Delete"))], [false, false, false]);
+  await press("Discard");
+  await press("Discard");
+  assert.doesNotMatch(text(), /Typed and not saved/);
+  assert.equal(page.localStorage.length, 1, "only the reason typed at the first note is left");
+
+  // The text of a note: Create and Archive wait until it is saved, over what was seen and nothing newer.
+  await show("c");
+  await press("Edit");
+  await type("Text of the note", "Text c, longer");
+  await press("Create");
+  assert.equal(asked.length, 0, "Create would leave the new text behind");
+  await press("Save");
+  await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 5 });
+  assert.match(footer.textContent!, /it was changed elsewhere/);
+  assert.equal(value("Text of the note"), "Text c, longer");
+  await show("c", { body: "Written by an agent meanwhile" });
+  assert.match(footer.textContent!, /The text of the note is now “Written by an agent meanwhile”/);
+  await press("Review");
+  await press("Save");
+  await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 7 });
+  const saved = waiting("/api/inbox/note");
+  assert.deepEqual(saved.body, { id: "inbox/c.md", ifMtime: 7, body: "Text c, longer" });
+  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9, notRelinked: ["missions/x/README.md"] });
+  assert.match(document.body.textContent!, /“Note c” is saved, but a link to it could not be changed in missions\/x\/README\.md/);
+  await show("c", { body: "Text c, longer", text: "Text c, longer" });
+  assert.ok(!field("Text of the note"), "saved, and read again");
+
+  // Archive, and back again with one press.
+  await press("Archive");
+  await waiting("/api/inbox/archive").answer({ archivedAs: "inbox/triaged/2026-12/c.md" });
+  assert.equal(left, 1, "the panel closes");
+  await press("Undo");
+  const back = waiting("/api/inbox/restore");
+  assert.deepEqual(back.body, { id: "inbox/triaged/2026-12/c.md" });
+  await back.answer({ restored: "inbox/c.md" });
+  assert.match(document.body.textContent!, /“Note c” is back in the Inbox/);
+});
+
+/** Everything this browser keeps of what was typed. */
+const stored = () => Object.keys(page.localStorage).map((key) => page.localStorage.getItem(key)).join(" ");
+const dialogText = () => [...document.querySelectorAll(".app-dialog")].map((one) => one.textContent).join(" ");
+const captureBox = () => document.getElementById("capture-text") as HTMLTextAreaElement;
+const captureStatus = () => document.querySelector("#capture [role=status]")!.textContent!;
+const note = (text: string) => ({ id: "inbox/a.md", title: text, text, captured: new Date().toISOString() });
+
+/** Opens quick capture again, as the header's button does. */
+let reopen: () => Promise<unknown>;
+/** Quick capture, open. */
+async function capture() {
+  const { React, act, open } = await parts;
+  const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
+  const { CaptureModal } = await import("@/components/shell/CaptureModal");
+  const { AppDialogHost } = await import("@/components/shell/AppDialog");
+  let shell!: ReturnType<typeof useShellUI>;
+  const Opener = () => { shell = useShellUI(); return null; };
+  const form = await open();
+  await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(CaptureModal), React.createElement(AppDialogHost)));
+  reopen = async () => act(() => shell.openCapture());
+  await reopen();
+  return form;
+}
+/** A note typed and sent: the request that waits for its answer. */
+async function send(text: string) {
+  await type("What is on your mind", text);
+  await press("Save to Inbox");
+  return waiting("/api/inbox");
+}
+
+test("a note is kept until the answer says it is saved, and what is typed meanwhile is another one", async () => {
+  await capture();
+  const post = await send("Buy oats.");
+  assert.match(stored(), /Buy oats\./, "kept in the browser while it is on its way");
+  assert.equal(captureBox().value, "");
+  await type("What is on your mind", "And milk.");
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(captureBox().value, "And milk.");
+  assert.match(captureStatus(), /Saved to Inbox: Buy oats\./);
+  assert.doesNotMatch(stored(), /oats/);
+});
+
+test("a note that a reload has cut off is looked for in the Inbox, and is typed text again if it is not there", async () => {
+  // What the page that sent it has left behind.
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", project: "", tab: "gone", since: Date.now() - 120_000 }));
+  await capture();
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox().value, "Buy oats.");
+  assert.match(dialogText(), /not among the waiting notes/);
+});
+
+test("a note of which only the answer was lost is not put back to be sent again", async () => {
+  await capture();
+  await (await send("Errand: buy oats")).drop();
+  await waiting("/api/inbox").answer({ notes: [{ ...note("Errand: buy oats"), title: "Errand" }], skipped: [] });
+  assert.equal(captureBox().value, "");
+  assert.match(captureStatus(), /Saved to Inbox: Errand/);
+  assert.equal(dialogText(), "");
+  assert.doesNotMatch(stored(), /oats/);
+});
+
+test("while the Inbox can't be read, the page says that it isn't known whether the note was saved", async () => {
+  const { act } = await parts;
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  assert.equal(captureBox().value, "");
+  assert.match(captureStatus(), /isn't known.*Buy oats\./);
+  assert.match(dialogText(), /isn't known/);
+  await press("OK");
+  await type("What is on your mind", "And milk.");
+  await press("Save to Inbox");
+  const look = waiting("/api/inbox");
+  assert.deepEqual(look.body, {}, "it looks first, and sends nothing");
+  await look.answer({ notes: [], skipped: [] });
+  await act(() => new Promise((r) => setTimeout(r, 5)));
+  assert.equal(captureBox().value, "Buy oats.\nAnd milk.");
+  assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing was sent");
+});
+
+test("a note that the server refuses is back in the box at once", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "note is too long" }, 400);
+  assert.equal(captureBox().value, "Buy oats.");
+  assert.match(dialogText(), /note is too long/);
+  assert.ok(!asked.some((one) => one.url === "/api/inbox"));
+});
+
+test("what is typed while the Inbox is read stays in the box when the pressed note goes out", async () => {
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  await press("OK");
+  await type("What is on your mind", "And milk.");
+  await press("Save to Inbox");
+  const look = waiting("/api/inbox");
+  await type("What is on your mind", "And milk. And bread.");
+  await look.answer({ notes: [note("Buy oats.")], skipped: [] });
+  const post = waiting("/api/inbox");
+  assert.equal(post.body.text, "And milk.");
+  assert.equal(captureBox().value, "And bread.");
+  await post.answer({ id: "inbox/b.md", title: "And milk." }, 201);
+  assert.equal(captureBox().value, "And bread.");
+});
+
+/** A note with a project, sent from the full form ("More options"), whose answer is lost. */
+async function lostFromTheFullForm() {
+  await capture();
+  await waiting("/api/tasks/settings").answer({ settings: { projects: [{ key: "ATLAS", name: "Atlas" }] }, links: [] });
+  await press("Atlas");
+  await press("More options");
+  await type("Title", "Buy oats.");
+  await press("Create");
+  const post = waiting("/api/inbox");
+  assert.deepEqual([post.body.text, post.body.project], ["Buy oats.", "ATLAS"]);
+  await post.drop();
+}
+
+test("the full form does not post a note again when only the answer was lost", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(dialogText(), "", "nothing says that it was not saved");
+  assert.deepEqual(went, ["/inbox"]);
+  assert.ok(!asked.some((one) => one.url === "/api/inbox"), "nothing more goes out");
+  assert.doesNotMatch(stored(), /oats/);
+});
+
+test("a note of the full form that is not in the Inbox is back in its Title, with its project", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.match(dialogText(), /back in the Title field/);
+  assert.equal(field("Title")!.value, "Buy oats.");
+  await press("OK");
+  await press("Create");
+  const next = waiting("/api/inbox");
+  assert.deepEqual(next.body, { text: "Buy oats.", source: "capture", project: "ATLAS" });
+  await next.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+});
+
+test("while the Inbox can't be read, the full form keeps its note and says that it isn't known", async () => {
+  await lostFromTheFullForm();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  assert.match(captureStatus(), /isn't known.*Buy oats\./);
+  assert.equal(field("Title")!.value, "", "it can't be sent a second time from here");
+  assert.match(stored(), /Buy oats\./);
+});
+
+test("the full form is there again when the dialog is opened while its note is on its way", async () => {
+  await capture();
+  await press("More options");
+  await type("Title", "Buy oats.");
+  await press("Create");
+  const post = waiting("/api/inbox");
+  await (await parts).act(() => document.getElementById("capture-close")!.click());
+  await reopen();
+  assert.equal(field("Title")?.value, "");
+  assert.match(captureStatus(), /Saving.*Buy oats\./);
+  await type("Title", "And milk.");
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(field("Title")!.value, "And milk.");
+  assert.deepEqual(went, [], "nobody is taken anywhere from the second note");
+});
+
+test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {
+  await import("@/lib/typed-text");
+  page.dispatchEvent(new page.Event("pageshow"));
+  assert.equal(page.sessionStorage.getItem("dodd.tab"), null, "a duplicate made now finds no name");
+  page.dispatchEvent(new page.Event("pagehide"));
+  assert.ok(page.sessionStorage.getItem("dodd.tab"), "a reload finds it");
+  page.dispatchEvent(new page.Event("pageshow"));
+});
+
+/** The comments of a task in the frame of a record, read by the same hook as on the pages. */
+async function taskComments() {
+  const { React, open } = await parts;
+  const { useRecord } = await import("@/components/page/use-record");
+  const { RecordFrame } = await import("@/components/page/RecordPanel");
+  const { TaskComments } = await import("@/components/tasks/task/TaskComments");
+  const kind = {
+    noun: "task", from: "/api/tasks/record", all: { href: "/tasks", label: "All tasks" }, of: () => "", header: () => ({ title: "Pay" }),
+    sections: (record: never, at: { level: 2 | 3 }) => React.createElement(TaskComments, { record, ...at }),
+  };
+  const Frame = () => React.createElement(RecordFrame, { kind: kind as never, id: "T-0001", read: useRecord(kind.from, "T-0001") as never });
+  const form = await open();
+  await form.draw(React.createElement(Frame));
+  return form;
+}
+const readTask = (...words: string[]) => ({
+  task: { id: "T-0001", title: "Pay" }, partial: [], counts: {}, asOf: new Date().toISOString(),
+  comments: words.map((text, i) => ({ id: `c${i}`, text, html: `<p>${text}</p>`, at: new Date().toISOString(), author: { kind: "me", name: "Me" } })),
+});
+const onItsWay = () => document.querySelector("[data-part=out]");
+/** The button holds both of its labels, for its width, so it is found by its place. */
+const pressComment = async () => { const { act } = await parts; await act(() => document.querySelector<HTMLButtonElement>(".dodd-task-form button")!.click()); };
+/** A comment whose answer is lost, and the read after it fails, too. */
+async function unknownComment() {
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  await waiting("/api/tasks/T-0001/comments").drop();
+  await waiting("/api/tasks/record").answer({ error: "no" }, 503);
+}
+
+test("a comment is not put back as unsaved from a list that was read before it was sent", async () => {
+  await unknownComment();
+  assert.equal(field("Add a comment")!.value, "");
+  assert.match(onItsWay()!.textContent!, /Not known if it was saved.*Paid on Friday\./);
+  assert.doesNotMatch(onItsWay()!.textContent!, /Sending…/);
+  assert.equal(document.querySelector(".dodd-task-form button")!.getAttribute("aria-busy"), null, "nothing is shown as running");
+  assert.doesNotMatch(document.body.textContent!, /Your text is in the field again/);
+  // The button reads the task again, and only then is it decided: here it was saved.
+  await pressComment();
+  await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
+  assert.equal(field("Add a comment")!.value, "");
+  assert.equal(onItsWay(), null);
+  assert.equal(document.querySelectorAll(".dodd-task-comments > li").length, 1);
+  assert.doesNotMatch(stored(), /Paid/);
+});
+
+test("a comment that the next good reading does not have is typed text again", async () => {
+  await unknownComment();
+  await pressComment();
+  await waiting("/api/tasks/record").answer(readTask());
+  assert.equal(field("Add a comment")!.value, "Paid on Friday.");
+  assert.equal(onItsWay(), null);
+  assert.match(document.body.textContent!, /Your text is in the field again/);
+});
+
+test("another tab does not decide from the list it had when the wait ran out, however new", async () => {
+  // Sent a moment less than a minute ago from another tab. The list here was read after the sender's, and before the comment was written.
+  page.localStorage.setItem("dodd.typed:comment-out:T-0001", JSON.stringify({ text: "Paid on Friday.", tab: "other", since: Date.now() - 59_700, before: 0, seen: new Date(Date.now() - 60_000).toISOString() }));
+  const { act } = await parts;
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await act(() => new Promise((r) => setTimeout(r, 450)));
+  assert.equal(field("Add a comment")!.value, "");
+  await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
+  assert.equal(field("Add a comment")!.value, "");
+  assert.equal(onItsWay(), null);
+});
+
+test("a task closed and opened again while a comment is on its way is not decided by a reading from before the answer was lost", async () => {
+  const first = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  const post = waiting("/api/tasks/T-0001/comments");
+  await first.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask()); // before it was written
+  await post.drop();
+  await type("Add a comment", "And more.");
+  assert.equal(field("Add a comment")!.value, "And more.");
+  await (await soonAsked("/api/tasks/record")).answer(readTask("Paid on Friday."));
+  assert.equal(field("Add a comment")!.value, "And more.");
+  assert.equal(onItsWay(), null);
+});
+
+test("a task opened again reads for itself when the answer is lost, with nothing pressed or typed", async () => {
+  const first = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  const post = waiting("/api/tasks/T-0001/comments");
+  await first.leave();
+  await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await post.drop();
+  await (await soonAsked("/api/tasks/record")).answer(readTask());
+  assert.equal(field("Add a comment")!.value, "Paid on Friday.");
+  assert.equal(onItsWay(), null);
+});
+
+test("a task closed while a comment is on its way says that it isn't known whether it was saved, and where to look", async () => {
+  const { React, open, ToastHost } = await parts;
+  await (await open()).draw(React.createElement(ToastHost));
+  const form = await taskComments();
+  await waiting("/api/tasks/record").answer(readTask());
+  await type("Add a comment", "Paid on Friday.");
+  await pressComment();
+  await form.leave();
+  await waiting("/api/tasks/T-0001/comments").drop();
+  assert.match(document.body.textContent!, /isn’t known whether your comment was saved.*comments of “Pay”/);
+  assert.doesNotMatch(document.body.textContent!, /was not saved/);
+});
+
+/** An idea on the Proposals page. */
+async function idea() {
+  const { React, open } = await parts;
+  const { ProposalCard } = await import("@/components/library/ProposalCard");
+  const { AppDialogHost } = await import("@/components/shell/AppDialog");
+  const props = { cid: "p1", title: "Cache the brief", summary: "It is slow.", layer: "core", evidence: [], source: { label: "a session", abs: null }, mentions: [], repo: "o/r", instanceKind: null, status: "pending" };
+  const form = await open();
+  await form.draw(React.createElement(React.Fragment, null, React.createElement(ProposalCard, props), React.createElement(AppDialogHost)));
+  return form;
+}
+/** Whether the browser is told to ask before the page is closed or loaded again. */
+const asksToClose = () => {
+  const closing = new page.Event("beforeunload", { cancelable: true });
+  page.dispatchEvent(closing);
+  return closing.defaultPrevented;
+};
+
+test("an idea's edited title and summary ask before they are left", async () => {
+  const { act } = await parts;
+  await idea();
+  assert.equal(asksToClose(), false, "nothing typed, nothing to ask");
+  await type("Title", "Cache the brief per day");
+  await type("Summary", "It is slow every time.");
+  assert.ok(asksToClose(), "a reload asks");
+  const link = document.body.appendChild(document.createElement("a"));
+  link.href = "/library";
+  await act(() => link.click());
+  assert.match(dialogText(), /Leave without saving\?.*title, summary/);
+  await press("Keep editing");
+  assert.deepEqual([field("Title")!.value, field("Summary")!.value], ["Cache the brief per day", "It is slow every time."]);
+  link.remove();
+  await press("Make a task");
+  const post = waiting("/api/proposals");
+  assert.deepEqual([post.body.title, post.body.summary], ["Cache the brief per day", "It is slow every time."]);
+  await post.answer({ outcome: { ref: "T-0100" } });
+  assert.equal(asksToClose(), false, "what was sent is not unsaved");
+  assert.equal(field("Title")!.value, "Cache the brief per day");
+});
+
+test("a second issue for an idea is posted only after a question", async () => {
+  await idea();
+  await press("Preview GitHub issue");
+  await waiting("/api/proposals").answer({ title: "Cache the brief", body: "Text.", repo: "o/r", findings: 0 });
+  await press("Create issue");
+  await waiting("/api/proposals").answer({ error: "An attempt to post this idea has no recorded result.", again: "a1" }, 409);
+  assert.match(dialogText(), /Is it on GitHub already\?.*no recorded result/);
+  assert.equal(asked.filter((one) => one.url === "/api/proposals").length, 0, "nothing more goes out by itself");
+  await press("Post again");
+  const post = waiting("/api/proposals");
+  assert.deepEqual([post.body.action, post.body.again], ["issue", "a1"]);
+  await post.answer({ outcome: { ref: "https://github.com/o/r/issues/2" } });
+  assert.match(document.body.textContent!, /Issue opened: https:\/\/github\.com\/o\/r\/issues\/2/);
+});

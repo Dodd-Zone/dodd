@@ -9,6 +9,7 @@ import * as lessons from "@dodd/lessons";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { lessonFile, stateFile, writeLesson, writeLessons } from "../fixtures/lessons.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { expectRecord, panel, settled } from "../lib/record.mjs";
@@ -110,7 +111,13 @@ flow("lessons.record", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await fact(page, "Recurrences"), "3");
   assert.deepEqual(await panel(page).getByRole("list", { name: "3 recurrences" }).getByRole("link").allTextContents(), ["Retry payouts after bank timeout", "Bank B timeout log review", "Payout batch settlement check"]);
   await panel(page).getByText("The whole story of check-bank-cutoff-times.").waitFor();
+  assert.equal(await fact(page, "Words in a message"), "“payout”, “bank”");
   await panel(page).getByRole("button", { name: `Copy content/vault/lessons/${CUTOFF}/README.md` }).waitFor();
+  // At the end nothing lies under the buttons at the foot, where a part of a time would count as a target that is too small.
+  if (phone) await page.locator(".app").evaluate((e) => {
+    e.scrollTo(0, e.scrollHeight);
+    if (!e.scrollTop) throw new Error("the page did not scroll");
+  });
   await expectAccessible(page);
 });
 
@@ -152,8 +159,17 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("option", { name: "Never used", exact: true }).click();
+  // Back closes the choices, which lie over the page, and leaves the page, its open filters and the address as they are.
+  const [status, option] = [page.getByRole("combobox", { name: "Status", exact: true }), page.getByRole("option", { name: "Never used", exact: true })];
+  await status.click();
+  await option.waitFor();
+  await settled(page);
+  await escapeIsBack(page);
+  await page.keyboard.press("Escape");
+  await option.waitFor({ state: "hidden" });
+  assert.deepEqual([await status.isVisible(), page.url()], [true, url()]);
+  await status.click();
+  await option.click();
   await eventually(() => assert.equal(query(page), "?status=unused"));
   assert.deepEqual(await expectCount(page), [2, 11]);
 });
@@ -187,7 +203,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   assert.equal(new URL(page.url()).pathname, "/review");
   await rows(page).filter({ hasText: "Ask before a refund above the limit" }).waitFor();
   assert.equal(await rows(page).count(), 2, "only the candidates");
-  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2"), `${dashboard.base}/review/candidate/c2`]) {
+  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2")]) {
     await go(old);
     assert.equal(new URL(page.url()).searchParams.get("item"), "candidate:c2", old);
     await page.locator(".dodd-panel").getByRole("heading", { name: "Name the bank in every alert" }).waitFor();
@@ -240,8 +256,22 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3"));
     assert.match(await panel(page).getByRole("link", { name: "Retry payouts after bank timeout" }).getAttribute("href"), /^\/library\?item=missions%2F/);
     await settled(page);
+    // A question that comes up while somebody types isn't answered by the keys meant for the field, a held Enter included.
+    const question = page.getByRole("alertdialog");
+    await page.getByRole("searchbox", { name: "Search lessons" }).focus();
+    await button(page, STRONGER).evaluate((b) => b.click()); // the focus stays in the field
+    await question.waitFor();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.type(" on ");
+    await page.waitForTimeout(300);
+    assert.equal(await question.count(), 1, "typing on answered a question");
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    // After a press of the button it opens on Cancel.
     await button(page, STRONGER).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await eventually(async () => assert.ok(await question.getByRole("button", { name: "Cancel", exact: true }).evaluate((b) => b === document.activeElement), "a question after a press opens on Cancel"));
+    await question.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
     assert.match(await said(page, CUTOFF), /Recurring$/, "Cancel changes nothing");
     await panel(page).getByRole("heading", { name: "Proposed: Always" }).waitFor();
     await panel(page).getByText("Its problem came back 1 time after a session got it, so a reminder alone is not enough.").waitFor();
@@ -256,6 +286,22 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3, 0 since it was made stronger"));
     assert.equal(await button(page, STRONGER).count(), 0);
     assert.ok(await button(page, "Mark verified").evaluate((e) => e === document.activeElement), "focus after the change, whose button is gone");
+
+    // Gone while it is open: the press is refused, and then there is nothing left to press.
+    await row(page, REFUNDS).click();
+    await eventually(() => assert.equal(query(page), `?lesson=${REFUNDS}`));
+    await eventually(async () => assert.match(await fact(page, "Last verified"), /today|ago$/));
+    await settled(page); // a press right after the one that opened it counts as its second one
+    await panel(page).getByText("Which tool calls").click();
+    await panel(page).getByText("^Bash$", { exact: true }).waitFor();
+    await expectAccessible(page);
+    await page.route("**/api/lessons/*", (r) => r.fulfill({ status: 404, json: { error: "There is no such lesson" } }), { times: 1 });
+    await page.route("**/api/lesson?*", (r) => r.fulfill({ json: { missing: true, partial: [], counts: {}, asOf: new Date().toISOString() } }));
+    await button(page, "Mark verified").press("Enter");
+    await panel(page).getByText("This lesson is not there any more.").waitFor();
+    assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
+    assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "focus stays in the lesson");
+    await page.unroute("**/api/lesson?*");
 
     await row(page, "check-eu-vat-rounding").click();
     await panel(page).getByRole("link", { name: "Review", exact: true }).waitFor();
@@ -297,7 +343,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       await page.getByText("1 lesson can't be read: no-summary").waitFor();
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
       await row(page, PRS).click();
-      await panel(page).getByText(/^Its file has a problem: /).waitFor();
+      await panel(page).getByText("Its file has a problem: the fields at its top are missing or damaged").waitFor();
       assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
@@ -347,10 +393,10 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
 
       fs.writeFileSync(approvals, "{");
       await go(url());
-      await page.getByText("Lessons are paused: the approvals on this machine can't be read").waitFor();
+      await page.getByText("Lessons are paused on this machine. The record of approved lessons is damaged or can't be read").waitFor();
       fs.rmSync(approvals);
       await go(url());
-      await page.getByText("Lessons are paused: no session gets one until you approve them").waitFor();
+      await page.getByText("Lessons are paused on this machine. No lesson is approved here yet").waitFor();
       await page.getByText(`can't be read: Deliveries, Candidates and recurrences, ${PRS}`).waitFor();
       assert.deepEqual(await heads(page), ["Waiting for approval · 10"], "all but the one whose file is not valid now");
       await expectAccessible(page);

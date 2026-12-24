@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import type { NavigationLike } from "@/lib/use-detail-param";
+import { RECORD } from "./use-list-steps";
 
 const LINK = "a[data-part='title']";
 /** What scrolls a page: the page on a wide screen, the app on a phone. */
@@ -14,7 +15,15 @@ interface Place {
   href: string;
   limit: number;
   tops: number[];
+  /** Its title, for rows with the same address, such as the steps of a roadmap. */
+  title?: string;
 }
+const linkOf = (a: Element): Pick<Place, "href" | "title"> => ({ href: a.getAttribute("href") ?? "", title: a.textContent ?? undefined });
+/** The row that was opened; one with its address when its title is gone. */
+const openedRow = (rows: Element[], { href, title }: Place) => {
+  const same = rows.map((row) => row.querySelector<HTMLElement>(LINK)).filter((a) => a?.getAttribute("href") === href);
+  return same.find((a) => a!.textContent === title) ?? same[0];
+};
 /** Where a list was left, by its entry in the history: only Back and Forward come to the same entry again. */
 const placeKey = () => {
   const key = (window as unknown as { navigation?: NavigationLike }).navigation?.currentEntry?.key;
@@ -24,6 +33,13 @@ const placeKey = () => {
 const scrolled = () => scrollers().map((el) => el?.scrollTop ?? 0);
 const scrollTo = (tops: number[]) => scrollers().forEach((el, i) => { if (el) el.scrollTop = tops[i] ?? 0; });
 const topOf = (el: Element) => el.getBoundingClientRect().top;
+/** How far a list can grow before the page around it does: the panel beside it can be higher. */
+function roomBelow(rows: Element): number {
+  const [page, column, around] = [scrollers()[0], rows.closest("[data-part='list']"), rows.closest(".dodd-page")];
+  if (!page || !column || !around) return 0;
+  const end = topOf(page) - page.scrollTop + page.scrollHeight - parseFloat(getComputedStyle(around).paddingBottom);
+  return Math.max(0, end - column.getBoundingClientRect().bottom);
+}
 
 /** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. `open`: the record beside the list. */
 export function useListFocus(pageSize: number, ready: boolean, open?: string | null) {
@@ -31,10 +47,10 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   const [limit, setLimit] = useState(pageSize);
   const back = useRef<Place | null>(null);
   const held = useRef<{ in: Element; row: number } | null>(null);
-  const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
+  const rows = () => Array.from(list.current?.querySelectorAll(RECORD) ?? []);
 
   const path = usePathname();
-  const last = useRef("");
+  const last = useRef<Pick<Place, "href" | "title">>({ href: "" });
   const leaving = useRef<{ key: string; limit: number } | null>(null);
   useLayoutEffect(() => {
     const key = placeKey();
@@ -49,11 +65,11 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const place = back.current;
     if (place && ready && limit >= place.limit) {
       back.current = null;
-      last.current = place.href;
+      last.current = { href: place.href, title: place.title };
       sessionStorage.removeItem(placeKey() ?? "");
       // Whoever types in the search by now stays there.
       if (!document.activeElement?.matches("input")) {
-        rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
+        openedRow(rows(), place)?.focus({ preventScroll: true });
         scrollTo(place.tops);
         // A record covered the tabs of the top bar on a phone. They come back right after this, and the browser scrolls on by their height.
         queueMicrotask(() => scrollTo(place.tops));
@@ -77,13 +93,13 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   useLayoutEffect(() => () => {
     if (!leaving.current) return;
     const { key, limit } = leaving.current;
-    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK)?.getAttribute("href") : null;
-    sessionStorage.setItem(key, JSON.stringify({ href: row ?? last.current, limit, tops: scrolled() } satisfies Place));
+    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(RECORD)?.querySelector(LINK) : null;
+    sessionStorage.setItem(key, JSON.stringify({ ...(row ? linkOf(row) : last.current), limit, tops: scrolled() } satisfies Place));
   }, []);
 
   // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
   // and once the record is closed, whoever has not scrolled meanwhile has the old place again, to the pixel.
-  const marked = () => list.current?.querySelector(".dodd-row[data-selected]") ?? null;
+  const marked = () => list.current?.querySelector(`${RECORD}[data-selected]`) ?? null;
   const shown = useRef(open);
   const before = useRef<{ covered: boolean; tops: number[]; rows: Map<Element, number>; marked: Element | null } | null>(null);
   const opened = useRef<{ id: string; was: number[]; now?: number[] } | null>(null);
@@ -97,7 +113,14 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     if (!old) return;
     const keep = (row: Element | null) => {
       const top = row && old.rows.get(row);
-      if (typeof top === "number") scrollers().forEach((el) => { if (el) el.scrollTop += topOf(row!) - top; });
+      if (typeof top !== "number") return;
+      const back = () => scrollers().forEach((el) => { if (el) el.scrollTop += topOf(row!) - top; });
+      back();
+      const rest = topOf(row!) - top;
+      if (rest < 1 || !open) return;
+      // A short list ends before the page has scrolled that far. It gets the room below its rows for as long as a record is open.
+      list.current!.style.paddingBottom = `${Math.ceil(rest + roomBelow(list.current!))}px`;
+      back();
     };
     // Each after the panel has moved the focus, which may scroll too, and before anything is painted.
     if (open) {
@@ -118,6 +141,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const beside = opened.current?.id === id ? opened.current : null;
     const place = beside?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
     queueMicrotask(() => {
+      list.current?.style.removeProperty("padding-bottom");
       // The focus was in the record: it goes to the row of that one, not to the row that was opened first.
       if (!document.activeElement || document.activeElement === document.body) old.marked?.querySelector<HTMLElement>(LINK)?.focus({ preventScroll: true });
       if (place && (old.covered || String(beside?.now) === String(old.tops))) scrollTo(place);
@@ -131,11 +155,11 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
       onFocus: (e: FocusEvent) => { held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) }; },
       onBlur: () => { held.current = null; },
       onClickCapture: (e: MouseEvent) => {
-        const href = (e.target as Element).closest(LINK)?.getAttribute("href");
+        const link = (e.target as Element).closest(LINK);
         const key = placeKey();
-        if (href) last.current = href;
-        if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled() } satisfies Place));
+        if (link?.getAttribute("href")) last.current = linkOf(link);
+        if (open || !link?.getAttribute("href") || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        sessionStorage.setItem(key, JSON.stringify({ ...linkOf(link), limit, tops: scrolled() } satisfies Place));
       },
     },
   };

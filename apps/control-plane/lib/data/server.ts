@@ -10,7 +10,7 @@ import { timed } from "@/lib/perf";
 // `Record<string, unknown> | null` in the other). Unifying them is its own
 // cleanup — until then, server code uses the producer's types.
 import {
-  itemsList,
+  readItems,
   reportsList,
   loadViewsConfig,
   applyView,
@@ -25,6 +25,7 @@ import { jobsWithState } from "@/lib/jobs";
 import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/data/inbound";
 import { releasesWaiting } from "@/lib/data/install";
 import { loadCounts } from "@/lib/data/counts";
+import { inboxNotes } from "@/lib/data/tasks";
 
 // The server-side data layer.
 //
@@ -51,7 +52,10 @@ import { loadCounts } from "@/lib/data/counts";
 // handled underneath by the mtime-keyed parse cache in doc-cache.ts, which
 // invalidates itself correctly no matter who wrote the file.
 
-export const getItems = cache(async (): Promise<Item[]> => timed("items scan", () => itemsList()));
+/** The items, and what of them could not be read: the scan goes on and returns normally. */
+export const getItemScan = cache(async () => timed("items scan", () => readItems()));
+
+export const getItems = cache(async (): Promise<Item[]> => (await getItemScan()).items);
 
 export const getReports = cache(async (): Promise<Report[]> => timed("reports scan", () => reportsList()));
 
@@ -90,15 +94,11 @@ export const getInbound = cache(
 export const getJobs = cache(async () => {
   const config = loadJobsConfig();
   // jobsWithState reads the run-state SQLite store and is synchronous. It
-  // throws when the store is cold or locked; a dead run-state must degrade
-  // the job cards, not the whole page.
-  let states: ReturnType<typeof jobsWithState> = [];
-  try {
-    states = timed("jobs with state", () => jobsWithState());
-  } catch {
-    states = [];
-  }
-  return { config, states };
+  // throws when the store is cold, locked, damaged or not allowed, and so does
+  // this: an empty list would say all is well. A dead run-state must degrade
+  // the job cards, not the whole page, so every caller settles this on its own
+  // (lib/data/needs-you.ts).
+  return { config, states: timed("jobs with state", () => jobsWithState()) };
 });
 
 /** Items filtered through a named view from views.yaml. Shares the single
@@ -121,6 +121,8 @@ export const getItemsInView = cache(async (viewId: string): Promise<Item[]> => {
 export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
+  /** The notes that wait in the Inbox, as its page lists them. */
+  inboxNotes: number | null;
   inboundItems: number | null;
   /** Releases of the core and packs waiting to be installed: the badge of Versions and updates. */
   releasesWaiting: number | null;
@@ -130,10 +132,11 @@ export interface ShellSignals {
 
 // releasesWaiting() runs a few git commands; the layout renders on every route,
 // so the count is kept for a minute (release-check fetches tags once a day).
-let releasesMemo: { at: number; n: number } | null = null;
-async function releasesWaitingCount(): Promise<number> {
+// Null: not known. It is kept as long, so a slow git isn't asked again by every page.
+let releasesMemo: { at: number; n: number | null } | null = null;
+async function releasesWaitingCount(): Promise<number | null> {
   if (releasesMemo && Date.now() - releasesMemo.at < 60_000) return releasesMemo.n;
-  const n = (await releasesWaiting()).length;
+  const n = await releasesWaiting().then((r) => r.length, () => null);
   releasesMemo = { at: Date.now(), n };
   return n;
 }
@@ -158,6 +161,13 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     loadCounts(),
   ]);
 
+  let inboxCount: number | null = null;
+  try {
+    inboxCount = inboxNotes().length;
+  } catch {
+    inboxCount = null;
+  }
+
   let inboundItems: number | null = null;
   try {
     inboundItems = inboundCachedCount();
@@ -169,6 +179,7 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     unreadReports:
       reports.status === "fulfilled" ? reports.value.filter((r) => !r.reviewed).length : null,
     activeMissions: missions.status === "fulfilled" ? missions.value.length : null,
+    inboxNotes: inboxCount,
     inboundItems,
     releasesWaiting: releases.status === "fulfilled" ? releases.value : null,
     // The rows of the Review page are the same reading: its "Waiting" and these numbers can't disagree.

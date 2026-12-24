@@ -15,7 +15,10 @@ import { flow } from "../lib/spec.mjs";
 
 /** [address, final path with its query, h1 in the bar (null: not checked), rail destination, current tab or ""]. */
 const ROUTES = [
-  ["/", "/", "Today", "today", ""],
+  ["/", "/", "Overview", "today", ""],
+  ["/today", "/", "Overview", "today", ""],
+  ["/?task=T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
+  ["/?question=Q-1", "/review?item=question:Q-1", "Review", "review", "waiting"],
   ["/tasks", "/tasks", "Work", "work", "tasks"],
   ["/tasks?view=week", "/tasks?due=week", "Work", "work", "tasks"],
   ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Work", "work", "tasks"],
@@ -29,6 +32,8 @@ const ROUTES = [
   ["/review", "/review", "Review", "review", "waiting"],
   ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
   ["/review/activation", "/review/activation", null, "review", "waiting"],
+  ["/review/question/Q-1", "/review/question/Q-1", null, "review", "waiting"],
+  ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
   ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
@@ -46,12 +51,10 @@ const ROUTES = [
   ["/packs", "/system?tab=versions", "System", "system", "versions"],
   ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
   ["/system?tab=providers", "/system?tab=providers", "System", "system", "providers"],
+  ["/system?tab=feedback", "/system?tab=feedback", "System", "system", "feedback"],
   ["/tasks/T-0008", "/tasks/T-0008", null, "work", "tasks"],
-  // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
-  ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
-  ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
-  ["/review/question/Q-1", "/?question=Q-1", "Today", "today", ""],
-  ["/review/feedback/f-1", "/review", "Review", "review", "waiting"],
+  ["/missions/2026-12-03-orbit-release-train", "/missions/2026-12-03-orbit-release-train", null, "work", "missions"],
+  ["/library/item/vault/learnings/export-checksums/README.md", "/library/item/vault/learnings/export-checksums/README.md", null, "knowledge", "library"],
 ];
 const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
 
@@ -249,7 +252,7 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   // The menu collapses to 64px, keeps every name and stays so after a load, from the first paint.
   const rail = page.locator(".dodd-rail");
   const width = () => rail.evaluate((e) => e.getBoundingClientRect().width);
-  const names = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
+  const names = ["Overview", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
   await go("/tasks");
   assert.equal(await width(), 208);
   // The button stands at the edge it moves, in line with the end of the divider; in the narrow menu in its middle.

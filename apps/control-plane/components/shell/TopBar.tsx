@@ -67,7 +67,7 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
   const ctx = useContext(TopBarCtx);
   return (
     <header className="topbar">
-      <Link href="/" className="dodd-phone-brand dodd-focus" aria-label="Dōdd, Today">
+      <Link href="/" className="dodd-phone-brand dodd-focus" aria-label="Dōdd, Overview">
         <DoddMark size={28} />
         <span>Dōdd</span>
       </Link>
@@ -127,7 +127,7 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
   const pathname = usePathname() ?? "";
   const nav = ctx?.nav ?? [];
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
-  const shown = isTabPath(dest, pathname) ? dest!.label : title;
+  const shown = dest?.children.length && isTabPath(dest, pathname) ? dest.label : title;
   const over = ctx?.over ?? null;
   const back = over ?? trail.at(-1);
   const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
@@ -142,6 +142,8 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
         </Link>
       ) : null}
       {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {/* Under a record that lies over the list the line isn't seen, but goes on working: PageUpdated reads the page again every minute. */}
+      {sub && over ? <div hidden>{sub}</div> : null}
       {sub && !over ? (
         <p ref={subRef}>
           <span>{sub}</span>

@@ -39,30 +39,18 @@ flow("phone.filters", phone, async ({ page, go }) => {
   assert.match(await filters.innerText(), /1/);
 
   await go("/sessions");
-  await filters.waitFor();
-  assert.equal(await page.getByRole("group", { name: "Which sessions" }).count(), 0);
   await filters.click();
-  await page.getByRole("button", { name: /^Scheduled/ }).click();
-  await filters.click();
-  const scope = page.getByRole("button", { name: /^Agent: Claude Code/ });
-  assert.equal(await scope.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
-  // At 320px the agent label gives way to the search field; its count stays in view.
+  await page.getByRole("combobox", { name: /^Where/ }).click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("where") === "codex");
+  await settle(page);
+  assert.match(await filters.innerText(), /2/, "with Started by, which begins at Me");
+  // At 320px the search keeps its room beside the button.
   await page.setViewportSize({ width: 320, height: 640 });
   await eventually(async () => {
-    const search = await page.locator(".sessions-toolbar input[type=search]").boundingBox();
-    const box = await scope.boundingBox();
-    const hint = await scope.locator(".sel-hint").boundingBox();
-    assert.ok(search.width >= 112, `Sessions search is ${search.width}px wide at 320px`);
-    assert.ok(hint && hint.width > 0 && hint.x + hint.width <= Math.min(box.x + box.width, 304), "the agent count is clipped at 320px");
+    const box = await page.getByRole("searchbox", { name: "Search sessions" }).boundingBox();
+    assert.ok(box.width >= 112, `Sessions search is ${box.width}px wide at 320px`);
   });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await scope.click();
-  await page.getByRole("option", { name: /Codex/ }).click();
-  await page.waitForURL("**/sessions/codex");
-  await settle(page);
-  const codex = page.getByRole("button", { name: /^Agent: Codex/ });
-  await codex.waitFor();
-  assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
 });
 
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
@@ -86,43 +74,34 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
 // behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
 flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
-  for (const url of [
-    "/?task=T-0003",
-    "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
-  ]) {
-    await go(url);
-    await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
-    await eventually(async () => {
-      const behind = await page.evaluate(() => {
-        const sheet = [...document.querySelectorAll('[aria-modal="true"]')].pop();
-        const focusable = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-        return [...document.querySelectorAll(focusable)]
-          .filter((el) => !sheet.contains(el) && !el.closest("[inert]") && el.getClientRects().length > 0)
-          .map((el) => el.outerHTML.slice(0, 80));
-      });
-      assert.deepEqual(behind, [], `${url}: controls behind the sheet can take focus`);
+  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The details of Inbound are one.
+  const sheet = page.locator('[role="dialog"][aria-modal="true"]').last();
+  const details = page.getByRole("button", { name: /details/i }).first();
+  await go("/inbound");
+  await details.click();
+  await sheet.waitFor();
+  await eventually(async () => {
+    const behind = await page.evaluate(() => {
+      const top = [...document.querySelectorAll('[aria-modal="true"]')].pop();
+      const focusable = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+      return [...document.querySelectorAll(focusable)]
+        .filter((el) => !top.contains(el) && !el.closest("[inert]") && el.getClientRects().length > 0)
+        .map((el) => el.outerHTML.slice(0, 80));
     });
-    for (let i = 0; i < 30; i++) {
-      await page.keyboard.press("Tab");
-      assert.ok(await inSheet(), `${url}: Tab ${i + 1} left the sheet`);
-    }
-    for (let i = 0; i < 5; i++) {
-      await page.keyboard.press("Shift+Tab");
-      assert.ok(await inSheet(), `${url}: Shift+Tab ${i + 1} left the sheet`);
+    assert.deepEqual(behind, [], "controls behind the sheet can take focus");
+  });
+  for (const [key, times] of [["Tab", 30], ["Shift+Tab", 5]]) {
+    for (let i = 0; i < times; i++) {
+      await page.keyboard.press(key);
+      assert.ok(await inSheet(), `${key} ${i + 1} left the sheet`);
     }
   }
-  // Close goes back to the page before (D17), so make that the record's own list, not the last sheet above.
-  await go("/sessions");
-  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
-  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   await page.keyboard.press("Escape");
-  await eventually(async () => {
-    assert.equal(new URL(page.url()).search, "", "closing the sheet did not return to the list");
-    assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
-  });
+  await sheet.waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert"));
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
-  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
-  await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
+  await details.click();
+  await sheet.waitFor();
   assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
   await page.setViewportSize({ width: 1440, height: 900 });
   await eventually(async () => assert.equal(await page.locator("[inert]").count(), 0, "a record beside the list left the page inert"));

@@ -61,7 +61,8 @@ const FILENAME_TITLES = new Set(["summary", "readme", "index", "prompt", "notes"
 export function displayTitle(item: { title?: string; id?: string; slug?: string }): string {
   const raw = (item.title || "").trim();
   if (raw && !FILENAME_TITLES.has(raw.toLowerCase())) {
-    return raw.replace(/^(mission|session|report)\s*:\s*/i, "");
+    // A job that counts writes "1 stale worktree(s)": the number, up to three words before, says which of the two it is.
+    return raw.replace(/^(mission|session|report)\s*:\s*/i, "").replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)*)((?: [\p{L}-]+){1,3})\(s\)/gu, (_, n: string, words: string) => `${n}${words}${n === "1" ? "" : "s"}`);
   }
   const fromId = (item.id || "").split("/").slice(-2, -1)[0];
   const slug = item.slug || fromId || item.id || "";

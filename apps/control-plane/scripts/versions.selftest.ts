@@ -35,6 +35,8 @@ test("the state of the core", () => {
     [{ newerRelease: "0.66.0" }, "waiting", "Update ready", null],
     [{ atTag: null }, "attention", "Not a release", /release/i],
     [{ uncommitted: 2 }, "attention", "Changed here", /2/],
+    // `git status` gave no answer: never "Up to date".
+    [{ uncommitted: null }, "unknown", "Not known", /local changes could not be checked/i],
     [{ lastCheck: null }, "unknown", "Not checked yet", null],
     [{ lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }, "attention", "Check failed", /./],
     [{ lastCheck: check([repo("dodd-core", "0.65.0")], 60 * 24 * 10) }, "attention", "Check is old", /./],
@@ -113,7 +115,7 @@ test("the rows of the packs", () => {
     pack("backups", "disabled", { reasons: [{ code: "disabled", message: "turned off" }] as PackStateRow["reasons"] }),
     pack("mail", "legacy", { reasons: [{ code: "legacy", message: "it has no manifest" }] as PackStateRow["reasons"], switchable: false }),
     pack("maps", "incompatible", { reasons: [{ code: "host", message: "core 0.65.0 is outside the tested range >=0.66.0" }] as PackStateRow["reasons"], switchBlocked: "it can't run" }),
-    pack("music", "broken", { reasons: [{ code: "x", message: "its manifest is damaged" }] as unknown as PackStateRow["reasons"] }),
+    pack("music", "broken", { reasons: [{ code: "x", message: "dodd.pack.yaml: 'id' is missing" }] as unknown as PackStateRow["reasons"] }),
   ];
   const rows = versionRows(s, states, [{ id: "worktrees", dir: "C:/x/b/tools", version: "0.4.0" }, { id: "notes", dir: "C:/x/packs/notes", version: "0.1.0" }], { worktrees: { pages: 1, jobs: 5, jobsOn: 3 }, notes: { pages: 0, jobs: 0, jobsOn: 0 } }, NOW);
   assert.deepEqual(rows.map((r) => [r.id, r.installed, r.newest, r.state.label]), [
@@ -128,7 +130,7 @@ test("the rows of the packs", () => {
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.deepEqual([by.worktrees!.facts, by.notes!.facts, by.github!.facts], ["1 page · 3 of 5 jobs on", null, null]);
-  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons], [[], ["It has no manifest"], ["It is made for core >=0.66.0, and this is 0.65.0"]]);
+  assert.deepEqual([by.backups!.reasons, by.mail!.reasons, by.maps!.reasons, by.music!.reasons], [[], ["It has no manifest"], ["It is made for core >=0.66.0, and this is 0.65.0"], ["It can't be loaded. Its panel says why."]]);
   assert.deepEqual([by.core!.switch, by.mail!.switch, by.maps!.switch], [null, null, { state: "incompatible", blocked: "it can't run" }]);
   assert.deepEqual(waitingUpdates(rows), ["backups 1.5.0"], "a pack that is off is updated with the others");
 
@@ -235,7 +237,7 @@ test("the list as it is drawn", async () => {
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions", migrations: WaitingMigration[] = []) => {
     const view = {
-      rows: versionRows(s, states, [], {}, NOW), about: {}, core: [], packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
+      rows: versionRows(s, states, [], {}, NOW), packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
       install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations, migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
     } satisfies VersionsPage & object;
     return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/system" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(VersionsList, { view })))));
@@ -260,5 +262,6 @@ test("the list as it is drawn", async () => {
   const unread = draw(null, [pack("backups", "disabled")]);
   assert.doesNotMatch(unread, /Update history|Up to date|Update now/);
   assert.match(unread, /Single-key shortcuts/, "what does not hang on the versions stays");
-  assert.match(draw(two, [], "tab=versions&pack=gone"), /Not installed/, "an address of a pack that is not there says so");
+  const [, panel = ""] = draw(two, [pack("backups")], "tab=versions&pack=backups").split('data-part="panel"');
+  assert.match(panel.replace(/<[^>]+>/g, " "), /Version 1\.4\.2[\s\S]*Loading backups/, "what the row knows stands in the panel while the rest is read");
 });

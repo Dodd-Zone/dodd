@@ -10,10 +10,10 @@ import { loadFeed, type FeedQuery } from "@/lib/data/feed";
 import { sessionAgentOf } from "@/lib/data/sessions";
 import { getJobsService } from "@/lib/jobs";
 import { directChild, inboxItemName } from "@/lib/safe-slug";
-import { agentPath, sessionAgent } from "@/lib/session-agents";
 import { NONE } from "@/lib/filter-params";
 import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
+import { streamAnchor } from "@/lib/roadmap-view";
 
 export interface FeedEvent {
   id: string;
@@ -67,8 +67,8 @@ function recordsOf() {
   const left = (ref: string): string | null => {
     const text = /^inbox\/triaged\/[\d-]+\/[^/\\]+\.md$/.test(ref) ? orNone(() => fs.readFileSync(path.join(CONTENT_ROOT, ref), "utf8")) : null;
     if (text === null) return null;
-    const { became } = splitFrontmatter(text).data;
-    const status = Array.isArray(became) && became.some((id) => typeof id === "string") ? "processed" : "archived";
+    const { became, filed_as } = splitFrontmatter(text).data;
+    const status = filed_as || (Array.isArray(became) && became.some((id) => typeof id === "string")) ? "processed" : "archived";
     return `/inbox?status=${status}&note=${encodeURIComponent(ref)}`;
   };
 
@@ -83,8 +83,7 @@ function recordsOf() {
       case "mission": return isIn(path.join(CONTENT_ROOT, "missions"), ref, "README.md") ? `/missions/${id}` : null;
       case "roadmap": {
         const [slug = "", stream] = ref.split("#");
-        // The anchor as the roadmap's page writes it.
-        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#stream-${stream.replace(/[^a-zA-Z0-9_-]+/g, "-")}` : ""}` : null;
+        return isIn(path.join(CONTENT_ROOT, "roadmaps"), slug) ? `/roadmaps/${encodeURIComponent(slug)}${stream ? `#${streamAnchor(stream)}` : ""}` : null;
       }
       case "inbox":
         // The data gives a ref only while the note of that name is the row's own. Its address is no sign: a note that left the Inbox has none.
@@ -95,13 +94,15 @@ function recordsOf() {
         // The data knows a start without a transcript: it leads to the session's log, or nowhere.
         if (href?.startsWith("/library?item=")) return href;
         const agent = event !== "session.started" ? sessionAgentOf(ref) : /[?&]session=([\w-]+):/.exec(href ?? "")?.[1];
-        return agent && sessionAgent(agent) ? `${agentPath(sessionAgent(agent)!.id)}?id=${id}` : null; // what the Sessions page reads today
+        // Antigravity's are not on the Sessions page.
+        const where = agent === "claude" ? "claude-code" : agent === "codex" ? agent : null;
+        return where && `/sessions?session=${where}:${id}`;
       }
       case "decision": {
         if (!isIn(path.join(STATE_ROOT, "decisions"), `${ref}.json`)) return null;
         const d = getDecision(STATE_ROOT, ref);
         if (!d) throw new Error("A question can't be read.");
-        // Until Review shows questions, one that waits is on Today.
+        // "/" leads a question that waits to its page (lib/old-addresses.ts).
         return d.withdrawn || d.answer ? `/review?tab=history&item=${encodeURIComponent(`question:${ref}`)}` : `/?question=${id}`;
       }
       case "feedback": return known && isIn(path.join(STATE_ROOT, "feedback"), ref, "report.json") ? `/review?tab=history&item=${encodeURIComponent(`feedback:${ref}`)}` : null;

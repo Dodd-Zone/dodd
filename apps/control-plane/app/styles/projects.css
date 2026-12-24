@@ -1,89 +1,9 @@
 /* =============================================================
-   What stands in a project's tabs (components/projects/): its settings, access, reports and app.
-   The page around them, and the Overview, is dodd-project.css.
+   The strip above a project's app (components/projects/ProjectAppStrip.tsx).
+   Everything else of a project's page is dodd-project.css.
    --project-accent colours markers and borders only, never text, status colours or approval controls.
    ============================================================= */
-.pj-more { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg); font: inherit; cursor: pointer; }
-.pj-more:hover { background: var(--surface-3); }
-.pj-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.pj-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0 0 16px; }
-.pj-facts dt { color: var(--fg-3); font: 400 12px/20px var(--font-mono); }
-.pj-facts dd { margin: 0; overflow-wrap: anywhere; }
-
-/* ---- Panels: a titled block with rows ---- */
-.pj-panel { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); overflow: hidden; }
-.pj-panel > header, .pj-panel > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-0); list-style: none; }
-.pj-panel > summary { cursor: pointer; }
-.pj-panel > summary::-webkit-details-marker { display: none; }
-.pj-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.pj-panel:not([open]) > summary { border-bottom: 0; }
-.pj-panel h2 { margin: 0; font: 600 14px var(--font-display); overflow-wrap: anywhere; }
-.pj-panel > header > span, .pj-panel > header > a { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.pj-panel > header > a { color: var(--accent); text-decoration: none; }
-.pj-panel > header > a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.pj-list { list-style: none; margin: 0; padding: 0; }
-.pj-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; padding: 9px 14px; border-bottom: 1px solid var(--line); }
-.pj-list li:last-child { border-bottom: 0; }
-.pj-list a { min-width: 0; flex: 1 1 14rem; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
-.pj-list a:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
-.pj-list a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pj-list a b { color: var(--fg-3); font: 400 12px var(--font-mono); }
-.pj-list li > span { color: var(--fg-3); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
-.pj-list li > span[data-late] { color: var(--warn); }
-.pj-quiet { margin: 0; padding: 10px 14px; color: var(--fg-3); }
-.pj-panel > .st { margin: 14px; }
-.pj-col { min-width: 0; }
-.pj-col > :first-child { margin-top: 16px; }
-@media (max-width: 760px) {
-  .pj-more { min-height: 44px; }
-  .pj-list a { min-height: 24px; }
-}
-
-/* ---- Settings tab ---- */
-.pj-settings { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 16px; align-items: start; }
-.pj-settings .pj-col > :first-child { margin-top: 16px; }
-.pj-form-body { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
-.pj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 14px; }
-.pj-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 14px; }
-.pj-problem { flex: 1 1 18rem; margin: 0; color: var(--danger); font: 500 13px/18px var(--font-sans); }
-.pj-linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
-.pj-linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pj-facts--panel { margin: 0; padding: 14px; }
-.pj-panel code, .pj-list code { color: var(--technical); font: 400 12px var(--font-mono); }
-@media (max-width: 1100px) { .pj-settings { grid-template-columns: minmax(0, 1fr); } }
-.pj-doc { margin-top: 14px; }
-.pj-doc .a-banner { margin-bottom: 8px; }
-.pj-frame { display: block; width: 100%; min-height: 120px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-0); }
-.pj-prov { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
-.pj-prov code { color: var(--fg-2); }
-.pj-dialog { position: fixed; inset: auto 16px 16px auto; z-index: 50; width: min(28rem, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface-2); box-shadow: 0 8px 32px rgb(0 0 0 / 0.5); }
-.pj-dialog h2 { margin: 0 0 8px; font: 600 14px var(--font-display); }
-.pj-dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
-.pj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.pj-dialog-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 720px) { .pj-dialog { inset: auto 8px 8px 8px; width: auto; } }
-
-/* ---- Access tab and the app strip (frames 0121, 0122, 0126) ---- */
-.pj-caps { list-style: none; margin: 0; padding: 0; }
-.pj-caps > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-.pj-caps > li:last-child { border-bottom: 0; }
-.pj-cap-main, .pj-cap-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 16rem; }
-.pj-cap-pick { flex-direction: row; align-items: flex-start; gap: 12px; cursor: pointer; }
-.pj-cap-pick > input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
-.pj-cap-pick .pj-cap-main { display: flex; }
-.pj-cap-name { overflow-wrap: anywhere; }
-.pj-cap-name small { margin-left: 6px; color: var(--fg-3); font: 400 12px var(--font-mono); }
-.pj-cap-state { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.pj-cap-state[data-on] { color: var(--ok); }
-.pj-caps p, .pj-cap-effect { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
-.pj-cap-note { margin: 0; color: var(--warn); font: 400 13px/18px var(--font-sans); overflow-wrap: anywhere; }
-p.pj-cap-note { color: var(--warn); }
-.pj-access-actions { padding: 12px 14px; border-top: 1px solid var(--line); }
-.pj-problem--panel { padding: 0 14px 12px; }
-.pj-bullets { margin: 0; padding: 12px 14px 12px 32px; color: var(--fg-2); }
-.pj-bullets li { margin: 0 0 6px; overflow-wrap: anywhere; }
-.pj-panel > header code { color: var(--fg-2); font: 400 12px var(--font-mono); }
+/* ---- The app strip (frames 0121, 0122, 0126) ---- */
 
 .pj-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--project-accent, var(--line-strong)); border-radius: var(--radius-tile); background: var(--surface-1); }
 .pj-strip-name { font-weight: 600; overflow-wrap: anywhere; }
@@ -95,8 +15,6 @@ p.pj-cap-note { color: var(--warn); }
 .pj-strip-links a { color: var(--accent); }
 .pj-strip-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) {
-  .pj-cap-pick > input { width: 24px; height: 24px; }
-  .pj-caps > li { padding: 14px; }
   .pj-strip-links a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
@@ -108,9 +26,5 @@ p.pj-cap-note { color: var(--warn); }
   .pj-strip { display: none; }
 }
 
-/* ---- R11 redraw (frames 0112, 0118, 0119, 0133): status tags, the heading row with Project config ---- */
-/* A mounted report's provenance (frame 0120): where it is, its digest, size and age, in a box above the report. */
-.pj-prov { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
-.pj-quiet a { color: var(--accent); }
 /* The strip above a project app (frame 0122): a violet band, as the app is custom (never a status colour). */
 .pj-strip { border-color: var(--line); border-left-color: var(--protected); background: var(--protected-weak); }

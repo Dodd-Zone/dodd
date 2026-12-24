@@ -28,6 +28,7 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     priorities: settings.priorities,
     projects: projectChoices(rows),
     labels: labelChoices(rows),
+    defaultProject: settings.defaultProject,
     problems: [
       ...(identityError ? [{ text: "Some project files can't be read", name: "content/projects", reason: identityError }] : []),
       ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses are used, so a status of your own for finished tasks counts as open, and numbers can be too high. Correct content/tasks/settings.yaml.", name: "content/tasks/settings.yaml", reason: error }] : []),

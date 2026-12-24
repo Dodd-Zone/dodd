@@ -26,6 +26,7 @@ import './fields.selftest.ts';
 import './schedule.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
+import './board.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
 import './decisions.selftest.ts';
@@ -289,7 +290,7 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton', board: 'board' });
 
 // Feedback and forms.
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
@@ -374,6 +375,8 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.equal(textLinkHtml({ href: '#a', label: 'A & B' }), '<a class="dodd-link dodd-focus" data-kind="inline" href="#a"><span data-part="label">A &amp; B</span></a>');
   assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
   assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
+  assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', current: true }), /aria-current="true"/);
+  for (const other of [{ kind: 'filter', current: false }, { kind: 'more', current: true }] as const) assert.ok(!textLinkHtml({ href: '#u', label: 'Unread', ...other }).includes('aria-current'), other.kind);
   assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
   // A blank label never leaves a link without a name, and a refused address promises no new tab.
   assert.match(textLinkHtml({ href: '/tasks', label: ' ' }), /data-part="label">\/tasks</);

@@ -2,6 +2,7 @@
 //   - open tasks first, by project; "N of M" is the number of rows, and a group counts all of its tasks;
 //   - every parameter of the address, several values at once, and those that only a link sets, each as a chip;
 //   - a file that can't be read is a row that says so, without a date, before the others in every order; no filter counts it;
+//   - the board: a card for each found task, a handle on those of the owner only; groups by due date in the list;
 //   - what waits is not "Overdue"; a finished task has no date; days are the workspace's.
 // The rest is in e2e/specs/30-tasks-list.spec.mjs. Run: node --import tsx scripts/tasks-list.selftest.ts
 import assert from "node:assert/strict";
@@ -157,15 +158,24 @@ test("the Tasks list", async () => {
   assert.match(draw("", []).html, /No tasks yet.*<button[^>]*>.*Create task/s);
   assert.match(draw("q=zzz").html, /No tasks match these filters.*Clear filters/s);
   assert.match(draw("", ROWS, { problems: [{ text: "The task settings can't be read", name: "content/tasks/settings.yaml", reason: "line 2" }] }).html, /task settings can(&#x27;|')t be read[\s\S]*settings\.yaml[\s\S]*line 2/);
-  // The board draws the same found tasks and says its own counts.
-  assert.doesNotMatch(draw("view=board&group=status").html, /tk-lane-head/, "its columns are the statuses already");
-  assert.match(draw("view=board&group=owner").html, /tk-lane-head/);
+  // By due date: what is late, then the next seven days, whatever the project.
+  assert.deepEqual(draw("group=due", late).groups, ["Can't be read · 1", "Overdue · 4", "This week · 2", "No date · 2"]);
+  assert.deepEqual(draw("group=due&status=all", [...late, task("Next year", "todo", { due: "2027-01-10" })]).groups, ["Can't be read · 1", "Overdue · 4", "This week · 2", "Later · 1", "No date · 2", "Closed · 2"]);
   // The views are links to the same list, and today's date is marked.
   const views = (query: string) => [...draw(query).html.matchAll(/<a ([^>]*)>(?:<svg.*?<\/svg>)(List|Board)</g)].map(([, tag, name]) => [name, /href="([^"]*)"/.exec(tag!)![1]!.replaceAll("&amp;", "&"), tag!.includes('aria-current="page"')]);
   assert.deepEqual(views("owner=me"), [["List", "/tasks?owner=me", true], ["Board", "/tasks?owner=me&view=board", false]]);
   assert.deepEqual(views("view=board&group=owner"), [["List", "/tasks", false], ["Board", "/tasks?view=board", true]]);
   const dated = ROWS.map((t) => (t.title === "Plan the week" ? { ...t, due: TODAY } : t));
   assert.equal(draw("", dated).html.match(/dodd-row-today/g)?.length, 2);
+  // The board draws the same found tasks as cards and says its own counts. Its columns are its groups: another one in the address changes nothing.
   const board = draw("view=board&owner=agent");
-  assert.deepEqual([board.count, board.rows.length, board.html.match(/class="tk-card"/g)?.length, board.chosen[2]], [undefined, 0, 2, "Status: All"]);
+  const columns = (html: string) => [...html.matchAll(/data-part="name" dir="auto">([^<]*)<\/h2>.*?data-part="count">(\d+)</g)].map(([, name, n]) => `${name} · ${n}`);
+  assert.deepEqual([/ of 9</.test(board.html), board.rows.length, columns(board.html), board.chosen[2]], [false, 0, ["To do · 1", "Doing · 1", "Blocked · 0", "Waiting · 0", "Done · 0"], "Status: All"]);
+  const all = draw("view=board&group=owner&task=T-0001");
+  assert.deepEqual(columns(all.html), ["To do · 4", "Doing · 1", "Blocked · 0", "Waiting · 1", "Done · 1"]);
+  assert.deepEqual([...all.html.matchAll(/aria-label="Move ([^"]*)"/g)].map((m) => m[1]).sort(), ["ATLAS-1", "T-0003", "T-0004", "T-0006", "T-0007"], "an agent's card has no handle");
+  assert.equal(all.html.match(/aria-label="Read-only"/g)?.length, 2);
+  assert.match(all.html, /data-card="T-0001"[^>]*data-selected="true"/);
+  assert.match(all.html, /Not on the board: .*href="\/tasks\?status=dropped"[^>]*>(?:<[^>]*>)*1 with the status Dropped</s);
+  assert.match(all.html, /1 task file can&#x27;t be read: content\/tasks\/T-0008-notes\.md/, "it has no column");
 });

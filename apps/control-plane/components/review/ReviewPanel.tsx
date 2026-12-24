@@ -5,37 +5,32 @@
 // A decision belongs to the item and to the revision that are on the page. Reading an item writes nothing.
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
-  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Document, Field, InlineAlert, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
-  type ComparedFile, type Decision, type RecordHeaderProps, type StatusName,
+  CodeBlock, Combobox, DecisionBar, Disclosure, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, timeWords,
+  type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
-import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { watchPictures } from "@/lib/outside-pictures";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
+import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { ADVICE, COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
+import { ADVICE, askedWord, COUNTED, KIND_NAMES, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
+import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
+import { Compare, Facts, Files, Panes, Since, Texts, useClock } from "./parts";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
 export const statusOf = ({ state }: ReviewQueueItem) => (state.word === "Waiting" ? undefined : { kind: ROLE[state.role], label: state.word });
-
-/** The time of the page, which is when its list was read. */
-function useClock() {
-  const { asOf } = useContext(ListContext);
-  return { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
-}
-const Since = ({ value, format }: { value: string; format: "waited" | "ago" }) => <Time value={value} {...useClock()} format={format} />;
 
 /** An agent begins no sentence here: "Asked by an agent". Every other name is a title. */
 const askerOf = ({ kind, label }: NonNullable<ReviewQueueItem["askedBy"]>) => (kind === "agent" ? label.replace(/^A/, "a") : label);
@@ -44,7 +39,7 @@ const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
   title: item.title, recordKey: item.project ?? undefined, status: statusOf(item),
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[item.kind][0]} />,
-    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
+    item.askedBy ? <span key="by" className="rq-by">{askedWord(item.kind)} <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
     item.waitingSince ? <Since key="since" value={item.waitingSince} format="waited" /> : null,
     item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
   ],
@@ -60,11 +55,17 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   },
   from: "/api/review/record",
   all: { href: "/review", label: "What waits" },
+  page: itemHref,
   of: (row) => row.id,
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
 };
+
+/** Something is typed: a field that was filled and emptied again holds nothing. */
+const holdsText = ({ note, texts }: DecisionTyped) => Boolean(note.trim() || Object.values(texts).some((t) => t.trim()));
+/** Without the fields that are empty again, so that a form in which nothing is left isn't kept. */
+const withoutEmpty = (typed: DecisionTyped): DecisionTyped => ({ ...typed, texts: Object.fromEntries(Object.entries(typed.texts).filter(([, t]) => t !== "")) });
 
 /** What is typed for an item, kept by its id: nothing asks before somebody leaves, and it stands there again, also after the page was loaded anew. */
 const useTypedFor = (id: string) => useTyped(`review:${id}`, NOTHING_TYPED);
@@ -74,29 +75,17 @@ function useNothingTyped(id: string, over: boolean) {
   useEffect(() => { if (over) setTyped(NOTHING_TYPED); }, [over, setTyped]);
 }
 
-/** Keeps a part of the open item in the address, without an entry in the history. */
-function setPart(name: "pane" | "file", value: string | null) {
-  const to = new URL(window.location.href);
-  if (value === null) to.searchParams.delete(name);
-  else to.searchParams.set(name, value);
-  window.history.replaceState(null, "", to);
-}
-/** The tabs stand in the header and their panels in the body: both follow the address. */
-function Panes({ files, children }: { files: readonly ReviewFile[]; children: ReactNode }) {
-  const pane = useSearchParams().get("pane");
-  return (
-    <LocalTabs id="review-pane" tabs={[{ id: "summary", label: "Summary" }, { id: "compare", label: "Compare files", count: files.length }]} value={pane === "compare" ? pane : "summary"} onValueChange={(to) => setPart("pane", to === "compare" ? to : null)}>
-      {children}
-    </LocalTabs>
-  );
-}
-
 function Decided({ at }: { at: string | null }) {
-  useNothingTyped(useContext(RecordContext)!.id, true);
+  const { id } = useContext(RecordContext)!;
+  useNothingTyped(id, true);
+  const { queue } = useContext(DecisionsContext)!;
   return (
     <div className="dodd-panel-section">
       <p className="rq-line">{at ? <>It was decided <Since value={at} format="ago" />.</> : "It was decided. When isn't recorded."}</p>
-      <p className="rq-line"><TextLink as={Link} href="/review?tab=history" label="Open History" /></p>
+      <p className="rq-line rq-ways">
+        {queue ? <TextLink as={Link} href={queue} label="What waits" /> : null}
+        <TextLink as={Link} href={historyHref(id)} label="Open in History" />
+      </p>
     </div>
   );
 }
@@ -123,7 +112,7 @@ function Item({ opened, item, level }: { opened: OpenedItem; item: ReviewQueueIt
       {files.length ? (
         <Panes files={files}>
           <TabPanel tab="summary">{summary}</TabPanel>
-          <TabPanel tab="compare"><Compare files={files} /></TabPanel>
+          <TabPanel tab="compare"><Compare files={files} after="Proposed" /></TabPanel>
         </Panes>
       ) : summary}
       {item.actions.length ? <RecordFooter><Bar opened={opened} item={item} posting={posting} onPosting={(text) => setPosting(text && { shown: opened.shown, text })} /></RecordFooter> : null}
@@ -141,41 +130,24 @@ function ToPost({ posting: { repo, title, body, findings, lines }, level }: { po
   );
 }
 
-const changeOf = ({ before, proposed, fault }: ReviewFile) => (fault ? "can't be shown" : before === null ? "new" : proposed === null ? "goes away" : "changes");
-
-function Summary({ opened: { text, evidence: { references, sessions }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
+function Summary({ opened: { text, evidence: { references, sessions, said }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
   const { changesAsked, suggested } = item;
   const clock = useClock();
-  const pictures = useRef<HTMLElement>(null);
-  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
   const advised = suggested && (item.actions.find((a) => a.id === suggested.action)?.label ?? ADVICE[suggested.action]);
   return (
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />{remark ? <p className="rq-line">{remark}</p> : null}</PanelSection> : null}
-      {facts.length ? (
-        <div className="dodd-panel-section">
-          <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} label={f.value} /> : f.value}</dd></div>)}</dl>
-        </div>
-      ) : null}
-      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written">{t.value}</p>}</PanelSection>)}
+      {text !== null ? <PanelSection title="What is asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {remark ? <div className="dodd-panel-section"><p className="rq-line rq-by">{remark}</p></div> : null}
+      <Facts facts={facts} />
+      <Texts texts={texts} level={level} />
       {changes.length ? (
         <PanelSection title="What changes" count={changes.length} level={level}>
           <dl className="rq-facts">{changes.map((c) => <div key={c.label}><dt>{c.label}</dt><dd><del>{c.before || "none"}</del> <ins>{c.after || "none"}</ins></dd></div>)}</dl>
         </PanelSection>
       ) : null}
-      {files.length ? (
-        <PanelSection title="Files" count={files.length} level={level}>
-          <ul className="rq-list">
-            {files.map((f, i) => (
-              <li key={f.path}>
-                <Button variant="quiet" onClick={() => { setPart("file", i ? String(i + 1) : null); setPart("pane", "compare"); }}>{f.path}</Button> <span>{changeOf(f)}</span>
-              </li>
-            ))}
-          </ul>
-        </PanelSection>
-      ) : null}
+      <Files files={files} words={["new", "goes away", "changes"]} level={level} />
       {suggested && advised ? (
         <PanelSection title="Suggested by the monthly review" level={level}>
           <p className="rq-line">{`${advised}${suggested.target ? `: ${suggested.target.title}` : ""}`}</p>
@@ -183,11 +155,12 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
           {suggested.edits?.length ? <dl className="rq-facts">{suggested.edits.map((e) => <div key={e.label}><dt>{e.label}</dt><dd>{e.value}</dd></div>)}</dl> : null}
         </PanelSection>
       ) : null}
-      {references.length + sessions.length ? (
-        <PanelSection title="Evidence" count={references.length + sessions.length} level={level}>
+      {references.length + sessions.length + said.length ? (
+        <PanelSection title="Evidence" count={references.length + sessions.length + said.length} level={level}>
           <ul className="rq-list">
             {sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} /> : s.label}</li>)}
-            {references.map((r) => <li key={r.path}><Path path={r.path} /></li>)}
+            {references.map((r) => <li key={r.path}>{r.href ? <TextLink as={Link} href={r.href} label={r.path} /> : <Path path={r.path} />}</li>)}
+            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}
           </ul>
         </PanelSection>
       ) : null}
@@ -200,24 +173,12 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
   );
 }
 
-function Compare({ files }: { files: readonly ReviewFile[] }) {
-  const at = Number(useSearchParams().get("file") ?? 1) - 1;
-  const file = files[at] ? at : 0;
-  const compared = useMemo(() => files.map((f): ComparedFile => ({ path: f.path, before: f.before, after: f.proposed, firstLine: f.line, stale: f.holds === "other", cut: f.cut, fault: f.fault })), [files]);
-  const { note } = files[file]!;
-  return (
-    <div className="dodd-panel-section">
-      {note ? <p className="rq-line">{note}</p> : null}
-      <CompareFiles files={compared} file={file} onFileChange={(to) => setPart("file", to ? String(to + 1) : null)} sides={["Before", "Proposed"]} />
-    </div>
-  );
-}
-
 function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: ReviewQueueItem; posting: Posting | null; onPosting: (text: Posting | null) => void }) {
   const { id, current, read } = useContext(RecordContext)!;
   const { found = [], rows, asOf, changed } = useContext(ListContext);
   const decisions = useContext(DecisionsContext)!;
   const atLeast = useContext(AtLeast);
+  const router = useRouter();
   const clock = useClock();
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useTypedFor(id);
@@ -231,7 +192,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
   useNothingTyped(id, Boolean(opened.decided));
-  useKeptText(JSON.stringify(typed) !== JSON.stringify(NOTHING_TYPED));
+  useKeptText(holdsText(typed));
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);
@@ -254,10 +215,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const waitsOn = Boolean(sent?.read) && current && !opened.decided;
   useEffect(() => {
     if (!announced) return;
-    const at = document.activeElement, typing = at?.matches("input, textarea") && !at.closest(".dodd-panel");
+    // The bar has the focus after a decision. Whoever has gone on to another place stays there: "Next" is there for them. The page itself is no
+    // such place: a browser that gives a pressed button no focus leaves it there.
+    const at = document.activeElement, elsewhere = at && at !== document.body && !at.closest(".rq-bar");
     if (left.length) {
-      // Nobody loses the field they are typing in: "Next" is there for them.
-      if (!typing) next();
+      if (!elsewhere) next();
     } else if (waitsOn) {
       setAnnounced(false);
       decisions.set(id, null);
@@ -277,7 +239,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
       // Somebody has moved on: it is said, and changes nothing in the item that is open now.
       decisions.set(id, null);
       const failed = outcome.state === "failed" || outcome.state === "uncertain" || (outcome.state === "applied" && outcome.heed);
-      toast(`“${title}”: ${message ?? "no answer came, so it is not known whether it was decided"}`, failed ? { tone: "error" } : {});
+      toast(`“${title}”: ${message ?? "no answer came, so it is not known whether it was decided"}`, failed ? { tone: "error" } : outcome.state === "already" ? { action: { label: "Open in History", onSelect: () => router.push(historyHref(id)) } } : {});
     }
     changed?.();
     await read();
@@ -309,12 +271,13 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   const applied = shown?.state === "applied" || shown?.state === "already";
   const others = applied ? besides(rows, [mine, ...COUNTED]).length : 0;
+  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : null;
   // What is on the page from before can't be decided on: the server would refuse it, or it is not known.
   const choices = current || opened.decided ? bar.choices : bar.choices.map((c) => ({ ...c, blocked: "What you see is from before" }));
   return (
     <div className="rq-bar">
       <DecisionBar
-        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={setTyped}
+        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={(now) => setTyped(withoutEmpty(now))}
         revisionNote={sent?.still ? sent.message?.replace(/\.$/, "") : undefined}
         onReview={() => {
           if (sent?.still) decisions.set(id, null);
@@ -322,7 +285,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
           for (let box = document.querySelector(".dodd-panel"); box; box = box.parentElement) if (box.scrollTop > 0) return box.scrollTo({ top: 0 });
         }}
         onCheck={() => void (async () => { decisions.set(id, { state: "busy", message: "Looking up what became of it…" }); await end(await lookUp(id)); })()}
-        after={{ waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
+        after={{ nextLabel: same.length && item.leftover ? `Next · ${same.length} left to close` : undefined, waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: shown?.state === "already" ? <><LinkButton as={Link} href={historyHref(id)} label="Open in History" />{onward}</> : onward, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >
         {bar.picks ? (
           <Field label="Merge into" help={target ? undefined : "Choose one, and what merging does stands beside its button."}>

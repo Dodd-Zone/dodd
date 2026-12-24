@@ -250,7 +250,10 @@ stay. Only a session in which nobody said anything is left out. A session that
 lies in two folders shows the copy written last.
 `GET /api/sessions?detail=<where>:<id>` opens a session or a subagent by its
 address. With a session log that can't be read it opens all the same and says
-`logsUnread`. Both routes give a signed-in owner the same over remote access.
+`logsUnread`; the other logs still say their missions. With a task file that can't
+be read it says `tasksUnread`, and the list names the file in `sources`. Whether
+the session's folder is there (`cwdExists`) is looked at on every request.
+Both routes give a signed-in owner the same over remote access.
 
 **The session search index** (`scripts/sessions-index.cjs`, asked through
 `lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
@@ -317,6 +320,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
 | `decisions/Q-*.json` | Questions in the decisions queue. | No. |
+| `triage-unfinished.json` | The tasks made from a note that could not leave the inbox yet. An entry goes when the note is processed and has left; one of a note that left another way stays. | Yes. Processing such a note again then makes its tasks a second time. |
 | `sessions/dismissed/<id>` | Sessions you dismissed. | No, or they come back as untracked. |
 | `tasks/ids/` | Reserved task ids. | No. A deleted id could be issued again. |
 | `activation/` | Approved revisions of workspace skills, pinned checks and project app code: `state.json`, `objects/`, `requests.json`, and the delivered copies in `out/` ([activation.md](activation.md)). | No. Without `state.json` these kinds pause until the owner approves the current set again. `out/` and `staging/` are rebuilt. |

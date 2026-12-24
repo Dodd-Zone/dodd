@@ -1,9 +1,4 @@
 {
-  "apps/control-plane/app/(today)/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    }
-  },
   "apps/control-plane/app/error.tsx": {
     "dodd/legacy-class": {
       "count": 2
@@ -26,30 +21,12 @@
   },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
-      "count": 8
+      "count": 5
     }
   },
   "apps/control-plane/app/packs/[pack]/not-found.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/ContextTab.tsx": {
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/WordToggle.tsx": {
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/custom/CustomTab.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
     }
   },
   "apps/control-plane/app/review/ReceiptInspector.tsx": {
@@ -158,11 +135,6 @@
       "count": 10
     }
   },
-  "apps/control-plane/app/roadmaps/[slug]/not-found.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/inbound/InboundBoard.tsx": {
     "dodd/legacy-class": {
       "count": 26
@@ -202,64 +174,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/inbox/NotePanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
-  "apps/control-plane/components/inbox/NoteProcess.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/inbox/SkippedNotes.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/jobs/JobPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/DeleteNoteButton.tsx": {
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/DocumentPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/InboxEditor.tsx": {
-    "dodd/legacy-class": {
-      "count": 40
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-input": {
-      "count": 5
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/ItemPicker.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/LessonApproval.tsx": {
     "dodd/legacy-class": {
       "count": 6
@@ -274,14 +188,6 @@
   "apps/control-plane/components/library/MergeTargets.tsx": {
     "dodd/legacy-class": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/library/MetaPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 8
     }
   },
   "apps/control-plane/components/library/PendingLesson.tsx": {
@@ -303,25 +209,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/library/ProposeChange.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/Reader.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 9
-    }
-  },
   "apps/control-plane/components/library/SourcePath.tsx": {
     "dodd/legacy-class": {
       "count": 7
@@ -330,14 +217,9 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/library/SourceProposals.tsx": {
+  "apps/control-plane/components/packs/PackHostBar.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/components/page/OldPanel.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "apps/control-plane/components/primitives/Combobox.tsx": {
@@ -346,19 +228,6 @@
     },
     "dodd/raw-input": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/primitives/CopyValue.tsx": {
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/primitives/DatePicker.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    },
-    "dodd/raw-button": {
-      "count": 6
     }
   },
   "apps/control-plane/components/primitives/Select.tsx": {
@@ -408,22 +277,6 @@
       "count": 5
     }
   },
-  "apps/control-plane/components/projects/ProjectAccess.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    }
-  },
-  "apps/control-plane/components/projects/ProjectAccessForm.tsx": {
-    "dodd/legacy-class": {
-      "count": 19
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/projects/ProjectAppStrip.tsx": {
     "dodd/legacy-class": {
       "count": 5
@@ -431,59 +284,12 @@
   },
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
-      "count": 12
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/projects/ProjectSettings.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
-  "apps/control-plane/components/projects/ProjectSettingsForm.tsx": {
-    "dodd/legacy-class": {
-      "count": 7
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 5
-    },
-    "dodd/raw-select": {
-      "count": 3
-    },
-    "dodd/raw-textarea": {
       "count": 1
     }
   },
   "apps/control-plane/components/pulse/HealthSources.tsx": {
     "dodd/legacy-class": {
       "count": 6
-    }
-  },
-  "apps/control-plane/components/pulse/JobDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 49
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/pulse/ScheduleEditor.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 2
     }
   },
   "apps/control-plane/components/register/RegisterInspector.tsx": {
@@ -499,40 +305,6 @@
       "count": 10
     }
   },
-  "apps/control-plane/components/roadmaps/CompletionBar.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapDetailView.tsx": {
-    "dodd/legacy-class": {
-      "count": 83
-    },
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapLive.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapStatusBadge.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/roadmaps/TaskChip.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/sessions/CopyResume.tsx": {
     "dodd/legacy-class": {
       "count": 2
@@ -541,50 +313,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/sessions/SessionDetailPane.tsx": {
-    "dodd/legacy-class": {
-      "count": 73
-    },
-    "dodd/raw-button": {
-      "count": 7
-    }
-  },
-  "apps/control-plane/components/sessions/SessionTracking.tsx": {
-    "dodd/legacy-class": {
-      "count": 25
-    },
-    "dodd/raw-button": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/sessions/SessionsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 41
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
       "count": 3
-    }
-  },
-  "apps/control-plane/components/shell/AttentionActions.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
     }
   },
   "apps/control-plane/components/shell/CaptureModal.tsx": {
@@ -611,31 +342,12 @@
       "count": 8
     }
   },
-  "apps/control-plane/components/shell/Palette.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
     "dodd/legacy-class": {
       "count": 15
     },
     "dodd/raw-button": {
       "count": 4
-    }
-  },
-  "apps/control-plane/components/shell/ProcessModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 2
     }
   },
   "apps/control-plane/components/shell/Shell.tsx": {
@@ -649,11 +361,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/system/PackAbout.tsx": {
-    "dodd/legacy-class": {
-      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {
@@ -675,65 +382,8 @@
       "count": 3
     }
   },
-  "apps/control-plane/components/tasks/Pickers.tsx": {
+  "apps/control-plane/components/tasks/ProjectDot.tsx": {
     "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/tasks/ProjectModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 3
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/QuickAdd.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskChips.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskComments.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskRead.tsx": {
-    "dodd/legacy-class": {
-      "count": 18
-    },
-    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -746,171 +396,6 @@
     },
     "dodd/raw-input": {
       "count": 7
-    }
-  },
-  "apps/control-plane/components/tasks/WeekPlan.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/board/BoardCard.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/board/BoardView.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    }
-  },
-  "apps/control-plane/components/tasks/marks/NoTasksYet.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/marks/TaskMarks.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/BlurInput.tsx": {
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskActions.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskAiNote.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskChecklist.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFacts.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFields.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFrame.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskNotes.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskRefs.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskTextField.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskTitleField.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/today/TodayRows.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/today/TodayView.tsx": {
-    "dodd/legacy-class": {
-      "count": 6
-    }
-  },
-  "apps/control-plane/components/today/AnswerUndo.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/today/Continuity.tsx": {
-    "dodd/legacy-class": {
-      "count": 16
-    }
-  },
-  "apps/control-plane/components/today/Sources.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
-  "apps/control-plane/components/today/TodayView.tsx": {
-    "dodd/legacy-class": {
-      "count": 113
-    },
-    "dodd/raw-button": {
-      "count": 17
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/today/Workspace.tsx": {
-    "dodd/legacy-class": {
-      "count": 13
-    }
-  },
-  "apps/control-plane/components/ui/Badges.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
     }
   },
   "apps/control-plane/components/ui/Chips.tsx": {

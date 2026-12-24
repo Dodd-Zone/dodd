@@ -157,15 +157,15 @@ by its next Stop hook.
 At session start the lessons hook adds one line when something waits (by kind, with what it
 means for the session) and one line while the state is `none` or `corrupt`: "Dodd-managed
 skills, Stop-hook checks and project apps are paused until the user approves the current set".
-It reads the state only. The built-in guard asks before a tool reaches `.dodd/activation/`, the
-approve code, the approve route, the Review page in a browser, or `state-backup restore`
-([lessons.md](lessons.md), "The guard"). In Codex an ask is a deny.
+It reads the state only. The built-in guard blocks a tool call that reaches `.dodd/activation/`, the
+approve code, the approve route or the Review page in a browser, and asks before
+`state-backup restore` ([lessons.md](lessons.md), "The guard"). In Codex an ask is a deny.
 
 ## Upgrading to 0.52
 
 After the upgrade, on every machine: skill links in attached harness homes are removed by the
 next sync, the Stop-hook verify runs nothing, and no project app is served, until you click
-**Approve current set** once on `/review/activation`. `doctor` reports this; nothing approves
+**Approve current set** once, in Review at the notice that says so, or on `/review/activation`. `doctor` reports this; nothing approves
 by itself (`migrate --apply --yes`, an upgrade, sync and doctor write no approval). Lessons are not affected. Sessions started inside the workspace keep
 loading their skills natively throughout. Losing `.dodd/activation` in any way pauses these
 kinds again. A rollback to 0.51 ignores the store and links homes to the working folders again.

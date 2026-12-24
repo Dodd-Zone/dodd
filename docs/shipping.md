@@ -317,8 +317,8 @@ follows it.
    UNC path without a placeholder segment (`abs-path`), `/Users/<n>` and `/home/<n>`
    (`user-path`), and this machine's home folder, account name in a path and host
    name (not in CI; `LEAK_SCAN_IDENTITY=0` drops those three). On a `work` install,
-   a hit means rewrite it, not post it. The git guard asks before a `gh` call or
-   commit message to Dodd-Zone/dodd carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
+   a hit means rewrite it, not post it. The git guard blocks a `gh` call or
+   commit message to Dodd-Zone/dodd that carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
    this step through the Proposals queue ("Ideas from sessions" below).
 3. **Branch.** `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping),
    in a worktree of the dev clone made from a freshly fetched `origin/stage`
@@ -510,7 +510,8 @@ CI stays as it is.
   it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
   base commit, and a PR that changes that file is reported as such.
 - **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
-  failed fetch, and more than 5,000 file versions, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
+  failed fetch, and more than 20,000 file versions, 5,000 commits, 10 MB in a file, 300 MB together or two minutes all end that way. Contents
+  are read in batches, so the memory does not grow with the PR. Only
   public repositories are supported: git gets no sign-in.
 - **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
 - **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
@@ -838,7 +839,12 @@ person to say where they go.
      `DODD_GH_ACCOUNTS` account for the repo's
      owner. It fails closed: when gh has no token for that
      account nothing is posted and the page says which account to sign in
-     (`gh auth login`); it never falls back to gh's active account;
+     (`gh auth login`); it never falls back to gh's active account.
+     The attempt is written to the idea before `gh` runs. When its result is
+     not known (no answer from GitHub, or the issue was opened and could not be
+     recorded: that answer names its address), the next press posts nothing and
+     asks you to look on GitHub first; it posts again only when you confirm it
+     (`--again` on the command line);
    - **becomes a task** (a pack or workspace change);
    - **goes to the lesson queue** (knowledge, not machinery);
    - **is merged** into another idea, or **rejected**;

@@ -1,8 +1,9 @@
 /* The Review page (components/review/): only what an item has of its own beside @dodd/ui and the page kit. Built on the @dodd/ui tokens. */
 .rq-by { color: var(--dodd-color-text-secondary); }
 .rq-line { margin: 0; }
-/* A text as somebody wrote it, line by line. */
+/* A text as somebody wrote it, line by line, and in a box of its own where the words are an agent's and not Dodd's. */
 .rq-written { overflow-wrap: anywhere; white-space: pre-wrap; }
+.rq-theirs { padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .rq-list { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
 .rq-list > li { min-width: 0; overflow-wrap: anywhere; }
 .rq-list > li > .dodd-button { max-width: 100%; margin-inline-start: calc(-1 * var(--dodd-space-md)); overflow-wrap: anywhere; text-align: start; }
@@ -10,12 +11,44 @@
 
 /* Names and values: the name beside its value where there is room. */
 .rq-facts { display: grid; gap: var(--dodd-space-sm); margin: 0; }
-.rq-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-md); }
+.rq-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-md); }
 .rq-facts dt { flex: 0 1 140px; min-width: 0; color: var(--dodd-color-text-secondary); }
 .rq-facts dd { flex: 1 1 200px; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* Before and after, told apart without the colour, too. */
 .rq-facts del { color: var(--dodd-color-text-muted); }
 .rq-facts ins { color: var(--dodd-color-text); text-decoration: none; }
+
+/* Choosing several: a box before the kind, and the same room before what can't be chosen. Its name is the title beside it, so it is only said. */
+.dodd-page .dodd-row > [data-part='lead']:has(> .rq-pick) { display: flex; align-items: center; gap: var(--dodd-space-sm); }
+.rq-pick { display: inline-flex; flex: none; align-items: center; min-width: var(--dodd-size-icon-sm); }
+.rq-pick > .dodd-choice { grid-template-columns: auto; justify-content: center; }
+.rq-pick > .dodd-choice > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rq-reason { flex: 1 1 200px; min-width: 0; max-width: 480px; }
+/* Why it can't be pressed yet stands beside the button, so that the list under it stays where it is. */
+.dodd-button.rq-reject { flex-direction: row; align-items: center; gap: var(--dodd-space-sm); }
+.rq-hint { margin-block: var(--dodd-space-md); color: var(--dodd-color-text-secondary); }
+.rq-all { display: grid; justify-items: start; padding: var(--dodd-space-sm) var(--dodd-space-md); }
+.rq-all > .dodd-alert { justify-self: stretch; }
+.rq-ways { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-xl); }
+/* The box keeps its 44px for a finger, and stands on the line that the text below begins on. */
+@media (max-width: 760px), (pointer: coarse) {
+  .rq-pick > .dodd-choice { justify-content: start; }
+  .rq-way { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
+
+/* The set that ends a pause, right under its notice. */
+.rq-set { display: grid; gap: var(--dodd-space-md); margin-block: var(--dodd-space-md) var(--dodd-space-lg); padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); }
+.rq-set > .rq-list > li > span:not(.dodd-tag), .rq-approve > span:last-child { color: var(--dodd-color-text-secondary); }
+.rq-set > .rq-list > li > .dodd-code { margin-top: var(--dodd-space-sm); }
+.rq-approve { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dodd-space-sm) var(--dodd-space-md); }
+.rq-approve > span:last-child { flex: 1 1 240px; }
+
+/* The history: the outcome before the kind, in columns where the rows are lines, one beside the other on a card. */
+.rq-outcome { display: flex; align-items: center; gap: var(--dodd-space-sm); min-width: 0; }
+@container (width > 750px) { .rq-outcome > .dodd-status { flex: 0 0 136px; } }
+.rq-restore { display: grid; gap: var(--dodd-space-md); }
+.rq-restore > [data-part='press'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
+.rq-restore > [data-part='press'] > p { flex: 1 1 200px; }
 
 /* The picker of a merge target, on a line of its own in the bar. */
 .rq-bar .dodd-decision > [data-part='needs'] > .dodd-field { flex: 1 0 100%; }

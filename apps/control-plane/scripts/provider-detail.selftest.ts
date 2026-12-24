@@ -1,13 +1,12 @@
-// Self-test: a package table's row detail (register + inspector) and task chips,
-// as the host checks and draws them. Fixture data only (an invented "fixture"
+// Self-test: a package table's row detail (register + inspector), as the host checks and
+// draws it, and what it accepts as a task chip. Fixture data only (an invented "fixture"
 // source); nothing is read from a workspace.
 //   - the table schema accepts a detail and refuses unknown keys, unsafe links,
 //     oversized blocks, multi-line or too many commands and unknown icons;
 //   - ProviderTable draws a Details button per row with a detail, opens the
 //     Inspector with facts, blocks, commands to copy and the note, and marks the
 //     open row; mono cells keep their full value in the tooltip;
-//   - a table without details draws no Details column; task chips draw a word
-//     with an icon and a tooltip.
+//   - a table without details draws no Details column.
 // Run: node --import tsx scripts/provider-detail.selftest.ts
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -18,7 +17,6 @@ import { dashboardTableSchema, taskChipSchema, DETAIL_LIMITS } from "../lib/dash
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { ProviderTable } = await import("../components/inbound/ProviderTable");
-const { TaskChips } = await import("../components/tasks/TaskChips");
 const { RecordMarks } = await import("../components/inbound/InboundBoard");
 const { safeExternalHref } = await import("../lib/safe-href");
 
@@ -164,13 +162,6 @@ check("table: without details there is no Details column and no inspector", () =
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table(false)), filter: "", extras: {} }));
   assert.doesNotMatch(m, /Details/);
   assert.doesNotMatch(m, /data-inspector/);
-});
-check("task chips: word, icon and tooltip; none draws nothing", () => {
-  const m = renderToStaticMarkup(h(TaskChips, { chips: [{ label: "Ready", tone: "ok", title: "Ready since today" }, { label: "Pinned", icon: "pin" }] }));
-  assert.match(m, /title="Ready since today"><svg[^>]*>.*?<\/svg>Ready</);
-  assert.match(m, /title="Pinned"><svg[^>]*>.*?<\/svg>Pinned</);
-  assert.equal(renderToStaticMarkup(h(TaskChips, { chips: [] })), "");
-  assert.equal(renderToStaticMarkup(h(TaskChips, {})), "");
 });
 
 console.log(`provider detail: ${passed} passed, ${failed.length} failed`);

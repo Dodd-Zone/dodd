@@ -43,7 +43,7 @@ function decide(tool, input, edit = false) {
   }
   return { decision: out?.hookSpecificOutput?.permissionDecision, reason: out?.hookSpecificOutput?.permissionDecisionReason ?? "" };
 }
-const asks = (tool, input, edit) => decide(tool, input, edit).decision === "ask";
+const blocks = (tool, input, edit) => decide(tool, input, edit).decision === "deny";
 const silent = (tool, input, edit) => decide(tool, input, edit).decision === undefined;
 const ID = "3f0c8f3e-8d8e-4d55-9a2b-6f1f2b1e9c11";
 
@@ -58,16 +58,16 @@ try {
     ["a script passing the owner switch", "node -e \"knowledgeUpdateResponse(body, ws, { ownerClick: true })\""],
   ]) {
     const r = decide("Bash", { command });
-    check(`asks before ${name}`, r.decision === "ask" && /knowledge update/i.test(r.reason), JSON.stringify(r));
+    check(`blocks ${name}`, r.decision === "deny" && /knowledge update/i.test(r.reason), JSON.stringify(r));
   }
-  check("asks before the old MCP apply tool (an MCP server still on an older core)", asks("mcp__dodd__knowledge_apply_update", { project: "AA", proposalId: ID, reviewedDigest: "a".repeat(64), confirmed: true }));
-  check("asks before the plugin-prefixed old MCP apply tool", asks("mcp__plugin_dodd_dodd__knowledge_apply_update", { project: "AA" }));
-  check("asks before an MCP call whose arguments post an apply to the route", asks("mcp__fetch__fetch", { url: "http://localhost:38472/api/knowledge-updates", method: "POST", body: '{"action":"apply"}' }));
+  check("blocks the old MCP apply tool (an MCP server still on an older core)", blocks("mcp__dodd__knowledge_apply_update", { project: "AA", proposalId: ID, reviewedDigest: "a".repeat(64), confirmed: true }));
+  check("blocks the plugin-prefixed old MCP apply tool", blocks("mcp__plugin_dodd_dodd__knowledge_apply_update", { project: "AA" }));
+  check("blocks an MCP call whose arguments post an apply to the route", blocks("mcp__fetch__fetch", { url: "http://localhost:38472/api/knowledge-updates", method: "POST", body: '{"action":"apply"}' }));
 
   // The approval state: proposals and receipts under .dodd/knowledge-updates/.
   const receipt = path.join(ws, ".dodd", "knowledge-updates", `${ID}.receipt.json`);
-  check("asks before a file edit of a receipt", asks("Write", { file_path: receipt, content: "{}" }, true));
-  check("asks before a file edit of a proposal record (relative path)", asks("Edit", { file_path: `.dodd/knowledge-updates/${ID}.json`, old_string: "a", new_string: "b" }, true));
+  check("blocks a file edit of a receipt", blocks("Write", { file_path: receipt, content: "{}" }, true));
+  check("blocks a file edit of a proposal record (relative path)", blocks("Edit", { file_path: `.dodd/knowledge-updates/${ID}.json`, old_string: "a", new_string: "b" }, true));
   for (const [name, command] of [
     ["deleting the update history", "rm -rf .dodd/knowledge-updates"],
     ["rewriting a receipt", `echo '{"status":"applied"}' > .dodd/knowledge-updates/${ID}.receipt.json`],
@@ -75,23 +75,73 @@ try {
     ["a glob in the folder name", "rm .dodd/know*/*.receipt.json"],
     ["the 8.3 short name", "del .dodd\\KNOWLE~1\\x.json"],
     ["a command substitution", "echo $(rm .dodd/knowledge-updates/x.json)"],
-  ]) check(`asks before ${name}`, asks("Bash", { command }), command);
-  check("asks before an MCP call naming a receipt path", asks("mcp__filesystem__write_file", { path: receipt, content: "{}" }));
+  ]) check(`blocks ${name}`, blocks("Bash", { command }), command);
+  check("blocks an MCP call naming a receipt path", blocks("mcp__filesystem__write_file", { path: receipt, content: "{}" }));
 
   // A browser tool on the review page or its API.
-  check("asks before a browser tool on the review page", asks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472/library/project-context/updates?project=AA&proposalId=${ID}` }));
-  check("asks before a browser tool on the review page under Review", asks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472/review/updates?project=AA&proposalId=${ID}` }));
+  check("blocks a browser tool on the review page", blocks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472/library/project-context/updates?project=AA&proposalId=${ID}` }));
+  check("blocks a browser tool on the review page under Review", blocks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472/review/updates?project=AA&proposalId=${ID}` }));
   // A browser resolves //, /./, /../ and \ before it sends the path: every approval page asks in each form.
   const pathVariants = (p) => {
     const cut = p.lastIndexOf("/");
     return [["//", p.slice(0, cut) + "//" + p.slice(cut + 1)], ["/./", p.slice(0, cut) + "/./" + p.slice(cut + 1)], ["/x/../", p.slice(0, cut) + "/x/../" + p.slice(cut + 1)], ["\\", p.replace(/\//g, "\\")]];
   };
   for (const page of ["/review/updates", "/library/project-context/updates", "/review/activation", "/review/lessons", "/library/lessons"]) {
-    for (const [form, p] of pathVariants(page)) check(`asks before a browser tool on ${page} written with ${form}`, asks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472${p}` }), p);
+    for (const [form, p] of pathVariants(page)) check(`blocks a browser tool on ${page} written with ${form}`, blocks("mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472${p}` }), p);
   }
-  check("a browser tool elsewhere with // still does not ask", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks//list" }));
-  check("asks before an encoded review page URL", asks("mcp__t3-code__preview_navigate", { url: "http://localhost:38472/library%2Fproject-context%2Fupdates" }));
-  check("asks before a browser tool on the updates API", asks("mcp__plugin_playwright_playwright__browser_evaluate", { function: "() => fetch('/api/knowledge-updates', {method:'POST'})" }));
+  check("a browser tool elsewhere with // still is not blocked", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks//list" }));
+  check("blocks an encoded review page URL", blocks("mcp__t3-code__preview_navigate", { url: "http://localhost:38472/library%2Fproject-context%2Fupdates" }));
+  // The Review page itself: what waits is decided on it, whatever its query says, and /review/<kind>/<id> leads to it.
+  const NAV = "mcp__plugin_playwright_playwright__browser_navigate";
+  const RUN = "mcp__t3-code__preview_evaluate";
+  const DASH = "http://localhost:38472";
+  for (const p of ["/review", "/review/", "/review?item=lesson:a", "/review?kind=update", "/review?tab=history", "/review/?kind=lesson", "/review#x", "//review", "/./review", "/x/../review", "/../review", "/a/../../review", "/review/.", "\\review", "/%72eview", "/%2Freview",
+    "/review/lesson/a", "/review/candidate/a", "/review/update/AA/b", "/review/other/a"]) check("blocks a browser tool on the Review page", blocks(NAV, { url: DASH + p }), p);
+  for (const url of ["/review", " /review?item=a", "../review", "localhost:38472/review", "//localhost:38472/review", "127.0.0.1/review", "[::1]:3000/review", "lab-pc:3000/review", "dash.example/review", "http:localhost:3000/review", "http://a:b@localhost:3000/review", "https://dash.example/review?kind=lesson", "http://localhost:3000/rev\niew"]) {
+    check("blocks a browser tool on an address of the Review page", blocks("mcp__t3-code__preview_navigate", { url }), url);
+  }
+  for (const expression of ["location.href='/review?item=a'", "location.assign(`/review`)", "router.push( '/review' )", "document.querySelector('a[href=\"/review\"]').click()", "a[href=/review]", "location.href = `${location.origin}/review?kind=lesson`", "open(`http://localhost:${port}/review`)", "location.assign('review?item=a')", "location.href='./review'", "location.replace('../../review/')", "location.pathname='\\/review'", 'const a = 1;\nlocation = "/review"\n', "fetch('http://localhost:3000/review')"]) {
+    check("blocks a browser script that goes to the Review page", blocks(RUN, { expression }), expression);
+  }
+  const OPEN = "mcp__t3-code__preview_open";
+  const target = (p) => ({ target: { kind: "environment-port", port: 38472, path: p } });
+  for (const p of ["/review", "review", "review/", "review#x", "review?item=a", "review/lesson/a", "\\review", "%72eview", "a/../review", "review/lessons", "review/updates?project=AA", "library/lessons", "review/activation"]) {
+    check("blocks a browser tool on an approval page given as a target", blocks(OPEN, target(p)), p);
+  }
+  for (const p of ["reviews", "review-notes", "tasks", "", "tasks?q=/review"]) check("no block for another page given as a target", silent(OPEN, target(p)), p);
+  for (const url of ["lab-pc/review", DASH + "/%72eview?item=%", DASH + "/review/a/x%2f..%2f..%2f..%2ftasks", DASH + "/review/a/x%252f..%252f..%252f..%252ftasks", DASH + "/review?q=100%", "https://login.example/start?next=/review", DASH + "/%6cibrary/lessons?a=%"]) {
+    check("blocks a browser tool on an approval page in another writing", blocks(NAV, { url }), url);
+  }
+  for (const expression of ["location.href = 'review'", "location.assign('review/lesson/a')", "location.href = new URL('review', location.origin)", "location.href='//dash.example/review'", "router.push('review')", "document.body.innerHTML = '<a href=/review/ >x</a>'"]) {
+    check("blocks a browser script that opens the Review page by a relative address", blocks(RUN, { expression }), expression);
+  }
+  const PREVIEW = "mcp__t3-code__html_preview";
+  const DESIGN = "mcp__stitch-orchestrator__browser_submit_prompt";
+  check("blocks a shown page that leads to a dashboard's Review page", blocks(PREVIEW, { html: "<script>location='http://localhost:3000/review'</script>" }));
+  check("blocks another field beside the text of a design prompt", blocks(DESIGN, { prompt: "x", url: "/review" }));
+  check("blocks another field beside what is typed", blocks("mcp__t3-code__preview_act", { action: "type", text: "x", locator: 'a[href="/review"]' }));
+  check("blocks the text of a click", blocks("mcp__t3-code__preview_act", { action: "click", text: "/review" }));
+  for (const [tool, args] of [
+    ...["/reviews", "/reviews/a", "/review-notes", "/reviewer", "/review_x", "/preview", "/tasks", "/tasks?from=/reviews", "/tasks#review", "/projects/AA/review"].map((p) => [NAV, { url: DASH + p }]),
+    ...["https://github.com/example/repo/review", "https://github.com/example/repo/pull/3/reviews", "github.com/example/repo/review", "https://github.com/example/repo/blob/main/app/review/page.tsx", "file:///C:/a/review/x.html"].map((url) => [NAV, { url }]),
+    ["mcp__playwright__browser_file_upload", { paths: ["components/review/ReviewPanel.tsx", "app/review/page.tsx", "./review/page.tsx", "../review/ReviewPanel.tsx", ".../review/page.tsx", "C:\\a\\app\\review\\page.tsx", "C:/a/review/shot.png"] }],
+    ["mcp__playwright__browser_type", { text: "The list on /review is long, and a code review helps." }],
+    ["mcp__playwright__browser_click", { element: "Review" }],
+    [RUN, { expression: "document.title.includes('review')" }],
+    ["mcp__playwright__browser_type", { text: "review? Yes, in the code review." }],
+    [PREVIEW, { html: '<a href="/review">Review</a>' }],
+    [DESIGN, { prompt: 'The menu shows "/review" as its address' }],
+    ["mcp__stitch-orchestrator__browser_prepare_prompt", { prompt: 'The menu shows "/review" as its address' }],
+    ...["/review the open pull request", "The page `/review` lists what waits.", 'The page "/review" lists what waits.', "Start at http://localhost:3000/\nReview the list, then close."].map((text) => ["mcp__playwright__browser_type", { text }]),
+    ["mcp__t3-code__preview_act", { action: "type", text: "Look at `/review?kind=lesson` first." }],
+    ...["https://github.com/search?q=/review&type=code", "https://github.com/search?type=code&q=%22%2Freview%22", DASH + "/activity?q=/review"].map((url) => [NAV, { url }]),
+    ...["() => { const re = /review/i; return re.test(document.title) }", "const re=/review/;", "document.title.replace('review', '')"].map((expression) => [RUN, { expression }]),
+    ["mcp__t3-code__preview_act", { action: "upload", paths: ["2026.12/review/shot.png"] }],
+    ["mcp__dodd__content_read", { path: "/review" }],
+    ["Bash", { command: "node e2e/run.mjs 38-review-list" }],
+  ]) check("no block for what only looks like the Review page", silent(tool, args), JSON.stringify([tool, args]));
+
+  check("blocks a browser tool on the updates API", blocks("mcp__plugin_playwright_playwright__browser_evaluate", { function: "() => fetch('/api/knowledge-updates', {method:'POST'})" }));
 
   // Proposing, reading and ordinary edits stay free.
   for (const [name, command] of [
@@ -100,11 +150,11 @@ try {
     ["reading the history", "ls .dodd/knowledge-updates && cat .dodd/knowledge-updates/x.json"],
     ["grepping for the apply code", "grep -rn applyUpdate packages/project-context/src"],
     ["a commit message about applying updates", 'git commit -m "Explain how applyUpdate works"'],
-  ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
-  check("no ask for an MCP proposal", silent("mcp__dodd__knowledge_propose_update", { project: "AA", sourceId: "s", expectedDigest: "a".repeat(64), text: "x", reason: "r" }));
-  check("no ask for an MCP reconcile", silent("mcp__dodd__knowledge_reconcile_update", { project: "AA", proposalId: ID }));
-  check("no ask for an edit of a knowledge source (an ordinary content change)", silent("Edit", { file_path: path.join(ws, "content", "projects", "a", "README.md"), old_string: "a", new_string: "b" }, true));
-  check("no ask for a browser tool on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library/project-context" }));
+  ]) check(`no block for ${name}`, silent("Bash", { command }), command);
+  check("no block for an MCP proposal", silent("mcp__dodd__knowledge_propose_update", { project: "AA", sourceId: "s", expectedDigest: "a".repeat(64), text: "x", reason: "r" }));
+  check("no block for an MCP reconcile", silent("mcp__dodd__knowledge_reconcile_update", { project: "AA", proposalId: ID }));
+  check("no block for an edit of a knowledge source (an ordinary content change)", silent("Edit", { file_path: path.join(ws, "content", "projects", "a", "README.md"), old_string: "a", new_string: "b" }, true));
+  check("no block for a browser tool on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library/project-context" }));
 
   // #246 review: normal core development must not ask (shared code, so lessons too).
   const heredocCommit = (word) => `git commit -m "$(cat <<'EOF'\nFix ${word} guard\n\nCo-Authored-By: someone\nEOF\n)"`;
@@ -118,8 +168,8 @@ try {
     ["git commit -am", 'git commit -am "Rename applyUpdate"'],
     ["gh pr review -b", 'gh pr review 246 -b "ownerClick is fine; approveLesson too"'],
     ["a proposal whose reason says apply", `curl -X POST http://127.0.0.1:38472/api/knowledge-updates -d '{"action":"propose","project":"AA","reason":"apply the new rule"}'`],
-  ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
-  // ... while what really runs still asks.
+  ]) check(`no block for ${name}`, silent("Bash", { command }), command);
+  // ... while what really runs is still blocked.
   for (const [name, command] of [
     ["a heredoc script calling applyUpdate", "node - <<'EOF'\nimport('@dodd/project-context').then((m) => m.createProjectContextService({ workspaceRoot: '.' }).applyUpdate({}))\nEOF"],
     ["a heredoc script calling approveLesson", "node - <<'EOF'\nawait (await import('./packages/lessons/src/activation.mjs')).approveLesson(ws, 'x', {})\nEOF"],
@@ -127,11 +177,11 @@ try {
     ["a quoted pipe before a real delete", 'grep "a|b" notes.md; rm .dodd/knowledge-updates/x.json'],
     ["a commit chained with an apply script", 'git commit -m "x" && node scripts/x.mjs applyUpdate'],
     ["an apply posted as escaped JSON", `Invoke-RestMethod -Method Post -Uri http://localhost:38472/api/knowledge-updates -Body '{\\"action\\":\\"apply\\"}'`],
-  ]) check(`asks before ${name}`, asks("Bash", { command }), command);
+  ]) check(`blocks ${name}`, blocks("Bash", { command }), command);
 
   // The lesson guard from #238 still answers with its own reason.
   const lesson = decide("Bash", { command: "rm .dodd/lessons/activations.json" });
-  check("the lesson state still asks, with the lesson reason", lesson.decision === "ask" && /lesson approval state/.test(lesson.reason), JSON.stringify(lesson));
+  check("the lesson state is still blocked, with the lesson reason", lesson.decision === "deny" && /lesson approvals/.test(lesson.reason), JSON.stringify(lesson));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

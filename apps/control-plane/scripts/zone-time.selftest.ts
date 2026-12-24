@@ -10,19 +10,12 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { dateInZone, dayGroup, groupByDay, rememberZoneOffset, stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
 import { shortDateTime } from "../lib/format/fixed-date";
-import { dueLabel, localDate, parseDay, parseQuickAdd, type Task } from "../lib/tasks-client";
+import { dueLabel } from "../lib/tasks-client";
 
 void (async () => {
-  (globalThis as { React?: unknown }).React = await import("react");
-  const { WorkspaceClock } = await import("../components/shell/WorkspaceClock");
-  const { TaskRead } = await import("../components/tasks/TaskRead");
-  const { DatePicker, formatDate } = await import("../components/primitives/DatePicker");
-
   let passed = 0;
   const failed: string[] = [];
   const check = (name: string, fn: () => void) => {
@@ -36,47 +29,9 @@ void (async () => {
     }
   };
 
-  check("Quick add refuses days the calendar lacks and keeps real ones as typed (V60-46)", () => {
-    for (const bad of ["2027-02-29", "2027-02-30", "2027-04-31"]) {
-      const q = parseQuickAdd(`Pay rent due:${bad}`, "2026-12-15");
-      assert.equal(q.due, undefined, bad);
-      assert.match(q.badDates?.[0] ?? "", new RegExp(`^due:${bad}: not a real date: \\w+ 2027 has no day ${bad.slice(8)}$`));
-    }
-    assert.deepEqual(parseQuickAdd("x due:2027-2-3", "2026-12-15").badDates, ["due:2027-2-3: use YYYY-MM-DD"]);
-    assert.deepEqual(parseQuickAdd("x due:2027-13-01", "2026-12-15").badDates, ["due:2027-13-01: no month 13: use 01 to 12"]);
-    assert.equal(parseQuickAdd("Leap day due:2028-02-29", "2026-12-15").due, "2028-02-29");
-    assert.equal(parseQuickAdd("Compact due:20270203", "2026-12-15").due, "2027-02-03", "the compact form of a full date");
-    assert.deepEqual(parseQuickAdd("x due:20270230", "2026-12-15").badDates, ["due:20270230: not a real date: February 2027 has no day 30"]);
-    assert.equal(parseQuickAdd("x on:2027-04-30", "2026-12-15").scheduled, "2027-04-30");
-    assert.deepEqual(parseQuickAdd("x on:04-31", "2026-12-15").badDates, ["on:04-31: not a real date: April has no day 31"]);
-    assert.equal(parseDay("02-29", "2026-12-15"), "2028-02-29", "the next 29 February, not one that does not exist");
-    assert.deepEqual(parseQuickAdd("Plan due:nextweek", "2026-12-15").unparsed, ["due:nextweek"], "words still go to unparsed");
-  });
-
   check("a hand-edited impossible date is shown as written, not as the day it rolls over to", () => {
     assert.equal(dueLabel("2027-02-30", "2026-12-15"), "2027-02-30 (not a real date)");
     assert.equal(dueLabel("2027-03-02", "2026-12-15"), "2 Mar 2027");
-  });
-
-  check("shortcut days count from the workspace's date, not the browser's (V60-47)", () => {
-    const now = new Date();
-    const wsToday = dateInZone(now, WS);
-    assert.notEqual(localDate(now), wsToday, "the fixture needs the browser on another day");
-    assert.equal(parseQuickAdd("Island due:today", wsToday).due, wsToday);
-    assert.equal(parseDay("tomorrow", "2026-12-31"), "2027-01-01");
-    assert.equal(parseDay("fri", "2026-12-15"), "2026-12-18");
-    assert.equal(parseDay("tue", "2026-12-15"), "2026-12-22", "a weekday is the next one, never today");
-  });
-
-  check("the inspector says the same as the list when the browser is a day ahead (V60-47)", () => {
-    const wsToday = dateInZone(new Date(), WS);
-    const task = { id: "T-0008", title: "Orbit", status: "todo", owner: "me", due: wsToday, created: "", updated: "", body: "", path: "tasks/T-0008.md", extra: {} } as unknown as Task;
-    const inspector = h(TaskRead, { task, body: "", statuses: [{ id: "todo", label: "To do", category: "open" }], priorities: [], projects: [] } as never);
-    const shown = renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: inspector }));
-    assert.match(shown, /Due today/);
-    assert.doesNotMatch(shown, /late/);
-    // Without the workspace's zone it counts on the browser's clock: the disagreement V60-47 reported.
-    assert.match(renderToStaticMarkup(inspector), /\d+ days? late/);
   });
 
   check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {
@@ -156,13 +111,6 @@ void (async () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
-  });
-
-  check("the date picker shows a hand-edited bad date as written instead of failing the inspector", () => {
-    assert.equal(formatDate("2027-13-01"), "2027-13-01 (not a real date)");
-    assert.equal(formatDate("2027-02-30"), "2027-02-30 (not a real date)");
-    assert.equal(formatDate("2027-02-28"), "28 Feb 2027");
-    assert.match(renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: h(DatePicker, { value: "2027-13-01", onChange: () => {} } as never) })), /2027-13-01 \(not a real date\)/);
   });
 
   console.log(`\n${passed} passed, ${failed.length} failed`);

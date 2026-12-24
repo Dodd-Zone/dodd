@@ -11,7 +11,7 @@
 //   - filters: comma lists, `none`, defaults left out, unknown values dropped,
 //     written with replaceState, the open record kept;
 //   - every old Tasks address has its new one;
-//   - an overlay Inspector is a modal dialog at every width (Today, a roadmap and
+//   - an overlay Inspector is a modal dialog at every width (a roadmap and
 //     System's not-found sheet have no register column), and an ordinary one is
 //     still the panel beside the list until the width says otherwise.
 // Run: node --import tsx scripts/detail-param.selftest.ts
@@ -163,6 +163,14 @@ await checkAsync("a filter changed while the record was open stays: replace, not
 
 check("another record on the same page is not gone back to", () => {
   assert.deepEqual(close(["/tasks?task=T-0001", "/tasks?task=T-0002"]), ["replace /tasks"]);
+});
+
+check("closing leads past the steps inside the record: from a run of a job to the list, not to the job", () => {
+  assert.deepEqual(close(["/system?q=a", "/system?q=a&job=x", "/system?q=a&job=x&run=3"], ["job", "run"]), ["back to /system?q=a"]);
+  assert.deepEqual(close(["/activity", "/system?job=x", "/system?job=x&run=3"], ["job", "run"]), ["back to /activity"]);
+  assert.deepEqual(close(["/system?job=x", "/system?job=x&run=3"], ["job", "run"]), ["replace /system"], "the job was opened by a link");
+  assert.deepEqual(close(["/system", "/system?job=y", "/system?job=x&run=3"], ["job", "run"]), ["replace /system"], "another job");
+  assert.deepEqual(close(["/system", "/system?job=x", "/system?q=a&job=x&run=3"], ["job", "run"]), ["replace /system?q=a"], "a filter was changed in between");
 });
 
 check("an address that names no record is never a reason to leave the page", () => {

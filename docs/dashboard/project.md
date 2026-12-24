@@ -1,0 +1,34 @@
+# A project's page: its own tabs
+
+This text belongs to [A project](../dashboard.md#projects-projects-projectskey) and is put together with it before the
+release. Until then it counts where the two differ.
+
+**A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
+
+| Tab | What stands there |
+| --- | --- |
+| Report, its file is missing | "This report file is missing: <path>", with Retry |
+| Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
+| App, not approved | "Waiting for approval", with a link to its item in Review |
+| App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
+| App, damaged or not valid | that it doesn't run, with a link to its item in Review |
+| App, another version waits | the approved version, under a line that says so |
+| App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
+
+An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
+app's request; the request is refused then, and a message asks to press again.
+
+These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
+
+**The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
+opens and says so.
+
+**Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
+0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
+`ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
+project.yaml has another id. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
+`missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
+`overview`, `tasks`, `settings`, `access` and `app` were never free.
+
+**A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
+anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).

@@ -450,40 +450,33 @@ callers may supply `maxChars`, `limit` (search), `word=1` (search and context),
 ```
 
 The inspector is the Context tab of a project's page (`/projects/<KEY>?tab=context`; the old
-`/library/project-context?project=<KEY>` leads there). Optionally focus on a question (the **W**
-switch beside it matches whole words only, and flipping it re-runs a typed
-search), and it shows, top to bottom:
+`/library/project-context?project=<KEY>` leads there). It shows:
 
-- **The project** shows purpose, kind, source counts by discovery method, and
-  which workspace content areas are readable.
-- **Knowledge updates**: the project's proposals, newest first. Open ones
-  (needs review, conflict, interrupted) are listed with their reason and link to
-  the review page; applied and unavailable ones sit behind a disclosure. A
-  proposal can still be opened by ID.
-- **Sources**: shared sources first, then the project's own grouped by folder.
-  A mission and its session summaries form one group (the README
-  as "Main page", sessions newest first), groups ordered by latest change.
-  Badges show only what needs attention: Shared, a problem status (missing,
-  denied, too large, ...), and freshness when a review date exists.
-- **Overview**: one entry per source with its title and first line of prose
-  (headings, tables and `Status: draft`-style lines skipped); the bounded
-  excerpt opens on demand, labelled "The first 400 of 1,279 characters" when
-  the shared budget cut it, with a link to the full source. Listed sources come
-  first, then discovered ones newest first; what did not fit is counted. With a
-  question, the matching excerpts show instead, each linking to its source.
-- **A selected source**: shown whole and formatted with the dashboard's safe
-  Markdown renderer (the Library reader's), frontmatter left out. **Raw text**
-  shows the exact characters in 8,000-character parts ("Characters 8,001-16,000
-  of 41,646", Previous, Next, Show all). The page reads the source in service
-  pages up to the 1 MiB file cap; an agent still gets at most 16,000 characters
-  per `knowledge_read` call.
-- **Related projects**.
+- **Search**: Enter searches the texts and titles of every source of the
+  project. **Matching evidence** lists what was found with the words around the
+  match; **Whole words only** leaves out matches inside a word. Sources that
+  can't be searched are named.
+- **Sources** in two groups, Shared and Own, newest first, up to 100; the search
+  looks into all of them. A main source has the tag Main. One whose file is
+  missing, shut, too large or no text says so on its row.
+- **Purpose and summary**, how many sources there are and whose, and which
+  folders of the workspace may be read.
+- **Waiting updates**: the project's knowledge updates that wait. Each one opens
+  on the Review page, where it is decided. The decided ones are counted, and the
+  newest stand under **Recent**.
+- **Related projects**, each with why it is related.
 
-It uses the same service as MCP and HTTP. Source text is displayed literally,
-without executing markup. Selecting a source preserves the active project; an
-unavailable source clears the preview and shows an error. Each source path (in
-the lists, the selected source and the knowledge-update review page) has buttons
-that copy its full path and show it in Explorer, as on the Proposals page. Machine-bound sources display their root ID and relative path.
+A source opens beside the lists, and has its place in the address (`item`,
+`view=raw`). **Formatted** shows all of it with the dashboard's safe Markdown
+renderer, and its header as fields; **Raw** shows the file as it is written.
+**Source revision** says which revision it is, whose it is and why the project
+has it. The page reads a source in service pages up to the 1 MiB file cap; an
+agent still gets at most 16,000 characters per `knowledge_read` call.
+
+It uses the same service as MCP and HTTP, and changes nothing: agents propose
+updates (`knowledge_propose_update`), and you decide them on the Review page. A
+path is shown from `content/`, or from the folder's name for a source outside of
+it; no page names a folder of the computer.
 
 `dodd:improve` checks this knowledge as part of its review. For each project its
 sessions touched, and for every shared source, it searches for the facts the
@@ -614,8 +607,8 @@ a later package. Only a proposal's apply is protected: a direct edit of a
 knowledge source file is an ordinary content change, reviewed like any other
 git change.
 
-In Claude Code and Antigravity, the lessons hook's built-in guard asks the user
-before an agent's tool call applies a knowledge update or touches its state
+In Claude Code and Antigravity, the lessons hook's built-in guard blocks
+an agent's tool call that applies a knowledge update or touches its state
 (docs/lessons.md, "The guard"). It covers a shell command that writes under
 `.dodd/knowledge-updates/` (reads excepted), names `applyUpdate`,
 `applyRelatedUpdate` or `ownerClick` (commit and PR messages excepted), or
@@ -624,7 +617,7 @@ with any single-line string argument that resolves under that folder (a read
 too), or whose arguments send that action to the route. It also covers a file
 edit whose target is under that folder, the old `knowledge_apply_update` tool (an MCP server still running an
 older core has it until it restarts), and a browser tool on the review page or
-its API. Proposing, reading, `reconcile` and editing source files do not ask.
+its API. Proposing, reading, `reconcile` and editing source files pass.
 Like the lesson guard it is a speed bump. Shell tricks, scripts written to a
 file and then run, and Codex sessions (no tool hook) are accepted gaps; the
 route's same-origin check is the boundary.

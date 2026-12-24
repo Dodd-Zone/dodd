@@ -34,16 +34,18 @@ const stepsOf = (streams: readonly MissionStream[]) => progressOf(streams.flatMa
 export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows: [], statuses: [] }, () => {
   const partial: PageError[] = [];
   const missions = readMissions(partial);
-  const { tasksOf, streamsOf } = readAround(missionSlugs(), partial);
+  const { tasksOf, streamsOf, projectOf } = readAround(missionSlugs(), partial);
   const rows = missions.map(({ recorded, ...m }) => ({
     ...m,
+    project: projectOf(m.project),
     progress: stepsOf(streamsOf(m.slug)),
     lastActivity: new Date(lastActivityOf(recorded, sessionLogs(m.slug, partial), tasksOf(m.slug))).toISOString(),
   }));
   return { rows, statuses: missionStatuses(), partial };
 });
 
-export const loadMission = recordLoader<MissionRecord>("Mission", async (slug) => {
+/** A mission with what was read around it, for its panel and its own page; null where there is none. */
+export function readRecord(slug: string) {
   // Only a name from the folder itself: any other could lead out of it.
   const slugs = missionSlugs();
   const found = slugs.includes(slug) ? readMission(slug) : null;
@@ -51,12 +53,17 @@ export const loadMission = recordLoader<MissionRecord>("Mission", async (slug) =
   const partial: PageError[] = [];
   const file = readmeOf(slug);
   if ("unread" in found) partial.push({ name: `content/${file}`, reason: found.unread });
-  const known = "unread" in found ? { slug, title: slug, status: null } : { slug, title: found.title, status: found.status, project: found.project };
-  const { tasksOf, streamsOf, statuses } = readAround(slugs, partial);
+  const { tasksOf, streamsOf, projectOf, statuses } = readAround(slugs, partial);
+  const known = "unread" in found ? { slug, title: slug, status: null } : { slug, title: found.title, status: found.status, project: projectOf(found.project) };
   const today = workspaceToday();
   const streams = streamsOf(slug);
-  return {
+  const tasks = tasksOf(slug);
+  const row = (t: Task): MissionTask => ({ id: t.id, key: t.key, title: t.title, owner: t.owner, due: t.due, state: stateOf(t, statuses, today) });
+  const record: MissionRecord & { partial: PageError[] } = {
     ...known, file, streams, partial, statuses: missionStatuses(), progress: stepsOf(streams),
-    tasks: tasksOf(slug).filter(isOpen).sort(compareTasks).map((t) => ({ id: t.id, key: t.key, title: t.title, owner: t.owner, due: t.due, state: stateOf(t, statuses, today) })),
+    tasks: tasks.filter(isOpen).sort(compareTasks).map(row),
   };
-});
+  return { record, tasks, row, recorded: "unread" in found ? null : found.recorded };
+}
+
+export const loadMission = recordLoader<MissionRecord>("Mission", async (slug) => readRecord(slug)?.record ?? null);

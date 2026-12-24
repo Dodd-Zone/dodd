@@ -1,16 +1,16 @@
 "use client";
 
-// Hover / focus preview for [[wiki-links]] inside the rendered document.
+// Hover / focus preview for the links to other documents in an open one.
 //
-// The links are server-rendered HTML (lib/links.ts), not React elements, so
-// this listens on the container rather than on each anchor, the same way the
-// Reader delegates clicks. Following a link to find out what it is costs a
-// full navigation and loses the reading position; the card answers "what is
-// this and is it the current one" without leaving the page.
+// The links in its text are server-rendered HTML (lib/markdown.ts), not React
+// elements, so this listens on the container rather than on each anchor, the
+// same way DocumentPanel.tsx follows them. Following a link to find out what it
+// is loses the reading position; the card answers "what is this and is it the
+// current one" without leaving the document.
 //
-// The card is portalled to <body>: .reader-body is a size container, and
+// The card is portalled to <body>: the panel is a size container, and
 // containment makes it the containing block for position: fixed, which would
-// clip the card at the reader's edge.
+// clip the card at the panel's edge.
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -26,24 +26,17 @@ export interface PreviewData {
   supersededBy: { id: string | null; title: string } | null;
 }
 
-type Target = { type: "resolved"; id: string } | { type: "broken"; name: string };
-
-interface Shown {
-  target: Target;
-  rect: DOMRect;
-}
-
 const HOVER_DELAY_MS = 300;
 const CARD_WIDTH = 340;
 const CARD_EST_HEIGHT = 200;
 
 // Module-level so previews survive switching documents: the same few targets
-// get hovered again and again while reading around a mission.
+// get hovered again and again while reading around a mission. What is kept is
+// shown at once and read again all the same, so an old title goes.
 const cache = new Map<string, PreviewData | null>();
 const inflight = new Map<string, Promise<PreviewData | null>>();
 
 function loadPreview(id: string): Promise<PreviewData | null> {
-  if (cache.has(id)) return Promise.resolve(cache.get(id) ?? null);
   let p = inflight.get(id);
   if (!p) {
     p = fetch(`/api/items/preview?id=${encodeURIComponent(id)}`)
@@ -59,12 +52,8 @@ function loadPreview(id: string): Promise<PreviewData | null> {
   return p;
 }
 
-function targetOf(a: HTMLAnchorElement): Target | null {
-  if (a.classList.contains("broken")) {
-    return { type: "broken", name: a.dataset.brokenName || a.textContent || "" };
-  }
-  return a.dataset.targetId ? { type: "resolved", id: a.dataset.targetId } : null;
-}
+const LINK = "a[href^='/library?item=']";
+const documentOf = (a: HTMLAnchorElement) => new URL(a.href).searchParams.get("item");
 
 export function LinkPreview({
   containerRef,
@@ -75,7 +64,7 @@ export function LinkPreview({
   html: string;
 }) {
   const tooltipId = useId();
-  const [shown, setShown] = useState<Shown | null>(null);
+  const [shown, setShown] = useState<DOMRect | null>(null);
   const [data, setData] = useState<PreviewData | null | undefined>(undefined);
   const timer = useRef<number | null>(null);
   const anchor = useRef<HTMLAnchorElement | null>(null);
@@ -110,18 +99,17 @@ export function LinkPreview({
     const schedule = (a: HTMLAnchorElement) => {
       if (anchor.current === a) return;
       hide();
-      const target = targetOf(a);
-      if (!target) return;
+      const id = documentOf(a);
+      if (!id) return;
+      a.removeAttribute("title"); // the browser's own tooltip would stand on the card
       anchor.current = a;
       timer.current = window.setTimeout(() => {
         timer.current = null;
         if (anchor.current !== a) return;
         visible.current = true;
         a.setAttribute("aria-describedby", tooltipId);
-        setShown({ target, rect: a.getBoundingClientRect() });
-        if (target.type === "broken") return;
-        const id = target.id;
-        setData(cache.has(id) ? cache.get(id) : undefined);
+        setShown(a.getBoundingClientRect());
+        setData(cache.get(id) ?? undefined);
         loadPreview(id).then((d) => {
           // The pointer may have moved on while this was loading.
           if (anchor.current === a) setData(d);
@@ -130,7 +118,7 @@ export function LinkPreview({
     };
 
     const anchorFrom = (t: EventTarget | null) =>
-      t instanceof Element ? (t.closest("a.wiki-link") as HTMLAnchorElement | null) : null;
+      t instanceof Element ? t.closest<HTMLAnchorElement>(LINK) : null;
 
     const onOver = (e: MouseEvent) => {
       const a = anchorFrom(e.target);
@@ -152,8 +140,8 @@ export function LinkPreview({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !visible.current) return;
-      // The Library closes the reader on Escape from a window listener. With a
-      // card open, Escape means "close the card", so it stops here.
+      // Escape closes the panel, too. With a card open it means "close the card", so it stops here.
+      e.preventDefault();
       e.stopPropagation();
       hide();
     };
@@ -163,7 +151,7 @@ export function LinkPreview({
     el.addEventListener("focusin", onFocusIn);
     el.addEventListener("focusout", onFocusOut);
     document.addEventListener("keydown", onKey);
-    // Capture phase: scroll does not bubble, and the scroller is .reader-body,
+    // Capture phase: scroll does not bubble, and the scroller is the panel,
     // not the window. A card left behind at the old position points at nothing.
     window.addEventListener("scroll", hideVisible, true);
     window.addEventListener("resize", hideVisible);
@@ -183,7 +171,7 @@ export function LinkPreview({
 
   // Below the link, flipped above when it would run off the bottom; clamped to
   // the viewport horizontally.
-  const { rect } = shown;
+  const rect = shown;
   const gap = 6;
   const below = rect.bottom + gap + CARD_EST_HEIGHT < window.innerHeight;
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - CARD_WIDTH - 8));
@@ -193,12 +181,7 @@ export function LinkPreview({
 
   return createPortal(
     <div id={tooltipId} role="tooltip" className="link-preview" style={style}>
-      {shown.target.type === "broken" ? (
-        <>
-          <div className="link-preview-title">No document named &ldquo;{shown.target.name}&rdquo;</div>
-          <div className="link-preview-hint">Click the link to capture it as a new item.</div>
-        </>
-      ) : data === undefined ? (
+      {data === undefined ? (
         <div className="link-preview-hint">Loading…</div>
       ) : data === null ? (
         <div className="link-preview-hint">Preview unavailable.</div>

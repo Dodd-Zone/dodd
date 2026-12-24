@@ -4,54 +4,41 @@
 // what the core or the pack is, beside the list. An update takes the core and all packs at once, so its button stands above the rows.
 // Pinned by scripts/versions.selftest.ts and e2e/specs/36-versions-list.spec.mjs.
 
-import { Button, InlineAlert, Row, Status, Switch } from "@dodd/ui";
-import { PackAboutBody } from "@/components/system/PackAbout";
-import { RegisterInspector } from "@/components/register/RegisterInspector";
-import { useSplitMode } from "@/components/register/RegisterSplit";
+import Link from "next/link";
+import { Button, Row, Status, Switch } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useLastView } from "@/components/page/use-last-view";
-import { useOpenRecord } from "@/components/page/use-open-record";
 import type { Loading } from "@/components/page/use-page-view";
 import type { VersionsPage } from "@/lib/pages/versions";
-import { shownState, stillSo } from "@/lib/pack-row";
-import { CORE_ID, waitingUpdates, type VersionRow } from "@/lib/version-rows";
-import { CoreAbout } from "./CoreAbout";
-import { usePackSwitch, type SwitchPress } from "./use-pack-switch";
+import { waitingUpdates } from "@/lib/version-rows";
+import { afterSwitch, usePackSwitch } from "./use-pack-switch";
 import { useReleaseCheck } from "./use-release-check";
 import { useUpdate } from "./use-update";
+import { PressesContext, VERSION } from "./version-kind";
 import { VersionAlerts } from "./VersionAlerts";
 import { VersionSections } from "./VersionSections";
 
-const BLANK: VersionsPage = { rows: [], about: {}, core: [], install: null, packsRead: false, checkedAt: null, checkUnread: false };
-
-/** A row as it stands after the last press of its switch, until the page was read again, and what is still to be said of that press. */
-function afterSwitch(row: VersionRow, readAt: string, press: SwitchPress | undefined): { row: VersionRow; said?: string } {
-  if (!row.switch || !press) return { row };
-  const read = row.switch.state;
-  const state = shownState(read, readAt, press.switched);
-  const said = press.failed || !press.switched || stillSo(read, readAt, press.switched) ? press.message : undefined;
-  if (state === read) return { row, said };
-  return { row: { ...row, switch: { state, blocked: null }, state: state === "disabled" ? { kind: "off", label: "Off" } : { kind: "done", label: "Turned on" }, reasons: [] }, said };
-}
+const BLANK: VersionsPage = { rows: [], install: null, packsRead: false, checkedAt: null, checkUnread: false };
 
 export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
   const last = useLastView(view, BLANK);
   const check = useReleaseCheck(last ? last.checkedAt : undefined);
   const update = useUpdate(last?.install?.running ?? null, Object.fromEntries((last?.rows ?? []).flatMap((r) => (r.repo ? [[r.repo, r.name]] : []))));
   const { presses, press } = usePackSwitch();
-  const { id, open, close, link } = useOpenRecord("pack");
+  const { record, panel, link } = useRecordPanel(VERSION);
   const waiting = waitingUpdates(last?.rows ?? []);
   const messages = Object.values(presses).map((p) => p.message).filter(Boolean);
 
   return (
-    <>
+    <PressesContext.Provider value={presses}>
       <ListPage<VersionsPage>
         view={view}
         noun={["version", "versions"]}
         fields={{}}
         layout={{ cells: [56, 56, 152, 128], wide: true }}
         skeleton={{ rows: 6 }}
-        record={{ id, of: (r) => r.id, open }}
+        record={record}
         toolbar={{
           action: (
             <>
@@ -69,7 +56,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           const note = said ?? (r.reasons.join(" · ") || undefined);
           return (
             <Row
-              key={r.id} {...link(r.id)} title={r.name} note={note}
+              key={r.id} as={Link} {...link(r.id)} title={r.name} note={note}
               meta={[
                 <span key="installed" data-part="version" title="Installed"><span className="sr-only">Installed </span>{r.installed ?? "–"}</span>,
                 r.newest || r.newestNote ? <span key="newest" data-part={r.newest ? "version" : undefined} data-newer={r.newer ? "" : undefined} title="Newest release"><span className="sr-only">Newest release </span>{r.newest ?? r.newestNote}</span> : null,
@@ -87,33 +74,12 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           );
         }}
         after={(v, clock) => <VersionSections page={v} clock={clock} />}
-        panel={id ? (v) => <VersionPanel key={id} id={id} page={v} readAt={last?.asOf ?? ""} press={presses[id]} onClose={close} /> : undefined}
+        panel={panel}
       />
       {/* Always there, so that what a switch did is announced. */}
       <span className="sr-only" role="status">{messages.at(-1)}</span>
-    </>
+      <span className="sr-only" role="status">{check.done}</span>
+    </PressesContext.Provider>
   );
 }
 
-/** Today's panel; its new form is the second half of this page (RD-65). */
-function VersionPanel({ id, page, readAt, press, onClose }: { id: string; page: VersionsPage; readAt: string; press?: SwitchPress; onClose: () => void }) {
-  const given = page.rows.find((r) => r.id === id);
-  const { row, said } = given ? afterSwitch(given, readAt, press) : {};
-  const about = Object.hasOwn(page.about, id) ? page.about[id] : undefined; // the id is what the address says
-  const title = row?.name ?? id;
-  // What a pack that does not run says of itself already has the reasons.
-  const reasons = about?.kind === "unavailable" || about?.kind === "unread" ? "" : row?.reasons.join(". ") ?? "";
-  return (
-    <RegisterInspector
-      mode={useSplitMode()} onClose={onClose} backLabel="Versions" recordKey={id === CORE_ID || id === title ? undefined : id}
-      tag={row ? <Status kind={row.state.kind} label={row.state.label} /> : null}
-      title={title}
-      meta={row ? row.installed ? `Version ${row.installed}` : "Version not known" : "Not installed"}
-    >
-      <div className="dodd-versions-panel">
-        {said || reasons ? <InlineAlert tone={said && !press?.failed ? "info" : "warning"} text={said ?? reasons} /> : null}
-        {id === CORE_ID && row ? <CoreAbout facts={page.core} newest={row.newest ?? row.newestNote} waiting={row.newer} /> : <PackAboutBody data={about ?? { kind: "missing", id }} inList />}
-      </div>
-    </RegisterInspector>
-  );
-}
