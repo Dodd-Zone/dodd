@@ -92,7 +92,7 @@ function StreamFold({ stream, ties, clock, open, slug }: { stream: MissionStream
             const link = c.task ? open(c.task.id) : undefined;
             return (
               <Row
-                key={c.id} as={Link} {...link} lead={<Status {...STEP_MARK[question ? "waiting" : markAt(c, clock)]} />} title={c.title}
+                key={c.id} as={Link} {...link} lead={<Status {...STEP_MARK[markAt(c, clock, ties)]} />} title={c.title}
                 tags={c.task?.key ? <Key value={c.task.key} /> : null} note={noteOf(c, clock)}
                 meta={[
                   question ? <StepWaits key="decide" waiting={question} of={c.title} />

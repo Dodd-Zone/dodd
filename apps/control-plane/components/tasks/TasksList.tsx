@@ -141,7 +141,8 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
               onSelect={(id) => {
                 if (id === "settings") router.push("/tasks/settings");
                 else if (id === "view") show(board ? "list" : "board");
-                else writeFilters(SHAPE, { group: id === usual ? "" : id });
+                // By project is kept as chosen: another order, by due date, has other groups of its own.
+                else writeFilters(SHAPE, { group: id === usual && id !== "project" ? "" : id });
               }}
             />
           </span>
