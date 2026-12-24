@@ -37,7 +37,7 @@ export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows:
   const { tasksOf, streamsOf, projectOf } = readAround(missionSlugs(), partial);
   const rows = missions.map(({ recorded, ...m }) => ({
     ...m,
-    project: projectOf(m.project),
+    project: projectOf(m),
     progress: stepsOf(streamsOf(m.slug)),
     lastActivity: new Date(lastActivityOf(recorded, sessionLogs(m.slug, partial), tasksOf(m.slug))).toISOString(),
   }));
@@ -54,7 +54,7 @@ export function readRecord(slug: string) {
   const file = readmeOf(slug);
   if ("unread" in found) partial.push({ name: `content/${file}`, reason: found.unread });
   const { tasksOf, streamsOf, projectOf, statuses } = readAround(slugs, partial);
-  const known = "unread" in found ? { slug, title: slug, status: null } : { slug, title: found.title, status: found.status, project: projectOf(found.project) };
+  const known = "unread" in found ? { slug, title: slug, status: null } : { slug, title: found.title, status: found.status, project: projectOf(found) };
   const today = workspaceToday();
   const streams = streamsOf(slug);
   const tasks = tasksOf(slug);

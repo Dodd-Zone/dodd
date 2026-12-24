@@ -48,12 +48,12 @@ function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found
   };
 }
 
-/** A file that can't be read answers to no filter, so where one is set it is not among the rows, and it is named here. `project`: the list has one always. */
-function Unreadable({ view, board, project, query }: { view: TasksView; board: boolean; project: boolean; query: URLSearchParams }) {
+/** A file that can't be read answers to no filter, so where one is set it is not among the rows, and it is named here. */
+function Unreadable({ view, board, query }: { view: TasksView; board: boolean; query: URLSearchParams }) {
   const { q: _q, sort: _sort, ...filters } = taskFields(view, board);
   const broken = view.rows.filter((t) => t.broken);
   // Whether it answers to them or not, it has no column on the board.
-  if (!broken.length || !board && !project && matching(filters, readFilters(specOf(filters), query), broken).length) return null;
+  if (!broken.length || !board && matching(filters, readFilters(specOf(filters), query), broken).length) return null;
   const sources = broken.map((t) => ({ name: fileOf(t), reason: `${t.broken}. Its project, owner and status are not known. Repair the file by hand.` }));
   return <InlineAlert tone="partial" text={`${counted(broken.length, "task file")} can't be read: ${firstNames(sources.map((s) => s.name))}`} sources={sources} />;
 }
@@ -147,7 +147,7 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
       }}
       notes={(read) => (
         <>
-          <Unreadable view={read} board={board} project={Boolean(project)} query={query} />
+          <Unreadable view={read} board={board} query={query} />
           {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
           <CreateTask open={Boolean(adding)} view={read} project={project ?? query.get("project")} onClose={() => setAdding(null)} onCreated={(t) => { setAdding(null); refresh(); task.go(t.id); }} />
         </>

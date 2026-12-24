@@ -250,6 +250,22 @@ flow("project.failures", desktop, async ({ page, go }) => {
     fs.renameSync(`${missions}-kept`, missions);
     fs.rmSync(path.join(ws, "content/tasks/T-9998-other.md"));
   }
+  // The same for the tasks, which the header reads, too: one alert, in the words of the tab. A damaged file is named, and isn't "none".
+  const tasks = path.join(ws, "content/tasks");
+  fs.renameSync(tasks, `${tasks}-kept`);
+  fs.writeFileSync(tasks, "");
+  try {
+    await go(url("ATLAS", "?tab=tasks&owner=me"));
+    await eventually(async () => assert.deepEqual((await alerts(page).allInnerTexts()).map((t) => /Tasks can't be read(?! now)/.test(t)), [true], "said once"));
+    assert.doesNotMatch(await text(body(page)), /No tasks/);
+  } finally {
+    fs.rmSync(tasks);
+    fs.renameSync(`${tasks}-kept`, tasks);
+  }
+  await changed("content/tasks/T-9998-broken.md", "---\nkey: ATLAS-9998\nid: [\n---\n", async () => {
+    await go(url("ATLAS", "?tab=tasks"));
+    await eventually(async () => assert.match(await text(alerts(page)), /1 task can't be read: (ATLAS|T)-9998/));
+  });
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {
     await go(url());
     await eventually(async () => assert.match(await text(header(page)), /core folder can't be read/));
@@ -708,6 +724,17 @@ flow("project.unread", desktop, async ({ page, go }) => {
   await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.deepEqual(await alerts(page).filter({ hasText: "from before" }).allInnerTexts(), []));
   assert.equal(await about.inputValue(), "Half a senten");
+  // A list that was filtered since the last read is the same page: its rows stay, too.
+  await go(url("ATLAS", "?tab=tasks"));
+  await links(page).first().waitFor();
+  await body(page).getByRole("searchbox").first().fill("Task 1");
+  await page.waitForURL((u) => u.searchParams.get("q") === "Task 1");
+  const rows = await links(page).allInnerTexts();
+  assert.ok(rows.length);
+  await changed("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: [\n", () => meanwhile(async () => {
+    await alerts(page).filter({ hasText: "Payments platform can't be read now. This is from before." }).waitFor();
+    assert.deepEqual(await links(page).allInnerTexts(), rows);
+  }));
 });
 
 flow("project.other", desktop, async ({ page, go }) => {

@@ -7,7 +7,8 @@ import { loadProjectWorktrees } from "@/lib/data/project-worktrees";
 import { ago } from "@/lib/format/display";
 import { loadFeedPage, type FeedEvent } from "@/lib/pages/feed";
 import { pageLoader, type PageError, type PageView } from "@/lib/pages/page-view";
-import { findProject, loadProjectMissions, type ListedMission } from "@/lib/pages/project";
+import type { MissionsView } from "@/lib/pages/mission-fields";
+import { findProject, loadProjectMissions } from "@/lib/pages/project";
 import { whyUnread } from "@/lib/pages/unread";
 import { loadRoadmapsPage, ofNobodyKnown, type ListedRoadmap } from "@/lib/pages/roadmaps";
 import type { TasksView } from "@/lib/pages/task-fields";
@@ -28,7 +29,7 @@ export interface Worktrees { worktrees: Pick<ProjectWorktrees, "state" | "rows" 
 
 export interface Overview {
   facts: Promise<PageView<Facts>>;
-  missions: Promise<PageView<{ rows: ListedMission[] }>>;
+  missions: Promise<PageView<MissionsView>>;
   roadmaps: Promise<PageView<{ rows: RoadmapProgress[]; others: number }>>;
   tasks: Promise<PageView<RecentTasks>>;
   worktrees: Promise<PageView<Worktrees>>;

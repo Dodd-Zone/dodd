@@ -17,7 +17,7 @@ export const P18 = {
   states: {
     default: { expect: ["Payout rounding", "Open in Missions"], never: "Webhook order" },
     tasks: { url: at("tasks"), expect: ["Task", "Open in Tasks", "Create task"], never: "of ORBIT" },
-    board: { url: at("tasks", "&view=board"), expect: ["In progress", "Open in Tasks"] },
+    board: { url: at("tasks", "&view=board"), expect: ["To do", "Doing", "Open in Tasks"] },
     create: { url: at("tasks"), act: ({ page }) => page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" }).press("Enter"), expect: "Linked to" },
     roadmaps: { url: at("roadmaps"), expect: ["Payments 2027", "2 of 4", "Open in Roadmaps"] },
     mission: { url: at("missions", `&mission=${MISSION}`), change: task, expect: ["Round the last cent", "Round up or down?", "Your answer goes to"] },

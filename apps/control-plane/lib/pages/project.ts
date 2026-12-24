@@ -12,13 +12,13 @@ import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { readDoc } from "@/lib/data/doc-cache";
-import { missionSlugs, readAround } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
 import { taskStore } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
-import { progressOf } from "@/lib/mission-checkpoints";
 import { resolveBranding, type Branding } from "@/lib/project-branding";
 import type { Tie } from "@/lib/ties";
+import type { MissionsView } from "./mission-fields";
+import { loadMissionsPage } from "./missions";
 import { pageLoader, type PageError } from "./page-view";
 import { listedProject, type ProjectState } from "./projects";
 import { whyUnread } from "./unread";
@@ -132,9 +132,9 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
   const { repos, partial } = await localRepos(key, "project" in found ? found.project.repos : []);
   const read = await loadProjects();
   const project = read.ok ? read.model.detail(key) : null;
-  if (!read.ok || !project) return { ...NO_FACTS, repos, partial: [...partial, { name: "Tasks and missions", reason: read.ok ? "The project is not listed any more" : read.error }] };
-
   const tasks = whyUnread("tasks");
+  if (!read.ok || !project) return { ...NO_FACTS, repos, partial: [...partial, tasks ? { name: "Tasks", reason: tasks } : { name: "Tasks and missions", reason: read.ok ? "The project is not listed any more" : read.error }] };
+
   const missions = read.unread.items ?? whyUnread("missions");
   const lost = missions ? [] : lostMissions();
   // What a mission of this project has lost. One whose own file is lost may be another's: `lost`.
@@ -227,29 +227,16 @@ export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, 
   };
 });
 
-export interface ListedMission {
-  slug: string;
-  title: string;
-  /** The word in its file: "active", "on-hold". */
-  status: string;
-  lastActivity: number;
-  /** Its checkpoints: the roadmap steps that name it. */
-  progress: ReturnType<typeof progressOf>;
-}
-
-/** The project's missions, the last changed first. */
-export const loadProjectMissions = pageLoader("Missions", { rows: [] as ListedMission[] }, async (key: string) => {
+/** The project's missions as the Missions page has them, the last changed first. */
+export const loadProjectMissions = pageLoader("Missions", { rows: [], statuses: [] } as MissionsView, async (key: string) => {
   const refused = whyUnread("missions");
   if (refused) throw new Error(refused);
-  const read = await loadProjects();
-  if (!read.ok) throw new Error(read.error);
-  if (read.unread.items) throw new Error(read.unread.items);
-  const around: PageError[] = [];
-  const { streamsOf, statuses } = readAround(missionSlugs(), around);
-  const missions = read.model.detail(key)?.missions ?? [];
+  const { error, rows, statuses, partial } = await loadMissionsPage();
+  if (error) throw new Error(error.reason);
+  // A task that can't be read is said beside the tasks, and a folder of them that can't above every tab.
+  const settings = whyUnread("tasks") ? "" : "content/tasks/settings.yaml";
   return {
-    rows: missions.map(({ slug, title, status, lastActivity }) => ({ slug, title, status, lastActivity, progress: progressOf(streamsOf(slug).flatMap((s) => s.steps)) })).sort((a, b) => b.lastActivity - a.lastActivity),
-    // A task that can't be read is said beside the tasks. Without any there are no checkpoints either, and then `statuses` is empty.
-    partial: [...lostMissions(), ...around.filter((p) => p.name.startsWith("content/roadmaps") || !statuses.length)],
+    rows: rows.filter((m) => m.project === key).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)), statuses,
+    partial: [...lostMissions(), ...partial.filter((p) => p.name.startsWith("content/roadmaps") || p.name === settings)],
   };
 });

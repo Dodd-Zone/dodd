@@ -184,17 +184,20 @@ test("the Tasks list", async () => {
   assert.match(all.html, /1 task file can&#x27;t be read: content\/tasks\/T-0008-notes\.md/, "it has no column");
 
   // On a project's own page: the rows of ?project=, counted inside the project, without its filter and its groups.
-  const own = (query = "", rows = ROWS) => draw(`tab=tasks${query && `&${query}`}`, rows, {}, "ATLAS");
+  const own = (query = "", rows = ROWS.filter((t) => !t.broken), over = {}) => draw(`tab=tasks${query && `&${query}`}`, rows, over, "ATLAS");
   for (const q of ["", "status=all", "owner=agent", "q=rotate", "due=overdue", "status=done&closed=7d", "sort=title", "group=owner", "group=project"]) assert.deepEqual([...own(q).titles].sort(), draw(`${q}&project=ATLAS`).titles.sort(), q);
   assert.deepEqual([own().count, own().chosen, own().groups, own("group=project").groups], ["3 of 5", ["Owner: All", "Status: Open", "Sort: Due date"], [], []]);
   assert.deepEqual(own("group=owner").groups, ["Me · 2", "Agent · 1"]);
   assert.deepEqual([own("due=overdue").chips, own("project=HOME").count], [["Due: overdue"], "3 of 5"], "another project in the address changes nothing");
-  assert.match(own().html, /1 task file can&#x27;t be read: content\/tasks\/T-0008-notes\.md/);
   assert.deepEqual(columns(own("view=board").html), ["To do · 1", "Doing · 1", "Blocked · 0", "Waiting · 1", "Done · 1"]);
   assert.match(own("view=board").html, /Not on the board: .*href="\/projects\/ATLAS\?tab=tasks&amp;status=dropped"/s);
   assert.doesNotMatch(own("view=board").html, /None found/, "the tab is no filter");
   // Nothing there, nothing that matches, and only closed ones are three sentences.
   assert.match(own("", ROWS.filter((t) => t.project === "HOME")).html, /No tasks yet.*Create task/s);
+  // A file that can't be read and may be this project's is named, and then nobody says that there are none.
+  const lost = own("", [], { partial: [{ name: "ATLAS-8", reason: "content/tasks/T-0008.md can't be read: it is cut off", item: true }] }).html;
+  assert.match(lost, /1 task can&#x27;t be read: ATLAS-8/);
+  assert.doesNotMatch(lost, /No tasks/);
   assert.match(own("q=zzz").html, /No tasks match these filters.*Clear filters/s);
   assert.match(own("", ROWS.filter((t) => t.title === "Ship it")).html, /No tasks match these filters.*Show all tasks/s);
 });

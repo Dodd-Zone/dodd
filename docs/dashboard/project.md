@@ -11,7 +11,8 @@ search, filters, orders and rows, and "N of M" counts inside the project (`TaskR
 `project`). Tasks has the board and **Create task**, too, with this project chosen; it has no groups until "Group by" is chosen in
 the menu. The address keeps what is chosen: `?tab=tasks&owner=me&view=board`. **Open in Tasks**, "Open in Missions" and "Open in
 Roadmaps" lead to the page of all projects with the same filters and `project=<KEY>`. A file that can't be read and may be this
-project's is named above the rows. A task whose text was begun on the page of one project stays with that project in the form when
+project's is named above the rows. A mission that names no project counts for the one whose `link` in the task settings is that
+mission. A task whose text was begun on the page of one project stays with that project in the form when
 the form is opened on the page of another one.
 
 **A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
