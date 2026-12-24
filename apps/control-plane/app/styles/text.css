@@ -89,7 +89,6 @@ small { font-size: var(--text-label-sm); }
 
 .t-strong { font-weight: 600; }
 .t-nowrap { white-space: nowrap; }
-.t-tabular { font-variant-numeric: tabular-nums; }
 
 /* Reader prose. The one place a serif is used, and the one place
    line length is constrained — long-form markdown is read, not
@@ -107,7 +106,6 @@ small { font-size: var(--text-label-sm); }
    Family only: each class keeps its own size and colour. */
 time,
 .s-count,
-.tab-count,
 .tbl-group-count,
 .tbl-num,
 .ac-row-when {

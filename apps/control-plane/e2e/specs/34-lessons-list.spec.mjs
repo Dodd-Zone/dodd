@@ -185,7 +185,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   await page.getByRole("option", { name: "Working", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=working"));
   await page.getByRole("combobox", { name: "Category", exact: true }).click();
-  await page.getByRole("option", { name: "topic", exact: true }).click();
+  await page.getByRole("option", { name: "Topic", exact: true }).click();
   await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { status: "working", category: "topic" }));
   await page.reload();
   await settle(page);

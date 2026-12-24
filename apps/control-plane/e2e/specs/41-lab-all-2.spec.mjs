@@ -1,3 +1,3 @@
 import { labAll } from "../lab/all.mjs";
 
-labAll(2, 3);
+labAll(2, 4);

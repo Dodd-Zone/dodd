@@ -52,6 +52,8 @@ test("the Projects list", async () => {
   // Read in part: the number says so, as the project's page does.
   const some = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { decisions: 3, atLeast: true, state: "Needs attention" })] });
   assert.ok(some.rows[0]!.includes("3+ waiting"), some.rows[0]);
+  const tasks = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { tasksUnread: true, state: "Unknown" })] });
+  for (const words of ["3+ open", "– overdue", "– due today", "0 waiting"]) assert.ok(tasks.rows[0]!.includes(words), words);
 
   const strays = draw("", { labels: [{ label: "OLD", open: 3 }, { label: "side project", open: 1 }] }).html;
   assert.match(strays, /4 tasks use project labels that are not projects: OLD, side project</);

@@ -6,7 +6,7 @@
 //   - a saved due date, status and title are said, and so are reports marked read and the end of a release check;
 //   - a retry that works and "Remove" leave the focus somewhere;
 //   - while a record's page is read again, its due dates stay;
-//   - no single key acts while a dialog is open;
+//   - no single key acts while a dialog is open, and j, k and / work in the lists of the page kit;
 //   - names that stood many times in one place say which one, and the phone's "More" says where it is.
 // Run: node --import tsx scripts/focus-and-words.selftest.ts
 import assert from "node:assert/strict";
@@ -463,6 +463,92 @@ test("no single key acts while a dialog is open", async () => {
   assert.deepEqual([pageKeyAllowed({ key: "m", target: sheet }), singleKeyAllowed({ target: sheet })], [true, true]);
 });
 
+/** A list of these rows, with a search. `record`: its rows open beside it. */
+async function listOf(ids: string[], record?: { id: string | null; open: (id: string) => void }, noun: [string, string] = ["task", "tasks"]) {
+  const { h } = await parts;
+  const { ListPage } = await import("@/components/page/ListPage");
+  const { search } = await import("@/lib/pages/list-spec");
+  type One = { id: string };
+  const view = { rows: ids.map((id) => ({ id })), partial: [], counts: {}, asOf: "2026-12-20T10:00:00.000Z" };
+  return h(ListPage, {
+    view, noun, layout: "task", fields: { q: search<One>(`Search ${noun[1]}`, (r) => [r.id]) },
+    row: ({ id }: One) => h("div", { key: id, className: "dodd-row" }, h("a", { "data-part": "title", href: `#${id}` }, id)),
+    ...(record ? { record: { ...record, of: (r: One) => r.id } } : {}),
+  } as never);
+}
+
+/** In a window where the record stands beside its list. */
+async function onWide(go: () => Promise<void>) {
+  const before = [globalThis.matchMedia, page.matchMedia];
+  const wide = () => ({ ...media(), matches: true });
+  Object.assign(globalThis, { matchMedia: wide });
+  Object.assign(page, { matchMedia: wide });
+  try {
+    await go();
+  } finally {
+    Object.assign(globalThis, { matchMedia: before[0] });
+    Object.assign(page, { matchMedia: before[1] });
+  }
+}
+
+test("where a search has taken the open row away, j begins at the first one that is found", () => onWide(async () => {
+  const { open, act } = await parts;
+  const all = ["apple-1", "apple-2", "apple-3", "pear-1", "pear-2"];
+  for (const [id, words, to] of [["apple-3", "pear", "pear-1"], ["pear-2", "apple", "apple-1"], ["apple-2", "pear", "pear-1"], ["apple-2", "apple", "apple-3"]] as const) {
+    const opened: string[] = [];
+    const at = await open();
+    const list = await listOf(all, { id, open: (next: string) => { opened.push(next); } });
+    await at.draw(list);
+    const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+    await type(search, words);
+    await at.draw(list);
+    assert.ok([...at.place.querySelectorAll(".dodd-row a")].every((a) => a.textContent!.startsWith(words)), "only what was found is there");
+    await act(() => search.blur());
+    await key(document.body, "j");
+    assert.deepEqual(opened, [to], `${id} open, and "${words}" typed`);
+    await act(() => forms.pop()!.unmount());
+  }
+}));
+
+test("in a list whose rows lead to pages of their own, j and k move the focus and / goes to the search", async () => {
+  const { h, open, act } = await parts;
+  const at = await open("/roadmaps");
+  await at.draw(h("div", null, h("section", null, await listOf(["a", "b", "c"])), h("section", null, await listOf(["x", "y"], undefined, ["note", "notes"]))));
+  const walked: (string | null)[] = [];
+  for (const one of ["j", "j", "j", "j", "k"]) {
+    await key(focused() ?? document.body, one);
+    walked.push(focused()?.textContent ?? null);
+  }
+  assert.deepEqual(walked, ["a", "b", "c", "c", "b"], "they stay in their list, past its last row too");
+  await act(() => at.place.querySelector<HTMLElement>('a[href="#x"]')!.focus());
+  await key(focused()!, "j");
+  assert.equal(focused()!.textContent, "y", "the list with the focus moves, not the one above it");
+  await key(focused()!, "/");
+  const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
+  assert.equal(focused(), search);
+  await key(search, "j");
+  assert.equal(focused(), search, "in a field it is a letter");
+});
+
+test("the switch turns j, k and / off, and the arrow keys stay", async () => {
+  const { open, act } = await parts;
+  const { setShortcutsOn } = await import("@/lib/shortcuts");
+  const at = await open("/roadmaps");
+  await at.draw(await listOf(["a", "b"]));
+  await act(() => setShortcutsOn(false));
+  try {
+    for (const one of ["j", "/"]) {
+      await key(document.body, one);
+      assert.equal(focused(), null, one);
+    }
+    await act(() => at.place.querySelector<HTMLElement>("a")!.focus());
+    await key(focused()!, "ArrowDown");
+    assert.equal(focused()!.textContent, "b");
+  } finally {
+    await act(() => setShortcutsOn(true));
+  }
+});
+
 // 13: names that say which one.
 
 const names = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getAttribute("aria-label") ?? e.textContent);
@@ -590,4 +676,51 @@ test("Remove at the logo leaves the focus on Browse", async () => {
   await at.draw(h(Form));
   await press([...at.place.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Remove")));
   assert.match(focused()?.textContent ?? "nothing", /^Browse/);
+});
+
+// 16: Back on Android, for the sheet and the lists that are not from @dodd/ui. In a browser: 18-phone-shell.spec.mjs.
+
+test("Back closes the list that is open, then the sheet it is in, and a panel beside the page not at all", async () => {
+  const { React, h, act, later, open } = await parts;
+  const { Inspector } = await import("@/components/ui/Inspector");
+  const { Select } = await import("@/components/primitives/Select");
+  const { Combobox } = await import("@/components/primitives/Combobox");
+  type Watcher = { oncancel?: (e: Event) => void };
+  const watchers: Watcher[] = [];
+  class CloseWatcher implements Watcher {
+    oncancel?: (e: Event) => void;
+    constructor() { watchers.push(this); }
+    destroy() { watchers.splice(watchers.indexOf(this), 1); }
+  }
+  /** As the browser does it: the one opened last is asked. */
+  const back = () => act(async () => { watchers.at(-1)?.oncancel?.(new page.Event("cancel", { cancelable: true })); await later(); });
+  const Sheet = ({ overlay }: { overlay: boolean }) => {
+    const [shown, setShown] = React.useState(true);
+    const [text, setText] = React.useState("");
+    return h(Inspector, { title: "Details", open: shown, onClose: () => setShown(false), overlay },
+      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }),
+      h(Combobox, { "aria-label": "Idea", value: text, onChange: setText, options: [{ value: "payout" }] }));
+  };
+  Object.assign(globalThis, { CloseWatcher });
+  try {
+    const at = await open();
+    await at.draw(h(Sheet, { overlay: true }));
+    const sheet = () => at.place.querySelector('[role="dialog"]');
+    const lists = () => document.querySelectorAll('[role="listbox"]').length;
+    await press(at.place.querySelector('[aria-haspopup="listbox"]'));
+    assert.equal(lists(), 1);
+    await back();
+    assert.deepEqual([lists(), Boolean(sheet())], [0, true], "the options");
+    await type(at.place.querySelector<HTMLInputElement>('[role="combobox"]')!, "pay");
+    assert.equal(lists(), 1);
+    await back();
+    assert.deepEqual([lists(), Boolean(sheet()), at.place.querySelector<HTMLInputElement>('[role="combobox"]')!.value], [0, true, "pay"], "the suggestions");
+    await back();
+    assert.deepEqual([sheet(), watchers.length], [null, 0], "the sheet");
+    const beside = await open();
+    await beside.draw(h(Sheet, { overlay: false }));
+    assert.equal(watchers.length, 0, "beside the page there is nothing for Back to close");
+  } finally {
+    Reflect.deleteProperty(globalThis, "CloseWatcher");
+  }
 });

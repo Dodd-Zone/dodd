@@ -186,7 +186,7 @@ async function main() {
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
-      "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
+      "@/lib/review-reader": ["ReviewSources", "onlyUpdate", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
       "@/lib/activation-view": ["KIND_WORD", "PROBLEM_WORD", "STATE_WORD", "approvalOf", "groupName"], "@/lib/pages/words": ["counted"],
       "@/lib/review-paused": ["PausedKind", "pausedLine", "pausedWords"], "@/lib/unseen": ["visible"],
@@ -956,6 +956,10 @@ async function main() {
     assert.equal((await full("proposal:p-1")).item.id, "proposal:p-1", "and the other stores aren't asked");
     assert.equal(await unread(`feedback:${cut}`), `The feedback report ${cut} can't be shown: it is damaged or from a newer Dodd.`);
     assert.deepEqual([(await full(`feedback:${plain}`)).status, (await view("feedback:F-000000000000"))[1]], ["waiting", "unknown"], "nor does another report's");
+    const [torn, other] = ["11111111-2222-4333-8444-555555555555", "11111111-2222-4333-8444-666666666666"];
+    put(`.dodd/knowledge-updates/${torn}.json`, "{");
+    assert.equal(await unread(`update:AA/${torn}`), "1 knowledge update can't be read.");
+    assert.deepEqual([(await full(`update:AA/${proposed.id}`)).status, (await view(`update:AA/${other}`))[1], (await view(`update:BB/${proposed.id}`))[1]], ["waiting", "unknown", "unknown"], "nor does another update's; and one is asked for by its own project");
     restore(clean);
   });
 

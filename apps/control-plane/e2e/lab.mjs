@@ -14,7 +14,8 @@
 // --browser <exe>  this Chrome or Edge
 // --at-once <n>    states at the same time, default 2
 // --part <n>/<of>  every <of>th of these states, beginning with the <n>th: together the parts are all of them
-// Exit code 1: a state was not reached. There is no picture of it then; the others are written.
+// Exit code 1: a state was not reached (there is no picture of it then; the others are written), or check found a page that writes or cuts
+// something off.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +24,7 @@ import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 import { APP, DIST, isAt, openState, SIZES, STEADY } from "./lab/open.mjs";
 import { find, LAB } from "./lab/rows.mjs";
+import { expectNotClipped } from "./lib/assertions.mjs";
 import { collect, dataOf, report } from "./lab/texts.mjs";
 
 const { values, positionals: [command, ...words] } = parseArgs({
@@ -114,12 +116,15 @@ if (command === "open") {
 
 const said = [];
 const failed = [];
+let faults = 0;
 const one = async (job) => {
   const { row, name } = job;
   const from = performance.now();
   const files = [];
   const cut = [];
   const errors = new Set();
+  /** What the page may not do, in no state: check says it, and the full check on GitHub fails for it. */
+  const wrong = new Set();
   const fileOf = (width) => path.join(out, row.row, name === "default" ? `${width}.png` : `state-${name}${width === 1920 ? "" : `-${width}`}.png`);
   if (command === "pictures") for (const width of widths) fs.rmSync(fileOf(width), { force: true }); // an old picture must not pass for this one
   try {
@@ -130,14 +135,17 @@ const one = async (job) => {
           files.push([fileOf(width), await state.picture(width)]);
         } else {
           const page = await state.open(width);
+          if (command === "check") await expectNotClipped(page).catch((e) => wrong.add(`at ${width}px ${e.message}`));
           if (command === "texts") said.push({ row: row.row, name: row.name, state: name, texts: await collect(page), data: dataOf(state.kit.ws) });
           await page.context().close();
         }
       }
+      if (command === "check") for (const name of state.written()) wrong.add(`opening it writes ${name}`);
       cut.push(...state.cut);
       for (const error of state.errors) errors.add(error);
     });
-    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below its picture at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}`);
+    if (wrong.size) faults++;
+    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below its picture at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}${wrong.size ? `, but ${[...wrong].join("; ")}` : ""}`);
   } catch (e) {
     if (ended) return;
     failed.push(`${row.row} ${name}`);
@@ -156,5 +164,6 @@ if (command === "texts") {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, "texts.md"), report(said.sort((a, b) => order(a) - order(b)), failed));
 }
+if (faults) console.log(`lab: ${faults} of them write or cut something off, their lines say what`);
 console.log(`lab: ${jobs.length - failed.length} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
-process.exit(failed.length ? 1 : 0);
+process.exit(failed.length || faults ? 1 : 0);

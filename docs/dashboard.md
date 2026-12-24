@@ -1154,7 +1154,7 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
 - **Notes on packs:** a pack that the shared lock names and this machine does not have, a page that is off because its optional pack
   is missing, or an "off" that is still remembered for a pack that is gone. The last one is left out while the settings or a pack's
   folder can't be read, since an installed pack would look the same.
-- **Keyboard:** the "Single-key shortcuts" switch turns `n`, `1`-`7`, `j`, `k` and the other single-key shortcuts off in this browser (stored
+- **Keyboard:** the "Single-key shortcuts" switch turns `n`, `1`-`7`, `j`, `k`, `/` and the other single-key shortcuts off in this browser (stored
   there as `dodd.shortcuts`, not in the workspace; see "Keyboard" below).
 
 CLI completions write `<state>/updates/cli-status.json` and an immutable dated
@@ -2004,9 +2004,10 @@ it names a record only while that record is open. A record's name or an id taken
 
 The first Tab focuses “Skip to main content.” In the palette, Tab moves from the
 search field to the results, arrow keys move the selection and Enter opens it.
-Escape closes a dialog and returns focus to its opener when it remains on the page.
+Escape closes a dialog and returns focus to its opener when it remains on the page. On Android, Back closes
+a dialog, a sheet or an open list of Dodd's own pages in the same way, the one on top first, and stays on the page.
 Letter and number shortcuts work outside text fields and dialogs. They are on by default. The
-"Single-key shortcuts" switch on System > Status turns every one of them off in that browser (the
+"Single-key shortcuts" switch on System > Versions turns every one of them off in that browser (the
 choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc are not affected.
 
 | Key | Where | Action |
@@ -2014,8 +2015,9 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Capture (the brain dump) |
 | `1`-`7` | global | Go to the nth rail destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | Library, Inbound | Next / previous item |
-| `/` | Library | Focus search |
+| `j` / `k` | the lists of the page kit (`components/page/ListPage.tsx`: Tasks, Roadmaps, Projects, Feed, Library and the others, but not Providers, whose rows are no links), a roadmap's steps, Inbound | Next / previous row. A record that is open beside the list moves along |
+| ↑ / ↓ | the same without Inbound, from a row or the title of the open record | The same |
+| `/` | the lists of the page kit that have a search, a roadmap's steps | Focus search |
 | `r` | Library | Refresh |
 | `m` | Library | Mark the open report read or unread |
 | Esc | Library | Close the document |
@@ -2076,7 +2078,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /items/preview?id=` | Hover card. |
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
-| `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /names?q&limit&kind` | Search by name across tasks, projects, missions, roadmaps, waiting reviews, Library items, lessons, jobs and sessions. Read only. Titles, keys, ids and slugs, never texts. Answers `{query, groups: [{kind, hits, total}], unread}`, the group of the best hit first; `limit` is per group (1 to 20, default 6). A hit is `{kind, id, title, hint, href, match}`, `match` marking the parts of the title and `hint` what stands beside it: a task's or project's key, a mission's or roadmap's project, what a waiting item or a lesson is in words, a Library item's path, a job's id, a session's source. Whole key or id first, then a title that starts with the text, word starts, anywhere in the title, then in a key or id; open before closed, then newest. Case and accents make no difference. The names are kept in memory and read again when their files change. What waits is the list the counts are made from (Inbound only as far as it was loaded before). What waits and the sessions are slow to read: once the last read is 30 seconds old, a question is answered from it and they are read again beside the answer. No page uses it yet. |
