@@ -1502,7 +1502,7 @@ function isLong(tool, input) {
 /** How long the search for what comes after the first hit may take, and the whole check of a long call: with what else
  *  the hook does, both end well inside its timeout (10 s). */
 const MORE_MS = 1000;
-const LONG_MS = 5000;
+const LONG_MS = 4500;
 /**
  * Check one call: the lessons that match it, and the approval guard's answer: `builtin` is null when nothing stops it,
  * { ask } with the kind when the whole call is one exact command of the short list (guard-answers.mjs), else { hits } with
