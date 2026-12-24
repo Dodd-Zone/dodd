@@ -22,7 +22,7 @@ export const P01 = {
   url: "/",
   write: write("full"),
   states: {
-    default: { expect: [NEXT, "45 of 47 ok in 24h", "and 4 quieter projects", "Tax rounding on refunds"], never: "Some of this page can't be read" },
+    default: { expect: [NEXT, "45 of 48 ok in 24h", /failed .+, ok since/, "and 4 quieter projects", "Tax rounding on refunds"], never: "Some of this page can't be read" },
     "all-quiet": { write: write("quiet"), expect: ["All healthy", "No project needs attention", "Nothing is due in the next 7 days", "No release, mission, roadmap step or agent task was finished since yesterday"], never: NEXT },
     "changed-since": {
       before: (page) => page.addInitScript((at) => localStorage.setItem("dodd.overview.seen", JSON.stringify({ at, until: {} })), new Date(NOW - 5 * 3_600_000).toISOString()),

@@ -21,11 +21,15 @@ export function idOf(part: string): string {
 }
 
 const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
+/** What one item of a kind is called; "other" for a kind this version doesn't know. */
+export const nounOf = (kind: string): string => NOUN[kind as WaitingKind] ?? "other";
+/** "2 lessons", "2 feedback". */
+export const countedNoun = (n: number, noun: string): string => counted(n, noun, ["feedback", "other"].includes(noun) ? noun : undefined);
 
 /** "1 question · 1 lesson". Nothing where these are not the items that were counted. */
 export function waitingWords(waiting: readonly { kind: WaitingKind }[], count: number | null | undefined): string {
   if (!count || waiting.length !== count) return "";
   const kinds = new Map<string, number>();
-  for (const { kind } of waiting) kinds.set(NOUN[kind], (kinds.get(NOUN[kind]) ?? 0) + 1);
-  return [...kinds].map(([noun, n]) => (noun === "feedback" ? `${n} ${noun}` : counted(n, noun))).join(" · ");
+  for (const { kind } of waiting) kinds.set(nounOf(kind), (kinds.get(nounOf(kind)) ?? 0) + 1);
+  return [...kinds].map(([noun, n]) => countedNoun(n, noun)).join(" · ");
 }

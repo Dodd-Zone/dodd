@@ -53,10 +53,11 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 /* In the top bar, once the page has not been read for a while. */
 .dodd-overview-late { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--dodd-space-sm); }
 
-/* Four numbers side by side with little room: the line has the whole width, and of the change only its number is drawn, as on a phone. */
+/* Cards side by side begin on one line, however long the line under a number is. It has the whole width, so it breaks later. */
+@media (width > 760px) { .dodd-overview .dodd-metric { grid-template-areas: 'label spark' 'figure spark' 'note note'; align-content: start; } }
+/* Four numbers side by side with little room: of the change only its number is drawn, as on a phone. */
 @media (1280px <= width <= 1500px) {
   .dodd-overview [data-part='numbers'] { --_number: 118px; }
-  .dodd-overview .dodd-metric { grid-template-areas: 'label spark' 'figure spark' 'note note'; }
   .dodd-overview .dodd-metric [data-part='since'] { display: none; }
 }
 /* With less room their names would break. */

@@ -30,6 +30,7 @@ const packs: HealthLine = { name: 'Packs', state: 'healthy', text: '3 current', 
 const backups: HealthLine = { name: 'Backups', state: 'healthy', text: 'nightly', detail: 'last 02:00', runs: { runs: Array(7).fill('ok'), label: 'Nightly backups' } };
 const strips: Example[] = [
   strip('one failed', [jobs, packs, backups]),
+  strip('one failed and is well since', [{ name: 'Link check', state: 'recovered', text: 'failed yesterday 06:06, ok since', href: '#link-check' }, packs]),
   strip('stale and unavailable', [{ name: 'Inbound', state: 'stale', text: 'stale for 2h', detail: 'last sync 14:12' }, { name: 'Backups', state: 'unavailable', detail: 'retry in 5m' }]),
   strip('an old answer, a newer state and nothing', [{ name: 'Jobs', state: 'unavailable', text: '46 of 47 ok in 24h' }, { name: 'Packs', state: 'paused' as never, text: '3 current' }, null, { name: 'Backups', state: 'healthy', text: 'nightly', href: '#backups' }]),
   strip('all quiet', [{ name: 'All healthy', state: 'healthy' }]),
