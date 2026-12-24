@@ -4,6 +4,8 @@
 //
 //   node ops/scripts/upgrade.mjs --check [--json]   # what is new, changes nothing but the fetch
 //   node ops/scripts/upgrade.mjs [--to <version>] [--ws <workspace>] [--yes]
+//   node ops/scripts/upgrade.mjs --only <pack id> --ws <workspace> [...]   # one pack: the core and the other
+//                                                   packs stay, and only that pack's pin changes
 //   node ops/scripts/upgrade.mjs --from <bundle> [...]   # no remote: a bundle from release.mjs --bundle
 //   --stop-mcp   when the only processes holding the checkouts are Dodd MCP servers
 //                (open Claude sessions, idle or not), stop them instead of refusing;
@@ -84,7 +86,7 @@ import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/u
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
-import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
+import { checkPinsStay, checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
@@ -100,6 +102,8 @@ const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : un
 const opts = (n) => argv.flatMap((a, i) => (a === n && argv[i + 1] !== undefined ? [argv[i + 1]] : []));
 const ALLOW_STOPPED = [...new Set(opts('--allow-stopped'))].sort();
 const PHASE = opt('--phase');
+// --only <pack id> (checked below): an empty or missing id must never read as "everything".
+const ONLY = flag('--only') ? opt('--only') ?? '' : null;
 // Tests only: DODD_UPGRADE_FAULT=<point> ends this process at one of update-transaction.mjs's fault
 // points (before:<step>, after:<step>, gap:<repo>, rollback:migrations; artifact:extracted and
 // artifact:receipt inside a release artifact's install), as a crash would. artifact:rename-busy is no
@@ -132,6 +136,11 @@ const fail = (msg) => {
   else console.error(`upgrade: ${msg}`);
   process.exit(2);
 };
+if (ONLY !== null) {
+  if (!ONLY || ONLY.startsWith('-')) fail('--only needs a pack id');
+  if (ONLY === 'core') fail('the core cannot be updated alone: it moves together with its packs (run without --only)');
+  if (opt('--to')) fail('--to picks the core\'s version, which --only leaves as it is');
+}
 // The release source (lib/releases.mjs): a core installed from a release artifact updates from
 // release artifacts; --dist artifact moves a git core of the versions layout to them at its next
 // release (the git folder it leaves stays as previous, so versions.mjs rollback goes back to it).
@@ -377,7 +386,8 @@ if (!tags.includes(target)) {
   const bad = coreState.rejected.find((r) => r.version === target);
   fail(bad ? `v${target} is not a release: ${bad.reason}` : `no release v${target} (known: ${tags.join(', ') || 'none'})${coreState.rejected.length ? `; not on main, so not releases: ${coreState.rejected.map((r) => `v${r.version}`).join(', ')}` : ''}`);
 }
-const coreMoves = compareVersions(target, current) > 0;
+// --only: one pack. The core stays where it is, and so does every other pack.
+const coreMoves = !ONLY && compareVersions(target, current) > 0;
 if (DIST === 'artifact' && coreMoves && !coreState.commits[target]) fail(`release ${target} could not be checked to be on main${coreState.rejected.find((r) => r.version === target) ? ` (${coreState.rejected.find((r) => r.version === target).reason})` : ''}`);
 // An artifact core has no git: its manifest names its commit.
 const coreHead = ARTIFACT_CORE ? readManifest(CORE).commit : undefined;
@@ -399,7 +409,7 @@ let packRows = [];
 let lockPins = new Map();
 if (packs.length) {
   try {
-    const chosen = await selectPackReleases(WS, packs, { target: coreMoves ? target : current, coreMoves, allowStopped: ALLOW_STOPPED });
+    const chosen = await selectPackReleases(WS, packs, { target: coreMoves ? target : current, coreMoves, allowStopped: ALLOW_STOPPED, only: ONLY, newestCore: tags[tags.length - 1] });
     packRows = chosen.rows;
     lockPins = chosen.pins;
     problems.push(...chosen.problems);
@@ -409,6 +419,13 @@ if (packs.length) {
   }
 }
 const packMoves = packs.filter((p) => p.target);
+if (ONLY && !problems.length && !packRows.some((r) => r.id === ONLY)) problem('preflight', `no pack '${ONLY}' is installed here`);
+// A pack whose releases could not be fetched, and whose tags show nothing to install, is not known to be up to date.
+if (ONLY && !bundle) {
+  const row = packRows.find((r) => r.id === ONLY);
+  const repo = row && packs.find((p) => p.dir === row.dir);
+  if (repo?.fetchError && !repo.target) problem('fetch-failed', `pack '${ONLY}' could not be checked for a newer release: ${repo.fetchError}`, ONLY);
+}
 const VSTATE = VINFO ? readState(VINFO.root) : null;
 // 4.2 check 1: an unfinished transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
@@ -467,6 +484,11 @@ if (!problems.length && (coreMoves || packMoves.length)) {
   }
 }
 const stoppedIds = packRows.filter((r) => r.choice === 'stopped').map((r) => r.id).sort();
+// --only: the new pack lock may differ from the present one in that pack's pin alone (lib/upgrade-launch.mjs).
+const checkOnlyPin = async () => { if (ONLY && VINFO) await checkPinsStay(WS, selection, ONLY); };
+if (selection && !problems.length) {
+  try { await checkOnlyPin(); } catch (error) { problem('lock-other-pins', error.message); }
+}
 // The plan id covers each pack's choice and the owner's consents, not only the revisions.
 if (selection) selection.id = createHash('sha256').update(JSON.stringify([selection.id, packRows.map((r) => [r.id, r.choice, r.target]), stoppedIds, [...lockPins]])).digest('hex');
 if (flag('--expected-plan') && (!selection || opt('--expected-plan') !== selection.id)) {
@@ -488,7 +510,9 @@ if (JSON_OUT && flag('--check')) {
       const row = packRows.find((r) => r.dir === p.dir);
       return { name: p.name, dir: p.dir, current: p.current, latest: p.latest, target: p.target, fetchError: p.fetchError, ...(row && { id: row.id, choice: row.choice, reason: row.reason }) };
     }).concat(packRows.filter((r) => !r.dir).map(({ id, name, current, target: t, choice, reason }) => ({ id, name, current, target: t, choice, reason }))),
-    upToDate: !coreMoves && !packMoves.length,
+    // With --only a refusal is not "up to date": the caller shows the blocker.
+    upToDate: !coreMoves && !packMoves.length && !(ONLY && problems.length),
+    ...(ONLY && { only: ONLY }),
     layout: LAYOUT,
     // Where the core's releases come from (lib/releases.mjs releaseSource), and what it is now.
     dist: { current: ARTIFACT_CORE ? 'artifact' : 'git', source: DIST, ...(DIST === 'artifact' && { from: artifactsFrom ? 'folder' : 'github', rejected: coreState.rejected }) },
@@ -512,8 +536,8 @@ for (const p of packs) {
 }
 for (const r of packRows.filter((x) => !x.dir)) say(`Pack ${r.id}: stays installed and held (--allow-stopped).`);
 for (const w of warnings) say(`Warning: ${w}.`);
-if (!coreMoves && !packMoves.length) {
-  say('Up to date.');
+if (!coreMoves && !packMoves.length && !(ONLY && problems.length)) {
+  say(ONLY ? `Up to date: no newer release of pack '${ONLY}'.` : 'Up to date.');
   receiptState = 'up-to-date';
   process.exit(0);
 }
@@ -627,6 +651,7 @@ if (!WS) fail('pass --ws <workspace> (or set DODD_HOME): the update transaction 
 const recheckRanges = async () => {
   const ranges = await checkTargetPackRanges(WS, selection, { allowStopped: ALLOW_STOPPED });
   if (ranges.blockers.length) throw new Error(`not upgrading:\n- ${ranges.blockers.join('\n- ')}`);
+  await checkOnlyPin();
 };
 let txn;
 try {

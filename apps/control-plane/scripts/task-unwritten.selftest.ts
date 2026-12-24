@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { draftOf, saveOf, whyLeft } from "../components/tasks/settings/draft";
-import { cantWrite, writeError } from "../lib/data/read-error";
+import { cantWrite, settingsUnwritten, writeError } from "../lib/data/read-error";
 import type { LoadedSettings } from "../lib/tasks-client";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-unwritten-")));
@@ -50,7 +50,7 @@ test("each reason has its words and what to do", () => {
   const folder = "Check that its folder can be written to, then try again.";
   assert.deepEqual(["EACCES", "EPERM", "EROFS", "ENOSPC", "EBUSY", "EWEIRD", undefined].map(said), [
     `The task's file can't be written now, because Dodd isn't allowed to write there. ${folder}`,
-    `The task's file can't be written now, because Dodd isn't allowed to write there. ${folder}`,
+    "The task's file can't be written now, because Dodd isn't allowed to write there or another program has the file open. Close what uses it, or check that its folder can be written to, then try again.",
     `The task's file can't be written now, because the folder can only be read. ${folder}`,
     "The task's file can't be written now, because the disk is full. Free some space, then try again.",
     "The task's file can't be written now, because another program uses the file. Try again in a moment.",
@@ -58,6 +58,12 @@ test("each reason has its words and what to do", () => {
     "The task's file can't be written now. Try again.",
   ]);
   assert.equal(writeError("The task's file", new Error("The store's own words.")), "The store's own words.");
+  assert.deepEqual(["EACCES", "ENOSPC", "EBUSY", "EWEIRD"].map((code) => settingsUnwritten("workspace", Object.assign(new Error("no"), { code }))), [
+    "The settings of this workspace can't be written: Dodd isn't allowed to write there. Check that their folder can be written to, then try again.",
+    "The settings of this workspace can't be written: the disk is full. Free some space, then try again.",
+    "The settings of this workspace can't be written: another program uses the file. Try again in a moment.",
+    "The settings of this workspace can't be written. Check that their folder can be written to, then try again.",
+  ]);
   // Its number and its turn are kept in .dodd, so that is the folder to look at.
   const state = "The task's file can't be written now. Check that the folder .dodd and what is in it can be written to, then try again.";
   assert.equal(writeError("The task's file", Object.assign(new Error("unable to open database file"), { code: "ERR_SQLITE_ERROR" })), state);

@@ -18,7 +18,7 @@ import { stateOf } from "./task-fields";
 export interface MissionTask extends Pick<Task, "id" | "key" | "title" | "owner" | "due"> {
   state: ReturnType<typeof stateOf>;
 }
-export interface MissionRecord extends Omit<ListedMission, "status" | "lastActivity"> {
+export interface MissionRecord extends Omit<ListedMission, "status" | "lastActivity" | "steps"> {
   /** `null`: its file can't be read. */
   status: string | null;
   statuses: string[];
@@ -35,12 +35,16 @@ export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows:
   const partial: PageError[] = [];
   const missions = readMissions(partial);
   const { tasksOf, streamsOf, projectOf } = readAround(missionSlugs(), partial);
-  const rows = missions.map(({ recorded, ...m }) => ({
-    ...m,
-    project: projectOf(m),
-    progress: stepsOf(streamsOf(m.slug)),
-    lastActivity: new Date(lastActivityOf(recorded, sessionLogs(m.slug, partial), tasksOf(m.slug))).toISOString(),
-  }));
+  const rows = missions.map(({ recorded, ...m }) => {
+    const streams = streamsOf(m.slug);
+    return {
+      ...m,
+      project: projectOf(m),
+      progress: stepsOf(streams),
+      steps: streams.flatMap((s) => s.steps.map(({ tie, status }) => ({ ...(tie ? { tie } : {}), status }))),
+      lastActivity: new Date(lastActivityOf(recorded, sessionLogs(m.slug, partial), tasksOf(m.slug))).toISOString(),
+    };
+  });
   return { rows, statuses: missionStatuses(), partial };
 });
 

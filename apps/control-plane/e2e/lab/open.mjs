@@ -171,12 +171,14 @@ const loseRefresh = (page, words) => page.route((url) => url.searchParams.has("_
 
 const find = (page, what) => (typeof what === "function" ? what(page) : page.getByText(what)).filter({ visible: true }).first();
 
+/** What the page shows, for the message about a state that was not reached: a miss that comes once in many runs can't be looked at again. */
+const itSays = async (page) => `It says: ${(await page.locator("main").first().innerText({ timeout: 1000 }).catch(() => "nothing that can be read")).replace(/\s+/g, " ").slice(0, 300)}`;
+
 /** Fails unless the page shows everything the state promises, and nothing it rules out. */
 async function expectShown(page, { expect, never = [] }) {
   for (const what of [expect].flat()) {
     await find(page, what).waitFor({ timeout: 10_000 }).catch(async () => {
-      const says = await page.locator("main").first().innerText({ timeout: 1000 }).catch(() => "nothing that can be read");
-      throw new Error(`the page does not show ${typeof what === "function" ? what : JSON.stringify(what instanceof RegExp ? String(what) : what)}. It says: ${says.replace(/\s+/g, " ").slice(0, 300)}`);
+      throw new Error(`the page does not show ${typeof what === "function" ? what : JSON.stringify(what instanceof RegExp ? String(what) : what)}. ${await itSays(page)}`);
     });
   }
   for (const what of [never].flat()) if (await find(page, what).count()) throw new Error(`the page shows ${JSON.stringify(what)}`);
@@ -313,7 +315,9 @@ export async function openState({ row, page: shared }, name, spec, browser) {
         await page.goto(as === spec ? url : `${base}${as.url ?? shared.url}`, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
         if (!spec.hold) await settle(page);
         if (as.act) { look(); look = () => {}; page.off("request", asks); }
-        await as.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
+        try {
+          await as.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
+        } catch (e) { throw new Error(`${e.message.split("\n")[0]} ${await itSays(page)}`); }
         await expectShown(page, as);
         await (spec.hold ? still(page) : settle(page));
         look();
@@ -328,7 +332,8 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       const page = await open(width);
       if (!spec.height && await unroll(page)) cut.push(width);
       await page.mouse.move(0, 0);
-      const png = await page.screenshot({ animations: "disabled", caret: "hide" });
+      // Longer than a step may take: on GitHub three pictures weren't there after 15 seconds, while another state was open beside them.
+      const png = await page.screenshot({ animations: "disabled", caret: "hide", timeout: 60_000 });
       await expectShown(page, spec).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
       await page.context().close();
       return png;

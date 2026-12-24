@@ -230,7 +230,8 @@ A question from a task key that Dodd cannot match is refused while a broken file
 - **Delete** moves the task file and its comments to `content/.trash/tasks/`,
   both or neither: when one of the two can't be moved, nothing is, and the
   message says why. Restore does the same. The id and key of a deleted task stay
-  taken, and Tasks, Settings, Trash restores it.
+  taken, and Tasks, Settings, Trash restores it. Comments that 0.65.0 left behind
+  in the trash when it restored a task show on the task again.
 
 **Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
 The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
@@ -1024,6 +1025,10 @@ its time or reply limit is stopped with the processes it started: `taskkill /T /
 (a POSIX process that starts its own session is out of reach). Pack code runs with
 the local user's privileges: grants scope host actions; they do not sandbox the pack.
 
+### Two writers at once
+
+Dodd's writes to roadmap files (`roadmap_step_update`, `roadmap_sync`, the dashboard) happen one at a time in a workspace, so two at once both keep their change: the second waits up to 5 seconds, then fails and writes nothing. In a YAML file only the lines of the changed values are rewritten, so comments stay; an editor or script that writes the file directly does not take this lock.
+
 ### Dropped steps and proof
 
 A step is `todo`, `doing`, `waiting`, `blocked`, `done` or `dropped`. **Dropped** means decided against. A step reads as dropped when its stream file says so, or when its linked task was dropped. Dropped steps are counted on their own: they are not in the total, the percentage or the open steps, and a roadmap with nothing left but done and dropped steps is complete.
@@ -1056,7 +1061,7 @@ status: complete
 closed: 2026-12-19   # the day it was closed, YYYY-MM-DD
 ```
 
-`status: complete` without a `closed` date, or with one that is not a date, changes nothing: the steps decide, so a forgotten word never hides open work. `closed` alone changes nothing either. The open steps stay on the roadmap's page and in its counts. Like every complete roadmap it is never stalled, and its owner actions and open questions stay on its own row and page but leave the counts across roadmaps and the brief. An older Dodd ignores `closed` and reads such a roadmap by its steps.
+`status: complete` without a `closed` date, or with one that is not a date or is still to come, changes nothing: the steps decide, so a forgotten word never hides open work. `closed` alone changes nothing either. The open steps stay on the roadmap's page and in its counts. Like every complete roadmap it is never stalled, and its owner actions and open questions stay on its own row and page but leave the counts across roadmaps and the brief. An older Dodd ignores `closed` and reads such a roadmap by its steps.
 
 ### Content index limits and measurements
 

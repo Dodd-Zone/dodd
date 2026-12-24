@@ -2,7 +2,6 @@
 // `partial`; only a file that isn't there makes the task missing, or `trashed`.
 // Pinned by scripts/task-record.selftest.ts.
 
-import fs from "node:fs";
 import path from "node:path";
 import { deliverTaskAnswersFor, listComments, type TaskComment } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
@@ -26,6 +25,7 @@ import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 import { stateOf } from "./task-fields";
 import { notesOf, withoutChecklist } from "./task-text";
+import { isRefused } from "./words";
 
 export interface TaskNote extends Pick<TaskComment, "id" | "at" | "author" | "session" | "text"> {
   html: CleanHtml;
@@ -64,15 +64,6 @@ const ID = /^T-\d{4,}$/;
 const at = (file: string) => path.join(CONTENT_ROOT, file);
 const NAMES: Record<string, string> = { roadmap: "Roadmaps", presence: "Working agents" };
 
-function isComment(line: string): boolean {
-  try {
-    const read = JSON.parse(line) as TaskComment | null;
-    return Boolean(read && typeof read.text === "string" && read.author);
-  } catch {
-    return false;
-  }
-}
-
 function readComments(id: string, partial: PageError[]): TaskNote[] | null {
   try {
     // An answer that belongs here arrives first. If that fails it stays pending, and the comments are still shown.
@@ -80,14 +71,18 @@ function readComments(id: string, partial: PageError[]): TaskNote[] | null {
   } catch (err) {
     log.warn("answer delivery failed", { id, error: (err as Error).message });
   }
-  const file = `tasks/comments/${id}.jsonl`;
+  const inContent = (file: string) => path.relative(CONTENT_ROOT, file).replaceAll(path.sep, "/");
   try {
-    // The reader takes a file that it may not look at for none, and passes over a line that it can't read.
-    const damaged = statOf(at(file)) ? fs.readFileSync(at(file), "utf8").split("\n").filter((line) => line.trim() && !isComment(line)).length : 0;
-    if (damaged) partial.push({ name: "Comments", reason: `${damaged === 1 ? "One line" : `${damaged} lines`} of content/${file} can't be read. The others are shown.` });
-    return listComments(CONTENT_ROOT, id).map(({ id, at, author, session, text }) => ({ id, at, author, text, html: inTask(text), ...(session ? { session } : {}) }));
+    const unread: string[] = [];
+    const comments = listComments(CONTENT_ROOT, id, (file, what) => {
+      unread.push(typeof what === "number" ? `${what === 1 ? "One line" : `${what} lines`} of content/${inContent(file)} can't be read.` : cantRead(inContent(file), what));
+    });
+    partial.push(...unread.map((reason) => ({ name: "Comments", reason: comments.length ? `${reason} The others are shown.` : reason })));
+    // "None yet" would be a guess.
+    if (unread.length && !comments.length) return null;
+    return comments.map(({ id, at, author, session, text }) => ({ id, at, author, text, html: inTask(text), ...(session ? { session } : {}) }));
   } catch (err) {
-    partial.push({ name: "Comments", reason: cantRead(file, err) });
+    partial.push({ name: "Comments", reason: cantRead(inContent((err as NodeJS.ErrnoException).path ?? at(`tasks/comments/${id}.jsonl`)), err) });
     return null;
   }
 }
@@ -151,7 +146,7 @@ export const loadTask = recordLoader<TaskRecord>("Task", async (id) => {
     return trashed ? { trashed: trashed.title } : null;
   }
   const partial: PageError[] = [];
-  if (task.broken) partial.push({ name: `content/${task.path}`, reason: `${withoutPath(task.broken)}. Repair the file by hand; until then it can't be changed here.` });
+  if (task.broken) partial.push({ name: `content/${task.path}`, reason: `${withoutPath(task.broken)}. ${isRefused(task.broken) ? "Check the file" : "Repair the file by hand"}; until then it can't be changed here.` });
   const settings = store.settings(), settingsFile = "tasks/settings.yaml";
   try {
     statOf(at(settingsFile)); // as with the comments

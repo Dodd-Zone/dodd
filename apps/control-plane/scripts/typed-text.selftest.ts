@@ -20,6 +20,8 @@ for (const name of ["document", "location", "history", "localStorage", "sessionS
 // jsdom has no media queries and watches no sizes: the frame of a record asks for both. This is a wide screen.
 page.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
 Object.assign(globalThis, { innerWidth: 1600, innerHeight: 900, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, matchMedia: page.matchMedia, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+// Nor does it scroll.
+page.HTMLElement.prototype.scrollIntoView = () => {};
 // Nor a top layer: Capture is a <dialog>.
 Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
@@ -197,8 +199,16 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   await form.read("Theirs, again.", "Here");
   assert.deepEqual(now(), ["conflict", ["note"], "Mine, and more.", "There"], "a later one is asked about again");
 
+  // Another field meanwhile: the bar asks about that one, and still says what the first choice does.
+  await act(() => form.now.draft.bar.onKeep!());
+  await form.read("Theirs, again.", "Elsewhere");
+  assert.deepEqual(now(), ["conflict", ["place", "note"], "Mine, and more.", "There"]);
+  assert.equal(form.now.draft.bar.change, "The place is now “Elsewhere”. Saving replaces the note “Theirs, again.”");
+  await form.read("Theirs, and more.", "Here");
+  assert.equal(form.now.draft.bar.change, "The note is now “Theirs, and more.”");
+
   await act(() => form.now.draft.bar.onDiscard!());
-  assert.deepEqual(now(), ["dirty", [], "Theirs, again.", "There"], "the other field stays typed");
+  assert.deepEqual(now(), ["dirty", [], "Theirs, and more.", "There"], "the other field stays typed");
   await act(() => form.now.draft.set("note", "Mine after all."));
   await form.read("Theirs, once more.", "Here");
   await act(() => form.now.draft.bar.onKeep!());
@@ -223,6 +233,123 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   assert.equal(now()[0], "dirty");
   await act(() => form.now.draft.bar.onDiscard!());
   assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
+});
+
+test("Discard goes back to what was thrown away, also a choice, and never to a field that can only be read", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { Field, SaveBar, Select, TextField } = await import("@dodd/ui");
+  const { useDraft } = await import("@/components/page/use-draft");
+  let choose = (_: string) => {};
+  const Form = () => {
+    const { values, set, bar } = useDraft({ name: "Atlas", status: "active" }, { name: "name", status: "status" }, async () => {}, { keep: "project:ATLAS" });
+    choose = (to) => set("status", to);
+    return h("form", null, h(Field, { label: "Key" }, h(TextField, { value: "ATLAS", readOnly: true })), h(Field, { label: "Name" }, h(TextField, { value: values.name, onChange: (e: { target: { value: string } }) => set("name", e.target.value) })),
+      h(Field, { label: "Status" }, h(Select, { options: [{ value: "active", label: "Active" }, { value: "archived", label: "Archived" }], value: values.status, onValueChange: (to: string) => set("status", to) })), h(SaveBar, bar));
+  };
+  const form = await open();
+  const status = () => form.place.querySelector<HTMLElement>("[role=combobox]")!;
+  // Chrome gives the focus to the button that is pressed, Safari to the bar around it.
+  for (const pressed of ["button", "[role=group]"]) {
+    await form.draw(h(Form));
+    await act(() => choose("archived"));
+    await form.draw(h(Form, { key: pressed })); // as after a reload: nothing here has had the focus
+    assert.match(status().textContent!, /Archived/);
+    await act(() => form.place.querySelector<HTMLElement>(`.dodd-save-bar ${pressed === "button" ? pressed : ""}`.trim())!.focus());
+    await press("Discard");
+    assert.match(status().textContent!, /Active/);
+    assert.ok(document.activeElement === status(), `the focus after a press that gives it to ${pressed}`);
+  }
+});
+
+test("Discard passes by a field and a button that lost nothing, and goes from a picture to what picks one", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { Field, SaveBar, TextField } = await import("@dodd/ui");
+  const { useDraft } = await import("@/components/page/use-draft");
+  const { LogoField } = await import("@/app/projects/[key]/tabs/settings/LogoField");
+  let put = (_name: "name" | "logo" | "rows", _to: string) => {};
+  const Form = () => {
+    const { values, set, bar } = useDraft({ name: "Atlas", logo: "logo.svg", rows: "a,b" }, { name: "name", logo: "logo", rows: "rows" }, async () => {}, { keep: "project:BEACON" });
+    put = set;
+    const nothing = () => {};
+    return h("form", null,
+      h(Field, { label: "Key" }, h(TextField, { value: "ATLAS", readOnly: true })),
+      h(Field, { label: "Name" }, h(TextField, { value: values.name, onChange: (e: { target: { value: string } }) => set("name", e.target.value) })),
+      h(LogoField, { label: "Logo", value: values.logo, href: "/logo", onChange: (to: string) => set("logo", to), onRefuse: nothing }),
+      h("div", null, values.rows.split(",").map((row) => h(Field, { key: row, label: `Row ${row}` }, h(TextField, { value: row, onChange: nothing })))),
+      h("button", { type: "button" }, "Remove project"), h(SaveBar, bar));
+  };
+  const form = await open();
+  const focus = (at: HTMLElement) => act(() => at.focus());
+  const after = async (name: "name" | "logo" | "rows", to: string, last: () => HTMLElement | null) => {
+    await form.draw(h(Form, { key: `${name} ${to} ${String(last)}` }));
+    await act(() => put(name, to));
+    const from = last();
+    if (from) await focus(from);
+    await focus(button("Discard")!);
+    await press("Discard");
+    return document.activeElement!;
+  };
+  const isField = (at: Element, name: string) => assert.ok(at === field(name), `the focus is in ${name}, not on ${at.outerHTML.slice(0, 80)}`);
+  const remove = () => button("Remove project")!;
+  isField(await after("name", "Beacon", () => field("Key")), "Name");
+  isField(await after("name", "Beacon", remove), "Name");
+  for (const last of [() => null, remove]) assert.match((await after("logo", "data:image/png;base64,AA==", last)).textContent!, /^Browse/);
+  isField(await after("rows", "b", remove), "Row a");
+});
+
+test("Task settings: a second list that changes elsewhere doesn't hide that Save also replaces the first", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { TaskSettings } = await import("@/components/tasks/settings/TaskSettings");
+  const form = await open();
+  let read = 0;
+  const show = (doing: string, normal: string) => {
+    const settings = { projects: [{ key: "ATLAS", name: "Atlas" }], defaultProject: "ATLAS", mtime: ++read, identityRevision: "r", statuses: [{ id: "todo", label: "To do", category: "open" }, { id: "doing", label: doing, category: "active" }, { id: "done", label: "Done", category: "closed" }], priorities: [{ id: "p1", label: "Urgent" }, { id: "p2", label: normal }] };
+    const asOf = new Date(Date.now() + read).toISOString();
+    return form.draw(h(TaskSettings, { view: { settings, readAt: asOf, asOf, usage: null, trash: [], partial: [], counts: {} } as never }));
+  };
+  const name = async (from: string, to: string) => {
+    const at = [...form.place.querySelectorAll("input")].find((one) => one.value === from)!;
+    await act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), "value")!.set!.call(at, to);
+      at.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const bar = () => form.place.querySelector(".dodd-save-bar")!.textContent!;
+  await show("Doing", "Normal");
+  await name("Doing", "At work");
+  await name("Normal", "Usual");
+  await show("Running", "Normal");
+  assert.match(bar(), /The statuses changed elsewhere since you began/);
+  assert.doesNotMatch(bar(), /also/);
+  await press("Keep mine");
+  await show("Running", "Medium");
+  assert.match(bar(), /The priorities changed elsewhere since you began\. Saving also puts your statuses in the place of what was changed elsewhere/);
+});
+
+test("a smaller field of a task that was changed elsewhere opens the fold it is in", async () => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { TaskNotes } = await import("@/components/tasks/task/TaskNotes");
+  const form = await open();
+  const show = (estimate: string, updated = "2026-12-01T08:00:00.000Z", branch = "") => form.draw(h(TaskNotes, { level: 3, record: { task: { id: "T-0011", title: "Mine", status: "todo", owner: "me", body: "", estimate, branch, updated }, notes: "" } as never }));
+  const close = async () => {
+    await act(() => fold().querySelector("summary")!.click());
+    assert.equal(fold().open, false, "and it can be closed again");
+  };
+  const fold = () => form.place.querySelector("details")!;
+  await show("3h");
+  await press("Edit");
+  await type("Estimate", "5h");
+  assert.equal(fold().open, false, "nobody has opened it");
+  await show("8h", "2026-12-01T08:00:01.000Z");
+  assert.deepEqual([fold().open, /Estimate, as saved now/.test(fold().textContent!)], [true, true]);
+  await close();
+  await show("9h", "2026-12-01T08:00:02.000Z");
+  assert.equal(fold().open, true, "the same field, changed a second time");
+  await type("Branch", "mine");
+  await show("9h", "2026-12-01T08:00:03.000Z", "theirs");
+  await close();
+  await show("9h", "2026-12-01T08:00:04.000Z", "mine");
+  assert.equal(fold().open, false, "one change less is nothing new");
 });
 
 test("typing on while a task is saved is no conflict with that save", async () => {

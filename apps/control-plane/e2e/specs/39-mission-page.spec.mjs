@@ -96,6 +96,7 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
       const name = await checkpoints.locator(".mp-stream summary [data-part='label']").first().boundingBox();
       const road = await checkpoints.locator(".mp-stream .mp-road > a").first().boundingBox();
       assert.ok(name.x + name.width <= road.x + 1 || name.y + name.height <= road.y + 1 || road.y + road.height <= name.y + 1, `apart at ${width}px: ${JSON.stringify({ name, road })}`);
+      assert.ok(name.width >= 120, `the name of the stream has a column of its own at ${width}px: ${name.width}`);
       await expectNotClipped(page);
     }
     return;

@@ -5,6 +5,7 @@
 
 import { CATEGORIES } from "@dodd/tasks/derive";
 import { notKnown } from "@/components/page/away";
+import { priorityWords } from "@/lib/pages/task-fields";
 import { counted, inWords } from "@/lib/pages/words";
 import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskMove, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
 
@@ -62,6 +63,23 @@ export function madeOf(text: string): Made {
     return {};
   }
 }
+/** The name of a priority until somebody writes another one: "P1 (urgent)" as in the lists, also where the file says "p1 (urgent)". */
+const shownName = (saved: TaskSettings, list: ListName, key: string) => {
+  const stored = list === "priorities" ? saved.priorities.find((p) => p.id === key) : undefined;
+  return stored && { stored: stored.label, shown: priorityWords(stored) };
+};
+export const nameOf = (saved: TaskSettings, list: ListName, { key, label }: Pick<SettingRow, "key" | "label">): string => {
+  const name = shownName(saved, list, key);
+  return name?.stored === label ? name.shown : label;
+};
+/** What was typed as its name. What it showed at first is the stored name again, so that nothing is unsaved. */
+export const typedName = (saved: TaskSettings, list: ListName, key: string, typed: string): string => {
+  const name = shownName(saved, list, key);
+  return name?.shown === typed ? name.stored : typed;
+};
+/** An id as the lists show it, "P1"; one's own, such as "blocker", as the file has it. */
+export const shownId = (list: ListName, id: string): string => (list === "priorities" && /^p\d+$/.test(id) ? id.toUpperCase() : id);
+
 const storedRows = (settings: TaskSettings, list: ListName): SettingRow[] => settings[list].map((entry) => ({ ...entry, key: entry.id }));
 
 /** Why a task kept what was removed, from the store's reason: without the system's code, and with what to do unless the reason says it. */

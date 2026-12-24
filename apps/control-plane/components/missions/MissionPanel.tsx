@@ -10,7 +10,7 @@ import { ListContext, RecordLinks } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { TiesContext } from "@/components/page/use-ties";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { countsHeld, type Checkpoint, type MissionStream } from "@/lib/mission-checkpoints";
+import { countsHeld, countsTied, type Checkpoint, type MissionStream } from "@/lib/mission-checkpoints";
 import type { ListedMission } from "@/lib/pages/mission-fields";
 import type { MissionRecord } from "@/lib/pages/missions";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -47,11 +47,11 @@ export function useTie(slug: string) {
  * Under the title: how far it is, and the agents that work on it now. `none`: what stands there without a checkpoint. The row of the list doesn't
  * know if there are none or if they can't be read, so its line stays empty.
  */
-function Ahead({ mission: { slug, progress }, streams, none = "\u00a0" }: { mission: Pick<ListedMission, "slug" | "progress">; streams?: readonly MissionStream[]; none?: string }) {
+function Ahead({ mission: { slug, progress, steps }, streams, none = "\u00a0" }: { mission: Pick<ListedMission, "slug" | "progress"> & Partial<Pick<ListedMission, "steps">>; streams?: readonly MissionStream[]; none?: string }) {
   const { working, clock } = useTie(slug);
   const ties = useContext(TiesContext);
-  // The record's bar counts as the marks under it; a row of the list has only what the files say.
-  const counts = streams ? countsOf(streams.flatMap((s) => s.steps), clock, ties) : progress;
+  // The record's bar counts as the marks under it; until it is read, as the bar of the row it was opened from.
+  const counts = streams ? countsOf(streams.flatMap((s) => s.steps), clock, ties) : steps ? countsTied(steps, ties?.steps) : progress;
   return (
     <div className="dodd-ahead">
       {progress.total ? <span aria-hidden="true">{progress.done} of {progress.total} checkpoints</span> : <span>{none}</span>}

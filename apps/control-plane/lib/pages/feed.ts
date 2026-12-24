@@ -180,6 +180,6 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
     read: JSON.stringify(values),
     more: next !== null,
     ...(!rows.length && values.who.join() === "me" && !values.q ? { recordedSince: attempt(recordedSince) } : undefined),
-    partial: [...partial].map(([source, reason]) => ({ name: source[0]!.toUpperCase() + source.slice(1), reason })),
+    partial: [...partial].map(([source, reason]) => ({ name: source === "settings" ? "Task settings" : source[0]!.toUpperCase() + source.slice(1), reason })),
   };
 });

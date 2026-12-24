@@ -10,13 +10,14 @@ import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
 import { RecordLinks, type RecordLink } from "@/components/page/record-context";
+import { RefreshCached } from "@/components/page/RefreshCached";
 import { useLast, useProjectPage } from "@/components/projects/project-context";
 import { useShownRows } from "@/components/projects/ProjectRecords";
-import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
 import { recordAt } from "@/lib/pages/project-records";
+import { countsTied } from "@/lib/mission-checkpoints";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { Tie, TieAgent } from "@/lib/ties";
@@ -107,7 +108,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <>
               <ul data-part="values">{v.facts.map((f) => <FactValue key={f.id} fact={f} />)}</ul>
-              {v.feeds ? <RefreshControl summary={v.feeds} url={`/api/projects/${enc(key)}/feeds`} label="Refresh feed values" /> : null}
+              {v.feeds ? <RefreshCached className="dodd-project-feeds" what="feed values" url={`/api/projects/${enc(key)}/feeds`} summary={v.feeds} /> : null}
             </>
           )}
         </Part>
@@ -123,7 +124,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                 // Who works on it stands in the place of how it is, as in the frame.
                 return (
                   <Row
-                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...m.progress, label: "Checkpoints", figure: "of" } : null}
+                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...countsTied(m.steps, ties?.steps), label: "Checkpoints", figure: "of" } : null}
                     meta={[
                       session ? <WorkingNow key="state" {...session} {...clock} as={Link} of={m.title} /> : <Status key="state" kind={fresh ? "done" : "todo"} label={fresh ? "On track" : "Quiet"} />,
                       waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} tone="attention" as={Link} of={m.title} /> : null,
