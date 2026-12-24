@@ -40,13 +40,8 @@ to the next and reads again only a file that shows a change, in its content, its
 (`lib/data/context-heads.ts`); every opening still looks
 at every such file, so a new, removed or changed one is there at once.
 
-**The older review page of an update** (`/review/updates`; `/library/project-context/updates` leads there) says where the proposal stands in one word with a
-glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
-reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
-Changed elsewhere, or Unknown when an interrupted write may have started), shows each file's diff with the
-file's own line numbers, keeps the digests in a details panel, and has an explicit apply confirmation and
-separately reviewed restore proposals. A single file's interrupted apply is recovered by applying again; an
-interrupted set is reconciled first. **Open the technical workstation** (`&mode=workstation`, frame 0100) shows the same proposal and the same decision file by file: a navigator of the affected files with each outcome word and base, one file's diff at a time (**Unified** or **Split**, side by side; a phone is always unified), **Full digests** on request, and **Return to document review**.
+**A proposed update** is decided in Review (`/review?item=update:<KEY>/<id>`, [review.md](review.md#knowledge-updates)); `/review/updates` and
+`/library/project-context/updates` lead there.
 
 **Tasks, Missions and Roadmaps** are the lists of the pages of the same name, with this project and without its filter: the same
 search, filters, orders and rows, and "N of M" counts inside the project (`TaskRows`, `MissionRows`, `RoadmapsList`, each with

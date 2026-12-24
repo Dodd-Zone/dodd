@@ -88,6 +88,6 @@ have no real change date either, so there a file replaced by one of the same siz
 date is not seen until it changes again. That holds for the lists, the tasks and what Health checks: wiki links, session logs and the sources of the
 vault.
 
-The improvement ideas of sessions wait on [Review](../dashboard.md#review-review), and what was decided about them is in its
-History ([review.md](review.md)). Where they come from: [shipping.md](../shipping.md), "Ideas from
+The improvement ideas of sessions wait on [Review](review.md), and what was decided about them is in its
+[History](review.md#history). Where they come from: [shipping.md](../shipping.md), "Ideas from
 sessions".

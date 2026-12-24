@@ -1,5 +1,5 @@
 // The Review page's history: everything decided there, of every kind, in one list, newest first
-// (docs/dashboard.md, "Review"). Pure; the reads are in lib/data/review-history.ts.
+// (docs/dashboard/review.md). Pure; the reads are in lib/data/review-history.ts.
 //
 // A row has the id its item had while it waited (lib/review-queue.ts). One item can be decided more than
 // once (a group approved again, a restore), so a row's key is `id` and `decidedAt` together. In an address

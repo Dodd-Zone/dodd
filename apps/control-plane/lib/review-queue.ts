@@ -1,5 +1,5 @@
 // The Review page's one list: everything that waits for a decision of the owner, whatever store it is in
-// (docs/dashboard.md, "Review"). Pure and client-safe; the reads are in lib/data/review-queue.ts.
+// (docs/dashboard/review.md). Pure and client-safe; the reads are in lib/data/review-queue.ts.
 //
 // Each kind has one adapter: what an item says (toItem) and what may be done with it (actions). The page
 // offers only those actions, and each is a call that exists today, bound to the state the item shows: a
