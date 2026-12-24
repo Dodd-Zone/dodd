@@ -204,6 +204,6 @@ Run one file against a live server with `--serve-only`, then
 `E2E_RO=<ro address> E2E_RW=<rw address> node --test e2e/specs/04-tasks-from-roadmap.spec.mjs`.
 
 **Not covered.** A real phone (dynamic toolbar, `100vh`, safe areas, the on-screen keyboard),
-Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizontal strips that
+Safari, Firefox, swipe gestures, loading skeletons, the horizontal strips that
 cut words without a scroll cue (B16, B17, B18), Claude-job Run now (it costs tokens), and visual
 fidelity to the design.

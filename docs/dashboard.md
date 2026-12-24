@@ -163,13 +163,18 @@ The look is Carbon, the v0.50 design system.
   charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
   [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
   `RefreshControl`, `RenderedDocument`, and pieces from before the library (`Button`, `Inspector`, `StateBlocks`; `components/primitives/`
-  too). Those are used by the tables of module sources and by the error pages. New code takes the library's.
-- **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. `app/error.tsx` is the error boundary
-  inside the shell: a page that throws
-  shows it instead of Next's default page (digest only, never the message), with
-  Retry (it refreshes the route's server render, then resets; `reset()` alone
-  re-renders the failed response) and a link to Overview. `app/global-error.tsx` covers
-  the layout itself; its Retry reloads the page.
+  too). Those are used by the tables of module sources. New code takes the library's.
+- **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
+  `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
+  refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
+  **Details** has the message, its reference in the dashboard's log, the page, the version and the time, and **Copy details** to send them
+  with Feedback. The message ends at the first thing in it that could be a file, an address or other data (`lib/error-details.ts`).
+  `app/global-error.tsx` covers the layout itself with the same parts (`components/shell/ErrorFrame.tsx`). Its Retry reloads the page, and
+  it can be read and used without the dashboard's styles.
+- **An unknown address** is named in one sentence with a link to Overview (`app/not-found.tsx`). `/work`, `/knowledge` and `/overview` open
+  what the menu opens under these names.
+- **Printing** a page, or saving it as a PDF, gives the whole text, dark on white, without the menu, the toolbars and the buttons. An open
+  record or document prints in place of the list behind it.
 - **Icons** are those of `@dodd/ui`, and an original line set in `components/ui/Icon.tsx`. Icons are muted
   unless a component gives them a status color.
 - **Controls.** Links use the text color with an accent underline. Dropdowns, dates and times are the pickers of
@@ -248,7 +253,7 @@ of a page", "Acceptance runner", "End-to-end suite"): [tests.md](dashboard/tests
 ## Tab titles and icon
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
-then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+then the product: "Work · Tasks · Dodd", "Review · History · Dodd". A page's view or open record is part of it
 ("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). The open tab of a project leads in the same way
 ("Tasks · Payments platform · Projects · Dodd"). The own page of a mission, a task or a Library item brings its title with it (`recordMeta`), and `<RecordTitle own={id} />` leaves it there until the record is read. A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. An Inbound record is "Record" until it is read, and a session "Session", also while it can't be read. One that isn't there is "Record not found" or "Session not found": their ids are no names. The tab icon is `app/icon.svg`, and

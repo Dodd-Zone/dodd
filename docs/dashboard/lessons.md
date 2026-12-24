@@ -12,7 +12,8 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
   copies the path from the workspace's folder. **Mark verified** sets `last_verified` to today. **Give it to every session**
   (rung 4) and **Ask before matching tool calls** (rung 5) apply a proposed escalation: each asks first, and is approved at
   once. While a change of the lesson waits for approval, a line with **Review** says so in its place. No button is there while
-  the lesson's file is missing, not valid or can't be read. `GET /api/lesson?id=` answers with one lesson for the panel.
+  the lesson's file is missing, not valid or can't be read; of a damaged file the panel says who corrects it and where it is. The reason
+  to make a lesson stronger says how often its problem came back in all, and how often after a session got the lesson. `GET /api/lesson?id=` answers with one lesson for the panel.
 - **What can't be read** is named above the rows: a lesson file that is not valid, the log of the deliveries
   (`.dodd/lessons/fired.jsonl`) or the queue. The numbers that come from it are "–", and the lesson's state is "Unknown".
   While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.

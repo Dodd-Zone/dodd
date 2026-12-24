@@ -20,7 +20,7 @@ isn't named: it can be declined in Review.
 
 **Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
 today), with the state word of the Projects list. The line under them says how many more have work waiting and how
-many are quieter. A project label on tasks that is no project has no page, so it is only in the numbers.
+many are quieter; where none needs attention it says "All 10 projects". A project label on tasks that is no project has no page, so it is only in the numbers.
 
 **Coming up · 7 days.** Tasks due from tomorrow to seven days ahead, and roadmap steps that have a date. A step whose task is listed is
 that task. The link beside it, "Tasks due this week", leads to the tasks alone, today's too: dated roadmap steps have no list

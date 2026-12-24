@@ -10,6 +10,9 @@ destination's tabs (Library, Lessons, Health); Dodd's own install is System > Ve
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
   says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
+- **A state** is said in words, never as the raw word of the file: a task has the words of the task settings ("Overdue" too), a mission and a
+  roadmap those of their pages, every other document its own word as a label ("In progress"). The open document and the filter
+  `status` say the same (`stateOfDocument` in `lib/pages/library-fields.ts`).
 - **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
   reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
   `tag` have no control: a link sets them, and a button takes them away. A value that no document has (`?project=GONE`)
@@ -31,7 +34,7 @@ workspace's content opens there, also one the list doesn't have, such as another
 except whether a report was read.
 
 - **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
-  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
+  read** or **Mark unread** (or `m`); a failure says what was not done, why, and what to do. Everything else is changed where it is worked with, and the
   header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
 - **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
   header holds is in the fold Details.
