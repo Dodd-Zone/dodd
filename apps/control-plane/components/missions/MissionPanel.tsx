@@ -63,14 +63,14 @@ function Ahead({ mission: { slug, progress }, none = "\u00a0" }: { mission: Pick
  *  open in place, these rows have the arrow: they lead to Review. */
 export function WaitingOnMe({ slug, page, ...at }: { slug: string; page?: boolean } & At) {
   const { waiting, clock } = useTie(slug);
-  const away = useContext(RecordLinks) ? <Icon key="arrow" name="chevron-right" /> : null;
+  const away = useContext(RecordLinks) ? <Icon name="chevron-right" /> : undefined;
   return waiting.length ? (
     <PanelSection title="Waiting on me" count={page ? waiting.length : undefined} {...at}>
       <RowList label="Waiting on me" className="dodd-rows-waiting">
         {waiting.map((w) => (
           <Row
             key={w.id} as={Link} href={w.href} title={w.title} note={w.askedBy && `${w.askedBy.task ? "Your answer goes to" : "From"} ${w.askedBy.label}`}
-            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null, ...(away ? [away] : [])]} status={page ? STEP.waiting : undefined}
+            meta={[w.since ? <Time {...clock} value={w.since} format="waited" exact="row" /> : null]} status={page ? STEP.waiting : undefined} actions={away}
           />
         ))}
       </RowList>

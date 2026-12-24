@@ -343,8 +343,8 @@ flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
     await changed(".dodd/decisions/Q-0000009997.json", JSON.stringify(asked), async () => {
       await go(url("ATLAS", `?tab=missions&mission=${slug}`));
       const question = panel.locator(".dodd-row").filter({ hasText: "Round up or down?" });
-      await question.locator("[data-part='cell'] > svg").waitFor();
-      assert.equal(await panel.locator(".dodd-row").filter({ hasText: "Round the last cent" }).first().locator("[data-part='cell'] > svg").count(), 0);
+      await question.locator("[data-part='actions'] > svg").waitFor();
+      assert.equal(await panel.locator(".dodd-row").filter({ hasText: "Round the last cent" }).first().locator("[data-part='actions']").count(), 0);
     });
     await go(url("ATLAS", "?tab=missions"));
     await body(page).getByRole("link", { name: /Payout rounding/ }).click();
