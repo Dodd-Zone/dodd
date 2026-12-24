@@ -2,9 +2,9 @@
  * How tall a document in a frame is: one rule for the reports of projects, where kitAssets() puts this into kit.js and it runs inside the
  * document, and for the pages of packs, where nothing may run in the document and the dashboard asks from outside. Plain, no build step.
  * `window` and `document`: those of the framed document. `say(height, fills)` comes with every new height; `fills`: it uses its window,
- * and nothing is said after that. Gives back what ends it. Pinned by src/kit.selftest.mjs.
+ * and nothing is said after that. `most`: taller than this it gets the window's height, too. Gives back what ends it. Pinned by src/kit.selftest.mjs.
  */
-export function watchHeight(window, document, say) {
+export function watchHeight(window, document, say, most) {
   var root = document.documentElement;
   // A field of a form can be called "parentNode", and would stand for it.
   var parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
@@ -15,7 +15,7 @@ export function watchHeight(window, document, say) {
   // What the second kind may still take from its frame is less than SHARE of it, so its height comes to rest.
   // The net, for what the styles don't tell (a padding with var(), a scrollbar that comes and goes, a movement without end): a document is also of
   // the first kind when it still has new heights LONG after the reader or its content did something, or when it is taller than MOST.
-  var SHARE = 40, NODES = 2000, LONG = 2000, MOST = 20000, fills = false, said = 0;
+  var SHARE = 40, NODES = 2000, LONG = 2000, MOST = most || 20000, fills = false, said = 0;
   /** When something was last done, and how many heights came LONG after it. One or two may: a busy PC, a tab that was hidden. */
   var did = 0, late = 0;
   function act() {

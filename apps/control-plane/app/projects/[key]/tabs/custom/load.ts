@@ -41,6 +41,17 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   return { ...file, shown: { version, stamp, provenance, ownScript, kitNotice } };
 });
 
+/** The file behind a report tab, for the page to hear of a change while the report is open. None for a tab that is no report that can be shown. */
+export function reportFile(key: string, tab: string): string | undefined {
+  try {
+    const record = recordOf(key);
+    const mount = record && projectMounts(WORKSPACE_ROOT, record).mounts.find((m) => m.id === tab && m.state === "ok");
+    return mount ? path.join(WORKSPACE_ROOT, record.directory, mount.path) : undefined;
+  } catch {
+    return undefined; // the tab says by itself what can't be read
+  }
+}
+
 /** Only the folder of this app is looked at: a file of another project that can't be read doesn't take this one away. */
 function newerWaits(key: string, approved: string): boolean | null {
   try {

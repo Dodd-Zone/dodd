@@ -112,13 +112,17 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await shot("report");
   if (phone) return;
 
-  // The file changes: the page and what stands in the frame are from the same moment.
+  // The file changes: the page says so by itself, and keeps what is being read, with what it says about it, until a press.
   const digest = async () => body(page).locator("[data-part='facts'] code").innerText();
   const was = await digest();
   put(REPORT, report("Payments audit, corrected"));
-  elsewhere();
+  await body(page).getByText("This report has a newer version.").waitFor();
+  assert.deepEqual([await heading(page).innerText(), await digest()], ["Payments audit, December", was]);
+  await page.getByRole("button", { name: "Show it" }).click();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
   assert.notEqual(await digest(), was);
+  assert.equal(await body(page).getByText("This report has a newer version.").count(), 0);
+  assert.ok(await atDocument(page), "the focus stays with the report");
   // Nothing changed in it: it stays, with what was scrolled or opened there.
   await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
   elsewhere();
@@ -166,6 +170,8 @@ flow("own.height", { server: "empty" }, async ({ page, go }) => {
   assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
   const long = await shows("long", text(4000));
   assert.ok(fits(long) && long.body > 4000, JSON.stringify(long));
+  const longest = await shows("as long as a long report on a phone", text(47000));
+  assert.ok(fits(longest) && longest.body > 47000, JSON.stringify(longest));
   assert.equal((await shows("placed against the window", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>")).view, 1500);
   for (const time of [".1s", ".2s", ".5s"]) {
     const first = await shows(`moves ${time}`, `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'>${text(1800)}</div>`);
@@ -195,6 +201,30 @@ flow("own.height", { server: "empty" }, async ({ page, go }) => {
   const summary = inside(page).locator("summary");
   await stays("opened", summary, () => summary.press("Enter"));
   await stays("closed", summary, () => summary.press("Enter"));
+});
+
+// A reader far down a long report stays there when the newer version takes its place. The line about it stays in sight.
+flow("own.place", { server: "empty" }, async ({ page, go }) => {
+  const long = (title) => report(title, `${text(3000)}<h2 id="later">Further down</h2>${text(3000)}`);
+  put(REPORT, long("A long report"));
+  await go(url("audit"));
+  await heading(page).waitFor();
+  const later = () => inside(page).locator("#later");
+  await eventually(async () => assert.ok((await heights(page)).view > 6000));
+  await later().evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const at = async () => Math.round((await later().boundingBox()).y);
+  const was = await at();
+  put(REPORT, long("A long report, corrected"));
+  const press = page.getByRole("button", { name: "Show it" });
+  await press.waitFor();
+  const { y, height } = await press.boundingBox();
+  assert.ok(y >= 0 && y + height <= page.viewportSize().height, `the line is in sight: its button is at ${y}`);
+  // The line stands above the report and moves it down by its own height; where the reader is counts from before it came.
+  const shifted = await at() - was;
+  await press.click();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, corrected"));
+  await page.waitForTimeout(1500);
+  assert.ok(Math.abs(await at() - was) <= 8 + Math.abs(shifted), `the place is at ${await at()} and was at ${was}`);
 });
 
 flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
@@ -253,7 +283,7 @@ flow("own.net", { server: "empty" }, async ({ page, go }) => {
     ["100cqh", "<div style='min-height:100cqh'>x</div>"],
     ["a padding with a name in it, and a long text", `<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>${text(1600)}`],
     ["a movement without end", "<style>@keyframes glide{to{padding-top:300px}}.glide{animation:glide 1.3s infinite alternate}</style><div class='glide'>x</div>"],
-    ["taller than any frame", text(26000)],
+    ["taller than any frame", text(105000)],
   ]) {
     put(REPORT, report("What the styles don't tell", more));
     await go(url("audit"));
