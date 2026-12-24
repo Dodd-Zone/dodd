@@ -231,7 +231,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
     await page.context().setOffline(true);
     await button(page, "Mark verified").press("Enter");
-    await panel(page).getByText("The dashboard did not answer.").waitFor();
+    await panel(page).getByText("The dashboard did not answer. Check the connection, then try again.").waitFor();
     await page.context().setOffline(false);
     await afterWrite(page, dashboard.base, () => button(page, "Mark verified").press("Enter"));
     await eventually(async () => assert.equal(await fact(page, "Last verified"), "today"));
