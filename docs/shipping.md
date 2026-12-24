@@ -827,10 +827,7 @@ person to say where they go.
      portions remain retryable. Backfill is not marked complete after a read failure.
      Both intake queues refuse corrupt existing state and serialize cooperating
      writers; see [Lessons](lessons.md), "The queue", for locks and recovery.
-3. **On the Proposals page** (`/library/proposals`), filter waiting ideas by
-   structured logs and reports or older summary imports when useful. All sources
-   remain visible by default and filtering never changes the queue. On that page, or with
-   `ops/scripts/proposals.mjs`, each idea:
+3. **On Review** (`/review?kind=proposal`), or with `ops/scripts/proposals.mjs`, each idea:
    - **becomes a core proposal:** an issue in the core repo, in the Proposal
      template's shape. Its text is leak-scanned first. On a `work` install a
      finding refuses it; elsewhere it needs a confirmation. The repo is
@@ -850,12 +847,12 @@ person to say where they go.
    - **is merged** into another idea, or **rejected**;
    - **is done:** it is already built (`proposals.mjs done <cid> --ref <pr|release>
      --note <how>`). An idea already sent to an issue or a task is marked done the
-     same way once it lands; until then the page lists it under "Sent to an issue or
-     a task".
+     same way once it lands; until then the History of Review lists it as "Sent as an
+     issue" or "Made a task".
 
    Nothing is posted until a person presses the button or runs the command. The
    dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
-   finding) answers only the Proposals page's own same-origin request: curl, an
+   finding) answers only the dashboard page's own same-origin request: curl, an
    agent's fetch or a script gets 403 `browser-only`. Every action takes an optional
    `expected` (a merge also `expectedInto`), the digest the idea was shown with;
    `preview` gives `expectedText`, and `issue` with it posts exactly that text. When
