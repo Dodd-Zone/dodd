@@ -279,13 +279,24 @@ flow("own.link", desktop, async ({ page, go }) => {
 
 // Links as real reports have them: to a place further down, to Dodd by its full address, and to a file that lies beside the report.
 flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) => {
-  put(REPORT, report("With links", `<p><a href="#later">Later</a> <a href="http://localhost:38472/missions">Missions by address</a> <a href="notes/plan.md">The plan</a></p><div style="height:600px"></div><details><summary>Fold</summary><div style="height:4000px"></div><h2 id="later">Further down</h2></details><div style="height:300px"></div>`));
+  put(REPORT, report("With links", `<p><a href="#later">Later</a> <a href="http://localhost:38472/missions">Missions by address</a> <a href="notes/plan.md">The plan</a> <a href="http://example.com/old-statements">Old statements</a></p><div style="height:600px"></div><details><summary>Fold</summary><div style="height:4000px"></div><h2 id="later">Further down</h2></details><div style="height:300px"></div>`));
   const press = (name) => { const it = inside(page).getByRole("link", { name, exact: true }); return phone ? it.tap() : it.click(); };
   const place = inside(page).getByRole("heading", { name: "Further down" });
   await go(url("audit"));
   await heading(page).waitFor();
+  // An address without https is not opened, but shown to be copied.
+  await press("Old statements");
+  await dialog(page).getByText("Dodd can't open this link").waitFor();
+  assert.match(await dialog(page).innerText(), /Copy it to open it yourself:\s+http:\/\/example\.com\/old-statements/);
+  await dialog(page).getByRole("button", { name: "Copy the address" }).waitFor();
+  await settled(page);
+  assert.equal(await focused(page), "Close");
+  await shot("address");
+  if (!phone) await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
   await press("The plan");
-  await page.getByText("This link can't be opened from a report").waitFor();
+  await page.getByText("This link can't be opened from a report. To follow it, open the report's file in a browser.").waitFor();
   await shot("no-link");
   assert.match(page.url(), /tab=audit$/);
   await press("Later");

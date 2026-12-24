@@ -4,9 +4,11 @@
 // A form says what is not saved with useLeaveGuard(); whoever navigates in code does it through leave(). Links and Back are seen here.
 // Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { RecordContext } from "@/components/page/record-context";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
+import { named } from "@/lib/pages/words";
 import { guards, holding, kept, type Guard } from "./not-saved";
 
 interface NavigateEventLike extends Event {
@@ -19,13 +21,18 @@ const FREE_MS = 3000;
 let asking = false;
 const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
 
+/** "schedule, note of “Weekly review”": each record once, with everything of it that is not saved. */
+function unsaved(held: readonly Guard[]): string {
+  return [...new Set(held.map((g) => g.of))].map((of) => held.filter((g) => g.of === of).map((g) => g.what).join(", ") + (of ? ` of ${named(of)}` : "")).join(", ");
+}
+
 /** Does `go`, but asks first while something typed would be lost. `to`: where it leads, if it is an address. */
 export function leave(go: () => void, to?: URL): void {
   const held = holding(to);
   if (!held.length) return go();
   if (asking) return;
   asking = true;
-  void askDiscard(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
+  void askDiscard(`Not saved: ${unsaved(held)}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
     for (const g of held) g.freeUntil = performance.now() + FREE_MS;
@@ -72,13 +79,13 @@ export function useKeptText(typed: boolean) {
   }, [typed]);
 }
 
-/** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
+/** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
 export function useLeaveGuard(what: string | null, param: string | readonly string[] = []) {
-  const names = [param].flat().join("&");
+  const names = [param].flat().join("&"), title = useContext(RecordContext)?.title;
   useEffect(() => {
     if (!what) return;
     const from = new URL(window.location.href);
-    const guard: Guard = { what, freeUntil: 0, stays: (to) => to.pathname === from.pathname && names.split("&").every((name) => to.searchParams.get(name) === from.searchParams.get(name)) };
+    const guard: Guard = { what, of: title, freeUntil: 0, stays: (to) => to.pathname === from.pathname && names.split("&").every((name) => to.searchParams.get(name) === from.searchParams.get(name)) };
     guards.add(guard);
     // On the window, so that it comes before the shell's own look at the same click. Adding the same function twice adds it once.
     window.addEventListener("click", onClick, true);
@@ -91,5 +98,5 @@ export function useLeaveGuard(what: string | null, param: string | readonly stri
       window.removeEventListener("beforeunload", onUnload);
       navigation()?.removeEventListener("navigate", onNavigate);
     };
-  }, [what, names]);
+  }, [what, title, names]);
 }

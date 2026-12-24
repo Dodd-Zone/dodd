@@ -291,7 +291,8 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   assert.equal((await (await page.request.get(`${base}${FROM}?id=${id}`)).json()).note, "From another window", "nothing was replaced unseen");
   assert.equal(await note(page).inputValue(), "Mine");
   assert.equal(await save.count(), 0, "it can't be saved before it was looked at");
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
 
   // Gone meanwhile: what was typed is still there, and the panel says what happened.
@@ -372,11 +373,17 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   assert.equal(await note(page).inputValue(), "please refuse this", "what was typed stays");
 
   // Leaving asks: Back, a link and another record.
+  await save.focus();
   await back(page);
-  await asks(page).getByText("Not saved: note.").waitFor();
+  await asks(page).getByText(`Not saved: note of “${name}”.`).waitFor();
+  assert.equal(await focused(page), "Keep editing", "a stray Enter throws nothing away");
+  const drawn = await asks(page).evaluate((d) => [d.matches("dialog:modal"), getComputedStyle(d.querySelector("[data-part=title]")).fontFamily === getComputedStyle(document.querySelector("h1")).fontFamily]);
+  assert.deepEqual(drawn, [true, true], "over everything, its title in the font of the headings");
+  await expectAccessible(page);
   await page.keyboard.press("Escape");
   await asks(page).waitFor({ state: "detached" });
   assert.deepEqual([query(page).get("task"), await note(page).inputValue()], [id, "please refuse this"]);
+  assert.ok(await save.evaluate((b) => b === document.activeElement), "the focus is back on what had it");
   await page.locator(phone ? ".dodd-phone-tabs a" : ".app nav a[href='/projects']").first().click();
   await asks(page).getByRole("button", { name: "Keep editing" }).click();
   await asks(page).waitFor({ state: "detached" });
@@ -408,7 +415,7 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
   await save.press("Enter");
   await bar(page).getByText("The note is now “From another window”").waitFor();
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
   await note(page).fill("Mine after all");
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");

@@ -334,7 +334,12 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     fs.writeFileSync(configFile(ws), `${config}jobs:\n  weekly-review: { note: From the other window }\n`);
     await minute(page);
     await panel(page).getByText("The note is now “From the other window”").waitFor();
-    await button(page, "Review").press("Enter");
+    const theirs = panel(page).locator("pre").getByText("From the other window");
+    assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
+    await button(page, "Keep mine").press("Enter");
+    await panel(page).getByText("Saving replaces the note “From the other window”").waitFor();
+    assert.equal(await theirs.isVisible(), true, "it stays in view until one is saved");
+    await kept("after the choice");
     await afterWrite(page, noon.base, () => button(page, "Save").press("Enter"));
     await eventually(() => assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/));
 
@@ -372,7 +377,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     assert.deepEqual([query(page), await cron.inputValue()], ["?job=session-index", "*/20 * * * *"]);
     // Also before the page itself is left: by a link of the rail, and by closing or reloading the window.
     await page.getByRole("link", { name: "Projects", exact: true }).first().click();
-    await asks.getByText("Not saved: schedule.").waitFor();
+    await asks.getByText("Not saved: schedule of “session-index”.").waitFor();
     await page.keyboard.press("Escape");
     await asks.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false, "the browser asks");
@@ -524,12 +529,12 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     const run = part(page, "Runs by itself");
     await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
-    await run.getByText("Run now? Each run spends tokens.").waitFor();
+    await run.getByText("Run “daily-brief” now? Each run spends tokens.").waitFor();
     await eventually(async () => assert.equal(await focused(page), "Cancel"));
     await openRow(page, "weekly-review");
-    assert.equal(await run.getByText("Run now?").count(), 0);
+    assert.equal(await run.getByText("Run “daily-brief” now?").count(), 0);
     await openRow(page, "daily-brief");
-    assert.deepEqual([await run.getByText("Run now?").count(), asked], [0, []]);
+    assert.deepEqual([await run.getByText("Run “daily-brief” now?").count(), asked], [0, []]);
     await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
     await settled(page);
@@ -552,7 +557,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await said(page, "daily-brief"), /Off/));
     await settled(page);
     await run.getByRole("switch").click();
-    await run.getByText("Turn on? Each run spends tokens.").waitFor();
+    await run.getByText("Turn on “daily-brief”? Each run spends tokens.").waitFor();
     assert.equal(await run.getByRole("switch").isChecked(), false, "not before the answer");
     await settled(page);
     await write(() => run.getByRole("button", { name: "Turn on" }).click());

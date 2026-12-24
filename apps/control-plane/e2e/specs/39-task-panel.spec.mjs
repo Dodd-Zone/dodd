@@ -244,7 +244,13 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await notes(page).press("Control+s");
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   assert.match(file("ATLAS-154"), /Their words/);
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await chip(page, "Owner").click();
+  await page.getByRole("option", { name: /Agent/ }).getByText("Choose a text first").waitFor();
+  await page.keyboard.press("Escape");
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await bar(page).getByText("Saving replaces the text of the notes “Their words.").waitFor();
+  assert.deepEqual([await panel(page).locator("pre").getByText("Their words.").isVisible(), await notes(page).inputValue()], [true, "My own words"], "both stay until one is saved");
   await notes(page).press("Control+s");
   await eventually(() => assert.match(file("ATLAS-154"), /My own words/));
   await button(page, "Edit").waitFor();
@@ -257,10 +263,30 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");
   await eventually(() => assert.match(file("ATLAS-154"), /bank[\s\S]*estimate: 3h|estimate: 3h[\s\S]*bank/));
   await panel(page).getByText("bank, urgent").waitFor();
+  // A smaller field that somebody else changed meanwhile has the other text under it, too.
+  await press(page, "Edit");
+  await panel(page).getByText("More fields").click();
+  await panel(page).getByRole("textbox", { name: "Estimate" }).fill("5h");
+  fs.writeFileSync(fileOf(ws, numbers["ATLAS-154"]), file("ATLAS-154").replace(/estimate: .*/, "estimate: 8h"));
+  await bar(page).getByText("Changed elsewhere").waitFor();
+  await panel(page).getByText("Estimate, as saved now").waitFor();
+  assert.equal(await panel(page).locator("pre").getByText("8h", { exact: true }).isVisible(), true);
+  await bar(page).getByRole("button", { name: "Discard mine" }).press("Enter");
+  await eventually(async () => assert.equal(await panel(page).getByText("Estimate, as saved now").count(), 0));
+  assert.match(file("ATLAS-154"), /estimate: 8h/);
   await press(page, "Edit");
   await notes(page).fill("Not this");
   await press(page, "Discard");
   await panel(page).getByText("My own words").waitFor();
+  // The same after a reload, where nothing had the focus before: the form closes, and the focus is on the button that opens it.
+  await press(page, "Edit");
+  await notes(page).fill("Nor this");
+  await settled(page);
+  await page.reload();
+  await eventually(async () => assert.equal(await notes(page).inputValue(), "Nor this"));
+  await settled(page);
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await focused(page), "Edit"));
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:draft")).length), 0);
 
   // Two quick ticks both arrive.
@@ -513,6 +539,9 @@ flow("task.delete", desktop, async ({ page, go }) => {
 
 // Its own address: from the panel and back, for one that is not there, and deleting there leads to the list.
 flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
+  // The tests before this one write the tasks anew, without the sessions and files of this one.
+  writeTasks(ws);
+  writeAround(ws, homes.CLAUDE_CONFIG_DIR);
   if (phone) await go(url(`/${MINE}`));
   else {
     await go(url(`?task=${MINE}`));
@@ -523,7 +552,43 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   await expectAccessible(page);
   await expectNotClipped(page);
+  // What is written on the left, what belongs to it on the right; under each other in a narrow window (frame 0054).
+  const box = (title) => panel(page).locator(".dodd-panel-section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).boundingBox();
+  const places = async () => { const [written, said, linked, details] = [await box("Notes and brief"), await box("Comments"), await box("Linked records"), await box("Details")]; return { written, said, linked, details }; };
+  if (!phone) {
+    for (const width of [1280, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const { written, said, linked, details } = await places();
+      const seen = JSON.stringify({ width, written, said, linked, details });
+      assert.ok(Math.abs(written.y - linked.y) < 2 && said.y >= written.y + written.height - 1 && said.x === written.x, seen);
+      assert.ok(linked.x >= written.x + written.width - 1 && details.x === linked.x && linked.x + linked.width > Math.min(width, 1880) * 0.9, seen);
+      await expectNotClipped(page);
+    }
+    await page.setViewportSize({ width: 1200, height: 1080 });
+  }
+  const { written, said, linked, details } = await places();
+  assert.ok(written.x === linked.x && said.y > written.y && linked.y >= said.y + said.height - 1 && details.y > linked.y, JSON.stringify({ written, said, linked, details }));
   if (phone) return;
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  // A path ends where the other values end.
+  // A time and a path also hold words that only a screen reader gets; those take no place, but a range measures them.
+  const ends = await panel(page).locator(".dodd-linked dd").evaluateAll((all) => all.map((e) => { const seen = e.querySelector(":is(.dodd-path, .dodd-time) [data-part=text]"), range = document.createRange(); range.selectNodeContents(e); return Math.round((seen ?? range).getBoundingClientRect().right); }));
+  assert.ok(ends.length > 3 && Math.max(...ends) - Math.min(...ends) <= 2, `the values end at one edge: ${ends}`);
+  // The titles of its sessions can't be read: the short id stands there once.
+  await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), (route) => route.abort());
+  await page.reload();
+  await panel(page).getByText("Their titles can't be read now.").waitFor();
+  const ids = await panel(page).locator(".dodd-task-links > li").filter({ hasText: /Session [0-9a-f]{8}/ }).allInnerTexts();
+  assert.ok(ids.length && ids.every((text) => !/([0-9a-f]{8})[\s\S]*\1/.test(text)), ids.join(" | "));
+  // One whose log can't be read is not said to have no title, and one of Antigravity, whose logs have none for Dodd, not to have a fault.
+  await page.unrouteAll();
+  await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), async (route) => {
+    const { sessions } = await (await route.fetch()).json();
+    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, where: _where, ...info }], i) => [key, i ? info : { ...info, agent: "antigravity" }])) } });
+  });
+  await page.reload();
+  await panel(page).getByRole("link", { name: "Session with a title that can't be read" }).first().waitFor();
+  assert.deepEqual([await panel(page).getByText("Session without a title").count(), await panel(page).getByRole("link", { name: "Antigravity session" }).count()], [0, 1]);
   await page.goBack();
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);

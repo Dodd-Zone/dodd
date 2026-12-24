@@ -100,7 +100,7 @@ check("a Review count is read as a sentence, on the phone tab and in the menu, a
   const tab = (count: number | null, partial = false) =>
     html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: {}, waiting: { review: { count, partial } }, packs: [], onCapture: () => {} })).match(/data-page="review"[\s\S]*?<\/a>/)![0];
   assert.match(tab(3), /<span data-part="label">Review<\/span>.*aria-hidden="true">3<\/span><span data-part="name">3 waiting for a decision</);
-  assert.match(tab(120), />99\+<\/span><span data-part="name">120 waiting for a decision</, "a tab is narrow; its name keeps the number");
+  assert.match(tab(120), />120<\/span><span data-part="name">120 waiting for a decision</, "the same number as on the page");
   assert.match(tab(null), />–<\/span><span data-part="name">count waiting for a decision unavailable</, "a failed read says so");
   assert.doesNotMatch(tab(0), /waiting for a decision/);
   const badge = (count: number | null, partial = false) => rail({ counts: { review: { count, partial } } }).match(/data-page="review"[\s\S]*?<\/a>/)![0];
@@ -151,9 +151,9 @@ check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner 
   assert.match(rail(), /class="dodd-button dodd-rail-feedback"[^>]*data-content="text"[\s\S]*?>Feedback</);
   assert.match(m, /role="img" aria-label="D\. Chen, Instance: atlas-studio">DC</);
   assert.match(m, /aria-expanded="false"/);
-  // Three digits would cover the icon at 64px; the name keeps the number.
+  // One number everywhere: "99+" beside "120" reads as another one.
   const many = { review: { count: 120, partial: false } };
-  assert.match(rail({ collapsed: true, counts: many }), />99\+<\/span><span data-part="name">120 waiting for a decision</);
+  assert.match(rail({ collapsed: true, counts: many }), />120<\/span><span data-part="name">120 waiting for a decision</);
   assert.match(rail({ counts: many }), />120<\/span><span data-part="name">120 waiting for a decision</);
 });
 
@@ -175,7 +175,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
   const work = html(h(DestinationTabs, { nav, address: "/tasks/settings", badges: { inbound: 120 } }));
   assert.match(work, /data-page="tasks"[^>]*aria-current="page"/, "a page under a tab marks that tab");
-  assert.match(work, /data-page="inbound"[\s\S]*?<span data-part="count">99\+<\/span>/);
+  assert.match(work, /data-page="inbound"[\s\S]*?<span data-part="count">120<\/span>/);
   assert.equal(html(h(DestinationTabs, { nav, address: "/", badges: {} })), "");
   const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
   assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);

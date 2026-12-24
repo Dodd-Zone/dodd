@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Field, InlineAlert, PanelSection, TaskRow, TextField } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { ListPage } from "@/components/page/ListPage";
 import { useChange } from "@/components/page/record-context";
 import { RecordPage } from "@/components/page/RecordPage";
@@ -52,11 +52,13 @@ function Finish({ task }: { task: ExampleRecord }) {
 }
 
 function Details({ task }: { task: ExampleRecord }) {
-  const { values, set, bar } = useDraft({ note: task.note, place: task.place }, { note: "note", place: "place" }, (changed, expected) => send({ id: task.id, ...changed, expected }));
+  const { values, set, theirs, bar } = useDraft({ note: task.note, place: task.place }, { note: "note", place: "place" }, (changed, expected) => send({ id: task.id, ...changed, expected }));
   return (
     <>
       <Field label="Note"><TextField value={values.note} onChange={(e) => set("note", e.target.value)} /></Field>
+      <SavedNow show={theirs.includes("note")} label="The note as it is saved now" text={task.note} />
       <Field label="Place"><TextField value={values.place} onChange={(e) => set("place", e.target.value)} /></Field>
+      <SavedNow show={theirs.includes("place")} label="The place as it is saved now" text={task.place} />
       <DraftBar bar={bar} />
     </>
   );

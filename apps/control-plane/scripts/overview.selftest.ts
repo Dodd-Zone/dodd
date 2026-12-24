@@ -294,14 +294,19 @@ async function main() {
     assert.match(v.missing.projects![0]!.reason, file);
   };
   const MOSS = "content/projects/moss/project.yaml", CONFIG = "dodd.config.yaml", PACK = "acme/modules/feed/dodd.module.yaml";
+  /** A request of a pack may wait unseen: at least, not compared, and the alert of Health says why. */
+  const waitingAtLeast = (v: View) => { const { change: _change, ...was } = well.waiting as OverviewPage["waiting"]; assert.deepEqual(v.waiting, { ...was, partial: true }); };
   const noConfig = (v: View) => {
+    waitingAtLeast(v);
     assert.deepEqual([v.failing.value, v.failing.latest, v.health.packs], [null, null, null], "not known, and not 0");
     assert.equal(v.failing.note, "", "the alert says why, and the number not once more");
     for (const part of ["numbers", "health"] as const) assert.deepEqual([...new Set(v.missing[part]!.map((m) => m.name))], [CONFIG], "one fault, one name");
   };
-  const packLost = (names: string[]) => (v: View) => assert.deepEqual([v.health.packs!.names, v.health.packs!.partial, v.missing.health!.map((m) => m.name)], [names, true, ["Packs"]]);
+  const packLost = (names: string[]) => (v: View) => { waitingAtLeast(v); assert.deepEqual([v.health.packs!.names, v.health.packs!.partial, v.missing.health!.map((m) => m.name)], [names, true, ["Packs"]]); };
   /** The modules are looked at every 2 seconds. */
   const anew = ([spoil, repair]: readonly [() => void, () => void]) => [spoil, repair].map((step) => () => { step(); recheckContributions(); }) as [() => void, () => void];
+  /** The same without a new look after the repair: what is open again shows at once. */
+  const atOnce = ([spoil, repair]: readonly [() => void, () => void]) => [() => { spoil(); recheckContributions(); }, repair] as [() => void, () => void];
   /** A file's error is kept by its date and size (packages/job-config/src/workspace-config.ts), so here the date changes with the rights. */
   const dated = ([shut, open]: readonly [() => void, () => void]) => [shut, open].map((step, i) => () => { step(); const when = new Date(Date.now() - 60_000 * (i + 2)); fs.utimesSync(at(CONFIG), when, when); }) as [() => void, () => void];
 
@@ -311,9 +316,9 @@ async function main() {
   });
   await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["), (v) => { projectsUnsure("Task settings", /settings\.yaml/)(v); assert.deepEqual([v.missing.done!.map((m) => m.name), v.missing.numbers], [["Task settings"], []], "one name for one fault"); });
   await broken("a damaged project file", "projects", ["projects"], ...damage(MOSS, "version: 1\nkey: MOSS\nname: ["), projectsUnsure("Project MOSS",/content\/projects\/moss\/project\.yaml/));
-  await broken("a damaged dodd.config.yaml", "health", ["failing", "health"], ...anew(damage(CONFIG, "jobs: [")), noConfig);
-  await broken("a damaged module of a pack", "health", ["health"], ...anew(damage(PACK, "name: [")), packLost([]));
-  await broken("a damaged manifest of a pack", "health", ["health"], ...anew(damage("acme/dodd.pack.yaml", "id: [")), (v) => assert.equal(v.health.packs!.partial, true));
+  await broken("a damaged dodd.config.yaml", "health", ["failing", "health", "waiting"], ...atOnce(damage(CONFIG, "jobs: [")), noConfig);
+  await broken("a damaged module of a pack", "health", ["health", "waiting"], ...anew(damage(PACK, "name: [")), packLost([]));
+  await broken("a damaged manifest of a pack", "health", ["health", "waiting"], ...anew(damage("acme/dodd.pack.yaml", "id: [")), (v) => { waitingAtLeast(v); assert.equal(v.health.packs!.partial, true); });
   await broken("a damaged roadmap", "coming", ["coming", "waiting", "projects"], ...damage(STREAM, "stream: core\nphases: [\n  due: "), (v) => {
     assert.equal(v.coming!.length, 2, "the tasks stay");
     assert.match(said(v)[0]!.reason, /^The roadmap plan can't be read in full\. A dated step may be missing\. Some rows of "Since yesterday" /);
@@ -387,15 +392,15 @@ async function main() {
     await broken("a project file that may not be read", "projects", ["projects"], ...forbid(MOSS), projectsUnsure("Project moss",/content\/projects\/moss\/project\.yaml/));
     await broken("a project's folder that may not be read", "projects", ["projects"], ...forbid("content/projects/moss"), projectsUnsure("Project moss",/content\/projects\/moss\/project\.yaml/));
     await broken("a folder of projects that may not be read", "projects", ["projects", "waiting"], ...forbid("content/projects"), projectsUnsure("content/projects",/content\/projects can't be used/));
-    await broken("a dodd.config.yaml that may not be read", "health", ["failing", "health"], ...anew(dated(forbid(CONFIG))), noConfig);
-    await broken("a module's file that may not be read", "health", ["health"], ...anew(forbid(PACK)), (v) => assert.equal(v.health.packs!.partial, true, "also while the module of before is still in use"));
-    for (const folder of ["acme", "acme/modules", "acme/modules/feed"]) await broken(`a pack's folder that may not be read: ${folder}`, "health", ["health"], ...anew(forbid(folder)), (v) => assert.ok(!v.health.packs || v.health.packs.partial));
+    await broken("a dodd.config.yaml that may not be read", "health", ["failing", "health", "waiting"], ...atOnce(dated(forbid(CONFIG))), noConfig);
+    await broken("a module's file that may not be read", "health", ["health", "waiting"], ...atOnce(forbid(PACK)), (v) => { waitingAtLeast(v); assert.equal(v.health.packs!.partial, true, "also while the module of before is still in use"); });
+    for (const folder of ["acme", "acme/modules", "acme/modules/feed"]) await broken(`a pack's folder that may not be read: ${folder}`, "health", ["health", "waiting"], ...atOnce(forbid(folder)), (v) => { waitingAtLeast(v); assert.ok(!v.health.packs || v.health.packs.partial); });
     await broken("a roadmaps folder that may not be read", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps"));
     await broken("a roadmap that may only be listed", "coming", ["coming", "waiting", "projects", "done"], ...forbid("content/roadmaps/plan", 0o444));
     await broken("a file of a roadmap that may not be read", "coming", ["coming", "waiting", "projects"], ...forbid(STREAM));
     await broken("a questions folder that may not be read", "numbers", ["waiting", "projects", "coming", "done"], ...forbid(".dodd/decisions"), (v) => {
       assert.equal(v.coming!.length, 2, "a roadmap is put together with the questions, so its step goes with them");
-      assert.match(said(v)[0]!.reason, /The owner's actions of roadmaps are missing\..*The dated steps of the roadmap plan are missing(\.|$)/, "the fault isn't said again for each roadmap");
+      assert.match(said(v)[0]!.reason, /Your roadmap steps are missing\..*The dated steps of the roadmap plan are missing(\.|$)/, "the fault isn't said again for each roadmap");
       assert.doesNotMatch(said(v)[0]!.reason, /roadmaps? (plan )?can't be read/, "its own files are well");
     });
     await check("a mission that may not be read has one name, for the projects and for Since yesterday", async () => {

@@ -12,6 +12,8 @@ import { followed } from "@/lib/review-decision";
 export interface Sent {
   state: Exclude<DecisionState, "open">;
   message?: string;
+  /** The exact words of a fault that the message says plainly. */
+  details?: string;
   /** Something about it wants to be read, so the next item doesn't open by itself. */
   heed?: boolean;
   /** It was done, and the item waits all the same: why is said together with the new revision. */

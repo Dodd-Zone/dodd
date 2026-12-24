@@ -1,7 +1,7 @@
 // The tabs of a project's page, in their order. Each one is a folder beside this file; whoever builds a tab changes only its folder.
 
 import type { OpenProject } from "@/lib/pages/project";
-import { whichTab, type ProjectTab } from "@/lib/pages/project-tab";
+import { olderFile, whichTab, type ProjectTab } from "@/lib/pages/project-tab";
 import { context } from "./context";
 import { customTabs } from "./custom";
 import { missions } from "./missions";
@@ -25,5 +25,5 @@ export function tabsFor(project: OpenProject, asked: string | null): OpenTabs {
   const tabs = [...TABS, ...own], first = project.record?.manifest.ui?.defaultTab;
   // Settings opens only when somebody asks for it.
   const { id, why } = whichTab(tabs, asked, first === settings.id ? undefined : first, said);
-  return { tabs, open: tabs.find((t) => t.id === id) ?? overview, notices: [...(why ? [`${why}, so the overview is shown.`] : []), ...notices] };
+  return { tabs, open: tabs.find((t) => t.id === id) ?? overview, notices: [...(why ? [`${why}, so the overview is shown.${project.oldFile ? ` ${olderFile(project.oldFile)}` : ""}`] : []), ...notices] };
 }

@@ -14,7 +14,7 @@ import type { Ties, TieWaiting } from "@/lib/ties";
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
   ...Object.fromEntries(Object.entries(KIND_NAMES).map(([kind, [, many]]) => [kind, many])),
-  presence: "Agents", review: "Waiting", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
+  presence: "Agents", review: "Waiting on me", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
 };
 
 /** An agent begins and ends without a file of the page changing. */

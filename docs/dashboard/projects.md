@@ -12,7 +12,7 @@ open tasks that are no project, each with a link to its tasks, and the project f
 file and the open tasks that wait on it.
 
 **Waiting** is the shared counter's number, the one the project's page shows as **Waiting on me**: everything that waits in
-Review for that project, not only questions. The task numbers are those of Tasks.
+Review for that project, not only questions. A source of it that can't be read is called **Waiting on me** in both places. The task numbers are those of Tasks.
 
 - "3+" means that something could only be read in part, so at least 3 wait. The numbers of tasks say it too, while a task
   file of the project can't be read. What belongs to no project (Inbound, lessons, feedback reports, an update of a project

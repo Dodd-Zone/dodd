@@ -5,7 +5,7 @@
 
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { Button, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, refuseSecondPress, Switch, Textarea, Time } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { RecordContext, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -17,6 +17,7 @@ import { purposeOf } from "@/lib/job-groups";
 import { jobRunner, jobStatus, jobSummary, runsLine, tokenWords } from "@/lib/job-health";
 import type { JobRecord, ListedJob } from "@/lib/pages/jobs";
 import type { RecordView } from "@/lib/pages/record-view";
+import { named } from "@/lib/pages/words";
 import { formatCost } from "@/lib/pulse-format";
 import type { JobState, TriggerResponse } from "@/lib/types";
 import { followJob } from "./follow-job";
@@ -104,7 +105,7 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
   return (
     <>
       {agent && !stale ? (
-        <InlineConfirm tone="cost" layout="stacked" question={`Run now? ${costs(job)}`} confirmLabel="Run" busy={busy} busyLabel="Running…" trigger={button()} onConfirm={() => void run()} />
+        <InlineConfirm tone="cost" layout="stacked" question={`Run ${named(job.name)} now? ${costs(job)}`} confirmLabel="Run" busy={busy} busyLabel="Running…" trigger={button()} onConfirm={() => void run()} />
       ) : button(() => void run())}
       {/* It is about that run: not beside a later one that ran. */}
       <p role="status" className="dodd-none dodd-job-said">{said && !(said.run !== null && (latest?.id ?? 0) > said.run) ? said.text : null}</p>
@@ -136,7 +137,7 @@ function SwitchAndRun({ job, ...at }: Props) {
         /> : <span className="dodd-none">Whether it is on is not known now.</span>}
         {on && job.onSince ? <span className="dodd-none">On since <Time value={job.onSince} {...clock} format="date" /></span> : null}
       </div>
-      <InlineConfirm tone="cost" layout="stacked" open={asking && !on} onOpenChange={setAsking} question={`Turn on? ${costs(job)}`} confirmLabel="Turn on" onConfirm={() => set(true)} />
+      <InlineConfirm tone="cost" layout="stacked" open={asking && !on} onOpenChange={setAsking} question={`Turn on ${named(job.name)}? ${costs(job)}`} confirmLabel="Turn on" onConfirm={() => set(true)} />
       {on && !job.scheduler.running ? <p className="dodd-none">The scheduler is off, so it does not start by itself now.</p> : on && job.paused ? <p className="dodd-none">All jobs are paused, so it does not start by itself now.</p> : null}
       <RunNow job={job} agent={agent} stale={stale} />
     </PanelSection>
@@ -145,7 +146,7 @@ function SwitchAndRun({ job, ...at }: Props) {
 
 function Note({ job: { id, state: st }, ...at }: Props) {
   // It stays in this browser until it is saved: also after another job, a reload and a job that is away for a while.
-  const { values, set, bar, save } = useDraft({ note: st?.note ?? "" }, { note: "note" }, ({ note = "" }, from) => setJobNote(id, note.trim() || null, from.note).then((kept) => ({ note: kept.note ?? "" })), { keep: `job-note:${id}` });
+  const { values, set, theirs, bar, save } = useDraft({ note: st?.note ?? "" }, { note: "note" }, ({ note = "" }, from) => setJobNote(id, note.trim() || null, from.note).then((kept) => ({ note: kept.note ?? "" })), { keep: `job-note:${id}` });
   if (!st || st.managedBy !== "jobs") return null;
   return (
     <PanelSection title="Note" {...at}>
@@ -155,6 +156,7 @@ function Note({ job: { id, state: st }, ...at }: Props) {
           onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } }}
         />
       </Field>
+      <SavedNow show={theirs.includes("note")} label="The note as it is saved now" text={st.note ?? ""} />
       <DraftBar bar={bar} />
     </PanelSection>
   );
