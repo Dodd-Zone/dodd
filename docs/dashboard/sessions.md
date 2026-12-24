@@ -42,7 +42,8 @@ window the details are a fold above the transcript, and on a phone the session i
 **What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs, a task file,
 the session logs. A folder that takes longer than 20 seconds to read is named, too, with its sessions as they were read last; it is waited for
 once, then read again in the background, at most twice a minute, so that no page waits for it each time.
-A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
+A tool's own folder that does not exist (the agent never ran here) is no error. A further folder that you listed and that is not there
+is named. Sessions of Antigravity are not in this list.
 
 Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.
 
@@ -53,7 +54,7 @@ Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter 
 
 **More than one transcript folder.** A tool that keeps a separate Claude config
 dir or Codex home per profile (T3 Code does) writes its sessions outside the
-folder above. List those folders under `agentHomes` in the private
+folder above. Add those folders on System > Providers ([providers.md](providers.md)), or list them under `agentHomes` in the private
 `.dodd/machine.yaml` ([project-context.md](../project-context.md)):
 
 ```yaml
@@ -61,6 +62,8 @@ version: 1
 agentHomes:
   claude:
     extraHomes: ['<absolute path of a Claude config dir, the one that holds projects/>']
+    names: # optional, what Providers calls them
+      '<the same path>': 'Second computer'
   codex:
     extraHomes: ['<absolute path of a Codex home, the one that holds sessions/>']
 ```

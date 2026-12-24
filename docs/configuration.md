@@ -367,7 +367,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
 | `DODD_HOME` | dashboard, scheduler, MCP, scripts, plugin hooks | the core checkout (hooks: the nearest workspace above the session's folder) | The workspace folder. Set it by `start.bat` and in the MCP registration; for the plugin hooks in other repositories, in `~/.claude/settings.json` `env`. In `.env` it has no effect. |
-| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)). |
+| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)); System > Providers adds and names them ([providers.md](dashboard/providers.md)). |
 | `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl`. More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
 | `DODD_SESSION_SOURCE=workspace` | dashboard (Sessions) | unset | Use the fixture session roots under `<workspace>/.dodd/provider-homes/`. Staging copies, shared workspaces and workspaces with an invalid configuration use these roots automatically. |
 | `DODD_CLAUDE_BIN` | scheduler | `claude` on PATH | The Claude CLI that Claude jobs run. |
