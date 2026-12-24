@@ -9,7 +9,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import { SHORTCUTS_EVENT, setShortcutsOn, shortcutsOn } from "@/lib/shortcuts";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
-type Keys = [keys: string[], does: string][];
+type Keys = [keys: string[], does: string, between?: string][];
 
 const ALWAYS: Keys = [
   [["Ctrl K"], "Search everything (Cmd K on a Mac)"],
@@ -19,8 +19,8 @@ const ALWAYS: Keys = [
 const SINGLE: Keys = [
   [["?"], "Show this list"],
   [["n"], "Capture a note"],
-  [["1", "7"], "Open a page of the menu, by its number"],
-  [["j", "k"], "Move through a list"],
+  [["1", "7"], "Open a page of the menu, by its number", "to"],
+  [["j", "k"], "Move through a list, as the arrows up and down do from a row", "and"],
   [["/"], "Search the list"],
   [["r"], "Library: read the list again"],
   [["m"], "Library: mark the open item read or unread"],
@@ -30,9 +30,9 @@ const SINGLE: Keys = [
 
 const List = ({ rows }: { rows: Keys }) => (
   <dl>
-    {rows.map(([keys, does]) => (
+    {rows.map(([keys, does, between]) => (
       <div key={does}>
-        <dt>{keys.map((key, i) => <span key={key}>{i ? " to " : null}<kbd>{key}</kbd></span>)}</dt>
+        <dt>{keys.map((key, i) => <span key={key}>{i ? ` ${between} ` : null}<kbd>{key}</kbd></span>)}</dt>
         <dd>{does}</dd>
       </div>
     ))}
@@ -73,7 +73,11 @@ export function ShortcutsDialog() {
     <Dialog id="shortcuts" className="dodd-shortcuts" title="Keyboard shortcuts" onClose={closeShortcuts}>
       <List rows={ALWAYS} />
       <h3>Single keys</h3>
-      <Switch label="Single-key shortcuts" className="dodd-shortcuts-switch" checked={on} onChange={(e) => setShortcutsOn(e.target.checked)} />
+      <div data-part="setting">
+        {/* For the eye: the switch has the same words as its name. */}
+        <span aria-hidden="true">Single-key shortcuts</span>
+        <Switch label="Single-key shortcuts" className="dodd-shortcuts-switch" checked={on} onChange={(e) => setShortcutsOn(e.target.checked)} />
+      </div>
       <p>They never act while you type. This is kept in this browser only.</p>
       <List rows={SINGLE} />
     </Dialog>

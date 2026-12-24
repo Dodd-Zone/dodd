@@ -9,6 +9,7 @@
 }
 
 /* The knob says on or off, and the role says it to a screen reader. */
+.dodd-versions-switch [data-part='state'] { display: none; }
 
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }

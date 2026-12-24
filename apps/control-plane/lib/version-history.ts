@@ -60,7 +60,7 @@ export const atWork = (last: Status | null, now: number): AtWork | null => (last
 
 /** A name of the updater's files as words: what the pack calls itself, else the name of its repository without "dodd-pack-". */
 const called = (name: string, names: Record<string, string>) =>
-  names[name] ?? (name === "core" ? "Dodd core" : name.replace(/^dodd-(?:pack-)?([a-z])(.*)$/, (_, first: string, rest: string) => first.toUpperCase() + rest.replaceAll("-", " ")));
+  names[name] ?? (name === "core" ? "Dodd core" : name.replace(/^dodd-pack-([a-z])(.*)$/, (_, first: string, rest: string) => first.toUpperCase() + rest.replaceAll("-", " ")));
 
 /** `names`: what the packs call themselves, by their name in the updater's files. */
 export function workInWords({ kind, what }: AtWork, names: Record<string, string> = {}): string {

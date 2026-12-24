@@ -6,4 +6,5 @@
 .dodd-shortcuts kbd { padding: 1px 6px; border-radius: var(--dodd-radius-sm); background: var(--dodd-color-raised); color: var(--dodd-color-text-secondary); font-family: var(--dodd-font-mono); font-size: var(--dodd-type-meta-size); }
 .dodd-shortcuts h3 { margin: var(--dodd-space-lg) 0 var(--dodd-space-sm); }
 .dodd-shortcuts p { margin: var(--dodd-space-sm) 0; color: var(--dodd-color-text-muted); }
+.dodd-shortcuts [data-part='setting'] { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); color: var(--dodd-color-text); }
 .dodd-shortcuts-switch [data-part='state'] { display: none; }
