@@ -45,4 +45,12 @@ flow("print.document", { server: "empty", kinds: ["desktop"] }, async ({ page, g
   assert.equal(cut, null, "cut off by this");
   const colours = await last.evaluate((line) => [getComputedStyle(line).color, getComputedStyle(document.body).backgroundColor]);
   assert.deepEqual(colours, ["rgb(0, 0, 0)", "rgb(255, 255, 255)"], "dark on white");
+  // A list with many columns, at the width of the paper: a row keeps its narrow form, with a title that can be read.
+  const paper = 718; // A4 less a margin of 1cm on each side, in CSS pixels
+  await page.setViewportSize({ width: paper, height: 1000 });
+  await go(`${dashboard.base}/system`);
+  const title = page.locator(".dodd-row [data-part='title']").first();
+  await title.waitFor();
+  const { width } = await title.boundingBox();
+  assert.ok(width >= paper / 2, `the title of a job is ${Math.round(width)}px wide`);
 });

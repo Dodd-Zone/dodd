@@ -12,13 +12,16 @@
   .dodd-view-tabs, .dodd-toolbar, .dodd-button, .dodd-panel-scrim, .dodd-panel > [data-part='footer'], .dodd-save-bar, .dodd-decision, .dodd-toasts { display: none !important; }
 
   /* Nothing has a height of its own or scrolls by itself: the pages break where the text does. Drawn things keep their size. */
-  html, body, .app, .app *:has(*):not(svg, svg *, .dodd-sparkline, .dodd-row *) { height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; container-type: normal !important; }
+  html, body, .app, .app pre, .app *:has(*):not(svg, svg *, .dodd-sparkline, .dodd-row *, .dodd-flow-chart *) { height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; }
+  /* The one container that goes by its height. Those by their width stay: they give the rows their narrow form on the paper. */
+  .app main { container-type: normal !important; }
   /* A row's title in full. */
   .dodd-row * { -webkit-line-clamp: none !important; }
   .app, .app .canvas, .app main, .app .dodd-page { display: block !important; }
   .app { padding-bottom: 0 !important; } /* paper gets the phone layout, which keeps room under its tabs: an empty last page */
   .dodd-over, .dodd-page > [data-part='panel'], .dodd-panel, .dodd-panel > [data-part='header'] { position: static !important; width: auto !important; }
   pre { white-space: pre-wrap !important; }
+  .dodd-row, .dodd-flow-chart { break-inside: avoid; }
 
   /* The open record, not the list behind it. */
   .dodd-page:has(.dodd-panel) > [data-part='list'] { display: none !important; }

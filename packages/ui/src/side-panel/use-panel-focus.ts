@@ -33,6 +33,8 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
   const shown = useRef<string | null>(null);
   const stood = useRef(form);
   const lost = useRef(false);
+  /** Somebody closed it with Escape, from wherever that was. */
+  const sentAway = useRef(false);
   const now = useRef({ list, alone, onClose, form });
   now.current = { list, alone, onClose, form };
   // While drawing: once the page has changed, the item of the menu that opened this record is gone, and nothing says whose it was.
@@ -69,9 +71,9 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       queueMicrotask(() => {
         // Also what went away together with the panel, such as the item of a menu that is drawn at the end of the page.
         const ours = !had || panel.contains(had) || !had.isConnected;
-        // A panel that nobody pressed for or went into, and that no row shows, has nothing to give back: a page that draws it while it loads,
+        // A panel that nobody pressed for, went into or closed, and that no row shows, has nothing to give back: a page that draws it while it loads,
         // and then itself in its place, must not send the focus to the whole page.
-        const owes = entered || opener.current !== null || place.current !== undefined;
+        const owes = entered || sentAway.current || opener.current !== null || place.current !== undefined;
         if (ours && owes && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
       });
     };
@@ -91,7 +93,10 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
       if (panel.contains(active) && active!.matches(TYPING)) target.current?.focus({ preventScroll: true });
-      else onClose();
+      else {
+        sentAway.current = true;
+        onClose();
+      }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
