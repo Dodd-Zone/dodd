@@ -121,12 +121,20 @@ test("the checklist in the notes", () => {
   assert.equal(withoutChecklist("Before\n\n- [ ] a\n- [x] b\n\nAfter"), "Before\n\nAfter");
   assert.equal(withoutChecklist("- [ ] a"), "");
   assert.equal(withoutChecklist("## List\n- [ ] a\n\nAnd more"), "## List\n\nAnd more", "a heading with text left under it stays");
-  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [[plans/may|May]]", "- [ ] See [the log](../log.md)", "- [ ] ![A picture](https://example.com/a.png)"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
-  for (const said of ["- [ ] See [the log](https://example.com)", "- [ ] Run `x` **now**\n- [ ] b", "- [ ] Turn `[a](b)` and `[[c]]` into links", "- [ ] https://example.com/a"]) assert.equal(withoutChecklist(said), "", "the list says all of it");
+  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [[plans/may|May]]", "- [ ] See [the log](../log.md)", "- [ ] ![A picture](https://example.com/a.png)", "- [ ] [![A picture](https://example.com/a.png)](https://example.com)"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  for (const said of ["- [ ] See [the log](https://example.com)", "- [ ] Run `x` **now**\n- [ ] b", "- [ ] Turn `[a](b)` and `[[c]]` into links", "- [ ] https://example.com/a", '- [ ] [a](https://example.com "A title")', "- [ ] [a](<https://example.com>)", "- [ ] [PR [draft]](https://example.com)"]) assert.equal(withoutChecklist(said), "", "the list says all of it");
   assert.deepEqual(linksIn("See [the `x` log](https://example.com/a_(b)), http://example.com/c?d=1. Not `https://example.com/code`, [[plans/may]] or [this](javascript:alert)"), [
     { label: "the x log", href: "https://example.com/a_(b)" }, { label: "example.com/c?d=1", href: "http://example.com/c?d=1" },
   ]);
+  // An address leads where it was written to: only what belongs to the sentence around it goes.
+  for (const address of ["https://example.com/wiki/Foo_(bar)", "https://example.com/app#/view?_g=(time:(from:now-15m))", "https://example.com/o'brien", "https://example.com/s?f[status]=open", "https://example.com/a/"]) {
+    for (const [before, after] of [["", ""], ["(", ")."], ["**", "**"], ["~~", "~~"], ["“", "”"], ["See [", "], or not"], ["'", "'!"]]) {
+      assert.deepEqual(linksIn(before + address + after), [{ label: address.slice(8), href: address }], before + address + after);
+    }
+    if (!address.includes("[")) assert.deepEqual(linksIn(`[a [b]](${address} "c")`), [{ label: "a [b]", href: address }]);
+  }
   assert.equal(plainOf("See [the log](https://example.com/a_(b)) first"), "See the log first");
+  assert.equal(plainOf("[PR [draft]](https://example.com) first"), "PR [draft] first");
   assert.deepEqual(["See [the log](https://example.com) of [[plans/may|May]]", "Run `x` **now**", "a_b * c"].map(plainOf), ["See the log of May", "Run x now", "a_b * c"]);
 });
 

@@ -26,8 +26,18 @@ function itemsIn(lines: readonly string[]): Item[] {
 /** The items that can be ticked, in the order of the notes. A line in a code block is none. */
 export const checklistOf = (notes: string): ChecklistItem[] => itemsIn(notes.split("\n")).map(({ text, done }) => ({ text, done }));
 
-const LINK = /(?<!!)\[([^[\]]*)\]\((https?:\/\/(?:[^\s()<>]|\([^\s()<>]*\))+)\)/gi;
-const ADDRESS = /https?:\/\/[^\s<>()[\]"'`]+/gi;
+/** A Markdown link to a web address, with brackets in its words, brackets in the address, and a title. */
+const LINK = /(?<!!)\[((?:[^[\]]|\[[^[\]]*\](?!\())*)\]\(<?(https?:\/\/(?:[^\s()<>]|\((?:[^\s()<>]|\([^\s()<>]*\))*\))+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi;
+const ADDRESS = /https?:\/\/[^\s<>"`]+/gi;
+/** An address in a sentence, without the signs after it that belong to the sentence: a bracket only if none was opened in the address. */
+function addressIn(found: string): string {
+  const many = (sign: string) => found.split(sign).length;
+  for (;;) {
+    const last = found.at(-1)!;
+    if (!(/[.,;:!?*_~'’”]/.test(last) || (last === ")" && many(")") > many("(")) || (last === "]" && many("]") > many("[")))) return found;
+    found = found.slice(0, -1);
+  }
+}
 /** Without the code in it that looks like a link and is none. */
 const uncoded = (text: string) => text.replace(/`[^`]*`/g, (code) => (/\]\(|\[\[|:\/\//.test(code) ? "" : code));
 /** A picture, or a link that is no web address: only the notes show where it leads. */
@@ -41,7 +51,7 @@ export function linksIn(text: string): { label: string; href: string }[] {
   const words = uncoded(text);
   return [
     ...[...words.matchAll(LINK)].map(([, label, href]) => ({ label: plainOf(label!.trim()) || href!, href: href! })),
-    ...[...words.replace(LINK, " ").matchAll(ADDRESS)].map(([found]) => found.replace(/[.,;:!?*_]+$/, "")).map((href) => ({ label: href.replace(/^https?:\/\//i, ""), href })),
+    ...[...words.replace(LINK, " ").matchAll(ADDRESS)].map(([found]) => addressIn(found)).map((href) => ({ label: href.replace(/^https?:\/\//i, ""), href })),
   ];
 }
 
