@@ -64,7 +64,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
               key={r.id} as={Link} {...link(r.id)} title={r.name} note={note}
               meta={[
                 <span key="installed" data-part="version" title="Installed"><span className="dodd-version-word">Installed </span>{r.installed ?? "–"}{never && !newest ? <span className="sr-only">, newest release not known</span> : null}</span>,
-                newest ? <span key="newest" data-part={r.newest ? "version" : undefined} data-newer={r.newer ? "" : undefined} title="Newest release"><span className="dodd-version-word">Newest release </span>{newest}</span> : null,
+                newest ? <span key="newest" data-part={r.newest ? "version" : undefined} data-newer={r.newer ? "" : undefined} title="Newest release"><span className="dodd-version-word">Newest release </span>{r.newest ?? <span className="dodd-version-note">{newest.toLowerCase()}</span>}</span> : null,
                 <State key="state" state={r.state} />,
                 r.facts,
               ]}

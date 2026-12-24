@@ -87,7 +87,8 @@
 }
 
 .dodd-rail[data-state='collapsed'] [data-part='entry'] { justify-content: center; width: 40px; padding: 0; }
-.dodd-rail[data-state='collapsed'] .dodd-count-badge { --count-badge-padding: 2px; position: absolute; inset: -2px -2px auto auto; min-width: 16px; min-height: 16px; }
+/* Small and out at the corner, so that a number such as "14+" leaves the icon free. */
+.dodd-rail[data-state='collapsed'] .dodd-count-badge { --count-badge-padding: 1px; position: absolute; inset: -6px -8px auto auto; min-width: 14px; min-height: 14px; font-size: 10px; line-height: 12px; }
 .dodd-rail[data-state='collapsed'] :is([data-part='footer'], [data-part='owner']) { align-items: center; }
 
 .dodd-rail [data-part='initials'] {

@@ -107,6 +107,14 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
   assert.match(await said(page, "Maintenance Review"), /Check result.*Monthly on the 1st at 13:30/);
   assert.match(await said(page, "Dodd Improve"), /Off.*Would run Mondays at 14:00/);
+  if (!phone) {
+    const fits = await row(page, "Dodd Improve").locator("[data-part='cell']:nth-child(2)").evaluate((cell) => {
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = getComputedStyle(cell).font;
+      return pen.measureText("Would run monthly on the 1st at 13:30").width <= cell.clientWidth;
+    });
+    assert.ok(fits, "the longest usual schedule of a job that is off stands in one line");
+  }
   assert.match(await said(page, "cloud-digest"), /Runs elsewhere.*Runs not recorded here$/);
   assert.match(await row(page, "content-review").getByRole("img", { name: /last 10 runs/i }).getAttribute("aria-label"), /ok, failed$/);
   // No scheduler starts these jobs, and the page says what that means.

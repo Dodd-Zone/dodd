@@ -35,7 +35,7 @@ export const P28 = {
     "up-to-date": { change: ({ put }) => put("dodd.config.yaml", config("worktrees")), expect: ["worktrees", "Up to date"], never: "Update ready" },
     "update-ready": "the same as default",
     held: "not on this page: the pack check tells the dashboard of no such pack",
-    "outside-version": { url: at("maps"), expect: "This pack is installed, and it does not run. It is made for core >=9.0.0" },
+    "outside-version": { url: at("maps"), expect: "This pack is installed, and it does not run. It is made for core 9.0.0 or newer" },
     off: { url: at("notes"), expect: "This pack is turned off. It keeps its settings, caches and history" },
     pack: { url: at("worktrees"), expect: ["1 of 2 on", "Each job"] },
     core: { url: at("core"), expect: "Full check" },

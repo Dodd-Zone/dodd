@@ -6,15 +6,24 @@
 /* What a number is stands over nothing where the rows are cards. In line it is said, and it is the tip. */
 @container (width > 750px) {
   .dodd-version-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* A note in place of a number goes on from the word before it, and begins the cell where that word is not drawn. */
+  .dodd-version-note { display: inline-block; }
+  .dodd-version-note::first-letter { text-transform: uppercase; }
 }
 
 /* On a card the switch stands beside the versions and the state, and not on a line of its own. */
 @container (max-width: 750px) {
   .dodd-row:has(.dodd-versions-switch) > [data-part='meta'] { flex: 1 1 0; min-width: 160px; }
+  /* Why it can't be switched would push the switch onto a line of its own. The state beside it says that the pack doesn't run. */
+  .dodd-versions-switch > [data-part='reason'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* The knob says on or off, and the role says it to a screen reader. */
 .dodd-versions-switch [data-part='state'] { display: none; }
+/* On paper a switch is an empty outline, on or off alike. The state stands in the row. */
+@media print {
+  .dodd-versions-switch { display: none; }
+}
 
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }
