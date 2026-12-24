@@ -1,10 +1,3 @@
-// Shared chip primitives. Render the functional-contract markup verbatim:
-//   .kind-chip[data-kind] > .kind-chip-dot   (colored via globals.css)
-//   .status-badge.{active,draft,on-hold,complete}
-// These class/attribute hooks are part of the DESIGN-BRIEF Functional contract
-// and must not be renamed.
-
-import { kindLabel, kindDotKind } from "@/lib/kind-meta";
 import type { JobRunBrief } from "@/lib/types";
 import { formatCost, formatDuration } from "@/lib/pulse-format";
 
@@ -43,19 +36,4 @@ export function RunStrip({ runs, size = "default" }: { runs: JobRunBrief[]; size
       ))}
     </span>
   );
-}
-
-export function KindChip({ kind }: { kind: string }) {
-  return (
-    <span className="kind-chip" data-kind={kindDotKind(kind)}>
-      <span className="kind-chip-dot" />
-      {kindLabel(kind)}
-    </span>
-  );
-}
-
-export function StatusBadge({ status }: { status?: string | null }) {
-  if (!status) return null;
-  const cls = String(status).toLowerCase().replace(/[^a-z-]/g, "");
-  return <span className={`status-badge ${cls}`}>{status}</span>;
 }

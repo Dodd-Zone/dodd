@@ -12,9 +12,11 @@
 // containment makes it the containing block for position: fixed, which would
 // clip the card at the panel's edge.
 
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { KindChip, StatusBadge } from "@/components/ui/Chips";
+import { Status, Tag, Time } from "@dodd/ui";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { stateOfDocument, typeLabel } from "@/lib/pages/library-fields";
 
 export interface PreviewData {
   id: string;
@@ -28,7 +30,9 @@ export interface PreviewData {
 
 const HOVER_DELAY_MS = 300;
 const CARD_WIDTH = 340;
-const CARD_EST_HEIGHT = 200;
+/** Between the card and its link, and between the card and the edge of the window. */
+const GAP = 6;
+const EDGE = 8;
 
 // Module-level so previews survive switching documents: the same few targets
 // get hovered again and again while reading around a mission. What is kept is
@@ -64,11 +68,23 @@ export function LinkPreview({
   html: string;
 }) {
   const tooltipId = useId();
+  const timeZone = useWorkspaceZone() ?? "UTC";
   const [shown, setShown] = useState<DOMRect | null>(null);
   const [data, setData] = useState<PreviewData | null | undefined>(undefined);
   const timer = useRef<number | null>(null);
   const anchor = useRef<HTMLAnchorElement | null>(null);
   const visible = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
+
+  // Below the link, or above it where there is no room; where neither has room, inside the window all the same. By the height that the card
+  // has, which is another one once its text is there.
+  useLayoutEffect(() => {
+    const at = card.current;
+    if (!shown || !at) return;
+    const height = at.offsetHeight, last = window.innerHeight - EDGE - height;
+    const under = shown.bottom + GAP, over = shown.top - GAP - height;
+    at.style.top = `${under <= last ? under : over >= EDGE ? over : Math.max(EDGE, last)}px`;
+  }, [shown, data]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -169,34 +185,25 @@ export function LinkPreview({
 
   if (!shown || typeof document === "undefined") return null;
 
-  // Below the link, flipped above when it would run off the bottom; clamped to
-  // the viewport horizontally.
-  const rect = shown;
-  const gap = 6;
-  const below = rect.bottom + gap + CARD_EST_HEIGHT < window.innerHeight;
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - CARD_WIDTH - 8));
-  const style: React.CSSProperties = below
-    ? { left, top: rect.bottom + gap }
-    : { left, bottom: window.innerHeight - rect.top + gap };
+  const state = data?.status && data.kind !== "report" ? stateOfDocument({ kind: data.kind ?? "", status: data.status }) : undefined;
+  const left = Math.max(EDGE, Math.min(shown.left, window.innerWidth - CARD_WIDTH - EDGE));
 
   return createPortal(
-    <div id={tooltipId} role="tooltip" className="link-preview" style={style}>
+    <div id={tooltipId} ref={card} role="tooltip" className="dodd-link-card" style={{ left }}>
       {data === undefined ? (
-        <div className="link-preview-hint">Loading…</div>
+        <p data-part="hint">Loading…</p>
       ) : data === null ? (
-        <div className="link-preview-hint">Preview unavailable.</div>
+        <p data-part="hint">Preview unavailable.</p>
       ) : (
         <>
-          <div className="link-preview-meta">
-            {data.kind && <KindChip kind={data.kind} />}
-            {data.status && <StatusBadge status={data.status} />}
-            {data.date && <span className="link-preview-date">{data.date.slice(0, 10)}</span>}
+          <div data-part="facts">
+            {data.kind ? <Tag label={typeLabel(data.kind)} kind="kind" /> : null}
+            {state ? <Status kind={state.kind} label={state.label} /> : null}
+            {data.date ? <Time value={data.date.slice(0, 10)} now={new Date()} timeZone={timeZone} format="date" exact={false} /> : null}
           </div>
-          <div className="link-preview-title">{data.title}</div>
-          {data.supersededBy && (
-            <div className="link-preview-superseded">Superseded by {data.supersededBy.title}</div>
-          )}
-          {data.excerpt && <p className="link-preview-excerpt">{data.excerpt}</p>}
+          <p data-part="title">{data.title}</p>
+          {data.supersededBy ? <p data-part="replaced">Replaced by “{data.supersededBy.title}”</p> : null}
+          {data.excerpt ? <p data-part="text">{data.excerpt}</p> : null}
         </>
       )}
     </div>,

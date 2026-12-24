@@ -144,12 +144,12 @@
    Square shapes only: tags 3px, controls 5px, progress segments 1px.
    ============================================================= */
 
-/* ---- Tags of the pages that don't use the kit's Tag yet (.kind-chip, .status-badge, .pill) ----
+/* ---- Tags of the pages that don't use the kit's Tag yet (.pill, .s-chip) ----
    A tint fill, no border, a glyph and a mono 12px word. Todo neutral, Doing or
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
-.kind-chip, .status-badge, .pill, .s-chip, .tk-tag {
+.pill, .s-chip, .tk-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;
@@ -245,11 +245,6 @@
 .c-prog-legend [data-tone="waiting"] { color: var(--warn); }
 .c-prog-legend [data-tone="blocked"] { color: var(--danger); }
 .c-prog-legend [data-tone="total"] { color: var(--fg-3); margin-left: auto; }
-
-/* ---- Cached values and their Refresh (RefreshControl) ---- */
-.c-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-top: 8px; }
-.c-refresh-age { color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; min-width: 0; }
-.c-refresh-error { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-basis: 100%; margin: 0; color: var(--danger); font-size: 13px; }
 
 /* ---- Phone: the kit's controls are 44px targets (DESIGN.md, Phone) ---- */
 @media (max-width: 760px) {
