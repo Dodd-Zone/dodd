@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
-import { behindFunction, innerCommands, namedWords, namesSet, passesOn, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -722,16 +722,26 @@ function wildcard(name, dots) {
 const HOME_WORD_RE = /^(?:~|\$\{?(?:env:)?(?:HOME|USERPROFILE)\}?|%USERPROFILE%)(?=[\\/]|$)/i;
 const HERE_WORD_RE = /^(?:\$\{?PWD\}?|\$\(pwd\))(?=[\\/]|$)/i;
 const WS_WORD_RE = /^(?:\$\{?(?:env:)?DODD_HOME\}?|%DODD_HOME%)(?=[\\/]|$)/i;
+/** A variable that says where a harness keeps its settings, with or without a default value. */
+const SETTINGS_WORD_RE = new RegExp(String.raw`^(?:\$\{(?:env:)?(${HOME_NAMES.join("|")})(?::?[-=](?:[^{}]|\$\{[^{}]*\})*)?\}|\$(?:env:)?(${HOME_NAMES.join("|")})|%(${HOME_NAMES.join("|")})%)(?=[\\/]|$)`, "i");
+const USUAL_HOME = { CLAUDE_CONFIG_DIR: ".claude", CODEX_HOME: ".codex" };
+const settingsHome = (env) => (all, a, b, c) => {
+  const name = (a ?? b ?? c).toUpperCase();
+  return env[name] || path.join(os.homedir(), USUAL_HOME[name] ?? ".gemini");
+};
 /** A path word of a command with the names filled in that every shell knows, and a drive as Git Bash and WSL write it. A name in `own` was set by the command itself. */
-function shellPath(word, ws, own = new Set()) {
+function shellPath(word, ws, own = new Set(), env = {}) {
   const name = /^\$\{?(?:env:)?(\w+)/i.exec(word)?.[1];
-  const w = own.has(name) ? word : word.replace(HOME_WORD_RE, () => os.homedir()).replace(HERE_WORD_RE, ".").replace(WS_WORD_RE, () => ws);
+  const w = own.has(name) ? word : word.replace(HOME_WORD_RE, () => os.homedir()).replace(HERE_WORD_RE, ".").replace(WS_WORD_RE, () => ws).replace(SETTINGS_WORD_RE, settingsHome(env));
   return process.platform === "win32" ? w.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/") : w;
 }
 /** A path that isn't written out: a variable, a substitution or a pattern. */
 const UNREAD_RE = /[$`*?[\]{}]|%\w+%/;
 /** The state folder in a path whose beginning isn't known, with a variable right behind it. */
-const STATE_THEN_RE = /(?:^|[\\/])\.dodd[\\/]+[^\\/]*[$`]/i;
+const STATE_THEN_RE = /(?:^|[\\/])\.dodd[\\/]+([^\\/$`]*)[$`]/i;
+/** Can a name in the state folder that begins like this be one of the protected parts? */
+const STATE_PARTS = ["lessons", "knowledge-updates", "activation", "machine.yaml", "pack-grants.json", "project-grants.json", "locks", "decisions", "feedback"];
+const mayBePart = (start) => start !== undefined && STATE_PARTS.some((part) => part.startsWith(start.toLowerCase()));
 /** Programs that delete or move what the pipe before them lists. */
 const PIPE_REMOVES_RE = /^(?:rm|rmdir|mv|unlink|shred|remove-item|ri|del|rd|erase|move-item|mi|trash|rimraf)$/;
 /** One call's way to look up a path, for the texts it hands on as well: each path once. (A name that is a symbol doesn't go to the worker.) */
@@ -748,14 +758,23 @@ function lookFor(call, textOnly) {
     return looked.get(p);
   });
 }
+const isLink = (p) => {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
 /** Does a path end in the state folder? */
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
 /** A longer path to the folder a step runs in counts as one that isn't known. */
 const FOLDER_MAX = 260;
-const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|sl|chdir)$/;
+const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
 const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
+/** Code as an argument of an interpreter. */
+const CODE_ARG_RE = /\b(?:node|deno|bun|tsx|python3?|py|ruby|php|perl)(?:\.exe)?\s[^\n;|]*?-\w*[ecpr]\b|--(?:eval|print)\b/i;
 /** Claude Code's own command that switches the plugin off. */
 const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
 /** Programs that delete or move, in a text that couldn't be read to its end. */
@@ -797,8 +816,15 @@ function* writtenReasons(call, command, textOnly, filled) {
     return kinds.get(key);
   };
   /** The kind that writing `word` in this way reaches, or "". */
-  const reached = (word, how, dots, into = false, named = false) => {
-    const p = shellPath(word, ws, own);
+  /** A link is deleted as the name it has, not as what it points to. */
+  const linkKind = (full) => {
+    const place = foldCase(path.join(look(path.dirname(full)), path.basename(full)));
+    if (place === foldCase(path.resolve(stateDirOf(ws)))) return "folder";
+    const asLink = (p) => (p === full ? place : look(p));
+    return protectedKind(full, ws, cwd, asLink) || programKind(full, { ws, env, look: asLink, whole: true });
+  };
+  const reached = (word, how, dots, into = false, named = false, single = false) => {
+    const p = shellPath(word, ws, own, env);
     // A relative name doesn't name the installed Dodd because the step runs in it.
     const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? folders.filter((f) => !kindOf(f, false)) : folders;
     if (UNREAD_RE.test(p)) {
@@ -815,7 +841,7 @@ function* writtenReasons(call, command, textOnly, filled) {
         }
       }
       // A variable right behind .dodd may be any of its parts.
-      if (variable && !filled && (starts.includes(live) || STATE_THEN_RE.test(p))) return "folder";
+      if (variable && !filled && ((starts.includes(live) && mayBePart(/^[^$`%]*/.exec(name)[0])) || mayBePart(STATE_THEN_RE.exec(p)?.[1]))) return "folder";
       for (const f of dir ? from : []) {
         const kind = kindOf(path.resolve(f, dir), false);
         if (kind) return kind;
@@ -824,6 +850,11 @@ function* writtenReasons(call, command, textOnly, filled) {
     }
     for (const f of from) {
       const full = path.resolve(f, p);
+      if (single && !textOnly && how === "gone" && !/[\\/]$/.test(p) && isLink(full)) {
+        const kind = linkKind(full);
+        if (kind) return kind;
+        continue;
+      }
       const target = look(full);
       if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
       const kind = kindOf(full, how === "gone");
@@ -837,12 +868,20 @@ function* writtenReasons(call, command, textOnly, filled) {
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   let fewer = false;
+  let moved = null;
   for (const [i, step] of steps.entries()) {
     if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
     if (ends[i - 1] !== "|") {
       piped = [];
       fewer = false;
     }
+    // After `cd x || exit` it is only x.
+    if (moved && ends[i - 1] === "||" && /^\s*(?:exit|return)\b/.test(step)) {
+      all = moved;
+      folders = all;
+      continue;
+    }
+    moved = null;
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
@@ -855,13 +894,15 @@ function* writtenReasons(call, command, textOnly, filled) {
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
         const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
         folders = next;
+        moved = next;
         if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
         continue;
       }
       const dots = call.tool === "PowerShell" || program === "find";
       const writes = writtenWords(words);
+      const single = !words.some((w) => /^(?:-\w*r\w*|--recursive|\/{1,2}s)$/i.test(w));
       for (const { word, how, into } of writes) {
-        const kind = reached(word, how, dots, into);
+        const kind = reached(word, how, dots, into, false, single);
         if (kind) yield hit(kind, shown(step));
       }
       for (const word of namedWords(words)) {
@@ -885,6 +926,21 @@ function* writtenReasons(call, command, textOnly, filled) {
   for (const m of text.matchAll(CODE_WRITES_RE)) {
     const kind = reached(m[3], m[1] ? "gone" : "write", false);
     if (kind) yield hit(kind, shown(m[0]));
+  }
+  for (const code of [text, ...codeDocs(emptyMessages(command), call.tool === "PowerShell")]) {
+    // In the command itself only what an interpreter is given counts (-c, -e).
+    if (code === text && !CODE_ARG_RE.test(text)) continue;
+    const writes = codeWrites(code);
+    for (const { word, how } of writes) {
+      const kind = word.length < 1000 ? reached(word, how, false) : "";
+      if (kind) yield hit(kind, shown(word));
+    }
+    if (code === text) continue;
+    // A request: its address with the host, or in code that writes no file (else it can be the text of a source file).
+    for (const [re, kind, too] of [[ANSWER_ROUTE_RE, "answers"], [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
+      if (!re.test(code) || !sendsAnswer(code) || (too && !too.test(code))) continue;
+      if (!writes.length || new RegExp(`https?://[^\\s"'\`]*${re.source}`, "i").test(code)) yield hit(kind, wordsAt(code, re));
+    }
   }
   if (/\bgit\b/i.test(text) && /\b(?:clean|stash)\b/i.test(text)) {
     for (const { dir, sub, args } of findGitInvocations(text, { cwd })) {
@@ -938,6 +994,8 @@ function* givenReasons(call, command, filled, textOnly) {
   }
 }
 
+/** A longer command isn't read step by step; the git guard has the same limit. */
+const READ_MAX = 300_000;
 /** How many texts a call may hand on to be judged, and how long they may be together. */
 const GIVEN_MAX = 200;
 const GIVEN_TEXT_MAX = 400_000;
@@ -1326,9 +1384,20 @@ function* approvalReasons(call, textOnly = false) {
     }
     const trust = (SHELL_INDIRECT_RE.test(runs) && (trustWords(unquote(runs)) || trustWords(unquote(joined(runs))))) || inStep(whole, trustWords);
     if (trust && !relieved()) yield hit("trust", trust);
+    // Too long to be read step by step in time.
+    if (full.length > READ_MAX) {
+      yield* cutReasons(full);
+      return;
+    }
     try {
       const filled = call.given ? [] : withVariables(full);
       yield* writtenReasons(call, full, textOnly, filled.length > 0);
+      const blocks = powershellForm(withoutDocs(runs, powershell), powershell);
+      if (blocks) {
+        const forms = withVariables(blocks);
+        if (forms.cut) yield* cutReasons(runs);
+        for (const text of [blocks, ...forms]) yield* writtenReasons(call, text, textOnly, text === blocks && forms.length > 0);
+      }
       if (!call.given) yield* givenReasons(call, full, filled, textOnly);
     } catch (e) {
       // A long call that can't be read to its end is not done (inWorker). In a short one the text as it stands decides.

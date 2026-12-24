@@ -131,10 +131,11 @@ function fromProgram(words) {
       continue;
     }
     const name = programName(words[i]);
+    // Git Bash writes `cmd //c rmdir //s //q x\\y`.
     if (name === "cmd") {
       i++;
-      while (/^\/\w$/.test(words[i] ?? "")) i++;
-      break;
+      while (/^\/{1,2}\w$/.test(words[i] ?? "")) i++;
+      return words.slice(i).map((w) => w.replace(/\\+/g, "/"));
     }
     if (Object.hasOwn(WRAPPERS, name) && i + 1 < words.length) {
       i++;
@@ -174,10 +175,12 @@ export function simpleCommands(segment) {
 const SHELL_NAME = String.raw`(?:[\w./\\:-]*[\\/])?(?:(?:ba|z|da|k|a)?sh|powershell|pwsh|cmd|iex|invoke-expression|eval|source|wsl)(?:\.exe)?`;
 const TO_SHELL_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}(?=[\s;&|)]|$)`, "i");
 /** The quoted text a shell is given: `bash -c "..."`, `cmd /c "..."`, `eval '...'`. */
-const SHELL_ARG_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}\s+(?:[-/][\w-]+\s+)*("(?:[^"\\]|\\[\s\S])*"|'[^']*')`, "gi");
+const SHELL_ARG_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}\s+(?:(?:-|/{1,2})[\w-]+\s+)*("(?:[^"\\]|\\[\s\S])*"|'[^']*')`, "gi");
 const HEREDOC_RE = /<<-?[ \t]*(?:(['"])([A-Za-z_][\w.-]*)\1|(\\?)([A-Za-z_][\w.-]*))/y;
 /** A here-document that is only printed: the form in which a commit or PR text is handed over. */
 const PRINTED_RE = /^\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1[ \t]*\n[\s\S]*\n[^\S\n]*\2\s*$/;
+/** An interpreter that reads its code from the here-document or the pipe: `python - <<E`, `cat <<E | node`. */
+const INTERPRETS_RE = /(?:^|[\s;&|(\\/])(?:node|deno|bun|tsx|python3?|py|ruby|php|perl)(?:\.exe)?(?:\s+--?\w[\w=:.-]*)*(?:\s+-(?=\s|$)|\s*(?=$|<<|[|;&)>]))/i;
 /** How deep a command is read into itself, and how many commands inside one are. */
 const DEPTH_MAX = 200;
 const LEVELS_MAX = 8;
@@ -187,7 +190,7 @@ const INNER_MAX = 200;
  * Read `text` from `i` up to `closer` ("" the end, ")" of a substitution, '"' of a string, "body" a here-document whose
  * substitutions run) and return where that is. Into `found`: `subs`, the substitutions at this level; `shells`,
  * here-documents that a shell reads; `cuts`, the places of the other here-documents, which are only text; `docs`, the
- * places of all; `limit.cut`, set when it is nested too deep to be read.
+ * places of all; `codes`, those that an interpreter runs; `limit.cut`, set when it is nested too deep to be read.
  */
 function read(text, i, closer, found, ps, quiet = false, level = 0) {
   if (level > DEPTH_MAX) {
@@ -249,9 +252,11 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
           }
           const body = text.slice(from, to);
           if (closer === "") found.docs.push([from, next]);
-          if (TO_SHELL_RE.test(/[)}]\s*\|/.test(line) ? line : line.split(/;|&&|\|\|/).filter((part) => part.includes("<<")).join(";"))) {
+          const part = /[)}]\s*\|/.test(line) ? line : line.split(/;|&&|\|\|/).filter((s) => s.includes("<<")).join(";");
+          if (TO_SHELL_RE.test(part)) {
             if (!quiet) found.shells.push(body);
           } else {
+            if (!quiet && INTERPRETS_RE.test(part)) found.codes.push(body);
             found.cuts.push([from, to]);
             if (doc.runs) read(body, 0, "body", { ...found, cuts: [], docs: [] }, ps, quiet, level + 1);
           }
@@ -283,7 +288,7 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
 }
 
 const readAll = (text, powershell) => {
-  const found = { subs: [], shells: [], cuts: [], docs: [], limit: { cut: false } };
+  const found = { subs: [], shells: [], codes: [], cuts: [], docs: [], limit: { cut: false } };
   read(text, 0, "", found, powershell);
   return found;
 };
@@ -291,6 +296,9 @@ const without = (text, places) => places.sort((a, b) => b[0] - a[0]).reduce((kep
 
 /** The command without the texts of its here-documents; the rest of the line that begins one stays. */
 export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
+
+/** The code that a command gives to an interpreter in a here-document. */
+export const codeDocs = (text, powershell = false) => (text.includes("<<") ? readAll(text, powershell).codes : []);
 
 const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
 const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
@@ -373,7 +381,7 @@ const REF = String.raw`\$(?:\{[^{}\s]*\}|\((?:mktemp|pwd)\b[^()\n]*\)|(?![({]))`
 const VALUE = String.raw`(?:"(?:[^"$${"`"}]|${REF})*"|'[^']*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
 const SET_RE = new RegExp(String.raw`(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(${VALUE})(?=[\s;&|)}]|$)`, "g");
 const LOOP_RE = /\bfor(?:each)?[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;`()]+)(?=[;\n])/g;
-const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]([^{}$]*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
+const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]((?:[^{}$]|\$\w+|\$\{\w+\})*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
 const TEMP_RE = /^(?:TMPDIR|TEMP|TMP|RUNNER_TEMP)$/;
 /** How much text the filled in commands of one call may have together, and how many they may be. */
 const FILL_TEXT_MAX = 200_000;
@@ -407,6 +415,7 @@ export function withVariables(text) {
   const uses = (t, into = new Set()) => {
     for (const m of t.matchAll(NAME_RE)) {
       const name = m[1] ?? m[3];
+      if (m[2]?.includes("$")) uses(m[2], into);
       if (!values.has(name) || into.has(name)) continue;
       into.add(name);
       for (const v of values.get(name)) uses(v, into);
@@ -444,6 +453,7 @@ export function withVariables(text) {
     const fill = (t, depth, inside) => t.replace(NAME_RE, (ref, a, other, b) => {
       const name = a ?? b;
       if (inside === name || depth > 6) return other ?? ref;
+      if (other !== undefined && !values.has(name) && !TEMP_RE.test(name)) return fill(other, depth + 1, name);
       const value = chosen.get(name) ?? (values.has(name) ? undefined : other ?? (TEMP_RE.test(name) ? tmp : undefined));
       return value === undefined ? ref : fill(value, depth + 1, name);
     });
@@ -454,6 +464,136 @@ export function withVariables(text) {
       out.push(filled);
     }
   }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// PowerShell on one line
+// ---------------------------------------------------------------------------
+
+const CMDLET_RE = /\b(?:add|clear|copy|expand|foreach|get|join|move|new|out|remove|rename|resolve|set|test|where|write)-[a-z]{3,}/i;
+/** Options whose values are no path that is written. */
+const PS_VALUE_RE = /\s-(?:exclude|include|errora\w*|ea|encoding|value)[\s:]+(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+)(?:\s*,\s*(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+))*/iy;
+const PS_LIST_RE = /(?:^|[\n;])([^\n;|]*)\|\s*(?:foreach-object|foreach|%)\s*(?:-process\s*)?$/i;
+const PS_LOOP_RE = /\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n]*)\)\s*$/i;
+
+/** What a step of PowerShell lists: the words of `'a' 'b'`, the names in the folder of `Get-ChildItem x`. */
+function listed(step) {
+  const words = allWords(step.replace(/^[\s(@]+|[\s)]+$/g, "")).map((w) => w.replace(/^@?\(+|\)+$/g, ""));
+  const program = programName(words[0]);
+  if (program === "echo") return words.slice(1);
+  if (!/^(?:get-childitem|gci|ls|dir|get-item|gi)$/.test(program)) return /["']/.test(step) && !/-\w+/.test(words[0] ?? "") ? words : [];
+  const at = words.findIndex((w) => /^-filter$/i.test(w));
+  const filter = at > 0 ? words[at + 1] : "*";
+  const paths = words.filter((w, i) => i > 0 && !/^-/.test(w) && !(at > 0 && i === at + 1));
+  return /item$|^gi$/.test(program) && program !== "get-childitem" ? paths : (paths.length ? paths : ["."]).map((p) => (/[*?]/.test(p) ? p : `${p.replace(/\/+$/, "")}/${filter}`));
+}
+
+/**
+ * A PowerShell command with each block as steps of its own, lists without their commas, and the loops in the form that
+ * withVariables fills in: `foreach ($x in 'a','b') { }` and `'a','b' | ForEach-Object { $_ }`. "" for another shell's.
+ */
+export function powershellForm(command, powershell = false) {
+  if ((!powershell && !CMDLET_RE.test(command)) || !/[{,]/.test(command)) return "";
+  const text = command.replace(/\\/g, "/");
+  const blocks = [];
+  let out = "";
+  let count = 0;
+  // Only the end of what is written so far says where a block belongs.
+  const tail = () => out.slice(-2000);
+  const named = () => blocks.findLast((b) => b)?.name;
+  const loop = (name, values) => (values.length ? `\nfor ${name} in ${values.map((v) => (v.includes("'") ? v : `'${v}'`)).join(" ")}\n` : "\n");
+  const current = (s) => (named() ? s.replace(/\$_(?!\w)(?:\.(?:FullName|PSPath|Path)\b)?|\$\(\$_(?:\.(?:FullName|PSPath|Path))?\)/gi, () => `\${${named()}}`) : s);
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "`") {
+      out += text.slice(i, i + 2);
+      i++;
+    } else if (c === '"' || c === "'") {
+      const end = text.indexOf(c, i + 1);
+      if (end < 0) return "";
+      // A step that begins with a text only hands it on.
+      if (/(?:^|[\n;])[\s(@]*$/.test(tail())) out += "echo ";
+      const s = text.slice(i, end + 1);
+      out += c === '"' ? current(s) : s;
+      i = end;
+    } else if (c === "{") {
+      const list = /^\{(?:[^{}\s]*,[^{}\s]*)?\}/.exec(text.slice(i, i + 300))?.[0];
+      if (list) {
+        out += list;
+        i += list.length - 1;
+      } else if (/[$@]/.test(text[i - 1] ?? "")) {
+        const end = text.indexOf("}", i);
+        if (end < 0) return "";
+        out += text.slice(i, end + 1);
+        i = end;
+      } else {
+        const each = PS_LOOP_RE.exec(tail());
+        const piped = each ? null : PS_LIST_RE.exec(tail());
+        const name = piped ? `_ps${++count}` : "";
+        blocks.push(name ? { name } : null);
+        out += each ? loop(each[1], listed(each[2])) : piped ? loop(name, listed(current(piped[1]))) : "\n";
+      }
+    } else if (c === "}") {
+      blocks.pop();
+      out += "\n";
+    } else if (c === ",") out += " ";
+    else if (c === "$" && text[i + 1] === "_" && !/\w/.test(text[i + 2] ?? "")) {
+      const ref = /^\$_(?:\.(?:FullName|PSPath|Path)\b)?/i.exec(text.slice(i, i + 14))[0];
+      out += current(ref);
+      i += ref.length - 1;
+    } else {
+      PS_VALUE_RE.lastIndex = i;
+      const skipped = /\s/.test(c) && text[i + 1] === "-" ? PS_VALUE_RE.exec(text)?.[0] : "";
+      if (skipped) i += skipped.length - 1;
+      out += skipped ? " " : c;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// What code writes
+// ---------------------------------------------------------------------------
+
+const TEXT = String.raw`(["'\`])([^"'\`\n]+)\1`;
+const NAME = String.raw`([A-Za-z_]\w*)(?=\s*[,)])`;
+/** What deletes, moves or writes in code, with its path as the first thing in the brackets, or the second for a copy. */
+const CODE_FORMS = [
+  ["gone", String.raw`\b(?:rm|rmdir|unlink|rename|rmtree|removedirs|move)(?:Sync)?\(\s*`, ""],
+  ["gone", String.raw`\bos\.(?:remove|replace)\(\s*`, ""],
+  ["write", String.raw`\b(?:writeFile|appendFile)(?:Sync)?\(\s*`, ""],
+  ["write", String.raw`\b(?:shutil\.(?:copy2?|copyfile|copytree|move)|os\.(?:rename|replace)|(?:copyFile|cp|rename)(?:Sync)?)\(\s*[^,()\n]+,\s*`, ""],
+  ["write", String.raw`\bopen\(\s*`, String.raw`\s*,\s*(?:mode\s*=\s*)?["'][rbt]*[wax+]`],
+  ["gone", String.raw`\bPath\(\s*`, String.raw`\s*\)\.(?:unlink|rename|replace|rmdir)\(`],
+  ["write", String.raw`\bPath\(\s*`, String.raw`\s*\)\.(?:write_text|write_bytes|touch|open\(\s*["'][rbt]*[wax+])`],
+];
+const CODE_RES = CODE_FORMS.map(([how, before, after]) => [how, new RegExp(before + TEXT + after, "g"), new RegExp(before + NAME + after, "g")]);
+const METHOD_RE = /\b([A-Za-z_]\w*)\.(?:(unlink|rename|rmdir)|write_text|write_bytes)\(/g;
+const STRING_RE = new RegExp(TEXT, "g");
+
+/**
+ * The paths that code writes, deletes or moves: [{ word, how }]. For a path in a variable the texts that the variable
+ * gets in the code, also through others; when it gets none there, every text of the code.
+ */
+export function codeWrites(code) {
+  const out = [];
+  const texts = (s) => [...s.matchAll(STRING_RE)].map((m) => m[2]);
+  const given = (name, seen) => {
+    if (seen.has(name) || seen.size > 20) return [];
+    seen.add(name);
+    const lines = [...code.matchAll(new RegExp(String.raw`(?:(?<![\w.])${name}\s*=(?!=)|\bfor\s*\(?\s*(?:const |let |var )?${name}\s+(?:in|of)\s)([^\n;]*)`, "g"))].map((m) => m[1]);
+    if (!lines.length) return null;
+    return lines.flatMap((line) => [...texts(line), ...[...line.replace(STRING_RE, "").matchAll(/(?<![\w.])[A-Za-z_]\w*(?![\w(])/g)].flatMap((m) => given(m[0], seen) ?? [])]);
+  };
+  const byName = (name, how) => {
+    for (const word of given(name, new Set()) ?? texts(code)) out.push({ word, how });
+  };
+  for (const [how, literal, variable] of CODE_RES) {
+    for (const m of code.matchAll(literal)) out.push({ word: m[2], how });
+    for (const m of code.matchAll(variable)) byName(m[1], how);
+  }
+  for (const m of code.matchAll(METHOD_RE)) if (!/^(?:os|fs|fsp|shutil|promises)$/.test(m[1])) byName(m[1], m[2] ? "gone" : "write");
   return out;
 }
 
@@ -493,7 +633,7 @@ export function writtenWords(words) {
   add("write", written);
   const program = programName(words[0]);
   // cmd's own programs have options with a slash.
-  const isOption = (w) => /^-./.test(w) || (/^(?:rmdir|rd|del|erase|copy|xcopy|robocopy|move|mklink|md|mkdir)$/.test(program) && /^\/\w+(?::\S*)?$/.test(w));
+  const isOption = (w) => /^-./.test(w) || (/^(?:rmdir|rd|del|erase|copy|xcopy|robocopy|move|mklink|md|mkdir)$/.test(program) && /^\/{1,2}\w+(?::\S*)?$/.test(w));
   const has = (re) => args.some((w) => re.test(w));
   const after = (re) => {
     const at = args.findIndex((w) => re.test(w));
@@ -527,11 +667,11 @@ export function writtenWords(words) {
     add("gone", plain);
     put(to, "write");
   } else if (COPY.has(program)) {
-    const all = /^(?:rsync|robocopy|xcopy)$/.test(program) || has(/^-(?:\w*[rRa]\w*|-recursive|-archive)$|^-rec/i) || has(/^\/[se]$/i);
+    const all = /^(?:rsync|robocopy|xcopy)$/.test(program) || has(/^-(?:\w*[rRa]\w*|-recursive|-archive)$|^-rec/i) || has(/^\/{1,2}[se]$/i);
     const to = target();
     // What a mirror doesn't find in its source is deleted at the target.
-    if (has(/^--del(?:ete(?:-\w+)*)?$|^\/(?:mir|purge)$/i)) add("gone", [to]);
-    if (has(/^--remove-source-files$|^\/(?:mov|move)$/i)) add("gone", plain);
+    if (has(/^--del(?:ete(?:-\w+)*)?$|^\/{1,2}(?:mir|purge)$/i)) add("gone", [to]);
+    if (has(/^--remove-source-files$|^\/{1,2}(?:mov|move)$/i)) add("gone", plain);
     put(to, all ? "over" : "write");
   } else if (WRITE.has(program) || program === "mkdir" || program === "md") add("write", plain);
   else if (program === "mklink") add("write", plain.slice(0, 1));
@@ -577,13 +717,31 @@ const READS = new Set([
   "sha1sum", "sha256sum", "md5sum", "cksum", "du", "df", "tree", "realpath", "readlink", "dirname", "basename", "test", "[", "[[", "cd", "pushd", "popd", "pwd", "echo", "printf", "which", "whereis", "column", "paste", "fold", "base64", "gzip", "zcat", "bat", "code", "explorer", "open", "start",
   "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
+  "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "jsonlint", "markdownlint", "markdownlint-cli2",
   "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
+/** The options with which such a program writes what it names. */
+const WRITES_WITH = {
+  yq: /^(?:-\w*i\w*|--inplace)$/,
+  eslint: /^--fix$/,
+  markdownlint: /^--fix$/,
+  "markdownlint-cli2": /^--fix$/,
+  jsonlint: /^(?:-i|--in-place)$/,
+  awk: /^inplace$/,
+  gawk: /^inplace$/,
+  fd: /^(?:-[xX]|--exec(?:-batch)?)$/,
+};
+/** Does this program only read here? */
+function onlyReads(program, args) {
+  if (program === "prettier") return args.some((w) => /^(?:-c|--check|-l|--list-different)$/.test(w)) && !args.some((w) => /^(?:-w|--write)$/.test(w));
+  if (program === "gzip") return args.some((w) => /^(?:-\w*[clt]\w*|--stdout|--list|--test)$/.test(w));
+  return (READS.has(program) || READS_RE.test(program)) && !(Object.hasOwn(WRITES_WITH, program) && args.some((w) => WRITES_WITH[program].test(w)));
+}
 const READS_RE = /^(?:get|test|select|measure|format|join|resolve|split|compare|group|sort)-\w+$/;
 /** The programs of git that change no file of a folder they name. */
 const GIT_READS = new Set("log show diff status grep blame ls-files ls-tree ls-remote rev-parse rev-list cat-file check-ignore check-attr describe shortlog name-rev for-each-ref merge-base hash-object fetch remote branch config tag worktree add commit push archive bundle clone init version help count-objects reflog var diff-tree diff-index".split(" "));
 const GIT_VALUE_RE = /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/;
-const RUNNERS = new Set(["node", "tsx", "deno", "bun", "python", "python3", "py", "ruby", "php", "java", "npm", "pnpm", "yarn", ...["ba", "z", "da", "k", "a", ""].map((s) => `${s}sh`), "powershell", "pwsh", "source", "."]);
+const RUNNERS = new Set(["node", "tsx", "deno", "bun", "python", "python3", "py", "ruby", "php", "java", "npm", "pnpm", "yarn", "uv", "make", "playwright", ...["ba", "z", "da", "k", "a", ""].map((s) => `${s}sh`), "powershell", "pwsh", "source", "."]);
 
 /** The git command of a simple command: { sub, args, dir } (`dir`: its -C, or ""). */
 function gitOf(words) {
@@ -615,8 +773,9 @@ const RUNS_RE = /^(?:node|tsx|deno|bun|python3?|py|npm|pnpm|yarn|(?:ba|z)?sh|pws
  */
 export function namedWords(words) {
   const program = programName(words[0]);
-  if (READS.has(program) || READS_RE.test(program) || KNOWN.has(program)) return [];
   const { args } = argumentsOf(words);
+  if (program === "sort") return args.flatMap((w, i) => (/^(?:-o|--output)$/.test(w) ? [args[i + 1] ?? ""] : [/^(?:-o|--output=)(.+)$/.exec(w)?.[1] ?? ""])).filter(Boolean);
+  if (KNOWN.has(program) || onlyReads(program, args)) return [];
   if (program === "git") {
     const { sub, args: rest, dir } = gitOf(words);
     if (!sub || GIT_READS.has(sub) || (sub === "rm" && rest.includes("--cached")) || (sub === "stash" && /^(?:list|show)$/.test(rest[0] ?? ""))) return [];
