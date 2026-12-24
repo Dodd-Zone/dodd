@@ -136,7 +136,7 @@
   /* The names, the ids and what follows them start at two edges, not at three. */
   .dodd-task-settings .dodd-collection [data-part='handle'] { justify-content: start; width: 60px; }
   .dodd-task-settings .dodd-collection [data-part='name'] { flex-basis: calc(100% - 60px - var(--dodd-space-md)); }
-  .dodd-task-settings .dodd-collection [data-part='line'] > [data-part='error'] { padding-inline-start: calc(60px + var(--dodd-space-md)); }
+  .dodd-task-settings .dodd-collection [data-part='item']:has([data-part='handle']) :is([data-part='line'] > [data-part='error'], [data-part='replace']) { padding-inline-start: calc(60px + var(--dodd-space-md)); }
   .dodd-task-settings [data-part='line'] > [data-part='fields'] > [data-part='kind'] { flex: 1 1 calc(100% - 80px); }
   .dodd-trash > li { row-gap: 0; padding-block: var(--dodd-space-xs) var(--dodd-space-md); }
   .dodd-trash [data-part='what'] { flex: 0 1 auto; min-width: 0; }

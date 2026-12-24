@@ -655,7 +655,7 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     fs.mkdirSync(project, { recursive: true });
     fs.writeFileSync(path.join(project, "project.yaml"), "version: [\n");
     await go(url());
-    await page.getByText("Some project files can't be read, so the Project filter may miss a project. The tasks are all here.").first().waitFor();
+    await page.getByText("Some project files can't be read, so a task may be missing from a project or stand under its former name.").first().waitFor();
     await page.getByText("content/projects/broken-kite/project.yaml can't be read or has a mistake in it. Correct the file, then retry.").first().waitFor({ state: "attached" });
   } finally {
     fs.rmSync(project, { recursive: true, force: true });

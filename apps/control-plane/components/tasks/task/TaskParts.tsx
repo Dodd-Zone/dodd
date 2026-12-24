@@ -16,6 +16,9 @@ import { deleteTask, getTaskSessions, restoreFromTrash, type TaskSessionInfo } f
 
 type Props = { record: RecordView<TaskRecord>; level: 2 | 3 };
 
+/** Without a folder its log can't be read; the logs of Antigravity are never read for a title, so nothing is wrong there. */
+const nameOf = ({ title, where, agent }: TaskSessionInfo) => title ?? (where ? "Session without a title" : agent === "antigravity" ? "Antigravity session" : "Session with a title that can't be read");
+
 /** The newest first. Their titles come a moment later: reading them takes longer than the task. */
 export function TaskSessions({ record: { task }, ...at }: Props) {
   const ids = (task.sessions ?? []).slice(-10).reverse();
@@ -37,7 +40,7 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
           const lost = typeof found === "object" && !info;
           return (
             <li key={id}>
-              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info ? info.title ?? (info.where ? "Session without a title" : "Session with a title that can't be read") : `Session ${short}`} />}
+              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info ? nameOf(info) : `Session ${short}`} />}
               {info || lost ? <code>{info?.where ? `${info.where}:${short}` : short}</code> : null}
             </li>
           );

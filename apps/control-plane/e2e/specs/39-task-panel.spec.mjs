@@ -554,15 +554,15 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("Their titles can't be read now.").waitFor();
   const ids = await panel(page).locator(".dodd-task-links > li").filter({ hasText: /Session [0-9a-f]{8}/ }).allInnerTexts();
   assert.ok(ids.length && ids.every((text) => !/([0-9a-f]{8})[\s\S]*\1/.test(text)), ids.join(" | "));
-  // One whose log can't be read is not said to have no title.
+  // One whose log can't be read is not said to have no title, and one of Antigravity, whose logs have none for Dodd, not to have a fault.
   await page.unrouteAll();
   await page.route((u) => /^\/api\/tasks\/[^/]+\/sessions$/.test(u.pathname), async (route) => {
     const { sessions } = await (await route.fetch()).json();
-    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, where: _where, ...info }]) => [key, info])) } });
+    await route.fulfill({ json: { sessions: Object.fromEntries(Object.entries(sessions).map(([key, { title: _title, where: _where, ...info }], i) => [key, i ? info : { ...info, agent: "antigravity" }])) } });
   });
   await page.reload();
   await panel(page).getByRole("link", { name: "Session with a title that can't be read" }).first().waitFor();
-  assert.equal(await panel(page).getByText("Session without a title").count(), 0);
+  assert.deepEqual([await panel(page).getByText("Session without a title").count(), await panel(page).getByRole("link", { name: "Antigravity session" }).count()], [0, 1]);
   await page.goBack();
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);

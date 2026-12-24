@@ -31,7 +31,7 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     labels: labelChoices(rows),
     defaultProject: settings.defaultProject,
     problems: [
-      ...(identityError ? [{ text: "Some project files can't be read, so the Project filter may miss a project. The tasks are all here.", name: "content/projects", reason: projectFileFault(identityError) }] : []),
+      ...(identityError ? [{ text: "Some project files can't be read, so a task may be missing from a project or stand under its former name.", name: "content/projects", reason: projectFileFault(identityError) }] : []),
       ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses are used, so a status of your own for finished tasks counts as open, and numbers can be too high. Correct content/tasks/settings.yaml.", name: "content/tasks/settings.yaml", reason: error }] : []),
     ],
   };

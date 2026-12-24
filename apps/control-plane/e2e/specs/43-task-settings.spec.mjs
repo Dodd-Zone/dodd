@@ -92,6 +92,10 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   await says(page, "Used by 14 tasks");
   assert.equal(await form(page).getByRole("link", { name: "Used by 14 tasks" }).getAttribute("href"), "/tasks?status=blocked");
   assert.deepEqual([await names(page, "Status").nth(4).evaluate((e) => getComputedStyle(e).textDecorationLine), await form(page).getByText("14 tasks", { exact: true }).isVisible()], ["line-through", false], "it looks removed, and its number stands there once");
+  if (kind === "phone") {
+    const [name, under] = await form(page).getByRole("link", { name: "Used by 14 tasks" }).evaluate((e) => [e.closest("[data-part=item]").querySelector("[data-part=name]"), e].map((part) => part.getBoundingClientRect().x));
+    assert.ok(Math.abs(name - under) <= 1, `what stands under a removed status starts where its name does: ${name}, ${under}`);
+  }
   await form(page).getByRole("combobox", { name: "Replacement for Blocked" }).click();
   await page.getByRole("option", { name: "Waiting", exact: true }).click();
   await button(page, "Add priority").click();
