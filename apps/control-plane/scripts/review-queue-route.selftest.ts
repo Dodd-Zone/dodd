@@ -185,7 +185,7 @@ async function main() {
       "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "requestsFile", "scanViews", "sha256", "stateFile"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/project-context": ["openUpdates"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
-      "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/overview": ["SOURCE_GAPS", "sourcesShut"], "@/lib/data/contributions": ["contributions"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
+      "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/contributions": ["contributions", "SOURCE_GAPS", "sourcesShut"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
       "@/lib/review-reader": ["ReviewSources", "onlyUpdate", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"], "@/lib/roadmap-view": ["streamAnchor"],
       "@/lib/activation-view": ["KIND_WORD", "PROBLEM_WORD", "STATE_WORD", "approvalOf", "groupName"], "@/lib/pages/words": ["counted"],
@@ -1290,8 +1290,8 @@ async function main() {
   await check("settings and a pack's folder that can't be read are named, in the list and in the count: a request may wait unseen", async () => {
     const { recheckContributions } = await import("../lib/data/contributions");
     const clean = snapshot(), id = "inbound:feed/deploy-1", manifest = at("mods/feed/dodd.module.yaml");
-    const seen = async () => {
-      recheckContributions();
+    const seen = async (anew = true) => {
+      if (anew) recheckContributions();
       const lists = [await loadReviewQueue(), await loadReviewQueue({ inbound: "cached" })], item = await loadReviewItem(id);
       return [...lists.map((q) => [q.items.some((i) => i.id === id), q.partial, q.unread.map((u) => [u.source, u.reason])]), item.status === "unread" ? item.reason : item.status];
     };
@@ -1300,6 +1300,7 @@ async function main() {
     put("dodd.config.yaml", "moduleRoots: [mods\n");
     assert.deepEqual(await seen(), named("dodd.config.yaml can't be used, so the sources of the packs aren't known. Correct the file, then retry."));
     restore(clean);
+    assert.deepEqual(await seen(false), well, "repaired: the list isn't trusted any more, although it is younger than two seconds");
     put("mods/feed/dodd.module.yaml", "name: [");
     assert.deepEqual(await seen(), named("A module doesn't load as it should, so requests may be missing."));
     // A folder that may not be opened: its file isn't found, and asking for it is refused. Windows has no chmod, so the refusal is made up.
@@ -1315,7 +1316,20 @@ async function main() {
       fs.accessSync = access;
     }
     restore(clean);
-    assert.deepEqual(await seen(), well, "readable again: as before");
+    assert.deepEqual(await seen(false), well, "readable again: as before, at once");
+    // The right comes back while the sources answer: only the first look, before the feed is asked, is refused.
+    let first = true;
+    fs.accessSync = (file, mode) => {
+      if (first && path.resolve(String(file)) === path.resolve(manifest)) { first = false; throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }); }
+      access(file, mode);
+    };
+    try {
+      const q = await loadReviewQueue();
+      assert.deepEqual([first, q.partial, q.unread.map((u) => u.reason)], [false, true, ["The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry."]]);
+    } finally {
+      fs.accessSync = access;
+    }
+    assert.deepEqual(await seen(false), well);
   });
   await check("what an item and its actions read: missing, damaged and not allowed are told apart, nothing is written, and once it is fine again all is as before", async () => {
     const { rejectSeveral } = await import("../lib/review-decisions");

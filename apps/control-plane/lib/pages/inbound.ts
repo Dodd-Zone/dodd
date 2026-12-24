@@ -6,8 +6,7 @@ import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-
 import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
-import { contributions } from "@/lib/data/contributions";
-import { sourcesShut } from "@/lib/data/overview";
+import { contributions, sourcesShut } from "@/lib/data/contributions";
 import { taskStore } from "@/lib/data/tasks";
 import { ago } from "@/lib/format/display";
 import type { InboundTask } from "@/lib/inbound-task";

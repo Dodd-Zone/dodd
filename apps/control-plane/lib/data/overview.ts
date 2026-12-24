@@ -6,14 +6,13 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { isVolumeFolder } from "@dodd/core-lib";
 import { effectiveJob, isJobEnabled, isSeedRecord, jobSources, loadWorkspaceConfig, lockBusy } from "@dodd/jobs";
 import { getRoadmap, type ResolvedRoadmap } from "@dodd/roadmaps";
 import { addDays, categoryOfTask, isOpen } from "@dodd/tasks/derive";
 import type { LoadedSettings, Task } from "@dodd/tasks";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
-import { contributions } from "@/lib/data/contributions";
+import { contributions, shutModules } from "@/lib/data/contributions";
 import { loadFeed, type Feed, type FeedQuery, type FeedRow } from "@/lib/data/feed";
 import { packReleases } from "@/lib/data/install";
 import { listPacks } from "@/lib/data/packs";
@@ -194,38 +193,6 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
   const known = packs.map((p) => ({ label: p.label, release: releases.find((r) => same(r.dir, p.dir) && r.version && !r.tagsUnread) }));
   return { names: known.map((p) => p.label), behind: known.every((p) => p.release) ? known.flatMap((p) => (p.release!.newerRelease ? [`${p.label} ${p.release!.newerRelease}`] : [])) : null, partial: damaged || shut };
 }
-
-/** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
-export function shutModules(): boolean {
-  const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "");
-  return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
-    try {
-      return fs.readdirSync(root).filter((entry) => !isVolumeFolder(entry)).some((entry) => {
-        try {
-          fs.accessSync(path.join(root, entry, "dodd.module.yaml"), fs.constants.R_OK);
-          return false;
-        } catch (error) {
-          return !missing(error);
-        }
-      });
-    } catch (error) {
-      return !missing(error);
-    }
-  });
-}
-
-/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
- *  reads as none. Without this Inbound with no sources looks like one that never had any, and Review as if nothing waited. */
-export function sourcesShut(): string | null {
-  return configError() ? SOURCE_GAPS.settings : shutModules() ? SOURCE_GAPS.folder : null;
-}
-
-/** Why whole sources of Inbound may be missing, so that none of them can be named. */
-export const SOURCE_GAPS = {
-  settings: `${CONFIG} can't be used, so the sources of the packs aren't known. Correct the file, then retry.`,
-  folder: "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry.",
-  module: "A module doesn't load as it should, so requests may be missing.",
-};
 
 /** The record `state-backup` keeps of its last finished backup. */
 function readBackup(): OverviewHealth["backup"] {
