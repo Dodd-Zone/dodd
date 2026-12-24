@@ -57,7 +57,8 @@ async function main() {
     const feeds = (...on: string[]) => actionRights(accessRows([
       ...["project.feed.read", "project.trigger"].map((name) => ({ kind: "action" as const, name })), { kind: "feed" as const, name: "btc" }, { kind: "feed" as const, name: "eth" },
     ].map((c) => (on.includes(c.name) ? { ...c, state: "on" as const } : { ...c, state: "off" as const, reason: "not-granted" as const })), null))["project.feed.read"];
-    assert.deepEqual([feeds(), feeds("btc", "eth"), feeds("project.feed.read"), feeds("project.feed.read", "btc"), feeds("project.feed.read", "btc", "project.trigger")].map((f) => f!.rights), [0, 0, 1, 2, 2]);
+    assert.deepEqual([feeds(), feeds("btc", "eth"), feeds("project.feed.read"), feeds("project.feed.read", "btc"), feeds("project.feed.read", "btc", "project.trigger")].map((f) => f!.rights.join()),
+      ["", "", "action:project.feed.read", "action:project.feed.read,feed:btc", "action:project.feed.read,feed:btc"]);
     assert.equal(feeds()!.title, "Read feeds");
   });
 

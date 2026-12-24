@@ -83,12 +83,12 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
         <div data-part="words">{about}</div>
         <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} asking={asking} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -119,10 +119,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
     setMounted(true);
     return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); clearTimeout(silent.current); };
   }, []);
-  /** The action that was refused, and how much works through it as far as the page knows. It is said until that is more. */
-  const [refused, setRefused] = useState<{ action: string; rights?: number } | null>(null);
-  const { title = refused?.action, rights = 0 } = (refused && access?.[refused.action]) || {};
-  if (refused && access && refused.rights !== rights) setRefused(rights > (refused.rights ?? rights) ? null : { ...refused, rights });
+  /** The action that was refused, and what works through it as far as the page knows. It is said until something more does. */
+  const [refused, setRefused] = useState<{ action: string; rights?: string[] } | null>(null);
+  const { title = refused?.action, rights = [] } = (refused && access?.[refused.action]) || {};
+  if (refused && access && refused.rights?.join() !== rights.join()) setRefused(refused.rights && rights.some((id) => !refused.rights!.includes(id)) ? null : { ...refused, rights });
+  /** What the page says the app may do, and the actions whose refusal had it read again. */
+  const granted = useRef(access), reread = useRef(new Set<string>());
+  useEffect(() => { granted.current = access; }, [access]);
   /** One after the other: the first one is shown. */
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);
@@ -155,10 +158,16 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       ask({ kind: "request", id, action, input, digest: answer.digest, prompt: answer.prompt });
       return;
     }
-    if (!answer.ok && answer.code === "out-of-scope") setRefused({ action });
-    else if (answer.ok) setRefused((was) => (was?.action === action ? null : was));
+    if (!answer.ok && answer.code === "out-of-scope") {
+      setRefused({ action });
+      // The page may still say that it is granted. Once: an app that asks again and again must not have the page read each time.
+      if (granted.current?.[action]?.rights.length && !reread.current.has(action)) { reread.current.add(action); onRevoked(); }
+    } else if (answer.ok) {
+      setRefused((was) => (was?.action === action ? null : was));
+      reread.current.delete(action);
+    }
     reply(id, answer);
-  }, [artifact?.digest, projectKey, reply, ask]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
+  }, [artifact?.digest, projectKey, reply, ask, onRevoked]); // eslint-disable-line react-hooks/exhaustive-deps -- the digest is the artifact
 
   /** The answer to the first question. */
   const answered = (yes: boolean) => {
@@ -275,7 +284,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
             // The page names the version it speaks of, and another one is refused: after Back, or when the file changed on the way. So the page is read again, once.
             if (loads.current === 1) silent.current = setTimeout(() => { if (!port.current) onRefused(); }, REFUSED_MS);
             if (loads.current > 1) {
-              // Left its document: the channel and the owner's focus end with it.
+              // Left its document: the channel and the owner's focus end with it, and it isn't started again by itself.
+              clearTimeout(silent.current);
               port.current?.close(); port.current = null; live.current = false; focused.current = false;
               keep([]);
               failed("navigated");

@@ -163,11 +163,18 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   const table = `<dodd-table filter='Filter payouts'><table><thead><tr><th>Payout</th></tr></thead><tbody>${Array.from({ length: 80 }, (_, i) => `<tr><td>Payout ${i}</td></tr>`).join("")}</tbody></table></dodd-table>`;
   await shows("a filter in a long report", text(2500) + table + text(600));
   const filter = inside(page).getByRole("searchbox").or(inside(page).getByPlaceholder("Filter payouts")).first();
-  await filter.scrollIntoViewIfNeeded();
-  const top = async () => Math.round((await filter.boundingBox()).y), was = await top();
-  await filter.pressSequentially("Payout 7");
-  await rests("filtered");
-  assert.ok(Math.abs(await top() - was) < 8, `the filter stood at ${was} and is at ${await top()}`);
+  const stays = async (name, what, act) => {
+    await what.scrollIntoViewIfNeeded();
+    const top = async () => Math.round((await what.boundingBox()).y), was = await top();
+    await act();
+    await rests(name);
+    assert.ok(Math.abs(await top() - was) < 8, `${name}: it stood at ${was} and is at ${await top()}`);
+  };
+  await stays("filtered", filter, () => filter.pressSequentially("Payout 7"));
+  await shows("a fold in a long report", text(2500) + fold + text(600));
+  const summary = inside(page).locator("summary");
+  await stays("opened", summary, () => summary.press("Enter"));
+  await stays("closed", summary, () => summary.press("Enter"));
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
@@ -332,7 +339,16 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
     await may.getByText(`${2 - left} of 3 granted`).waitFor();
     assert.equal(await refused.count(), left, title);
   }
+  // Taken back there, and this page hasn't heard of it: the refusal has it read again, and it is said until it is granted anew.
+  const row = settings.locator("#pj-access").getByRole("listitem").filter({ hasText: "Read project tasks" });
+  await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
+  await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
+  await row.getByText("Not granted", { exact: true }).waitFor();
   await settings.close();
+  await inside(page).getByRole("button", { name: "Read a task" }).click();
+  await refused.waitFor();
+  await may.getByText("1 of 3 granted").waitFor();
+  assert.equal(await refused.count(), 1);
   // What was granted can't be read.
   const file = path.join(ws, ".dodd/project-grants.json"), good = fs.readFileSync(file);
   fs.writeFileSync(file, "{");

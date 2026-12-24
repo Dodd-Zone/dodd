@@ -8,6 +8,8 @@ import { toast } from "@/components/shell/ToastHost";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted } from "@/lib/pages/words";
 import { saveTaskSettings } from "@/lib/tasks-client";
+import { forgetTyped } from "@/lib/typed-text";
+import { typedFor } from "./form";
 import type { Removal } from ".";
 
 const NOWHERE = { value: "", label: "No project" };
@@ -27,6 +29,12 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
     return res.ok && !settings.error && !settings.projects.some((p) => p.key === key);
   }).catch(() => false);
 
+  /** What was typed for it and not saved goes too, so that a new project with this key doesn't show it. */
+  const left = () => {
+    forgetTyped(typedFor(key));
+    router.push("/projects");
+  };
+
   async function remove() {
     setBusy(true);
     setError(null);
@@ -42,11 +50,11 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       // A save goes through also when a task could not be moved: the answer names it.
       if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
       else toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
-      router.push("/projects");
+      left();
     } catch (err) {
       if (await gone()) {
         toast(`${name} was removed.${tasks && goal ? ` It is not known whether ${tasks === 1 ? "its task" : `all of its ${tasks} tasks`} moved to ${goal.name}: look in Tasks for what is still under ${name} or ${key}.` : ""}`, tasks && goal ? { tone: "error" } : undefined);
-        return router.push("/projects");
+        return left();
       }
       setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
       setBusy(false);
