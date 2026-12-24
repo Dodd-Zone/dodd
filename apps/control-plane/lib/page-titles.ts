@@ -140,7 +140,7 @@ export function documentTitle(path: string, query: TitleQuery = {}, named: Named
       const id = parts.slice(2).join("/");
       base = `${clip(nameOf(`${parts[1]}:${id}`) ?? id)} · Review`;
     }
-    else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
+    else if (seg[0] === "packs" && seg.length === 3) base = `${nameOf(`${parts[1]}/${parts[2]}`) ?? `${seg[2]} · ${seg[1]}`} · System`;
     else return NOT_FOUND_TITLES.page;
   }
   if (clean === "/tasks") {
@@ -158,7 +158,10 @@ export function documentTitle(path: string, query: TitleQuery = {}, named: Named
   return `${clip(nameOf(id) ?? open[1](id))} · ${base}`;
 }
 
-/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */
+/** What a page of a pack is called in a title: its own name and its pack's, each cut by itself. */
+export const packPageName = (page: string, pack: string) => `${clip(page)} · ${clip(pack)}`;
+
+/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title, and the names that are known already. */
 export function pageMeta(path: string, query: TitleQuery = {}, named: Named = null): Metadata {
   return { title: documentTitle(path, query, named) };
 }

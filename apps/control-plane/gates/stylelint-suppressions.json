@@ -48,11 +48,6 @@
       "count": 4
     }
   },
-  "apps/control-plane/app/styles/packs.css": {
-    "selector-disallowed-list": {
-      "count": 8
-    }
-  },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
       "count": 6

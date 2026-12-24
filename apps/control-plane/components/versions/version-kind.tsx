@@ -161,6 +161,7 @@ export const VERSION: RecordKind<VersionRecord, VersionRow> = {
         <div className="dodd-panel-section dodd-version-first">
           <Said version={version} away={at.level === 2} />
           {text ? <p className="dodd-version-text">{core ? text : inCode(text)}</p> : null}
+          {version.cards.length ? <p className="dodd-version-text">Overview has no cards of packs, so this pack&apos;s are shown nowhere: {version.cards.join(", ")}.</p> : null}
         </div>
         {core ? <Core version={version} {...at} /> : <Pack version={version} {...at} />}
       </>
