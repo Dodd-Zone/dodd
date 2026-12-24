@@ -21,8 +21,9 @@ export interface HealthCheck {
   more: number;
 }
 
-/** `checks`: those that may be incomplete, or could not run, for this reason. */
-export interface HealthUnread { source: string; reason: string; checks: CheckId[] }
+/** `source`: its title, or else `place`, which is a file or a folder below content/, or the short name of a group of checks.
+ *  `checks`: those that may be incomplete, or could not run, for this reason. */
+export interface HealthUnread { source: string; place: string; reason: string; checks: CheckId[] }
 
 export interface Health {
   checks: HealthCheck[];

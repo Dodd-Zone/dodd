@@ -143,7 +143,7 @@ flow("health.broken", desktop, async ({ page, go }) => {
   lock();
   try {
     await go(url());
-    await alert(page).getByText("Some of this page can't be read: missions").waitFor();
+    await alert(page).getByText("Some of this page can't be read: Missions").waitFor();
     await expectAll(page, WRONG.length);
     assert.deepEqual(await headers(page), ["Needs you · 2", "Agents can fix · 9", "For information · 3"], "all that stand under it, as in every list");
     await group(page, "Agents can fix").locator("summary").getByText("4 could not run").waitFor();

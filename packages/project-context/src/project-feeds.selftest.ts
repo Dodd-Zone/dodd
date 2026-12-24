@@ -1,7 +1,7 @@
 // Feeds, widgets and triggers (gh-contract 4.8, tests F1-F3) against a disposable
-// loopback server on an ephemeral port. A feed caches only a good JSON answer; every
-// failure caches nothing; a removed entry is revoked with no value; a header secret
-// reaches the server and nothing else.
+// loopback server on an ephemeral port. A feed caches only a good JSON answer; of a
+// failure only the reason is kept, never a value; a removed entry is revoked with no
+// value; a header secret reaches the server and nothing else.
 //
 //   node --import tsx src/project-feeds.selftest.ts
 import assert from "node:assert/strict";

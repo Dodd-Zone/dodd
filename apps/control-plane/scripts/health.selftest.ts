@@ -417,7 +417,7 @@ async function main() {
       assert.equal(byId(h, id).count, null, id);
       assert.match(byId(h, id).fixes, /You approve.*Review/, id);
     }
-    assert.deepEqual(h.unread, [{ source: "lessons", reason: "1 lesson isn't approved yet and wasn't checked.", checks: ["lessons-unverified", "lessons"] }]);
+    assert.deepEqual(h.unread, [{ source: "lessons", place: "lessons", reason: "1 lesson isn't approved yet and wasn't checked.", checks: ["lessons-unverified", "lessons"] }]);
     // With only a damaged lesson there is nothing to approve.
     const damagedOnly = read(workspace({ "CLAUDE.md": "Rules.\n", "content/vault/lessons/bad/README.md": "---\nid: [never closed\n---\n" }));
     assert.ok(!byId(damagedOnly, "lessons").fixes.includes("You approve"), byId(damagedOnly, "lessons").fixes);

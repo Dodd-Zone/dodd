@@ -222,7 +222,7 @@ flow("mission.page-unread", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await page.unroute("**/api/ties");
   await page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
   await go(url());
-  await page.getByText("Some of this page can't be read: What waits for you, Agents").waitFor();
+  await page.getByText("Some of this page can't be read: Waiting, Agents").waitFor();
   await section(page, "Tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).waitFor();
 });
 

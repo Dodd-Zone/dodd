@@ -18,6 +18,7 @@ import { discoverJobDefinitions } from "@dodd/jobs";
 import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
+import type { ContentModel } from "./content-model-defaults";
 import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
 import { reuseWhileUnchanged } from "./content-watch";
@@ -267,10 +268,11 @@ function scanReports(): Report[] {
 //
 // Classify a file by its path relative to the workspace root.
 // Returns { kind, ...kindFields } or null to skip.
-export function classifyItem(relPath: string): Classification | null {
+// A walk passes the model it began with: asking for it looks at content.yaml each time.
+export function classifyItem(relPath: string, model?: ContentModel): Classification | null {
   // The rules live in the content model (content.yaml, or lib/content-model-defaults.ts).
   // scripts/content-model-parity.ts checks them against the old hardcoded version.
-  return classifyPath(relPath) as Classification | null;
+  return classifyPath(relPath, model) as Classification | null;
 }
 
 export function buildItem(
@@ -327,7 +329,7 @@ export interface ItemScan {
   problems: ScanProblem[];
 }
 
-function walkMarkdownToItems(dir: string, relPrefix: string, acc: ItemScan): void {
+function walkMarkdownToItems(dir: string, relPrefix: string, acc: ItemScan, model: ContentModel): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -342,9 +344,9 @@ function walkMarkdownToItems(dir: string, relPrefix: string, acc: ItemScan): voi
     const relP = (relPrefix + "/" + entry.name).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-      walkMarkdownToItems(absP, relP, acc);
+      walkMarkdownToItems(absP, relP, acc, model);
     } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      const classification = classifyItem(relP);
+      const classification = classifyItem(relP, model);
       if (!classification) continue;
       const item = buildItem(absP, relP, classification);
       if (item) acc.items.push(item);
@@ -381,7 +383,8 @@ function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
   // relPrefix stays logical (the root name); the physical base is CONTENT_ROOT
   // for content dirs. Packs checked out outside the code root come last (their
   // job prompts, as ops-job items).
-  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan);
+  const model = contentModel();
+  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan, model);
   scan.items.sort((a, b) => {
     const d = (b.date || "").localeCompare(a.date || "");
     if (d !== 0) return d;

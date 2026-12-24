@@ -362,8 +362,12 @@ repeated reads cheap.
   - On Windows, a change event counts only if the file's modification time moved,
     because reads also raise events there. Elsewhere new rights of a file count too.
   - A dashboard write bumps the generation at once.
-- **Parsed documents** (`lib/data/doc-cache.ts`): keyed by path and modification
-  time, at most 4000.
+- **Parsed documents** (`lib/data/doc-cache.ts`): keyed by path and the file's
+  dates, size and number, at most 12,000. The startup code and the pages share
+  them.
+- **Read ahead after a start** (`lib/data/read-ahead.ts`, not in `next dev`): the
+  documents of the lists, then what Health needs, the tasks, the notes whole and
+  their links. In short pieces while no page is waited for.
 - **GitHub Inbound**: stale-while-revalidate.
   - Fresh results are kept for 60 seconds.
   - After that the last result is served at once and refreshed in the background.

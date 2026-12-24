@@ -199,7 +199,7 @@ export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (k
       tasks: files ? `${counted(files, "task file")} can't be read` : own && !own.tasksUnread ? "" : whyShort(unread.flatMap((u) => (u.source === "tasks" ? u.reason : []))),
       waiting: noWaiting ? "" : whyShort(own ? own.waitingUnread ?? [] : waiting.map((u) => u.reason)),
     },
-    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "What waits for you") : [])],
+    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "Waiting") : [])],
   };
 });
 

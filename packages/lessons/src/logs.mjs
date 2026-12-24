@@ -73,7 +73,7 @@ export function isSchema3Summary(head) {
 
 /** The log of every session folder that has one (session-roots.mjs), newest session first:
  *  its interaction-log.md, else its summary.md when that declares `schema: 3`. */
-export function listLogs(ws) {
+export function listLogs(ws, { headText = headOf } = {}) {
   const out = [];
   for (const s of listSessionFolders(path.join(ws, "content"))) {
     for (const name of ["interaction-log.md", "summary.md"]) {
@@ -84,7 +84,7 @@ export function listLogs(ws) {
       } catch {
         continue; // not in this session
       }
-      if (name === "summary.md" && !isSchema3Summary(headOf(file))) break;
+      if (name === "summary.md" && !isSchema3Summary(headText(file))) break;
       out.push({ file, rel: `${s.rel}/${name}`, mission: s.parent.slug, parent: s.parent, session: s.name, mtimeMs: st.mtimeMs, size: st.size });
       break;
     }

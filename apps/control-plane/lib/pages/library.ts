@@ -2,7 +2,7 @@
 
 import { displayTitle } from "@/lib/format/display";
 import { loadViewsConfig, readItems, type Item } from "@/lib/scan";
-import { placeOf } from "./library-fields";
+import { placeOf, shortName } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
 
 /** One row. There are thousands of them, so it holds only what the list and the head of the open document need. */
@@ -42,16 +42,20 @@ export const listed = (i: Item, missionProject: () => string | undefined): Liste
 
 export const loadLibraryPage = pageLoader("The library", { rows: [], headers: [] } as LibraryPage, () => {
   const { items, problems } = readItems();
-  const said = (header: boolean) => problems.filter((p) => Boolean(p.header) === header).map((p) => ({ name: placeOf(p.id), reason: p.reason, item: p.id.endsWith(".md") }));
-  const partial = said(false);
-  if (!items.length && partial.length) throw new Error(partial.map((p) => `${p.name}: ${p.reason}`).join(". "));
+  // The sentence names a document as the list does; its place and the reader's own words are in the fold.
+  const partial = problems.filter((p) => !p.header).map((p) => (p.id.endsWith(".md")
+    ? { name: shortName(p.id), reason: `${placeOf(p.id)}: ${p.reason}`, item: true }
+    : { name: placeOf(p.id), reason: p.reason, item: false }));
+  if (!items.length && partial.length) throw new Error(partial.map((p) => (p.item ? p.reason : `${p.name}: ${p.reason}`)).join(". "));
+  const damaged = new Map(problems.filter((p) => p.header).map((p) => [p.id, p.reason.replace(/[:.]$/, "")]));
+  const headers = items.filter((i) => damaged.has(i.id)).map((i) => ({ name: displayTitle(i), reason: `${placeOf(i.id)}: the lines between the two "---" at the top aren't valid YAML (${damaged.get(i.id)}).`, item: true }));
 
   const project = (item: Item) => item.project as string | undefined;
   const ofMission = new Map(items.filter((i) => i.kind === "mission" && project(i)).map((i) => [i.mission ?? i.slug, project(i)]));
   const rows = items.map((i) => listed(i, () => (i.mission ? ofMission.get(i.mission) : undefined)));
   const active = loadViewsConfig().find((v) => v.id === "missions-active")?.filter?.status;
   return {
-    rows, headers: said(true), active, partial,
+    rows, headers, active, partial,
     counts: { unread: rows.filter((r) => r.kind === "report" && !r.reviewed).length, active: active ? rows.filter((r) => r.kind === "mission" && r.status === active).length : null },
   };
 });
