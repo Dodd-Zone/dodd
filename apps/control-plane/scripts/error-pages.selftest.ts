@@ -41,7 +41,7 @@ void (async () => {
       "can't access property \"title\", task is undefined", "undefined is not an object (evaluating 'task.title')",
       "Boom", "Failed to fetch", "Loading chunk 12 failed.", "Rendered more hooks than during the previous render.", "Load failed (no answer)",
       "Expected at least one row", "Boom:\nat least one row is missing",
-    ]) assert.equal(messageOf(new Error(said)), said.replace("\n", " "), said);
+    ]) assert.equal(messageOf(new Error(said)), said.replaceAll("\n", " "), said);
   });
 
   check("a message ends at the first thing that could be data", () => {

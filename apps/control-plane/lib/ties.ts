@@ -1,5 +1,5 @@
 // What waits for the owner and which agents work, per project, mission and roadmap step, for the pages that show
-// "1 waiting" and "Agent working now" in their places (docs/dashboard.md, "Ties"). Pure and client-safe; the reads
+// "1 waiting" and "Agent working now" in their places (docs/dashboard/review.md). Pure and client-safe; the reads
 // are in lib/data/ties.ts.
 //
 // Nothing is guessed from a title:

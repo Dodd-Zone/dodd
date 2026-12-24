@@ -113,7 +113,7 @@ try {
     const r = loadLessons(ws, { useCache: false });
     check("a fresh workspace with lessons serves none of them", r.activation.status === "none" && r.activation.paused === 2 && r.lessons.length === 0, JSON.stringify(r.activation));
     const start = runHook("session-start", { session_id: "s-none", cwd: ws, source: "startup" });
-    check("session start says lessons are paused until the user approves the current set", start.status === 0 && !start.context.includes("Title alpha") && /lessons are paused on this machine/.test(start.context) && /Approve current lessons/.test(start.context), start.context);
+    check("session start says lessons are paused until the user approves the current set", start.status === 0 && !start.context.includes("Title alpha") && /lessons are paused on this machine/.test(start.context) && /"Approve current set"/.test(start.context), start.context);
     check("the paused line tells the agent to print the link and not to approve or migrate", /lessons\.mjs approve --print` ?;? ?never open it in their browser|lessons\.mjs approve --print`; never open it in their browser/.test(start.context) && /Do not try to approve them yourself or run the migration/.test(start.context), start.context);
     const p0 = runHook("prompt", { session_id: "s-none", cwd: ws, prompt: "anything" });
     check("no lesson is injected on a prompt while paused", !JSON.stringify(p0.out ?? "").includes("Title alpha"));
@@ -269,7 +269,7 @@ try {
     check("a damaged state serves no lessons, guards included", r.activation.status === "corrupt" && r.lessons.length === 0 && r.problems.filter((p) => p.id === "activations.json").length === 1, JSON.stringify(r.problems));
     check("a damaged state reports one clear problem, not one per lesson", !r.problems.some((p) => /no frontmatter/.test(p.errors.join())));
     const s = runHook("session-start", { session_id: "sx", cwd: xw, source: "startup" });
-    check("session start exits 0 with one warning and no lessons", s.status === 0 && /approval state .* is damaged/.test(s.context) && !s.context.includes("Title plain"), s.context);
+    check("session start exits 0 with one warning and no lessons", s.status === 0 && /approval state .* is damaged/.test(s.context) && /"Approve current set"/.test(s.context) && !s.context.includes("Title plain"), s.context);
     const t = runHook("tool", { session_id: "sx", cwd: xw, tool_name: "Bash", tool_input: { command: "rm -rf build" } });
     check("a guard lesson does not gate while the state is damaged", t.status === 0 && t.out?.hookSpecificOutput?.permissionDecision === undefined, JSON.stringify(t.out));
     check("approval refuses a damaged state and leaves the file unchanged", throws(() => approveLesson(xw, "plain", { expectedCurrentDigest: null, expectedApprovedDigest: null }), "corrupt") && fs.readFileSync(activationsFile(xw), "utf8") === "{ not json");

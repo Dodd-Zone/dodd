@@ -667,7 +667,7 @@ decision writes them.
   text the edit is made on.
 - When something differs, nothing is written and a `ShownStateError` says why: `changed`, or
   `decided` with the time. The dashboard's routes answer 409 with the same `reason`
-  (docs/dashboard.md, "Review").
+  ([dashboard/review.md](dashboard/review.md)).
 - An idea that became an issue or a task can still be marked as done. That is bound to the
   sent idea, with `shownDigest("sent-proposal", item)` as `expectedSent`: its text, its status
   and where it went.

@@ -1,7 +1,7 @@
 import "server-only";
 
 // What the "Technical details" of a new feedback report start with: Dodd's version, the system and the
-// packs. Only words that name no one (docs/dashboard.md, "Feedback"): no folder, no host or user name, and
+// packs. Only words that name no one (docs/dashboard/feedback.md): no folder, no host or user name, and
 // a pack that is not in the public catalog is counted, never named.
 
 import os from "node:os";

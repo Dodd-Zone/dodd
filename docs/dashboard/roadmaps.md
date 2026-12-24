@@ -5,10 +5,10 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
 and the status. The project's column and filter appear once a roadmap has a project. The list
-reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read.
+reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read, first with what to do, then what is wrong: "Correct the file, then retry." with the line for a damaged one, "Check the file, then retry." for one that is missing or can't be opened.
 
 What waits on you is not on the list: a roadmap's own page
-shows all of its own. It is owner actions plus open questions asked by the roadmap's
+shows all of its own. It is your steps plus open questions asked by the roadmap's
 tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for each stream card ("1
 decision for you") and the brief; a question belongs to the first stream whose step uses its
 task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);
@@ -33,7 +33,7 @@ stays. An unknown roadmap answers 404.
 The texts and titles of a roadmap's files stand without the marks of code, links and emphasis; a link's address stands in brackets behind
 its words (`lib/roadmap-words.ts`). Under "Next" and in its own sections they are formatted.
 
-Owner actions have no list on this page: they are in Review ("Owner actions of roadmaps"), where questions are answered too.
+Your steps have no list on this page: they are in Review ("Your roadmap steps"), where questions are answered too.
 
 Opening a roadmap only reads. A step's GitHub pull request links show the cached state from two files,
 `.dodd/cache/roadmap-prs.json` and the Inbound GitHub result, read by one reader (`@dodd/roadmaps/pr-states`): the newer

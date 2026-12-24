@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The dashboard in every state of the redesign's acceptance list, with made-up data (docs/dashboard.md, "Every state of a page").
+// The dashboard in every state of the redesign's acceptance list, with made-up data (docs/dashboard/tests.md, "Every state of a page").
 //
 //   node apps/control-plane/e2e/lab.mjs list                         every row with its states: ready, or what it waits for
 //   node apps/control-plane/e2e/lab.mjs check <rows> [<state>...]    is every state reached? No files. Two widths.
