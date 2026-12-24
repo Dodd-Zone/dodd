@@ -47,7 +47,7 @@ import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
-import { addModuleRoot } from './setup.mjs';
+import { addModuleRoot } from './lib/module-roots.mjs';
 import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
 import { clean, readRepository } from './lib/pack-trust-read.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
@@ -537,7 +537,7 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   const coreRoot = options.coreRoot;
   const coreVersion = readCoreVersion(coreRoot);
   const plan = o.cmd === 'add' ? planAdd({ coreRoot, dir: path.resolve(o.rest[0]), ...(options.sources ? { sources: options.sources } : {}) })
-    : planInstall({ coreRoot, coreVersion, id: o.rest[0], url: o.url, ...(options.sources ? { sources: options.sources } : {}) });
+    : planInstall({ coreRoot, coreVersion, id: o.rest[0], url: o.url, preview: !o.yes, ...(options.sources ? { sources: options.sources } : {}) });
   if (!plan.ok) { err(`${plan.code}: ${plan.message}`); return 1; }
   out(`${o.cmd === 'add' ? 'Register' : 'Install'} ${plan.repo} ${plan.version} (pack '${plan.id}') at ${path.join(plan.root, `${plan.repo}@${plan.version}`)}`);
   out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
@@ -557,8 +557,8 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   if (r.moduleRoot && fs.existsSync(path.join(r.dir, 'modules'))) {
     try {
       if (addModuleRoot(coreRoot, options.workspaceRoot, r.moduleRoot)) out(`Added ${r.moduleRoot} to moduleRoots in the workspace's dodd.config.yaml.`);
-    } catch {
-      out(`dodd.config.yaml could not be read, so it was not changed. Add these lines to it:\nmoduleRoots:\n  - ${r.moduleRoot}`);
+    } catch (e) {
+      out(`dodd.config.yaml could not be ${e.failed ?? 'read'}, so it was not changed. Replace the moduleRoots you have with:\nmoduleRoots:\n  - ${r.moduleRoot}`);
     }
   }
   return 0;

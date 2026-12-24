@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
-import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
 import { flipLink, readState, samePath, writeState } from './lib/versions.mjs';
 import { fetchTags, repoState } from './lib/releases.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
@@ -344,6 +344,12 @@ try {
   await applyMove(fxPlan(heldOrg), { ...heldOrg.opts, install: () => { throw new Error('fixture: pnpm failed'); }, fault: busy }).catch((e) => { first = e; });
   check('a failed clean-up keeps the first reason, names what stays and leaves it whole',
     /^fixture: pnpm failed; could not remove .*dodd-pack-fx\.git \(EPERM\)/.test(first?.message ?? '') && fs.existsSync(path.join(heldOrg.store, 'HEAD')), first?.message);
+  const both = orgWith('held release');
+  let second = null;
+  const heldRelease = (point) => { if (point === 'cleanup:release') throw Object.assign(new Error('held'), { code: 'EPERM' }); };
+  await applyMove(fxPlan(both), { ...both.opts, install: () => { throw new Error('fixture: pnpm failed'); }, fault: heldRelease }).catch((e) => { second = e; });
+  check('a release folder that stays is named together with its store',
+    /could not remove .*dodd-pack-fx@[\d.]+ \(EPERM\), .*dodd-pack-fx\.git: delete/.test(second?.message ?? ''), second?.message);
   const proto = planInstall({ ...heldOrg.opts, id: 'constructor', catalog });
   check('a name every object has is no pack', !proto.ok && proto.code === 'not-in-catalog', JSON.stringify(proto));
 
@@ -376,7 +382,7 @@ try {
     const to = (m) => said.push(m);
     const run = (...more) => packsMain(['install', 'workspace-automation', '--ws', o.opts.ws, '--core', o.core, '--port', String(listen), ...more], { out: to, err: to });
     const previewCode = await run();
-    const kept = fs.readdirSync(o.versions).filter((f) => f.startsWith('dodd-pack'));
+    const kept = fs.readdirSync(o.versions).filter((f) => f.includes('dodd-pack'));
     const code = await run('--yes');
     return { previewCode, kept, code, said: said.join('\n') };
   };
@@ -389,12 +395,18 @@ try {
   const after = fs.readFileSync(config, 'utf8');
   check('packs install writes moduleRoots itself and keeps the comments',
     w.code === 0 && yamlLib(CORE).parse(after).moduleRoots?.[0] === '../packages/dodd-pack-workspace-automation/modules' && after.includes('# a comment of the user'), `${after}\n${w.said}`);
+  // A preview clones under a name of its own, so a store an install begins meanwhile stays.
+  const beside = orgWith('preview beside an install');
+  const looked = planInstall({ ...beside.opts, id: 'workspace-automation', preview: true });
+  const begun = planInstall({ ...beside.opts, id: 'workspace-automation' });
+  discardPlan(looked);
+  check('a preview removes only its own store', looked.ok && begun.ok && looked.store !== begun.store && !fs.existsSync(looked.store) && fs.existsSync(begun.store), JSON.stringify({ looked, begun }));
   const unreadable = orgWith('config unreadable');
   const bad = 'moduleRoots: [\n';
   put(unreadable.opts.ws, 'dodd.config.yaml', bad);
   const u = await install(unreadable);
   check('a config that cannot be read is not touched, and both lines are printed',
-    u.code === 0 && fs.readFileSync(path.join(unreadable.opts.ws, 'dodd.config.yaml'), 'utf8') === bad && u.said.includes('moduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules'), `code ${u.code}: ${u.said.slice(-450)}`);
+    u.code === 0 && fs.readFileSync(path.join(unreadable.opts.ws, 'dodd.config.yaml'), 'utf8') === bad && u.said.includes('could not be read') && u.said.includes('Replace the moduleRoots you have with:\nmoduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules'), `code ${u.code}: ${u.said.slice(-450)}`);
 
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }

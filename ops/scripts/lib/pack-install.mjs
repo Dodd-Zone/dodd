@@ -100,7 +100,7 @@ function cloneUrl(coreRoot, entry, sources) {
  * picks the highest release on main whose manifest is this id, a pack API this core runs and a
  * host.core range holding `coreVersion`.
  */
-export function planInstall({ coreRoot, coreVersion, id, url = null, sources = TRUSTED_SOURCES, catalog = readCatalog() }) {
+export function planInstall({ coreRoot, coreVersion, id, url = null, sources = TRUSTED_SOURCES, catalog = readCatalog(), preview = false }) {
   const l = layout(coreRoot);
   if (!l.ok) return l;
   const entry = Object.hasOwn(catalog.packs, id) ? catalog.packs[id] : null;
@@ -110,12 +110,16 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   if (l.state.repos[repo]) return refuse('already-in-layout', `${repo} is already in the versions layout; update it with the updater`);
   const oldDir = fs.existsSync(link) ? link : null;
   if (oldDir && (isLink(oldDir) || fs.existsSync(path.join(oldDir, '.git')))) return refuse('use-add', `${oldDir} is ${isLink(oldDir) ? 'a link' : 'a Git checkout'}: register it with dodd packs add ${oldDir}`);
-  const store = path.join(l.root, `${repo}.git`);
+  // A preview that has to clone does it under a name of its own: an install that begins meanwhile
+  // never takes up a store the preview is about to remove.
+  const real = path.join(l.root, `${repo}.git`);
+  const store = preview && !fs.existsSync(real) ? path.join(l.root, `.gc-preview-${process.pid}-${repo}.git`) : real;
   const origin = url ?? cloneUrl(coreRoot, entry, sources);
   if (!origin && !fs.existsSync(store)) return refuse('needs-url', `the core's origin is not a trusted source, so the clone URL for ${repo} is unknown: pass --url`);
   const madeStore = !fs.existsSync(store);
   // Every address about to be used is a trusted source's before anything is fetched from it.
-  const stored = madeStore ? null : tryGit('--git-dir', store, 'config', '--get', 'remote.origin.url') ?? '';
+  const stored = madeStore ? null : tryGit('--git-dir', store, 'config', '--get-all', 'remote.origin.url') ?? '';
+  if (stored?.includes('\n')) return refuse('untrusted-origin', `${store} has more than one address; nothing was fetched: delete that folder and run this again`);
   for (const [whose, address] of [[`${store} fetches from`, stored], ['the address is', url ?? (madeStore ? origin : null)]]) {
     if (address === null) continue;
     const t = trustedOrigin(address, { sources });
@@ -194,12 +198,18 @@ function removeStore(store, fault = () => {}) {
 
 /** Remove the release folder and then the store, each only if this install made it. */
 function removeMade({ store, dir, made, fault }) {
+  // A folder that stays keeps its store: both are named, each by the name it has now.
+  const stays = (why) => {
+    const aside = path.join(path.dirname(dir), `.gc-${path.basename(dir)}-${process.pid}`);
+    return [`${fs.existsSync(dir) ? dir : aside} (${why})`, ...(made.store && fs.existsSync(store) ? [store] : [])];
+  };
   if (made.dir) {
     try {
+      fault?.('cleanup:release');
       const r = removeVersionDir(store, dir);
-      if (!r.removed) return [`${dir} (${r.why})`];
+      if (!r.removed) return stays(r.why);
     } catch (e) {
-      return [`${dir} (${e.code ?? e.message})`];
+      return stays(e.code ?? e.message);
     }
   }
   return made.store ? [removeStore(store, fault)] : [];

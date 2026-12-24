@@ -2419,11 +2419,13 @@ done as one update transaction of kind `install` that a failure or `upgrade.mjs 
   release folder prepared, and its covered bytes must equal the checkout's (local changes stop it).
 - `dodd packs install <id> [--url <clone url>]`: a pack named in `packages/core-lib/src/pack-catalog.json`
   (the generic Dodd packs; not a trust list). The clone URL is the core's origin with the
-  repository name replaced; a core whose origin is not `Dodd-Zone` needs `--url`. It installs the
-  highest release whose `host.core` holds the running core, verified as a release, and refuses
+  repository name replaced; a core without a Git origin (a release artifact) takes the address of the
+  catalog entry's trusted source. A core whose Git origin is not under `Dodd-Zone` needs `--url`, and the
+  address must be a trusted source. It installs the highest release whose `host.core` holds the
+  running core, verified as a release before and after its packages are installed, and refuses
   (`modules-missing`) when that release lacks a module the folder there has. A non-Git copy at
   `<org>/packages/<repo>` is replaced; with nothing there it is a fresh install, and the command
-  prints the `moduleRoots` line to add.
+  adds the `moduleRoots` entry to `dodd.config.yaml` itself (it prints the lines if it cannot).
 
 Both refuse while a dashboard of this org runs: one on `--port` (default `DODD_DASHBOARD_PORT`,
 else 38472) that serves this workspace or another workspace in the same org (they load the same

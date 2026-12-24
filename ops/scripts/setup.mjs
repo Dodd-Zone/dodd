@@ -23,12 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
 import { versionInfo } from './lib/versions.mjs';
+import { addModuleRoot } from './lib/module-roots.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
+export { addModuleRoot };
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 /** Owner decision Q4: the org folder when --org is not given (the npm CLI uses the same). */
 export const DEFAULT_ORG_NAME = 'dodd';
@@ -215,21 +217,6 @@ export function recordInstall(file, { org, ws, kind, version }, now = new Date()
 const recorded = (rec, org) => rec.installs.some((i) => sameOrg(i?.org, org));
 /** One org, by real path (a junction or an 8.3 name is the same org), without case on Windows. */
 const sameOrg = (a, b) => typeof a === 'string' && pathKey(realish(a)) === pathKey(realish(b));
-
-/** Add `entry` to moduleRoots in the workspace config, keeping its comments. */
-export function addModuleRoot(core, ws, entry) {
-  const file = path.join(ws, 'dodd.config.yaml');
-  const yaml = yamlLib(core);
-  const doc = yaml.parseDocument(fs.readFileSync(file, 'utf8'));
-  if (doc.errors.length) throw new Error(`${file} is not valid YAML`);
-  const roots = doc.get('moduleRoots');
-  if (roots?.items?.some((i) => (i.value ?? i) === entry)) return false;
-  if (roots === null) doc.delete('moduleRoots'); // the key with nothing under it
-  doc.addIn(['moduleRoots'], entry);
-  doc.get('moduleRoots').flow = false;
-  writeAtomic(file, doc.toString());
-  return true;
-}
 
 function defaultRunner(file, args, { env, capture = false }) {
   const r = spawnSync(process.execPath, [file, ...args], { env, encoding: 'utf8', windowsHide: true, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });

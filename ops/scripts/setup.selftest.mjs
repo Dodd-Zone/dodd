@@ -247,6 +247,43 @@ async function main() {
   assert.ok(!fs.existsSync(org8), 'an unknown pack id is refused before anything is written');
   addModuleRoot(core, path.join(org6, 'dodd'), '../packages/dodd-pack-github/modules');
   assert.equal(addModuleRoot(core, path.join(org6, 'dodd'), '../packages/dodd-pack-github/modules'), false, 'added once');
+  // No key, and a key with nothing under it: both get a list.
+  for (const [name, before] of [['no key', '# mine\nidentity:\n  name: Ada\n'], ['empty key', 'moduleRoots:\nidentity:\n  name: Ada\n'], ['empty file', '']]) {
+    const dir = path.join(tmp, `roots ${name}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dodd.config.yaml'), before);
+    assert.equal(addModuleRoot(core, dir, '../packages/x/modules'), true, name);
+    assert.deepEqual(yaml.parse(fs.readFileSync(path.join(dir, 'dodd.config.yaml'), 'utf8')).moduleRoots, ['../packages/x/modules'], name);
+  }
+  const crlf = path.join(tmp, 'roots crlf');
+  fs.mkdirSync(crlf, { recursive: true });
+  fs.writeFileSync(path.join(crlf, 'dodd.config.yaml'), '# mine\r\nmoduleRoots:\r\n  - a\r\n');
+  addModuleRoot(core, crlf, '../packages/x/modules');
+  assert.equal(fs.readFileSync(path.join(crlf, 'dodd.config.yaml'), 'utf8'), '# mine\r\nmoduleRoots:\r\n  - a\r\n  - ../packages/x/modules\r\n', 'CRLF kept');
+  // A link is written through, and the file keeps its rights (links need a right Windows often lacks).
+  const linked = path.join(tmp, 'roots linked');
+  fs.mkdirSync(linked, { recursive: true });
+  const target = path.join(tmp, 'roots target.yaml');
+  fs.writeFileSync(target, 'moduleRoots: []\n', { mode: 0o600 });
+  fs.chmodSync(target, 0o600);
+  let canLink = true;
+  try { fs.symlinkSync(target, path.join(linked, 'dodd.config.yaml'), 'file'); } catch (e) { if (e.code !== 'EPERM') throw e; canLink = false; }
+  if (canLink) {
+    addModuleRoot(core, linked, '../packages/x/modules');
+    assert.ok(fs.lstatSync(path.join(linked, 'dodd.config.yaml')).isSymbolicLink(), 'still a link');
+    assert.match(fs.readFileSync(target, 'utf8'), /packages\/x\/modules/);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(target).mode & 0o777, 0o600, 'rights kept');
+  }
+  // Reading and writing fail with their own word, and the file stays.
+  const stuck = path.join(tmp, 'roots stuck');
+  fs.mkdirSync(stuck, { recursive: true });
+  const stuckFile = path.join(stuck, 'dodd.config.yaml');
+  fs.writeFileSync(stuckFile, 'moduleRoots: [\n');
+  assert.throws(() => addModuleRoot(core, stuck, '../packages/x/modules'), (e) => e.failed === 'read');
+  fs.writeFileSync(stuckFile, 'moduleRoots: []\n');
+  fs.mkdirSync(`${stuckFile}.${process.pid}.tmp`); // the write cannot make its temp file
+  assert.throws(() => addModuleRoot(core, stuck, '../packages/x/modules'), (e) => e.failed === 'written');
+  assert.equal(fs.readFileSync(stuckFile, 'utf8'), 'moduleRoots: []\n');
   const cfg6 = read(org6, 'dodd', 'dodd.config.yaml');
   assert.deepEqual(yaml.parse(cfg6).moduleRoots, ['../packages/dodd-pack-github/modules']);
   assert.match(cfg6, /# Extra module roots/, 'comments survive');
