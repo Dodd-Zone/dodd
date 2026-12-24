@@ -5,7 +5,7 @@
 // written by the server, so both renders agree. Styles: app/styles/components.css.
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -19,14 +19,12 @@ export function RefreshControl({ summary, url, body, label }: {
   label: string;
 }) {
   const router = useRouter();
-  const [sending, setSending] = useState(false);
-  const [rendering, startTransition] = useTransition();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const busy = sending || rendering;
 
   async function refresh() {
-    setSending(true);
+    setBusy(true);
     setError(null);
     setNote(null);
     try {
@@ -34,11 +32,11 @@ export function RefreshControl({ summary, url, body, label }: {
       const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string };
       if (answer.error || !res.ok) setError(answer.error ?? `Refresh failed (HTTP ${res.status}).`);
       setNote(answer.note ?? null);
-      await refreshWhenBack({ refresh: () => startTransition(() => router.refresh()) }, true);
+      await refreshWhenBack(router, true);
     } catch {
       setError("Refresh failed: the dashboard did not answer.");
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   }
 

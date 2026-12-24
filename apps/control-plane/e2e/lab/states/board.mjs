@@ -46,6 +46,7 @@ export const P08 = {
     "unknown-record": "the same as P05 unknown-record: the panel is the list's",
     long: {
       change: ({ ws }) => writeTask(ws, 900, { key: "LONGESTKEY-10452", title: `${"A title that goes on for as long as anybody could type it ".repeat(2)}${"without-a-place-to-break-".repeat(4)}`, project: "ATLAS", due: 1, priority: "p1", status: "waiting", waiting_on: `the answer of a vendor ${"about-their-retry-window-".repeat(3)}` }),
+      act: ({ page }) => page.getByText("LONGESTKEY-10452").scrollIntoViewIfNeeded(), // its column is beside the window on a phone
       expect: ["LONGESTKEY-10452", "Waiting on the answer of a vendor"],
     },
     one: { write: (kit) => { config(kit); writeTask(kit.ws, 1, { title: "The only task there is" }); }, expect: "The only task there is", never: "Audit idempotency key" },

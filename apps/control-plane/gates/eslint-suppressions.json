@@ -342,14 +342,6 @@
       "count": 8
     }
   },
-  "apps/control-plane/components/shell/Palette.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
     "dodd/legacy-class": {
       "count": 15
@@ -369,41 +361,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/PathList.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/PathPicker.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 10
-    },
-    "dodd/raw-input": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/ProjectDot.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskSettingsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 62
-    },
-    "dodd/raw-button": {
-      "count": 14
-    },
-    "dodd/raw-input": {
-      "count": 7
     }
   },
   "apps/control-plane/components/ui/Chips.tsx": {
