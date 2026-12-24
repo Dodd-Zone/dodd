@@ -471,7 +471,8 @@ export function withVariables(text) {
 // PowerShell on one line
 // ---------------------------------------------------------------------------
 
-const CMDLET_RE = /\b(?:add|clear|copy|expand|foreach|get|join|move|new|out|remove|rename|resolve|set|test|where|write)-[a-z]{3,}/i;
+/** What only PowerShell writes like this: a cmdlet, a block behind brackets or a pipe, a list of files to delete. */
+const CMDLET_RE = /[^(]\)\s*\{|\|\s*(?:%|foreach)\s*\{|\b(?:ri|rm|rd|rmdir|del|erase)\s[^\n;|]*,|\b(?:add|clear|copy|expand|foreach|get|join|move|new|out|remove|rename|resolve|set|test|where|write)-[a-z]{3,}/i;
 /** Options whose values are no path that is written. */
 const PS_VALUE_RE = /\s-(?:exclude|include|errora\w*|ea|encoding|value)[\s:]+(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+)(?:\s*,\s*(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+))*/iy;
 const PS_LIST_RE = /(?:^|[\n;])([^\n;|]*)\|\s*(?:foreach-object|foreach|%)\s*(?:-process\s*)?$/i;
@@ -572,28 +573,64 @@ const CODE_RES = CODE_FORMS.map(([how, before, after]) => [how, new RegExp(befor
 const METHOD_RE = /\b([A-Za-z_]\w*)\.(?:(unlink|rename|rmdir)|write_text|write_bytes)\(/g;
 const STRING_RE = new RegExp(TEXT, "g");
 
+/** Where the texts of a piece of code stand: code in them is only a text, for example what a script puts into a source file. */
+function textPlaces(code) {
+  const places = [];
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c !== "'" && c !== '"' && c !== "`") continue;
+    const three = c !== "`" && code.startsWith(c.repeat(3), i);
+    let end = i + (three ? 3 : 1);
+    if (three) end = code.indexOf(c.repeat(3), end);
+    else while (end < code.length && code[end] !== c && (c === "`" || code[end] !== "\n")) end += code[end] === "\\" ? 2 : 1;
+    // One that doesn't end is an apostrophe in a comment.
+    if (end < 0 || end >= code.length || (!three && code[end] !== c)) continue;
+    places.push([i, end]);
+    i = three ? end + 2 : end;
+  }
+  return places;
+}
+/** A path that is put together: a part of it alone says nothing. */
+const JOINS_RE = /\b(?:join|resolve|joinpath)\(|\+|["'`)]\s*\/|\/\s*["'`]|\$\{/;
+
 /**
- * The paths that code writes, deletes or moves: [{ word, how }]. For a path in a variable the texts that the variable
- * gets in the code, also through others; when it gets none there, every text of the code.
+ * The paths that code writes, deletes or moves: [{ word, how, named }]. For a path in a variable (`named`) the texts that
+ * the variable gets in the code, also through others; when it gets none there, every text of the code. `plain`: the code
+ * stands by itself, so what is inside a text of it isn't code.
  */
-export function codeWrites(code) {
+export function codeWrites(code, plain = false) {
   const out = [];
-  const texts = (s) => [...s.matchAll(STRING_RE)].map((m) => m[2]);
+  const places = plain ? textPlaces(code) : [];
+  const isCode = (m) => {
+    let [low, high] = [0, places.length];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (places[mid][1] < m.index) low = mid + 1;
+      else high = mid;
+    }
+    return !(places[low] && places[low][0] < m.index);
+  };
+  /** The texts of one line of one path in a part of the code. */
+  const texts = (s, from) => {
+    const joined = JOINS_RE.test(s);
+    const all = plain ? places.filter(([a]) => a >= from && a < from + s.length).map(([a, b]) => code.slice(a, b).replace(/^["'`]{3}|^["'`]/, "")) : [...s.matchAll(STRING_RE)].map((m) => m[2]);
+    return all.filter((w) => !/\n/.test(w)).filter((w) => /\w/.test(w) && (!joined || /[^\\/][\\/]/.test(w)));
+  };
   const given = (name, seen) => {
     if (seen.has(name) || seen.size > 20) return [];
     seen.add(name);
-    const lines = [...code.matchAll(new RegExp(String.raw`(?:(?<![\w.])${name}\s*=(?!=)|\bfor\s*\(?\s*(?:const |let |var )?${name}\s+(?:in|of)\s)([^\n;]*)`, "g"))].map((m) => m[1]);
+    const lines = [...code.matchAll(new RegExp(String.raw`(?:(?<![\w.])${name}\s*=(?!=)|\bfor\s*\(?\s*(?:const |let |var )?${name}\s+(?:in|of)\s)([^\n;]*)`, "g"))].filter(isCode).map((m) => [m[1], m.index + m[0].length - m[1].length]);
     if (!lines.length) return null;
-    return lines.flatMap((line) => [...texts(line), ...[...line.replace(STRING_RE, "").matchAll(/(?<![\w.])[A-Za-z_]\w*(?![\w(])/g)].flatMap((m) => given(m[0], seen) ?? [])]);
+    return lines.flatMap(([line, from]) => [...texts(line, from), ...[...line.replace(STRING_RE, "").matchAll(/(?<![\w.])[A-Za-z_]\w*(?![\w(])/g)].flatMap((m) => given(m[0], seen) ?? [])]);
   };
   const byName = (name, how) => {
-    for (const word of given(name, new Set()) ?? texts(code)) out.push({ word, how });
+    for (const word of new Set(given(name, new Set()) ?? texts(code, 0))) out.push({ word, how, named: true });
   };
   for (const [how, literal, variable] of CODE_RES) {
-    for (const m of code.matchAll(literal)) out.push({ word: m[2], how });
-    for (const m of code.matchAll(variable)) byName(m[1], how);
+    for (const m of code.matchAll(literal)) if (isCode(m)) out.push({ word: m[2], how });
+    for (const m of code.matchAll(variable)) if (isCode(m)) byName(m[1], how);
   }
-  for (const m of code.matchAll(METHOD_RE)) if (!/^(?:os|fs|fsp|shutil|promises)$/.test(m[1])) byName(m[1], m[2] ? "gone" : "write");
+  for (const m of code.matchAll(METHOD_RE)) if (isCode(m) && !/^(?:os|fs|fsp|shutil|promises)$/.test(m[1])) byName(m[1], m[2] ? "gone" : "write");
   return out;
 }
 

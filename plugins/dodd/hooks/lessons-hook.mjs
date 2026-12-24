@@ -930,9 +930,11 @@ function* writtenReasons(call, command, textOnly, filled) {
   for (const code of [text, ...codeDocs(emptyMessages(command), call.tool === "PowerShell")]) {
     // In the command itself only what an interpreter is given counts (-c, -e).
     if (code === text && !CODE_ARG_RE.test(text)) continue;
-    const writes = codeWrites(code);
-    for (const { word, how } of writes) {
-      const kind = word.length < 1000 ? reached(word, how, false) : "";
+    const writes = codeWrites(code, code !== text);
+    // It isn't known in which of the folders the code runs.
+    folders = all;
+    for (const { word, how, named } of writes) {
+      const kind = word.length < 1000 ? reached(word, named && !STATE_END_RE.test(word) ? "write" : how, false, false, true) : "";
       if (kind) yield hit(kind, shown(word));
     }
     if (code === text) continue;
