@@ -17,19 +17,21 @@ import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, how many with the same words there were before it, and whether its answer was lost. */
-const NONE = { text: "", tab: "", since: 0, before: 0, lost: false };
+/** A comment on its way: from which tab and since when, the time of the reading it was written beside, and whether its answer was lost. */
+const NONE = { text: "", tab: "", since: 0, seen: "", lost: false };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
   const [text, setText] = useTyped(`comment:${task.id}`, "");
   const [out, setOut] = useTyped(`comment-out:${task.id}`, NONE);
-  const same = (words: string) => (comments ?? []).filter((c) => c.author.kind === "me" && c.text === words).length;
+  /** One was not saved, and its text is in the field again: kept with the text, for the task opened again and for another tab. */
+  const [back, setBack] = useTyped(`comment-back:${task.id}`, false);
   const now = Math.max(Date.parse(asOf), ...(comments ?? []).map((c) => Date.parse(c.at) || 0));
 
   /** Back into the field, before what was typed since. */
   const putBack = (sent: string) => {
     setOut(NONE);
+    setBack(true);
     setText((since) => (since.trim() ? `${sent}\n\n${since}` : sent));
   };
   const record = useContext(RecordContext);
@@ -55,7 +57,8 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       return () => clearTimeout(later);
     }
     if (answered !== out.since || !current || !comments) return;
-    if (same(out.text) > out.before) {
+    // By its time: an older one with the same words is another one, also where the list couldn't be read when this one was sent.
+    if (comments.some((c) => c.author.kind === "me" && c.text === out.text && c.at >= out.seen)) {
       setOut(NONE);
       forget(); // the answer was lost, not the comment
     } else putBack(out.text);
@@ -67,8 +70,9 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     if (!words) return;
     const since = Date.now();
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since, before: same(words), lost: false });
+    setOut({ text: words, tab: tabId(), since, seen: asOf, lost: false });
     setText("");
+    setBack(false);
     let refused = false;
     const sent = await change(
       () => addTaskComment(task.id, words).catch((err: unknown) => {
@@ -107,7 +111,11 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
       <div className="dodd-task-form">
         <Field label="Add a comment">
           <Textarea
-            rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text} onChange={(e) => setText(e.target.value)}
+            rows={Math.min(8, Math.max(2, text.split("\n").length))} value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (!e.target.value.trim()) setBack(false);
+            }}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault();
@@ -116,7 +124,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
             }}
           />
         </Field>
-        {error && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
+        {back && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved${error ? `: ${error.replace(/\.$/, "")}` : ""}. Your text is in the field again.`} /> : null}
         <div><Button busy={Boolean(out.text) && !unknown} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
       </div>
     </PanelSection>

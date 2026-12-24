@@ -319,6 +319,10 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await panel(page).getByText(/Not saved: The file is locked/).waitFor();
   assert.equal(await comment(page).inputValue(), "Half a sentence\n\nAnd one more");
   await page.unroute(at);
+  // The task opened again still says so.
+  await page.reload();
+  await panel(page).getByText("Not saved. Your text is in the field again.").waitFor();
+  assert.equal(await comment(page).inputValue(), "Half a sentence\n\nAnd one more");
   // Written, and only its answer is lost: it is in the list, once, and nobody is told that it was not saved.
   await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
   await comment(page).press("Control+Enter");
@@ -354,6 +358,14 @@ flow("task.comment-lost", desktop, async ({ page, go }) => {
       if (!globalThis.holding) globalThis.letGo();
     };
     performance.now = () => now() + (globalThis.holding ? (ahead += 3) : ahead); // a turn is over after one thing
+    // The readings that the page has gone through, with all that follows from them at once.
+    const { json } = Response.prototype;
+    globalThis.readings = 0;
+    Response.prototype.json = async function () {
+      const all = await json.call(this);
+      if (this.url.includes("/api/tasks/record")) setTimeout(() => { globalThis.readings++; }, 0);
+      return all;
+    };
   });
   const gate = () => { let open; const opened = new Promise((done) => { open = done; }); return { open, opened }; };
   const at = (u) => u.pathname === `/api/tasks/${id("ATLAS-160")}/comments`, record = (u) => u.pathname === "/api/tasks/record";
@@ -371,17 +383,15 @@ flow("task.comment-lost", desktop, async ({ page, go }) => {
     });
     await comment(page).fill(words);
     await settled(page);
-    await page.evaluate(() => { globalThis.holding = true; });
+    await page.evaluate(() => { globalThis.holding = true; globalThis.readings = 0; });
     await comment(page).press("Control+Enter");
     await reading.opened;
     for (let turn = 0; turn < turns; turn++) {
       await page.evaluate(() => globalThis.letGo());
       await page.waitForTimeout(50);
     }
-    const back = page.waitForResponse((r) => record(new URL(r.url())));
     answer.open();
-    await (await back).finished();
-    await page.waitForTimeout(100); // it is read, and nothing is drawn yet
+    await page.waitForFunction(() => globalThis.readings > 0); // it is read, and nothing is drawn yet
     await page.evaluate(() => { globalThis.holding = false; globalThis.letGo(); });
     await panel(page).locator(".dodd-task-comments > li:not([data-part])").getByText(words).waitFor();
     await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).locator("[data-part='out']").count()], ["", 0, 0], words));
