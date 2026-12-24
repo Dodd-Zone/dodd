@@ -35,12 +35,13 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/system": "System · Jobs",
 };
 
-/** The title of a missing page, and of a missing pack page, roadmap or project. */
+/** The title of a missing page, and of a missing pack page, roadmap, project or task. */
 export const NOT_FOUND_TITLES = {
   page: "Page not found",
   packPage: "Pack page not found",
   roadmap: "Roadmap not found",
   project: "Project not found",
+  task: "Task not found",
 } as const;
 
 /** The title of the error boundaries (app/error.tsx, app/global-error.tsx). */

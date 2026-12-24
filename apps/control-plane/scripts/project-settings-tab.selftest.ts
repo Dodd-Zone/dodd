@@ -37,7 +37,7 @@ test("a refusal stands at its field, and the Save bar names the field", () => {
   assert.deepEqual(refusalOf([{ field: "aliases", message: "Orbit already names the project ORBIT" }, { field: "logo", message: "it is larger than 256 KB" }], "x"),
     { fields: { alias: "Orbit already names the project ORBIT", logo: "It is larger than 256 KB" }, words: "see the other name, logo" });
   assert.deepEqual(refusalOf([{ field: "(project)", message: "the file is written between braces" }], "x"), { fields: {}, words: "the file is written between braces" });
-  assert.deepEqual(refusalOf([], "Another writer holds the project files. Save again"), { fields: {}, words: "Another writer holds the project files. Save again" });
+  assert.deepEqual(refusalOf([], "Another writer holds the project files. Retry"), { fields: {}, words: "Another writer holds the project files. Retry" });
 });
 
 test("a change elsewhere is in the way only when it is of the same field", () => {

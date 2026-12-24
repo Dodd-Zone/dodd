@@ -5,6 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError } from "@dodd/tasks";
+import { codeOf } from "@/lib/data/read-error";
 import { taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
 import { nameClashes, type ProjectValues } from "@/lib/project-settings-form";
@@ -42,6 +43,7 @@ export async function POST(req: Request) {
     if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "The task settings changed at the same moment; try again." }, { status: 409 });
     if (e instanceof TaskSettingsCommentsError) return NextResponse.json({ error: e.message, code: "comments", mtime: e.mtime }, { status: 422 });
     log.error("project add failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    // Words of the file system would name a path of this computer and a code.
+    return NextResponse.json({ error: /^E[A-Z]+$/.test(codeOf(e) ?? "") ? "The list of projects (content/tasks/settings.yaml) can't be written now. Check who may write it, then try again." : (e as Error).message }, { status: 500 });
   }
 }

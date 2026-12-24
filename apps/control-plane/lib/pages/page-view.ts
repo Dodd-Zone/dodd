@@ -20,6 +20,8 @@ export interface PageError {
   reason: string;
   /** It is one record of the page's list, so it can be counted: "2 notes could not be read". */
   item?: boolean;
+  /** It is about a roadmap, so checkpoints of missions may be missing, whatever it is named by. */
+  roadmap?: boolean;
 }
 
 /** A page's data. `null` in `counts` is a number that could not be read: never 0. */

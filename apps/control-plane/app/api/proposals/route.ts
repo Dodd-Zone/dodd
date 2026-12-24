@@ -56,7 +56,13 @@ async function decide(req: Request) {
   }
   const cid = str(body.cid);
   if (!cid) return NextResponse.json({ error: "cid is required" }, { status: 400 });
-  const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  let item: ReturnType<typeof readProposals>["items"][number] | undefined;
+  try {
+    item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  } catch (err) {
+    // Said in words: an answer without them would leave open whether something was decided.
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+  }
   let expected: string | undefined, expectedInto: string | undefined, expectedSent: string | undefined, expectedText: string | undefined;
   try {
     [expected, expectedInto, expectedSent, expectedText] = ["expected", "expectedInto", "expectedSent", "expectedText"].map((field) => digestField(body, field));

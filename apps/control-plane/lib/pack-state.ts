@@ -28,6 +28,8 @@ import path from "node:path";
 import { coreVersion } from "@dodd/core-lib";
 import { readPackOverrides } from "@dodd/core-lib/pack-gate";
 import { LOCK_FILE_NAME, isValidPackId, readPackManifestFile, readPacksLockFile } from "@dodd/core-lib/pack-host";
+import { settingsUnwritten } from "@/lib/data/read-error";
+import { makeLogger } from "@/lib/logger";
 import { readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { discoverJobDefinitions, jobSources, listModules, type JobDefinition } from "@dodd/jobs";
 import { isPackOff } from "./pack-row";
@@ -138,7 +140,9 @@ export function setPackEnabled(coreRoot: string, workspaceRoot: string, id: stri
     writeMachineRegistry(workspaceRoot, registry, snapshot.revision);
   } catch (e) {
     const code = (e as { code?: string }).code;
-    throw new PackSwitchError(code === "conflict" || code === "busy" ? code : "invalid", (e as Error).message);
+    const unwritten = settingsUnwritten("computer", e);
+    if (unwritten) makeLogger("packs").error("pack switch not written", { id, error: (e as Error).message });
+    throw new PackSwitchError(code === "conflict" || code === "busy" ? code : "invalid", unwritten ?? (e as Error).message);
   }
   return { id, enabled, override };
 }

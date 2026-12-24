@@ -21,7 +21,7 @@ export function RecentlyDecided({ view: given, clock }: { view: Loading<RecentDe
   const [view, setView] = useState(arrived);
   if (arrived && arrived !== view) setView(arrived);
   if (!view || !(view.rows.length || view.partial.length || view.error)) return null;
-  const wrong = view.error ? "The last decisions can't be read now." : view.partial.length ? `A newer decision may be missing: ${firstNames(view.partial.map((p) => p.name))} can't be read.` : null;
+  const wrong = view.error ? "The last decisions can't be read now." : view.partial.length ? `A newer decision may be missing: ${firstNames([...new Set(view.partial.map((p) => p.name))])} can't be read.` : null;
   return (
     <section className="rq-recent" aria-label={TITLE}>
       <SectionHeader title={TITLE} level={2} action={<TextLink as={Link} kind="more" href="/review?tab=history" label="All history" />} />

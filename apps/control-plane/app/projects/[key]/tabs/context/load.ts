@@ -27,6 +27,9 @@ export interface ContextView extends Omit<ProjectKnowledge, "unread"> {
   updates: Promise<PageView<Updates>>;
 }
 
+/** Why it can't be applied, or what Apply does. What Decline does is said at its button, and a row has none. */
+const forRow = (effect: string) => effect.replace(/\s*Closes it for good.*$/s, "");
+
 /** Updates that wait, of this project. */
 async function waitingOf(key: string): Promise<{ items: (WaitingUpdate & { paths: string[] })[]; unread: PageError[] }> {
   const { records, unread } = await readStores("update", { shared: readReviewInput(WORKSPACE_ROOT, openUpdates(WORKSPACE_ROOT)) });
@@ -36,7 +39,7 @@ async function waitingOf(key: string): Promise<{ items: (WaitingUpdate & { paths
     try {
       const item = reviewItem(r), { id, effect, waitingSince, state } = item;
       // On the project's own page the reason says enough; Review asks "Apply … to the knowledge of ATLAS?".
-      return item.project === key ? [{ id, title: r.record.update.reason, effect, waitingSince, state, counts: isCounted(item), paths: r.record.update.paths }] : [];
+      return item.project === key ? [{ id, title: r.record.update.reason, effect: forRow(effect), waitingSince, state, counts: isCounted(item), paths: r.record.update.paths }] : [];
     } catch {
       damaged += 1; // One damaged record must not hide the others.
       return [];

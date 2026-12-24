@@ -58,7 +58,7 @@
   },
   "apps/control-plane/app/styles/state-kit.css": {
     "selector-disallowed-list": {
-      "count": 34
+      "count": 29
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {

@@ -172,7 +172,7 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await fold(page, "Each job").locator("summary").press("Enter");
   assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
   assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
-  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Checkout At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
+  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
   const details = fold(page, "Folder, settings and secrets");
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
   await details.locator("summary").press("Enter");
@@ -231,6 +231,11 @@ flow("versions.long", { server: "empty" }, async ({ page, phone, go }) => {
       await fold(page, "Folder, settings and secrets").getByText("aSettingWithAVeryLongName").waitFor();
       await expectNotClipped(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px`);
+      if (!phone) continue;
+      await go(url());
+      await rows(page).filter({ hasText: "A pack whose name goes on" }).waitFor();
+      await expectNotClipped(page);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nor the list at ${width}px`);
     }
   } finally {
     fs.writeFileSync(file, good);
@@ -281,6 +286,12 @@ flow("versions.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go 
     await go(url());
     await expectNotClipped(page);
     await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    // The switch stands beside what the card says, and not on a line below it.
+    const [meta, knob] = await Promise.all([row(page, "backups").locator("[data-part='meta']"), row(page, "backups").locator(".dodd-versions-switch")].map((part) => part.evaluate((e) => e.getBoundingClientRect().toJSON())));
+    assert.ok(knob.left >= meta.right - 1 && knob.top < meta.bottom, `at ${width}px the switch is beside the state`);
+    // One that can't be switched says so, in full and inside the card.
+    const [card, blocked] = await Promise.all([row(page, "maps"), row(page, "maps").getByText("Can't be switched")].map((part) => part.evaluate((e) => e.getBoundingClientRect().toJSON())));
+    assert.ok(blocked.width > 60 && blocked.left >= card.left && blocked.right <= card.right && blocked.bottom <= card.bottom, `at ${width}px "Can't be switched" is inside its card`);
     // Two numbers on a card say which is which.
     for (const word of ["Installed", "Newest release"]) assert.equal(await row(page, "backups").getByText(word, { exact: true }).evaluate((e) => e.getBoundingClientRect().width > 20), true, `${word} at ${width}px`);
     assert.match(await said(page, "backups"), /Installed 1\.4\.2 Newest release 1\.5\.0/);
@@ -597,13 +608,19 @@ flow("versions.restart", desktop, async ({ page, go }) => {
     await dialog(page).getByRole("button", { name: "Restart", exact: true }).click();
   };
   await yes();
-  await page.getByText("nightly-backup").waitFor();
+  await dialog(page).getByText("A job is running: nightly-backup. Restart when it has finished.", { exact: true }).waitFor();
+  assert.deepEqual(await dialog(page).getByRole("button").allTextContents(), ["Close"]);
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await dialog(page).waitFor({ state: "detached" });
+  answer = { http: 409, json: { error: "Two jobs are running.", blockers: ["nightly-backup", "weekly-review"] } };
+  await yes();
+  await dialog(page).getByText("Two jobs are running: nightly-backup, weekly-review. Restart when they have finished.", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
   answer = { ok: true };
   await yes();
   await alert(page, "The dashboard is restarting.").waitFor();
-  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), Array(2).fill('POST /api/install/update {"restartOnly":true}'));
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), Array(3).fill('POST /api/install/update {"restartOnly":true}'));
   await mark(page);
   await loadedAgain(page);
 });

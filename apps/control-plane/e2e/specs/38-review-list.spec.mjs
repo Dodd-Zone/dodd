@@ -619,7 +619,7 @@ flow("review.broken", both, async ({ page, phone, go }) => {
       await page.locator(".dodd-page .dodd-alert").filter({ hasText: `Some of this page can't be read: ${name}` }).waitFor();
       const left = (await queue()).count;
       assert.ok(left > 0 && left < q.count, `${name}: the other kinds are still there`);
-      await eventually(async () => assert.equal(await count(page), `${left} of ${left}`, name));
+      await eventually(async () => assert.equal(await count(page), `${left} of at least ${left}`, name));
       await eventually(async () => assert.equal(await menu(page, phone), `${left}+`, `${name}: at least`));
     } finally { put(ws, file, whole); }
   }
@@ -983,7 +983,7 @@ flow("review.recent", both, async ({ page, phone, go, shot }) => {
   assert.equal(await recent.count(), 0, "no heading where nothing was ever decided");
 
   const n = phone ? "a" : "b", now = Date.now();
-  for (let i = 1; i <= 6; i++) put(ws, `.dodd/decisions/Q-rec${n}0${i}.json`, { id: `Q-rec${n}0${i}`, question: `Decided ${n}${i}?`, options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: "T-0001" }, created: new Date(now - 86_400_000).toISOString(), answer: { option: "Yes", note: null, at: new Date(now - i * 1000).toISOString() }, by: "owner" });
+  for (let i = 1; i <= 6; i++) put(ws, `.dodd/decisions/Q-rec${n}0${i}.json`, { id: `Q-rec${n}0${i}`, question: `Decided ${n}${i}?`, options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: "T-0001" }, created: new Date(now - 86_400_000).toISOString(), answer: { choice: "Yes", at: new Date(now - i).toISOString() } }); // later than what the flows before have decided
   await go(url());
   await recent.waitFor();
   assert.deepEqual(await titles.allInnerTexts(), [1, 2, 3, 4, 5].map((i) => `Decided ${n}${i}?`), "the last five, newest first");
@@ -998,14 +998,16 @@ flow("review.recent", both, async ({ page, phone, go, shot }) => {
 
   // A kind that can't be read: the list says so with its count, and these are still there.
   const file = fileOf(ws, ".dodd/proposals/queue.json"), kept = fs.readFileSync(file);
-  put(ws, ".dodd/proposals/queue.json", "{");
+  const bad = [7, 8].map((i) => `.dodd/decisions/Q-rec${n}0${i}.json`);
+  for (const rel of [".dodd/proposals/queue.json", ...bad]) put(ws, rel, "{");
   try {
     await go(url());
-    await recent.getByText("A newer decision may be missing: Ideas can't be read.").waitFor();
+    await recent.getByText(/^A newer decision may be missing: (Questions, Ideas|Ideas, Questions) can't be read\.$/).waitFor(); // each kind once
     assert.equal(await titles.count(), 5);
     assert.match(await count(page), /^(\d+) of at least \1$/, "as History says it");
   } finally {
     fs.writeFileSync(file, kept);
+    for (const rel of bad) fs.rmSync(fileOf(ws, rel), { force: true });
   }
 
   await go(url());

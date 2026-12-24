@@ -1,0 +1,7 @@
+/* The details of an error, in the fold of both error pages (components/shell/ErrorFrame.tsx). The page for the whole app brings its few own
+   rules with it (app/global-error.tsx). Built on the @dodd/ui tokens. */
+.dodd-error-page .dodd-disclosure p { margin: 0 0 var(--dodd-space-md); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-error-page dl { display: grid; gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0 0 var(--dodd-space-md); color: var(--dodd-color-text); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-error-page dl > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: inherit; }
+.dodd-error-page dt { color: var(--dodd-color-text-secondary); }
+.dodd-error-page dd { margin: 0; overflow-wrap: anywhere; }

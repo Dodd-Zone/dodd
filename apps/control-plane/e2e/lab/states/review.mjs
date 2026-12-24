@@ -41,7 +41,7 @@ export const P02 = {
     "kind-unreadable": "the same as source-unreadable",
     "already-decided": {
       once: true, url: QUESTION,
-      change: ({ ws }) => put(ws, ".dodd/decisions/Q-port00.json", { id: "Q-port00", question: FIRST, options: ["Port 4100", "Port 4200"], allow_other: true, asked_by: { kind: "task", ref: "T-0001" }, created: "2026-12-20T12:00:00.000Z", answered: "2026-12-22T09:00:00.000Z", answer: { option: "Port 4200", note: null }, by: "owner" }),
+      change: ({ ws }) => put(ws, ".dodd/decisions/Q-port00.json", { id: "Q-port00", question: FIRST, options: ["Port 4100", "Port 4200"], allow_other: true, asked_by: { kind: "task", ref: "T-0001" }, created: "2026-12-20T12:00:00.000Z", answer: { choice: "Port 4200", at: "2026-12-22T09:00:00.000Z" } }),
       expect: /^It was decided/,
     },
     "decision-fails": {

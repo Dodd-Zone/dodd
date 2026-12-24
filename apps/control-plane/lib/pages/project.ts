@@ -199,7 +199,7 @@ export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (k
       tasks: files ? `${counted(files, "task file")} can't be read` : own && !own.tasksUnread ? "" : whyShort(unread.flatMap((u) => (u.source === "tasks" ? u.reason : []))),
       waiting: noWaiting ? "" : whyShort(own ? own.waitingUnread ?? [] : waiting.map((u) => u.reason)),
     },
-    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "Waiting") : [])],
+    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "Waiting on me") : [])],
   };
 });
 
@@ -240,6 +240,6 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [], statuses: 
   const settings = whyUnread("tasks") ? "" : "content/tasks/settings.yaml";
   return {
     rows: rows.filter((m) => m.project === key).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)), statuses,
-    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.filter((p) => p.name.startsWith("content/roadmaps") || p.name === settings)],
+    partial: [...damaged, ...lostMissions().filter((p) => !names.has(p.name)).map((p) => ({ ...p, item: true })), ...partial.flatMap((p) => (p.roadmap ? [{ ...p, name: p.name.replace(/^content\/roadmaps\/?/, (found) => (found.endsWith("/") ? "Roadmaps: " : "Roadmaps")) }] : p.name === settings ? [{ ...p, name: "Task settings" }] : []))],
   };
 });

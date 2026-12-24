@@ -55,7 +55,7 @@ export interface PackFacts {
 }
 
 /** How a checkout stands against its release tag, in one wording in the list and in a pack's own facts. */
-export const releaseTagText = (release: { atTag: string | null; headUnread?: boolean } | null): string => (!release ? "not a release checkout" : release.headUnread ? "release tag not known" : "not at a release tag");
+export const releaseTagText = (release: { atTag: string | null; headUnread?: boolean } | null): string => (!release ? "not a release" : release.headUnread ? "release tag not known" : "not at a release tag");
 /** "3 of 5 jobs on", "0 of 1 on, 1 can't be read". `noun`: where no heading says it. */
 export function jobsText({ jobs, jobsOn, jobsUnread }: Pick<PackFacts, "jobsOn" | "jobsUnread"> & { jobs: number }, noun = false): string {
   if (!jobs) return jobsUnread ? `${counted(jobsUnread, "job")} can't be read` : "";
@@ -165,9 +165,9 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       // Without its own version nobody can say that no newer one is out.
       ? release.version ? versionState(versionFactsOf(s, release), now) : { state: { kind: "unknown", label: "Not known" } as const, reasons: ["Its package.json does not say its version"] }
       : s && gitUnread?.has(dir.toLowerCase())
-        ? { state: { kind: "unknown", label: NOT_KNOWN } as const, reasons: ["Git can't read its checkout"] }
+        ? { state: { kind: "unknown", label: NOT_KNOWN } as const, reasons: ["Git can't read its folder"] }
         : s
-        ? { state: { kind: "unknown", label: "Not checked" } as const, reasons: ["Not a release checkout, so there is no newer version to compare with"] }
+        ? { state: { kind: "unknown", label: "Not checked" } as const, reasons: ["Not a release, so there is no newer version to compare with"] }
         : { state: { kind: "unknown", label: "Could not be read" } as const, reasons: [] };
     add(dir, {
       id,
