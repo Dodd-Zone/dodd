@@ -27,7 +27,7 @@ const alone = (command) => `${command}, unchanged and alone in one call: the use
 export const TEXTS = {
   lessons: "Dodd: lesson approvals (.dodd/lessons) change only by the user's click on Review (/review/lessons). For a change, run `lessons.mjs approve <id> --print` and give the user the link.",
   activation: "Dodd: approvals of skills, checks and apps (.dodd/activation) change only by the user's click on Review (/review/activation). For a change, run `activation.mjs approve --print` and give the user the link.",
-  knowledge: "Dodd: an agent proposes a knowledge update, only the user applies it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
+  knowledge: "Dodd: an agent proposes a knowledge update, only the user applies or declines it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
   registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on System > Versions and updates. For a change, give the user the page /system?tab=versions.",
   projectGrant: "Dodd: what a project app may do, and what it sends, is the user's click on the project's page. For a change, give the user that page.",
   lock: `Dodd: the pack lock decides which pack files may load. For a change, run \`dodd packs lock --preview\`, then ${alone("the `dodd packs lock --write ...` line it prints")} To commit the file, run \`node <core>/ops/scripts/commit-content.mjs --paths dodd.packs.lock.json\` alone.`,
@@ -37,10 +37,11 @@ export const TEXTS = {
   browser: "Dodd: this would open a page in the user's browser. Add `--print` (lessons, activation) or `--plan` (dodd open) and give the user the link.",
   browserTool: "Dodd: this page holds the user's own approvals, so a scripted browser stays away from it. Give the user the link, or test on a made-up workspace.",
   cleanup: "Dodd: after a failed `cd` this would delete the real .dodd folder. Delete the trial folder by its full path, alone in one call.",
+  answers: "Dodd: the user's answers (.dodd/decisions) and the reports of problems (.dodd/feedback) are never written by hand. Ask with decision_ask and report with feedback_report; the user answers on the dashboard.",
   folder: "Dodd: the .dodd folder holds the user's approvals, so it is never deleted, moved or overwritten as a whole. Name the one file or folder in it that must go; for a trial workspace, give its full path.",
 };
 /** The kinds whose names often stand in a text that is only written or read. */
-const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore", "folder"]);
+const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore", "folder", "answers"]);
 const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
 
 /** The words of `text` that `re` finds, up to the next space or quote on both sides, or "". */

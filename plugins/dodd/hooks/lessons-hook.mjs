@@ -40,6 +40,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData } from "node:worker_threads";
 import {
   CAPS,
@@ -394,9 +395,9 @@ function packsWrite(word) {
   return { exec, test: (text) => Boolean(exec(text)) };
 }
 /** The tracked pack lock (owner decision Q70: the owner confirms each pin): the file, and `dodd packs lock --write`. */
-const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, packsWrite("lock")];
+const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, packsWrite("lock"), /[*?[](?<=\bdodd\.p(?:a(?:c(?:k(?:s(?:\.(?:l[\w.]*)?)?)?)?)?)?[*?[])/i];
 /** The pack trust record (the owner decides which repository may offer a pack): the file, and `dodd packs trust ... --write`. */
-const SHELL_TRUST_RES = [/\bdodd\.packs\.trust\b/i, packsWrite("trust")];
+const SHELL_TRUST_RES = [/\bdodd\.packs\.trust\b/i, packsWrite("trust"), /[*?[](?<=\bdodd\.packs\.t[\w.]*[*?[])/i];
 /**
  * The same for pack grants (owner decision Q58: agents don't grant themselves tools): the grant store
  * `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock`, globs on them and the 8.3 short name.
@@ -406,6 +407,8 @@ const SHELL_GRANT_RES = [/\bpack-grants\b/i, /[*?[](?<=\bpack-gr[\w-]*[*?[])/i, 
 const CODE_NAME_RES = [SHELL_STATE_RES[3], SHELL_KNOWLEDGE_RES[2], SHELL_ACTIVATION_RES[1]];
 /** `dodd pack-grant` (and pack-grant.mjs, pack-grant-cli.ts) by name, after removing quotes and escapes; not the store file. */
 const GRANT_NAME_RE = /pack\W{0,3}grant(?!s\b)/i;
+/** A wildcard that can mean the script, in a command that says yes or confirms, or that has a variable. */
+const GRANT_WILD_RE = /(?<![\w-])pack-(?:(?:g(?:r(?:a(?:nt?)?)?)?)?[*?[](?=[^]*(?:yes|confirm))|g(?:r(?:a(?:nt?)?)?)?[*?[](?=[^]*[$`]))[^\s]*/i;
 /** The pack switch route, and the switch's own button label (for browser tools). The real button's accessible name is
  *  just "Turn off" / "Turn on", so the label needs no following word: `Turn off`, `button "Turn off"`, a locator naming it. */
 const PACK_ROUTE_RE = /api[\\/]+packs[\\/]+[^\s"'\\/]+[\\/]+enabled\b/i;
@@ -446,8 +449,10 @@ const APPROVE_ROUTE_RE = /api[\\/]+lessons\b/i;
 const APPROVE_WORD_RE = /approve|rebaseline/i;
 /** The knowledge-updates API and the apply action. */
 const KNOWLEDGE_ROUTE_RE = /api[\\/]+knowledge-updates\b/i;
-/** The apply action itself ("action":"apply", action=apply, escaped JSON), not the word in a proposal's prose. */
-const APPLY_ACTION_RE = /\baction\W{0,6}apply\b/i;
+/** The apply or decline action itself ("action":"apply", action=apply, escaped JSON), not the word in a proposal's prose. */
+const APPLY_ACTION_RE = /\baction\W{0,6}(?:apply|decline)\b/i;
+/** A request whose content isn't in the command: from a file, the standard input or a variable. */
+const HIDDEN_BODY_RE = /(?:^|\s)(?:-d|-F|--data(?:-\w+)*|--json|--form(?:-\w+)?|--post-data|--body-data|--raw(?:-field)?|--field)[ =]*["']?(?:[\w-]+=)?["']?[@$`<]|(?:^|\s)(?:-T|--upload-file|--post-file|--body-file|--input|-InFile)\b|\s-(?:Body|Form)\s+["']?[$@(]|\b(?:readFile|createReadStream|Get-Content|ReadAllText)|\bopen\(|\b(?:body|action)["']?\s*[:=]\s*(?!["'`{]|JSON\.stringify\(\s*\{)[\w$(]/i;
 /** The knowledge update review page (under Review since v0.53, and its old Library address) or its API, for browser tools. */
 const REVIEW_PAGE_RE = /\/(review\/updates|library\/project-context\/updates|api\/knowledge-updates)\b/i;
 /** The old MCP apply tool, under any server prefix (an MCP server still on an older core has it). */
@@ -464,7 +469,9 @@ const LESSONS_PAGE_RE = /\/(library|api|review)\/lessons\b/i;
  */
 const REVIEW_URL_RE = /(?:https?:\/*(?:(?:(?!https?:)[^\s"'<>\/?#])+\/+)?|(?:^|[\s"'`=(,>])\/?(?:localhost|\[[\da-f:.]+\]|\d+(?:\.\d+){3}|[\w.-]+(?=:\d))(?::\d+)?\/|(?:^\s*\/?|["'`]\s*\/)[\w-]+(?:\.[\w-]+)*\.[a-z][\w-]*\/)(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])/i;
 const REVIEW_PATH_RE = /(?:^|["'`}]|(?<=\b(?:href|src|action|url))=|=(?!\s*\/review\/[dgimsuvy]*(?:[;,.)\s]|$)))\s*(?:\/(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])|\.{1,2}\/(?:\.\.\/)*review\/?(?=$|[?#\s"'`<>()[\]{},;|&])|review\?\w+=)/i;
-const REVIEW_OPEN_RE = /\b(?:(?:href|location|pathname)\s*=|(?:assign|goto|open|navigate|fetch|URL|router\.(?:push|replace)|location\.replace)\()\s*["'`]review(?=["'`\/?#])/i;
+const REVIEW_OPEN_RE = /\b(?:(?:href|location|pathname)\s*=|(?:assign|goto|open|navigate|fetch|URL|router\.(?:push|replace)|location\.replace)\()\s*["'`]review(?=["'`\/?#])|\b(?:href|location|pathname)\s*=\s*\/review\/(?!\w)/i;
+/** Pages and routes that decide something and that no other rule names: proposals, the buttons of Review, answers to questions. For browser tools. */
+const DECIDES_RE = /\/(?:library\/proposals(?![\w-])|api\/(?:proposals|review\/(?:reject-several|ask-for-changes)|decisions\/[^\n]{1,80}?\/(?:answer|withdraw)))\b/i;
 /** What is searched for, in an address: words, not a place to go to. */
 const SEARCH_WORDS_RE = /([?&](?:q|query|search)=)[^\s"'`<>{}$&#]*/gi;
 /** The field of a browser tool that is only text: a design prompt, a page that is shown by itself, what is typed. A path in it leads to no dashboard. */
@@ -494,10 +501,10 @@ function reviewPage(tool, args, asked) {
 }
 /** Addresses that a browser tool completes itself: a target's path without its first slash, and a host without http. */
 function askedAddresses(args) {
-  const { target, url } = args;
+  const { target } = args;
   const asked = [];
   if (typeof target?.path === "string" && !target.path.startsWith("/")) asked.push(`/${target.path}`);
-  if (typeof url === "string" && /^\s*[\w-]+[\\/]/.test(url)) asked.push(`http://${url.trim()}`);
+  for (const url of [args.url, target?.url]) if (typeof url === "string" && /^\s*[\w-]+[\\/]/.test(url)) asked.push(`http://${url.trim()}`);
   return asked;
 }
 /** A URL on this machine's dashboard (any loopback port). */
@@ -612,10 +619,21 @@ function pagePath(value) {
   }
   return v;
 }
-/** pagePath, and where an address holds an encoded slash also the reading in which that slash is part of a name. */
+/** An address as the browser itself reads it, or "" for another text. */
+function browserPath(value) {
+  if (value.length > LAST_MAX || !/^\s*(?:https?:|[\\/])/i.test(value)) return "";
+  try {
+    const u = new URL(value, "http://x/");
+    return u.host === "x" ? u.pathname + u.search : u.href;
+  } catch {
+    return "";
+  }
+}
+/** pagePath, where an address holds an encoded slash also the reading in which that slash is part of a name, and browserPath. */
 function pageReadings(value) {
   const kept = value.replace(/%(?:25)*(?:2f|5c)/gi, "~");
-  return kept === value ? [pagePath(value)] : [pagePath(value), pagePath(kept)];
+  const read = browserPath(value);
+  return [pagePath(value), ...(kept === value ? [] : [pagePath(kept)]), ...(read && read !== value.trim() ? [read] : [])];
 }
 
 /** Does one shell segment only read? (Its first word is a reader, or a read-only git subcommand; no output redirection; find without actions; sed without -i.) */
@@ -674,6 +692,24 @@ const within = (target, root) => target === root || target.startsWith(root.endsW
  *  cannot be resolved counts as yes. `look`: realTarget, or foldCase to compare the text only. */
 function protectedKind(file, ws, cwd, look = realTarget) {
   if (typeof file !== "string" || !file.trim()) return "";
+  const other = sameFile(file);
+  return kindOfPath(file, ws, cwd, look) || (other === file ? "" : kindOfPath(other, ws, cwd, look));
+}
+/** The path without what Windows leaves out of it: blanks and dots after a name, a stream (`name:x`) and a leading `\\?\`; and a file:// address as a path. */
+function sameFile(file) {
+  let p = file.trim();
+  if (/^file:/i.test(p)) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      p = decoded(p).replace(/^file:\/*(?=[A-Za-z]:)|^file:(?:\/\/[^/]*)?/i, "");
+    }
+  }
+  const [, start, rest] = /^((?:[\\/]{2}[?.][\\/])?(?:[A-Za-z]:)?)([^]*)$/.exec(p);
+  return start.replace(/^[\\/]{2}[?.][\\/]/, "") + rest.split(/([\\/])/).map((part) => (/^\.{1,2}$/.test(part) ? part : part.replace(/:.*$/s, "").replace(/(?<=[^ .])[ .]+$/, ""))).join("");
+}
+/** protectedKind for one spelling. */
+function kindOfPath(file, ws, cwd, look) {
   let target;
   try {
     target = look(path.resolve(cwd, file));
@@ -689,6 +725,8 @@ function protectedKind(file, ws, cwd, look = realTarget) {
   if (names(ws, "dodd.packs.lock.json")) return "lock";
   if (names(state, "pack-grants.json") || names(state, "locks", "pack-grants.lock")) return "grant";
   if (names(state, "project-grants.json")) return "projectGrant";
+  // The user's answers to questions and the reports of problems. Only a written path counts, because texts and code name them often.
+  if (names(state, "decisions") || names(state, "feedback")) return "answers";
   if (names(ws, "dodd.packs.trust.json")) return "trust";
   return "";
 }
@@ -723,8 +761,8 @@ function shellPath(word, ws) {
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
-/** Code that deletes or moves a path that is written out in it. */
-const CODE_REMOVES_RE = /\b(?:rm|rmdir|unlink|rename|rmtree|removedirs|move)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\1/g;
+/** Code that deletes, moves or writes a path that is written out in it. */
+const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -793,8 +831,8 @@ function* writtenReasons(call, command, textOnly, filled) {
     const listed = LIST_REMOVES_RE.test(text) && words.find((w) => STATE_END_RE.test(w));
     if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
   }
-  for (const m of command.matchAll(CODE_REMOVES_RE)) {
-    const kind = reached(m[2], "gone", false);
+  for (const m of text.matchAll(CODE_WRITES_RE)) {
+    const kind = reached(m[3], m[1] ? "gone" : "write", false);
     if (kind) yield hit(kind, shown(m[0]));
   }
   if (/\bgit\b/i.test(text) && /\b(?:clean|stash)\b/i.test(text)) {
@@ -983,7 +1021,7 @@ function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
 function grantWords(command, skeleton, powershell, live, bash, textOnly) {
   const plain = skeleton.replace(/[\\'"`^$]/g, "");
   const words = wordsAt(plain, GRANT_NAME_RE);
-  if (!words) return "";
+  if (!words) return wordsAt(skeleton, GRANT_WILD_RE);
   const segments = literalSegments(command, powershell);
   if (!segments) return bash && onlyReadsGrantCode(command) ? "" : words;
   if (segments.map((w) => w.join(" ")).some((s) => /(^|[\s\\/])g?xargs(\.exe)?\s/i.test(s) && GRANT_NAME_RE.test(s) && !(READ_RE.test(s) && !READER_RUNS_RE.test(s)))) return words;
@@ -1187,6 +1225,12 @@ function* approvalReasons(call, textOnly = false) {
       if (APPROVE_ROUTE_RE.test(skeleton)) yield hit("lessons", wordsAt(skeleton, APPROVE_ROUTE_RE));
       if (ACTIVATION_ROUTE_RE.test(skeleton)) yield hit("activation", wordsAt(skeleton, ACTIVATION_ROUTE_RE));
     }
+    // The same routes with a content that can't be read here.
+    const hidden = segmentsOf(text).filter((s) => HIDDEN_BODY_RE.test(s)).map(unquote);
+    for (const [re, kind] of [[APPROVE_ROUTE_RE, "lessons"], [ACTIVATION_ROUTE_RE, "activation"], [KNOWLEDGE_ROUTE_RE, "knowledge"]]) {
+      const words = inStep(hidden, (s) => wordsAt(decoded(s), re));
+      if (words) yield hit(kind, words);
+    }
     const restore = segments.find((s) => STATE_BACKUP_RESTORE_RE.test(s));
     if (restore) yield hit("restore", wordsAt(restore, STATE_BACKUP_RESTORE_RE));
     if (KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton)) yield hit("knowledge", wordsAt(skeleton, KNOWLEDGE_ROUTE_RE));
@@ -1228,7 +1272,7 @@ function* approvalReasons(call, textOnly = false) {
     if (lock) yield hit("lock", lock);
     let trust = inStrings(SHELL_TRUST_RES[1], bare, lines);
     if (trust && long) yield hit("trust", trust);
-    const page = browser && (inPages(LESSONS_PAGE_RE) || inPages(REVIEW_PAGE_RE) || inPages(ACTIVATION_PAGE_RE) || reviewPage(tool, args, asked));
+    const page = browser && (inPages(LESSONS_PAGE_RE) || inPages(REVIEW_PAGE_RE) || inPages(ACTIVATION_PAGE_RE) || reviewPage(tool, args, asked) || inPages(DECIDES_RE));
     if (page) yield hit("browserTool", page);
     if (namesPackSwitch(tool, args, strings)) yield hit("registry", inStrings(PACK_SWITCH_LABEL_RE));
     const packRoute = inStrings(PACK_ROUTE_RE, decoded);

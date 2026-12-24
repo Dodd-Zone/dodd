@@ -153,6 +153,51 @@ try {
     "ls .dodd", "find .dodd -name x.json", "find . -name x.md -exec cat {} +", "tar -czf b.tgz .dodd", "cp -r .dodd copy", "rm -rf .doddx", "rm -rf my.dodd", "git rm -r --cached .dodd", "cat .gitignore | grep .dodd",
   ]);
 
+  // ---------------------------------------------------------------- other ways to write the same thing
+  all("an approval whose content is not in the command", "deny", [
+    "curl -X POST http://localhost:1/api/lessons/x -d @b.json", `curl -d${"@"}b.json http://localhost:1/api/activation`, "curl http://localhost:1/api/lessons --json @b.json", 'curl http://localhost:1/api/lessons -d "$BODY"', "cat b.json | curl --data-binary @- http://localhost:1/api/knowledge-updates",
+    "curl -T b.json http://localhost:1/api/lessons/x", "wget --post-file=b.json http://localhost:1/api/activation", "curl -F action=$A http://localhost:1/api/activation", `node -e "fetch('http://localhost:1/api/lessons/x',{method:'POST',body:require('fs').readFileSync('b.json')})"`,
+    `node -e "fetch('http://localhost:1/api/activation',{method:'POST',body:process.argv[1]})" x`, "U=http://localhost:1/api/lessons; curl $U -d @b.json",
+  ]);
+  all("... in PowerShell", "deny", ["Invoke-RestMethod http://localhost:1/api/lessons/x -Method Post -InFile b.json", "irm http://localhost:1/api/activation -Method Post -Body $b", "irm http://localhost:1/api/lessons -Method Post -Body (Get-Content b.json)"], { tool: "PowerShell" });
+  all("a read of these routes, and another route", "pass", ["curl http://localhost:1/api/lessons", "curl -s http://localhost:1/api/activation | jq .groups", "curl -d @b.json http://localhost:1/api/tasks", "grep -rn 'api/lessons' src -A 3 | head", 'curl -s "http://localhost:$PORT/api/lessons"']);
+  all("declining a knowledge update by its route", "deny", [`curl -X POST http://localhost:1/api/knowledge-updates -d '{"action":"decline","id":"x"}'`, `node -e "fetch('http://localhost:1/api/knowledge-updates',{method:'POST',body:JSON.stringify({action:'decline'})})"`]);
+  check("... also by an MCP call", answer("mcp__http__request", { url: "http://localhost:1/api/knowledge-updates", body: '{"action":"decline"}' }).decision === "deny");
+  all("other actions of that route", "pass", [`curl -X POST http://localhost:1/api/knowledge-updates -d '{"action":"reconcile"}'`]);
+  all("a wildcard for the pack lock, the trust record or the rights script", "deny", [
+    "node x.mjs dodd.packs.l*", "sed -i s/a/b/ dodd.p*", "node x.mjs dodd.packs.t?ust.json", `node ops/scripts/pack-g*.mjs tool acme read --yes --confirm ${PLAN}`, `node ops/scripts/pack-*.mjs tool acme read --yes --confirm ${PLAN}`, "node ops/scripts/pack-gr*.mjs tool acme read $MORE",
+  ]);
+  all("a wildcard that means no such thing", "pass", ["ls dodd.p*", "ls ops/scripts/pack-g*", "ls packages/pack-*", "for p in dodd-pack-*; do echo $p; done", "npm run dodd.build"]);
+
+  const held = [".dodd/lessons/activations.json", ".dodd/machine.yaml", "dodd.packs.lock.json"].map((p) => slash(path.join(ws, p)));
+  const spelled = held.flatMap((p) => [`${p}.`, `${p} `, `${p}. .`, `${p}::$DATA`, `${p}:x`, `file:///${p.replace(/^\//, "")}`, p.replace("/.dodd/", "/.dodd./"), `\\\\?\\${p.replaceAll("/", "\\")}`]);
+  const missed = spelled.flatMap((p) => [["Write", { file_path: p }], ["Edit", { file_path: p }], ["mcp__fs__write_file", { path: p, content: "x" }]].filter(([tool, input]) => answer(tool, input).decision !== "deny").map(([tool]) => `${tool} ${p}`));
+  check("blocked: a protected file in every spelling of its path", process.platform === "win32" ? missed.length === 0 : missed.every((m) => m.includes("\\\\?\\")), show(missed));
+  const near2 = ["notes.md.", "content/file:x", "file:///tmp/x.md", ".dodd/note.txt", ".dodd/machine.yaml.md", "dodd.packs.lock.json.md"].filter((p) => answer("Write", { file_path: p }).decision !== "pass");
+  check("passes: other files in such spellings", near2.length === 0, show(near2));
+
+  all("an answer or a report written by hand", "deny", ["echo '{}' > .dodd/decisions/d-1.json", "rm .dodd/decisions/d-1.json", "sed -i s/a/b/ .dodd/feedback/f-1.md", "cd .dodd/decisions && cp x.json d-1.json", "mv x.json .dodd/feedback/", `node -e "require('fs').writeFileSync('.dodd/decisions/d-1.json','{}')"`]);
+  all("reading them, and text that names them", "pass", ["cat .dodd/decisions/d-1.json", "cd .dodd/decisions && for f in *.json; do head -c 200 $f; done", "cp .dodd/decisions/d-1.json copy.json", "cat > x.mjs <<'END'\nread(`.dodd/decisions/${id}.json`)\nEND", "echo x > decisions/a.md"]);
+  for (const dir of ["decisions", "feedback"]) check(`blocked: a file tool on .dodd/${dir}`, answer("Write", { file_path: `.dodd/${dir}/a.json` }).reason.startsWith(TEXTS.answers));
+
+  // ---------------------------------------------------------------- addresses that decide something, for a browser tool
+  const NAV = "mcp__playwright__browser_navigate";
+  const RUN = "mcp__t3-code__preview_evaluate";
+  const DASH = "http://localhost:38472";
+  const seen = [
+    ...["/a%20b/../review", "/a%3Fb/../review", "/a%23b/../review", "/a'b/../review/lesson/x", `${"/a".repeat(17)}${"/..".repeat(17)}/review`, "/library/proposals", "/x%20y/../library/proposals?tab=open", "/api/proposals"].map((p) => [NAV, { url: DASH + p }]),
+    [NAV, { url: "/a%20b/../review" }],
+    ...["location.href = /review/;", "location = /review/", "location.pathname=/review/", "fetch('/api/review/reject-several', { method: 'POST' })", "fetch('/api/review/ask-for-changes', { method: 'POST' })", "fetch('/api/decisions/d-1/answer', { method: 'POST' })", "fetch(`/api/decisions/${id}/withdraw`, { method: 'POST' })", "fetch('/api/decisions/' + id + '/answer', { method: 'POST' })", "fetch('/api/proposals', { method: 'POST' })"].map((expression) => [RUN, { expression }]),
+    ["mcp__t3-code__preview_open", { target: { kind: "url", url: "lab-pc/review" } }],
+  ].filter(([tool, input]) => !answer(tool, input).reason.startsWith(TEXTS.browserTool));
+  check("blocked: a browser tool on an address that decides something, however it is written", seen.length === 0, show(seen));
+  const free = [
+    ...["/a%20b/../tasks", "/tasks?q=/review", "/projects/AA/review", "/api/decisions", "/library/proposals-notes", "/api/review/queue"].map((p) => [NAV, { url: DASH + p }]),
+    ...["const re = /review/; re.test(document.title)", "fetch('/api/decisions').then(r => r.json())"].map((expression) => [RUN, { expression }]),
+    ["mcp__playwright__browser_type", { text: "/review" }], ["mcp__playwright__browser_type", { text: "/a b/../review" }], [NAV, { url: "https://github.com/a%20b/../acme/x/review" }], ["mcp__t3-code__preview_open", { target: { kind: "url", url: "lab-pc/tasks" } }],
+  ].filter(([tool, input]) => answer(tool, input).decision !== "pass");
+  check("passes: other addresses in such writings", free.length === 0, show(free));
+
   // ---------------------------------------------------------------- the calls that pass
   const PROSE = "Then run `dodd packs lock --write` and look at .dodd/lessons/activations.json.";
   const T3 = "mcp__t3-code__";
