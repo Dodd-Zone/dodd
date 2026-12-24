@@ -9,7 +9,7 @@ import { yamlLib } from './migrations.mjs';
 import { evidence, installedFolder } from './release-flow.mjs';
 import { packRepos, releaseTagState } from './releases.mjs';
 import { checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './upgrade-launch.mjs';
-import { readState, versionInfo } from './versions.mjs';
+import { readState, samePath, versionInfo } from './versions.mjs';
 
 const runtime = fileURLToPath(new URL('../../../', import.meta.url));
 const missing = 'missing compatible release';
@@ -22,6 +22,58 @@ const safeVersion = v => typeof v === 'string' && parseVersion(v) ? v : '?';
 function gateProblem(reasons, repinning) {
   return reasons.find(code => code !== 'core-out-of-range' &&
     !(repinning && ['lock-version-mismatch', 'artifact-mismatch', 'artifact-unverified'].includes(code)));
+}
+
+const realDir = dir => {
+  try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); }
+};
+const within = (parent, dir) => {
+  const rel = path.relative(realDir(parent), realDir(dir));
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+};
+
+/** A check that could not be made: a blocked or missing pack stays so and names both. */
+function notMade(entry, why) {
+  entry.unchecked = true;
+  if (entry.status === blocked || entry.status === missing) entry.why = [entry.why, `${notChecked}: ${why}`].filter(Boolean).join('; ');
+  else Object.assign(entry, { status: notChecked, why });
+}
+
+/** The configured module folders (the core's own aside) that cannot be listed or hold no module. */
+function hollowRoots(ws, prodCore, roots) {
+  const hollow = [];
+  for (const r of roots) {
+    const root = path.resolve(ws, r);
+    if (within(prodCore, root)) continue;
+    try {
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      if (!entries.some(e => e.isDirectory() || e.isSymbolicLink())) hollow.push({ root, listed: true, why: 'its module folder has no module' });
+    } catch {
+      hollow.push({ root, listed: false, why: 'its module folder cannot be listed' });
+    }
+  }
+  return hollow;
+}
+
+/** Name every hollow root that no row stands for, unless its pack is turned off. */
+async function addHollow(details, rows, ws, hollow) {
+  if (!hollow.length) return;
+  const gate = await import('../../../packages/core-lib/src/pack-gate.mjs');
+  const overrides = gate.readPackOverrides(ws).overrides;
+  let locked = {};
+  try { locked = JSON.parse(fs.readFileSync(path.join(ws, 'dodd.packs.lock.json'), 'utf8')).packs ?? {}; } catch { /* no lock */ }
+  const seen = new Set();
+  for (const { root, listed, why } of hollow) {
+    const dir = gate.packDirOf(root) ?? root;
+    const id = gate.classifyPackFolder(dir).manifest?.id ?? path.basename(dir);
+    if (seen.has(dir) || overrides[id]?.enabled === false || locked[id]?.enabled === false) continue;
+    if (rows.some(r => r.enabled === false && r.dir && samePath(r.dir, dir))) continue;
+    seen.add(dir);
+    const entry = details.find(d => d.dir && samePath(d.dir, dir));
+    // A pack with a row and an empty folder was judged; one whose folder cannot be listed was not.
+    if (entry) { if (!listed) notMade(entry, why); continue; }
+    details.push({ id, status: notChecked, version: coreVersion(dir), selected: null, source: 'installed', why, unchecked: true });
+  }
 }
 
 /** ref is the checked stage HEAD on a dry run, the release commit otherwise. */
@@ -98,8 +150,9 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
         status = notChecked;
         why = installed.why;
       }
-      details.push({ id: row.id, status, version: row.current, selected, source, range: row.range, why });
+      details.push({ id: row.id, dir: folder?.dir ?? row.dir, status, version: row.current, selected, source, range: row.range, why });
     }
+    await addHollow(details, rows, ws, hollowRoots(ws, prodCore, roots));
 
     if (!details.length) return absent('no enabled packs');
     const status = [blocked, missing, notChecked, 'unverified', 'ready'].find(s => details.some(d => d.status === s));
@@ -113,7 +166,7 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
       return line;
     });
     const row = evidence(check, result, [summary, ...lines].join('\n'));
-    return details.some(d => d.status === notChecked) ? { ...row, unchecked: true } : row;
+    return details.some(d => d.status === notChecked || d.unchecked) ?{ ...row, unchecked: true } : row;
   } catch (error) {
     log(`  Pack compatibility check failed (${error.code ?? error.name})`);
     return evidence(check, 'failed', `${candidate}: blocked (could not inspect pack inputs)`);
