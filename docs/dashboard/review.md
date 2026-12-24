@@ -14,7 +14,8 @@ of their task or else of their roadmap, and lead there, as they are done there. 
 information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, that is too large or can't be read
 here, or whose project was renamed or removed: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why)
 and **Held back** (lesson candidates over the weekly limit), which is folded at first. A store that
-can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
+can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+"). So it is with a damaged `dodd.config.yaml`,
+or a pack's folder or file that isn't there or can't be read: requests may be missing then, and the list says why.
 
 **Several at once.** **Select** puts a box before each lesson candidate and idea, the only kinds that can be rejected
 together. **Reject 2** takes one reason and sends it for each of them, as it was shown when it was chosen
@@ -135,7 +136,8 @@ any more (`leftover`), and the menu, the tab, the project pages and `GET /api/co
 (`waitingOf` in `apps/control-plane/lib/review-queue.ts`). Candidates over the weekly limit (`held`) and the paused notices are given beside
 the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea, feedback report
+least": a store or an Inbound source that can't be read, a `dodd.config.yaml` that can't be used, a pack's or module's folder or file that isn't
+there or can't be read, a module that doesn't load as it should, a damaged question, candidate, idea, feedback report
 or knowledge update, an interrupted update of several files whose project was renamed or removed, or when one of them can't be read or lies beyond what one search
 looks through, damaged requests for checks and restores, knowledge updates beyond what one read takes, and a roadmap that can't be read in full. The projects' settings (`source: "project"`) are named without `partial`: without
 them items show no project, and none is missing. A skill or app folder that is a link can't be approved; it is
