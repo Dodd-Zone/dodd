@@ -212,6 +212,23 @@ check("a long word is cut inside, a picture is named, and a long text is read on
   assert.equal(cutAtWord(`${"a".repeat(18)}😀😀`, 20), `${"a".repeat(18)}…`);
   assert.equal(plainWordsOfCut(`See ${url}`), `See ${url}…`);
   assert.deepEqual(["![](a.png)", "![The new page](a.png)", "Look: ![the page](a.png)", "[![](a.png)](/x)", ""].map(plainWords), ["a picture", "The new page", "Look: the page", "a picture", ""]);
+  // Marks around code, before a sign and over a line break go; stars that are no marks stay.
+  for (const [text, words] of [
+    ["**The `retry` job (since December 23).** Reviews: two", "The retry job (since December 23). Reviews: two"],
+    ["**`npm test`** passed", "npm test passed"],
+    ["**#12** and **✅ Done** and **Done**✅", "#12 and ✅ Done and Done✅"],
+    ["**One\nsentence** here", "One sentence here"],
+    ["**One\r\nsentence** here", "One sentence here"],
+    ["*-old.ts and src/* go", "*-old.ts and src/* go"],
+    ["**One\n\nTwo** here", "**One Two** here"],
+    ["2 * 3 * 4, *.ts,*.js, src/**/*.ts, **/*.md and **/*.mjs, __init__", "2 * 3 * 4, *.ts,*.js, src/**/*.ts, **/*.md and **/*.mjs, __init__"],
+    ["**.env** is missing, **/api/items** answers 404", ".env is missing, /api/items answers 404"],
+    ["**Fix**/**Improve** it, **A**→**B**, a —**Done**— b, state:**Done**", "Fix/Improve it, A→B, a —Done— b, state:Done"],
+    ["***all* of** it, *b **a***, **a *b***, ***c***", "all of it, b a, a b, c"],
+    ["x**2 + y**2, **/a.ts,**/b.ts, **/a/** and b/**, *_test.go,*_spec.rb, lib/*_a.ts, app/*_b.ts", "x**2 + y**2, **/a.ts,**/b.ts, **/a/** and b/**, *_test.go,*_spec.rb, lib/*_a.ts, app/*_b.ts"],
+    ["`a` - b, `**not bold**` and `x`**y**", "a - b, **not bold** and xy"],
+    ["[the `plan`](/x) of ![`it`](y.png)", "the plan of it"],
+  ] as const) assert.equal(plainWords(text), words);
   assert.deepEqual(["![](data:image/png", "![The new pa"].map(plainWordsOfCut), ["a picture…", "The new…"]);
   const long = plainWords(`**Done** ${"word ".repeat(5000)}`);
   assert.ok(long.startsWith("Done word") && long.length <= 2000 && long.endsWith("word…"), long.slice(-20));
@@ -355,6 +372,12 @@ check("a change of status that closes a task or opens it again says so; between 
   assert.equal(event("doing -> done", { categories: { from: "open", to: "waiting" } }), "task.status");
   assert.equal(event("todo -> shipped", { categories: { from: "open", to: "closed" } }), "task.closed");
   assert.equal(event("done -> todo", { categories: { to: "open" } }), "task.status");
+});
+
+check("a question and an answer of several lines, or a very long one, keep no marks", () => {
+  const said = (title: string, detail: string) => feed(log([{ at: at(1), kind: "decision.answered", ref: "D-1", title, detail, outcome: "answered" } as Line])).rows.map((r) => [r.title, r.detail])[0]!;
+  assert.deepEqual(said("## Which plan?\n\n**A** or `**B**`", "Take plan A.\n\n## Why\n\n- it is *cheaper*"), ["Which plan? A or **B**", "Take plan A. Why it is cheaper"]);
+  assert.match(said("Which?", `**${"long words ".repeat(40)}end**`)[1]!, /^long words .*…$/);
 });
 
 check("an older line claims no more than it can know", () => {
