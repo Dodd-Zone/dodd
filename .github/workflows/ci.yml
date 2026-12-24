@@ -141,7 +141,7 @@ jobs:
             printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
 
-  # The self-tests are split into four jobs that run at the same time on separate
+  # The self-tests are split into five jobs that run at the same time on separate
   # runners. Each installs on its own. Together they hold every "- run:" line, in
   # the order release.mjs and ci-local.mjs replay them (lib/ci-commands.mjs), and
   # release.mjs's reuse of a stage push looks for each command in any passed job
