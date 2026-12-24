@@ -125,6 +125,15 @@ phases:
   updateRoadmapStep({ ...ws.at("single"), streamId: "main", stepId: "a", status: "doing" });
   assert.equal(unstamped(read(one)), unstamped(written(`${single.replace("status: todo", "status: doing")}updated: 2026-01-01T00:00:00.000Z\n`)));
 
+  // A comment behind a value stays on the first line of a longer one, and a text's blank last line is kept.
+  const late = ws.put("late/streams/s.yaml", written("stream: s\nphases:\n  - items:\n      - id: a\n        title: A\n        note: old   # why\n"));
+  const lateText = (note: string) => written(`stream: s\nphases:\n  - items:\n      - id: a\n        title: A\n        note: ${note}\nupdated: 2026-01-01T00:00:00.000Z\n`);
+  updateRoadmapStep({ ...ws.at("late"), streamId: "s", stepId: "a", note: "new\nlines" });
+  assert.equal(unstamped(read(late)), unstamped(lateText("|-   # why\n          new\n          lines")));
+  writeFileSync(late, written("stream: s\nphases:\n  - items:\n      - id: a\n        title: A\n"));
+  updateRoadmapStep({ ...ws.at("late"), streamId: "s", stepId: "a", note: "ends blank\n\n" });
+  assert.equal(unstamped(read(late)), unstamped(lateText('"ends blank\\n\\n"')));
+
   // A sync writes the same way.
   const done = openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }).create({ title: "Closed", status: "done", owner: "ai" });
   const synced = `stream: s  # kept\nphases:\n  - items:\n      - title: A   # its task closed\n        status:   doing # so\n        task: ${done.id}\n`;

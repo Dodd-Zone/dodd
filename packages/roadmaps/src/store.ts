@@ -1124,8 +1124,12 @@ type YamlPath = (string | number)[];
 type Quotes = "PLAIN" | "QUOTE_DOUBLE" | "QUOTE_SINGLE";
 
 const quotesOf = (node: unknown): Quotes => (isScalar(node) && (node.type === "QUOTE_DOUBLE" || node.type === "QUOTE_SINGLE") ? node.type : "PLAIN");
-/** A value as YAML text. Written as a list's item, so that the further lines of a block text come indented. */
-const yamlScalar = (value: unknown, quotes: Quotes) => stringifyYaml([value], { lineWidth: 0, defaultStringType: quotes, defaultKeyType: "PLAIN", doubleQuotedAsJSON: true }).slice(2).replace(/\n$/, "");
+/** A value as YAML text. Written as a list's item, so that the further lines of a block text come indented. A text
+ *  with a blank first or last line is quoted: as a block, a line added after it would change what it says. */
+function yamlScalar(value: unknown, quotes: Quotes): string {
+  const type = typeof value === "string" && /^\s*\n|\n\n$/.test(value) ? "QUOTE_DOUBLE" : quotes;
+  return stringifyYaml([value], { lineWidth: 0, defaultStringType: type, defaultKeyType: "PLAIN", doubleQuotedAsJSON: true }).slice(2).replace(/\n$/, "");
+}
 const lineStart = (text: string, i: number) => text.lastIndexOf("\n", i - 1) + 1;
 const lineEnd = (text: string, i: number) => {
   const n = text.indexOf("\n", i);
@@ -1212,10 +1216,16 @@ function setInYaml(text: string, path: YamlPath, key: string, value: unknown): s
     return put(at, at, `${text[at - 1] === "\n" ? "" : eol}${" ".repeat(col)}${key}:${afterKey(value, "PLAIN", col, eol)}${eol}`);
   }
 
+  /** Puts a value in place. A comment behind the old one stays on the first line of the new one. */
+  const settle = (from: number, to: number, written: string) => {
+    const [first, ...rest] = written.split(eol);
+    const comment = rest.length ? /^[ \t]+#[^\r\n]*/.exec(text.slice(to))?.[0] ?? "" : "";
+    return put(from, to + comment.length, [first + comment, ...rest].join(eol));
+  };
   const colon = text.indexOf(":", (pair.key as { range: [number, number] }).range[1]) + 1;
   const old = isNode(pair.value) ? pair.value : null;
   // `key:` with nothing after it.
-  if (!old?.range || old.range[0] === old.range[1]) return put(colon, colon, map.flow ? ` ${inFlow(value, "PLAIN")}` : afterKey(value, "PLAIN", column(pair.key), eol));
+  if (!old?.range || old.range[0] === old.range[1]) return settle(colon, colon, map.flow ? ` ${inFlow(value, "PLAIN")}` : afterKey(value, "PLAIN", column(pair.key), eol));
   if (isSeq(old) && !old.flow && old.items.length && Array.isArray(value) && value.length) return relist(text, old, value, eol);
   const start = old.range[0];
   const end = writtenEnd(text, old);
@@ -1224,11 +1234,11 @@ function setInYaml(text: string, path: YamlPath, key: string, value: unknown): s
   }
   const written = afterKey(value, quotesOf(old), column(pair.key), eol);
   // A list starts on the next line, the new one or the one it takes the place of.
-  if (written.startsWith(eol) || isSeq(old)) return put(colon, end, written);
+  if (written.startsWith(eol) || isSeq(old)) return settle(colon, end, written);
   // The comment on the first line of a block text stays there.
-  const comment = /^[|>][^\r\n#]*?([ \t]+#[^\r\n]*)/.exec(text.slice(start, end))?.[1] ?? "";
+  const header = /^[|>][^\r\n#]*?([ \t]+#[^\r\n]*)/.exec(text.slice(start, end))?.[1] ?? "";
   const [first, ...rest] = written.slice(1).split(eol);
-  return put(start, end, [first + comment, ...rest].join(eol));
+  return settle(start, end, [first + header, ...rest].join(eol));
 }
 
 function commentsOf(text: string): string[] {
