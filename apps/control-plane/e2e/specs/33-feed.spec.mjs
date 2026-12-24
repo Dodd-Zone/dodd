@@ -433,6 +433,10 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
     await page.getByText("The task settings can't be read, so closed tasks, states and projects may show wrongly.").waitFor();
     await total(page, 50);
     if (phone) await expectAccessible(page);
+    // Every row that is known is there, and how many there are is not.
+    await go(url("?limit=500"));
+    await page.getByText("That's everything").waitFor();
+    await counts(page, String(await rows(page).count()));
   } finally {
     if (before) fs.writeFileSync(settings, before);
     else fs.rmSync(settings);
@@ -473,6 +477,7 @@ flow("feed.widths", { ...desktop, timeout: 180_000 }, async ({ page, go }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole("button", { name: /^Filters/ }).click();
   await expectNotClipped(page);
+  assert.ok(await page.locator(".dodd-page .dodd-toolbar [data-part='end'] > [data-part='count']").isVisible(), "a phone shows the number under the open filters");
 });
 
 // A row that new events pushed out is still there after Back, with the focus, and where it stood.

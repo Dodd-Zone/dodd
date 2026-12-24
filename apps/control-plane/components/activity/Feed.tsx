@@ -96,7 +96,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
 
   const options = { type: optionsOf(TYPES), project: [...(view?.projects ?? []).map((value) => ({ value, label: value, hint: names[value] })), { value: NONE, label: "No project" }], who: optionsOf(WHO) };
   const narrowed = read && isNarrowed(read);
-  const whole = view && !view.more && !narrowed && !read?.since;
+  const whole = view && !view.more && !view.partial.length && !narrowed && !read?.since;
   const toolbar = {
     more: undefined,
     // The kit has a line for a search without any row, and none for one that still shows the rows of before.
@@ -106,7 +106,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
       const value = view ? values[name] : (query.get(name)?.split(",").filter(Boolean) ?? []);
       return { id: name, label, control: <MultiSelect label={label} none="All" options={options[name]} value={value} loading={name === "project" && !view} onValueChange={(next) => write({ [name]: next }, view?.projects)} /> };
     }),
-    // The kit counts what it holds. That is everything only here; else it is how many are shown, "50+" when there are more, and no "of".
+    // The kit counts what it holds. That is everything only here, and not while a source can't be read; else it is how many are shown, "50+" when there are more, and no "of".
     ...(whole ? undefined : { total: undefined, atLeast: Boolean(view?.more) }),
   };
 

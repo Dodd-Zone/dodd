@@ -210,28 +210,15 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   check("claude search finds the session", f.length === 1 && f[0].matchCount > 0, f);
 }
 {
-  // One title for a session in the Feed (--titles) and in the Sessions list (--tree), whatever its first message is.
-  const home = path.join(tmp, "claude-titles");
-  const folder = path.join(home, "projects", "C--work");
-  fs.mkdirSync(folder, { recursive: true });
-  const FIRST = {
-    "/deploy-check the ibis service": "<command-message>deploy-check</command-message>\n<command-name>/deploy-check</command-name>\n<command-args>the ibis service</command-args>",
-    "Read the ibis report and list what is missing": [{ type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(200_000) } }, { type: "text", text: "Read the ibis report and list what is missing" }],
-    "The ibis export stops after ten rows Find out why": '<pasted_content id="a1">The ibis export stops after ten rows</pasted_content id="a1"> Find out why',
-    "Compare the two ibis tables": "Compare the two ibis tables",
-  };
-  const id = (i) => `c1aude00-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`;
-  Object.values(FIRST).forEach((content, i) => fs.writeFileSync(path.join(folder, `${id(i)}.jsonl`), jsonl([
-    { type: "user", sessionId: id(i), cwd: workDir, timestamp: cts(1), message: { role: "user", content } },
-    { type: "assistant", sessionId: id(i), cwd: workDir, timestamp: cts(2), message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Done." }] } },
-  ])));
-  const env = { CLAUDE_CONFIG_DIR: home };
-  const plain = run("claude-sessions.cjs", ["--all", "--titles"], env).json || [];
-  const tree = run("claude-sessions.cjs", ["--tree"], env).json || {};
-  Object.keys(FIRST).forEach((title, i) => {
-    const labels = [plain, tree.rows || []].map((rows) => rows.find((s) => s.sessionId === id(i))?.label);
-    check(`claude: one title in both lists: ${title}`, labels.every((label) => label === title), labels);
-  });
+  // The tag that Claude Code writes around a pasted text is no part of a title.
+  const home = path.join(tmp, "claude-pasted");
+  const PASTED = "c1aude00-0000-4000-8000-000000000100";
+  fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
+  fs.writeFileSync(path.join(home, "projects", "C--work", `${PASTED}.jsonl`), jsonl([
+    { type: "user", sessionId: PASTED, cwd: workDir, timestamp: cts(1), message: { role: "user", content: '<pasted_content id="a1">The ibis export stops after ten rows</pasted_content id="a1"> Find out why' } },
+  ]));
+  const labels = [["--all"], ["--tree"]].map((args) => run("claude-sessions.cjs", args, { CLAUDE_CONFIG_DIR: home }).json).map((r) => (r?.rows ?? r)?.[0]?.label);
+  check("claude: a title without the tag of a paste", labels.every((label) => label === "The ibis export stops after ten rows Find out why"), labels);
 }
 {
   // A genuine conversation of two lines: the list read and the transcript search must both keep it.

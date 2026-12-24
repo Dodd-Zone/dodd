@@ -179,7 +179,29 @@ async function main() {
       fs.writeFileSync(folder, "");
       await partly();
       fs.rmSync(folder);
+      // Nothing there at all is no fault here.
+      const quiet = async () => assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, []);
+      await quiet();
       fs.renameSync(folder + ".kept", folder);
+      await quiet();
+      // Closed: the home, its folder, or one project in it. (Windows and an administrator have no such modes.)
+      const project = path.join(folder, "C--fixture");
+      fs.chmodSync(project, 0);
+      let closes = false;
+      try { fs.readdirSync(project); } catch { closes = true; }
+      fs.chmodSync(project, 0o755);
+      if (closes) {
+        const { forgetSessions } = await import("../lib/data/session-list");
+        for (const [dir, mode] of [[claudeB, 0], [claudeB, 0o444], [folder, 0], [folder, 0o444], [project, 0]] as const) {
+          fs.chmodSync(dir, mode);
+          forgetSessions();
+          const { unread } = await loadFeed({ type: ["session"], limit: 50 });
+          fs.chmodSync(dir, 0o755);
+          assert.deepEqual(unread.map((u) => u.reason), ["Some sessions of Claude Code can't be read."], `${path.basename(dir)} ${mode.toString(8)}`);
+        }
+        forgetSessions();
+        await quiet();
+      }
     }
 
     // Unreadable or removed key: back to the primary home only.

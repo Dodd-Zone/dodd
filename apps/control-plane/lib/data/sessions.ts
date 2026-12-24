@@ -41,7 +41,7 @@ export const UNTRACKED_DAYS = 7;
 type ScriptResult = unknown;
 
 // Keyed by argument set: the Sessions page and the Overview ask for different lists.
-const fastCache = new Map<string, { at: number; data: ScriptResult; short: boolean }>();
+const fastCache = new Map<string, { at: number; data: ScriptResult }>();
 
 /** Where a tool keeps its home when no variable says otherwise. */
 const standardHome = (agent: SessionAgentId) => path.join(os.homedir(), { claude: ".claude", codex: ".codex", antigravity: ".gemini" }[agent]);
@@ -298,18 +298,14 @@ const folderThere = (dir: string): Promise<boolean | null> => Promise.race([
 ]);
 
 /** The fast list (no --filter / --detail), cached for 30 s per agent and argument set.
- *  Only Claude Code sessions can be scheduled runs. `onShort` is told when one of several homes could not be read, so its sessions are missing. */
-export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEOUT_MS, agent: SessionAgentId = "claude", onShort?: () => void): Promise<ScriptResult> {
+ *  Only Claude Code sessions can be scheduled runs. */
+export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEOUT_MS, agent: SessionAgentId = "claude"): Promise<ScriptResult> {
   const workspaceScoped = workspaceSessionMode();
   const homes = sessionHomes(agent, workspaceScoped);
   const key = JSON.stringify([agent, workspaceScoped, homes.length === 1 ? homes[0] : homes, args]);
   const hit = fastCache.get(key);
-  if (hit && Date.now() - hit.at < FAST_CACHE_MS) {
-    if (hit.short) onShort?.();
-    return hit.data;
-  }
+  if (hit && Date.now() - hit.at < FAST_CACHE_MS) return hit.data;
   let raw: ScriptResult;
-  let short = false;
   if (homes.length === 1) {
     raw = await runSessionsScript(args, timeoutMs, agent, homes[0], workspaceScoped);
   } else {
@@ -322,11 +318,9 @@ export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEO
       throw reasons.find((reason) => !(reason instanceof SessionReaderTimeout)) ?? reasons[0];
     }
     raw = mergeLists(ok, args);
-    short = ok.length < homes.length;
   }
   const data = agent === "claude" ? withRuns(raw) : raw;
-  fastCache.set(key, { at: Date.now(), data, short });
-  if (short) onShort?.();
+  fastCache.set(key, { at: Date.now(), data });
   return data;
 }
 

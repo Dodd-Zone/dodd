@@ -7,6 +7,7 @@ import "server-only";
 // without the index: then nothing can be searched, and `search.reason` says why.
 // The rows are chosen and ordered in lib/session-list.ts.
 
+import fs from "node:fs";
 import path from "node:path";
 import { loadTaskSettings, projectResolver, tasksBySession, type SessionRef, type SessionTracking, type Task } from "@dodd/tasks";
 import { CONTENT_ROOT, SESSIONS_INDEX_SCRIPT, STATE_ROOT } from "@/lib/config";
@@ -14,6 +15,7 @@ import { runsBySessionId } from "@/lib/jobs";
 import { itemsList } from "@/lib/scan";
 import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
 import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
+import { homeUnreadable, TRANSCRIPT_DIR } from "@/lib/data/session-homes";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { statOf } from "@/lib/data/ties";
 import { firstNames } from "@/lib/pages/words";
@@ -24,6 +26,8 @@ import { excerptOf, matchQuery, searchTerms } from "@/lib/session-search";
 // Reading every session's beginning takes about two seconds on a machine with
 // some 1500 of them, in child processes. Moments later the list is the same.
 const FRESH_MS = 10_000;
+/** The Feed follows every new line of the log, and only a new session makes a difference to it. */
+const FEED_MS = 30_000;
 /** While somebody types, a list this old is good enough: it is read again beside the answer. */
 const TYPING_MS = 120_000;
 
@@ -31,9 +35,10 @@ const TYPING_MS = 120_000;
 let last: { key: string; at: number; trees: SessionTree[] } | null = null;
 const reading = new Map<string, Promise<SessionTree[]>>();
 
-async function trees(typing: boolean): Promise<SessionTree[]> {
+async function trees(typing: boolean, fresh = FRESH_MS): Promise<SessionTree[]> {
   const homes = sessionTreeHomes();
-  const key = JSON.stringify(homes);
+  // With what can be opened now: a folder that was closed or repaired is read again at once.
+  const key = JSON.stringify(homes.map((h) => [h, homeUnreadable(h.home, TRANSCRIPT_DIR[h.tool])]));
   const read = () => {
     const now = reading.get(key) ?? sessionTrees(homes)
       .then((found) => {
@@ -45,7 +50,7 @@ async function trees(typing: boolean): Promise<SessionTree[]> {
     return now;
   };
   const age = last?.key === key ? Date.now() - last.at : Infinity;
-  if (last && age < FRESH_MS) return last.trees;
+  if (last && age < fresh) return last.trees;
   if (last && typing && age < TYPING_MS) {
     read().catch(() => { /* the next question reads again, and says what is wrong */ });
     return last.trees;
@@ -171,6 +176,23 @@ function newestCopies(all: SessionTree[]) {
     }
   }
   return { sessions, children };
+}
+
+const isMissing = (dir: string) => {
+  try {
+    fs.statSync(dir);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+};
+
+/** Every session of Claude Code and Codex once, as the list has it, for the Feed. `unread`: the tools with something that can't be read.
+ *  A further folder that is only missing is not among it: the Sessions page and Providers say that. */
+export async function everySession() {
+  const all = await trees(false, FEED_MS);
+  const lacks = (t: SessionTree) => (t.failed ? !t.home || !isMissing(t.home) : t.unreadable + t.broken > 0);
+  return { rows: [...newestCopies(all).sessions.values()].map(({ tree, of }) => ({ tool: tree.tool, ...of })), unread: new Set(all.filter(lacks).map((t) => t.tool)) };
 }
 
 /** What the other sessions say of one: who started it (`parent`, an address), whom it started, and how long it was worked on.

@@ -5,7 +5,7 @@ summary: "The Feed says how many events it shows, and sessions have the same tit
 
 ## What changed
 - The Feed's toolbar says how many events are shown: "50+" when there are more, "2" when a filter finds two. On a phone the number stands under the open filters, as on the other lists.
-- A session that began with a command, a pasted text or a very long message has its title in the Feed, not "Session" and eight characters.
-- Marks of Markdown no longer stay in a sentence when they stand around code, before a sign or over a line break.
-- When one of several folders of an agent can't be read, the Feed says that some sessions are missing.
+- The Feed has the same sessions as the Sessions list, with the same titles. Some were only "Session" and eight characters, such as one that began with a command, a pasted text or a very long message.
+- Marks of Markdown no longer stay in comments, questions and answers, and what was written in backticks stays as it is.
+- When some of an agent's sessions can't be read, the Feed says so.
 - Clearer words for an empty "Who: Me" and for a dashboard that did not answer.
