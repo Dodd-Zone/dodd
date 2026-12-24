@@ -9,7 +9,7 @@
   },
   "apps/control-plane/app/styles/atlas.css": {
     "selector-disallowed-list": {
-      "count": 43
+      "count": 20
     }
   },
   "apps/control-plane/app/styles/capture.css": {
