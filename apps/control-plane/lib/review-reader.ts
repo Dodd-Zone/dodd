@@ -1,7 +1,7 @@
 // The reads behind the Review destination, and the cache in front of them.
 //
 // Proposals for every registered project come from listAllUpdates (one snapshot for the whole
-// listing, about 2 s on a real workspace where listUpdates per project took about 20 s); the
+// listing, and a walk through content/ only towards the files of the listed ones); the
 // lesson approval state from loadLessons and pendingApprovals, the light reads. Nothing here
 // writes. A source that cannot be read is named in `unchecked`, never counted as "nothing waiting".
 //
@@ -124,6 +124,9 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   return { updates, lessons, activation, unchecked, failed, unread };
 }
 
+/** For readReviewInput: the list with this knowledge update alone. The others aren't read, and nothing is said about them. */
+export const onlyUpdate = (workspaceRoot: string, proposalId: string): Pick<ProjectContextService, "listAllUpdates"> =>
+  ({ listAllUpdates: (args) => createProjectContextService({ workspaceRoot }).listAllUpdates({ ...args, only: proposalId }) });
 /** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
 export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
 /** The same from its stored record alone, for one whose file is gone. */
