@@ -167,8 +167,11 @@ async function main() {
       const { missions: own, allMissions } = ask().tabs;
       assert.deepEqual([own.rows.map((m) => m.slug), own.partial.map((p) => p.name), allMissions.partial.map((p) => p.name)], [[ONE], [TWO], [TWO]]);
     });
-    // The settings are damaged: named, as on the Missions page.
-    changed("content/tasks/settings.yaml", "projects: [", () => assert.deepEqual(ask().tabs.missions.partial.map((p) => p.name), ["Task settings"]));
+    // The settings are damaged: one name for them, as on the Missions page, also beside the tasks of the Overview.
+    changed("content/tasks/settings.yaml", "projects: [", () => {
+      const { tabs, overview } = ask();
+      assert.deepEqual([tabs.missions, overview.tasks].map(({ partial }) => partial.map((p) => p.name)), [["Task settings"], ["Task settings"]]);
+    });
     assert.match(ask("AA", [{ op: "readdirSync", match: "content/missions" }]).tabs.missions.error?.reason ?? "", /content\/missions can't be read/);
     changed(`content/missions/${TWO}/README.md`, "---\nproject: [\n---\n", () => {
       const { rows, partial } = ask().tabs.missions;
