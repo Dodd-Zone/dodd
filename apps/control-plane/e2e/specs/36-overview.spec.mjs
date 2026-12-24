@@ -178,6 +178,38 @@ flow("overview.widths", desktop, async ({ page, go }) => {
   assert.ok(await part(page, "coming").locator("[data-part='scroll']").evaluate((e) => e.scrollHeight >= e.clientHeight));
 });
 
+/** The visible titles of "Since yesterday": where each begins, how wide it is, and how much of it is cut off. */
+const titlesOfDone = (page) => rowsOf(page, "done").locator("[data-part='title']").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => ({ text: e.textContent, left: Math.round(e.getBoundingClientRect().left), room: e.parentElement.getBoundingClientRect().width, cut: e.scrollHeight - e.clientHeight })));
+
+// The entries share their columns, so a project label of any length has to leave the titles of all of them their room.
+flow("overview.long-label", desktop, async ({ page, go }) => {
+  await open(page, go);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 1080 });
+    assert.deepEqual((await titlesOfDone(page)).filter((t) => t.cut > 1).map((t) => t.text), [], `at ${width}px no title is cut off`);
+  }
+  const now = new Date().toISOString(), slug = "2026-12-04-customer-import", title = "Customer import";
+  const mission = at("full", "content", "missions", slug), log = at("full", ".dodd", "activity", `${now.slice(0, 7)}.jsonl`), before = fs.existsSync(log) ? fs.readFileSync(log) : null;
+  try {
+    fs.mkdirSync(mission, { recursive: true });
+    fs.writeFileSync(path.join(mission, "README.md"), `---\ntype: mission\ntitle: ${title}\nstatus: complete\nproject: customer-onboarding-and-billing-renewal\n---\n\n# ${title}\n`);
+    fs.appendFileSync(log, `${JSON.stringify({ at: now, actor: "claude", via: "mcp", kind: "mission.status", ref: slug, title, detail: "active -> complete" })}\n`);
+    await open(page, go);
+    const row = rowsOf(page, "done").filter({ hasText: title });
+    await row.getByText("customer-onboarding-and-billing-renewal").waitFor();
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 1080 });
+      await expectNotClipped(page);
+      const titles = await titlesOfDone(page);
+      assert.ok(titles.length > 3 && titles.every((t) => t.room >= 120 && t.left === titles[0].left), `at ${width}px: ${JSON.stringify(titles)}`);
+    }
+  } finally {
+    fs.rmSync(mission, { recursive: true, force: true });
+    if (before) fs.writeFileSync(log, before);
+    else fs.rmSync(log, { force: true });
+  }
+});
+
 // A change shows without a reload, however often, and what the reader holds stays. Also after the page is reached by a link: Next once
 // lost such a refresh on this page (see lib/use-detail-param.ts).
 flow("overview.follows", desktop, async ({ page, go }) => {

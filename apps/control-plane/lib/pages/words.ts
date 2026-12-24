@@ -25,7 +25,8 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
     if (!said.includes(words)) said.push(words);
     by.set(name, said);
   }
-  return [...by].map(([name, said]) => ({ name, reason: said.map((s, i) => (i < said.length - 1 && !/[.!?]$/.test(s) ? `${s}.` : s)).join(" ") }));
+  // A program's own words can end in a colon, before a line that isn't shown.
+  return [...by].map(([name, said]) => ({ name, reason: said.map((s) => s.replace(/[\s:;,]+$/, "")).map((s, i) => (i < said.length - 1 && !/[.!?]$/.test(s) ? `${s}.` : s)).join(" ") }));
 }
 
 /** "1 task", "2 tasks". */

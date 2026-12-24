@@ -109,6 +109,7 @@ test("Overview", async () => {
   assert.deepEqual(eachOnce([{ name: "Roadmaps", reason: plan }, { name: "Packs", reason: "Not allowed" }, { name: "Roadmaps", reason: `${plan}, so ${steps}` }, { name: "Roadmaps", reason: `The roadmap other can't be read, so ${steps}` }]), [
     { name: "Roadmaps", reason: `${plan}. A dated step may be missing. The roadmap other can't be read, so ${steps}` }, { name: "Packs", reason: "Not allowed" },
   ], "a fault once, and nothing that has to be corrected is left out");
+  assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);
 
   const failed = render({ ...QUIET, projects: null, coming: null, asOf: new Date(NOW).toISOString(), error: { name: "Overview", reason: "It broke" } }).replaceAll("&#x27;", "'");
   assert.equal(failed.split("Not known: Overview can't be read.").length, 3, "it isn't known that the tasks are at fault");
