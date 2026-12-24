@@ -285,7 +285,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await row(page, "session-index").click();
     await heading(page).filter({ hasText: "session-index" }).waitFor();
     assert.equal(await note(page).inputValue(), "", "the other job has none");
-    await row(page, "weekly-review").click();
+    await openRow(page, "weekly-review"); // with a key: a second press of the mouse can land at the same place and count as a double click
     await kept("after another job was open");
 
     runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");

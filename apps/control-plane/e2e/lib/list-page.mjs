@@ -74,10 +74,10 @@ export async function expectKeyboard(page, own) {
   assert.equal(page.url(), list, "and to the same list");
 }
 
-/** The page's own part: the menu and the top bar have specs of their own. */
-export async function expectAccessible(page) {
+/** The page's own part: the menu and the top bar have specs of their own. A dialog is asked about by its `scope`. */
+export async function expectAccessible(page, scope = "main") {
   await page.evaluate(axe.source);
-  const { violations } = await page.evaluate(() => globalThis.axe.run("main", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+  const { violations } = await page.evaluate((part) => globalThis.axe.run(part, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }), scope);
   assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`), []);
 }
 
