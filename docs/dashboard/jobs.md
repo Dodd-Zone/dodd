@@ -40,8 +40,9 @@ next run and its last ten runs.
   page says so and **Retry** reads them again.
 - **Restart needed** marks a job whose definition was edited or added since Dodd was started. Its row, its panel, the counts and Run
   now go by the definition that runs until then.
-- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
-  it means System > Jobs.)
+- Module sources with `page: pulse` stand below the list, as rows of the same kind: a group for each source, 50 at a time, and an open
+  record with everything that the source sent (`?row=<source>:<key>`; [pack-pages.md](pack-pages.md)). They have no search here. (`pulse` is
+  the config value; it means System > Jobs.)
 - **On a narrow list** (up to 750px) only the sources have a header. One of a purpose is there while its jobs are folded away, and stays
   after it was opened by hand, so that it can be folded again.
 

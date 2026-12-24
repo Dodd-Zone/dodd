@@ -162,8 +162,7 @@ The look is Carbon, the v0.50 design system.
 - **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
   charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
   [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
-  `RefreshControl`, `RenderedDocument`, and pieces from before the library (`Button`, `Inspector`, `StateBlocks`; `components/primitives/`
-  too). Those are used by the tables of module sources. New code takes the library's.
+  `RefreshControl`, `RenderedDocument`, and pieces from before the library, some in `components/primitives/`. New code takes the library's.
 - **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
   `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
   refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
@@ -209,15 +208,14 @@ The look is Carbon, the v0.50 design system.
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`Path` of `@dodd/ui`). The page
   container scrolls sideways rather than hiding what is wider than it. A sideways scroller inside a page
-  (the board, a register table) must be `position: relative`, so absolutely positioned text in it
+  (the board) must be `position: relative`, so absolutely positioned text in it
   (`.sr-only`) is clipped by it instead of stretching the page.
 - **Phone height.** The phone's scroll container is `100dvh` tall (`100vh` as the fallback), so
   Android Chrome's address bar cannot push the last rows under the tab bar, and the viewport is
   `viewport-fit=cover`, so the safe-area insets apply (`.app` pads left and right for a landscape notch).
 - **Text contrast.** Every text color passes WCAG AA on every surface. `--fg-faint`
   is the faintest text color; `--fg-4` is for lines and fills only.
-- **Narrow screens.** Under 760px a list's rows are cards, a table of a module drops its columns marked `optional`
-  (`components/primitives/table.tsx`), and long titles wrap, so no page scrolls sideways.
+- **Narrow screens.** Under 760px a list's rows are cards, also those of a module's source, and long titles wrap, so no page scrolls sideways.
 
 ## Pages
 
