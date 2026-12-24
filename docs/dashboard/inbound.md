@@ -19,7 +19,12 @@ page, not here.
   address is answered as `?source=`.
 - **The record** (`?record=<source>:<key>`, `components/inbound/InboundRecordPanel.tsx`) stands beside the list, on a phone in its
   place: what the source says about it (its line under the title, columns, facts, texts and commands), **Open at** the source, **Open in Review** for a
-  decision request, and **Archive in Dodd**. Opening it writes nothing.
+  decision request, **Make a task** and **Archive in Dodd**. Opening it writes nothing.
+- **Make a task** copies the record into one task: its title, its text as a quote, a link back, and its project where Dodd knows it
+  (`POST /api/inbound/promote`, `lib/data/inbound-tasks.ts`). From then on the record shows the task and its status in place of the
+  button, also when the task is done; a task in the trash doesn't count. Two presses or two tabs give one task. A refusal says why
+  and makes nothing: the source no longer sends the record, the source or the tasks can't be read, or something else is writing
+  tasks. While a task file can't be read, the record says that it may have a task already. Nothing changes at the source.
 - **Archive in Dodd** hides the record here, and from Review, until the source shows newer activity. Nothing changes at the source.
   The message after it has **Undo**, and an archived record has **Restore**. Archiving what is archived already changes nothing, so
   two tabs or two presses leave one entry, and either Undo takes it back. The archive is `.dodd/inbound/archive.json`; while that

@@ -48,8 +48,37 @@ flow("inbound.record", {}, async ({ page, phone, go }) => {
   assert.equal(query(page).get("record"), "fx-reviews:pr-412");
   await panel(page).getByRole("link", { name: "Open in Review" }).waitFor(); // the heading is there before the record is read
   const words = (await panel(page).innerText()).replace(/\s+/g, " ");
-  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
+  for (const part of ["The source asked for your decision", "acme/atlas-core · mira", "Touches the export job", "Make a task", "A task gets a copy of its text and a link back.", "Archiving hides it here and in Review until it shows new activity. Nothing changes at the source."]) assert.ok(words.includes(part), `the record says: ${part}`);
   await expectAccessible(page);
+});
+
+// Make a task: a refusal says why and makes nothing; two presses make one task, which the record shows from then on.
+flow("inbound.task", { server: "rw" }, async ({ page, phone, go }) => {
+  const [key, title] = phone ? ["pr-409", "Add BTC and ETH price tiles"] : ["pr-412", EXPORT];
+  await go("/inbound?source=fx-reviews&status=active");
+  await openRow(page, title);
+  await settled(page);
+  await page.route("**/api/inbound/promote", (route) => route.fulfill({ status: 409, json: { error: "locked", reason: "busy" } }), { times: 1 });
+  await button(page, "Make a task").click();
+  await panel(page).getByText("No task was made: Something else is writing tasks. Try again in a moment.").waitFor();
+
+  await settled(page);
+  const writes = watchWrites(page);
+  await button(page, "Make a task").evaluate((b) => (b.click(), b.click()));
+  const link = panel(page).getByRole("link", { name: /^Open (T|[A-Z]+)-\d+$/ });
+  await link.waitFor();
+  assert.deepEqual(writes(), ["POST /api/inbound/promote"], "two presses write once");
+  await toast(page, "made from").getByRole("button", { name: "Open" }).waitFor();
+  assert.equal(await button(page, "Make a task").count(), 0, "the record shows its task instead");
+  assert.match(await link.getAttribute("href"), /^\/tasks\?task=T-\d{4,}$/);
+  await expectAccessible(page);
+
+  // A second tab, or a page that was open before: the same task, nothing new.
+  const again = await page.evaluate(async (id) => {
+    const res = await fetch("/api/inbound/promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    return [res.status, (await res.json()).created];
+  }, `fx-reviews:${key}`);
+  assert.deepEqual(again, [200, false]);
 });
 
 // Archive in Dodd: what it does is said before, two presses archive once, Undo takes it back, and the key does the same.
