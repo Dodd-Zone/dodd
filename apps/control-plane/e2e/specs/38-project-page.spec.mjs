@@ -106,7 +106,7 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
     await expectNotClipped(page, { scope: "main" });
   }
 
-  // Back and Forward go from tab to tab, and from the first one to the list where the project was opened.
+  // The tabs share one entry of the history: Back leads from any of them to the list where the project was opened, Forward to the last one.
   await go(`${dashboard.base}/projects`);
   await page.getByRole("link", { name: /Payments platform/ }).first().click();
   await tabs(page).waitFor();
@@ -115,15 +115,24 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
   await tab(page, "Tasks").click();
   await tab(page, "Missions").click();
   await opened(page, "Missions", "missions");
+  await tab(page, "Context").click();
+  await opened(page, "Context", "context");
   await page.goBack();
-  await opened(page, "Tasks", "tasks");
-  await eventually(async () => assert.match(await text(body(page)), /Open in Tasks/));
-  await page.goBack();
-  await eventually(async () => assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]));
-  assert.equal(search(page), "", "the project itself, not the list");
+  await page.waitForURL((u) => u.pathname === "/projects");
   await page.goForward();
+  await opened(page, "Context", "context");
+  // So do the number cards that lead to a tab and the "All …" links of the Overview. A card that leads to another page adds an entry.
+  await header(page).locator(".dodd-metric").filter({ hasText: "Overdue" }).click();
   await opened(page, "Tasks", "tasks");
+  await tab(page, "Overview").click();
+  await opened(page, "Overview", "overview");
+  await body(page).getByRole("link", { name: "All missions" }).click();
+  await opened(page, "Missions", "missions");
+  await header(page).locator(".dodd-metric").filter({ hasText: "Waiting on me" }).click();
+  await page.waitForURL((u) => u.pathname === "/review");
   await page.goBack();
+  await opened(page, "Missions", "missions");
+  await eventually(async () => assert.match(await text(body(page)), /Payout rounding/));
   await page.goBack();
   await page.waitForURL((u) => u.pathname === "/projects");
 
@@ -371,7 +380,10 @@ flow("project.long", desktop, async ({ page, go }) => {
 const meanwhile = (run) => changed("content/tasks/T-9997-meanwhile.md", "---\nid: T-9997\ntitle: Made meanwhile\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", run);
 
 flow("project.typed", desktop, async ({ page, go }) => {
-  await go(url("ATLAS", "?tab=missions"));
+  await go(`${dashboard.base}/projects`);
+  await page.getByRole("link", { name: /Payments platform/ }).first().click();
+  await tab(page, "Missions").click();
+  await opened(page, "Missions", "missions");
   await tab(page, "Settings").click();
   await opened(page, "Settings", "settings");
   const about = page.getByLabel("Description");
@@ -390,12 +402,12 @@ flow("project.typed", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   assert.equal(await about.inputValue(), "Half a senten");
-  // Back goes to the tab before, so it asks, too.
+  // Back leaves the project, so it asks, too.
   await page.evaluate(() => history.back());
   await dialog.waitFor();
   assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
   await dialog.getByRole("button", { name: "Discard changes" }).click();
-  await opened(page, "Missions", "missions");
+  await page.waitForURL((u) => u.pathname === "/projects");
 });
 
 flow("project.unread", desktop, async ({ page, go }) => {
