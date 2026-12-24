@@ -636,7 +636,7 @@ export function jobPackHeld(svc: JobsService, cfg: JobConfig, now = Date.now()):
     }
     packChecks.set(svc, check);
   }
-  return check.names.has(cfg.name) ? null : "its pack is off or held, or the pack no longer declares it (Dodd status, Pack state)";
+  return check.names.has(cfg.name) ? null : "its pack is off or held, or the pack no longer declares it (System > Versions and updates)";
 }
 
 export function schedulerPaused(svc: JobsService): boolean {
