@@ -32,9 +32,9 @@ import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import { ADVICE, type ReviewKind } from "@/lib/review-queue";
 import { readUpdate, restoreRefusal } from "@/lib/review-reader";
-import { restoreOffer, toReviewModel } from "@/lib/review-state";
+import { restoreOffer } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -58,6 +58,9 @@ interface Stored {
   /** Files the value also depends on: the sources "can it be restored" was read from, and each damaged
    *  record (one repaired in place leaves its folder's date as it was). */
   watch: string[];
+  /** An item without a row of its own, and the id of the row that holds its approval: the first approval of the whole set, or the
+   *  candidate that a lesson was accepted from. */
+  within: Map<string, string>;
 }
 
 /** One page of everything decided. */
@@ -93,11 +96,25 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string | nul
   }
 }
 
+/** Every receipt, newest first. It throws where the approvals can't be read. */
+function receipts() {
+  if (readActivation(WORKSPACE_ROOT).status === "corrupt") throw new Error("The approvals of skills, checks and apps can't be read.");
+  return listReceipts(WORKSPACE_ROOT);
+}
 /** The key of the approval with this receipt, the name that 0.65.0 gave it in History; null when there is none. It throws where the approvals can't be read. */
 export function receiptKey(id: string): string | null {
-  if (readActivation(WORKSPACE_ROOT).status === "corrupt") throw new Error("The approvals of skills, checks and apps can't be read.");
-  const rows = listReceipts(WORKSPACE_ROOT).flatMap((r) => { const row = activationRow(r, null); return row ? [{ ...row, receipt: r.id }] : []; });
+  const rows = receipts().flatMap((r) => { const row = activationRow(r, null); return row ? [{ ...row, receipt: r.id }] : []; });
   return keyed(rows).find((r) => r.receipt === id)?.key ?? null;
+}
+/** The key of the decision that made this revision of a group, a removal counted as one, or else of its latest; null when nothing of the group was decided. It throws where the approvals can't be read. */
+export function groupKey(group: string, revision?: number): string | null {
+  const own = receipts().filter((r) => r.group === group), found = own.find((r) => (r.to?.revision ?? (r.from ? r.from.revision + 1 : undefined)) === revision) ?? own[0];
+  return found ? receiptKey(found.id) ?? CURRENT_SET.activation : null;
+}
+/** The row that holds the approval of an item which has no row of its own; null for every other id. */
+export function rowWith(id: string): string | null {
+  const { rows, within } = records.get();
+  return rows.some((r) => r.id === id) ? null : within.get(id) ?? null;
 }
 
 const stored = () => [records.get(), updates.get()];
@@ -167,7 +184,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
       const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
       return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
     }
-    const { restore = null, gone = null } = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : {};
+    const { restore = null, gone = null } = restoreOf(ref.slice(0, -id.length - 1), id);
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
     return { summary, restore, gone, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
@@ -192,8 +209,8 @@ function restoreOf(project: string, proposalId: string): { restore?: ReviewResto
     const refused = restoreRefusal(WORKSPACE_ROOT, project, proposalId);
     if (refused?.why === "same") return {};
     if (refused) return { gone: `A restore can't be proposed: ${refused.why === "long" ? `the change back of "${refused.path}" is longer than a review shows. Put its old text back by hand.` : NO_RESTORE[refused.why]}` };
-    const model = toReviewModel(readUpdate(WORKSPACE_ROOT, project, proposalId)), offer = restoreOffer(model);
-    return { restore: offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest } };
+    const offer = restoreOffer(readUpdate(WORKSPACE_ROOT, project, proposalId));
+    return { restore: offer && { ...offer, project, proposalId } };
   } catch {
     return { gone: `A restore can't be proposed: ${NO_RESTORE.unavailable}` };
   }
@@ -278,7 +295,7 @@ const names = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
 /** Where one read puts its rows and what it couldn't read. */
 function collector() {
-  const stored: Stored = { rows: [], unread: [], failed: false, watch: [] };
+  const stored: Stored = { rows: [], unread: [], failed: false, watch: [], within: new Map() };
   const add = (row: ReviewHistoryRow | null) => { if (row) stored.rows.push(row); };
   const read = (source: ReviewKind, reason: string, run: () => void) => {
     try {
@@ -378,13 +395,20 @@ function readRecords(): Stored {
       const lesson = item.status === "accepted" && item.lesson ? approved.get(item.lesson) : undefined;
       const after = lesson && lesson.approvedAt !== baselineAt ? Date.parse(lesson.approvedAt) - Date.parse(item.decidedAt ?? "") : NaN;
       const byPage = after >= 0 && after <= SAME_CLICK_MS;
-      if (byPage) withCandidate.add(item.lesson!);
-      add(candidateRow(item, byPage));
+      const row = candidateRow(item, byPage);
+      if (byPage && row) {
+        withCandidate.add(item.lesson!);
+        stored.within.set(`lesson:${item.lesson}`, row.id);
+      }
+      add(row);
     });
   });
 
   if (baselineAt) add(currentSetRow("lesson", baselineAt));
-  for (const [id, l] of approved) if (l.approvedAt !== baselineAt && !withCandidate.has(id)) add(lessonRow(id, l.title, l.approvedAt));
+  for (const [id, l] of approved) {
+    if (l.approvedAt === baselineAt) stored.within.set(`lesson:${id}`, CURRENT_SET.lesson);
+    else if (!withCandidate.has(id)) add(lessonRow(id, l.title, l.approvedAt));
+  }
 
   read("activation", "The approvals of skills, checks and apps can't be read.", () => {
     const state = readActivation(WORKSPACE_ROOT);
@@ -392,7 +416,10 @@ function readRecords(): Stored {
     if (state.status !== "ok") return;
     if (state.state.baselineAt) add(currentSetRow("activation", state.state.baselineAt));
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
-    for (const receipt of listReceipts(WORKSPACE_ROOT)) add(activationRow(receipt, projectKey(/^(?:view|check):([^/]+)\//.exec(receipt.group)?.[1])));
+    for (const receipt of listReceipts(WORKSPACE_ROOT)) {
+      add(activationRow(receipt, projectKey(/^(?:view|check):([^/]+)\//.exec(receipt.group)?.[1])));
+      if (receipt.action === "baseline") stored.within.set(`activation:${receipt.group}`, CURRENT_SET.activation);
+    }
   });
 
   read("proposal", "The ideas from sessions can't be read.", () => {

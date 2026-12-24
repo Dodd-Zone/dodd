@@ -12,8 +12,7 @@ in suppression files, and no rule's total may go up. `scripts/gates.selftest.mjs
 A third gate, `edges.mjs`, counts coloured left edges (P1): a left border, a left inset shadow, or a narrow
 bar down the left edge drawn with `::before` or `::after`, in any colour but the separator ones. None is
 allowed, also not on the selected row (D66). It reads every stylesheet Stylelint reads, whatever its class
-names. The one exception is `app/styles/review.css` in `edges-suppressions.json`, until the old Review pages
-go; the self-test refuses another file there.
+names. `edges-suppressions.json` is empty and stays so: the self-test refuses any file there.
 
 No recommended rule set is on. `policy.json` holds what is covered, exempt and banned. A disable comment
 cannot switch a gate off, and one that names a gate rule (or no rule) fails. A custom property is known when

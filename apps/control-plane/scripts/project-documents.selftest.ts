@@ -206,9 +206,8 @@ async function main() {
     assert.equal(made.ok, true, JSON.stringify(made));
     // U4: Review shows the view as the proposal's origin.
     const id = (made.result as { id: string }).id;
-    const { toReviewModel } = await import("../lib/review-state");
     const { createProjectContextService } = await import("@dodd/project-context");
-    assert.equal(toReviewModel(createProjectContextService({ workspaceRoot: workspace }).getUpdate({ project: "ATLAS", proposalId: id })).origin, "view:ATLAS/app");
+    assert.equal(createProjectContextService({ workspaceRoot: workspace }).getUpdate({ project: "ATLAS", proposalId: id }).origin, "view:ATLAS/app");
     assert.equal(fs.readFileSync(path.join(workspace, "content/projects/atlas/README.md"), "utf8"), "# Atlas\nGuide.\n", "never applied");
     // An outward action: confirm-required with the dialog's text; a stale artifact is refused.
     const ask = await answer({ action: "project.trigger", input: { name: "deploy", input: {} }, artifact: artifact() });

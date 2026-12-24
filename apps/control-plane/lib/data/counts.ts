@@ -22,7 +22,7 @@ import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
-import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
+import { isOpen, type ReviewInput } from "@/lib/review-index";
 import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
 
@@ -201,7 +201,7 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     let failed = false;
     // Read once for both: the queue lists what waits, and only this read still has the applied updates.
     const shared = readReviewInput(WORKSPACE_ROOT, await listUpdates());
-    into.files = buildReviewIndex(shared).sources;
+    into.files = [...new Set(shared.updates.flatMap((u) => u.paths))];
     const times = dates(into.files);
     into.dates = times.join();
     if (Math.max(0, ...times) >= started - SETTLE_MS) into.trusted = false;

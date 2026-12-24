@@ -121,10 +121,12 @@ export function lessonRow(id: string, title: string, approvedAt: string): Review
   return row("lesson", id, { title, outcome: "approved", detail: `lesson ${id}`, target: lessonTarget(id), decidedAt: approvedAt, decidedBy: "me" });
 }
 
+/** The id of `currentSetRow`. */
+export const CURRENT_SET = { lesson: "lesson:lessons-paused", activation: "activation:activation-paused" } as const;
 /** The first approval of a whole set on this computer: one row, not one for each lesson or group. */
 export function currentSetRow(kind: "lesson" | "activation", at: string): ReviewHistoryRow {
   const what = kind === "lesson" ? "lessons" : "skills, checks and apps";
-  return row(kind, `${kind === "lesson" ? "lessons" : "activation"}-paused`, {
+  return row(kind, CURRENT_SET[kind].slice(kind.length + 1), {
     title: `The current set of ${what}`, outcome: "approved", detail: "The first approval on this computer", decidedAt: at, decidedBy: "me",
     target: kind === "lesson" ? { label: "Lessons", href: "/library/lessons?tab=lessons" } : null,
   });

@@ -74,7 +74,7 @@ export function Facts({ facts }: { facts: readonly { label: string; value: strin
   if (!facts.length) return null;
   return (
     <div className="dodd-panel-section">
-      <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} className="rq-way" label={f.value} /> : f.value}</dd></div>)}</dl>
+      <dl className="rq-facts">{facts.map((f) => <div key={`${f.label} ${f.value}`}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} className="rq-way" label={f.value} /> : f.value}</dd></div>)}</dl>
     </div>
   );
 }

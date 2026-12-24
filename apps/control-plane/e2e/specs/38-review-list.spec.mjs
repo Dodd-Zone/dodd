@@ -89,8 +89,8 @@ flow("review.list", both, async ({ page, phone, go }) => {
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
   // It was asked 50 hours ago, and days are those of the calendar: between midnight and 2 o'clock that is 3 days ago.
   for (const words of [/^Question/, /T-0001/, /\b[23] days ago/]) assert.match(first, words);
-  assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Owner actions of roadmaps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
-  for (const [name, words] of [["Owner actions of roadmaps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
+  assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Your roadmap steps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
+  for (const [name, words] of [["Your roadmap steps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
   assert.match(await row(page, "Move the preview").innerText(), /acme\/orbit#17/, "a request says where it is");
   assert.equal(await isOpen(group(page, "Held back")), false, "for information only: folded until somebody opens it");
   await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), q.count, "the menu says the same number"));
@@ -107,7 +107,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
-  await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
+  await group(page, "Your roadmap steps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
 });
 
 flow("review.widths", desktop, async ({ page, go }) => {
@@ -115,7 +115,7 @@ flow("review.widths", desktop, async ({ page, go }) => {
   // Each group says how many it has, and the toolbar how many of them can be decided.
   const groups = await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure").evaluateAll((all) => all.map((g) => [g.querySelector("summary").innerText.replace(/\s+/g, " ").trim(), g.querySelectorAll(".dodd-row").length]));
   for (const [heading, drawn] of groups) assert.equal(Number(/ · (\d+)/.exec(heading)?.[1]), drawn, `${heading}: with ${drawn} rows`);
-  const decidable = groups.filter(([heading]) => /^(Waiting|Owner actions)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
+  const decidable = groups.filter(([heading]) => /^(Waiting|Your roadmap steps)/.test(heading)).reduce((sum, [, drawn]) => sum + drawn, 0);
   assert.equal(await count(page), `${decidable} of ${decidable}`);
   await expectWidths(page);
 });
