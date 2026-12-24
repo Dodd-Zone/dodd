@@ -84,11 +84,12 @@ const migrateStub = (code) => `console.log('fixture migrate');\nprocess.exit(${c
 function coreFixture(dir) {
   const scripts = path.join(dir, 'ops', 'scripts');
   fs.mkdirSync(scripts, { recursive: true });
-  for (const f of ['upgrade.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(CORE, 'ops', 'scripts', f), path.join(scripts, f));
+  for (const f of ['upgrade.mjs', 'update.mjs', 'packs.mjs', 'adapter-action.mjs']) fs.copyFileSync(path.join(CORE, 'ops', 'scripts', f), path.join(scripts, f));
   fs.cpSync(path.join(CORE, 'ops', 'scripts', 'lib'), path.join(scripts, 'lib'), { recursive: true });
   fs.cpSync(path.join(CORE, 'packages', 'core-lib', 'src'), path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
   fs.copyFileSync(path.join(CORE, 'packages', 'core-lib', 'package.json'), path.join(dir, 'packages', 'core-lib', 'package.json'));
   put(dir, 'ops/scripts/migrate.mjs', migrateStub(0));
+  put(dir, 'apps/control-plane/stop-running.mjs', 'process.exit(0);\n');
   put(dir, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
   put(dir, 'services/mcp/bin/dodd-mcp.mjs', MCP_OK);
   put(dir, 'packages/job-config/package.json', '{}');
@@ -500,11 +501,72 @@ try {
     other.problems?.some((p) => p.code === 'lock-other-pins' && /'fixture-two'/.test(p.message)) && otherRun.status === 2 && at('p', '0.4.0') && at('q', '0.1.0') && fs.readFileSync(lockFile).equals(staleLock), JSON.stringify(other.blockers) + tail(otherRun));
   fs.writeFileSync(lockFile, lockStart);
 
+  // The same change between the plan and the switch: the lock is rewritten when prepare begins its journal.
+  const late = path.join(TMP, 'late-pin.mjs');
+  fs.writeFileSync(late, [
+    "import fs from 'node:fs';",
+    'const mkdir = fs.mkdirSync;',
+    'let done = false;',
+    'fs.mkdirSync = (p, o) => {',
+    `  if (!done && /updates.txn/.test(String(p))) { done = true; const l = JSON.parse(fs.readFileSync(${JSON.stringify(lockFile)}, 'utf8')); l.packs['fixture-two'].version = '0.0.9'; fs.writeFileSync(${JSON.stringify(lockFile)}, JSON.stringify(l, null, 2)); }`,
+    '  return mkdir(p, o);',
+    '};',
+  ].join('\n') + '\n');
+  const lateRun = up(['--only', 'fixture-pack', '--phase', 'prepare'], { NODE_OPTIONS: `--import=${pathToFileURL(late).href}` });
+  check("another pack's pin changed after the plan: refused before the switch",
+    lateRun.status === 2 && /would also change the lock pin of 'fixture-two'/.test(lateRun.stderr) && last(ws).state === 'abandoned' && at('p', '0.4.0') && at('q', '0.1.0'), tail(lateRun));
+  fs.writeFileSync(lockFile, lockStart);
+
+  fs.writeFileSync(lockFile, '{ damaged');
+  const damaged = onlyPlan('fixture-pack');
+  check('a damaged lock is a blocker of the plan, not an empty one', damaged.problems?.some((p) => p.code === 'lock-invalid') && damaged.upToDate === false, JSON.stringify(damaged.blockers ?? damaged));
+  fs.writeFileSync(lockFile, lockStart);
+
+  // The button's path: update.mjs, with a made-up dashboard that does not start while the pack has a file "broken".
+  put(ws, 'fake.mjs', [
+    "import fs from 'node:fs'; import net from 'node:net';",
+    `if (fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'broken'))})) process.exit(1);`,
+    `fs.writeFileSync(${JSON.stringify(path.join(TMP, 'pid'))}, String(process.pid));`,
+    `net.createServer((s) => s.end()).listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 600000);`,
+  ].join('\n'));
+  const win = process.platform === 'win32';
+  put(ws, win ? 'start.bat' : 'start.sh', win ? `@echo off\r\n"${process.execPath}" "%~dp0fake.mjs"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs"\n`);
+  if (!win) fs.chmodSync(path.join(ws, 'start.sh'), 0o755);
+  const stopFake = async () => { try { process.kill(Number(fs.readFileSync(path.join(TMP, 'pid'), 'utf8'))); } catch { /* none */ } await new Promise((r) => setTimeout(r, 700)); };
+  const update = (args) => spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'update.mjs'), '--ws', ws, '--core', repos['dodd-core'].link, '--port', port, ...args], { encoding: 'utf8', env: { ...env, DODD_UPDATE_START_WAIT_MS: '6000' } });
+  const button = update(['--only', 'fixture-pack']);
+  check('update.mjs --only moves that pack alone, and the dashboard starts again',
+    button.status === 0 && await isListening(port) && at('p', '0.6.0') && at('q', '0.1.0') && at('dodd-core', '1.3.0') && JSON.stringify(pins()['fixture-two']) === twoPin, tail(button));
+  await stopFake();
+  const buttonBack = versionsCli('rollback', '--yes');
+  release(packSrc, '0.6.1', { broken: 'x\n', 'dodd.pack.yaml': manifest('0.6.1') });
+  const failing = update(['--only', 'fixture-pack']);
+  check('update.mjs --only with a release whose dashboard does not start: back on the old one, lock included, and running',
+    buttonBack.status === 0 && failing.status === 1 && /rolled.back/i.test(failing.stdout) && untouched() && await isListening(port), tail(buttonBack) + tail(failing));
+  await stopFake();
+  fs.rmSync(path.join(packSrc, 'broken'));
+  release(packSrc, '0.6.2', { 'dodd.pack.yaml': manifest('0.6.2') });
+
   const secondOnly = up(['--only', 'fixture-two', '--yes']);
   release(twoSrc, '0.3.0', two('0.3.0', { host: { core: '>=1.4.0 <2.0.0' } }));
   const needs = onlyPlan('fixture-two');
   check('a release that needs a newer core is a blocker that says so, and that Update now takes both',
     secondOnly.status === 0 && needs.upToDate === false && /supports core >=1\.4\.0 <2\.0\.0.*Core v\d+\.\d+\.\d+ is out: Update now/.test(needs.blockers?.join() ?? ''), tail(secondOnly) + JSON.stringify(needs.blockers));
+
+  // No newer core takes a release for another major: the message does not promise one.
+  release(twoSrc, '0.4.0', two('0.4.0', { host: { core: '>=2.0.0 <3.0.0' } }));
+  git(twoSrc, 'tag', '-d', 'v0.3.0');
+  git(TMP, '--git-dir', twoStore, 'tag', '-d', 'v0.3.0');
+  const never = onlyPlan('fixture-two');
+  check('a release that no newer core takes either is refused without naming Update now',
+    /supports core >=2\.0\.0/.test(never.blockers?.join() ?? '') && !/Update now/.test(never.blockers?.join() ?? ''), JSON.stringify(never.blockers ?? never));
+
+  const originUrl = git(TMP, '--git-dir', twoStore, 'config', 'remote.origin.url');
+  git(TMP, '--git-dir', twoStore, 'tag', '-d', 'v0.4.0');
+  git(TMP, '--git-dir', twoStore, 'config', 'remote.origin.url', path.join(TMP, 'gone.git'));
+  const offline = onlyPlan('fixture-two');
+  check('releases that cannot be fetched are a blocker with the reason, not "up to date"', offline.upToDate === false && offline.problems?.some((p) => p.code === 'fetch-failed'), JSON.stringify(offline.blockers ?? offline));
+  git(TMP, '--git-dir', twoStore, 'config', 'remote.origin.url', originUrl);
 
   release(packSrc, '0.7.0', { 'dodd.pack.yaml': manifest('0.7.0', { platforms: [process.platform === 'win32' ? 'linux' : 'win32'] }) });
   const lockHere = fs.readFileSync(lockFile);

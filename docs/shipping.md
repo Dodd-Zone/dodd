@@ -2136,6 +2136,8 @@ pin alone. Refused before anything stops:
 
 - `core` (it moves together with its packs), an unknown id, or `--only` with `--to`;
 - a newer release that needs a newer core or is otherwise not accepted, and an adopted pin (the updater never moves one);
+- a damaged `dodd.packs.lock.json`, releases that could not be fetched when the tags at hand show nothing to install, and two
+  installed folders that claim the id;
 - **another pack's pin would change** (`lock-other-pins`): what is installed in its folder differs from its pin, and a one-pack
   update must not approve those bytes on the way. `packs.mjs lock` shows the difference;
 - in a single checkout, a pinned pack (`lock-needs-layout`), as in every update there.

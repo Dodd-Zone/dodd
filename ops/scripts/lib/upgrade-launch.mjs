@@ -254,8 +254,10 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
   let lockOff = new Set();
   const pins = new Map(); // pack id -> pinned version
   const adoptedIds = new Set();
+  let damaged = false;
   try {
     const lock = host.parsePacksLock(fs.readFileSync(path.join(ws, 'dodd.packs.lock.json'), 'utf8'));
+    damaged = !lock.ok;
     if (lock.ok) {
       lockOff = new Set([...lock.lock.packs].filter(([, e]) => e.enabled === false).map(([id]) => id));
       for (const [id, e] of lock.lock.packs) {
@@ -263,7 +265,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
         if (e.origin === 'adopted') adoptedIds.add(id);
       }
     }
-  } catch { /* no lock: nothing is off through it */ }
+  } catch (error) { damaged = error.code !== 'ENOENT'; /* no lock: nothing is off through it */ }
   const off = (id) => overrides[id]?.enabled === false || lockOff.has(id);
 
   // The tolerant read: null for no contract manifest (none, or a naming file).
@@ -286,29 +288,45 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
     } catch { return { ok: false, why: `has a host.core range that cannot be read (${JSON.stringify(m.range)})` }; }
   };
 
+  // With `only`, a pack is named as System > Versions and updates names it (identityOf in the dashboard's lib/data/packs.ts):
+  // its manifest's or naming file's id, else its folder's name, in lower case with other characters as "-".
+  const askedAs = (dir) => {
+    let id;
+    try { id = yaml.parse(fs.readFileSync(path.join(dir, 'dodd.pack.yaml'), 'utf8'))?.id; } catch { /* no file, or not YAML */ }
+    return (typeof id === 'string' && id.trim() ? id.trim() : path.basename(dir)).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  };
+
   const stopped = new Set(allowStopped);
   const rows = [];
   const problems = [];
+  // One pack alone leans on the lock for every other pack, so a damaged one is not read as none.
+  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and repair it first.` });
   const chosen = new Map(); // id -> { version, manifest }
   for (const p of packs) {
     const installed = manifestAt(p.dir, null);
     const above = p.current ? p.tags.filter((t) => byVersion(t, p.current) > 0).sort(byVersion).reverse() : [];
     // An adopted pin names these bytes, not a release line: the updater never moves it (dodd packs lock does).
-    const adopted = adoptedIds.has(installed?.id ?? p.name);
-    const left = only !== null && (installed?.id ?? p.name) !== only;
+    const asked = only === null ? null : askedAs(p.dir);
+    const adopted = adoptedIds.has(asked ?? installed?.id ?? p.name);
+    const left = only !== null && asked !== only;
     const newer = adopted || left ? [] : above;
     const keptAdopted = adopted && above.length
       ? `adopted pin: the updater never moves it; to take v${above[0]}, install it and adopt its bytes with dodd packs lock` : null;
     const skipped = [];
     let pick = null;
+    // Whether the newest core would take one of the releases that this one leaves out.
+    let coreHelps = false;
     for (const v of newer) {
       const m = manifestAt(p.dir, v);
       const f = fit(m);
       if (f.ok) { pick = { version: v, m, f }; break; }
       skipped.push(`v${v} ${f.why}`);
+      if (newestCore && byVersion(newestCore, target) > 0 && m && !m.invalid && m.range && host.HOST_PACK_APIS.includes(m.packApi)) {
+        try { coreHelps ||= version.satisfiesRange(newestCore, m.range); } catch { /* unreadable range: no core helps */ }
+      }
     }
     const here = fit(installed);
-    const id = installed?.id ?? pick?.m?.id ?? p.name;
+    const id = asked ?? installed?.id ?? pick?.m?.id ?? p.name;
     const row = { id, name: p.name, dir: p.dir, current: p.current, target: null,
       enabled: !off(id), adopted, range: (pick ? pick.m : installed)?.range ?? null };
     if (pick) {
@@ -332,12 +350,14 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
     }
     // One pack was asked for, it has a newer release, and none goes in: say why, and what would help.
     if (only === id && !pick && (skipped.length || keptAdopted)) {
-      const coreHelps = skipped.some((s) => s.includes('supports core')) && newestCore && byVersion(newestCore, target) > 0;
       problems.push({ code: 'pack-incompatible', pack: id, message: keptAdopted
         ? `pack '${id}' was not updated: ${keptAdopted}.`
         : `pack '${id}' was not updated: ${skipped.join('; ')}.${coreHelps ? ` Core v${newestCore} is out: Update now takes the core and the packs together.` : ''}` });
     }
     rows.push(row);
+  }
+  if (only !== null && rows.filter((r) => r.id === only).length > 1) {
+    problems.push({ code: 'pack-ambiguous', pack: only, message: `pack '${only}' was not updated: two installed folders claim that id. Remove one of them first.` });
   }
   // 4.2 check 5.6: required dependencies among the planned set must be in range.
   for (const [id, { manifest }] of chosen) {

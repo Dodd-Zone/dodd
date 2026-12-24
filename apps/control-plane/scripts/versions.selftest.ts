@@ -18,7 +18,7 @@ import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/forma
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
-import { jobsText, releaseTagText, versionRows, waitingUpdates } from "../lib/version-rows";
+import { jobsText, releaseTagText, placedRows, versionRows, waitingUpdates } from "../lib/version-rows";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -336,6 +336,15 @@ test("the list as it is drawn", async () => {
   assert.deepEqual(own(loose), ["backups"], "none for a folder that is not from a release, nor for a pack that doesn't fit this core and has nothing newer");
   const behind = draw({ ...two, packs: [release("maps", "1.0.0", { newerRelease: "2.0.0" })] }, [pack("maps", "incompatible")]);
   assert.deepEqual(own(behind), ["maps"], "a pack that can't run here may be what a newer release repairs: the plan says whether it fits");
+
+  // The id that the button asks for is the one of the folder, not the address of the row.
+  const newer = { newerRelease: "1.1.0" };
+  const named = install({ packs: [release("My_Pack", "1.0.0", newer)] });
+  const dir = "c:/x/packs/my_pack";
+  assert.deepEqual(placedRows(named, [], [], {}, NOW, { ids: { [dir]: "my-pack" } }).map((r) => [r.row.id, r.row.only]), [["core", null], ["My_Pack", "my-pack"]]);
+  assert.equal(versionRows(named, [], [], {}, NOW)[1]!.only, null, "an id that the route would refuse has no button");
+  const twins = install({ packs: [release("maps", "1.0.0", newer), release("maps-copy", "1.0.0", newer)] });
+  assert.deepEqual(placedRows(twins, [], [], {}, NOW, { ids: { "c:/x/packs/maps": "maps", "c:/x/packs/maps-copy": "maps" } }).map((r) => r.row.only), [null, null, null], "two folders with one id: an update can't tell them apart");
   assert.ok(html.includes('title="Installed"') && html.includes('title="Newest release"'), "each number says what it is");
   assert.equal((html.match(/role="switch"/g) ?? []).length, 2, "a switch for each pack, none for the core");
   assert.ok(html.includes('href="/system?tab=versions&amp;pack=backups"'), "a row is a link that keeps the tab");

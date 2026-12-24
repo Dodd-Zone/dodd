@@ -31,6 +31,7 @@ import { runningJob } from "@/lib/data/running-job";
 import { recordNotStarted } from "@/lib/data/update-history";
 import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
+import { ONE_PACK } from "@/lib/version-rows";
 import { makeLogger } from "@/lib/logger";
 
 const run = promisify(execFile);
@@ -41,7 +42,7 @@ const statusFile = path.join(STATE_ROOT, "updates", "status.json");
 /** The pack that an update is for, when it is for one alone. Undefined: everything. Null: not a pack id. */
 function onlyPack(value: unknown): string | null | undefined {
   if (value === undefined || value === null) return undefined;
-  return typeof value === "string" && value !== "core" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value) ? value : null;
+  return typeof value === "string" && ONE_PACK.test(value) ? value : null;
 }
 const NOT_A_PACK = "Only a pack can be updated alone: the core moves together with its packs.";
 

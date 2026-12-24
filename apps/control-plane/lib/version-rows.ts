@@ -37,6 +37,8 @@ export interface VersionRow {
   newestNote: string | null;
   /** A release that is newer than the installed one waits. */
   newer: boolean;
+  /** The id that an update of this pack alone is asked for. Null: the row has no Update of its own. */
+  only: string | null;
   state: VersionState;
   /** Everything that keeps the state from being "Up to date", most serious first. */
   reasons: string[];
@@ -116,6 +118,9 @@ function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
   return { state: state[st.state as keyof typeof state], reasons };
 }
 
+/** What the update's route takes as the id of one pack. The core is none: it moves with its packs. */
+export const ONE_PACK = /^(?!core$)[a-z0-9][a-z0-9-]{0,63}$/;
+
 const above = (dir: string, file: string) => file.toLowerCase().replaceAll("\\", "/").startsWith(`${dir.toLowerCase().replaceAll("\\", "/")}/`);
 
 /** A row with the folder of its pack, null for the core. The folder stays on the server: the list doesn't send it. */
@@ -130,7 +135,7 @@ export interface PlacedRow {
  * `contentsRead`: `packs` are all that are loaded, so one that is on and not among them has nothing loaded.
  * `gitUnread`: the folders, in lower case, whose checkout git can't read. `facts`: by the pack's folder.
  */
-export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false, contentsRead = false, gitUnread }: { names?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean; gitUnread?: ReadonlySet<string> } = {}): PlacedRow[] {
+export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, ids = {}, checkUnread = false, contentsRead = false, gitUnread }: { names?: Record<string, string>; ids?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean; gitUnread?: ReadonlySet<string> } = {}): PlacedRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
   const newest = (name: string, { newerRelease: newer, tagsUnread }: Pick<InstallStatus, "newerRelease" | "tagsUnread">): Pick<VersionRow, "newest" | "newestNote"> => {
     if (tagsUnread) return { newest: null, newestNote: NOT_KNOWN };
@@ -152,16 +157,20 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
   };
 
   add(null, s
-    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
-    : { id: CORE_ID, name: "Dodd core", repo: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
+    ? { id: CORE_ID, name: "Dodd core", repo: null, only: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    : { id: CORE_ID, name: "Dodd core", repo: null, only: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
 
   const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
+  // The ids that packs are asked for by, one for each folder.
+  const asked: string[] = [];
   for (const dir of dirs.values()) {
     const release: PackRelease | undefined = s?.packs.find((p) => same(p.dir, dir));
     const st = states.find((p) => same(p.dir, dir));
     const info = packs.find((p) => same(p.dir, dir));
     const id = st?.id ?? info?.id ?? release!.name;
     const has = info && facts[info.dir];
+    const only = ids[dir.toLowerCase()] ?? id;
+    asked.push(only);
     // A pack can lie inside a larger repository, which holds nothing of its own.
     const empty = contentsRead && !info && !packs.some((p) => above(dir, p.dir));
     const here = release && s
@@ -176,6 +185,7 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       id,
       name: names[dir.toLowerCase()] ?? id,
       repo: release?.name ?? null,
+      only: release && ONE_PACK.test(only) ? only : null,
       installed: release?.version ?? st?.version ?? info?.version ?? null,
       ...(release ? newest(release.name, release) : { newest: null, newestNote: null }),
       newer: Boolean(release?.newerRelease),
@@ -184,6 +194,8 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       switch: st?.switchable ? { state: st.state, blocked: st.switchBlocked } : null,
     });
   }
+  // Two folders with one id can't be told apart by an update, which refuses them.
+  for (const { row } of rows) if (row.only && asked.filter((a) => a === row.only).length > 1) row.only = null;
   return rows;
 }
 

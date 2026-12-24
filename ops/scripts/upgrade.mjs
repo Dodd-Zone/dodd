@@ -420,6 +420,12 @@ if (packs.length) {
 }
 const packMoves = packs.filter((p) => p.target);
 if (ONLY && !problems.length && !packRows.some((r) => r.id === ONLY)) problem('preflight', `no pack '${ONLY}' is installed here`);
+// A pack whose releases could not be fetched, and whose tags show nothing to install, is not known to be up to date.
+if (ONLY && !bundle) {
+  const row = packRows.find((r) => r.id === ONLY);
+  const repo = row && packs.find((p) => p.dir === row.dir);
+  if (repo?.fetchError && !repo.target) problem('fetch-failed', `pack '${ONLY}' could not be checked for a newer release: ${repo.fetchError}`, ONLY);
+}
 const VSTATE = VINFO ? readState(VINFO.root) : null;
 // 4.2 check 1: an unfinished transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
@@ -479,7 +485,7 @@ if (!problems.length && (coreMoves || packMoves.length)) {
 }
 const stoppedIds = packRows.filter((r) => r.choice === 'stopped').map((r) => r.id).sort();
 // --only: the new pack lock may differ from the present one in that pack's pin alone (lib/upgrade-launch.mjs).
-const checkOnlyPin = async () => { if (ONLY && VINFO && lockPins.size) await checkPinsStay(WS, selection, ONLY); };
+const checkOnlyPin = async () => { if (ONLY && VINFO) await checkPinsStay(WS, selection, ONLY); };
 if (selection && !problems.length) {
   try { await checkOnlyPin(); } catch (error) { problem('lock-other-pins', error.message); }
 }

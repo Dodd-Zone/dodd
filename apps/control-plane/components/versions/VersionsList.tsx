@@ -61,13 +61,13 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
           const note = said ?? (r.reasons.join(" · ") || undefined);
           const newest = r.newest ?? (never ? null : r.newestNote);
           // As with Update now: not on staging, and not while an update or a restart runs.
-          const can = r.newer && r.repo && last?.install && !last.install.staging && !update.work;
-          const pressedHere = update.one === r.id;
+          const can = r.newer && r.only && last?.install && !last.install.staging && !update.work;
+          const pressedHere = update.one === r.only;
           const updateRow = can ? (
             <Button className="dodd-versions-update"
               aria-label={`Update only ${r.name}`} busy={update.step !== "idle"}
               busyLabel={!pressedHere ? "Update" : update.step === "checking" ? "Checking…" : update.step === "starting" ? "Updating…" : "Update"}
-              onClick={() => void update.update({ id: r.id, name: r.name })}
+              onClick={() => void update.update({ id: r.only!, name: r.name })}
             >Update</Button>
           ) : null;
           return (

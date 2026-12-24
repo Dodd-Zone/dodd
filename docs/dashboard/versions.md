@@ -145,6 +145,10 @@ when an upgrade leaves a missing or stale build receipt. A failed build is
 recorded as a restart failure, with its output in the update log. The 30-second
 startup check begins once the build finishes.
 
+The number at the tab is the releases that wait. Earlier failures remain visible as history after a qualifying successful run.
+`doctor.mjs` is the full check ([maintenance.md](../maintenance.md),
+"Checking an install").
+
 ### One pack alone
 
 `GET /api/install/update?only=<pack id>` answers the plan for that pack and `POST` with `{ "only": "<pack id>" }` runs it, as
@@ -153,7 +157,3 @@ their pin in `dodd.packs.lock.json`, and no migration runs. The dashboard still 
 fits the core that is installed; a newer one that doesn't fit is left out. When none fits, nothing is stopped and the message says
 why, and when a newer core would help, that Update now takes both. A failure goes back as in any update.
 [shipping.md](../shipping.md#updating-one-pack-alone) has the refusals.
-
-The number at the tab is the releases that wait. Earlier failures remain visible as history after a qualifying successful run.
-`doctor.mjs` is the full check ([maintenance.md](../maintenance.md),
-"Checking an install").
