@@ -17,6 +17,7 @@ export interface Checkpoint {
   task?: { id: string; key?: string };
   /** Of an open step without a task: with one, the task says it. */
   owner?: "me" | "ai";
+  /** Of an open step: the day of its task, else its own. */
   due?: string;
   /** What it waits on that isn't closed yet, each by its title, or as it is written with why it leads nowhere. */
   waitsOn: string[];
@@ -49,7 +50,8 @@ export function streamsByMission(roadmaps: readonly ResolvedRoadmap[]): Map<stri
       const steps = s.phases.flatMap((p) => p.items.map((it, i): Checkpoint => ({
         id: `${p.id}:${it.id ?? it.step ?? i}`, ...((it.id ?? it.step) ? { tie: `${r.slug}/${s.id}:${it.id ?? it.step}` } : {}), title: it.title, status: it.effectiveStatus, ready: !!it.ready, drift: it.drift,
         task: it.linkedTask && { id: it.linkedTask.id, key: it.linkedTask.key },
-        ...(it.linkedTask || ["done", "dropped"].includes(it.effectiveStatus) ? {} : { owner: it.owner, due: it.due }),
+        ...(it.linkedTask || ["done", "dropped"].includes(it.effectiveStatus) ? {} : { owner: it.owner }),
+        ...(["done", "dropped"].includes(it.effectiveStatus) ? {} : { due: it.linkedTask?.due ?? it.due }),
         waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.title ?? (b.reason ? `${b.ref} (${b.reason})` : b.ref)),
       })));
       if (slug && steps.length) out.set(slug, [...(out.get(slug) ?? []), { roadmap: r.slug, roadmapTitle: r.title, id: s.id, title: s.title, steps }]);

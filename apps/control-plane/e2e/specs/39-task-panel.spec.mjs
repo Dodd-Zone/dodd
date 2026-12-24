@@ -138,7 +138,7 @@ flow("task.checklist-once", { server: "empty" }, async ({ page, phone, go }) => 
 
 // What is set in the panel shows at once in its row, its group and the counts; two quick changes both arrive; a failure is never "Saved".
 flow("task.change", desktop, async ({ page, go }) => {
-  await go(url());
+  await go(url("?group=project"));
   await open(page, "ATLAS-148");
   await choose(page, "Status", "Done");
   await eventually(async () => assert.deepEqual([await count(page), await row(page, "ATLAS-148").count()], ["23 of 61", 0], "it left the open ones"));
@@ -180,7 +180,7 @@ flow("task.change", desktop, async ({ page, go }) => {
 // Notes, their checklist and the smaller fields: nothing typed is lost, lands on another task or replaces what nobody has seen.
 flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await go("about:blank");
-  await go(url());
+  await go(url("?group=project"));
   await open(page, "ATLAS-154");
   await press(page, "Edit");
   await eventually(async () => assert.equal(await notes(page).evaluate((e) => e === document.activeElement), true, "Edit puts the cursor into the notes"));
@@ -282,7 +282,7 @@ flow("task.handed-over", { server: "empty" }, async ({ page, go }) => {
 
 // A date that is half typed is asked about; a finished one is saved.
 flow("task.due", desktop, async ({ page, go }) => {
-  await go(url());
+  await go(url("?group=project"));
   await open(page, "ATLAS-163");
   await chip(page, "Due").fill("the day aft");
   await links(page).first().click();

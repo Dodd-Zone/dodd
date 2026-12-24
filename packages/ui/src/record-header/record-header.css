@@ -75,6 +75,15 @@
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] { min-height: var(--dodd-size-control-phone); padding-block: calc(var(--dodd-space-md) - var(--dodd-border-width)); font-size: max(16px, var(--dodd-type-section-title-size)); }
 }
 
+/* A narrow page says what it is right after its key and status; the facts are under its title. A panel keeps them on one line above it. */
+@container (width <= 760px) {
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) { grid-template-columns: auto auto minmax(0, 1fr); justify-items: start; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > * { justify-self: stretch; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='line'] { display: contents; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='line'] > [data-part='facts'] { grid-column: 1 / -1; order: 1; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head']:has(> h1):not(:has(> [data-part='tools'])) > [data-part='aside'] { order: 2; }
+}
+
 @container (width > 760px) {
   .dodd-record-header > [data-part='frame'] {
     --_block: var(--record-header-block, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
