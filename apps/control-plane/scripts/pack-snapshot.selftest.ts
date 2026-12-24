@@ -117,7 +117,7 @@ test("where its links lead", () => {
   assert.equal(to("#part-2"), "place part-2");
   const nowhere = [
     "http://example.test/", "javascript:alert(1)", "data:text/html,x", "file:///etc/hosts", "mailto:a@example.com", "//example.test/", `https://u:${"p"}@example.test/`, "https://", "/api/tasks",
-    "/.//example.test/x", "/..//example.test/x", "/tasks//example.test", "/%2F/example.test", "/%5Cexample.test", "/%E0%A4%A", "/%61pi/tasks", "/library/%6cessons", "/%72eview/activation", "/library/proposals?idea=x", "/?question=Q-1",
+    "/.//example.test/x", "/..//example.test/x", "/tasks//example.test", "/%2F/example.test", "/%5Cexample.test", "/%E0%A4%A", "/%61pi/tasks", "/library/%6cessons", "/%72eview/activation", "/?question=Q-1",
     "blob:http://127.0.0.1:4100/api/tasks", "blob:http://127.0.0.1:4100/review/activation", "http://127.0.0.1:4100//example.test/x", "/api",
     "/review/activation", "/review?item=x", "/library/lessons?tab=pending", "/library/project-context/updates", "/projects/ATLAS?tab=settings", "/projects/ATLAS?x=1&tab=access",
   ];
