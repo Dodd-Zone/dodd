@@ -84,9 +84,11 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* The arrow of a row that leads to another page: no control, a press on it is one on the row. */
 .dodd-project .dodd-row > [data-part='actions']:has(> svg:only-child) { color: var(--dodd-color-text-muted); pointer-events: none; }
 
-/* On a card it stands at the end of the state's line, or of the title where the row has no line under it. */
+/* On a card it stands at the end of the state's line, or of the title where the row has no line under it. The state has what the time leaves
+   and wraps there: with a long one beside it the arrow would go to a line of its own. */
 @container (max-width: 750px) {
-  .dodd-project .dodd-row > [data-part='status'] + [data-part='actions']:has(> svg:only-child) { margin-inline-start: 0; }
+  .dodd-project .dodd-row:has(> [data-part='actions'] > svg:only-child) > [data-part='meta'] { flex-grow: 0; }
+  .dodd-project .dodd-row > [data-part='status']:has(+ [data-part='actions'] > svg:only-child) { flex: 1 1 0; justify-content: end; }
   .dodd-project-context [data-part='related'] .dodd-row > [data-part='key'] { flex: 1 0 100%; }
   .dodd-project-context [data-part='related'] .dodd-row > [data-part='main'] { flex: 1 1 0; }
 }
@@ -133,9 +135,11 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project-overview > div { display: grid; gap: var(--dodd-space-xl); min-width: 0; }
 }
 /* Rows stay one line here as in the frame: they answer to the width of the page, not to that of their column, as @dodd/ui's Row does by itself.
-   A mission has the most beside its title, so its row does that only where the title keeps the 400 px of the frame. */
+   A mission has the most beside its title, so its row does that only where the title keeps the 400 px of the frame: later while an agent works
+   on one, whose words are the longest. */
 @container (width > 1440px) { .dodd-project-overview section:not([data-part='missions']) .dodd-rows { container-type: normal; } }
-@container (width > 1600px) { .dodd-project-overview [data-part='missions'] .dodd-rows { container-type: normal; } }
+@container (width > 1600px) { .dodd-project-overview [data-part='missions'] .dodd-rows:not(:has(.dodd-working-now)) { container-type: normal; } }
+@container (width > 1800px) { .dodd-project-overview [data-part='missions'] .dodd-rows { container-type: normal; } }
 
 /* ---- Settings: one column of sections in the middle, and the Save bar across the page under it ---- */
 .dodd-project-settings { min-width: 0; }

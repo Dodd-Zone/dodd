@@ -311,7 +311,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       assert.equal(await folder.evaluate(async (input, to) => {
         input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         for (let n = 0; n < 1000 && (input.value !== to || input.getAttribute("aria-expanded") === "true"); n++) await null;
-        [...input.closest("[role='dialog']").querySelectorAll("button")].find((b) => b.textContent.trim() === "Add project").click();
+        [...input.closest("dialog").querySelectorAll("button")].find((b) => b.textContent.trim() === "Add project").click();
         return input.value;
       }, ws), ws);
       await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();

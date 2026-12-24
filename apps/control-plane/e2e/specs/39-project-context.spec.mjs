@@ -60,6 +60,20 @@ flow("context.look", { server: "empty" }, async ({ page, phone, go }) => {
     }));
     assert.ok(off.length && off.every((px) => px >= 0 && px <= 24), `${name}: ${off} px from the end`);
   }
+  if (phone) {
+    // Also beside the longest state there is: that one wraps, and the arrow stays on its line.
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      const at = await part(page, "Waiting updates").locator(".dodd-row").first().evaluate((row) => {
+        const status = row.querySelector("[data-part='status']"), words = status.querySelector("[data-part='label']"), was = words.textContent;
+        words.textContent = "Interrupted, and the file changed since";
+        const [box, state, arrow, time] = [row, status, row.querySelector("[data-part='actions'] > svg"), row.querySelector("time")].map((e) => e.getBoundingClientRect());
+        words.textContent = was;
+        return { off: Math.round(box.right - arrow.right), beside: arrow.top < state.bottom && arrow.bottom > state.top && arrow.left >= state.right - 1, sameLine: time.top < state.bottom && time.bottom > state.top, inside: state.left >= time.right };
+      });
+      assert.ok(at.off >= 0 && at.off <= 24 && at.beside && at.sameLine && at.inside, `${width}: ${JSON.stringify(at)}`);
+    }
+  }
   assert.equal(await page.getByRole("button", { name: /propose/i }).count(), 0, "agents propose, the dashboard doesn't");
   assert.ok(!(await text(tab(page))).includes(root), "no path of this PC");
   await expectNotClipped(page, { scope: "main" });
