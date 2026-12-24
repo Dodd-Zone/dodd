@@ -12,7 +12,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { fieldsOf, NEW_TASK, problemsOf, projectOf } from "../components/tasks/create/new-task";
+import { fieldsOf, NEW_TASK, problemsOf, projectOf, typedInto } from "../components/tasks/create/new-task";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-create-")));
 process.env.DODD_HOME = root;
@@ -55,6 +55,12 @@ test("what is sent, and where something refused is shown", () => {
   );
   const byDefault = (project: string | null, filtered = "") => fieldsOf({ ...NEW_TASK, title: "Three", project }, { ...usual, project: filtered, byDefault: "NOVA" }).project;
   assert.deepEqual([byDefault(null), byDefault(null, "ATLAS"), byDefault("", "ATLAS"), byDefault("ATLAS")], ["NOVA", "ATLAS", "NOVA", "ATLAS"], "with a default project the form says what the file will have");
+  // What was begun for one project stays with it on the page of another. An empty form belongs to none.
+  const orbit = { ...usual, project: "ORBIT" }, begun = typedInto(NEW_TASK, "title", "Four", usual);
+  assert.deepEqual([projectOf(begun, usual), projectOf(begun, orbit), projectOf(typedInto(begun, "due", "2027-01-02", orbit), orbit)], ["ATLAS", "ATLAS", "ATLAS"]);
+  assert.deepEqual(typedInto(begun, "title", "", usual), NEW_TASK);
+  assert.deepEqual([typedInto(begun, "title", "", orbit).project, typedInto(begun, "project", "", usual).project], ["ATLAS", ""], "what somebody sees or chose is not changed");
+  assert.equal(typedInto(NEW_TASK, "title", "Five", { ...usual, project: "" }).project, null, "without a project it takes the one of the list it is made in");
   assert.deepEqual(problemsOf([{ field: "due", message: "no date" }, { field: "links.0", message: "gone" }, { field: "id", message: "odd" }, { field: "", message: "The settings can't be read" }]), { fields: { due: "no date", mission: "gone" }, rest: ["id: odd", "The settings can't be read"] });
 });
 

@@ -1,7 +1,5 @@
 // The records that open inside a project's page, beside its tab: `?tab=tasks&task=T-0001` (components/projects/ProjectRecords.tsx).
 
-/** The tabs with room for one. The others bring their own panel, or hold none. */
-export const RECORD_TABS: ReadonlySet<string> = new Set(["overview", "tasks", "missions"]);
 /** What names one in the address. */
 export const PROJECT_RECORDS: readonly string[] = ["task", "mission"];
 

@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { hoursAgo, tree, writeProjectPage } from "../fixtures/project-page.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
-import { expectAccessible, focused } from "../lib/list-page.mjs";
+import { count, expectAccessible, focused, links } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -89,7 +89,7 @@ flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   // A number leads to what it counts.
   await header(page).locator(".dodd-metric").filter({ hasText: "Overdue" }).click();
   await opened(page, "Tasks", "tasks");
-  await eventually(async () => assert.match(await text(body(page)), /1 task · Due: overdue/));
+  await eventually(async () => assert.match(await text(body(page)), /1 of \d+.*Due: overdue/));
 });
 
 flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
@@ -232,6 +232,24 @@ flow("project.failures", desktop, async ({ page, go }) => {
     assert.equal(await alerts(page).count(), 1, "said once");
     assert.match(await text(body(page)), /Payout rounding/);
   });
+  // The folder can't be read: the tab says it once, with Retry. When that happens later the rows of before stay.
+  const missions = path.join(ws, "content/missions");
+  await go(url("ATLAS", "?tab=missions&sort=title"));
+  await links(page).first().waitFor();
+  fs.renameSync(missions, `${missions}-kept`);
+  fs.writeFileSync(missions, "");
+  try {
+    put("content/tasks/T-9998-other.md", "---\nid: T-9998\ntitle: Another one\nstatus: todo\nowner: me\n---\n");
+    await alerts(page).filter({ hasText: "Missions can't be read now. These are the ones from before." }).waitFor();
+    assert.match(await text(body(page)), /Payout rounding/);
+    await go(url("ATLAS", "?tab=missions&sort=title"));
+    await eventually(async () => assert.deepEqual((await alerts(page).allInnerTexts()).map((t) => /Missions can't be read(?! now)/.test(t)), [true], "said once"));
+    assert.doesNotMatch(await text(body(page)), /No missions/);
+  } finally {
+    fs.rmSync(missions);
+    fs.renameSync(`${missions}-kept`, missions);
+    fs.rmSync(path.join(ws, "content/tasks/T-9998-other.md"));
+  }
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {
     await go(url());
     await eventually(async () => assert.match(await text(header(page)), /core folder can't be read/));
@@ -325,7 +343,9 @@ flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await part(page, "Roadmap progress").locator("li > svg").count(), 1);
   assert.equal(await part(page, "Recent activity").locator(".dodd-row").filter({ hasText: TASK }).first().locator("[data-part='cell'] > svg").count(), 0);
   await go(url("ATLAS", "?tab=roadmaps"));
-  const arrow = await body(page).locator(".dodd-row").filter({ hasText: "Payments 2027" }).locator("[data-part='actions'] > svg").boundingBox();
+  const away = body(page).locator(".dodd-row").filter({ hasText: "Payments 2027" }).locator("[data-part='actions'] > svg");
+  await away.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const arrow = await away.boundingBox();
   await page.mouse.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
   await page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027");
 });
@@ -397,6 +417,181 @@ flow("project.panel", { server: "empty" }, async ({ page, phone, go }) => {
       assert.equal(await panel.count(), 0);
     }
   });
+});
+
+const titles = async (page) => (await links(page).allTextContents()).sort();
+const box = (page, name) => body(page).locator(".dodd-toolbar").getByRole("combobox", { name, exact: true });
+/** On a phone the filters stand behind a button. */
+const filters = async (page, phone) => { if (phone) await body(page).locator(".dodd-toolbar").getByRole("button", { name: /^Filters/ }).click(); };
+
+flow("project.lists", { server: "empty" }, async ({ page, phone, go }) => {
+  if (!phone) await page.setViewportSize({ width: 1920, height: 1080 });
+  await changed("content/missions/2026-12-05-over/README.md", "---\nstatus: complete\nproject: ATLAS\n---\n\n# Long over\n", async () => {
+    // The same filters give the same rows as the page of all of them, where the link leads with them. No control and no number is about another project.
+    for (const [id, all, names, queries] of [
+      ["tasks", "Tasks", ["Owner", "Status", "Sort"], ["", "&status=all", "&due=overdue", "&status=done&closed=7d", "&q=task+1&sort=title"]],
+      ["missions", "Missions", ["Status", "Sort"], ["", "&status=all", "&q=over&status=complete"]],
+      ["roadmaps", "Roadmaps", ["Status"], ["", "&q=payments"]],
+    ]) {
+      for (const query of queries) {
+        await go(url("ATLAS", `?tab=${id}${query}`));
+        await links(page).first().waitFor();
+        const [here, said] = [await titles(page), await count(page)], [found, of] = said.split(" of ").map(Number);
+        if (said) assert.ok(found === here.length && of >= found, `${id}${query}: ${said}, ${here.length} rows`);
+        const link = body(page).getByRole("link", { name: `Open in ${all}` });
+        assert.equal(new URL(await link.getAttribute("href"), dashboard.base).search, `?${query.slice(1)}${query && "&"}project=ATLAS`, `${id}${query}`);
+        await link.click();
+        await page.waitForURL((u) => u.pathname === `/${id}`);
+        await eventually(async () => assert.deepEqual(await titles(page), here, `${id}${query}`));
+        await page.goBack();
+        await opened(page, all, id);
+        assert.equal(search(page), `?tab=${id}${query}`, "Back returns to the filters");
+      }
+      await go(url("ATLAS", `?tab=${id}`));
+      await links(page).first().waitFor();
+      await filters(page, phone);
+      const said = async (name) => (phone ? (await text(body(page).locator(".dodd-toolbar"))).includes(name) : (await box(page, name).count()) === 1);
+      for (const name of names) assert.ok(await said(name), `${id}: ${name}`);
+      assert.equal(await said("Project"), false, `${id}: its project is fixed`);
+      await expectNotClipped(page, { scope: "main" });
+      await expectAccessible(page);
+      if (phone) await expectTargets(page, { scope: ".dodd-project > [data-part='tab']", allow: ".dodd-row" });
+    }
+  });
+
+  // A search stays in the address, and nothing that matches says so with the way back.
+  await go(url("ATLAS", "?tab=tasks"));
+  await links(page).first().waitFor();
+  const before = await titles(page);
+  await page.getByRole("searchbox", { name: "Search tasks" }).fill("nothing like it");
+  await body(page).getByText("No tasks match these filters").waitFor();
+  await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("q"), "nothing like it"));
+  await body(page).locator(".dodd-empty").getByRole("button", { name: "Clear filters" }).press("Enter");
+  await eventually(async () => assert.deepEqual([await titles(page), search(page)], [before, "?tab=tasks"]));
+  // The board, and back to the list.
+  if (phone) return;
+  await body(page).getByRole("link", { name: "Board" }).click();
+  await eventually(async () => assert.equal(search(page), "?tab=tasks&view=board"));
+  const cards = body(page).locator(".dodd-board [data-part='card']");
+  await cards.first().waitFor();
+  const words = await cards.allInnerTexts();
+  assert.ok(words.length >= before.length && words.every((w) => w.includes("of ATLAS")), "only cards of this project");
+  assert.match(await text(header(page)), /Payments platform/);
+  await cards.first().getByRole("link").click();
+  await page.locator(".dodd-panel").waitFor();
+  assert.deepEqual([new URL(page.url()).pathname, new URL(page.url()).searchParams.get("view")], ["/projects/ATLAS", "board"]);
+  await page.goBack();
+  await body(page).getByRole("link", { name: "List" }).click();
+  await eventually(async () => assert.deepEqual(await titles(page), before));
+});
+
+flow("project.create", desktop, async ({ page, go }) => {
+  const dialog = page.getByRole("dialog", { name: "Create task" }), title = dialog.getByRole("textbox", { name: /^Title/ }), project = dialog.getByRole("combobox", { name: "Project", exact: true });
+  const open = async () => {
+    await links(page).first().waitFor();
+    await body(page).locator(".dodd-toolbar").getByRole("button", { name: "Create task" }).click();
+    await dialog.waitFor();
+    await settled(page);
+  };
+  const drop = () => { for (const name of fs.readdirSync(path.join(ws, "content/tasks"))) if (fs.readFileSync(path.join(ws, "content/tasks", name), "utf8").includes("title: Made in the tab")) fs.rmSync(path.join(ws, "content/tasks", name)); };
+  // Begun in ORBIT: in ATLAS the form still says so.
+  await go(url("ORBIT", "?tab=tasks"));
+  await open();
+  assert.match(await project.inputValue(), /Webhook/);
+  await title.fill("Meant for ORBIT");
+  await title.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await go(url("ATLAS", "?tab=tasks&sort=title"));
+  await open();
+  assert.deepEqual([await title.inputValue(), /Webhook/.test(await project.inputValue())], ["Meant for ORBIT", true]);
+  await dialog.getByRole("button", { name: "Cancel" }).press("Enter");
+  await dialog.getByRole("button", { name: "Discard" }).press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  // A new one has this project. What the server refuses is said, and what was typed stays.
+  await open();
+  assert.match(await project.inputValue(), /Payments platform/);
+  await title.fill("Made in the tab");
+  const refuse = (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The file is locked" }) }) : route.fallback());
+  await page.route("**/api/tasks", refuse);
+  await dialog.getByRole("button", { name: "Create task", exact: true }).press("Enter");
+  await dialog.getByText("The task was not created: The file is locked").waitFor();
+  assert.equal(await title.inputValue(), "Made in the tab");
+  await page.unroute("**/api/tasks", refuse);
+  try {
+    await dialog.getByRole("button", { name: "Create task", exact: true }).press("Enter");
+    await openRecord(page, "Made in the tab");
+    const at = new URL(page.url());
+    assert.deepEqual([at.pathname, at.searchParams.get("tab"), at.searchParams.get("sort")], ["/projects/ATLAS", "tasks", "title"], "beside this tab, with its filters");
+    await eventually(async () => assert.ok((await titles(page)).some((t) => t.includes("Made in the tab"))));
+    // It goes to another project while it is open: it leaves the list, and the record stays.
+    const file = fs.readdirSync(path.join(ws, "content/tasks")).map((name) => path.join(ws, "content/tasks", name)).find((f) => fs.readFileSync(f, "utf8").includes("title: Made in the tab"));
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("project: ATLAS", "project: ORBIT"));
+    await eventually(async () => assert.ok(!(await titles(page)).some((t) => t.includes("Made in the tab"))));
+    assert.match(await text(page.locator(".dodd-panel")), /Made in the tab/);
+  } finally {
+    drop();
+  }
+});
+
+flow("project.record-room", { server: "empty" }, async ({ page, phone, go }) => {
+  const panel = page.locator(".dodd-panel");
+  const task = links(page).filter({ hasText: /Task \d+ of ATLAS/ });
+  if (phone) {
+    // From far down the Overview: the record starts at its top, with Back in view.
+    for (const at of ["?tab=overview", "?tab=tasks"]) {
+      await go(url("ATLAS", at));
+      const row = at === "?tab=overview" ? part(page, "Recent tasks").getByRole("link").filter({ hasText: /Task \d+ of ATLAS/ }).last() : task.last();
+      await row.scrollIntoViewIfNeeded();
+      await row.click();
+      await panel.waitFor();
+      await settled(page);
+      const seen = await page.evaluate(() => ({ app: document.querySelector(".app").scrollTop, bar: document.querySelector(".topbar").getBoundingClientRect().top, panel: document.querySelector(".dodd-panel").getBoundingClientRect().top }));
+      assert.ok(seen.bar >= -1 && seen.panel >= 0, `${at}: ${JSON.stringify(seen)}`);
+      await expectTargets(page, { scope: ".dodd-panel" });
+    }
+    return;
+  }
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    for (const at of ["?tab=tasks", "?tab=overview"]) {
+      await go(url("ATLAS", at));
+      await (at === "?tab=tasks" ? task.first() : part(page, "Recent tasks").getByRole("link").filter({ hasText: /Task \d+ of ATLAS/ }).first()).click();
+      await panel.waitFor();
+      const room = () => page.evaluate(() => { const [p, m] = [".dodd-panel", "main"].map((s) => document.querySelector(s).getBoundingClientRect()); return { top: Math.round(p.top - m.top), end: Math.round(p.bottom - m.bottom) }; });
+      const say = (r) => `${at} at ${width}: ${JSON.stringify(r)}`;
+      // The record ends where the window does, before and after the page is scrolled, and its own end can be reached without that.
+      await eventually(async () => { const r = await room(); assert.ok(r.top >= 0 && Math.abs(r.end) <= 1, say(r)); });
+      await panel.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      const last = await panel.getByRole("button", { name: "Delete" }).first().evaluate((e) => document.querySelector("main").getBoundingClientRect().bottom - e.getBoundingClientRect().bottom);
+      assert.ok(last >= 0, `${at} at ${width}: Delete is ${-last}px below the window`);
+      const far = await page.locator("main").evaluate((e) => { e.scrollTop = 200; return e.scrollTop; });
+      if (far) await eventually(async () => { const r = await room(); assert.ok(Math.abs(r.end) <= 1, say(r)); });
+    }
+    if (width === 1440) { await expectAccessible(page); await expectNotClipped(page, { scope: "main" }); }
+  }
+});
+
+flow("project.record-page", desktop, async ({ page, go }) => {
+  // A mission's own page, from the tab: its trail names the project and leads to it, and Back returns to the record in the tab.
+  await go(url("ATLAS", "?tab=missions&sort=title"));
+  await body(page).getByRole("link", { name: /Payout rounding/ }).click();
+  await openRecord(page, "Payout rounding");
+  await settled(page);
+  const at = search(page);
+  await page.locator(".dodd-panel").getByRole("link", { name: "Open full page" }).click();
+  await page.waitForURL((u) => u.pathname === "/missions/2026-12-01-payout-rounding");
+  const trail = page.getByRole("navigation", { name: "Location" });
+  await eventually(async () => assert.deepEqual(await trail.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute("href")])), [["Projects", "/projects"], ["ATLAS", "/projects/ATLAS"]]));
+  await page.goBack();
+  await openRecord(page, "Payout rounding");
+  assert.equal(search(page), at);
+  await go(url("ATLAS", "?tab=roadmaps&q=payments"));
+  await body(page).getByRole("link", { name: /Payments 2027/ }).click();
+  await page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027");
+  await eventually(async () => assert.deepEqual(await trail.getByRole("link").allTextContents(), ["Projects", "ATLAS"]));
+  await page.goBack();
+  await opened(page, "Roadmaps", "roadmaps");
+  assert.equal(search(page), "?tab=roadmaps&q=payments");
 });
 
 const UNREAD = /can't be read|Not all of it can be read/;

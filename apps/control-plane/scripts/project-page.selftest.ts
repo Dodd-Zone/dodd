@@ -45,9 +45,11 @@ const check = async (name: string, fn: () => unknown) => {
 async function read(key: string) {
   const { findProject, loadProjectFacts, loadProjectFigures, loadProjectMissions, loadProjectTies } = await import("../lib/pages/project");
   const { loadOverview } = await import("../app/projects/[key]/tabs/overview/load");
+  const { loadTasksTab } = await import("../app/projects/[key]/tabs/tasks/load");
+  const { loadMissionsTab } = await import("../app/projects/[key]/tabs/missions/load");
   const { facts: values, missions: _shared, ...parts } = await loadOverview(key);
   const overview = { values: await values, roadmaps: await parts.roadmaps, tasks: await parts.tasks, worktrees: await parts.worktrees, activity: await parts.activity };
-  return { found: findProject(key), overview, facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
+  return { tabs: { tasks: await loadTasksTab(key), missions: await loadMissionsTab(key) }, found: findProject(key), overview, facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
 }
 type Answer = Awaited<ReturnType<typeof read>>;
 const PARTS = ["facts", "figures", "missions", "ties"] as const;
@@ -135,6 +137,24 @@ async function main() {
     assert.deepEqual([whole.ties.waiting.map((w) => w.title), whole.ties.working.map((a) => a.session)], [["About Late?"], ["agent-0001"]]);
     assert.deepEqual(Object.keys(whole.ties.missions).sort(), [ONE, LOOSE], "also of a mission without a project that one of its tasks names");
   });
+  await check("the lists of its tabs: its own rows, all choices, and each source that can't be read", () => {
+    const { tasks: list, missions } = whole.tabs;
+    assert.deepEqual([list.rows.map((t) => t.title).sort(), list.partial, list.error ?? null], [["Dropped", "Finished", "Late", "Open"], [], null]);
+    assert.deepEqual(list.projects.map((p) => p.value).sort(), ["AA", "BB", "CC"], "a new task can go to another project");
+    assert.deepEqual([missions.rows.map((m) => [m.slug, m.project, typeof m.lastActivity]).sort(), missions.partial], [[[ONE, "AA", "string"], [TWO, "AA", "string"]], []]);
+    assert.ok(missions.statuses.includes("complete"));
+    // A file that can't be read is this project's only when its key doesn't say another one.
+    put("content/tasks/T-9001-mine.md", "---\nid: [\n---\n");
+    const damaged = ask("AA").tabs.tasks;
+    assert.deepEqual(damaged.rows.filter((t) => t.broken).map((t) => t.path), ["tasks/T-9001-mine.md"]);
+    fs.rmSync(at("content/tasks/T-9001-mine.md"));
+    assert.match(ask("AA", [{ op: "readdirSync", match: "content/tasks" }]).tabs.tasks.error?.reason ?? "", /content\/tasks can't be read/);
+    assert.match(ask("AA", [{ op: "readdirSync", match: "content/missions" }]).tabs.missions.error?.reason ?? "", /content\/missions can't be read/);
+    changed(`content/missions/${TWO}/README.md`, "---\nproject: [\n---\n", () => {
+      const { rows, partial } = ask().tabs.missions;
+      assert.deepEqual([rows.map((m) => m.slug), partial.map((p) => p.name)], [[ONE], [TWO]]);
+    });
+  });
   await check("the parts of its Overview", () => {
     const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;
     for (const [part, view] of Object.entries(whole.overview)) assert.deepEqual([view.error ?? null, view.partial], [null, []], part);
@@ -171,9 +191,11 @@ async function main() {
     fs.rmSync(at("content/roadmaps/shared"), { recursive: true });
   });
   await check("nothing of another project", () => {
-    assert.doesNotMatch(JSON.stringify(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
+    /** The names of all projects are choices of a new task; the rows are its own. */
+    const said = ({ tabs, ...rest }: Answer) => JSON.stringify([rest, tabs.tasks.rows, tabs.missions]);
+    assert.doesNotMatch(said(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
     const other = ask("BB");
-    assert.doesNotMatch(JSON.stringify(other), /Atlas|About Late|agent-0001|2026-01-01-one/);
+    assert.doesNotMatch(said(other), /Atlas|About Late|agent-0001|2026-01-01-one/);
     assert.deepEqual(other.missions.rows.map((m) => m.slug), [OTHER]);
   });
   await check("a project that only the settings know, and one that nobody knows", () => {

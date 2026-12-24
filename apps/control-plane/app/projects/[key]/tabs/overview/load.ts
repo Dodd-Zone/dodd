@@ -74,7 +74,7 @@ const loadRoadmapProgress = pageLoader("Roadmaps", { rows: [], others: 0 } as { 
 const loadRecentTasks = pageLoader("Tasks", { rows: [], statuses: [] } as RecentTasks, async (key: string) => {
   const { rows, statuses, partial, error } = await loadProjectTasks(key);
   if (error) throw new Error(error.reason);
-  const newest = rows.filter((t) => !t.broken).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, TASKS);
+  const newest = [...rows].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, TASKS);
   return { rows: newest.map(({ id, key: name, title, owner, status, due }) => ({ id, key: name, title, owner, status, due })), statuses, partial };
 });
 
