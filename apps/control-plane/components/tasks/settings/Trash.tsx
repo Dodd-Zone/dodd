@@ -23,10 +23,12 @@ export function Trash({ trash, asOf }: { trash: TrashedRecord[] | null; asOf: st
   );
 }
 
-/** The row goes, and the focus with it: on to the next Restore. */
+/** The row goes, and the focus with it: on to the next Restore, else the one before, else the trash itself. */
 function leaveRow(row: Element | null | undefined) {
   if (!row?.contains(document.activeElement)) return;
-  const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>("button[aria-label^='Restore ']") ?? document.getElementById("trash");
+  const stays = [row.nextElementSibling, row.previousElementSibling].find((other) => other instanceof HTMLElement && !("going" in other.dataset));
+  // A Restore on its way has no label of its own, but keeps the focus.
+  const next = stays?.querySelector<HTMLElement>("[data-part=actions] button") ?? document.getElementById("trash");
   next?.focus({ preventScroll: true });
 }
 
@@ -39,7 +41,12 @@ function Deleted({ record: { kind, id, recordKey, title, deleted }, asOf }: { re
   // The page can be read again, for another Restore, before the answer to this one is there: then the list takes the row away. Its layout effects end while it still stands there.
   useLayoutEffect(() => {
     const row = button.current?.closest("li");
-    return () => leaveRow(row);
+    if (!row) return;
+    delete row.dataset.going;
+    return () => {
+      row.dataset.going = ""; // when the whole list goes, the rows before this one still stand there, too
+      leaveRow(row);
+    };
   }, []);
 
   const restore = async () => {

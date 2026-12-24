@@ -184,8 +184,7 @@ flow("task-settings.trash-overtaken", { server: "empty", kinds: ["desktop", "pho
   });
   await button(page, "Restore NOVA-71").press("Enter");
   await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
-  await page.evaluate(() => { window.focusWas = document.activeElement.getAttribute("aria-label"); });
-  assert.equal(await page.evaluate(() => window.focusWas), "Restore NOVA-71");
+  assert.match(await page.evaluate(() => document.activeElement.closest("li")?.textContent ?? ""), /NOVA-71/);
   await button(page, "Restore An idea for the rate page").evaluate((other) => other.click()); // the focus stays at NOVA-71
   await form(page).getByText("Duplicate rate check").waitFor({ state: "detached" });
   assert.match(await page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.tagName), /^Restore /, "the row goes, the focus goes on");
@@ -193,6 +192,17 @@ flow("task-settings.trash-overtaken", { server: "empty", kinds: ["desktop", "pho
   await page.getByText("Restored NOVA-71").waitFor();
   await form(page).getByText("An idea for the rate page").waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Restore ATLAS-118", "and stays in the list");
+});
+
+// All of them restored elsewhere: the whole list goes at once.
+flow("task-settings.trash-emptied", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url("#trash"));
+  await button(page, "Restore NOVA-71").waitFor();
+  fs.rmSync(path.join(ws, "content/.trash"), { recursive: true, force: true });
+  await button(page, "Restore NOVA-71").press("Enter");
+  await says(page, "Nothing in the trash");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "trash", "the focus stays at the trash");
 });
 
 // A review of #369: any save also moved the tasks whose status or priority is in no list.
