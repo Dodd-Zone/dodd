@@ -64,6 +64,9 @@ export function isName(text) {
   return pieces.filter((p) => /\d/.test(p) && /[a-z]/i.test(p) && p.length >= 4).length < 3;
 }
 
+/** A list entry that holds a setting's name in front of its value. */
+const ENTRY = /^([A-Za-z_][A-Za-z0-9_.-]*)=/;
+
 // ---------------------------------------------------------------- collecting
 
 function collector() {
@@ -254,7 +257,7 @@ function readJson(text, lines, out) {
       if (key === null) out.leave(at);
       else out.add([...parents, name]);
       if (name === 'name' && settingsList(stack.length - 2)) out.leave(at);
-    } else if (t.startsWith('"') && settingsList(stack.length - 1)) {
+    } else if (t.startsWith('"') && stack.at(-1)?.array && (settingsList(stack.length - 1) || ENTRY.test(t.slice(1)))) {
       out.leave(at);
     }
   }
@@ -302,9 +305,31 @@ function readYaml(text, lines, out) {
   // A tag this reader does not know (!secret, !reset) says nothing about where a name ends.
   const damaged = (d) => d.errors?.length || d.warnings?.some((w) => w.code !== 'TAG_RESOLVE_FAILED');
   if (docs.some(damaged)) return out.damaged(lines);
+  // Whether settings stand anywhere below a node, aliases followed. Each node is looked at once, and
+  // one that is still being looked at (an alias inside itself) adds nothing.
+  const found = new Map();
+  const holds = (node, doc) => {
+    const target = YAML.isAlias(node) ? node.resolve(doc) : node;
+    if (!YAML.isCollection(target)) return false;
+    if (!found.has(target)) {
+      found.set(target, false);
+      found.set(target, target.items.some((item) => {
+        if (YAML.isPair(item)) return holds(item.value, doc);
+        if (YAML.isScalar(item)) return typeof item.value === 'string' && ENTRY.test(item.value);
+        return isSetting(item) || holds(item, doc);
+      }));
+    }
+    return found.get(target);
+  };
+  const keyed = (map, name) => map.items.find((p) => p.key?.value === name);
+  const isSetting = (node) => YAML.isMap(node) && Boolean(keyed(node, 'name') && keyed(node, 'value'));
+  let doc;
   // parts is null below a key that was left out: every name there is counted, none printed.
   const walk = (node, parts, parent, grandparent) => {
-    if (YAML.isMap(node)) {
+    if (YAML.isAlias(node)) {
+      // Counted where it is used; what it stands for is printed, if at all, at its anchor.
+      if (holds(node, doc)) out.leave(lineOf(node));
+    } else if (YAML.isMap(node)) {
       for (const pair of node.items) {
         const { key, value } = pair;
         if (key?.value === '<<') {
@@ -324,22 +349,24 @@ function readYaml(text, lines, out) {
     } else if (YAML.isSeq(node)) {
       const list = parent === 'environment' || parent === 'env' || (parent === 'args' && grandparent === 'build');
       for (const item of node.items) {
-        if (YAML.isMap(item) || YAML.isSeq(item)) {
+        if (YAML.isAlias(item)) {
+          if (holds(item, doc) || isSetting(item.resolve(doc)) || list) out.leave(lineOf(item));
+        } else if (YAML.isMap(item) || YAML.isSeq(item)) {
           // Kubernetes: the name of a setting is the value of "name".
-          const named = list && YAML.isMap(item) && item.items.find((p) => p.key?.value === 'name');
+          const named = YAML.isMap(item) && (list || isSetting(item)) && keyed(item, 'name');
           if (named) out.leave(lineOf(named.key));
           walk(item, parts && [...parts, '[]']);
-        } else if (list) {
+        } else {
           // A list item is a value. In a compose "environment" list it starts with the name.
-          const entry = parent === 'environment' && typeof item?.value === 'string'
-            ? /^([A-Za-z_][A-Za-z0-9_.-]*)=(?!=)[\s\S]/.exec(item.value) : null;
-          if (parts && entry && isName(entry[1])) out.add([...parts, entry[1]]);
-          else out.leave(lineOf(item));
+          const entry = typeof item?.value === 'string' ? ENTRY.exec(item.value) : null;
+          const rest = entry && item.value.slice(entry[0].length);
+          if (parts && parent === 'environment' && entry && rest && !rest.startsWith('=') && isName(entry[1])) out.add([...parts, entry[1]]);
+          else if (entry || list) out.leave(lineOf(item));
         }
       }
     }
   };
-  for (const doc of docs) {
+  for (doc of docs) {
     if (doc.contents == null) continue;
     if (YAML.isMap(doc.contents) || YAML.isSeq(doc.contents)) walk(doc.contents, []);
     else out.unsure(lines, 0);
@@ -379,53 +406,72 @@ function readToml(text, lines, out) {
     else out.leave(lineAt(at));
     return ok ? parts : null;
   };
-  const value = (parts, depth) => {
+  // A table that is an entry of a list and has "name" and "value": that name is a value.
+  const count = (entry) => {
+    if (entry?.name && entry.value) out.leave(entry.name);
+  };
+  const value = (parts, depth, inList) => {
     if (depth > 30) fail();
-    if (string() !== undefined) return;
+    const from = i;
+    const found = string();
+    if (found !== undefined) {
+      if (inList && ENTRY.test(found.replace(/^["']+\s*/, ''))) out.leave(lineAt(from));
+      return;
+    }
     if (take(/\[/y)) {
       for (;;) {
         blank();
         if (take(/\]/y)) return;
-        value(parts && [...parts, '[]'], depth + 1);
+        value(parts && [...parts, '[]'], depth + 1, true);
         blank();
         if (!take(/,/y)) return void (take(/\]/y) ?? fail());
       }
     }
     if (take(/\{/y)) {
+      const entry = inList ? {} : null;
       for (;;) {
         blank();
-        if (take(/\}/y)) return;
-        pair(parts, depth + 1);
+        if (take(/\}/y)) return count(entry);
+        pair(parts, depth + 1, entry);
         blank();
-        if (!take(/,/y)) return void (take(/\}/y) ?? fail());
+        if (!take(/,/y)) {
+          take(/\}/y) ?? fail();
+          return count(entry);
+        }
       }
     }
     take(/true\b|false\b|[+-]?(?:inf|nan)\b|\d{4}-\d\d-\d\d(?:[Tt ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:[Zz]|[+-]\d\d:\d\d)?)?|\d\d:\d\d(?::\d\d(?:\.\d+)?)?|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/y) ?? fail();
   };
-  const pair = (table, depth) => {
+  const pair = (table, depth, entry) => {
     const at = i;
     const key = dotted();
     take(/=/y) ?? fail();
     space();
+    if (entry && key.length === 1 && key[0] === 'name') entry.name = lineAt(at);
+    if (entry && key.length === 1 && key[0] === 'value') entry.value = true;
     const full = record(table && [...table, ...key], at);
     value(full, depth);
   };
   let table = [];
+  let entry = null; // of the [[...]] table being read
   try {
     for (blank(); i < text.length; blank()) {
       const start = i;
       const bracket = take(/\[\[?/y);
       if (bracket) {
+        count(entry);
+        entry = bracket === '[[' ? {} : null;
         const key = dotted();
         take(bracket === '[[' ? /\]\]/y : /\]/y) ?? fail();
         table = record(bracket === '[[' ? [...key, '[]'] : key, start);
       } else {
-        pair(table, 0);
+        pair(table, 0, entry);
       }
       space();
       take(/#[^\n]*/y);
       if (i < text.length) take(/\n/y) ?? fail();
     }
+    count(entry);
   } catch {
     out.damaged(lines);
   }
