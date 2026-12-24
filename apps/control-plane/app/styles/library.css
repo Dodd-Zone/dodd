@@ -4,7 +4,6 @@
    ============================================================= */
 
 .libpage { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.libhead { flex: none; padding: var(--frame-pt) var(--frame-px) 0; }
 .libpage-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
 .markdown h1 { font: 600 18px/1.25 var(--font-display); letter-spacing: 0; }
