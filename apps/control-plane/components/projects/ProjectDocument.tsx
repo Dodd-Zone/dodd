@@ -52,11 +52,11 @@ interface DocumentProps {
 
 /**
  * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
- * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report the last time.
+ * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report in its tab the last time.
  */
 function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
   const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
-  const now = report - root.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
+  const now = report - root.parentElement!.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
   above.current = now;
   if (!by) return;
   let box = root.parentElement;
@@ -64,10 +64,10 @@ function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
   if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
 }
 
-/** What stands on the page: the version of the document and what is said about it, and which frame of it. */
-interface Shown {
+/** What stands on the page: the version of the document and the last reading of it, and which frame of it. */
+interface Shown<T> {
   version: string;
-  about: ReactNode;
+  of: T;
   tries: number;
   /** Its document has started: there is something to read, which nothing takes away without a press. */
   drawn: boolean;
@@ -77,30 +77,39 @@ interface Shown {
 
 /**
  * `version`: what the document is made of. Another one gets a new frame, and so does Reload. A report that is being read keeps its frame
- * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the document.
+ * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
+ * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
+ * being read stays under that line, and else only the line stands there.
  */
-export function ProjectDocument({ version, read, about, ...document }: DocumentProps & { version: string; read: object; about?: ReactNode }) {
+export function ProjectDocument<T extends object>({ version, read, about, notices, lost, ...document }: DocumentProps & {
+  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: ReactNode;
+}) {
   const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState<Shown>({ version, about, tries: 0, drawn: false, asked: null });
+  const [shown, setShown] = useState<Shown<T>>({ version, of: read, tries: 0, drawn: false, asked: null });
   const reading = shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
-  if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, about, tries: shown.tries, drawn: false, asked: null });
-  else if (reading) setShown({ ...shown, asked: null });
+  if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
+  else if (reading || (shown.version === version && shown.of !== read)) setShown({ ...shown, of: read, asked: null });
   /** The file has changed under a report that is being read. */
   const newer = shown.version !== version && document.mode === "report" && shown.drawn;
+  const said = newer ? shown.of : read;
   const above = useRef<number>(null);
-  useLayoutEffect(() => keepPlace(root.current!, above));
+  useLayoutEffect(() => {
+    if (root.current) keepPlace(root.current, above);
+    else above.current = null;
+  });
   /** The room of the frame that is replaced stays until the next one has its height, so the page doesn't move. */
   const [room, setRoom] = useState(0);
   useEffect(() => {
     if (!room) return;
-    const timer = setTimeout(() => setRoom(0), shown.drawn ? SETTLE_MS : START_MS);
+    // The frame that Reload has just started may be replaced once more, when its reading brings another version.
+    const timer = setTimeout(() => setRoom(0), shown.drawn && !shown.asked ? SETTLE_MS : START_MS);
     return () => clearTimeout(timer);
-  }, [room, shown.drawn]);
+  }, [room, shown.drawn, shown.asked]);
   /** A new frame, with the newest version, at the same place in the page. */
   const anew = (asked: object | null = null) => {
     setRoom(root.current?.offsetHeight ?? 0);
-    setShown((was) => ({ version, about, tries: was.tries + 1, drawn: false, asked }));
+    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked }));
   };
   const drawn = useCallback(() => setShown((was) => (was.drawn ? was : { ...was, drawn: true })), []);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
@@ -109,12 +118,13 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   const renewed = useRef("");
   /** Gives it a new frame, or says that it has had one. */
   const renew = () => {
-    if (renewed.current === shown.version) return false;
+    if (lost || renewed.current === shown.version) return false; // a new frame of a file that can't be read now would show nothing
     renewed.current = shown.version;
     anew();
     return true;
   };
   const again = () => {
+    if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
     refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = renewed.current = "";
     anew(read);
@@ -140,15 +150,20 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
     asking.current = false;
     toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
   }, [shown.version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
+  if (lost && !shown.drawn) return lost;
   return (
-    <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
-      <div data-part="about">
-        <div data-part="words">{newer ? shown.about : about}</div>
-        <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+    <>
+      {lost}
+      {notices?.(said)}
+      <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
+        <div data-part="about">
+          <div data-part="words">{about?.(said)}</div>
+          <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+        </div>
+        {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
+        <Frame key={`${shown.version}:${shown.tries}`} {...document} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
       </div>
-      {newer ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
-      <Frame key={`${shown.version}:${shown.tries}`} {...document} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
-    </div>
+    </>
   );
 }
 

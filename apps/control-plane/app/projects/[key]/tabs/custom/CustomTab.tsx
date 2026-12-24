@@ -4,6 +4,7 @@
 // there instead: a file that is missing, an app that waits for approval.
 
 import Link from "next/link";
+import { useState } from "react";
 import { Disclosure, InlineAlert, LinkButton, Path, Status, TextLink, Time } from "@dodd/ui";
 import { useProjectPage } from "@/components/projects/project-context";
 import { ProjectDocument } from "@/components/projects/ProjectDocument";
@@ -15,30 +16,34 @@ import type { App, Report } from "./load";
 
 export function ReportTab({ project, view: { id, label, path, reason, missing, shown } }: { project: TabProject; view: PageView<Report> }) {
   const { clock, refresh, refreshing } = useProjectPage();
-  if (!shown) {
-    return <InlineAlert tone="error" text={missing ? `This report file is missing: ${path}` : `${label} can't be shown`} sources={missing ? undefined : [{ name: path, reason }]} onRetry={refresh} retrying={refreshing} />;
-  }
-  const { provenance: { sha256, bytes, modifiedAt }, version, stamp, ownScript, kitNotice } = shown;
+  // The last reading that had the report: an open one stays where a later reading finds its file missing or unreadable.
+  const [last, setLast] = useState(shown);
+  if (shown && shown !== last) setLast(shown);
+  const kept = shown ?? last;
+  const lost = shown ? null : <InlineAlert tone="error" text={missing ? `This report file is missing: ${path}` : `${label} can't be shown`} sources={missing ? undefined : [{ name: path, reason }]} onRetry={refresh} retrying={refreshing} />;
+  if (!kept) return lost;
   return (
-    <>
-      {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
-      {ownScript ? <InlineAlert tone="info" text="This report has a script of its own, and no report runs one here. What the script draws is missing." /> : null}
-      <ProjectDocument
-        projectKey={project.key} tab={id} mode="report" label={label} version={version} read={shown} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${stamp}`}
-        about={
-          <>
-            <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
-            <Disclosure label="File" detail={<>Changed <Time value={modifiedAt} {...clock} format="ago" exact={false} /></>}>
-              <dl data-part="facts">
-                <dt>Changed</dt><dd><Time value={modifiedAt} {...clock} format="ago" /></dd>
-                <dt>Size</dt><dd>{bytes.toLocaleString("en-US")} bytes</dd>
-                <dt>SHA-256</dt><dd><code>{sha256}</code></dd>
-              </dl>
-            </Disclosure>
-          </>
-        }
-      />
-    </>
+    <ProjectDocument
+      projectKey={project.key} tab={id} mode="report" label={label} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
+      notices={({ kitNotice, ownScript }) => (
+        <>
+          {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
+          {ownScript ? <InlineAlert tone="info" text="This report has a script of its own, and no report runs one here. What the script draws is missing." /> : null}
+        </>
+      )}
+      about={({ provenance: { sha256, bytes, modifiedAt } }) => (
+        <>
+          <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
+          <Disclosure label="File" detail={<>Changed <Time value={modifiedAt} {...clock} format="ago" exact={false} /></>}>
+            <dl data-part="facts">
+              <dt>Changed</dt><dd><Time value={modifiedAt} {...clock} format="ago" /></dd>
+              <dt>Size</dt><dd>{bytes.toLocaleString("en-US")} bytes</dd>
+              <dt>SHA-256</dt><dd><code>{sha256}</code></dd>
+            </dl>
+          </Disclosure>
+        </>
+      )}
+    />
   );
 }
 
@@ -76,12 +81,12 @@ export function AppTab({ project: { key }, view: { access, version, newer } }: {
       {newer === null ? <InlineAlert tone="warning" text="The app's folder can't be read now, so nobody can tell whether another version waits for approval. This is the approved one." /> : null}
       <ProjectDocument
         projectKey={key} tab="app" mode="app" label={app.label} version={version!} read={access} artifact={app.artifact} access={storeError ? undefined : actionRights(rows)} src={`/api/projects/${at}/documents/app?rev=${app.artifact.digest}`}
-        about={
+        about={() => (
           <>
             <p data-part="source"><span><b>{app.label}</b> ·</span> <span>app of this project{rows.length ? "" : ", asks for no access"}</span> <TextLink as={TabLink} href={`/projects/${at}?tab=settings#pj-access`} label="App access" /></p>
             <Rights rows={rows} unread={Boolean(storeError)} />
           </>
-        }
+        )}
       />
     </>
   );

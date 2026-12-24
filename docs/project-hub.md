@@ -167,7 +167,7 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
 - One frame shows one document. The page knows a document by the hash of all it is made of (the file, the kit's styles,
   the approved app), so when any of that changes the page takes a new frame, and as long as nothing changes it keeps the
   one that is there. A report that is being read is not taken away: the page looks at its file every second, says above the
-  report that there is a newer version, and takes the new frame on **Show it** (or **Reload**). The page keeps its place. The time, size and hash of a report come from the same reading as that version, and the frame asks for
+  report that there is a newer version, and takes the new frame on **Show it** (or **Reload**). The page keeps its place. A report whose file is missing or can't be shown for a while stays open under a line that says so. The time, size and hash of a report come from the same reading as that version, and the frame asks for
   this version only. When the server refuses it, because the file changed since or the page came back from the browser's
   memory, the page is read again. **Reload** and **Retry** take a new frame, too. A new frame has to earn the owner's focus again, and the
   page never gives focus to a frame by itself, because that would count as the owner's input.
@@ -199,7 +199,7 @@ so it can post nothing the page acts on and receives no reply.
 **Questions** (an `https:` link, a `project.trigger`) are asked one after the other, at most five at a time; the rest is
 declined. Each starts with the focus on Cancel and takes no press in its first half second, also not on the cross or beside
 it, because the frame chooses the moment. Escape and the cross decline, and an app always gets its answer. When a new version
-of the document takes a question away, the page says so.
+of the document takes a question away, the page says so. An app takes a new version at once, an open report only after a press.
 
 | Type | What the page does |
 | --- | --- |

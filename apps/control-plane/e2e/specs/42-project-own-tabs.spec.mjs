@@ -115,11 +115,15 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   // The file changes: the page says so by itself, and keeps what is being read, with what it says about it, until a press.
   const digest = async () => body(page).locator("[data-part='facts'] code").innerText();
   const was = await digest();
-  put(REPORT, report("Payments audit, corrected"));
+  put(REPORT, report("Payments audit, corrected", "<script>draw()</script>"));
   await body(page).getByText("This report has a newer version.").waitFor();
   assert.deepEqual([await heading(page).innerText(), await digest()], ["Payments audit, December", was]);
+  // What is said is of the report that is shown: not the newer one's notice, and a time that still counts.
+  assert.equal(await alert(page, "This report has a script of its own").count(), 0);
+  assert.doesNotMatch(await body(page).locator("[data-part='facts']").textContent(), /unknown/i);
   await page.getByRole("button", { name: "Show it" }).click();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, corrected"));
+  await alert(page, "This report has a script of its own").waitFor();
   assert.notEqual(await digest(), was);
   assert.equal(await body(page).getByText("This report has a newer version.").count(), 0);
   assert.ok(await atDocument(page), "the focus stays with the report");
@@ -132,6 +136,19 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await page.getByRole("button", { name: "Reload" }).click();
   await eventually(async () => assert.equal(await inside(page).locator("html").getAttribute("data-kept"), null, "Reload loads it anew"));
   await heading(page).waitFor();
+
+  // Its file is gone, or too large, for a moment: what is being read stays, under a line that says so.
+  const whole = fs.readFileSync(path.join(ws, REPORT), "utf8");
+  for (const [damage, said] of [[() => fs.rmSync(path.join(ws, REPORT)), "This report file is missing"], [() => put(REPORT, "x".repeat(1_100_000)), "Payments audit can't be shown"]]) {
+    await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+    damage();
+    await alert(page, said).waitFor();
+    assert.equal(await inside(page).locator("html").getAttribute("data-kept"), "yes", said);
+    put(REPORT, whole);
+    await alert(page, said).waitFor({ state: "detached" });
+    assert.equal(await inside(page).locator("html").getAttribute("data-kept"), "yes", "the same file again");
+    assert.equal(await body(page).getByText("This report has a newer version.").count(), 0);
+  }
 });
 
 const fold = "<details><summary>More</summary><div style='height:1800px'></div></details>";
@@ -224,6 +241,13 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
   await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, corrected"));
   await page.waitForTimeout(1500);
   assert.ok(Math.abs(await at() - was) <= 8, `the newer one is there: the place is at ${await at()} and was at ${was}`);
+  // Reload brings a newer one just the same. Its button is at the top, so it is pressed here without the page going there.
+  put(REPORT, long("A long report, once more"));
+  await press.waitFor();
+  await page.getByRole("button", { name: "Reload" }).evaluate((e) => e.click());
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, once more"));
+  await page.waitForTimeout(1500);
+  assert.ok(Math.abs(await at() - was) <= 8, `after Reload the place is at ${await at()} and was at ${was}`);
 });
 
 flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
