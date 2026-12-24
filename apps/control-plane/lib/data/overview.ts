@@ -196,7 +196,7 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
 }
 
 /** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
-function shutModules(): boolean {
+export function shutModules(): boolean {
   const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "");
   return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
     try {

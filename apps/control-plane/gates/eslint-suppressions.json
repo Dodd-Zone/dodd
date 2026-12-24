@@ -9,16 +9,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
-  "apps/control-plane/app/packs/[pack]/not-found.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/review/RoleTag.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -146,11 +136,6 @@
       "count": 7
     },
     "dodd/raw-button": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/packs/PackHostBar.tsx": {
-    "dodd/legacy-class": {
       "count": 2
     }
   },

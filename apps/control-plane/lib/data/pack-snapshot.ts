@@ -1,40 +1,47 @@
 import "server-only";
 
+// A page that a pack writes itself: one file with HTML in the cache, replaced as a whole by the pack's own job.
+// Pinned by scripts/pack-snapshot.selftest.ts.
+
 import fs from "node:fs";
 import path from "node:path";
 import { CACHE_ROOT } from "../config";
 import { realPathInside } from "../fs-utils";
-import { empty, failed, ready, type AsyncState } from "../../components/primitives/async";
 
-interface Snapshot {
+export interface PackSnapshot {
   html: string;
-  summary?: string;
+  /** When the pack wrote it. */
+  at: string;
 }
+const MOST = 1024 * 1024;
+const plainName = (name: string) => name !== "" && name !== "." && name !== ".." && path.basename(name) === name;
 
-/** A package producer atomically replaces this file after generating its view. */
-export function readPackSnapshot(module: string, page: string): AsyncState<Snapshot> {
-  const dir = path.join(CACHE_ROOT, "pack-pages", module);
-  const file = path.join(dir, page + ".json");
+/** The page as the pack wrote it last; null when it has not written one yet. Throws, with a sentence and no path, when there is one that can't be used. */
+export function readPackSnapshot(module: string, page: string): PackSnapshot | null {
+  if (!plainName(module) || !plainName(page)) throw new Error("Its name can't be the name of a file.");
+  const file = path.join(CACHE_ROOT, "pack-pages", module, `${page}.json`);
+  let text: string;
+  let at: string;
   try {
-    if (path.basename(module) !== module || path.basename(page) !== page || module === ".." || module === ".") {
-      return failed(module, "Invalid snapshot identifier.");
-    }
     const stat = fs.statSync(file);
-    if (!realPathInside(file, [CACHE_ROOT]) || !stat.isFile() || stat.size > 1024 * 1024) {
-      return failed(module, "Snapshot must be a cache file of at most 1 MiB.");
-    }
-    const data = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (typeof data?.html !== "string" || (data.summary !== undefined && typeof data.summary !== "string")) {
-      return failed(module, "Snapshot requires HTML and an optional text summary.");
-    }
-    return ready({ html: data.html, summary: data.summary });
+    if (!stat.isFile() || !realPathInside(file, [CACHE_ROOT])) throw new Error("It is not a file in the dashboard's cache.");
+    if (stat.size > MOST) throw new Error("It is larger than 1 MiB.");
+    at = stat.mtime.toISOString();
+    text = fs.readFileSync(file, "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return empty();
-    return failed(module, "Could not read the package snapshot.");
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === "ENOENT") {
+      if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new Error("It leads to a file that isn't there.", { cause: err });
+      return null;
+    }
+    throw code ? new Error(`The file with it can't be read (${code}).`, { cause: err }) : err;
   }
-}
-
-/** Package markup runs in an opaque, script-free frame with embedded styles and images. */
-export function snapshotDocument(html: string): string {
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${html}`;
+  let html: unknown;
+  try {
+    html = (JSON.parse(text) as { html?: unknown } | null)?.html;
+  } catch (err) {
+    throw new Error("The file with it is damaged. It is right again when the pack writes it anew.", { cause: err });
+  }
+  if (typeof html !== "string") throw new Error("The file with it holds no page. It is right again when the pack writes it anew.");
+  return { html, at };
 }

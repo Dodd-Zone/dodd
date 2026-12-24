@@ -88,6 +88,25 @@ async function pure() {
     assert.deepEqual(order([record("a", "zed", { closed: true, at: 9 }), record("b", "zed", { at: 1 })], "zed"), ["b", "a"]);
     assert.deepEqual(order([record("a", "zed", { at: 1 }), record("b", "zed", { at: 2 })], "zed"), ["b", "a"]);
   });
+  await check("a project, mission or roadmap with exactly the name asked for comes first, however old", () => {
+    const of = (kind: NameKind, id: string, title: string, more: Partial<NameRecord> = {}) => record(id, title, { kind, ...more });
+    const names = [
+      of("task", "t", "Kite river", { at: 9 }),
+      of("mission", "newer", "Kite river, the first try", { at: 9 }),
+      of("library", "kite river", "Notes on the kite", { at: 9 }),
+      of("roadmap", "r", "Kite River", { at: 8 }),
+      of("mission", "exact", "kite river", { at: 1 }),
+      of("project", "p", "Kite River", { at: 0 }),
+    ];
+    const found = searchNames(names, { q: "  kite   RIVER " });
+    assert.deepEqual(found.map((g) => g.kind), ["project", "mission", "roadmap", "library", "task"]);
+    assert.deepEqual(found[1].hits.map((h) => h.id), ["exact", "newer"], "also inside its kind");
+    assert.deepEqual(found[0].hits[0].match, [[0, 10]]);
+    // Part of a name is no whole name, and of the other kinds a whole title is a title start as before.
+    assert.deepEqual(searchNames(names, { q: "kite rive" }).map((g) => g.kind)[0], "task");
+    // An open one before a closed one, whatever the kind.
+    assert.deepEqual(searchNames([of("project", "p", "Owl", { closed: true }), of("roadmap", "r", "Owl")], { q: "owl" }).map((g) => g.kind), ["roadmap", "project"]);
+  });
   await check("groups are ordered by their best hit; limit, total and kind", () => {
     const names = [record("a", "about zed"), record("b", "zed first", { kind: "job" }), ...Array.from({ length: 8 }, (_, i) => record(`m${i}`, "about zed", { kind: "mission" }))];
     const groups = searchNames(names, { q: "zed" });

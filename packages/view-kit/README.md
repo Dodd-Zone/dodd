@@ -14,7 +14,8 @@ the bridge); this package is the kit half.
   units (`vh`, `vmin`, `cqh`), no height in percent on `html` or `body` and nothing placed against the window
   (`position: fixed`) is as tall as its content. A report that uses them for more than small gaps, and every
   app, has the height of the browser's window and scrolls inside.** So does a report that is taller than 20000 pixels, or whose
-  height still changes 2 seconds after the reader or its content did something. In an app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
+  height still changes 2 seconds after the reader or its content did something. This rule is `height.js`,
+  which `kitAssets()` puts into the script; the page of a pack, whose document may run nothing, uses it from outside (`@dodd/view-kit/height`). In an app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
   host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
   only when `event.source` is the parent window. It never evaluates a string and builds no markup
   from data.

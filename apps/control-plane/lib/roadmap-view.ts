@@ -3,6 +3,7 @@
 // except where the steps of "All" are drawn. Pinned by scripts/roadmap-page.selftest.ts.
 
 import type { RoadmapItemStatus } from "@dodd/roadmaps/types";
+import type { StatusName } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 
 export type StepStatusFilter = "open" | "done" | "all";
@@ -90,6 +91,11 @@ export function lateDays(step: Pick<Step, "status" | "due">, today: string): num
 
 /** What a step's mark says: a waiting or blocked step says that before it says that it is late. */
 export type StepMark = RoadmapItemStatus | "late";
+/** A step says the same on its roadmap and at its mission. */
+export const STEP_MARK: Record<StepMark, { kind: StatusName; label: string }> = {
+  done: { kind: "done", label: "Done" }, doing: { kind: "running", label: "Doing" }, waiting: { kind: "waiting", label: "Waiting" },
+  late: { kind: "late", label: "Late" }, blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
+};
 export const markOf = (step: Pick<Step, "status" | "due">, today: string): StepMark =>
   (step.status === "todo" || step.status === "doing") && lateDays(step, today) ? "late" : step.status;
 

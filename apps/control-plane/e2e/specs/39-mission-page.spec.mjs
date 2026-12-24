@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { readme, RETRIES, works, writeMissions } from "../fixtures/missions.mjs";
+import { readme, RETRIES, taskFile, works, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -257,6 +257,29 @@ flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ pag
     assert.equal(await sheet(page).count(), 1);
     assert.equal(await page.evaluate(() => !!document.activeElement.closest(".dodd-over")), true, "the focus stays in the task");
     assert.match(page.url(), /\?task=/);
+  } finally {
+    fs.writeFileSync(file, was);
+  }
+});
+
+// A step says at its mission what it says on its roadmap, and on a phone the title stands before what is said about it.
+flow("mission.late-step", { server: "empty", kinds: ["phone", "desktop"] }, async ({ page, phone, go }) => {
+  const file = taskFile(ws, 171), was = fs.readFileSync(file, "utf8");
+  try {
+    fs.writeFileSync(file, was.replace(/^due: .*$/m, `due: "${new Date(Date.now() - 5 * 24 * 3600_000).toLocaleDateString("sv")}"`));
+    await go("about:blank");
+    await go(url());
+    await eventually(async () => assert.match(await said(section(page, "Checkpoints").getByRole("listitem").filter({ hasText: "Retry report for finance" })), /Late.*5 days overdue/));
+    await go(`${dashboard.base}/missions?mission=payouts-reliability`);
+    await eventually(async () => assert.match(await said(page.locator(".dodd-panel").getByRole("listitem").filter({ hasText: "Retry report for finance" }).first()), /Late/));
+    await go(`${dashboard.base}/roadmaps/payments-2027`);
+    await page.locator(".dodd-row").filter({ hasText: "Retry report for finance" }).getByText("Late", { exact: true }).waitFor();
+    if (!phone) return;
+    for (const [address, fact] of [["/roadmaps/payments-2027", /% done$/], ["/missions/payouts-reliability", /^Started/]]) {
+      await go(dashboard.base + address);
+      const top = async (part) => (await part.boundingBox()).y;
+      assert.ok(await top(head(page).getByRole("heading", { level: 1 })) < await top(head(page).getByText(fact)), `${address}: the title stands before "${fact}"`);
+    }
   } finally {
     fs.writeFileSync(file, was);
   }

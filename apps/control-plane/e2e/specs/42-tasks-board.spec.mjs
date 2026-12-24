@@ -221,11 +221,16 @@ flow("board.many", desktop, async ({ page, go }) => {
 });
 
 flow("board.dates", desktop, async ({ page, go }) => {
-  // In the list: groups by due date, whatever the project.
+  // In the list: groups by due date, whatever the project. By project is one choice away, and so is the way back.
   await go(url());
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Group by due date" }).click();
+  const by = async (what) => {
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: `Group by ${what}` }).click();
+  };
+  await by("project");
+  await eventually(() => assert.equal(new URL(page.url()).search, "?group=project"));
+  await by("due date");
   const headers = page.locator(".dodd-page details > summary h2");
   await eventually(async () => assert.deepEqual((await headers.allInnerTexts()).map((h) => h.split(" · ")[0]), ["Overdue", "This week", "Later", "No date"]));
-  assert.equal(new URL(page.url()).search, "?group=due");
+  assert.equal(new URL(page.url()).search, "");
 });

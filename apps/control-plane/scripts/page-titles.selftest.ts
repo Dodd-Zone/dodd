@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, PAGE_TITLES, pageMeta, recordMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
+import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, packPageName, PAGE_TITLES, pageMeta, recordMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
 
@@ -69,7 +69,10 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/tasks?view=week"), "Work · Tasks · Week · Dodd");
   assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Work · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");
-  assert.equal(tab("/packs/fx-notes-pack/notes"), "notes · fx-notes-pack · Packs · Dodd");
+  assert.equal(tab("/packs/fx-notes-pack/notes"), "notes · fx-notes-pack · System · Dodd");
+  assert.equal(fullTitle("/packs/fx-notes-pack/notes", {}, { id: "fx-notes-pack/notes", title: packPageName("All notes", "Notes") }), "All notes · Notes · System · Dodd");
+  assert.equal(fullTitle("/packs/fx-notes-pack/notes", {}, { id: "other/notes", title: "Other" }), "notes · fx-notes-pack · System · Dodd", "the name of another page");
+  assert.match(packPageName("long ".repeat(20), "Notes"), /^.{39}… · Notes$/, "a long name leaves the pack its place");
   assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Knowledge · Library · Dodd");
 });
 

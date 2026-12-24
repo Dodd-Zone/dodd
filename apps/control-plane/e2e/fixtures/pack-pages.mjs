@@ -1,0 +1,72 @@
+// A workspace with packs that bring pages (/packs/<pack>/<page>, row P31): a page that the pack writes itself, pages of its sources, one
+// pack with a single page, and one that is off. Made-up names only.
+import fs from "node:fs";
+import path from "node:path";
+
+const put = (ws, rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+export const MAIL = "packs/fx-mail/modules/fx-mail/dodd.module.yaml";
+const SNAPSHOT = ".dodd/cache/pack-pages/fx-mail/today.json";
+
+function pack(ws, id, { label, pages, module, more = "" }) {
+  put(ws, `packs/${id}/dodd.pack.yaml`, `schema: dodd.pack/1\nid: ${id}\nlabel: ${label}\nversion: 1.2.0\npackApi: 1\nhost:\n  core: ">=0.41.0 <1.0.0"\ncontributions:\n${pages.map((page) => `  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }\n`).join("")}${more ? `  - { id: feed, type: provider, entry: modules/${id}/provider.cjs }\n` : ""}`);
+  put(ws, `packs/${id}/modules/${id}/dodd.module.yaml`, `name: ${id}\n${more}${module}`);
+}
+const PROVIDER = `exports.version = 1;
+exports.createDashboardProvider = () => ({
+  readSource: async () => ({ rows: [], cached: false }),
+  cachedSource: () => null,
+  presentRows: (id, source) => {
+    const rows = source.rows || [];
+    const items = Object.fromEntries(rows.map((r) => [r.key, { group: "Open", sort: r.age_iso, filters: ["", ...(r.meta.answer ? ["answer"] : [])], cells: [[{ text: r.title, kind: "text" }], [{ text: r.meta.from, kind: "text" }], [{ text: r.age, kind: "age" }]], detail: { title: r.title, meta: r.meta.from, facts: [], blocks: [{ heading: "Text", text: "A made-up letter." }] } }]));
+    return { rows, cached: true, pastCount: 0, table: { version: 1, columns: [{ header: "Subject", fill: true }, { header: "From", mono: true }, { header: "Age" }], filters: [{ id: "", label: "All" }, { id: "answer", label: "Needs an answer" }], empty: "Nothing waiting.", items } };
+  },
+});
+`;
+
+/** What the pack wrote last; null: nothing yet. `minutes`: how long ago. */
+export function writeSnapshot(ws, html, minutes = 5) {
+  if (html === null) return fs.rmSync(path.join(ws, SNAPSHOT), { recursive: true, force: true });
+  put(ws, SNAPSHOT, JSON.stringify({ html }));
+  const at = new Date(Date.now() - minutes * 60_000);
+  fs.utimesSync(path.join(ws, SNAPSHOT), at, at);
+}
+export const damageSnapshot = (ws) => put(ws, SNAPSHOT, "{");
+export const DIGEST = `<style>h2{margin:0 0 8px}td,th{padding:4px 16px 4px 0;text-align:left}</style><h2>Three letters since yesterday</h2><p>Two of them ask for an answer. <a href="/packs/fx-mail/letters">All letters</a></p><table><tr><th>From</th><th>Subject</th></tr><tr><td>Billing</td><td>The invoice for December</td></tr><tr><td>Library</td><td>Two books are due</td></tr><tr><td>Club</td><td>The new year's table</td></tr></table>`;
+
+export function writeLetters(ws, count = 3) {
+  const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+  put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => ({ key: `letter-${i}`, type: "item", title: ["The invoice for December", "Two books are due", "The new year's table"][i] ?? `Letter number ${i + 1}`, age_iso: day(i), age: `${i}d`, meta: { from: ["billing", "library", "club"][i % 3], answer: i % 2 === 0 } })) }));
+}
+
+export function writePackPages(ws) {
+  pack(ws, "fx-mail", {
+    label: "Mail",
+    pages: ["today", "letters", "half", "none"],
+    more: "dashboardProvider: { version: 1, entry: provider.cjs }\n",
+    module: `contributes:
+  inbound:
+    - { id: fx-letters, label: Letters, reader: rows-file, renderer: provider, cache: fx-letters.json }
+    - { id: fx-torn, label: Parcels, reader: rows-file, renderer: provider, cache: fx-torn.json }
+  overview:
+    - { id: fx-card, title: Letters today, tile: upcoming, source: fx-letters }
+  pages:
+    - { id: today, label: Mail today, description: "What arrived since yesterday, and what asks for an answer.", snapshot: true, order: 1 }
+    - { id: letters, label: All letters, sources: [fx-letters, fx-torn], order: 2 }
+    - { id: half, label: Letters and calls, sources: [fx-letters, fx-calls], order: 3 }
+    - { id: none, label: Calls, sources: [fx-calls], order: 4 }
+`,
+  });
+  put(ws, "packs/fx-mail/modules/fx-mail/provider.cjs", PROVIDER);
+  put(ws, "packs/fx-mail/package.json", JSON.stringify({ name: "fx-mail" }));
+  pack(ws, "fx-one", { label: "One page", pages: ["board"], module: "contributes:\n  pages:\n    - { id: board, label: Board, snapshot: true }\n" });
+  pack(ws, "fx-away", { label: "Away", pages: ["list"], module: "contributes:\n  pages:\n    - { id: list, label: List, snapshot: true }\n" });
+  put(ws, "dodd.config.yaml", `moduleRoots:\n${["fx-mail", "fx-one", "fx-away"].map((id) => `  - packs/${id}/modules\n`).join("")}`);
+  put(ws, ".dodd/machine.yaml", "version: 1\npackOverrides:\n  fx-away: { enabled: false }\n");
+  put(ws, ".dodd/cache/fx-torn.json", "{");
+  put(ws, "content/README.md", "# Made-up workspace\n");
+  writeLetters(ws);
+  writeSnapshot(ws, DIGEST);
+}

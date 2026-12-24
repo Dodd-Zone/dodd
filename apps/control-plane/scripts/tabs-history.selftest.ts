@@ -1,7 +1,7 @@
 // Self-test: a change of tab replaces the entry in the browser's history, so Back leaves the page. The real links, the list's place and the
 // question about typed text in jsdom, over a history of this file's own: jsdom has no Navigation API, and Next's router isn't here.
 //   - the tabs of a project and its number cards, and the tabs under the top bar: three tabs, one Back, the page before;
-//   - a pack's About and pages, in the same way; a filter adds an entry;
+//   - a pack's pages, in the same way; a filter adds an entry;
 //   - a page that is no tab, and one that is still on its way, keep their entry;
 //   - a press with Ctrl, Shift or the middle button is the browser's;
 //   - the focus stays on the tab, and typed text is asked about first;
@@ -141,13 +141,18 @@ test("the tabs under the top bar: three tabs, one Back, the page before", async 
   }
 });
 
-test("a pack's About and pages: one Back leads to the page before", async () => {
+test("a pack's pages: one Back leads to the page before, and a filter is an entry of its own", async () => {
   const { React: { createElement: h } } = await parts;
-  const { PackHostBar } = await import("@/components/packs/PackHostBar");
+  const { PackPage } = await import("@/components/packs/PackPage");
   const { FilterChips } = await import("@/components/ui/Segmented");
-  const pack = await browser(["/projects", "/packs/demo/board"], () => h(PackHostBar, { current: "board", pack: { id: "demo", label: "Demo", version: "1.0.0", pages: ["board", "list"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` })) } }));
-  for (const name of ["Page list", "About"]) await pack.press(name);
-  assert.deepEqual(pack.urls(), ["/projects", "/system?tab=versions&pack=demo"]);
+  const pages = ["board", "list", "more"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` }));
+  const view = { own: true, snapshot: null, sources: [], absent: [], why: { kind: "not installed" as const, reason: "" }, partial: [], counts: {}, asOf: "2026-01-03T00:00:00Z" };
+  const pack = await browser(["/projects", "/packs/demo/board"], (at) => h(PackPage, { key: at.pathname, around: { ...pages.find((p) => p.href === at.pathname)!, description: null, pack: { id: "demo", label: "Demo" }, pages }, view, query: {} }));
+  for (const name of ["Page list", "Page more"]) {
+    await pack.press(name);
+    assert.equal(document.activeElement, pack.link(name), `${name}: the focus stays, though the page is a new one`);
+  }
+  assert.deepEqual(pack.urls(), ["/projects", "/packs/demo/more"]);
   await close!();
   const chips = await browser(["/projects", "/demo"], () => h(FilterChips, { label: "State", selected: "all", options: [{ id: "open", label: "Open", href: "/demo?state=open" }] }));
   await chips.press("Open");
