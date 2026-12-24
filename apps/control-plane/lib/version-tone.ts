@@ -32,6 +32,8 @@ export interface VersionFacts {
   newerRelease: string | null;
   /** The release HEAD sits exactly on, or null. */
   atTag: string | null;
+  /** Its tags could not be listed, so `atTag` says nothing. */
+  headUnread?: boolean;
   /** The checked-out branch, null when detached; undefined when not known (packs). */
   branch?: string | null;
   /** "versions": a release folder (versions/<name>@<version>), detached at its tag by design. */
@@ -83,13 +85,13 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
     else if (now - at > CHECK_STALE_MS) warn.push(`releases last checked ${Math.floor((now - at) / 86_400_000)} days ago`);
   }
   if (!f.staging) {
-    if (!f.atTag) warn.push("not at a release tag");
+    if (!f.atTag) warn.push(f.headUnread ? "its release tag could not be read" : "not at a release tag");
     if (f.layout === "versions") {
       if (f.branch) warn.push(`a release folder on branch ${f.branch}, not detached at its tag`);
     } else if (f.branch !== undefined && f.branch !== "main") warn.push(`on branch ${f.branch ?? "(detached)"}, not main`);
     if (f.ahead) warn.push(`${plural(f.ahead, "local commit")} not on origin/main`);
     if (f.uncommitted === null) warn.push("local changes could not be checked");
-    else if (f.uncommitted) warn.push(plural(f.uncommitted, "uncommitted change"));
+    else if (f.uncommitted) warn.push(plural(f.uncommitted, "local change"));
   }
 
   if (danger.length) return { tone: "danger", reasons: [...danger, ...warn] };
@@ -122,6 +124,6 @@ export function versionFactsOf(s: InstallStatus, repo: "core" | PackRelease): Ve
     failedUpdate,
     failedCli,
   };
-  if (repo === "core") return { ...base, version: s.version, newerRelease: s.newerRelease, atTag: s.atTag, branch: s.branch, layout: s.layout, ahead: s.ahead, uncommitted: s.uncommitted };
-  return { ...base, version: repo.version, newerRelease: repo.newerRelease, atTag: repo.atTag, uncommitted: repo.uncommitted };
+  if (repo === "core") return { ...base, version: s.version, newerRelease: s.newerRelease, atTag: s.atTag, headUnread: s.headUnread, branch: s.branch, layout: s.layout, ahead: s.ahead, uncommitted: s.uncommitted };
+  return { ...base, version: repo.version, newerRelease: repo.newerRelease, atTag: repo.atTag, headUnread: repo.headUnread, uncommitted: repo.uncommitted };
 }

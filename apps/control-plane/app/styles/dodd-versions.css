@@ -3,20 +3,29 @@
 .dodd-row [data-part='version'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: nowrap; }
 .dodd-row [data-part='version'][data-newer] { color: var(--dodd-color-emerald); }
 
+/* What a number is stands over nothing where the rows are cards. In line it is said, and it is the tip. */
+@container (width > 750px) {
+  .dodd-version-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
 /* The knob says on or off, and the role says it to a screen reader. */
 .dodd-versions-switch [data-part='state'] { display: none; }
 
 .dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
 .dodd-versions section { min-width: 0; }
-.dodd-versions section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin-bottom: var(--dodd-space-md); }
-.dodd-versions h2 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+.dodd-versions h2 { margin: 0 0 var(--dodd-space-md); color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
 .dodd-versions p { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
-.dodd-versions ul { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
-.dodd-versions li { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
-.dodd-versions li > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
-.dodd-versions li code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+.dodd-versions [data-part='migrations'] { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
+.dodd-versions [data-part='migrations'] > li { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-versions [data-part='migrations'] > li > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-versions [data-part='migrations'] > li > div:first-child code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
 
-/* A line of the history is a row that opens, so it has the ground of a row. */
+/* The history: its rows lead nowhere, and are to be read all the same. What a last run left besides is folded under its row. */
+.dodd-versions .dodd-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); }
+.dodd-version-more { grid-column: 1 / -1; padding-block: 0 var(--dodd-space-md); }
+.dodd-versions .dodd-rows ~ * { margin-top: var(--dodd-space-md); }
+
+/* A fold has the ground of a row. */
 .dodd-versions .dodd-disclosure > [data-part='header'] { background: none; }
 .dodd-versions .dodd-disclosure > [data-part='header'] > [data-part='detail'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
 .dodd-versions .dodd-disclosure + .dodd-disclosure { margin-top: var(--dodd-space-sm); }
@@ -30,9 +39,8 @@
 .dodd-facts [data-part='value'] > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .dodd-facts [data-mono] > span:first-child { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
-.dodd-command { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-sidebar); }
-.dodd-command > code { min-width: 0; color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: pre-wrap; overflow-wrap: anywhere; }
-
+/* It is about this browser, and not about a pack. */
+.dodd-versions > [data-part='apart'] { padding-top: var(--dodd-space-xl); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
 .dodd-versions [data-part='setting'] > p { flex: 1 1 320px; }
 

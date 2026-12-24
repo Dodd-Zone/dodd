@@ -1,18 +1,7 @@
 /* =============================================================
-   Status components of the Atlas / Coral design: the severity chip and
-   the run strip (components/ui/Chips.tsx). Color is never the only signal:
-   a chip has an icon and a word, a failed run is taller as well as red.
+   The run strip (components/ui/Chips.tsx). Color is never the only signal:
+   a failed run is taller as well as red.
    ============================================================= */
-
-/* ---- Severity chip: the Carbon status tag (components.css .c-tag) ----
-   An icon, a mono word, a tint fill, no border, 3px corners. */
-.sev-chip { --c: var(--fg); }
-.sev-chip .i { flex: none; }
-.sev-chip-word { overflow: hidden; text-overflow: ellipsis; }
-.sev-chip[data-severity="critical"] { --c: var(--danger); --t: var(--danger-weak); }
-.sev-chip[data-severity="attention"] { --c: var(--warn); --t: var(--warn-weak); }
-.sev-chip[data-severity="success"] { --c: var(--ok); --t: var(--ok-weak); }
-/* Notice is neutral: the surface tint. */
 
 /* ---- Run strip: up to 20 bars, oldest on the left ---- */
 .runs { display: inline-flex; align-items: center; gap: 3px; min-width: 12px; min-height: 16px; vertical-align: middle; }

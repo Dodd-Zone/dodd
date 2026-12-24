@@ -63,10 +63,10 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
     const mine: { stop: AbortController; done?: Promise<void> } = { stop: new AbortController() };
     flight.current = mine;
     setReading(true);
-    const failed = (reason: string) => ({ partial: [], counts: {}, asOf: new Date().toISOString(), error: { name: "This record", reason } }) as unknown as RecordView<T>;
+    const failed = (reason: string) => ({ partial: [], counts: {}, asOf: new Date().toISOString(), error: { name: "The dashboard", reason } }) as unknown as RecordView<T>;
     mine.done = fetch(`${from}?id=${encodeURIComponent(id)}`, { signal: mine.stop.signal })
-      .then(async (res) => (res.ok ? ((await res.json()) as RecordView<T>) : failed(`The dashboard answered with an error (${res.status})`)))
-      .catch(() => failed("The dashboard could not be reached"))
+      .then(async (res) => (res.ok ? ((await res.json()) as RecordView<T>) : failed(`It answered with an error (${res.status})`)))
+      .catch(() => failed("It could not be reached"))
       .then((view) => {
         if (flight.current !== mine) return flight.current?.done; // a later read has the newest state
         setReading(false);

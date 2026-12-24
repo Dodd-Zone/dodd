@@ -6,33 +6,8 @@
 // and must not be renamed.
 
 import { kindLabel, kindDotKind } from "@/lib/kind-meta";
-import { Icon, type IconName } from "@/components/ui/Icon";
 import type { JobRunBrief } from "@/lib/types";
 import { formatCost, formatDuration } from "@/lib/pulse-format";
-
-// ---- Severity chip (Atlas / Coral) ----
-// Severity always shows an icon, a word and a color, so it reads with the
-// color removed. Critical is red, attention amber, notice neutral (no tint),
-// success green. The app's Needs-you ranking has three levels (critical,
-// attention, notice); success is for states that are fine.
-export type Severity = "critical" | "attention" | "notice" | "success";
-
-const SEVERITY: Record<Severity, { icon: IconName; word: string }> = {
-  critical: { icon: "error", word: "Critical" },
-  attention: { icon: "warning", word: "Attention" },
-  notice: { icon: "info", word: "Notice" },
-  success: { icon: "success", word: "OK" },
-};
-
-export function SeverityChip({ severity, label }: { severity: Severity; label?: string }) {
-  const s = SEVERITY[severity];
-  return (
-    <span className="sev-chip" data-severity={severity}>
-      <Icon name={s.icon} size={14} />
-      <span className="sev-chip-word">{label ?? s.word}</span>
-    </span>
-  );
-}
 
 // ---- Run strip ----
 // The recent runs of a job as small bars, oldest on the left, up to 20. A

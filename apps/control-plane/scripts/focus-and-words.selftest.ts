@@ -157,10 +157,19 @@ test("a list drawn another way, such as the board, says how many were found, and
   const { h, open } = await parts;
   const { ListPage } = await import("@/components/page/ListPage");
   const board = await open("/tasks?view=board");
+  const { search } = await import("@/lib/pages/list-spec");
   const view = { rows: [{ id: "a" }, { id: "b" }], partial: [], counts: {}, asOf: "2026-12-20T10:00:00.000Z" };
-  await board.draw(h(ListPage, { view: view as never, noun: ["task", "tasks"], layout: "task", fields: {}, row: () => h("span"), draw: () => h("div", null, "board") }));
-  assert.equal(board.place.querySelector('.dodd-toolbar > [data-part="live"]')!.textContent, "2 of 2 shown");
-  assert.equal(board.place.querySelector('.dodd-toolbar [data-part="count"]'), null);
+  const list = { view: view as never, noun: ["task", "tasks"] as [string, string], layout: "task" as const, row: () => h("span") };
+  const q = search<{ id: string }>("Search tasks", (r) => [r.id]);
+  const live = () => board.place.querySelector('.dodd-toolbar > [data-part="live"]')!.textContent;
+  const count = () => board.place.querySelector('.dodd-toolbar [data-part="count"]');
+  await board.draw(h(ListPage, { ...list, fields: { q }, draw: () => h("div", null, "board") } as never));
+  assert.equal(live(), "2 of 2 shown");
+  assert.equal(count(), null);
+  await board.draw(h(ListPage, { ...list, fields: { q } } as never));
+  assert.ok(count(), "a list that can be narrowed draws it");
+  await board.draw(h(ListPage, { ...list, fields: {} } as never));
+  assert.deepEqual([live(), count()], ["", null], "nothing narrows it, so there is no \"2 of 2\"");
 });
 
 const step = (title: string, more: object = {}) => ({ tie: `s:${title}`, title, status: "doing", ready: false, unproven: false, waitsOn: [], prs: [], links: [], files: [], ...more });

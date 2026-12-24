@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { feedReleaseRows, type FeedReceipt } from "@dodd/tasks/feed";
+import { isStep, kindOf, stillRuns, type AttemptKind } from "./update-steps";
 
 export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "running" | "stopped";
 export interface UpdateChange { name: string; from: string | null; to: string | null }
@@ -12,6 +13,8 @@ export interface UpdateHistoryRow {
   at: string;
   /** "dashboard": the one-click updater, also when `dodd update` started it. "terminal": upgrade.mjs by itself. */
   by: "dashboard" | "terminal";
+  /** A restart installs nothing. "either": it failed before it was known which of the two it was. */
+  kind: AttemptKind;
   outcome: UpdateOutcome;
   /** What moved, or was planned to: "core" or a pack's name. */
   what: UpdateChange[];
@@ -30,6 +33,8 @@ export interface UpdateHistory {
 /** A receipt as read from its file; `file` is the name without the folder. */
 export interface StoredReceipt {
   file: string;
+  /** From the updater's status file: the step that the page's alert speaks of, so it counts as the attempt's last. */
+  last?: true;
   receipt: FeedReceipt & { error?: unknown; blockers?: unknown; unfinalized?: unknown };
 }
 export interface UpdateReceipts {
@@ -39,7 +44,7 @@ export interface UpdateReceipts {
   cli: StoredReceipt[];
 }
 
-const HELD = "A running program or another installer was in the way of the update.";
+const HELD = "A running program or another installer was in the way.";
 /** What an updater's error means: our sentence, then fixed parts of the writers' own (update.mjs, upgrade.mjs and
  *  their libraries in ops/scripts; the codes are Node's). The most serious comes first and the first match counts.
  *  The self-test fails when no writer says a part any more. */
@@ -69,19 +74,14 @@ const UNFINALIZED = "The new release runs, but the update was not finalized. Its
 const OTHER: Partial<Record<UpdateOutcome, string>> = {
   failed: "The update failed.", "rolled-back": "The update was rolled back.", "rollback-incomplete": "The rollback did not finish.", blocked: "The update could not start.",
 };
-function reasonFor(error: unknown, outcome: UpdateOutcome): string | null {
+const ATTEMPT: Record<AttemptKind, string> = { update: "The update", restart: "The restart", either: "The update or restart" };
+function reasonFor(error: unknown, outcome: UpdateOutcome, kind: AttemptKind): string | null {
   if (!error) return null;
   const known = typeof error === "string" ? REASONS.find(([, ...parts]) => parts.some((part) => error.includes(part))) : undefined;
-  return known?.[0] ?? `${OTHER[outcome] ?? "The update reported a problem."} Its receipt has the details.`;
+  return known?.[0] ?? `${OTHER[outcome] ?? "The update reported a problem."} Its receipt has the details.`.replace("The update", ATTEMPT[kind]);
 }
 
 const ENDED = ["updated", "failed", "rolled-back", "rollback-incomplete", "restarted", "blocked"] as const;
-/** The steps of an attempt that is not over. Their last one stays when the updater never finished. */
-const STEPS = ["preparing", "stopping", "upgrading", "starting", "rolling-back"];
-/** Nothing records whether an updater still runs. No step takes this long, so until then it is taken to. A step
- *  further ahead of the clock than the second figure was written before the clock was set back: it says nothing. */
-const RUNS_MS = 30 * 60_000;
-const AHEAD_MS = 5 * 60_000;
 /** Nothing was to be installed, or the person said no: no update was attempted. */
 const NOTHING = ["up-to-date", "cancelled"];
 
@@ -98,10 +98,16 @@ const version = (v: unknown): string | null => (typeof v === "string" && /^\d{1,
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 /** What names an attempt in the answer: its own id or time where that is one, else a hash of what the receipt says there. */
 const idOf = (key: string) => (/^[0-9A-Za-z:.-]{1,64}$/.test(key) ? key : createHash("sha256").update(key).digest("hex").slice(0, 16));
+/** What names an attempt of the dashboard among its receipts. */
+const keyOf = (r: { attempt?: string; startedAt?: string; at?: string }) => r.attempt ?? r.startedAt ?? r.at!;
+/** The row of the attempt that a status file is about: the updater's, and that of upgrade.mjs, whose receipt lies beside its log. */
+export const dashboardRow = (status: { attempt?: string; startedAt?: string; at?: string }): string => `dashboard:${idOf(keyOf(status))}`;
+export const terminalRow = (log: string): string => `terminal:${receiptOf(log).replace(/\.json$/, "")}`;
+export const receiptOf = (log: string): string => `${log.split(/[\\/]/).at(-1)!.replace(/\.log$/, "")}.json`;
 /** The receipt with each value of its kind, so that no damaged one makes this list, or the Feed's rule, throw. */
-function clean({ file, receipt: r }: StoredReceipt): StoredReceipt {
+function clean({ file, last, receipt: r }: StoredReceipt): StoredReceipt {
   const releases = (list: FeedReceipt["before"]) => list?.map((c) => ({ name: c.name, version: text(c.version) ?? null }));
-  return { file, receipt: { ...r, attempt: text(r.attempt), startedAt: text(r.startedAt), parentAttempt: text(r.parentAttempt), what: r.what?.map((w) => text(w) ?? ""), before: releases(r.before), after: releases(r.after) } };
+  return { file, ...(last ? { last } : {}), receipt: { ...r, attempt: text(r.attempt), startedAt: text(r.startedAt), parentAttempt: text(r.parentAttempt), what: r.what?.map((w) => text(w) ?? ""), before: releases(r.before), after: releases(r.after) } };
 }
 /** `<stamp>-<pid>-<n>.json`: the updater numbers the steps of one attempt. */
 const step = (file: string) => Number(/-(\d+)\.json$/.exec(file)?.[1] ?? 0);
@@ -127,19 +133,18 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
     if (!unread.some((u) => u.reason === reason)) unread.push({ source: UPDATE_SOURCE[source], reason });
   };
   const stored = { updater: receipts.updater.map(clean), cli: receipts.cli.map(clean) };
-  const usable = (source: "updater" | "cli") => stored[source].flatMap(({ file, receipt }) => {
+  const usable = (source: "updater" | "cli") => stored[source].flatMap(({ file, last, receipt }) => {
     const at = iso(receipt.at);
     if (!at || typeof receipt.state !== "string") {
       cannot("damaged", source);
       return [];
     }
-    return [{ file, receipt, at, state: receipt.state }];
+    return [{ file, last: Boolean(last), receipt, at, state: receipt.state }];
   });
 
   const attempts = new Map<string, ReturnType<typeof usable>>();
   for (const record of usable("updater")) {
-    const r = record.receipt;
-    const key = r.attempt ?? r.startedAt ?? r.at!;
+    const key = keyOf(record.receipt);
     attempts.set(key, [...(attempts.get(key) ?? []), record]);
   }
   // Which finished update counts is the Feed's rule: a terminal run that was a step of a dashboard one has no row.
@@ -147,21 +152,22 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
 
   for (const [key, records] of attempts) {
     // By the step's number: the clock may be set back between two steps.
-    records.sort((a, b) => step(a.file) - step(b.file) || a.at.localeCompare(b.at));
+    records.sort((a, b) => Number(a.last) - Number(b.last) || step(a.file) - step(b.file) || a.at.localeCompare(b.at));
     const last = records.at(-1)!;
     if (NOTHING.includes(last.state)) continue;
-    const age = now - Date.parse(last.at);
-    const outcome = ENDED.find((s) => s === last.state) ?? (STEPS.includes(last.state) ? (age < RUNS_MS && age > -AHEAD_MS ? "running" : "stopped") : null);
+    const outcome = ENDED.find((s) => s === last.state) ?? (isStep(last.state) ? (stillRuns(last.at, now) ? "running" : "stopped") : null);
     if (!outcome) {
       cannot("unknown", "updater");
       continue;
     }
     const r = last.receipt;
     const what = [...records].reverse().find((x) => x.receipt.what?.length)?.receipt.what ?? [];
+    // An older updater wrote no `what`, and only an update ends in these.
+    const kind = outcome === "restarted" ? "restart" : what.length || ["updated", "rolled-back", "rollback-incomplete"].includes(outcome) ? "update" : kindOf(records.find((x) => x.receipt.what)?.receipt.what);
     const held = outcome === "blocked" && Array.isArray(r.blockers) && r.blockers.length > 0;
     rows.push({
-      id: `dashboard:${idOf(key)}`, at: last.at, by: "dashboard", outcome, what: planned(what),
-      reason: held ? HELD : reasonFor(r.error, outcome) ?? (r.unfinalized ? UNFINALIZED : null),
+      id: `dashboard:${idOf(key)}`, at: last.at, by: "dashboard", kind, outcome, what: planned(what),
+      reason: held ? HELD : reasonFor(r.error, outcome, kind) ?? (r.unfinalized ? UNFINALIZED : null),
     });
   }
 
@@ -172,10 +178,12 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
       continue;
     }
     if (state === "updated" ? !counted.has(`release:cli:${at}`) : attempts.has(String(r.parentAttempt))) continue;
-    rows.push({ id: `terminal:${file.replace(/\.json$/, "")}`, at, by: "terminal", outcome: state, what: moved(r), reason: reasonFor(r.error, state) });
+    rows.push({ id: `terminal:${file.replace(/\.json$/, "")}`, at, by: "terminal", kind: "update", outcome: state, what: moved(r), reason: reasonFor(r.error, state, "update") });
   }
 
   rows.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+  // One updater runs at a time: under a newer attempt nothing is still at work.
+  for (const row of rows.filter((r) => r.by === "dashboard").slice(1)) if (row.outcome === "running") row.outcome = "stopped";
   return { rows, unread };
 }
 

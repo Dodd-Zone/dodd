@@ -206,7 +206,7 @@ async function main() {
     git("add", ".");
     git("commit", "-qm", "made up");
     const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
-    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Release")?.value;
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Checkout")?.value;
     const clean = await loadVersionsPage();
     assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
     const index = path.join(ws, "not-an-index");
@@ -225,6 +225,22 @@ async function main() {
     // Tags that can't be listed are not "no release waits".
     const { releasesWaiting } = await import("../lib/data/install");
     assert.ok(Array.isArray(await releasesWaiting()));
+    // Only a tag on main is a release, as for the updater: one on a side branch, or on stage alone, is not offered.
+    const offered = async () => (await releasesWaiting()).find((r) => r.name === "legacy-pack")?.to ?? null;
+    git("branch", "-M", "main");
+    fs.writeFileSync(path.join(checkout, "package.json"), '{ "name": "legacy-pack", "version": "1.0.0" }\n');
+    git("tag", "v1.1.0");
+    assert.equal(await offered(), "1.1.0");
+    git("checkout", "-q", "-b", "side");
+    git("commit", "-q", "--allow-empty", "-m", "not released");
+    git("tag", "v1.2.0");
+    assert.equal(await offered(), "1.1.0", "a tag that is not on main is no release");
+    git("remote", "add", "origin", "https://example.invalid/made-up.git");
+    assert.equal(await offered(), null, "the main of origin was never fetched, so no tag can be checked");
+    git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
+    assert.equal(await offered(), "1.1.0");
+    git("update-ref", "refs/dodd/release-check/main", "HEAD");
+    assert.equal(await offered(), "1.2.0", "the main that the release check fetched counts first");
     fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
     await assert.rejects(releasesWaiting(), /can't be listed/);
     fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });

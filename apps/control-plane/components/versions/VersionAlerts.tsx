@@ -3,7 +3,8 @@
 // Above the rows: an update that waits or runs, and what went wrong with the last one, the last check or a pack.
 
 import Link from "next/link";
-import { Button, InlineAlert, TextLink } from "@dodd/ui";
+import { Fragment } from "react";
+import { Button, CodeBlock, InlineAlert, TextLink } from "@dodd/ui";
 import type { VersionsPage } from "@/lib/pages/versions";
 import { workInWords } from "@/lib/version-history";
 import type { useReleaseCheck } from "./use-release-check";
@@ -35,8 +36,9 @@ export function VersionAlerts({ install, waiting, update, check }: { install: No
         <InlineAlert key="waiting" tone="info" text={`${whatWaits(waiting)} ${waiting.length === 1 ? "is" : "are"} ready. The dashboard restarts after the update.`} action={now} />
       ) : null}
       {update.work ? null : install.alerts.map((a) => (
+        <Fragment key={a.key}>
         <InlineAlert
-          key={a.key} tone={a.tone} text={a.text} sources={a.sources}
+          tone={a.tone} text={a.text} sources={a.sources}
           action={a.retry || a.clear ? (
             <>
               {a.retry ? <Button busy={update.step !== "idle"} busyLabel={update.step === "restarting" ? "Restarting…" : "Retry restart"} onClick={() => void update.restart()}>Retry restart</Button> : null}
@@ -44,6 +46,8 @@ export function VersionAlerts({ install, waiting, update, check }: { install: No
             </>
           ) : undefined}
         />
+        {a.commands?.map((c) => <CodeBlock key={c.name} name={c.name} code={c.code} />)}
+        </Fragment>
       ))}
       {failed ? <InlineAlert tone="error" text="The last run of the release check failed." sources={check.run?.error ? [{ name: "Release check", reason: check.run.error }] : undefined} action={job} /> : null}
       {check.stuck ? <InlineAlert tone="warning" text="A release check started and never finished. The dashboard may have stopped during it." action={job} /> : null}

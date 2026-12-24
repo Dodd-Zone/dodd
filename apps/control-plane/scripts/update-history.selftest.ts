@@ -63,7 +63,7 @@ async function main() {
   const brief = (h: UpdateHistory) => h.rows.map((r) => `${r.id}=${r.outcome}`);
   /** The row of an attempt with one receipt. */
   const one = (error: unknown, state = "failed", extra: object = {}) =>
-    updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "a", state, at: time(1), error, ...extra } }], cli: [] } as unknown as UpdateReceipts).rows[0]!;
+    updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "a", state, at: time(1), what: ["core 0.1.0 -> 0.2.0"], error, ...extra } }], cli: [] } as unknown as UpdateReceipts).rows[0]!;
   const OTHER = "The update failed. Its receipt has the details.";
 
   await check("a fresh workspace: nothing, no check yet, nothing unread; a bad limit is refused", async () => {
@@ -90,10 +90,10 @@ async function main() {
     assert.deepEqual(brief(h), ["terminal:t-broke=failed", "terminal:t-done=updated", "dashboard:died=stopped", "dashboard:held=blocked", "dashboard:again=restarted",
       "dashboard:half=rollback-incomplete", "dashboard:back=rolled-back", "dashboard:broke=failed", "dashboard:done=updated"]);
     assert.deepEqual([h.total, h.unread], [9, []]);
-    assert.deepEqual(row("dashboard:done"), { id: "dashboard:done", at: time(14), by: "dashboard", outcome: "updated", what: [{ name: "core", from: "0.1.0", to: "0.2.0" }], reason: null });
-    assert.deepEqual(row("terminal:t-done"), { id: "terminal:t-done", at: time(101), by: "terminal", outcome: "updated", what: [{ name: "core", from: "0.2.0", to: "0.3.0" }], reason: null });
+    assert.deepEqual(row("dashboard:done"), { id: "dashboard:done", at: time(14), by: "dashboard", kind: "update", outcome: "updated", what: [{ name: "core", from: "0.1.0", to: "0.2.0" }], reason: null });
+    assert.deepEqual(row("terminal:t-done"), { id: "terminal:t-done", at: time(101), by: "terminal", kind: "update", outcome: "updated", what: [{ name: "core", from: "0.2.0", to: "0.3.0" }], reason: null });
     assert.equal(row("dashboard:broke")!.reason, "The new release could not be installed or did not pass its check.");
-    assert.equal(row("dashboard:held")!.reason, "A running program or another installer was in the way of the update.");
+    assert.equal(row("dashboard:held")!.reason, "A running program or another installer was in the way.");
     assert.equal(row("terminal:t-broke")!.reason, "The update was rolled back: the previous release is in place.");
     assert.deepEqual(row("terminal:t-broke")!.what, []);
   });
@@ -127,6 +127,9 @@ async function main() {
       ["upgrading", "The update reported a problem. Its receipt has the details."], ["updated", "The update reported a problem. Its receipt has the details."],
     ]) assert.equal(one("something new", state).reason, says, state);
     assert.deepEqual([one(undefined).reason, one("").reason, one({ toString: "x" }).reason], [null, null, OTHER]);
+    // A restart installs nothing, and an updater that stopped before it had a plan never wrote which of the two it was.
+    assert.deepEqual([[], undefined].map((what) => { const r = one("something new", "failed", { what }); return [r.kind, r.reason]; }), [["restart", "The restart failed. Its receipt has the details."], ["either", "The update or restart failed. Its receipt has the details."]]);
+    assert.deepEqual([one(undefined, "updated", { what: undefined }).kind, one(undefined, "restarted", { what: undefined }).kind], ["update", "restart"], "an older receipt without a list");
     assert.equal(one(undefined, "updated", { unfinalized: "x" }).reason, "The new release runs, but the update was not finalized. Its receipt has the details.");
   });
 
@@ -157,7 +160,7 @@ async function main() {
     // What names the attempt is text of the receipt as well.
     const told = texts.flatMap((words, i) => [{ attempt: `${i} ${words}` }, { startedAt: `${i} ${words}` }]);
     told.forEach((as, i) => put(`.dodd/updates/history/named${i}-1-1.json`, { source: "updater", state: "failed", at: time(530), ...as }));
-    texts.forEach((error, i) => put(names[i]!, { source: "updater", attempt: `leak${i}`, state: "failed", at: time(500 + i), error }));
+    texts.forEach((error, i) => put(names[i]!, { source: "updater", attempt: `leak${i}`, state: "failed", at: time(500 + i), what: ["core 0.1.0 -> 0.2.0"], error }));
     const from = performance.now();
     const { body } = await get("?limit=100");
     assert.ok(performance.now() - from < 2000, "quick");
@@ -251,6 +254,32 @@ async function main() {
     drop(".dodd/updates/history/new-1-1.json");
     drop(".dodd/upgrades/when.json");
     assert.deepEqual([all().total, all().unread], [before, []]);
+  });
+
+  await check("the updater's status file is the last step of its attempt, so the alert and the list say the same", () => {
+    const before = all().total;
+    const status = (body: object) => put(".dodd/updates/status.json", { schema: 1, source: "updater", what: ["core 0.1.0 -> 0.2.0"], ...body });
+    status({ attempt: "done", startedAt: time(10), state: "failed", at: time(16), error: "something new" });
+    assert.deepEqual([row("dashboard:done")!.outcome, all().total], ["failed", before], "one row");
+    // Its first receipt is not there yet, or could not be written.
+    const [now, soon] = [new Date(Date.now() - 60_000).toISOString(), new Date().toISOString()];
+    status({ attempt: "fresh", startedAt: soon, state: "preparing", at: soon });
+    assert.deepEqual([row("dashboard:fresh")!.outcome, all().total], ["running", before + 1]);
+    // One updater runs at a time, so an older one that never ended was stopped.
+    put(".dodd/updates/history/lost-1-1.json", { source: "updater", attempt: "lost", state: "upgrading", at: now, what: ["core 0.1.0 -> 0.2.0"] });
+    assert.deepEqual([row("dashboard:fresh")!.outcome, row("dashboard:lost")!.outcome], ["running", "stopped"]);
+    drop(".dodd/updates/history/lost-1-1.json");
+    for (const damaged of [{ state: 5 }, { state: "failed", at: "soon" }, { state: "failed", at: soon, what: "core" }]) {
+      put(".dodd/updates/status.json", damaged);
+      assert.equal(all().total, before, "no row of its own; the page names the file");
+    }
+    drop(".dodd/updates/status.json");
+    const cli = { schema: 1, source: "cli", parentAttempt: null, before: [], after: [] };
+    put(".dodd/updates/cli-status.json", { ...cli, state: "failed", at: time(111), log: at(".dodd/upgrades/t-broke.log") });
+    assert.equal(all().total, before, "its receipt is there");
+    put(".dodd/updates/cli-status.json", { ...cli, state: "failed", at: time(900), log: at(".dodd/upgrades/t-lost.log") });
+    assert.deepEqual([row("terminal:t-lost")!.outcome, all().total], ["failed", before + 1]);
+    drop(".dodd/updates/cli-status.json");
   });
 
   const CHECK = ".dodd/cache/updates/release-check.json";

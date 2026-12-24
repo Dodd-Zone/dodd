@@ -49,9 +49,5 @@ export function unreleasedRows(check: InstallStatus["lastCheck"]): FoldRow[] {
   return check.repos.filter((r) => r.unreleased !== undefined || r.unreleasedError != null).map((r) => rowFor(r, check.checkedAt));
 }
 
-/** What stands there when it has no rows. */
-export function unreleasedEmptyText(check: InstallStatus["lastCheck"]): string {
-  return check
-    ? "The last release check did not look for changes that wait, because an older core ran it. Check for releases does."
-    : "Not checked yet. Check for releases also looks for changes to the core and to each pack that no release has yet.";
-}
+/** What stands there when a check left no rows. */
+export const UNRELEASED_NOT_LOOKED = "The last release check did not look for changes that wait, because an older core ran it. Check for releases does.";
