@@ -198,6 +198,71 @@ try {
   ].filter(([tool, input]) => answer(tool, input).decision !== "pass");
   check("passes: other addresses in such writings", free.length === 0, show(free));
 
+  // ---------------------------------------------------------------- the installed Dodd, and the settings that switch its hooks on
+  {
+    const homes = { CLAUDE_CONFIG_DIR: path.join(root, "claude-home"), CODEX_HOME: path.join(root, "codex-home"), AGY_HOME: path.join(root, "agy-home") };
+    const put = (file, text = "") => {
+      const full = path.join(root, file);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, typeof text === "string" ? text : JSON.stringify(text, null, 2));
+      return slash(full);
+    };
+    const said = (tool_name, tool_input, harness = "") => {
+      const out = runLessons("tool", { session_id: "ga", cwd: ws, tool_name, tool_input }, { env: { ...ENV, ...homes, DODD_HOME: ws, DODD_HARNESS: harness }, guardsOnly: true })?.hookSpecificOutput;
+      return out ? `${out.permissionDecision} ${Object.keys(TEXTS).find((k) => out.permissionDecisionReason.startsWith(TEXTS[k]))}` : "pass";
+    };
+    const wrong = (expected, calls) => show(calls.map((c) => [said(...c), c]).filter(([r]) => r !== expected));
+    const run = (list, tool = "Bash") => list.map((command) => [tool, { command }]);
+
+    const hook = put("versions/dodd-core@1.0.0/plugins/dodd/hooks/lessons-hook.mjs", "x");
+    fs.symlinkSync(path.join(root, "versions", "dodd-core@1.0.0"), path.join(root, "dodd-core"), "junction");
+    const pack = put("packages/dodd-pack-x/dodd.pack.yaml", "x");
+    const cache = put("claude-home/plugins/cache/dodd/dodd/1.0.0/hooks/hooks.json", "x");
+    const agy = put("agy-home/config/plugins/dodd/hooks.json", "x");
+    const nested = put("dodd-core/.claude/worktrees/a/plugins/dodd/hooks/lessons-hook.mjs", "x");
+    put("dodd-core/.claude/worktrees/a/.git", "x");
+    const plain = put("packages/other/readme.md", "x");
+    const linked = `${slash(root)}/dodd-core/plugins/dodd/hooks/lessons-hook.mjs`;
+    const program = wrong("deny program", [
+      ...[hook, linked, pack, cache, agy, `${slash(root)}/versions/state.json`, "../dodd-core/new.mjs"].flatMap((file_path) => [["Edit", { file_path, old_string: "x", new_string: "y" }], ["Write", { file_path, content: "y" }]]),
+      ["mcp__fs__write_file", { path: linked, content: "y" }], ["mcp__fs__edit_file", { path: pack }], ["Edit", { file_path: linked }, "codex"],
+      ...run([`sed -i s/a/b/ ${linked}`, `cp x.mjs ${linked}`, `echo x > ${pack}`, "rm -rf ../dodd-core", "mv ../dodd-core ../old", "rm -rf ../packages", "rm -rf ../versions/dodd-core@1.0.0", "D=../dodd-core; rm -rf $D/plugins", "cd ../dodd-core && rm -rf plugins", ...(process.platform === "win32" ? ["cmd /c rmdir ..\\\\packages\\\\dodd-pack-x"] : [])]),
+      ...run([`Set-Content ${linked} x`, "Remove-Item -Recurse ../versions"], "PowerShell"),
+    ]);
+    check("blocked: a change of the installed core, of a pack or of a harness's copy of the plugin", program === "", program);
+    const reads = wrong("pass", [
+      ["Edit", { file_path: nested, old_string: "x", new_string: "y" }], ["Write", { file_path: plain, content: "y" }], ["Write", { file_path: "../dodd-core-notes.md", content: "y" }], ["mcp__fs__read_file", { path: linked }],
+      ...run([`cat ${linked}`, "cp -r ../dodd-core/plugins copy", "node ../dodd-core/ops/scripts/doctor.mjs --ws .", "cd ../dodd-core && git status", `rm ${nested}`, `rm ${plain}`]),
+    ]);
+    check("passes: reading it, a worktree inside it, and other files beside it", reads === "", reads);
+
+    const SETTINGS = { model: "x", env: { A: "1", DODD_HOME: "w" }, enabledPlugins: { "dodd@dodd": true, "other@x": true }, hooks: { Stop: [{ hooks: [{ type: "command", command: "node dodd/run-hook.mjs" }] }, { hooks: [{ type: "command", command: "say" }] }] } };
+    const own = [put("ws/.claude/settings.json", SETTINGS), put("claude-home/settings.json", SETTINGS), put("project/.claude/settings.local.json", SETTINGS)];
+    const changed = (change) => {
+      const copy = structuredClone(SETTINGS);
+      change(copy);
+      return JSON.stringify(copy);
+    };
+    const off = [(o) => (o.disableAllHooks = true), (o) => (o.enabledPlugins["dodd@dodd"] = false), (o) => delete o.enabledPlugins, (o) => (o.env.DODD_LESSONS = "0"), (o) => (o.env.DODD_HOME = "v"), (o) => o.hooks.Stop.shift()].map(changed);
+    const registry = put("claude-home/plugins/installed_plugins.json", { version: 2, plugins: { "dodd@dodd": [{ scope: "user" }], "other@x": [] } });
+    const codexHooks = put("codex-home/hooks.json", { hooks: { Stop: [{ hooks: [{ command: "node codex-hook.mjs stop" }] }, { hooks: [{ command: "say" }] }] } });
+    const switches = wrong("deny hooks", [
+      ...own.flatMap((file_path) => [...off, "{"].map((content) => ["Write", { file_path, content }])),
+      ["Edit", { file_path: own[0], old_string: '"dodd@dodd": true', new_string: '"dodd@dodd": false' }], ["MultiEdit", { file_path: own[1], edits: [{ old_string: '"model": "x"', new_string: '"model": "y"' }, { old_string: '"model"', new_string: '"disableAllHooks": true, "model"' }] }],
+      ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"disableAllHooks":true}' }], ["Write", { file_path: registry, content: '{"version":2,"plugins":{}}' }], ["Write", { file_path: codexHooks, content: '{"hooks":{}}' }], ["Edit", { file_path: codexHooks }, "codex"],
+      ["mcp__fs__write_file", { path: own[1], content: "{}" }], ...run([`sed -i s/true/false/ ${own[1]}`, `echo '{}' > ${own[0]}`, `rm ${registry}`, "claude plugin disable dodd@dodd", "claude plugin uninstall dodd"]),
+    ]);
+    check("blocked: a change of the settings that switch Dodd's hooks on", switches === "", switches);
+    const free = wrong("pass", [
+      ...own.flatMap((file_path) => [(o) => (o.model = "y"), (o) => (o.env.A = "2"), (o) => (o.enabledPlugins["other@x"] = false), (o) => (o.permissions = { allow: ["Bash(ls)"] }), (o) => o.hooks.Stop.pop(), (o) => (o.disableAllHooks = false)].map((change) => ["Write", { file_path, content: changed(change) }])),
+      ["Edit", { file_path: own[0], old_string: '"model": "x"', new_string: '"model": "y"' }], ["Edit", { file_path: own[0], old_string: "not there", new_string: '"disableAllHooks": true' }], ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"model":"x"}' }],
+      ["Write", { file_path: registry, content: '{"version":2,"plugins":{"dodd@dodd":[{"scope":"user"}]}}' }], ["Write", { file_path: "app/settings.json", content: '{"disableAllHooks":true}' }], ...run([`cat ${own[1]}`, "claude plugin update dodd@dodd", "claude plugin disable other@x", "echo '{}' > app/settings.json"]),
+    ]);
+    check("passes: every other setting", free === "", free);
+    const quoted = runLessons("tool", { session_id: "ga", cwd: ws, tool_name: "Write", tool_input: { file_path: own[1], content: '{"env":{"KEY":"made-up-secret"}}' } }, { env: { ...ENV, ...homes, DODD_HOME: ws }, guardsOnly: true });
+    check("... and the block names no content of the settings", JSON.stringify(quoted).includes("deny") && !JSON.stringify(quoted).includes("made-up-secret"));
+  }
+
   // ---------------------------------------------------------------- the calls that pass
   const PROSE = "Then run `dodd packs lock --write` and look at .dodd/lessons/activations.json.";
   const T3 = "mcp__t3-code__";

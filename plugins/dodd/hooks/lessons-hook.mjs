@@ -67,6 +67,7 @@ import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPr
 import { findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
 import { commandWords, innerCommands, programName, withVariables, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -763,6 +764,8 @@ const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
 const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
+/** Claude Code's own command that switches the plugin off. */
+const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -807,7 +810,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       const full = path.resolve(f, p);
       const target = look(full);
       if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
-      const kind = protectedKind(full, ws, cwd, look);
+      const kind = protectedKind(full, ws, cwd, look) || programKind(full, { ws, env, look, whole: how !== "write" });
       if (kind) return kind;
     }
     return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && STATE_END_RE.test(p) ? "folder" : "";
@@ -831,6 +834,8 @@ function* writtenReasons(call, command, textOnly, filled) {
     const listed = LIST_REMOVES_RE.test(text) && words.find((w) => STATE_END_RE.test(w));
     if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
   }
+  const off = PLUGIN_OFF_RE.exec(text);
+  if (off) yield hit("hooks", shown(off[0]));
   for (const m of text.matchAll(CODE_WRITES_RE)) {
     const kind = reached(m[3], m[1] ? "gone" : "write", false);
     if (kind) yield hit(kind, shown(m[0]));
@@ -1252,6 +1257,13 @@ function* approvalReasons(call, textOnly = false) {
   } else if (FILE_TOOLS.test(tool)) {
     const kind = protectedKind(filePath(args), ws, cwd);
     if (kind) yield hit(kind, pathWords(filePath(args)));
+    else if (typeof filePath(args) === "string" && filePath(args).trim()) {
+      const look = (p) => (textOnly ? foldCase : realTarget)(p);
+      const file = path.resolve(cwd, sameFile(filePath(args)));
+      const at = programKind(file, { ws, env, look });
+      if (at === "program") yield hit("program", pathWords(filePath(args)));
+      else if (changesSwitch(tool, args, file, { ws, env, look })) yield hit("hooks", pathWords(filePath(args)));
+    }
   } else if (tool.startsWith("mcp__")) {
     if (APPLY_TOOL_RE.test(tool)) yield hit("knowledge", tool);
     const strings = stringsIn(args);
@@ -1288,10 +1300,15 @@ function* approvalReasons(call, textOnly = false) {
     if (project) yield hit("projectGrant", project);
     // Multi-line strings are text, not paths; a single-line one is resolved whatever its length.
     // Once the trust record is found, the text of the other paths decides: a lookup could hang the hook.
+    const look = (p) => (trust || textOnly ? foldCase : realTarget)(p);
     for (const v of lines) {
-      const kind = protectedKind(v, ws, cwd, trust || textOnly ? foldCase : realTarget);
+      const kind = protectedKind(v, ws, cwd, look);
       if (kind === "trust") trust ||= pathWords(v);
       else if (kind) yield hit(kind, pathWords(v));
+      else if (WRITING_TOOL_RE.test(tool) && path.isAbsolute(sameFile(v))) {
+        const at = programKind(path.resolve(sameFile(v)), { ws, env, look });
+        if (at) yield hit(at, pathWords(v));
+      }
     }
     if (trust && long) yield hit("trust", trust);
     const text = decoded(toolInputText(args));
@@ -1306,6 +1323,8 @@ function* approvalReasons(call, textOnly = false) {
   }
 }
 
+/** An MCP tool that writes files, by its name: the installed program is often read. */
+const WRITING_TOOL_RE = /__\w*(?:write|edit|create|move|rename|delete|remove|append|patch|replace|insert|save|copy)\w*$/i;
 /** The end of a path, which names the protected file. Never empty: where the words say that something was found, "" would let it pass. */
 const pathWords = (file) => shown(String(file).trim().slice(-88)) || "?";
 /** The path a file tool writes. */
@@ -1336,7 +1355,7 @@ const LONG_MS = 5000;
 function checkCall(input, ws, cwd, env, lessons) {
   const tool = String(input.tool_name ?? "");
   const guarded = withoutProse(tool, input.tool_input);
-  const call = { tool, input: guarded, ws, cwd, env: { DODD_HARNESS: env.DODD_HARNESS }, long: isLong(tool, input.tool_input) };
+  const call = { tool, input: guarded, ws, cwd, env: Object.fromEntries(["DODD_HARNESS", ...HOME_NAMES].map((name) => [name, env[name]])), long: isLong(tool, input.tool_input) };
   if (call.long) {
     const { ids, hits, more } = inWorker({ ...call, lessons, lessonInput: input.tool_input }, LONG_MS);
     return { matched: (ids ?? []).map((id) => lessons.find((l) => l.id === id)), builtin: hits.length || more ? { hits } : null };
