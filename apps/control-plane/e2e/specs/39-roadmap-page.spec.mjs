@@ -84,7 +84,7 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   // The arrow at the end of a step stands level with the step's name.
   if (!phone) {
     const middle = (part) => row(page, "Write the refund rules").locator(part).evaluate((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
-    assert.ok(Math.abs((await middle(".rp-open .dodd-icon")) - (await middle("a[data-part='title']"))) < 1.5, "the arrow is level with the title");
+    assert.ok(Math.abs((await middle(".rp-open svg")) - (await middle("a[data-part='title']"))) < 1.5, "the arrow is level with the title");
   }
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });

@@ -263,13 +263,15 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const seek = () => {
     if (!drifting.length) return;
     last.current = (last.current + 1) % drifting.length;
+    // Once, at the press: the address takes a moment to follow, and the effect below waits for it.
+    if (!matches(drifting[last.current]!.step, status, q)) set({ status: "all", q: "" });
     setSought(last.current);
   };
   useEffect(() => {
     if (sought === null) return;
     const found = drifting[sought];
     if (!found) return setSought(null);
-    if (!matches(found.step, status, q)) return set({ status: "all", q: "" });
+    if (!matches(found.step, status, q)) return;
     if (!open[found.stream.id]) return fold(found.stream.id, true);
     // The stream draws its drifting steps in this order, those the filter lets through.
     const nth = drifting.filter((d) => d.stream === found.stream && matches(d.step, status, q)).indexOf(found);
