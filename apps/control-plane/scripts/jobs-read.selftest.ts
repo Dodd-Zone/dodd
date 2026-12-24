@@ -90,6 +90,12 @@ test("the Jobs page reads what is there", async () => {
   } finally {
     for (const m of [...outputs, written]) m.mock.restore();
   }
+  // A page that its pack doesn't name has a row here. An id that is none is not said, and two of them stay two rows.
+  const { loadJobsConfig } = await import("../lib/scan");
+  const gone = ["start", "made-up-value x", "a/made-up-value"].map((id) => ({ job: `module:studio-tools page '${id}'`, configPath: path.join(root, "dodd.pack.yaml"), message: `module 'studio-tools' in pack 'studio-tools': page '${id}' is not a page contribution in dodd.pack.yaml; it is not loaded` }));
+  const rows = loadJobsConfig({ jobs: [], errors: gone } as unknown as Parameters<typeof loadJobsConfig>[0]);
+  assert.deepEqual(Object.keys(rows), ["module:studio-tools page 'start'", "module:studio-tools: a page whose id can't be shown", "module:studio-tools: a page whose id can't be shown (2)"]);
+  assert.deepEqual(Object.entries(rows).map(([id, row]) => row.name === id && !/value/.test(JSON.stringify({ ...row, defDir: null }))), [true, true, true]);
   fs.rmSync(file);
   fs.mkdirSync(file);
   assert.deepEqual((await loadJobsPage()).partial.map((p) => [p.name, p.reason.slice(0, 6)]), [["lessons-digest", "EISDIR"]], "not allowed to read it");

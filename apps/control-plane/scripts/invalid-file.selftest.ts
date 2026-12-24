@@ -70,7 +70,7 @@ test("a change that is refused", () => {
   assert.equal(refusalInWords(`Refusing to edit C:\\x\\dodd.config.yaml: it does not parse (Missing closing "quote at line 2, column 5:\n\n  token: "${VALUE}\n)`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML at line 2, column 5.");
   assert.equal(refusalInWords("Refusing to write /x/dodd.config.yaml: the change would make it invalid:\n  - jobs.a.enabled: Invalid input: expected boolean, received string"), 'dodd.config.yaml is not changed, because it would not be valid any more. "jobs.a.enabled" has to be true or false, and it is a text.');
   assert.equal(refusalInWords(`Unresolved alias (the anchor must be set before the alias): ${VALUE}`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It is not valid YAML.");
-  assert.equal(refusalInWords(`Expected YAML collection at jobs. Remaining path: ${VALUE}`), "dodd.config.yaml is not changed, because it can't be used. Correct it first. \"jobs\" has to be a group of settings.");
+  assert.equal(refusalInWords(`Expected YAML collection at jobs. Remaining path: ${VALUE}`), 'dodd.config.yaml is not changed, because "jobs" is not a group of settings in it.');
   assert.equal(refusalInWords("Refusing to edit C:\\x\\dodd.config.yaml: its top level is not a mapping"), "dodd.config.yaml is not changed, because it can't be used. Correct it first. It has to be a group of settings.");
   assert.equal(refusalInWords("The note was changed elsewhere in the meantime."), null);
 });
@@ -86,6 +86,22 @@ test("the parts of a module", () => {
   assert.equal(module(`name: notes\nrequires: { core: ${VALUE} }\n`), `module 'notes': requires.core is not a range of versions, like ">=0.65.0".`);
   assert.match(module("name: notes\nrequires: { core: \">=9.0.0\" }\n"), /^module 'notes' needs core >=9\.0\.0, this core is 0\.65\.0/);
   assert.match(module("name: other\n"), /^module folder 'notes' does not match its manifest name 'other'$/);
+});
+
+test("a page or a service that its pack doesn't name", () => {
+  const ws = path.join(root, "gate");
+  put("gate/packs/acme/dodd.pack.yaml", 'schema: dodd.pack/1\nid: acme\nversion: 1.0.0\npackApi: 1\nhost: { core: ">=0.41.0 <9.0.0" }\n');
+  const list = (kind: string, ids: string[]) => {
+    put("gate/packs/acme/modules/acme/dodd.module.yaml", `name: acme\ncontributes:\n  ${kind}:\n${ids.map((id) => `    - { id: ${JSON.stringify(id)}, label: S, start: x }\n`).join("")}`);
+    const { errors } = listModules([path.join(ws, "packs/acme/modules")], { coreVersion: "0.65.0", workspaceRoot: ws, coreRoot: null });
+    assert.equal(errors.length, ids.length, JSON.stringify(errors));
+    return errors.map(definitionProblem);
+  };
+  for (const [kind, one] of [["pages", "page"], ["services", "service"]] as const) {
+    const [named, ...odd] = list(kind, ["start", `token:${VALUE} x`, `a/${VALUE}`, `a\n${VALUE}'\nb`, `x' is not a ${one} contribution in dodd.pack.yaml; ${VALUE}`]);
+    assert.deepEqual(named, { job: `module:acme ${one} 'start'`, file: false, words: `module 'acme' in pack 'acme': ${one} 'start' is not a ${one} contribution in dodd.pack.yaml; it is not loaded` });
+    for (const said of odd) assert.deepEqual(said, { job: `module:acme: a ${one} whose id can't be shown`, file: false, words: `module 'acme' in pack 'acme': a ${one} whose id can't be shown is not a ${one} contribution in dodd.pack.yaml; it is not loaded` });
+  }
 });
 
 test("a job in the wrong place", () => {

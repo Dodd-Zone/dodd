@@ -187,11 +187,14 @@ export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig 
     };
   }
   for (const err of errors) {
-    const { file, words } = definitionProblem(err);
+    const { job, file, words } = definitionProblem(err);
     log.error(`invalid job config ${err.configPath}`, { error: words });
-    out[err.job] = {
-      name: err.job,
-      label: err.job.slice(0, 2).toUpperCase(),
+    // Two whose id can't be shown have the same name, and each keeps its row.
+    let name = job;
+    for (let n = 2; job !== err.job && out[name]; n++) name = `${job} (${n})`;
+    out[name] = {
+      name,
+      label: name.slice(0, 2).toUpperCase(),
       color: "#64748b",
       invalid: file ? `${err.configPath} can't be used. ${words}` : words,
       // Where it was found, so System > Jobs can still file it under its pack.

@@ -112,10 +112,21 @@ const OWN = /^(module|job|module folder) '|^[\w.-]+: (contributes|unknown contri
  *  can't read ("Unresolved alias …"). So whatever is not worded by this core is not passed on. Null: the message is this core's own. */
 export const fileProblemInWords = (message: string): string | null => invalidInWords(message) ?? (OWN.test(message) ? null : NO_YAML);
 
-/** Why a module or a job is not loaded, as the discovery lists it. The check of the packs has words of its own, and its file is another one. */
-export function definitionProblem({ job, message }: { job: string; message: string }): { file: boolean; words: string } {
+/** A page or a service that the pack doesn't name is listed before its id was looked at (packages/job-config, `applyContributionGate`), so an
+ *  id that is none is not said, neither in the message nor in the name that the problem is listed under. */
+export function withShownId<T extends { job: string; message: string }>(problem: T): T {
+  const [, before, kind, id] = /^(module:[\s\S]*?) (page|service) '([\s\S]*)'$/.exec(problem.job) ?? [];
+  if (id === undefined || NAME.test(id)) return problem;
+  const said = `a ${kind} whose id can't be shown`;
+  return { ...problem, job: `${before}: ${said}`, message: problem.message.replaceAll(`${kind} '${id}'`, () => said) };
+}
+
+/** Why a module or a job is not loaded, as the discovery lists it: under which name, and what is wrong. The check of the packs has words of its
+ *  own, and its file is another one. */
+export function definitionProblem(problem: { job: string; message: string }): { job: string; file: boolean; words: string } {
+  const { job, message } = withShownId(problem);
   const words = (/^packs?:/.test(job) ? invalidInWords : fileProblemInWords)(message);
-  return { file: words !== null, words: words ?? withoutContent(message) };
+  return { job, file: words !== null, words: words ?? withoutContent(message) };
 }
 
 const REFUSED = "dodd.config.yaml is not changed, because it can't be used. Correct it first.";
@@ -124,7 +135,8 @@ export function refusalInWords(message: string): string | null {
   const [, why, rest] = /^Refusing to (?:edit|write) [^\n]*?: (it does not parse|the change would make it invalid|it is already invalid)([\s\S]*)$/.exec(message) ?? [];
   const wrong = why === undefined || rest === undefined ? invalidInWords(message) : why === "it does not parse" ? `It is not valid YAML${placeIn(rest)}.` : invalidInWords(`Invalid dodd.config.yaml:${rest.slice(rest.indexOf("\n"))}`);
   const group = /^Expected YAML collection at ([^\s.]+)\. Remaining path: /.exec(message)?.[1];
-  if (group) return `${REFUSED} ${shown(group)} has to be a group of settings.`;
+  // The file can be right all the same: a job's setting is taken back, and there is none.
+  if (group) return `dodd.config.yaml is not changed, because ${shown(group)} is not a group of settings in it.`;
   if (/^Refusing to edit [^\n]*: its top level is not a mapping$/.test(message)) return `${REFUSED} It has to be a group of settings.`;
   if (!wrong) return null;
   return why === "the change would make it invalid" ? `dodd.config.yaml is not changed, because it would not be valid any more. ${wrong}` : `${REFUSED} ${wrong}`;

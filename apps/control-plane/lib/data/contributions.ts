@@ -98,7 +98,7 @@ export function contributions(): Contributions {
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = [...errors.map((e) => `${e.job.replace(/^module:/, "")}: ${definitionProblem(e).words}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
+  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${p.words}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
   const problems = { inbound: [...both], overview: [...both] };
   const inboundDecls = [];
   const tileDecls = [];
