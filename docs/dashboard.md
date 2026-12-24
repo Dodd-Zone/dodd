@@ -135,11 +135,9 @@ place of the mark: it returns to the page before when that was one of the dashbo
 (`lib/page-back.ts`). The
 tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
 Overview, Review (with the same count), Capture (the capture dialog), Work and More, and
-every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
-run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
-packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
-at the foot the unread reports, active missions and incidents (`?` when a count could not
-be read) and the owner with the date. Work's own pages are its tabs.
+every page ends with room for it. More (a modal sheet, frame 0069) has the destinations that are
+not tabs (Projects, Knowledge, Activity and System), then Task settings (when Tasks is shown),
+Search and Feedback. A destination's own pages are its tabs.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
