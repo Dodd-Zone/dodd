@@ -49,7 +49,7 @@ export const S03 = {
       act: typed("pay", names((route) => route.fulfill({ status: 500, json: { error: "The search isn't available; see the dashboard log." } }))),
       expect: ["The search can't be asked: The search isn't available; see the dashboard log.", (page) => box(page).getByRole("button", { name: "Retry" })], never: "No matches",
     },
-    offline: { act: typed("pay", ({ ctx }) => ctx.setOffline(true)), expect: ["The search can't be asked: The dashboard did not answer.", (page) => box(page).getByRole("button", { name: "Retry" })], never: "No matches" },
+    offline: { act: typed("pay", ({ ctx }) => ctx.setOffline(true)), expect: ["The search can't be asked: Dodd isn't answering.", (page) => box(page).getByRole("button", { name: "Retry" })], never: "No matches" },
     long: {
       change: ({ ws, put }) => { writeTask(ws, 900, { key: "ATLAS-900", title: LONG, project: "ATLAS" }); put(...mission("payouts-long", LONG)); },
       act: typed("payouts that"), expect: [option("ATLAS-900"), (page) => page.locator('#palette [role=group][aria-label="Missions"]')],
