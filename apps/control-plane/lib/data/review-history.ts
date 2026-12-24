@@ -148,8 +148,13 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     const q = readDecisions(STATE_ROOT).decisions.find((d) => d.id === ref);
     if (!q) return GONE;
     const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
+    let task: Task | undefined;
+    const askedBy = asked(() => {
+      if (q.asked_by.kind === "task") task = taskOf(q, taskStore().list(), taskResolver(taskStore()));
+      return askerOf(q, task, jobNames());
+    });
     return {
-      askedBy: asked(() => askerOf(q, q.asked_by.kind === "task" ? taskOf(q, taskStore().list(), taskResolver(taskStore())) : undefined, jobNames())),
+      askedBy, facts: [{ label: "Task", value: task?.title ?? null, href: askedBy?.href }],
       summary: document(q.context),
       texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
     };
@@ -174,6 +179,10 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
     return report ? { ...feedbackView(report), askedBy: reporterOf(report.by) } : GONE;
+  },
+  inbound: (ref, { target }) => {
+    const source = ref.slice(0, ref.indexOf("/"));
+    return { askedBy: { kind: "source", ref: source, label: target?.label ?? source, href: `/inbound?${new URLSearchParams({ tab: source })}` } };
   },
   lesson: (ref, row) => {
     if (ref === "lessons-paused") return {}; // the first approval of all of them
@@ -221,8 +230,8 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     // The first approval of the whole set has no receipt of its own here.
     if (!entry || !receipt) return { gone: "No single change is kept for this approval." };
     const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
-    const now = revisions[at], was = revisions[at + 1];
-    if (!now || (!was && now.revision > 1)) return { gone: "The revision before this one isn't kept any more." };
+    const now = revisions[at], was = revisions[at + 1], revision = receipt.to ? [{ label: "Revision", value: String(receipt.to.revision) }] : [];
+    if (!now || (!was && now.revision > 1)) return { revision, gone: "The revision before this one isn't kept any more." };
     return { ...approvedFiles(was, now), revision: [{ label: "Revision", value: String(now.revision) }] };
   },
 };
@@ -373,19 +382,10 @@ function readRecords(): Stored {
 
   read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
-    const resolveTask = taskResolver(store);
+    const resolveTask = taskResolver(store), jobs = jobNames();
     each("question", "question", decisions, (q) => {
-      // The task bound when the question was asked (null: none then), else the one its ref names.
-      let id = q.asked_by.kind === "task" ? q.task_id : null;
-      if (id === undefined) {
-        try {
-          id = resolveTask(q.asked_by.ref, q.created);
-        } catch {
-          id = null;
-        }
-      }
-      const asking = id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
-      add(questionRow(q, { project: projectKey(asking?.project), task: asking ? { id: asking.id, label: asking.key ?? asking.id } : null }));
+      const { kind, ref } = q.asked_by, asking = kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
+      add(questionRow(q, { project: projectKey(asking?.project), task: asking ? { id: asking.id, label: asking.key ?? asking.id } : null, job: kind === "job" && jobs.has(ref) }));
     }, (q) => answerFiles(q.id));
     // A newest claim that can't be read leaves the question decided, and nothing says how.
     const damaged = decisions.filter((q) => q.damaged).map((q) => ({ id: q.id, reason: "its answer record is damaged" }));

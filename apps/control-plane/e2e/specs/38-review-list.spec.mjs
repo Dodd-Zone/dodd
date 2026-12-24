@@ -121,10 +121,12 @@ flow("review.widths", desktop, async ({ page, go }) => {
 });
 
 flow("review.address", desktop, async ({ page, go }) => {
-  const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && !i.leftover && fits(i)).length;
+  // Narrowed, the count is of the rows that are there; as long as nothing is, of what can be decided, as in the menu.
+  const q = await queue(), listed = [...q.items, ...q.held], everything = listed.length + q.ownerActions.length, of = (fits) => listed.filter(fits).length;
   for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT") + 1], ["?kind=owner", 1], ["?q=store+agreement", 1], ["?q=acme%2Forbit%2317", 1], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
     await go(url(address));
-    await eventually(async () => assert.equal(await count(page), `${n} of ${q.count}`, address));
+    await eventually(async () => assert.equal(await count(page), `${n} of ${everything}`, address));
+    assert.equal(await rows(page).count(), n, `${address}: as many rows`);
     if (/ORBIT|owner|store/.test(address)) await row(page, "Sign the store agreement").waitFor();
   }
   // A search opens what is folded only by default, also once somebody has opened it and closed it again.
@@ -360,6 +362,8 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   assert.equal(await evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" }).getAttribute("href"), "/library?item=vault%2Flessons%2Fquote-paths%2FREADME.md");
   await evidence.getByText("missions/gone/README.md").first().waitFor();
   assert.equal(await evidence.getByRole("link", { name: "missions/gone/README.md" }).count(), 0);
+  assert.deepEqual((await evidence.locator(".rq-part").evaluateAll((all) => all.map((p) => [p.firstElementChild.innerText, p.querySelectorAll("li").length]))).map(([name, n]) => `${name} ${n}`), ["Files 3", "What was said 2"], "each with its name");
+  assert.equal(await evidence.getByRole("button", { name: "Copy path: missions/gone/README.md" }).count(), 1);
   assert.equal(await evidence.getByRole("link", { name: /^https:\/\/example\.org\/report/ }).getAttribute("href"), "https://example.org/report");
 
   // What was typed for an item that is gone goes with it; what was erased again isn't kept.
@@ -666,6 +670,9 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   // It is text, whole, and nothing in it is run or made bigger.
   await go(at(keep));
   await panel(page).getByText("<b>As it is</b>").waitFor();
+  assert.equal(await panel(page).getByText(long).first().isVisible(), false, "folded at first");
+  await settled(page); // the panel refuses a press in its first half second
+  await panel(page).getByText("Technical details").click();
   await panel(page).getByText(long).first().waitFor();
   assert.deepEqual([await panel(page).locator(".rq-by").innerText(), await panel(page).getByText("Technical details").count()], ['Reported by agent "codex"', 1]);
   await expectNotClipped(page);

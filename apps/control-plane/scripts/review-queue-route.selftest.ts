@@ -178,7 +178,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
-      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES"], "@/lib/feedback-view": ["feedbackView"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES", "TECHNICAL"], "@/lib/feedback-view": ["feedbackView"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
@@ -203,7 +203,7 @@ async function main() {
       // What is left must hold no import in another form, no call to the outside, and only reads of files and tasks.
       for (const [m] of code.matchAll(/\bimport\b|\brequire\b|\bfrom\s*["']|\bgetBuiltinModule\b|\bfetch\s*\(/g)) found.push(m);
       for (const [m, name] of code.matchAll(/\bfs\s*(?:\.\s*(\w+)|\[)/g)) if (!["readFileSync", "readdirSync", "statSync", "realpathSync"].includes(name)) found.push(m);
-      for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
+      for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list", "trashed"].includes(name)) found.push(m);
       return found;
     };
     for (const rel of ["lib/feedback-view.ts", "lib/review-paused.ts", "lib/unseen.ts", "lib/repository-record.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "lib/data/review-asked.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
@@ -1264,6 +1264,36 @@ async function main() {
     assert.equal((await send(reviewRequest(asked.actions[1]))).status, 200, "the others still work");
     assert.deepEqual(["candidate:c-new", "proposal:p-1", "proposal:p-2"].map((id) => of(id).askedBy?.label), ["port.md", "lessons-intake", "The ports session"]);
     assert.doesNotMatch(JSON.stringify(q.items.map((i) => i.askedBy)), /\\\\|D:/);
+    restore(clean);
+  });
+  await check("a question whose task is in the trash, damaged or gone says where its answer is kept, and that is what happens", async () => {
+    const clean = snapshot(), label = `question:${byTask.id}`, name = fs.readdirSync(at("content/tasks")).find((f) => f.startsWith(`${asking.id}-`))!, file = `content/tasks/${name}`, text = read(file);
+    const item = async () => (await loadReviewQueue()).items.find((i) => i.id === label)!, kept = () => fs.existsSync(at(`content/tasks/comments/${asking.id}.answers/${byTask.id}.r1.json`));
+    const without = (words: string) => async () => {
+      const { note, actions } = await item();
+      for (const said of [note, actions[0]!.effect]) assert.ok(said.endsWith(`The answer ${words}.`), said);
+      assert.equal((await send(reviewRequest(actions[0]!))).status, 200);
+    };
+    const opened = await full(label);
+    assert.deepEqual(opened.facts, [{ label: "Task", value: "Which port", href: `/tasks?task=${asking.id}` }], "the task is named by its title, too");
+    store.trash(asking.id);
+    await without("is kept for the task that asked, which is in the trash")();
+    assert.ok(kept(), "it lies beside the task, for when it is back");
+    restore(clean);
+    put(file, "---\nid: [\n");
+    await without("is kept for the task that asked, which can't be read now")();
+    assert.ok(kept());
+    restore(clean);
+    fs.rmSync(at(file));
+    await without("is kept in History, but the task that asked can't be found here")();
+    restore(clean);
+    // From before questions were bound to their task: with its file damaged nothing can be saved, neither an answer nor a dismissal.
+    const { task_id: _bound, ...older } = JSON.parse(read(`.dodd/decisions/${byTask.id}.json`)) as Record<string, unknown>;
+    put(`.dodd/decisions/${byTask.id}.json`, older);
+    put(file, text.replace("id:", "id: ["));
+    const { actions } = await item();
+    for (const { effect } of actions) assert.match(effect, /can't be saved until every task file can be read\.$/);
+    for (const action of [actions[0]!, actions.at(-1)!]) assert.equal((await send(reviewRequest(action))).status, 400);
     restore(clean);
   });
   await check("the advice stored with a candidate wins over the lesson of the same id, and a trigger that fits every message is shown", async () => {

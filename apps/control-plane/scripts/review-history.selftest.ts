@@ -199,12 +199,11 @@ async function main() {
 
   const taskMade = store.list().find((t) => t.title === "Idea task")!;
   const lesson = (id: string) => ({ label: id, href: "/library/lessons?tab=lessons" });
-  const job = { label: "nightly", href: "/system?job=nightly" };
   await check("every outcome with its title, detail, target, decider and project", () => {
     type Want = [id: string, title: string, outcome: string, detail: string | null, target: object | null, decidedBy: string | null, project: string | null, canRestore?: boolean];
     const wanted: Want[] = [
       [`question:${byTask.id}`, "Use the new port?", "answered", "Yes", { label: asking.key, href: `/tasks?task=${asking.id}` }, "me", "AA"],
-      [`question:${byJob.id}`, "Run it twice?", "withdrawn", "dismissed in Review", job, "me", null],
+      [`question:${byJob.id}`, "Run it twice?", "withdrawn", "dismissed in Review", null, "me", null], // no job of that name is there, so nothing leads to it
       [`question:${bySession.id}`, "Keep the log?", "answered", "Later", null, "me", null],
       [`question:${legacy.id}`, "Old client?", "answered", "No", null, null, null],
       ["candidate:c-take", "Check the port first", "approved", "into lesson check-the-port-first", lesson("check-the-port-first"), "me", null],
@@ -406,7 +405,7 @@ async function main() {
     const { restore: offer, ...two } = await panel(`update:BB/${set.id}`);
     assert.deepEqual([offer?.action, offer?.project, offer?.proposalId], ["propose-related-restore", "BB", set.id]);
     assert.deepEqual({ ...two, restore: null }, { ...none, summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })) });
-    assert.deepEqual(await panel(`question:${byTask.id}`), { ...none, texts: [said("Answer", "Yes")] });
+    assert.deepEqual(await panel(`question:${byTask.id}`), { ...none, facts: [{ label: "Task", value: "Which port", href: `/tasks?task=${asking.id}` }], texts: [said("Answer", "Yes")] });
     assert.deepEqual((await panel(`question:${byJob.id}`)).texts, [said("Why it was withdrawn", "dismissed in Review")]);
     assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
     assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
@@ -444,13 +443,15 @@ async function main() {
     for (const [id, created] of [["Q-notime01", undefined], ["Q-before01", "2020-01-01T00:00:00.000Z"]] as const) {
       put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: asking.id }, created, answer: { choice: "Yes", at: new Date().toISOString() } });
       assert.deepEqual(await from(`question:${id}`), ["task", asking.id, null], id);
+      assert.deepEqual((({ target, project }) => [target, project])((await loadReviewHistory()).rows.find((r) => r.id === `question:${id}`)!), [null, null], `${id}: its row in the list says the same`);
       fs.rmSync(at(`.dodd/decisions/${id}.json`));
     }
     assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
     assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
     assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");
     assert.deepEqual(await from(`feedback:${keptReport}`), ["agent", "An agent", null]);
-    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two", "inbound:feed/deploy-1"]) assert.equal(await from(id), null, id);
+    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two"]) assert.equal(await from(id), null, id);
+    assert.deepEqual(await from("inbound:feed/deploy-1"), ["source", "The feed", "/inbound?tab=feed"]);
     // What the store keeps about a revision; a kind whose store keeps nothing has no such lines.
     const lines = async (id: string) => (await item(id)).revision.map((r) => r.label);
     assert.deepEqual(await lines(`update:AA/${single.id}`), ["Update", "Proposed", "File"]);

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  CodeBlock, Combobox, DecisionBar, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, TabList, TabPanel, Tag, TextLink, timeWords,
+  CodeBlock, Combobox, CopyButton, DecisionBar, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, TabList, TabPanel, Tag, TextLink, timeWords,
   type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -16,7 +16,6 @@ import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
-import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
@@ -27,7 +26,7 @@ import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 import { decidedHeader } from "./ReviewHistory";
-import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts, useClock } from "./parts";
+import { Asked, Compare, Facts, Files, Panes, Part, Revision, Since, Texts, useClock, Words } from "./parts";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
@@ -139,7 +138,7 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {text !== null ? <Words kind={item.kind} text={text} asked="What is asked" level={level} /> : null}
       {remark ? <div className="dodd-panel-section"><p className="rq-line rq-by">{remark}</p></div> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />
@@ -158,11 +157,9 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
       ) : null}
       {references.length + sessions.length + said.length ? (
         <PanelSection title="Evidence" count={references.length + sessions.length + said.length} level={level}>
-          <ul className="rq-list">
-            {sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} /> : s.label}</li>)}
-            {references.map((r) => <li key={r.path}>{r.href ? <TextLink as={Link} href={r.href} label={r.path} /> : <Path path={r.path} />}</li>)}
-            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}
-          </ul>
+          {references.length ? <Part name="Files" level={level}>{references.map((r) => <li key={r.path} className="rq-file">{r.href ? <TextLink as={Link} href={r.href} label={r.path} className="rq-way" /> : <Path path={r.path} copy={false} />}<CopyButton value={r.path} label={`Copy path: ${r.path}`} words="Copy path" /></li>)}</Part> : null}
+          {sessions.length ? <Part name="Sessions" level={level}>{sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} className="rq-way" /> : s.label}</li>)}</Part> : null}
+          {said.length ? <Part name="What was said" level={level}>{said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}</Part> : null}
         </PanelSection>
       ) : null}
       <Revision revision={revision} />

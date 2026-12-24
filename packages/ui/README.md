@@ -92,7 +92,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
 | **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as`, `of` | `--working-now-gap` | `glyph`, `label` |
-| **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
+| **Risk mark** (React only) | `risk` (`public`, `posted`, `outside`) | `--risk-mark-gap` | `label` |
 | **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
 
 - A count badge is only for things that need the owner. Zero draws nothing; a count that could not be read is "–", never 0.

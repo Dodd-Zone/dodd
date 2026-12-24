@@ -91,10 +91,10 @@ const lessonTarget = (id: string) => ({ label: id, href: "/library/lessons?tab=l
 
 // ---- one function per store
 
-/** An answered or withdrawn question; null while it waits. */
-export function questionRow(q: Decision, at: { project: string | null; task: { id: string; label: string } | null }): ReviewHistoryRow | null {
+/** An answered or withdrawn question; null while it waits. `job`: the job that asked is there now. */
+export function questionRow(q: Decision, at: { project: string | null; task: { id: string; label: string } | null; job: boolean }): ReviewHistoryRow | null {
   if (q.damaged || (!q.answer && !q.withdrawn)) return null;
-  const { kind, ref } = q.asked_by;
+  const { ref } = q.asked_by;
   const note = q.answer?.note ? ` (${q.answer.note})` : "";
   return row("question", q.id, {
     title: q.question, project: at.project,
@@ -102,7 +102,7 @@ export function questionRow(q: Decision, at: { project: string | null; task: { i
     detail: q.withdrawn ? q.withdrawn.reason : `${q.answer!.choice}${note}`,
     decidedAt: q.withdrawn?.at ?? q.answer!.at,
     decidedBy: q.answer?.decidedBy === "me" ? "me" : null, // stored for a click only
-    target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : kind === "job" ? { label: ref, href: `/system?${new URLSearchParams({ job: ref })}` } : null,
+    target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : at.job ? { label: ref, href: `/system?${new URLSearchParams({ job: ref })}` } : null,
   });
 }
 
