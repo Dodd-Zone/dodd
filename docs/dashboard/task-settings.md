@@ -10,6 +10,8 @@ The Settings button of Tasks. The page edits the statuses, the priorities and th
   link, a reload or Back asks "Leave without saving?" first.
 - **A change from elsewhere:** if it is in another part, your save goes in beside it. If it is in the same list, the Save bar asks which
   one counts.
+- **Comments in the file** stay. In the rare form where a save would lose them, the page asks "Save without the comments?" first. Cancel saves
+  nothing and keeps what you typed. So do Add project, Remove project, a project's folders and Move.
 - **Each status and priority** says how many tasks have it; for a status the number is a link to them. Removing one that is used asks where its
   tasks go: to another one, a new one of the same draft, too, or, for a priority, to no priority. One status of the kind To do and one of the
   kind Done always stay. If a removed one gets tasks before you save, it is back in the list and asks, too: the

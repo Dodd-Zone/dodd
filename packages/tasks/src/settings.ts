@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { Lexer, parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { invalidManifestMessage, normalizeProjectName, PROJECT_KEY, projectMatches, readProjectDocuments, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
@@ -124,6 +124,14 @@ export class TaskSettingsInvalidError extends Error {
 export class TaskSettingsConflictError extends Error {
   constructor(what = "task settings changed since they were read") {
     super(what);
+  }
+}
+
+/** The file has a form that this save can't change in place, and written new it would lose a person's comments. Nothing is written until
+ *  the caller says `dropComments`. */
+export class TaskSettingsCommentsError extends Error {
+  constructor() {
+    super("Nothing was saved: this change can't be made inside content/tasks/settings.yaml, and writing the file new loses the comments in it.");
   }
 }
 
@@ -363,9 +371,19 @@ export function unusableSettings(error: string): TaskSettingsInvalidError {
 const HEAD = "# Task settings, edited on the dashboard (Tasks, Settings). See the core's docs/tasks-and-mcp.md.";
 const FIELDS = [TaskSettingsSchema, TaskProjectSchema, StatusSchema, PrioritySchema].flatMap((schema) => Object.keys(schema.shape));
 
+/** Whether a person's comment stands in the text: Dodd's own first line is none. */
+function hasComments(text: string): boolean {
+  let scalar = false;
+  for (const token of new Lexer().lex(text)) {
+    if (!scalar && token.startsWith("#") && token.trimEnd() !== HEAD) return true;
+    scalar = token === "\u001F"; // what follows is the text of a value
+  }
+  return false;
+}
+
 /** The text of a file that says `doc`: `text` with the differences changed in place, and where that is not possible (an anchor whose
- *  value goes while another one refers to it, a mapping between braces) all of it new, without its comments. Either is read back first. */
-function settingsFileText(text: string | null, doc: TaskSettings, manifests: readonly ManifestRecord[]): string {
+ *  value goes while another one refers to it, a mapping between braces) all of it new, without its comments (`loses`: it had some). Either is read back first. */
+function settingsFileText(text: string | null, doc: TaskSettings, manifests: readonly ManifestRecord[]): { text: string; loses: boolean } {
   const now = text === null ? undefined : settingsIn(text, manifests);
   if (now && "error" in now) throw unusableSettings(now.error);
   const others = Object.fromEntries(Object.entries(now?.raw ?? {}).filter(([key]) => !Object.hasOwn(TaskSettingsSchema.shape, key)));
@@ -386,18 +404,19 @@ function settingsFileText(text: string | null, doc: TaskSettings, manifests: rea
       let heads = 0;
       const lines = body.split("\n").filter((line) => line.trimEnd() !== HEAD || !heads++);
       const edited = mark + (heads ? "" : HEAD + eol) + lines.join("\n");
-      if (saysIt(edited)) return edited;
+      if (saysIt(edited)) return { text: edited, loses: false };
     } catch { /* a form that can't be changed in place */ }
   }
   const whole = `${HEAD}\n${stringifyYaml({ ...doc, ...others })}`.replaceAll("\n", eol);
   if (!saysIt(whole)) throw new Error("The task settings can't be written so that they read back the same. Nothing was saved.");
-  return whole;
+  return { text: whole, loses: text !== null && hasComments(text) };
 }
 
 /** Validate and write the settings. `ifMtime` and `ifIdentity` (both from
  *  loadTaskSettings) turn a concurrent edit, or a registered project added,
- *  retired or edited since the form was read, into TaskSettingsConflictError. */
-export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: number, ifIdentity?: string): LoadedSettings {
+ *  retired or edited since the form was read, into TaskSettingsConflictError.
+ *  Comments go only with `dropComments`; without it such a save is a TaskSettingsCommentsError. */
+export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: number, ifIdentity?: string, dropComments = false): LoadedSettings {
   const manifests = readProjectDocuments(dirname(resolve(contentDir))).canonical;
   if (ifIdentity !== undefined && ifIdentity !== identityRevision(manifests)) {
     throw new TaskSettingsConflictError("registered projects changed since the settings were read; reload before saving");
@@ -442,7 +461,7 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
   }
   const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length))) as T;
   const defaultProject = defaultIsCanonical ? draft?.defaultProject as string : parsed.data.defaultProject;
-  const text = settingsFileText(file.text, {
+  const { text, loses } = settingsFileText(file.text, {
     projects: parsed.data.projects.map(clean),
     ...(defaultProject ? { defaultProject } : {}),
     statuses: parsed.data.statuses.map(clean),
@@ -453,6 +472,7 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
   // The text that was changed must still be the file's.
   const at = settingsPath(contentDir);
   if ((statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) !== file.settings.mtime) throw new TaskSettingsConflictError();
+  if (loses && !dropComments) throw new TaskSettingsCommentsError();
   writeFileAtomic(at, text);
   return loadTaskSettings(contentDir, manifests);
 }

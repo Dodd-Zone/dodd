@@ -154,6 +154,43 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   assert.match(read(FILE), /label: Review/, "a status that was added elsewhere is not removed");
 });
 
+// A file in a form that can't be changed in place: it asks before its comments are lost, on the page and in the Add project dialog.
+flow("task-settings.comments", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  fresh();
+  const mine = '# how we work\n{projects: [{key: ATLAS, name: Payments platform}], defaultProject: ATLAS}\n';
+  put(FILE, mine);
+  await page.goto(url());
+  await names(page, "Priority").first().fill("Now");
+  const question = page.getByRole("alertdialog", { name: "Save without the comments?" });
+  await save(page);
+  await question.waitFor();
+  await expectAccessible(page);
+  await question.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await says(page, /keeps its comments, so nothing was saved/);
+  assert.equal(read(FILE), mine);
+  assert.equal(await names(page, "Priority").first().inputValue(), "Now", "what was typed stays");
+  await save(page);
+  await question.getByRole("button", { name: "Save without comments" }).press("Enter");
+  await saved(/label: Now/);
+  assert.doesNotMatch(read(FILE), /how we work/);
+
+  put(FILE, mine);
+  await page.goto(`${dashboard.base}/projects`);
+  await page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add project" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Orbit");
+  const add = () => dialog.getByRole("button", { name: "Add project", exact: true }).press("Enter");
+  await add();
+  await dialog.getByText(/^Add it without the comments\?/).waitFor();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await dialog.getByRole("button", { name: "Add project", exact: true }).waitFor();
+  assert.equal(read(FILE), mine);
+  await add();
+  await dialog.getByRole("button", { name: "Add without comments" }).press("Enter");
+  await saved(/name: Orbit/);
+  assert.match(read(FILE), /key: ATLAS/);
+});
+
 // Row 10 of the finds: a Restore that failed said nothing.
 flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
   fresh();

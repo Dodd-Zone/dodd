@@ -13,7 +13,7 @@ export interface ApiIssue {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task) {
+  constructor(message: string, public readonly status: number, public readonly issues: ApiIssue[] = [], public readonly current?: Task, public readonly code?: string) {
     super(message);
   }
 }
@@ -21,7 +21,7 @@ export class ApiError extends Error {
 async function send<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current);
+  if (!res.ok) throw new ApiError(data.error ?? `HTTP ${res.status}`, res.status, data.issues ?? [], data.current, data.code);
   return data as T;
 }
 
@@ -67,12 +67,13 @@ export function getTaskUsage(): Promise<TaskUsage> {
   return send("/api/tasks/usage", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
-  return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
+/** Pages save through components/tasks/settings/save-settings.ts, which asks before comments are lost. */
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments?: boolean): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
+  return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap, dropComments }) });
 }
 
-export function addProject(p: Partial<TaskProject>): Promise<TaskProject> {
-  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify(p) });
+export function addProject(p: Partial<TaskProject>, dropComments?: boolean): Promise<TaskProject> {
+  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, dropComments }) });
 }
 
 export interface TrashList {

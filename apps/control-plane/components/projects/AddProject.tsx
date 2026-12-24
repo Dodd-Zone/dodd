@@ -10,6 +10,7 @@ import { Button, Dialog, Field, InlineAlert, InlineConfirm, PathPicker, Textarea
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
+import { losesComments } from "@/components/tasks/settings/save-settings";
 import { addProject, ApiError, listFolder, statPaths, type FsListing, type TaskProject } from "@/lib/tasks-client";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { asKey, bodyOf, keyProblem, NEW_PROJECT, problemsIn, refusedAt, shownIn, type FieldName, type NewProject, type Problems } from "./new-project";
@@ -55,6 +56,8 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  /** The settings file would lose its comments: it asks. */
+  const [loses, setLoses] = useState(false);
   /** Counts the refusals, so that the first wrong field takes the focus once for each. */
   const [refused, setRefused] = useState(0);
   const sending = useRef(false);
@@ -75,6 +78,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   const set = (field: FieldName) => (to: string) => {
     if (sending.current) return;
     setFailed(null);
+    setLoses(false);
     // The key is suggested from the name, so another name may be another key.
     setWrong(({ [field]: _, key, ...rest }) => (key && field !== "key" && (field !== "name" || form.key !== null) ? { ...rest, key } : rest));
     // Emptied by hand, it is a form in which nothing was typed. With a given name it isn't: then the name was taken out.
@@ -88,20 +92,21 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
     setRefused((n) => n + 1);
   };
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
+  const create = async (event?: FormEvent) => {
+    event?.preventDefault();
     if (sending.current) return;
     const problems = { ...problemsIn(shown, takenKeys), ...(noFolder ? { dir: noFolder } : {}) };
     if (Object.keys(problems).length) return refuse(problems);
     sending.current = true;
     setBusy(true);
     setFailed(null);
+    setLoses(false);
     setWrong({});
     // Back changes the address at once, and this page is still there until the other one is drawn.
     const from = window.location.pathname;
     const stays = () => open.current && window.location.pathname === from;
     try {
-      const project = await addProject(bodyOf(shown, takenKeys));
+      const project = await addProject(bodyOf(shown, takenKeys), !event);
       setForm(afterSending(form, NEW_PROJECT));
       const label = `Added ${project.key} · ${project.name}`;
       if (stays()) {
@@ -114,6 +119,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
       // Also when onCreated went to another page: Back would show the list from before.
       void refreshWhenBack(router);
     } catch (e) {
+      if (losesComments(e) && stays()) return setLoses(true);
       const { fields: at, rest } = refusedAt(e instanceof ApiError ? e.issues : []);
       const known = Object.values(at);
       // 502 and 504 come from something between the browser and the dashboard.
@@ -144,13 +150,19 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
         <>
           {failed ? <InlineAlert tone="error" text={failed} /> : null}
           <div data-part="buttons">
-            {typed && !busy ? (
+            {loses ? null : typed && !busy ? (
               <InlineConfirm
                 question="Discard what you typed?" confirmLabel="Discard" cancelLabel="Keep editing" tone="destructive" open={discarding} onOpenChange={setDiscarding}
                 trigger={<Button variant="quiet">Cancel</Button>} onConfirm={give}
               />
             ) : <Button variant="quiet" onClick={give}>Cancel</Button>}
-            {discarding ? null : <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Adding…">Add project</Button>}
+            {loses ? (
+              // Here, because the shell's own question would lie under this dialog.
+              <InlineConfirm
+                question="Add it without the comments? content/tasks/settings.yaml is written new for this: every value stays, but the comments in it are lost." confirmLabel="Add without comments" tone="destructive"
+                open onOpenChange={() => { setLoses(false); first.current?.focus(); }} onConfirm={() => void create()}
+              />
+            ) : discarding ? null : <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Adding…">Add project</Button>}
           </div>
         </>
       )}

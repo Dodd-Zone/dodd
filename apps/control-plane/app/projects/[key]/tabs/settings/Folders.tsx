@@ -6,7 +6,8 @@ import { PathsField } from "@/components/tasks/create/PathsField";
 import { toast } from "@/components/shell/ToastHost";
 import type { TabProject } from "@/lib/pages/project-tab";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
-import { getTaskSettings, saveTaskSettings } from "@/lib/tasks-client";
+import { saveSettings } from "@/components/tasks/settings/save-settings";
+import { getTaskSettings } from "@/lib/tasks-client";
 
 /** The folders of a project without a file of its own: they stand in the task settings. A project.yaml names its folders itself (Places.tsx). */
 export function Folders({ project: { key, name }, folders, onSaved }: { project: TabProject; folders: readonly string[]; onSaved: (form: ProjectSettingsForm) => void }) {
@@ -32,7 +33,7 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
         return { ...rest, ...(dir ? { dir } : {}), ...(dirs.length ? { dirs } : {}) };
       });
       const { defaultProject, statuses, priorities } = settings;
-      await saveTaskSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
+      await saveSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
       toast(added.length ? `The folder was added to ${name}` : `The folder was taken out of ${name}. It is still on this computer.`);
     } catch (e) {
       return setError(`The folders were not changed. ${e instanceof TypeError ? "The dashboard did not answer. Check the connection, then look whether it was saved." : (e as Error).message}`);
