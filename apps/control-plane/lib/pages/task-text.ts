@@ -27,8 +27,16 @@ function itemsIn(lines: readonly string[]): Item[] {
 export const checklistOf = (notes: string): ChecklistItem[] => itemsIn(notes.split("\n")).map(({ text, done }) => ({ text, done }));
 
 /** A Markdown link to a web address, with brackets in its words, brackets in the address, and a title. */
-const LINK = /(?<!!)\[((?:[^[\]]|\[[^[\]]*\](?!\())*)\]\(<?(https?:\/\/(?:[^\s()<>]|\((?:[^\s()<>]|\([^\s()<>]*\))*\))+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi;
-const ADDRESS = /https?:\/\/[^\s<>"`]+/gi;
+const LINK = /(?<!!)\[((?:[^[\]]|\[[^[\]]*\](?!\())*)\]\(<?(https?:\/\/(?:[^\s()<>\uE000]|\((?:[^\s()<>\uE000]|\([^\s()<>\uE000]*\))*\))+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi;
+const ADDRESS = /https?:\/\/(?:(?!\]\()[^\s<>"\uE000])+/gi;
+const CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
+
+/** Code says what it says: no sign in it is Markdown. A mark stands for each while the rest is read, and `back` puts them in again. */
+function withoutCode(text: string) {
+  const codes: string[] = [];
+  const rest = text.replace(CODE, (_, _signs, code: string) => `\uE000${codes.push(code.replace(/^ (?=.*\S)(.*) $/, "$1")) - 1}\uE000`);
+  return { rest, back: (words: string) => words.replace(/\uE000(\d+)\uE000/g, (_, n: string) => codes[Number(n)] ?? "") };
+}
 /** An address in a sentence, without the signs after it that belong to the sentence: a bracket only if none was opened in the address. */
 function addressIn(found: string): string {
   const many = (sign: string) => found.split(sign).length;
@@ -38,20 +46,22 @@ function addressIn(found: string): string {
     found = found.slice(0, -1);
   }
 }
-/** Without the code in it that looks like a link and is none. */
-const uncoded = (text: string) => text.replace(/`[^`]*`/g, (code) => (/\]\(|\[\[|:\/\//.test(code) ? "" : code));
 /** A picture, or a link that is no web address: only the notes show where it leads. */
-const onlyInNotes = (text: string) => /\]\(|\[\[/.test(uncoded(text).replace(LINK, " "));
+const onlyInNotes = (text: string) => /\]\(|\]\[|\[\[/.test(withoutCode(text).rest.replace(LINK, " "));
+const wordsOf = (rest: string) => rest.replace(LINK, "$1").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
 
 /** The words of an item without its Markdown, for the name of its box. */
-export const plainOf = (text: string): string => text.replace(LINK, "$1").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`([^`]*)`/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1") || text;
+export function plainOf(text: string): string {
+  const { rest, back } = withoutCode(text);
+  return back(wordsOf(rest)) || text;
+}
 
 /** The web addresses in an item. The name of a box can't hold a link, so they stand under it. */
 export function linksIn(text: string): { label: string; href: string }[] {
-  const words = uncoded(text);
+  const { rest, back } = withoutCode(text);
   return [
-    ...[...words.matchAll(LINK)].map(([, label, href]) => ({ label: plainOf(label!.trim()) || href!, href: href! })),
-    ...[...words.replace(LINK, " ").matchAll(ADDRESS)].map(([found]) => addressIn(found)).map((href) => ({ label: href.replace(/^https?:\/\//i, ""), href })),
+    ...[...rest.matchAll(LINK)].map(([, label, href]) => ({ label: back(wordsOf(label!.trim())) || href!, href: href!.replace(/\\([()])/g, "$1") })),
+    ...[...rest.replace(LINK, " ").matchAll(ADDRESS)].map(([found]) => addressIn(found)).filter((href) => /^https?:\/\/[^/]/i.test(href)).map((href) => ({ label: href.replace(/^https?:\/\//i, ""), href })),
   ];
 }
 
