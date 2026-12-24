@@ -7,6 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { fileOf, writeTask } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectKeyboard, expectWidths, focused, links, openedRow, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -90,7 +91,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
     ["11:48", "Task", 'ATLAS-139 "Duplicate refund on retry" closed', "Agent", "/tasks?task=T-0001"],
     ["11:02", "Review", 'Answered "Ship the NOVA rate table before or after the freeze?": After', "Me", "/review?tab=history&item=question%3AQ-nova0001"],
     ["09:12", "Session", '"Retry payouts after bank timeout" started', "Agent", "/sessions?session=claude-code:c1a0de00-0000-4000-8000-000000000001"],
-    ["08:40", "Release", "core 0.61.0 installed", "", "/system?tab=versions"],
+    ["08:40", "Release", "Dodd core 0.61.0 installed", "", "/system?tab=versions"],
     ["07:00", "Job", "daily-brief ran", "Job", "/system?job=daily-brief&run="],
     ["03:00", "Job", "ledger-check failed: The report folder can't be read", "Job", "/system?job=ledger-check&run="],
     ["02:00", "Job", "backup-nightly ran", "Job", "/system?job=backup-nightly&run="],
@@ -264,6 +265,31 @@ flow("feed.new-events", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal(await topOf(rows(page).nth(1)), was);
   });
 });
+
+// A phone cuts a sentence after two lines: the title gives way, not what happened.
+flow("feed.long-title", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
+  const long = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
+  writeTask(main.ws, 90, { key: "ATLAS-190", title: long, project: "ATLAS" });
+  try {
+    const line = { at: new Date().toISOString(), actor: "claude", via: "mcp" };
+    for (const one of [{ kind: "task.edited", ref: "T-0090", title: "T-0090", detail: "notes" }, { kind: "inbox.archived", ref: "inbox/long.md", title: long, detail: "a second copy" }]) fs.appendFileSync(logOf(main.ws), `${JSON.stringify({ ...line, ...one })}\n`);
+    await go(url("?q=goes%20on"));
+    await total(page, 2);
+    const [task, note] = [row(page, "ATLAS-190"), row(page, "Note archived")];
+    assert.equal(await task.locator("[data-part='name']").textContent(), `ATLAS-190 "${long}" changed: notes`, "all of it is there");
+    assert.equal(await note.locator("a").count(), 0, "a note that is gone has no link");
+    for (const width of phone ? [390, 360] : [1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      const cut = (one) => one.locator("[data-part='title']").evaluate((e) => e.scrollHeight > e.clientHeight + 1);
+      assert.deepEqual([await cut(task), await cut(note)], [false, false], `${width}: what happened can be seen`);
+      assert.equal((await task.locator("[data-as='rest']").boundingBox()).width > 1, !phone, `${width}: the whole title where there is room`);
+    }
+    await expectNotClipped(page);
+    await expectAccessible(page);
+  } finally {
+    fs.rmSync(fileOf(main.ws, 90), { force: true });
+  }
+}));
 
 /** What a reader has before them: the first row in view, by its event, and where it stands. */
 const inView = (page, phone) => page.evaluate((s) => {
