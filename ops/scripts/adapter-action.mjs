@@ -88,15 +88,26 @@ export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws
 }
 
 /**
- * The optional `status` verb: what the adapter printed as JSON on stdout, or null. An adapter without the verb
- * must refuse it, as it must any verb it does not know; a non-zero exit or other output is "no report".
+ * The optional `status` verb: what the adapter printed as JSON on stdout; null when it has no such verb; or
+ * { failed } with the words for a check that hung or crashed. An adapter without the verb must refuse it, as it
+ * must any verb it does not know: a failure that reads like the refusal of a made-up verb is that refusal.
  */
-export function adapterStatus({ entry, ws, core, port, env }) {
-  const r = spawnSync(process.execPath, [entry, 'status', '--ws', ws, '--core', core, '--port', String(port)], {
-    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024, windowsHide: true,
+export function adapterStatus({ entry, ws, core, port, env, timeoutMs = 10_000 }) {
+  const ask = (verb) => spawnSync(process.execPath, [entry, verb, '--ws', ws, '--core', core, '--port', String(port)], {
+    env: withoutMcpBridgeCredentials(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true,
+    killSignal: 'SIGKILL', // only this child; the default SIGTERM can be ignored on macOS and Linux
   });
-  if (r.error || r.status !== 0) return null;
-  try { return JSON.parse(r.stdout); } catch { return null; }
+  const r = ask('status');
+  if (r.error?.code === 'ETIMEDOUT') return { failed: `did not come within ${Math.round(timeoutMs / 1000)} seconds` };
+  if (r.error) return { failed: `could not be read (${r.error.code})` };
+  if (r.status === 0) {
+    try { return JSON.parse(r.stdout); } catch { return { failed: 'is not JSON' }; }
+  }
+  const unknown = 'no-such-verb';
+  const other = ask(unknown);
+  const said = (x, verb) => String(x.stderr ?? '').split(verb).join('<verb>');
+  if (!other.error && other.status === r.status && said(other, unknown) === said(r, 'status')) return null;
+  return { failed: `failed (${r.signal ?? `exit ${r.status}`})` };
 }
 
 if (isMainModule(import.meta.url)) {

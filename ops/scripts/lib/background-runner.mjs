@@ -1,33 +1,46 @@
 #!/usr/bin/env node
 // The process behind `dodd start --background` (background.mjs explains the chain). It has no console and no
-// parent to outlive; it owns the log and the claim, and ends when the foreground start it runs ends.
+// parent to outlive; it owns the log and the claim, runs the foreground start, starts it again after a crash
+// (background.mjs, afterExit) and ends when that start ends for any other reason.
 //
 //   DODD_RUNNER_START='["<workspace>", "<port>", "<strategy>", "<dodd.mjs>", "start", ...]' node background-runner.mjs
 //
 // (Not in argv: on Windows it is started through ShellExecute, which cuts a long command line.)
 // A console process started by a process without a console opens a window on Windows. So the child gets a
 // hidden console (windowsHide), and everything below it shares that one.
+// DODD_RUNNER_RESTART_WAITS_MS ("200,200") and DODD_RUNNER_STABLE_MS are for tests only.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
-import { EXIT_HELD, EXIT_NO_CLAIM, EXIT_NO_IDENTITY, EXIT_NO_LOG, START_MARK, backgroundFile, dropClaim, endTree, newRecord, ownRecord } from './background.mjs';
-import { processSnapshot, sameProcess } from './dashboard-ownership.mjs';
+import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
+import { EXIT_HELD, EXIT_NO_CLAIM, EXIT_NO_IDENTITY, EXIT_NO_LOG, RESTART_WAITS_MS, STABLE_MS, START_MARK, afterExit, askDashboard, backgroundFile,
+  dropClaim, endTree, endedFile, newRecord, noteTree, ownRecord, stopAsked, stopFile, writeEnded } from './background.mjs';
+import { chainTo, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { lineMasker, secretValues } from './log-mask.mjs';
 import { StartLog, logDirOf } from './start-log.mjs';
+import { writeReceiptAtomic } from './update-receipts.mjs';
+import { lockHolderGone, pendingTransaction } from './update-transaction.mjs';
 
 const [ws, port, strategy, ...command] = JSON.parse(process.env.DODD_RUNNER_START);
 delete process.env.DODD_RUNNER_START; // not for what it starts
+const waits = /^\d+(,\d+)*$/.test(process.env.DODD_RUNNER_RESTART_WAITS_MS ?? '') ? process.env.DODD_RUNNER_RESTART_WAITS_MS.split(',').map(Number) : RESTART_WAITS_MS;
+const stableMs = Number(process.env.DODD_RUNNER_STABLE_MS) > 0 ? Number(process.env.DODD_RUNNER_STABLE_MS) : STABLE_MS;
 let runner;
 try { runner = processSnapshot().get(process.pid); } catch { /* refused below */ }
 if (!sameProcess(runner, runner)) process.exit(EXIT_NO_IDENTITY);
 
 // Asked to end (kill, a shutdown): end what it started first. A closed terminal is not such a request.
 // Before the claim and the child, so a request at any moment finds the handler: it runs once they are there.
-let child = null, ending = null;
+let child = null, ending = null, requested = false, waiting = false;
 process.on('SIGHUP', () => {});
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     own(`${signal}: stopping`);
+    requested = true;
+    if (waiting) return; // nothing runs between a crash and the restart
     // It can have ended by now, on the same request: what it started is still in this process group.
     const root = processSnapshot().get(child.pid) ?? { pid: child.pid, birth: 'ended', born: 0 };
     // `dodd start` waits for the launcher it ran: ask that one, or `dodd start` itself when there is none yet.
@@ -38,37 +51,111 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 
 let log;
 try { log = new StartLog(logDirOf(ws)); } catch { process.exit(EXIT_NO_LOG); }
-const record = newRecord({ ws, port: Number(port), strategy, runner, nonce: crypto.randomUUID(), startedAt: new Date().toISOString() });
+let record = newRecord({ ws, port: Number(port), strategy, runner, nonce: crypto.randomUUID(), startedAt: new Date().toISOString() });
 // Another workspace's claim here came with a copied folder: it holds nothing.
 const isStale = (old) => !ownRecord(old, ws) || !sameProcess(old.runner, processSnapshot().get(old.runner.pid));
 let taken;
 try { taken = takeLock(backgroundFile(ws), record, { isStale }); } catch { process.exit(EXIT_NO_CLAIM); }
 if (!taken.ok) process.exit(taken.holder ? EXIT_HELD : EXIT_NO_CLAIM);
+for (const file of [stopFile(ws), endedFile(ws)]) fs.rmSync(file, { force: true });
 
 const own = (line) => log.write(`[runner] ${line}`);
 log.write(`${START_MARK}: port ${port}, strategy ${strategy}, runner pid ${process.pid}, node ${process.versions.node}`);
 const options = { secrets: secretValues(process.env), roots: [[ws, '<workspace>']] };
 
-child = spawn(process.execPath, command, { cwd: ws, env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-const streams = [child.stdout, child.stderr].map((stream) => {
-  const masker = lineMasker((line) => log.write(line), options);
-  stream.on('data', masker.push);
-  return masker;
-});
-let over = false;
+/** What `dodd status` reads beside the claim: how often it has restarted, and whether one is coming. */
+function tell(fields) {
+  record = { ...record, ...fields };
+  try { if (readJson(backgroundFile(ws))?.nonce === record.nonce) writeReceiptAtomic(backgroundFile(ws), record); } catch { /* status only */ }
+}
+
+/** Why an update or rollback owns the dashboard now (it stops and starts it itself), or null. */
+function atWork() {
+  try {
+    const txn = pendingTransaction(ws);
+    if (txn && Number.isInteger(txn.pid) && !lockHolderGone({ pid: txn.pid, birth: txn.birth ?? null })) return 'an update or rollback is at work';
+  } catch { /* no transaction to read */ }
+  const status = readJson(path.join(ws, '.dodd', 'updates', 'status.json')); // the updater's: a restart has no transaction
+  const busy = ['preparing', 'stopping', 'upgrading', 'starting', 'rolling-back'].includes(status?.state) && Date.now() - Date.parse(status.at) < 30 * 60_000;
+  return busy ? 'an update or restart is at work' : null;
+}
+
 const finish = async (code, why) => {
-  if (over) return;
-  over = true;
-  await ending; // what the start brought up after the request ends too, and only then this process
-  for (const masker of streams) masker.end();
   own(`${why}; the background start is over`);
   try { dropClaim(ws, (r) => r.nonce === record.nonce); } catch { /* a dead runner's claim is stale anyway */ }
   process.exit(code);
 };
-child.once('error', (e) => finish(1, `the start could not run (${e.code ?? 'error'})`));
-child.once('exit', (code, signal) => {
-  // 'close' waits for every holder of the pipes; a process that outlives the start must not keep the runner.
-  const ended = () => finish(code ?? 1, `the start exited with ${code ?? signal}`);
-  child.once('close', ended);
-  setTimeout(ended, 2000);
-});
+
+/** One run of the foreground start: { code, signal, error, readyFor (ms it answered, or null), tree (its processes) }. */
+function run() {
+  return new Promise((resolve) => {
+    child = spawn(process.execPath, command, { cwd: ws, env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const streams = [child.stdout, child.stderr].map((stream) => {
+      const masker = lineMasker((line) => log.write(line), options);
+      stream.on('data', masker.push);
+      return masker;
+    });
+    const tree = new Map();
+    let readyAt = null, over = false, probe = null;
+    // Restarting needs a proof that the dashboard was up, and its processes: a crash can leave some behind.
+    const look = async () => {
+      const answer = await askDashboard(ws, Number(port), { timeoutMs: 30_000 }).catch(() => null);
+      let mine = false;
+      try { mine = !!answer?.ours && chainTo(answer.pid, child.pid, processSnapshot()); } catch { /* unproven */ }
+      if (over) return;
+      if (!mine) { probe = setTimeout(look, 500); return; }
+      readyAt = Date.now();
+      // What comes up later hangs under these, and is found from them.
+      try { noteTree(tree, child.pid, runner); } catch { /* processes cannot be read */ }
+      own('dashboard ready');
+      tell({ restarting: null });
+    };
+    probe = setTimeout(look, 500);
+    const ended = (code, signal, error = null) => {
+      if (over) return;
+      over = true;
+      clearTimeout(probe);
+      for (const masker of streams) masker.end();
+      for (const stream of [child.stdout, child.stderr]) stream.destroy();
+      resolve({ code: code ?? 1, signal, error, readyFor: readyAt === null ? null : Date.now() - readyAt, tree });
+    };
+    child.once('error', (e) => ended(1, null, e));
+    child.once('exit', (code, signal) => {
+      // 'close' waits for every holder of the pipes; a process that outlives the start must not keep the runner.
+      const done = () => ended(code, signal);
+      child.once('close', done);
+      setTimeout(done, 2000);
+    });
+  });
+}
+
+let ready = false, restarts = 0;
+for (;;) {
+  const result = await run();
+  await ending; // what the start brought up after the request ends too, and only then this process
+  if (result.error) await finish(1, `the start could not run (${result.error.code ?? 'error'})`);
+  const exited = `the start exited with ${result.code === 1 && result.signal ? result.signal : result.code}`;
+  if (result.readyFor !== null) ready = true;
+  if (result.readyFor >= stableMs) restarts = 0;
+  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, atWork: atWork(), restarts, waits });
+  if (!next.restart && !next.gaveUp) await finish(result.code, next.why === 'the dashboard never came up' ? exited : `${exited} (${next.why})`);
+  // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end here.
+  const root = result.tree.get(child.pid);
+  if (root && !await endTree(root, { seen: [...result.tree.values()], leader: runner }).catch(() => false)) {
+    const why = `${exited}, and what it left behind could not be ended; Dodd is not started again`;
+    writeEnded(ws, Number(port), why);
+    await finish(result.code, why);
+  }
+  if (next.gaveUp) {
+    writeEnded(ws, Number(port), next.why);
+    await finish(result.code, next.why);
+  }
+  restarts++;
+  own(`${exited}; restart ${restarts} of ${waits.length} in ${next.waitMs / 1000} s`);
+  tell({ restarts, restarting: { n: restarts, of: waits.length } });
+  waiting = true;
+  for (const end = Date.now() + next.waitMs; Date.now() < end && !requested && !stopAsked(ws, record.nonce);) await delay(Math.min(200, next.waitMs));
+  waiting = false;
+  const why = requested ? 'asked to end' : stopAsked(ws, record.nonce) ? 'stopped by dodd stop' : atWork();
+  if (why) await finish(0, why);
+}

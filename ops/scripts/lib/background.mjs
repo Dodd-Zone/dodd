@@ -6,6 +6,10 @@
 //         └ dodd start             the same foreground start, so every launch strategy works: stock,
 //                                  staging and a pack's launch adapter
 //
+// After a crash the runner starts that foreground start again (afterExit), and it is the only layer that
+// does: the supervisor inside the launcher restarts single parts while the launcher lives, and nothing
+// restarts a foreground start or the runner itself.
+//
 // The runner's claim is <ws>/.dodd/run/background.json. Like the launcher's own claim
 // (dashboard-ownership.mjs) it holds the OS identity of a process: a pid alone proves nothing.
 import fs from 'node:fs';
@@ -14,6 +18,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
+import { writeReceiptAtomic } from './update-receipts.mjs';
 import { listening } from './action-runtime.mjs';
 import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { logDirOf, startLogs, tailLines } from './start-log.mjs';
@@ -25,6 +30,10 @@ export const EXIT_NO_IDENTITY = 76;
 export const EXIT_NO_CLAIM = 77;
 export const EXIT_NO_LOG = 78;
 export const START_MARK = '[runner] background start';
+// The waits before the restarts after a crash: as many restarts as waits, then Dodd stays off. A run that
+// was up for STABLE_MS starts the count again.
+export const RESTART_WAITS_MS = [2000, 15_000, 30_000];
+export const STABLE_MS = 10 * 60_000;
 const DEFAULT_TIMEOUT_S = 600; // `next dev` on a cold cache takes minutes
 const RUNNER = fileURLToPath(new URL('./background-runner.mjs', import.meta.url));
 
@@ -45,6 +54,35 @@ export const backgroundRecord = (ws) => ownRecord(readJson(backgroundFile(ws)), 
 export function liveBackground(ws, { snapshot = processSnapshot } = {}) {
   const record = backgroundRecord(ws);
   return record && sameProcess(record.runner, snapshot().get(record.runner.pid)) ? record : null;
+}
+
+export const stopFile = (ws) => path.join(ws, '.dodd', 'run', 'background-stop.json');
+export const endedFile = (ws) => path.join(ws, '.dodd', 'run', 'background-ended.json');
+
+/** `dodd stop` has asked the runner with this nonce to end: what ends now is no crash. */
+export const stopAsked = (ws, nonce) => readJson(stopFile(ws))?.nonce === nonce;
+
+/** Why this workspace's background start gave up restarting, or null. A copied folder's note is not its own. */
+export function endedNote(ws) {
+  const note = readJson(endedFile(ws));
+  return note?.schema === 1 && note.workspace === real(ws) && typeof note.why === 'string' && Number.isInteger(note.port) ? note : null;
+}
+export const writeEnded = (ws, port, why) => writeReceiptAtomic(endedFile(ws), { schema: 1, workspace: real(ws), port, why, at: new Date().toISOString() });
+
+/**
+ * What the runner does when the start it ran has ended: { restart: true, waitMs }, or { restart: false, why }
+ * with `gaveUp` where Dodd stays off although it crashed. `ready`: this background start had a dashboard that
+ * answered. `atWork`: why an update or rollback owns the dashboard now, or null. `restarts`: since the last
+ * stable run.
+ */
+export function afterExit({ code, ending = false, stopped = false, ready, atWork = null, restarts, waits = RESTART_WAITS_MS }) {
+  if (ending) return { restart: false, why: 'asked to end' };
+  if (stopped) return { restart: false, why: 'stopped by dodd stop' };
+  if (code === 0) return { restart: false, why: 'the dashboard was stopped in good order' };
+  if (!ready) return { restart: false, why: 'the dashboard never came up' };
+  if (atWork) return { restart: false, why: atWork };
+  if (restarts >= waits.length) return { restart: false, gaveUp: true, why: `the dashboard crashed again after ${restarts} restarts (last exit ${code}); Dodd stays off` };
+  return { restart: true, waitMs: waits[restarts] };
 }
 
 /** Remove the claim `mine` names; a newer start's claim stays. */
@@ -121,7 +159,7 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
   let found = await dashboardState(ws, port);
   while (found.state === 'starting' && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
   switch (found.state) {
-    case 'free': return null;
+    case 'free': clearLeftovers(ws); return null;
     case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
     case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}`); return 2;
     case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}`); return 2;
@@ -129,6 +167,11 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
     case 'silent': warn(`Port ${port} is in use, but what has it did not answer in time. It can be a Dodd dashboard that is busy or still starting, or another program. Nothing was started. Wait a moment and try again, or pick another port: dodd start --port <n>`); return 2;
     default: warn(`Port ${port} is used by another program, not by Dodd. Nothing was started. Stop that program, or pick another port: dodd start --port <n>`); return 2;
   }
+}
+
+function clearLeftovers(ws) {
+  fs.rmSync(endedFile(ws), { force: true });
+  try { if (backgroundRecord(ws) && !liveBackground(ws)) fs.rmSync(backgroundFile(ws), { force: true }); } catch { /* unproven: stays */ }
 }
 
 /** `--background`, `-d`, `--restart` and `--timeout <seconds>` out of start's arguments (changed in place). */
@@ -182,6 +225,13 @@ function growTree(known, rows, leader) {
   return found.some((row) => row.pid === process.pid);
 }
 
+/** Add what `pid` (a child of this process) has started to `seen` (pid -> row); `leader` as in endTree. */
+export function noteTree(seen, pid, leader, rows = processSnapshot()) {
+  if (!seen.has(pid) && rows.get(pid)?.ppid === process.pid) seen.set(pid, rows.get(pid));
+  if (seen.has(pid)) growTree(seen, rows, leader);
+  return seen;
+}
+
 /**
  * End `root` and its descendants, each proven by its OS identity at every step; never this process or an
  * ancestor of it. True when all are gone. POSIX first gets one SIGTERM where `ask` says (a second one would
@@ -224,11 +274,16 @@ export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: the strategy's own stop only */ }
   if (background?.port !== port) background = null;
+  if (background) writeReceiptAtomic(stopFile(ws), { nonce: background.nonce });
   const status = await stop(!!background);
-  if (!background) return status;
+  if (!background) {
+    if (status === 0 && endedNote(ws)?.port === port) fs.rmSync(endedFile(ws), { force: true });
+    return status;
+  }
   const alive = () => { try { return !!liveBackground(ws); } catch { return true; } };
   if (status === 0) for (const end = Date.now() + waitMs; Date.now() < end && alive();) await delay(200);
-  if (!alive()) return status;
+  // Waiting to restart, it leaves on the note above, perhaps before this looks: nothing runs, so it is stopped.
+  if (!alive()) return status && await listening(port) ? status : 0;
   if (!await endTree(background.runner)) { console.error(`The background start (runner pid ${background.runner.pid}) did not stop.`); return 1; }
   dropClaim(ws, (r) => r.nonce === background.nonce);
   console.log(`Stopped the background start (runner pid ${background.runner.pid}).`);
