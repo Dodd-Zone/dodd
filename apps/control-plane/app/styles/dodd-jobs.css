@@ -42,7 +42,7 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-job [data-part='cell']:nth-child(2):has(+ :empty) { grid-column-end: 4; }
   .dodd-job [data-part='cell']:nth-child(3) { grid-area: 2 / 2 / 3 / 4; }
   .dodd-job [data-part='cell']:nth-child(4) { grid-area: 3 / 1 / 4 / 3; }
-  .dodd-job .dodd-job-agent { grid-area: 3 / 3; }
+  .dodd-job .dodd-job-agent { grid-area: 3 / 3; justify-self: end; }
   .dodd-job [data-part='fact'] { grid-area: 4 / 1 / 5 / 4; }
   .dodd-job :is([data-part='main'] > [data-part='note'], .dodd-tag:not(.dodd-job-agent), .dodd-job-agent > [data-part='note']) { display: none; }
   .dodd-row.dodd-job [data-part='cell']:nth-child(n)::before { display: none; }
