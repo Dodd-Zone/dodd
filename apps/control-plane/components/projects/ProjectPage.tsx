@@ -129,7 +129,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
     <>
       <PageTitle inPage title={project.key} trail={[{ href: "/projects", label: "Projects" }]} />
       <div
-        ref={whole} className="dodd-page dodd-project" data-project={project.key} data-logo={branding.hasLogo || undefined}
+        ref={whole} className="dodd-page dodd-project" data-project={project.key} data-tab={open} data-logo={branding.hasLogo || undefined}
         style={{ ...branding.vars, ...(branding.hasLogo ? { "--project-logo": `url("/api/projects/${encodeURIComponent(project.key)}/assets/logo")` } : {}) } as CSSProperties}
       >
         <RecordHeader
