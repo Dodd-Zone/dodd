@@ -479,8 +479,21 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
 /** Sources declared page: pulse (health data such as CI builds), read for
  *  the Pulse page. Cached readers only, so no GitHub subprocess is spawned. */
 export async function buildPulseSources(): Promise<{ tabs: SourceTab[]; sources: Record<string, SourceResult> }> {
+  return readSources(pulseSources());
+}
+
+function pulseSources(): InboundSource[] {
   const onPacks = onPackPages();
-  return readSources(contributions().inbound.filter((s) => s.page === "pulse" && !onPacks.has(s.id)));
+  return contributions().inbound.filter((s) => s.page === "pulse" && !onPacks.has(s.id));
+}
+
+/** The ids of the sources under System > Jobs, from their declarations alone. Null: a pack or a declaration can't be read, so there may be more. */
+export function pulseSourceIds(): string[] | null {
+  try {
+    return contributions().sourcesUnread ? null : pulseSources().map((s) => s.id);
+  } catch {
+    return null;
+  }
 }
 
 /** Source ids that a pack page lists (contributes.pages): they render there,

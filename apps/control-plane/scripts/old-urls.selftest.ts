@@ -53,7 +53,7 @@ void (async () => {
     // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
     registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
     const pulse = (await import("../app/pulse/page")).default as unknown as Page;
-    const { healthTabRedirect, renamedQuery, startRedirect, systemTabRedirect } = await import("../lib/old-addresses");
+    const { healthTabRedirect, renamedQuery, startRedirect, systemTabRedirect, withoutUnreadFilter } = await import("../lib/old-addresses");
     const { scopeHref } = await import("@dodd/tasks/selectors");
     const { inboundLink } = await import("@dodd/core-lib/inbound-contract");
 
@@ -71,6 +71,35 @@ void (async () => {
         ["jcat=Reports&jq=mail", "q=mail+Reports"], // every word of the search has to stand, as both filters had to
       ];
       for (const [from, to] of rows) assert.equal(renamedQuery("/system", from), to, from);
+    });
+    await check("/system drops a pack list's filter that nothing under Jobs reads, and only that one", async () => {
+      const rows: [string, string[] | null, string | null][] = [
+        ["filter=failing", [], ""], ["filter=failing&job=a+b&status=on", [], "job=a+b&status=on"], ["tab=builds&filter=failing", ["mail"], "tab=builds"],
+        ["filter=failing", ["mail"], null], ["tab=mail&filter=failing", ["mail", "builds"], null], ["tab=mail&filter=failing", null, null], ["job=x&tab=builds", [], null],
+      ];
+      for (const [from, sources, to] of rows) assert.equal(withoutUnreadFilter(from, sources), to, `${from} with ${sources}`);
+      // The lists that the packs declare: one under Jobs, then on a page of its pack, then a pack that can't be read. The page itself is
+      // opened with a filter in e2e/specs/33-jobs-list.spec.mjs.
+      const { pulseSourceIds } = await import("../lib/data/inbound");
+      const { recheckContributions } = await import("../lib/data/contributions");
+      const pack = (pages: string) => {
+        const file = path.join(root, "packs/fx/modules/fx-builds/dodd.module.yaml");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(path.join(root, "dodd.config.yaml"), "moduleRoots: [packs/fx/modules]\n");
+        fs.writeFileSync(file, `name: fx-builds\ndescription: Builds.\ncontributes:\n  inbound:\n    - { id: builds, label: Builds, reader: rows-file, renderer: provider, page: pulse, cache: builds.json }\n${pages}`);
+        recheckContributions();
+      };
+      try {
+        assert.deepEqual(pulseSourceIds(), [], "no pack at all");
+        pack("");
+        assert.deepEqual(pulseSourceIds(), ["builds"]);
+        pack("  pages:\n    - { id: builds, label: Builds, sources: [builds], order: 1 }\n");
+        assert.deepEqual(pulseSourceIds(), [], "the list is on the pack's page");
+        pack("  pages: [\n");
+        assert.equal(pulseSourceIds(), null, "nobody knows, so the filter stays");
+      } finally {
+        for (const made of ["packs", "dodd.config.yaml"]) fs.rmSync(path.join(root, made), { recursive: true, force: true });
+      }
     });
     await check("/system?tab=activity opens Activity > Feed and keeps ?days= and ?area=", async () => {
       assert.equal(systemTabRedirect({ tab: "activity" }), "/activity");

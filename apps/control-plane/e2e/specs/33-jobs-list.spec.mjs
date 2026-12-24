@@ -198,6 +198,8 @@ flow("jobs.address", desktop, async ({ page, go }) => {
   const old = [
     ["/pulse", ""], ["/pulse?job=content-review", "?job=content-review"], ["/system?tab=jobs", ""], ["/system?jstate=attention", "?status=failing"], ["/system?jstate=off&jrunner=claude", "?status=off&runner=agent"],
     ["/system?jq=digest&jcat=Knowledge&jgroup=source", "?q=digest+Knowledge"], ["/system?jstate=elsewhere", "?status=elsewhere"],
+    // A filter of a pack's list that is no longer under Jobs.
+    ["/system?filter=failing&status=on", "?status=on"], ["/pulse?filter=failing&jq=digest", "?q=digest"],
   ];
   for (const [from, to] of old) {
     await go(dashboard.base + from);

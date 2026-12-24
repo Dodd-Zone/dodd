@@ -55,8 +55,17 @@ export const settingsUnwritten = (whose: "workspace" | "computer", err: unknown)
   return `The settings of this ${whose} can't be written${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. Check that their folder can be written to, then try again.`;
 };
 
-/** Why a change could not be written, for the page. The whole message goes into the log. */
-export const cantWrite = (what: string, err: unknown): string => `${what} can't be written now${ofSystem(err) ? ` (${codeOf(err)})` : ""}. Try again.`;
+const CHECK_FOLDER = "Check that its folder can be written to, then try again.";
+const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: CHECK_FOLDER, EROFS: CHECK_FOLDER, ENOSPC: "Free some space, then try again.", EBUSY: "Try again in a moment." };
+
+/** Why a file could not be written, and what to do, for the page. The whole message goes into the log. `done`: "moved to the trash". */
+export function cantWrite(what: string, err: unknown, done = "written"): string {
+  const code = ofSystem(err) ? codeOf(err)! : "";
+  return `${what} can't be ${done} now${Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""}. ${TO_DO[code] ?? "Try again."}`;
+}
+
+/** The same where a store has words of its own: only what the system refused is said anew, because its message names a path. */
+export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) ? cantWrite(what, err, done) : (err as Error).message);
 
 /** `file`: its place in content/. */
 export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;
