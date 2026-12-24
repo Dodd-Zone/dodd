@@ -278,6 +278,9 @@ flow("versions.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go 
     await go(url());
     await expectNotClipped(page);
     await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    // The switch stands beside what the card says, and not on a line below it.
+    const [meta, knob] = await Promise.all([row(page, "backups").locator("[data-part='meta']"), row(page, "backups").locator(".dodd-versions-switch")].map((part) => part.evaluate((e) => e.getBoundingClientRect().toJSON())));
+    assert.ok(knob.left >= meta.right - 1 && knob.top < meta.bottom, `at ${width}px the switch is beside the state`);
     // Two numbers on a card say which is which.
     for (const word of ["Installed", "Newest release"]) assert.equal(await row(page, "backups").getByText(word, { exact: true }).evaluate((e) => e.getBoundingClientRect().width > 20), true, `${word} at ${width}px`);
     assert.match(await said(page, "backups"), /Installed 1\.4\.2 Newest release 1\.5\.0/);
@@ -594,7 +597,13 @@ flow("versions.restart", desktop, async ({ page, go }) => {
     await dialog(page).getByRole("button", { name: "Restart", exact: true }).click();
   };
   await yes();
-  await page.getByText("nightly-backup").waitFor();
+  await dialog(page).getByText("A job is running: nightly-backup. Restart when it has finished.", { exact: true }).waitFor();
+  assert.deepEqual(await dialog(page).getByRole("button").allTextContents(), ["Close"]);
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await dialog(page).waitFor({ state: "detached" });
+  answer = { http: 409, json: { error: "Two jobs are running.", blockers: ["nightly-backup", "weekly-review"] } };
+  await yes();
+  await dialog(page).getByText("Two jobs are running: nightly-backup, weekly-review. Restart when they have finished.", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
   answer = { ok: true };

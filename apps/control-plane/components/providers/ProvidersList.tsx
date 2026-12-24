@@ -28,6 +28,12 @@ const STATE: Record<ListedHome["state"], { kind: StatusName; label: string }> = 
   unused: { kind: "off", label: "Not used here" },
   reading: { kind: "running", label: "Checking" },
 };
+/** What to do about it. */
+const TODO: Partial<Record<ListedHome["state"], string>> = {
+  missing: "Nothing is there. Use the tool with this home once, or correct its folder",
+  noSessionFolder: "It has no folder for sessions. Use the tool with this home once, or correct its folder",
+  unreadable: "Dodd isn't allowed to read it, or it did not answer. Check the folder, then load the page again",
+};
 const TOOLBAR = { view: <p key="about" className="homes-about">Saved on this computer only. Each home must hold the tool&apos;s session folder.</p> };
 
 /** Beside the title: when the homes were looked at. */
@@ -52,13 +58,14 @@ function SettingsAlerts({ skipped, settingsUnread, focusAfter }: Pick<ProvidersP
   const alert = { tone: "warning", retrying, onRetry: refresh, focusAfter } as const;
   return (
     <>
-      {settingsUnread ? <InlineAlert key="unread" {...alert} text=".dodd/machine.yaml can't be read. Further homes are missing from this list, and their sessions from Sessions. Correct the file, then retry." /> : null}
-      {total ? <InlineAlert key="skipped" {...alert} text={`${counted(total, "entry", "entries")} for further homes ${total === 1 ? "was" : "were"} skipped and ${total === 1 ? "is" : "are"} not in this list: ${why.join(", ")}. Correct agentHomes in .dodd/machine.yaml, then retry.`} /> : null}
+      {settingsUnread ? <InlineAlert key="unread" {...alert} text="The settings of this computer can't be read. Further homes are missing from this list, and their sessions from Sessions. Correct the file, then retry." sources={[{ name: ".dodd/machine.yaml", reason: "The further homes stand in it under agentHomes" }]} /> : null}
+      {total ? <InlineAlert key="skipped" {...alert} text={`${counted(total, "entry", "entries")} for further homes ${total === 1 ? "was" : "were"} skipped and ${total === 1 ? "is" : "are"} not in this list: ${why.join(", ")}. Correct the list, then retry.`} sources={[{ name: ".dodd/machine.yaml", reason: "The list is agentHomes in this file" }]} /> : null}
     </>
   );
 }
 
-const sessionsFound = (n: number | null) => (n === null ? "–" : `${n.toLocaleString("en-US")} ${n === 1 ? "session" : "sessions"}`);
+/** Nothing where it is not known: the state says why. */
+const sessionsFound = (n: number | null) => (n === null ? null : `${n.toLocaleString("en-US")} ${n === 1 ? "session" : "sessions"}`);
 
 /** `expected`: how many rows each tool will have, for the first load. */
 export function ProvidersList({ view, expected = {} }: { view?: Loading<ProvidersPage>; expected?: Partial<Record<SessionAgentId, number>> }) {
@@ -96,11 +103,11 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
           notes={(read) => <SettingsAlerts skipped={read.skipped} settingsUnread={read.settingsUnread} focusAfter={first} />}
           row={(home, clock) => (
             <Row
-              key={home.id} className="home-row" lead={home.name} title={home.folder} status={STATE[home.state]}
+              key={home.id} className="home-row" lead={home.name} title={home.folder} note={TODO[home.state]} status={STATE[home.state]}
               meta={[
                 <Tag key="reads" label="Sessions" />,
                 sessionsFound(home.sessions),
-                home.sessions === 0 ? "never" : <Time key="last" value={home.last} {...clock} format="ago" exact="row" />,
+                home.sessions === 0 ? "never" : home.sessions === null && home.last === null ? null : <Time key="last" value={home.last} {...clock} format="ago" exact="row" />,
               ]}
             />
           )}

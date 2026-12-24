@@ -52,7 +52,7 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
 An open row (`?pack=<id>`, `core` for the core) stands beside the list, on a phone in its place. It is read on its own
 (`GET /api/versions/record?id=<id>`), so the list sends no folder and no setting.
 
-- **The core** has its version, its checkout (at which release, with how many local changes) and instance, and the commands of the update
+- **The core** has its version, its code (at which release, with how many local changes) and instance, and the commands of the update
   and the full check. The fold "Branch and commits" has both. In the versions layout (the core runs from a release folder,
   `versions/dodd-core@<version>`) there is none.
 - **A pack** says first what the last press of its switch did, or why it does not run. Then come what the pack says of itself, its pages,
@@ -112,7 +112,7 @@ lists past updates from those receipts, newest first, and stores nothing. It ans
   name, and this list has one. `id` holds the attempt's own id or time where it looks like one, else a hash.
 - **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
   shown there. A table in `lib/update-history.ts` picks the sentence by a part of the updater's message, the most serious
-  first; what it doesn't know reads "The update failed. Its receipt has the details." (or the words for its outcome).
+  first; what it doesn't know reads "The update failed. Its record has the details." (or the words for its outcome).
 - **`what`** lists `{name, from, to}` for the core (`core`) and packs. A name that is not lower-case letters, digits,
   hyphens and spaces is left out, and a version that is not `x.y.z` is null.
 - **`lastCheck`** is `{at, ok}` of the last release check, `ok` when every repository answered, or null before the first.

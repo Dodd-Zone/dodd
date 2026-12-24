@@ -34,10 +34,15 @@ const MAX_COPY = 64 * 1024 * 1024;
 const env = process.env;
 const home = () => os.homedir();
 
+/** What SQLite and the system say, in plain words. */
+const PLAIN: Record<string, string> = {
+  "file is not a database": "the file is damaged", "database disk image is malformed": "the file is damaged", "database is locked": "the file is in use", EBUSY: "the file is in use",
+  EACCES: "Dodd isn't allowed to read it", EPERM: "Dodd isn't allowed to read it",
+};
 const cannot = (read: Read, what: string, e: unknown) => {
   const { code, errstr } = e as { code?: unknown; errstr?: unknown };
   const why = errstr ?? code;
-  read.problems.add(`${what} can't be read${typeof why === "string" ? ` (${why})` : ""}.`);
+  read.problems.add(`${what} can't be read${typeof why !== "string" ? "" : Object.hasOwn(PLAIN, why) ? `: ${PLAIN[why]}` : ` (${why})`}.`);
 };
 
 function isLink(target: string): boolean {

@@ -50,14 +50,14 @@ const HOMES = {
     ["t3/claude", "~/profiles/t3/claude", "312 sessions", "1h ago", "Readable"],
     ["ATLAS/claude", "…/shared/ATLAS/claude", "1 session", "3 days ago", "Readable"],
     ["new/claude", "~/profiles/new/claude", "0 sessions", "never", "Readable"],
-    ["old/claude", "~/profiles/old/claude", "–", "–", "Folder missing"],
-    ["locked/claude", "~/profiles/locked/claude", "–", "–", "Can't be read"],
+    ["old/claude", "~/profiles/old/claude", "", "", "Folder missing"],
+    ["locked/claude", "~/profiles/locked/claude", "", "", "Can't be read"],
   ],
   Codex: [
     ["Default", "~/.codex", "96 sessions", "5 days ago", "Readable"],
-    ["NOVA/codex", "~/NOVA/codex", "–", "–", "Not a session folder"],
+    ["NOVA/codex", "~/NOVA/codex", "", "", "Not a session folder"],
   ],
-  Antigravity: [["Default", "~/.gemini", "–", "–", "Not used here"]],
+  Antigravity: [["Default", "~/.gemini", "", "", "Not used here"]],
 };
 const group = (page, name) => page.locator(".dodd-page [data-part='rows'] > .dodd-disclosure").filter({ has: page.getByRole("heading", { name: new RegExp(`^${name}`) }) });
 const header = (page, name) => group(page, name).locator("summary");
@@ -104,6 +104,12 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   const tones = await page.locator(".dodd-page .dodd-row .dodd-status").evaluateAll((all) => all.map((e) => [e.textContent, e.dataset.kind]));
   assert.deepEqual(Object.fromEntries(tones), { Readable: "healthy", "Folder missing": "attention", "Can't be read": "attention", "Not a session folder": "attention", "Not used here": "off" });
+  // One that Dodd can't use says what to do, and on a phone has no empty line for what isn't known.
+  for (const [name, todo] of [["old/claude", "Nothing is there. Use the tool with this home once, or correct its folder"], ["locked/claude", "Check the folder, then load the page again"], ["NOVA/codex", "It has no folder for sessions."]]) {
+    const home = rows(page).filter({ hasText: name });
+    await home.getByText(todo).waitFor();
+    if (phone) assert.equal(await home.locator("[data-part='meta']").evaluate((e) => e.getClientRects().length), 0, name);
+  }
   assert.equal(await rows(page).locator("a, button").count(), 0, "a row is no link yet");
   await page.getByText("Saved on this computer only. Each home must hold the tool's session folder.").waitFor();
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
@@ -173,14 +179,15 @@ flow("providers.settings", { server: "empty" }, async ({ page, go }) => {
   try {
     settings(homes.machine(["relative/ATLAS", path.join(homes.user, "profiles", "t3", "claude"), 7]));
     await go(url());
-    const skipped = page.getByText("3 entries for further homes were skipped and are not in this list: 2 are not absolute paths, 1 repeats an earlier home.");
+    const skipped = page.getByText("3 entries for further homes were skipped and are not in this list: 2 are not absolute paths, 1 repeats an earlier home. Correct the list, then retry.");
     await skipped.waitFor();
+    assert.equal(await page.getByText("agentHomes").filter({ visible: true }).count(), 0, "the setting's name is in the fold");
     assert.ok(!(await page.content()).includes("relative/ATLAS"), "they are not quoted");
     await expectAll(page, 9);
 
     settings("agentHomes: [\n");
     await go(url());
-    const unread = page.getByText(".dodd/machine.yaml can't be read. Further homes are missing from this list, and their sessions from Sessions. Correct the file, then retry.");
+    const unread = page.getByText("The settings of this computer can't be read. Further homes are missing from this list, and their sessions from Sessions. Correct the file, then retry.");
     await unread.waitFor();
     assert.deepEqual((await shown(page)).map((g) => g.header), ["Claude Code · 1", "Codex · 1", "Antigravity · 1"], "the default homes still show");
     await expectAccessible(page);
@@ -272,7 +279,7 @@ flow("providers.hanging-home", desktop, async ({ page }) => {
     assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked/);
     await expectAccessible(page);
     await eventually(async () => assert.deepEqual(await states(), [...claude, "Can't be read"]));
-    assert.deepEqual((await shown(page))[0].rows.at(-1).slice(0, 4), ["dead/claude", "~/dead/claude", "–", "–"]);
+    assert.deepEqual((await shown(page))[0].rows.at(-1).slice(0, 4), ["dead/claude", "~/dead/claude", "", ""]);
     await expectAll(page, 10);
     assert.equal(await page.locator(".dodd-alert").count(), 0);
   });

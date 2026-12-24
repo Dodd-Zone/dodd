@@ -206,7 +206,7 @@ async function main() {
     git("add", ".");
     git("commit", "-qm", "made up");
     const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
-    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Checkout")?.value;
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Code")?.value;
     const clean = await loadVersionsPage();
     assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
     const index = path.join(ws, "not-an-index");

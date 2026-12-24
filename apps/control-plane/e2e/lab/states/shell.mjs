@@ -110,8 +110,8 @@ export const S04 = {
       expect: kept,
     },
     "save-fails": {
-      act: noted(async (page) => { await fails(page, "/api/inbox", "The note could not be written to the Inbox folder (EACCES). Check that the folder can be written to, then save again."); await page.locator("#capture-text").press("Control+Enter"); }),
-      expect: ["The note could not be written to the Inbox folder (EACCES). Check that the folder can be written to, then save again. It is not among the waiting notes of the Inbox. Your text is still here.", kept],
+      act: noted(async (page) => { await fails(page, "/api/inbox", "The note could not be written to the Inbox folder: Dodd isn't allowed to write there. Check that the folder can be written to, then save again."); await page.locator("#capture-text").press("Control+Enter"); }),
+      expect: ["The note could not be written to the Inbox folder: Dodd isn't allowed to write there. Check that the folder can be written to, then save again. It is not among the waiting notes of the Inbox. Your text is still here.", kept],
     },
     "not-known": {
       act: noted(async (page) => { await fails(page, "/api/inbox", "The Inbox can't be reached now.", { reads: true }); await page.locator("#capture-text").press("Control+Enter"); }),

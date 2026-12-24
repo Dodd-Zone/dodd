@@ -97,7 +97,18 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
     await settled(page);
     await shot("reject");
+    // One that fails says what failed and what to do, and the report stays.
+    const at = `**/api/feedback/${damaged}`;
+    await page.route(at, (route) => route.fulfill({ status: 500, json: { error: "The decision couldn't be saved: another program uses the file. Nothing was changed." } }));
     await page.waitForTimeout(600); // a press at once is taken for the second of a double-click
+    await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
+    await panel(page).getByRole("alert").filter({ hasText: "Not rejected. The decision couldn't be saved: another program uses the file. Nothing was changed. Try again in a moment." }).waitFor();
+    assert.equal(fs.existsSync(folder(damaged)), true);
+    await page.unroute(at);
+    await settled(page);
+    await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
+    await panel(page).getByText("Delete this report for good?", { exact: false }).waitFor();
+    await page.waitForTimeout(600);
     await panel(page).getByRole("button", { name: "Reject", exact: true }).click();
     await page.getByText("Report rejected", { exact: true }).waitFor();
     await panel(page).waitFor({ state: "detached" });

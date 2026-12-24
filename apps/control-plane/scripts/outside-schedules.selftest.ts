@@ -143,7 +143,7 @@ if (child) {
     let tools = await read();
     assert.deepEqual(Object.values(tools).map((t) => [t.tool, t.state, t.schedules.length]), [["claude-code", "unreadable", 2], ["codex", "unreadable", 2], ["t3", "unreadable", 0]]);
     assert.match(tools["claude-code"]!.reason!, /damaged/);
-    assert.match(tools.codex!.reason!, /database of Codex can't be read \(file is not a database\).*of Codex aren't in a form/);
+    assert.match(tools.codex!.reason!, /database of Codex can't be read: the file is damaged\..*of Codex aren't in a form/);
     for (const t of Object.values(tools)) assert.ok(!t.reason!.includes(path.basename(root)), "no path");
 
     // Newer forms of each store.
@@ -447,7 +447,7 @@ if (child) {
       assert.equal(run.status, 0, run.stderr);
       return Object.values(JSON.parse(run.stdout) as Awaited<ReturnType<typeof read>>);
     };
-    const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /EACCES/.test(t.reason ?? "")]);
+    const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /isn.t allowed to read it/.test(t.reason ?? "")]);
     // A folder of each.
     assert.deepEqual(refused([{ op: "readdir", match: "claude-code-sessions" }, { op: "readdir", match: "codex/automations" }, { op: "openSync", match: "t3/userdata" }]),
       [["unreadable", 0, true], ["unreadable", 1, true], ["unreadable", 0, true]]);

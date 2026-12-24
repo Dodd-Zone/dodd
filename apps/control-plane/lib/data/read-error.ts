@@ -18,6 +18,13 @@ export function why(err: unknown): string {
 /** The same for a reason that a package gives as text: "EACCES: permission denied, open 'C:\\…'". */
 export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+): .*/s, "the system says $1");
 
+/** What stopped a write, in words; nothing for a code that says no more to a person. */
+const STOPPED: Record<string, string> = {
+  EACCES: "Dodd isn't allowed to write there", EPERM: "Dodd isn't allowed to write there", EROFS: "the folder can only be read", EBUSY: "another program uses the file", ENOSPC: "the disk is full",
+};
+/** The same in a sentence that a store ends with the code: "The report couldn't be saved (ENOSPC)." */
+export const inWords = (text: string): string => text.replace(/ \((E[A-Z]+)\)/g, (_, code: string) => (Object.hasOwn(STOPPED, code) ? `: ${STOPPED[code]}` : ""));
+
 /** Why a change could not be written, for the page. The whole message goes into the log. */
 export const cantWrite = (what: string, err: unknown): string => `${what} can't be written now${ofSystem(err) ? ` (${codeOf(err)})` : ""}. Try again.`;
 
