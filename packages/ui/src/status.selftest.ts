@@ -36,7 +36,8 @@ test('Status: every state on the component list, drawn with the eight glyphs, a 
   assert.equal(eight.size, 8);
   for (const [tone, glyph] of [['healthy', 'done'], ['active', 'running'], ['attention', 'late'], ['off', 'skipped']] as const) assert.equal(drawing(statusHtml(tone)), drawing(statusHtml(glyph)), tone);
   assert.equal(drawing(statusHtml('protected')), iconSvg('lock'));
-  assert.match(statusHtml('unknown'), /<span data-part="glyph" aria-hidden="true">\?<\/span>/);
+  assert.match(statusHtml('unknown'), /<span data-part="glyph" aria-hidden="true"><svg /, 'a drawing, as every other state has: no character');
+  assert.ok(!eight.has(drawing(statusHtml('unknown'))), 'its own drawing');
   assert.ok(!statusHtml('attention').includes(iconSvg('alert-triangle')), 'attention is the circle, not the triangle');
 });
 

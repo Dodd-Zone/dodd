@@ -20,6 +20,7 @@ import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity
 import { whyUnread } from "@/lib/pages/unread";
 import { firstNames } from "@/lib/pages/words";
 import { buildProjects, projectOfKey, type ProjectCard } from "@/lib/projects-model";
+import { NOT_COUNTED, pausedLine } from "@/lib/review-paused";
 import { classifyItem, readItems, type ItemScan } from "@/lib/scan";
 import { missionHomes } from "@/lib/ties";
 
@@ -74,13 +75,16 @@ function waitingIn(counted: Counts | null, shut: string | null | undefined, lost
   const unread = counted?.unread.filter((u) => OF_PROJECTS.has(u.source) && !u.elsewhere) ?? [];
   const failed = !counted || counted.total.waiting.now === null ? "What waits for you can't be read." : shut;
   const rows = new Map(counted?.projects.map((p) => [p.key, p.waiting]));
+  // A damaged record of approvals stops the count itself: a Retry can't help, and Review has the way out.
+  const paused = pausedLine("activation", true);
+  const said = ({ reason }: { reason: string }) => (reason === paused ? `${NOT_COUNTED}: ${reason}` : reason);
   return {
-    why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
+    why: failed ? [failed] : [...new Set(unread.map(said))],
     of: (key: string): Pick<ProjectCard, "questions" | "atLeast" | "waitingUnread"> => {
       if (failed) return { questions: null, waitingUnread: [failed] };
       const found = rows.get(key)?.now ?? 0;
       // The row's own `partial` also counts a question of another project.
-      const why = [...unread.filter((u) => mayLack(u, key)), ...lost.filter((q) => !q.project || q.project === key).map((q) => ({ reason: q.why }))].map((u) => u.reason);
+      const why = [...unread.filter((u) => mayLack(u, key)).map(said), ...lost.filter((q) => !q.project || q.project === key).map((q) => q.why)];
       return { questions: found || !why.length ? found : null, ...(why.length ? { atLeast: true, waitingUnread: why } : {}) };
     },
   };

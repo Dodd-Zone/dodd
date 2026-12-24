@@ -297,7 +297,7 @@ try {
     put(deep.root, "content/projects/sample/a/b/c/d/e/beyond.md", "depth marker");
     const depthLimit = deep.service.search({ project: "AA", query: "depth marker" });
     assert.deepEqual(depthLimit.results.map(({ source }) => source.path), ["projects/sample/a/b/c/d/within.md"]);
-    assert.equal(depthLimit.discoveryTruncated, true);
+    assert.equal(depthLimit.discoveryTruncated, false, "a folder too deep on purpose is no limit that was reached");
     const large = at("discover-project-byte-limit");
     for (let i = 0; i < 33; i++) put(large.root, `content/projects/sample/item-${i}.md`, "x".repeat(4096));
     const byteLimit = large.service.get("AA");
@@ -329,6 +329,13 @@ try {
     assert.deepEqual(x.service.get("BB").sources.filter((s) => s.origin === "frontmatter").map((s) => s.id), ["2026-01-01-beta"]);
     error(() => x.service.read({ project: "BB", sourceId: "2026-01-01-alpha" }), "source_unavailable");
     assert.equal(x.service.validate().discovered, 3);
+    assert.equal(a.discoveryTruncated, false);
+    // A mission with folders below the fourth level: they aren't searched, and the list isn't called cut for it.
+    put(x.root, "content/missions/2026-01-01-alpha/a/b/README.md", "---\nproject: AA\n---\n# Deep enough\n");
+    put(x.root, "content/missions/2026-01-01-alpha/a/b/c/README.md", "---\nproject: AA\n---\n# Too deep\n");
+    const deep = x.service.get("AA");
+    assert.deepEqual(deep.sources.filter((s) => s.origin === "frontmatter").map((s) => s.title).sort(), ["Alpha mission", "Deep enough", "First session"]);
+    assert.equal(deep.discoveryTruncated, false);
   });
   test("an explicit registry entry overrides a discovered one for the same path", () => {
     const x = fixture("discover-override"); x.registry.discover = { frontmatter: true };

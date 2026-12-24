@@ -19,5 +19,7 @@ export function pausedWords(kind: PausedKind, damaged: boolean): { title: string
   const { title, none, damaged: broken, effect } = WORDS[kind];
   return { title, why: damaged ? broken : none, effect };
 }
+/** What a project says of its number of waiting items while the damaged record of approvals keeps them from being counted. */
+export const NOT_COUNTED = "What waits for you can't be counted";
 /** The same in one line. */
 export const pausedLine = (kind: PausedKind, damaged: boolean) => { const { title, why, effect } = pausedWords(kind, damaged); return `${title}. ${why} ${effect}`; };

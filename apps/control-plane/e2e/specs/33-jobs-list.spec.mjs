@@ -670,7 +670,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("Some of this page can't be read: Job states and runs").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
-    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
+    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
     await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
     assert.equal(await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), 0, "nobody knows which of them it would be");
