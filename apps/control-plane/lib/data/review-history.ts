@@ -32,7 +32,7 @@ import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import { ADVICE, type ReviewKind } from "@/lib/review-queue";
 import { readUpdate, restoreRefusal } from "@/lib/review-reader";
-import { restoreOffer, toReviewModel } from "@/lib/review-state";
+import { restoreOffer } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
 import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
@@ -192,8 +192,8 @@ function restoreOf(project: string, proposalId: string): { restore?: ReviewResto
     const refused = restoreRefusal(WORKSPACE_ROOT, project, proposalId);
     if (refused?.why === "same") return {};
     if (refused) return { gone: `A restore can't be proposed: ${refused.why === "long" ? `the change back of "${refused.path}" is longer than a review shows. Put its old text back by hand.` : NO_RESTORE[refused.why]}` };
-    const model = toReviewModel(readUpdate(WORKSPACE_ROOT, project, proposalId)), offer = restoreOffer(model);
-    return { restore: offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest } };
+    const offer = restoreOffer(readUpdate(WORKSPACE_ROOT, project, proposalId));
+    return { restore: offer && { ...offer, project, proposalId } };
   } catch {
     return { gone: `A restore can't be proposed: ${NO_RESTORE.unavailable}` };
   }

@@ -220,7 +220,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(page.url(), url()));
   await go(url("?tab=pending"));
-  await eventually(() => assert.equal(new URL(page.url()).pathname, "/review/lessons"));
+  await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("kind") === "lesson");
 });
 
 // Everything the owner could do with a lesson on the page before this one.
@@ -401,7 +401,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       assert.deepEqual(await heads(page), ["Waiting for approval · 10"], "all but the one whose file is not valid now");
       await expectAccessible(page);
       await page.locator(".dodd-page .dodd-alert").getByRole("link", { name: "Review" }).click();
-      await page.waitForURL((u) => u.pathname === "/review/lessons");
+      await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("kind") === "lesson");
     });
     fs.renameSync(folder, path.join(root, "away"));
     fs.writeFileSync(folder, "");

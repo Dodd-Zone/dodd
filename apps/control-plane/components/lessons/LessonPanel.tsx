@@ -25,8 +25,8 @@ function Held({ lesson: { id, state, waits, problem, paused } }: { lesson: Lesso
     : waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then, which is the one shown here."
     : waits ? "This lesson was removed. Sessions get it until you approve that." : null;
   if (!problem && !waiting) return null;
-  // While lessons are paused the whole set is approved at once.
-  const review = <TextLink as={Link} href={paused ? "/review/lessons" : reviewHref("lesson", [id])} kind="more" label="Review" />;
+  // While lessons are paused the whole set is approved at once, in the notice above the list.
+  const review = <TextLink as={Link} href={reviewHref("lesson", paused ? [] : [id])} kind="more" label="Review" />;
   return (
     <div className="dodd-panel-section">
       {problem ? <InlineAlert tone="warning" text={problem} /> : null}

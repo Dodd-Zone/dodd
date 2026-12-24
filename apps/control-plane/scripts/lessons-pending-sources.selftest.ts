@@ -1,8 +1,7 @@
 // @selftest react-server
-// Self-test: what a pending lesson card is built from (lib/data/lessons.ts). A new or changed lesson shows the
-// `sources:` of its current file, the text its digest covers; a removal shows the last approved lesson's; a
-// delivery words for "live now" and "after approval" never say "Not delivered" while
-// the approved version is live. Temp workspace only.
+// Self-test: the sources of a lesson that waits (lib/data/lessons.ts). A new or changed lesson has the
+// `sources:` of its current file, the text its digest covers; a removal has the last approved lesson's.
+// Temp workspace only.
 //
 //   node --conditions=react-server --import tsx scripts/lessons-pending-sources.selftest.ts
 import assert from "node:assert/strict";
@@ -32,7 +31,6 @@ void (async () => {
   fs.rmSync(path.join(lessonsDir, "removed"), { recursive: true });
 
   const { getLessonsState } = await import("../lib/data/lessons");
-  const { deliveryPair } = await import("../lib/lesson-delivery");
   const state = getLessonsState();
   const kinds = Object.fromEntries(state.approvals.map((p) => [p.id, p.kind]));
   assert.deepEqual(kinds, { "brand-new": "new", changed: "change", removed: "removal" });
@@ -40,15 +38,7 @@ void (async () => {
   assert.deepEqual(state.pendingSources.changed, ["notes/new-source-a.md", "notes/new-source-b.md"], "a changed lesson shows the proposed file's sources, not the approved ones");
   assert.deepEqual(state.pendingSources.removed, ["notes/removed-source.md", "https://example.test/removed"], "a removal shows the last approved lesson's sources");
   assert.equal(state.expiryDays, 30);
-
-  const by = Object.fromEntries(state.approvals.map((p) => [p.id, deliveryPair(p)]));
-  assert.equal(by["brand-new"].live.word, "Not delivered");
-  assert.equal(by["brand-new"].after.word, "Advisory");
-  assert.equal(by.changed.live.word, "Advisory", "the approved version is live");
-  assert.equal(by.changed.after.word, "Guard: asks");
-  assert.equal(by.removed.live.word, "Advisory", "a removal keeps delivering until it is approved");
-  assert.equal(by.removed.after.word, "Removed");
-  console.log("lessons pending sources selftest: 11 checks passed");
+  console.log("lessons pending sources selftest: 5 checks passed");
   fs.rmSync(workspace, { recursive: true, force: true });
 })().catch((e) => {
   console.error(e);

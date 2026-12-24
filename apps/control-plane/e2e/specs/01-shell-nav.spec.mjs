@@ -6,7 +6,7 @@ import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const path = (page) => new URL(page.url()).pathname + new URL(page.url()).search;
-const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,.dodd-panel,.dodd-page .rg-inspector,[role=dialog]";
+const DETAIL = ".c-inspector,.dodd-panel,[role=dialog]";
 const NOT_FOUND = /not found|nothing found|no longer|doesn.t exist|does not exist|couldn.t find|could not find|unknown|has no transcript|there is no job/i;
 
 flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
@@ -70,9 +70,9 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
       assert.ok(NOT_FOUND.test(text) && !/Loading NOPE-99/.test(text), `shows: ${text.match(/Loading[^\n]*/)?.[0] ?? "no message"}`);
     }, { timeout: 3000 });
   }, { reason: /shows: / });
-  await bug("B13", "unknown ids on Library, System, Activation and Sessions say so", async () => {
+  await bug("B13", "unknown ids on Library, System, Review and Sessions say so", async () => {
     const silent = [];
-    for (const url of ["/library?item=nope/x.md", "/system?job=nope", "/review/activation?group=nope", "/sessions?id=nope"]) {
+    for (const url of ["/library?item=nope/x.md", "/system?job=nope", "/review/activation?group=nope", "/review?item=lesson:nope", "/sessions?id=nope"]) {
       await go(url);
       const said = await eventually(async () => assert.ok(NOT_FOUND.test((await page.locator("body").innerText()).replace(/Select an item to read/, ""))), { timeout: 3000 }).then(() => true, () => false);
       if (!said) silent.push(url);
