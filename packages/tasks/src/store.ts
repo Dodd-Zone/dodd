@@ -88,6 +88,9 @@ function asWorker(v: unknown): TaskWorker | undefined {
   return { ...(session ? { session } : {}), ...(harness ? { harness } : {}) };
 }
 
+/** There is no such file; on Linux also when a file stands on the way to it. */
+export const isMissing = (e: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "");
+
 export class TaskNotFoundError extends Error {
   constructor(public readonly id: string) {
     super(`no task ${id}`);
@@ -683,6 +686,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return path;
   }
 
+  /** Whether a tasks folder has comments of a task. A folder that refuses to be opened is a fault: `existsSync` takes it for one without them. */
+  function hasComments(base: string, id: string): boolean {
+    try {
+      return readdirSync(join(base, "comments")).includes(basename(commentsOf(base, id)));
+    } catch (e) {
+      if (isMissing(e)) return false;
+      throw e;
+    }
+  }
+
   /** Moves a task and its comments, both or neither: when the comments are refused, the task goes back, so the same can be tried again.
    *  Comments that a move left behind in `to` (versions before this one could) are put in front of these, never written over. */
   function moveTask(id: string, file: string, from: string, to: string): void {
@@ -690,8 +703,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
     mkdirSync(join(to, "comments"), { recursive: true });
     renameSync(join(from, file), join(to, file));
     try {
-      if (!existsSync(comments)) return;
-      if (existsSync(there)) {
+      if (!hasComments(from, id)) return;
+      if (hasComments(to, id)) {
         const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
         writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
         rmSync(there);

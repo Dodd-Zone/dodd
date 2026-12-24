@@ -230,7 +230,8 @@ A question from a task key that Dodd cannot match is refused while a broken file
 - **Delete** moves the task file and its comments to `content/.trash/tasks/`,
   both or neither: when one of the two can't be moved, nothing is, and the
   message says why. Restore does the same. The id and key of a deleted task stay
-  taken, and Tasks, Settings, Trash restores it.
+  taken, and Tasks, Settings, Trash restores it. Comments that 0.65.0 left behind
+  in the trash when it restored a task show on the task again.
 
 **Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
 The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
