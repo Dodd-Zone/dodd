@@ -111,7 +111,7 @@ browser's history ([page-kit.md](dashboard/page-kit.md#tabs-and-back)).
 **Trail.** A page inside another one (a project, a mission, a roadmap, a task's own page, a pack's page, Task settings) has the pages above it, outermost first,
 as links over its title (`Trail.tsx`) in place of the destination's tabs, so such a page needs no "Back to …" link of its own. Where the page
 draws its title itself, the last level is the page's own name. In a window of 1024px or
-less, everything after the second page shortens to "…".
+less, everything after the second page shortens to "…". Where the row is too short, the first levels keep their whole text and the long titles share the rest.
 
 **Phone (760px and below; `app/styles/dodd-phone.css`, component sheet 0009).** No rail. The top bar is
 the page header and draws no search or capture: the mark at the left, the title and its context line at

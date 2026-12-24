@@ -56,7 +56,7 @@ export const P30 = {
           await route.fulfill({ response, body: (await response.text()).replace(/(asOf\\*":\\*")([^"\\]+)/g, (_, name, when) => name + new Date(Date.parse(when) - 6 * 60_000).toISOString()) });
         });
       },
-      expect: [/Updated 6 min ago · stale/, "The due date in the panel shows 24 Dec"],
+      expect: ["Not updated for 6 min", "The due date in the panel shows 24 Dec"],
     },
     "unknown-record": { url: "/system?tab=feedback&report=F-ffffffffffff", expect: "No report called “F-ffffffffffff”. It may have been renamed or deleted." },
     long: {

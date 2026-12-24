@@ -1,9 +1,6 @@
 import type { HTMLAttributes } from "react";
-import { Button, Freshness, Status, elapsed } from "@dodd/ui";
-import { counted } from "@/lib/pages/words";
-
-/** Without a good read for this long the page says so. */
-const LATE_MINUTES = 5;
+import { Button } from "@dodd/ui";
+import { UpdatedLine, isLate } from "@/components/page/UpdatedLine";
 
 /**
  * How old Overview is, for the line beside its title: "Updated 1 min ago", as components/page/PageUpdated.tsx says it on other pages, or
@@ -13,11 +10,11 @@ const LATE_MINUTES = 5;
 export function OverviewUpdated({ asOf, now, timeZone, retrying, onRetry, watch }: {
   asOf: string; now: number; timeZone: string; retrying: boolean; onRetry: () => void; watch: HTMLAttributes<HTMLElement>;
 }) {
-  const age = Math.max(0, Math.floor((now - Date.parse(asOf)) / 60_000));
-  if (age < LATE_MINUTES) return <Freshness updatedAt={asOf} now={now} timeZone={timeZone} exact={false} />;
+  const line = <UpdatedLine asOf={asOf} now={now} timeZone={timeZone} />;
+  if (!isLate(asOf, now)) return line;
   return (
     <span className="dodd-overview-late" {...watch}>
-      <Status kind="attention" label={`Not updated for ${age < 1440 ? elapsed(asOf, now) : counted(Math.floor(age / 1440), "day")}`} />
+      {line}
       <Button variant="quiet" busy={retrying} busyLabel="Retrying…" onClick={onRetry}>Retry</Button>
     </span>
   );

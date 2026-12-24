@@ -285,6 +285,17 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.equal(await width(), 208);
 });
 
+flow("shell.line", {}, async ({ page, go }) => {
+  // The line beside the title is one text: a time in it has the font and the colour of its words.
+  for (const url of ["/system", "/system?tab=feedback"]) {
+    await go(url);
+    const time = page.locator(".topbar p time").first();
+    await time.waitFor();
+    const [mine, line] = await time.evaluate((el) => [el, el.closest(".dodd-freshness, p")].map((x) => { const s = getComputedStyle(x); return [s.fontFamily, s.fontSize, s.color].join(" | "); }));
+    assert.equal(mine, line, url);
+  }
+});
+
 flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {
   // At 768 search drops its word and keeps its name, Capture keeps its word; a short title is not cut.
   await go("/tasks/settings");

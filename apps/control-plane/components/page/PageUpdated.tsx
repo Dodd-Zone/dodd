@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Freshness } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { UpdatedLine } from "./UpdatedLine";
 import type { Loading } from "./use-page-view";
 import { useLastView } from "./use-last-view";
 import { sameDashboard, useRefresh } from "./use-refresh";
@@ -12,7 +12,7 @@ const MINUTE = 60_000;
 /**
  * "Updated 1 min ago", for the line beside a page's title, on a page whose data changes without an event that says so. It is read again
  * every minute while the page is visible, and at once when the page is visible again after longer than that. What the browser holds
- * (focus, scroll, typed text, what is open) stays. While the dashboard doesn't answer, or a new build does, the line grows old.
+ * (focus, scroll, typed text, what is open) stays. While the dashboard doesn't answer, or a new build does, the line says for how long.
  */
 export function PageUpdated({ view }: { view?: Loading<object> }) {
   const [, refresh] = useRefresh();
@@ -42,5 +42,5 @@ export function PageUpdated({ view }: { view?: Loading<object> }) {
   }, [view]);
 
   if (!asOf) return "\u00a0";
-  return <Freshness updatedAt={asOf} now={Math.max(tick, Date.parse(asOf))} timeZone={timeZone} exact={false} staleAfter={5} />;
+  return <UpdatedLine asOf={asOf} now={Math.max(tick, Date.parse(asOf))} timeZone={timeZone} />;
 }
