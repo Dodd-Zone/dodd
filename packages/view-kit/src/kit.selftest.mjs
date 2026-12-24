@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { kitAssets } from "./index.mjs";
 
@@ -73,7 +74,8 @@ await check("every element builds from realistic markup, and author strings stay
   const title = doc.querySelector(".dk-title");
   assert.equal(title.children.length, 0, "a title attribute is text, never markup");
   assert.match(title.textContent, /^Atlas <img/);
-  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent.trim(), "✓ Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill").textContent, "Active");
+  assert.equal(doc.querySelector("dodd-header .dk-pill .dk-glyph[aria-hidden=true] svg path").getAttribute("d"), "M4.5 8.5l2.5 2.5 4.5-5.5", "a sign beside the word");
   assert.equal(doc.querySelectorAll(".dk-stat").length, 2);
   assert.equal(doc.querySelector(".dk-stat[data-tone=warn] dd").textContent, "4");
   const bar = doc.querySelector("[role=progressbar]");
@@ -232,6 +234,62 @@ await check("empty and broken markup builds without throwing", async () => {
 await check("kit.js evaluates no string and writes no markup from data", () => {
   for (const banned of [/\beval\s*\(/, /\bnew\s+Function\b/, /\bFunction\s*\(/, /\.innerHTML\b/, /\.outerHTML\b/, /insertAdjacentHTML/, /document\.write/, /setTimeout\s*\(\s*["'`]/, /setInterval\s*\(\s*["'`]/, /\bimport\s*\(/, /\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /localStorage|sessionStorage|document\.cookie/, /\.src\s*=|setAttribute\(\s*["']on/]) {
     assert.doesNotMatch(js, banned, `kit.js must not contain ${banned}`);
+  }
+});
+
+const ui = (name) => readFileSync(new URL(`../../ui/src/${name}`, import.meta.url), "utf8");
+const block = /\/\* tokens:start \*\/([\s\S]*?)\/\* tokens:end \*\//.exec(css)[1];
+const declared = (source) => [...source.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]);
+
+await check("the defaults are the tokens of @dodd/ui, and every other name points at one of them", () => {
+  const tokens = new Map(declared(ui("tokens/tokens.css").split("@media")[0]));
+  const own = declared(block);
+  const copied = own.filter(([name]) => name.startsWith("--dodd-"));
+  assert.ok(copied.length > 40, `${copied.length} copied`);
+  for (const [name, value] of copied) assert.equal(value.toLowerCase(), tokens.get(name)?.replace(/var\((--[\w-]+)\)/g, (all, to) => tokens.get(to) ?? all).toLowerCase(), name);
+  for (const [name, value] of own) {
+    if (name.startsWith("--dodd-") || name === "color-scheme") continue;
+    assert.match(value, /^var\(--[\w-]+\)$/, `${name} has no value of its own`);
+  }
+  // Nothing outside the block writes a corner, a text size or a colour by hand.
+  const rest = css.replace(block, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(rest, /border(?:-[a-z]+)*-radius\s*:\s*[1-9]/, "a corner comes from a token");
+});
+
+await check("signs are drawings, those of @dodd/ui, and no character stands for one", () => {
+  const theirs = ui("status/glyphs.ts") + ui("icons/data.generated.ts");
+  const drawn = [...js.slice(js.indexOf("var RING"), js.indexOf("function number(")).matchAll(/path\("([^"]+)"\)/g)].map((m) => m[1]);
+  const own = ["M8 9l4 -4l4 4", "M8 15l4 4l4 -4"];
+  assert.ok(drawn.length > 12, `${drawn.length} paths`);
+  for (const d of drawn.filter((d) => !own.includes(d))) assert.ok(theirs.includes(d), `not a drawing of @dodd/ui: ${d}`);
+  assert.match(ui("status/glyphs.ts"), /\['cx', '8'\], \['cy', '8'\], \['r', '5\.25'\]/, "the ring");
+  assert.match(js, /cx: 8, cy: 8, r: 5\.25/);
+  assert.doesNotMatch(js + css, /[←-⇿■-◿✓✔✕✖✗✘]/u, "no arrow, tick, cross or shape character");
+});
+
+await check("no coloured bar at a left edge; a step and a callout say their state by sign and word", async () => {
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /border-(left|inline-start)|box-shadow\s*:[^;]*inset/);
+  const tones = ["ok", "warn", "danger", "info", "muted"];
+  const { doc } = await frame(`<dodd-steps><li data-state="done">A</li><li data-state="current">B</li><li>C</li></dodd-steps>${tones.map((t) => `<dodd-callout tone="${t}">x</dodd-callout>`).join("")}`);
+  const steps = [...doc.querySelectorAll(".dk-step")];
+  // Two parts, as before: a report that carries its own copy of the older styles lays them out in two columns.
+  assert.deepEqual(steps.map((s) => s.children.length), [2, 2, 2]);
+  assert.deepEqual(steps.map((s) => s.querySelector(".dk-step-state").textContent), ["Done", "In progress", "To do"]);
+  const drawing = (node) => node.querySelector(".dk-glyph svg").innerHTML;
+  assert.equal(new Set(steps.map(drawing)).size, 3);
+  const callouts = [...doc.querySelectorAll("dodd-callout")];
+  assert.equal(new Set(callouts.map(drawing)).size, 5);
+  assert.deepEqual(callouts.map((c) => c.querySelector(".dk-spoken").textContent), ["OK: ", "Warning: ", "Error: ", "Note: ", "Note: "]);
+  assert.deepEqual(callouts.map((c) => c.children.length), [2, 2, 2, 2, 2]);
+});
+
+await check("text has 4.5:1 on every surface it stands on", () => {
+  const value = new Map(declared(block));
+  const hex = (name) => { const v = value.get(name); const to = /^var\((--[\w-]+)\)$/.exec(v); return to ? hex(to[1]) : v; };
+  const light = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(hex(a)), light(hex(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const surface of ["--surface-0", "--surface-1", "--surface-2", "--surface-3", "--dodd-color-sidebar"]) {
+    for (const ink of ["--fg", "--fg-2", "--fg-3", "--ok", "--warn", "--danger", "--info", "--accent"]) assert.ok(ratio(ink, surface) >= 4.5, `${ink} on ${surface}: ${ratio(ink, surface).toFixed(2)}`);
   }
 });
 

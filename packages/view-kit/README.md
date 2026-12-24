@@ -24,9 +24,16 @@ the bridge); this package is the kit half.
   whitespace, control character or backslash becomes a `navigate` message, anything else is dropped.
   `dodd.action` rejects at once with `too-large` (the 64 KiB limit is in UTF-8 bytes), `unsendable` (the
   input has no JSON form) or `no-host`; a refusal from the host carries its own `code`.
-- `kit.css` reads the dashboard's semantic tokens (`--surface-*`, `--fg*`, `--accent`,
-  `--project-accent`, status colours). Its `:where(:root)` block only fills in tokens a document
-  does not define. Dark only.
+- **The look is that of `@dodd/ui`.** `kit.css` carries a copy of its tokens (`--dodd-*`) in a
+  `:where(:root)` block, and `src/kit.selftest.mjs` fails when one of them is not the value in
+  `packages/ui/src/tokens`, or when a sign in `kit.js` is not its drawing. The names a report or the
+  workspace stylesheet may set (`--surface-*`, `--fg*`, `--accent`, `--project-accent`, the status
+  colours, `--font-*`, `--space-*`, `--text-*`, `--radius`) point at those tokens. The block only
+  fills in what a document does not define. Dark only.
+- **A report's own plain markup** gets the same heading, code and `pre` look, and below 761 px a wide
+  `<table>` scrolls in its own box. These rules give way to any style of the report.
+- A state is a sign and a word, never a colour or a bar alone: a step, a status and a callout have
+  their own drawing, and a callout says its tone to a screen reader.
 - `kitAssets()` returns `{ js, css, jsHash }`; `jsHash` is `sha256-<base64>`, to be quoted in
   `script-src`.
 
@@ -42,6 +49,6 @@ the bridge); this package is the kit half.
 | `dodd-cols` | `count="1\|2\|3"` |
 | `dodd-widget` | `label`, `value`, `unit`, `status`, `updated`, `state="ok\|loading\|invalid\|revoked"` |
 
-Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a glyph and a word. The host
+Tones are `ok`, `warn`, `danger`, `info`, `muted`; each is shown as a drawing with its word (a callout's word is for screen readers). The host
 page supplies `<main>` (axe's only finding on a kit-only document is the missing landmark).
 Test: `pnpm --filter @dodd/view-kit selftest`.

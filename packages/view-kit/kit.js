@@ -28,7 +28,25 @@
   var VERSION = "view/1";
   var MAX_MESSAGE = 64 * 1024;
   var ACTION_WAIT_MS = 120000;
-  var TONES = { ok: "✓", warn: "!", danger: "✕", info: "i", muted: "○" };
+  var TONES = { ok: "done", warn: "late", danger: "failed", info: "running", muted: "todo" };
+  var SPOKEN = { ok: "OK: ", warn: "Warning: ", danger: "Error: ", info: "Note: ", muted: "Note: " };
+  // The drawings of @dodd/ui: its status glyphs (a 16 grid) and its icons (a 24 grid). kit.selftest.mjs compares them.
+  var RING = ["circle", { cx: 8, cy: 8, r: 5.25 }];
+  var DOT = { fill: "currentColor", stroke: "none" };
+  function path(d) { return ["path", { d: d }]; }
+  var GLYPHS = {
+    done: [path("M4.5 8.5l2.5 2.5 4.5-5.5")],
+    late: [RING, path("M8 4.75V8.5"), ["circle", Object.assign({ cx: 8, cy: 11, r: 0.75 }, DOT)]],
+    failed: [path("M5 5l6 6M11 5l-6 6")],
+    running: [["circle", Object.assign({ cx: 8, cy: 8, r: 3 }, DOT)]],
+    todo: [RING],
+  };
+  var ICONS = {
+    warning: [path("M12 9v4"), path("M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"), path("M12 16h.01")],
+    ascending: [path("M4 6l7 0"), path("M4 12l7 0"), path("M4 18l9 0"), path("M15 9l3 -3l3 3"), path("M18 6l0 12")],
+    descending: [path("M4 6l9 0"), path("M4 12l7 0"), path("M4 18l7 0"), path("M15 15l3 3l3 -3"), path("M18 6l0 12")],
+    unsorted: [path("M8 9l4 -4l4 4"), path("M8 15l4 4l4 -4")], // the kit's own: a column that can be ordered
+  };
   var root = document.documentElement;
   var counter = 0;
   var pending = new Map();
@@ -43,6 +61,24 @@
     return node;
   }
   function attr(node, name) { return (node.getAttribute(name) || "").trim(); }
+  function drawing(name) {
+    var own = Object.prototype.hasOwnProperty.call(GLYPHS, name);
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var look = { width: 16, height: 16, viewBox: own ? "0 0 16 16" : "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": own ? 1.5 : 2.25, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
+    Object.keys(look).forEach(function (key) { svg.setAttribute(key, String(look[key])); });
+    (own ? GLYPHS[name] : ICONS[name]).forEach(function (shape) {
+      var node = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", shape[0]));
+      Object.keys(shape[1]).forEach(function (key) { node.setAttribute(key, String(shape[1][key])); });
+    });
+    return svg;
+  }
+  /** The sign beside a word; the word says the same, so the sign is hidden from assistive technology. */
+  function sign(name) {
+    var node = h("span", "dk-glyph");
+    node.setAttribute("aria-hidden", "true");
+    node.appendChild(drawing(name));
+    return node;
+  }
   function number(value, fallback) {
     var n = parseFloat(value);
     return isFinite(n) ? n : fallback;
@@ -54,8 +90,8 @@
     var t = tone(toneName) || "muted";
     var node = h("span", "dk-pill");
     node.setAttribute("data-tone", t);
-    node.appendChild(h("span", "dk-glyph", TONES[t])).setAttribute("aria-hidden", "true");
-    node.appendChild(document.createTextNode(" " + (word || t)));
+    node.appendChild(sign(TONES[t]));
+    node.appendChild(document.createTextNode(word || t));
     return node;
   }
 
@@ -203,6 +239,10 @@
     var cell = row.cells[index];
     return cell ? cell.textContent.trim() : "";
   }
+  function mark(th, name) {
+    var button = th.querySelector(".dk-sort");
+    if (button) button.replaceChild(drawing(name), button.lastChild);
+  }
   define("dodd-table", function (el) {
     var table = el.querySelector("table");
     if (!table || !table.tBodies.length) return;
@@ -239,12 +279,14 @@
       heads.forEach(function (th, index) {
         var button = h("button", "dk-sort", th.textContent.trim());
         button.type = "button";
+        button.appendChild(drawing("unsorted"));
         th.textContent = "";
         th.appendChild(button);
         button.addEventListener("click", function () {
           var next = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
-          heads.forEach(function (other) { other.removeAttribute("aria-sort"); });
+          heads.forEach(function (other) { other.removeAttribute("aria-sort"); mark(other, "unsorted"); });
           th.setAttribute("aria-sort", next);
+          mark(th, next);
           var sign = next === "ascending" ? 1 : -1;
           var rows = Array.prototype.slice.call(body.rows);
           rows.sort(function (a, b) {
@@ -301,6 +343,7 @@
   });
 
   var STEP_WORD = { done: "Done", current: "In progress", todo: "To do" };
+  var STEP_SIGN = { done: "done", current: "running", todo: "todo" };
   define("dodd-steps", function (el) {
     var steps = Array.prototype.slice.call(el.children);
     var list = h("ol", "dk-steps");
@@ -308,7 +351,9 @@
       var state = Object.prototype.hasOwnProperty.call(STEP_WORD, attr(step, "data-state")) ? attr(step, "data-state") : "todo";
       var item = list.appendChild(h("li", "dk-step"));
       item.setAttribute("data-state", state);
-      item.appendChild(h("span", "dk-step-state", STEP_WORD[state]));
+      var said = item.appendChild(h("span", "dk-step-state"));
+      said.appendChild(sign(STEP_SIGN[state]));
+      said.appendChild(document.createTextNode(STEP_WORD[state]));
       var text = item.appendChild(h("div", "dk-step-body"));
       while (step.firstChild) text.appendChild(step.firstChild);
     });
@@ -323,8 +368,9 @@
     while (el.firstChild) body.appendChild(el.firstChild);
     el.setAttribute("role", "note");
     el.setAttribute("data-tone", kind);
-    el.appendChild(h("span", "dk-glyph", TONES[kind])).setAttribute("aria-hidden", "true");
+    el.appendChild(sign(kind === "warn" ? "warning" : TONES[kind]));
     var text = el.appendChild(h("div", "dk-callout-text"));
+    text.appendChild(h("span", "dk-spoken", SPOKEN[kind]));
     if (heading) text.appendChild(h("p", "dk-callout-title", heading));
     text.appendChild(body);
   });
