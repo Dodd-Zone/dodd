@@ -3,6 +3,8 @@
 // Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
 // and the notice has a visible way in.
 import assert from "node:assert/strict";
+import { expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -64,6 +66,38 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await again;
   await closed();
   await eventually(async () => assert.equal(await count(`E2E lost ${stamp}`), 1, "sent once more, it is saved once"));
+});
+
+flow("capture.back", { kinds: ["phone"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await escapeIsBack(page);
+  const at = page.url();
+  // With the box empty, then with words in it. The key is hidden from the page, so the browser makes its own close
+  // request of it, as Android does of Back. The words are there again the next time.
+  const tab = page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i });
+  for (const words of ["", "Ask the bank"]) {
+    await tab.click();
+    await page.locator("#capture-text").fill(words);
+    await page.keyboard.press("Escape");
+    await page.locator("#capture").waitFor({ state: "detached" });
+    assert.equal(page.url(), at);
+    await eventually(async () => assert.ok(await tab.evaluate((el) => el === document.activeElement), "focus is back on the Capture tab"));
+  }
+  await tab.click();
+  assert.equal(await page.locator("#capture-text").inputValue(), "Ask the bank");
+});
+
+flow("capture.touch", { kinds: ["phone", "tablet"] }, async ({ page, kind, go }) => {
+  // A tablet has the top bar, only a phone has the tabs.
+  const phone = kind === "phone";
+  await go("/tasks");
+  await (phone ? page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }) : page.getByRole("button", { name: "Capture", exact: true })).click();
+  await page.locator("#capture-text").waitFor();
+  await expectTargets(page, { scope: "#capture" });
+  if (!phone) return;
+  // On a phone "Save" goes over the whole width, as the box above it.
+  const width = async (part) => (await page.locator(part).boundingBox()).width;
+  assert.ok((await width("#capture-submit")) >= (await width("#capture-text")) - 2, "Save is as wide as the box");
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
