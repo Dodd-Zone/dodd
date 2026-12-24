@@ -5,7 +5,7 @@
 // pages after the first are read as of the first one's time, so "Show more" neither repeats nor skips a row.
 
 import { createHash } from "node:crypto";
-import { dueOver, type ActivityEvent, type DueMove } from "./activity.ts";
+import { dueMove, dueOver, type ActivityEvent, type DueMove } from "./activity.ts";
 import { cutAtWord, plainWords, plainWordsOfCut } from "./excerpt.ts";
 
 export const FEED_TYPES = ["task", "mission", "roadmap", "review", "inbox", "session", "job", "release"] as const;
@@ -90,13 +90,6 @@ const STATUS_KINDS = new Set(["task.status", "mission.status", "roadmap.step"]);
 /** One word of an older note line: "title", "content" or a property's name. A rename holds spaces. */
 const NOTE_PART = /^[a-z][a-z0-9_-]*$/i;
 
-/** The dates of a due date that moved; a line that says them in another way says nothing. */
-function dueOf({ due }: ActivityEvent): DueMove | undefined {
-  if (!due || typeof due !== "object") return undefined;
-  const { from, to } = due;
-  return (from === null || typeof from === "string") && (to === null || (typeof to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(to) && Number.isFinite(Date.parse(to)))) ? { from, to } : undefined;
-}
-
 /** What changed, where the line says it: a status from one to another, or the fields that were edited. */
 function changeOf(e: ActivityEvent): FeedChange {
   const detail = typeof e.detail === "string" ? e.detail : "";
@@ -107,7 +100,7 @@ function changeOf(e: ActivityEvent): FeedChange {
   }
   if (e.kind === "task.edited") {
     const fields = detail ? detail.split(", ") : [];
-    const due = fields.includes("due") ? dueOf(e) : undefined;
+    const due = fields.includes("due") ? dueMove(e.due) : undefined;
     return fields.length ? { fields, ...(due ? { due } : {}) } : null;
   }
   if (e.kind !== "inbox.edited") return null;

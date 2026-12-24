@@ -199,9 +199,12 @@ function withRest(parts: Part[], { title }: FeedRow): Part[] {
   return parts;
 }
 
-/** What happened, in one plain sentence. `packs`: what the packs call themselves, by their name in the updater's files, as on the page Versions. */
-export function sentence(row: FeedRow, packs?: Record<string, string>): Part[] {
+function partsOf(row: FeedRow, packs?: Record<string, string>): Part[] {
   const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : ({ title }: FeedRow) => [title];
-  return withRest(say(row, packs).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text), row);
+  return say(row, packs).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text);
 }
 export const plain = (parts: readonly Part[]) => parts.map((p) => p.text).join("");
+/** What happened, in one plain sentence. `packs`: what the packs call themselves, by their name in the updater's files, as on the page Versions. */
+export const sentence = (row: FeedRow, packs?: Record<string, string>): Part[] => withRest(partsOf(row, packs), row);
+/** Its words alone, for the search: it reads every row, and measuring the long titles is slow. */
+export const wordsOf = (row: FeedRow, packs?: Record<string, string>): string => plain(partsOf(row, packs));

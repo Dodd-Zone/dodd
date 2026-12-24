@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stateDirOf as workspaceStateDir } from "@dodd/core-lib/legacy-names";
+import { isCalendarDate } from "./derive.ts";
 
 const actorStorage = new AsyncLocalStorage<{ actor: string; via?: "mcp" }>();
 
@@ -32,6 +33,12 @@ export function enterRequest(ownPage: boolean): void {
 }
 
 export interface DueMove { from: string | null; to: string | null }
+/** The due date before and after, each a day of the calendar or null for none. Undefined for anything else: a file or a line edited by hand can hold any text. */
+export function dueMove(value: unknown): DueMove | undefined {
+  const { from, to } = (value ?? {}) as Record<string, unknown>;
+  const isDay = (day: unknown): day is string | null => day === null || (typeof day === "string" && isCalendarDate(day));
+  return isDay(from) && isDay(to) ? { from, to } : undefined;
+}
 /** The due date over two edits, the older one first: from before the first to after the last. Undefined where an edit of it doesn't say its dates, as those of older versions don't. */
 export function dueOver(older: { fields: readonly string[]; due?: DueMove }, newer: { fields: readonly string[]; due?: DueMove }): DueMove | undefined {
   if (!newer.fields.includes("due")) return older.due;
@@ -59,7 +66,7 @@ export interface ActivityEvent {
   captured?: string;
   /** inbox.edited: what changed, as a list: "name", "title", "text", "property:<name>". */
   fields?: string[];
-  /** task.edited, when `detail` has "due": the due date before and after, null for none. */
+  /** task.edited, when `detail` has "due": the due date before and after, null for none. Left out when the one before was no day. */
   due?: DueMove;
   /** task.status: what each status counted as when it changed. */
   categories?: { from?: string; to?: string };
@@ -126,6 +133,7 @@ export function readActivity(stateDir: string, q: ActivityQuery = {}): ActivityE
         const ev = JSON.parse(raw) as ActivityEvent;
         if (typeof ev.at !== "string" || typeof ev.kind !== "string" || ev.at < since) continue;
         if (q.kinds?.length && !q.kinds.some((k) => ev.kind.startsWith(k))) continue;
+        if ("due" in ev && !(ev.due = dueMove(ev.due))) delete ev.due;
         events.push(ev);
       } catch {
         /* a torn or hand-edited line */

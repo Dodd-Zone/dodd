@@ -13,7 +13,7 @@ import { getJobsService } from "@/lib/jobs";
 import { packStates } from "@/lib/pack-state";
 import { directChild, inboxItemName } from "@/lib/safe-slug";
 import { NONE } from "@/lib/filter-params";
-import { MOST, plain, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
+import { MOST, readFeedAddress, sentence, SENTENCES, wordsOf, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
 import { streamAnchor } from "@/lib/roadmap-view";
 import { repoName } from "../../../../ops/scripts/lib/versions.mjs";
@@ -158,8 +158,8 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
   const values = readFeedAddress(projects, address);
   let packs: Record<string, string> | undefined;
   // Only a release names packs.
-  const say = (row: Omit<FeedRow, "project">) => sentence({ ...row, project: null }, row.event === "release.installed" ? (packs ??= packNames()) : undefined);
-  const { rows, next, unread } = await loadFeed({ ...values, since: values.since || null, limit: Math.min(MOST, Number(values.limit)) } as FeedQuery, (row) => plain(say(row)));
+  const packsFor = ({ event }: Pick<FeedRow, "event">) => (event === "release.installed" ? (packs ??= packNames()) : undefined);
+  const { rows, next, unread } = await loadFeed({ ...values, since: values.since || null, limit: Math.min(MOST, Number(values.limit)) } as FeedQuery, (row) => wordsOf({ ...row, project: null }, packsFor(row)));
   const partial = new Map(unread.map(({ source, reason }) => [source, reason]));
   const name = (source: string, reason: string) => { if (!partial.has(source)) partial.set(source, reason); };
   for (const source of broken) name(source, "Not all of it can be read, so the Project filter may miss some.");
@@ -174,7 +174,7 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
         const source = STORES[row.event.slice(0, row.event.indexOf("."))] ?? row.type;
         name(source, "It can't be read, so some rows don't lead to their record.");
       }
-      return { id: row.id, at: row.at, type: row.type, say: say(row), who: row.who, by: row.whoLabel, href };
+      return { id: row.id, at: row.at, type: row.type, say: sentence(row, packsFor(row)), who: row.who, by: row.whoLabel, href };
     }),
     projects,
     read: JSON.stringify(values),

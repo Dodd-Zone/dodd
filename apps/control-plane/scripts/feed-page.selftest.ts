@@ -43,7 +43,7 @@ test("what the Feed page says", async (t) => {
   const tasks = await import("@dodd/tasks");
   const { updateRoadmapStep } = await import("@dodd/roadmaps");
   const { loadFeedPage } = await import("../lib/pages/feed");
-  const { plain, readFeedAddress, sentence, SENTENCES } = await import("../lib/pages/feed-words");
+  const { plain, readFeedAddress, sentence, SENTENCES, wordsOf } = await import("../lib/pages/feed-words");
   const { renamedQuery } = await import("../lib/old-addresses");
   const { recheckContributions } = await import("../lib/data/contributions");
   const at = { contentDir: path.join(ws, "content"), stateDir: path.join(ws, ".dodd") };
@@ -265,6 +265,7 @@ test("what the Feed page says", async (t) => {
       [phone("mission.status", `ATLAS-7 ${long}`), '"ATLAS-7 A title that goes on for', '…" changed its status'], // a key at its beginning belongs to the title of a mission
     ]) assert.ok(said!.startsWith(begins!) && said!.endsWith(ends!) && said!.length <= 73, said);
     assert.equal(say("task.edited", `T-0007 ${long}`, edited), `T-0007 "${long}" changed: notes`, "the whole sentence is there");
+    assert.equal(wordsOf(made("task.edited", `T-0007 ${long}`, edited)), `T-0007 "${long}" changed: notes`, "the search reads all of it");
     assert.equal(phone("inbox.archived", long, { detail: "The same words stand in another note that is older than this one" }), 'Note archived "A title that goes on for…": The same words stand in another note that is older than this one');
     const longer = `${long}, although nobody asked for them`;
     assert.equal(middle("task.edited", `T-07 ${long}`, edited), `T-07 "${long}" changed: notes`, "it fits into a list of middle width");

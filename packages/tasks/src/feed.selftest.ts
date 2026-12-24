@@ -75,7 +75,7 @@ check("a due date that moved has its dates, over a burst from the first to the l
   assert.deepEqual(change(edit("08:59:00", "title"), second), { fields: ["title", "due"], due: { from: "2026-12-22", to: "2026-12-24" } });
   assert.deepEqual(change(first, edit("09:03:00", "due", { from: "2026-12-22", to: null })), { fields: ["due", "notes"], due: { from: "2026-12-20", to: null } });
   assert.deepEqual([change(first, edit("09:03:00", "due")), change(edit("08:59:00", "due"), second)], [{ fields: ["due", "notes"] }, { fields: ["due"] }], "one of the two is a line of an older version");
-  for (const odd of ["2026-12-24", null, {}, { from: null }, { from: null, to: "soon" }, { from: 1, to: "2026-12-24" }, { from: null, to: "2026-13-41" }]) assert.deepEqual(change(edit("09:00:00", "due", odd)), { fields: ["due"] }, JSON.stringify(odd));
+  for (const odd of ["2026-12-24", null, {}, { from: null }, { from: null, to: "soon" }, { from: 1, to: "2026-12-24" }, { from: null, to: "2026-13-41" }, { from: "soon", to: "2026-12-24" }, { from: "", to: "2026-12-24" }, { from: "2026-12-20", to: "2026-02-30" }, { from: "2026-13-41", to: null }]) assert.deepEqual(change(edit("09:00:00", "due", odd)), { fields: ["due"] }, JSON.stringify(odd));
   assert.deepEqual(change(edit("09:00:00", "notes", { from: null, to: "2026-12-24" })), { fields: ["notes"] });
 });
 
