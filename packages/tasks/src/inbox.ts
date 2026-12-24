@@ -5,7 +5,7 @@
 // inbox holds only what is still to triage.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -408,8 +408,9 @@ const ARCHIVED_ID = /^inbox\/triaged\/\d{4}-\d{2}\/([^/\\]+\.md)$/;
 /** A note that was archived and became nothing: its file, its name and what stands in it. One that became tasks or a document is their record, so it is refused. */
 function archivedNote(contentDir: string, archivedId: string): { name: string; file: string; data: Record<string, unknown>; body: string } {
   const name = ARCHIVED_ID.exec(archivedId)?.[1];
-  const file = join(contentDir, ...archivedId.split("/"));
-  if (!name || !existsSync(file)) throw new InboxNoteNotFoundError(archivedId);
+  // Joined before it is resolved: resolve() alone reads "C:x.md" on Windows as "x.md", another note.
+  const root = resolve(contentDir, "inbox", "triaged"), file = resolve(join(contentDir, ...archivedId.split("/")));
+  if (!name || !file.startsWith(root + sep) || !existsSync(file)) throw new InboxNoteNotFoundError(archivedId);
   const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
   if (Array.isArray(data.became) && data.became.length) throw new InboxNoteInvalidError("this note became a task, so it stays with the processed ones");
   if (data.filed_as) throw new InboxNoteInvalidError("this note was filed as something else, so it stays with the processed ones");

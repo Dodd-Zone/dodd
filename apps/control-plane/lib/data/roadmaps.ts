@@ -20,7 +20,8 @@ const refused = (error: string | undefined) => /^(?:Could not parse [^:]+: )?E[A
 /** Nothing says why a roadmap's project can't be read. It is only the damage in its own files when all of them can be opened and none names a
  *  mission: a repair gives them a new date. Else a file was refused, or a mission is damaged, which nothing here watches. */
 function damagedItself(slug: string): boolean {
-  const dir = path.join(CONTENT_ROOT, "roadmaps", slug);
+  const root = path.resolve(CONTENT_ROOT, "roadmaps"), dir = path.resolve(root, slug);
+  if (!dir.startsWith(root + path.sep)) return false;
   try {
     const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(?:ya?ml|json|md)$/i.test(e.name));
     return files.every((e) => !/\bmissions?\b/.test(fs.readFileSync(path.join(e.parentPath, e.name), "utf8")));

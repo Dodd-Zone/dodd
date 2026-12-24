@@ -35,6 +35,7 @@ process.env.DODD_HOME = ws;
 async function main() {
 const { GET: itemsGet } = await import("../app/api/items/render/route");
 const { GET: reportsGet } = await import("../app/api/reports/render/route");
+const { POST: readPost } = await import("../app/api/reports/read/route");
 const { POST: pausePost } = await import("../app/api/jobs/pause/route");
 const { getJobsService } = await import("../lib/jobs");
 
@@ -107,6 +108,13 @@ r = await call(reportsGet, "reports", "job/2026-11/r.log");
 check("reports: a .log file is refused with 400", r.status === 400, String(r.status));
 r = await call(reportsGet, "reports", "../missions/m1/secret.json");
 check("reports: traversal is refused (403)", r.status === 403, String(r.status));
+for (const id of [".", "job/.."]) {
+  r = await call(reportsGet, "reports", id);
+  check(`reports: the folder of the reports itself ("${id}") is no report (400)`, r.status === 400, String(r.status));
+  const marked = await readPost(new Request("http://127.0.0.1/api/reports/read", { method: "POST", body: JSON.stringify({ id }) }));
+  const { error } = (await marked.json()) as { error?: string };
+  check(`reports/read: nor can it be marked ("${id}")`, marked.status === 500 && /^Its file can't be written: /.test(error ?? ""), `${marked.status} ${error}`);
+}
 r = await call(reportsGet, "reports", "job/2026-11/missing.md");
 check("reports: a missing .md is 404", r.status === 404, String(r.status));
 if (linked) {
