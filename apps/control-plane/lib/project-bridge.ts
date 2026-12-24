@@ -34,13 +34,13 @@ export function readyWithNonce(data: unknown, nonce: string): boolean {
 }
 
 /** A frame message the host accepts, or null. Size, source and origin are checked by the caller. */
-export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action"; height?: number; fills?: boolean; href?: string; action?: string; input?: unknown } | null {
+export function bridgeMessage(data: unknown): { id: string; type: "ready" | "resize" | "navigate" | "action"; height?: number; href?: string; action?: string; input?: unknown } | null {
   if (!data || typeof data !== "object") return null;
   const d = data as Record<string, unknown>;
   if (d.dodd !== BRIDGE_VERSION || typeof d.id !== "string" || d.id.length > 100) return null;
   switch (d.type) {
     case "ready": return { id: d.id, type: "ready" };
-    case "resize": return typeof d.height === "number" && Number.isFinite(d.height) ? { id: d.id, type: "resize", height: d.height, fills: d.fills === true } : null;
+    case "resize": return typeof d.height === "number" && Number.isFinite(d.height) ? { id: d.id, type: "resize", height: d.height } : null;
     case "navigate": return typeof d.href === "string" ? { id: d.id, type: "navigate", href: d.href } : null;
     // Only the action name and its input pass; a confirmation, route, method or header the frame adds is dropped.
     case "action": return typeof d.action === "string" && d.action.length <= 64 ? { id: d.id, type: "action", action: d.action, input: d.input ?? null } : null;

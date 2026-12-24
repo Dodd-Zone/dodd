@@ -181,7 +181,6 @@ async function main() {
     for (const ok of ["/projects/ATLAS?tab=weekly", "/tasks?task=T-0001", "/missions", "/roadmaps/v052", "/library?tab=lessons", "/review"]) assert.equal(navigationTarget(ok)?.kind, "dashboard", ok);
     for (const approval of ["/review/activation?group=x", "/review?tab=history", "/review/updates?project=ATLAS&proposalId=x", "/library/lessons?tab=pending", "/review/lessons?lesson=x", "/projects/ATLAS?tab=access", "/projects/BOREAL?tab=access", "/projects/ATLAS?tab=settings", "/projects/ATLAS?tab=configuration"]) assert.equal(navigationTarget(approval), null, approval);
     for (const bad of ["/api/lessons", "javascript:alert(1)", "//evil.test", "/projects/ATLAS?tab=access&x=1", "http://example.test/", `https://u:${"p"}@example.test/`, "/settings"]) assert.notEqual(navigationTarget(bad)?.kind, "dashboard", bad);
-    for (const fills of [true, "yes"]) assert.deepEqual(bridgeMessage({ dodd: "view/1", id: "1", type: "resize", height: 9, fills }), { id: "1", type: "resize", height: 9, fills: fills === true });
     assert.equal(navigationTarget("https://example.test/a?b=1")?.kind, "external");
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
   });

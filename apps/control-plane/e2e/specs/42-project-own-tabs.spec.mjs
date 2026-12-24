@@ -48,11 +48,6 @@ const settled = (page) => page.waitForTimeout(600);
 let touched = 0;
 /** Makes the open page read again, as any changed task does. */
 const elsewhere = () => put("content/tasks/T-9990-elsewhere.md", `---\nid: T-9990\ntitle: Changed elsewhere ${++touched}\nstatus: todo\nowner: me\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n`);
-/** How tall the frame is, and what is in it. */
-const heights = async (page) => {
-  const it = await inside(page).locator("html").evaluate((e) => ({ view: innerHeight, body: Math.ceil(e.getBoundingClientRect().height) }));
-  return { ...it, window: page.viewportSize().height };
-};
 const heading = (page) => inside(page).getByRole("heading", { level: 1 });
 
 flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
@@ -90,65 +85,6 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   await page.getByRole("button", { name: "Reload" }).click();
   await eventually(async () => assert.equal(await inside(page).locator("html").getAttribute("data-kept"), null, "Reload loads it anew"));
   await heading(page).waitFor();
-});
-
-flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
-  const shows = async (title, more) => {
-    put(REPORT, report(title, more));
-    await go(url("audit"));
-    await heading(page).waitFor();
-  };
-  await shows("A short one", "<details><summary>More</summary><div style='height:900px'></div></details>");
-  await eventually(async () => { const { view, body, window } = await heights(page); assert.ok(view === body && body < window * 0.7, `${view} for ${body} of ${window}`); });
-  const { body: short } = await heights(page);
-  for (const [open, tall] of [[true, 900], [false, 0]]) {
-    await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, open);
-    await eventually(async () => { const { view } = await heights(page); assert.ok(Math.abs(view - short - tall) < 8, `open ${open}: ${view} from ${short}`); });
-  }
-  await shows("A long one", "<div style='height:4000px'></div>");
-  await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && body > 4000, `${view} for ${body}`); });
-
-  // It opens in a movement: each answer of the page comes when it has grown again.
-  for (const time of [".1s", ".2s", ".5s"]) {
-    await shows("A moving one", `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'><div style='height:1800px'></div></div>`);
-    for (const [on, tall] of [[true, 1800], [false, 0]]) {
-      await inside(page).locator("#c").setChecked(on);
-      await page.waitForTimeout(900);
-      await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && (tall ? view > tall : view < 900), `${time}, ${on}: ${view} for ${body}`); });
-    }
-  }
-
-  // Placed against the window, it counts in no box around it.
-  await shows("A placed one", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>");
-  await eventually(async () => assert.equal((await heights(page)).view, 1500));
-
-  // These take their height from the window, so they get a window's height, and the bar over them stays in sight.
-  for (const more of ["<div style='min-height:100vh'></div>", "<div style='position:fixed;inset:0;overflow:auto'><div style='height:2000px'></div></div>", "<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'><div style='height:2000px'></div></div>"]) {
-    await shows("As tall as its window", more);
-    let last;
-    await eventually(async () => {
-      const { view, window } = await heights(page), before = last;
-      last = view;
-      assert.ok(view === before && view < window && view > window * 0.6, `${view} of ${window}, before ${before}`);
-    });
-    const size = page.viewportSize();
-    await page.setViewportSize({ ...size, height: size.height + 200 });
-    await eventually(async () => assert.equal((await heights(page)).view, last + 200));
-    await page.setViewportSize(size);
-    await eventually(async () => assert.equal((await heights(page)).view, last));
-  }
-  // Something in it opens and closes: it is as tall as that, and then as its window again.
-  for (const own of ["body{min-height:100vh}", "html,body{height:100%}"]) {
-    await shows("A window with a fold", `<style>${own}</style><details><summary>More</summary><div style='height:1800px'></div></details>`);
-    await page.waitForTimeout(300);
-    const { view: first, window } = await heights(page);
-    assert.ok(first < window && first > window * 0.6, `${own}: ${first} of ${window}`);
-    for (const open of [true, false]) {
-      await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, open);
-      await eventually(async () => { const { view } = await heights(page); assert.ok(open ? view > 1800 : view === first, `${own}, open ${open}: ${view}, ${first} at first`); });
-    }
-  }
-  await shot("as-tall-as-its-window");
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
@@ -381,18 +317,6 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
     return route.fulfill({ json: sent.at(-1).confirm ? { ok: true, result: {} } : QUESTION });
   });
   await go(url("app"));
-  // An app is never lower than the window, whenever it draws itself. It grows with what is in it.
-  const drawn = (html) => inside(page).locator("main").evaluate((e, now) => { const more = e.querySelector("#more") ?? e.appendChild(Object.assign(document.createElement("div"), { id: "more" })); more.innerHTML = now; }, html);
-  const start = (await heights(page)).view;
-  assert.ok(start > 320 && start < page.viewportSize().height, `an app of a few words is ${start} high`);
-  for (const [html, high] of [["<div style='height:3000px'></div>", (view) => view > 3000], ["", (view) => view === start], ["<div style='height:100vh'></div>", (view) => view === start], ["<div style='position:fixed;inset:0'></div>", (view) => view === start]]) {
-    await drawn(html);
-    await eventually(async () => { const { view } = await heights(page); assert.ok(high(view), `${view} for ${html}, ${start} at first`); });
-    await page.waitForTimeout(300);
-    const { view } = await heights(page);
-    assert.ok(high(view), `it stays: ${view} for ${html}`);
-  }
-  await drawn("");
   // Its script presses the button, and nobody else did.
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).evaluate((e) => e.click());
   await inside(page).getByText("Answer: needs-input").waitFor();

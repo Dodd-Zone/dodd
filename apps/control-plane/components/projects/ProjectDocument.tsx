@@ -94,8 +94,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   /** When a request was refused, because the owner had pressed nothing in the frame yet. */
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Of the document; an app is never lower than the window. null: it takes what it is given, so it gets the window's height, less what stands over it. */
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState(480);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
   const [ready, setReady] = useState(false);
@@ -201,12 +200,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
       }
       const m = bridgeMessage(event.data);
       if (!m || m.type === "ready") return;
-      if (m.type === "resize") {
-        const now = frame.current;
-        // As tall as the frame that it was given: it takes the next one too.
-        if (m.fills || (now?.style.height === "" && Math.abs(m.height! - now.clientHeight) < 2)) setHeight(null);
-        else setHeight(Math.max(120, Math.min(20000, Math.round(m.height!))));
-      }
+      if (m.type === "resize") setHeight(Math.max(120, Math.min(20000, Math.round(m.height!))));
       else if (m.type === "navigate") {
         const target = navigationTarget(m.href);
         // Another tab of this project takes the place of this one, as in the tab strip: Back leaves the project.
@@ -273,7 +267,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
-          style={height === null ? undefined : { height }}
+          style={{ height }}
           data-tab={tab}
           onLoad={() => {
             if (!mounted) return;
