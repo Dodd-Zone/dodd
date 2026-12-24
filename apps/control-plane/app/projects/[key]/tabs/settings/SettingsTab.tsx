@@ -14,11 +14,12 @@ import type { TabProject } from "@/lib/pages/project-tab";
 import type { Issue, ProjectSettingsForm, SavedProjectSettings } from "@/lib/project-settings-form";
 import { AppAccess } from "./AppAccess";
 import { draftOf, NAMES, refusalOf, saveOf, untouched, type Draft } from "./form";
+import { Folders } from "./Folders";
 import { LogoField } from "./LogoField";
 import { Places } from "./Places";
 import { RemoveProject } from "./RemoveProject";
 import { ToAnchor } from "./ToAnchor";
-import { useNewest } from "./use-newest";
+import { useNewest } from "@/components/page/use-newest";
 import type { SettingsView } from ".";
 
 const STATUS = [{ value: "active", label: "Active" }, { value: "paused", label: "Paused" }, { value: "archived", label: "Archived" }];
@@ -118,7 +119,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
           </FormSection>
         ) : null}
 
-        <Places form={form} />
+        {file ? <Places form={form} /> : <Folders project={project} folders={form.folders ?? []} onSaved={setForm} />}
         {access ? (
           <section id="pj-access" className="dodd-pj-access dodd-focus" aria-label="App access" tabIndex={-1}>
             <AppAccess project={project} access={access} />

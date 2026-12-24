@@ -13,7 +13,7 @@ import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, closedApp, nextGrant, type AccessRow } from "@/lib/project-access";
 import type { ReadCapabilities } from "@/lib/project-app-api";
-import { useNewest } from "./use-newest";
+import { useNewest } from "@/components/page/use-newest";
 
 /** `waits`: another change is being saved. Without `onSend` it is only shown. */
 function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow; app: string; version: string; busy: boolean; waits: boolean; onSend?: () => void }) {
