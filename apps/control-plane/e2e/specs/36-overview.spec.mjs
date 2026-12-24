@@ -87,9 +87,11 @@ flow("overview.page", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.match(await rowsOf(page, "projects").first().innerText(), /ATLAS[\s\S]*Payments platform/);
   assert.equal(await part(page, "projects").getByRole("link", { name: "and 4 quieter projects" }).getAttribute("href"), "/projects");
   assert.ok((await rowsOf(page, "coming").allInnerTexts()).some((t) => t.includes("Roadmap step: Multi-currency settlement cutover")));
-  assert.match(await part(page, "health").innerText(), /45 of 47 ok in 24h[\s\S]*Nightly review[\s\S]*Usage report[\s\S]*Check result[\s\S]*3 current/);
+  assert.match(await part(page, "health").innerText(), /45 of 48 ok in 24h[\s\S]*Nightly review[\s\S]*Usage report[\s\S]*Check result[\s\S]*Link check · failed (yesterday )?\d\d:\d\d, ok since[\s\S]*3 current/);
+  assert.equal(await part(page, "health").locator(".dodd-run-dots").getAttribute("aria-label"), "The last run of each job, 4 runs: 2 ok, 1 failed, 1 degraded");
+  assert.match(await part(page, "health").getByRole("link", { name: /^Nightly review/ }).getAttribute("href"), /^\/system\?job=nightly-review&run=\d+$/, "the failure leads to its run");
   assert.doesNotMatch(await part(page, "health").innerText(), /degraded/i);
-  for (const [name, href] of [["All upcoming", "/tasks?due=week"], ["All activity", "/activity?since=24h"]]) assert.equal(await page.getByRole("link", { name }).getAttribute("href"), href);
+  for (const [name, href] of [["Tasks due this week", "/tasks?due=week"], ["All activity", "/activity?since=24h"]]) assert.equal(await page.getByRole("link", { name }).getAttribute("href"), href);
   const shown = await rowsOf(page, "done").evaluateAll((all) => all.filter((e) => e.checkVisibility()).length);
   assert.ok(phone ? shown === 4 : shown > 4, `${shown} entries of what was finished`);
   await expectAccessible(page);
@@ -135,6 +137,18 @@ flow("overview.widths", desktop, async ({ page, go }) => {
       await expectNotClipped(page);
       const over = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main")].map((e) => e.scrollWidth - e.clientWidth)));
       assert.ok(over < 1, `${name} at ${width}px scrolls sideways by ${over}px`);
+      const edges = await page.evaluate(() => {
+        const bar = document.querySelector(".topbar"), room = parseFloat(getComputedStyle(bar).paddingInlineEnd);
+        const [b, top] = [bar, document.querySelector(".dodd-overview > [data-part='top']")].map((e) => e.getBoundingClientRect());
+        return [top.left - b.left - room, b.right - room - top.right];
+      });
+      assert.ok(edges.every((e) => Math.abs(e) < 1), `${name} at ${width}px begins and ends with the top bar: ${edges}`);
+    }
+    // Side by side, the names, numbers and lines stand on one line, whatever is written under a number.
+    for (const width of [800, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const tops = await page.locator(".dodd-overview .dodd-metric").evaluateAll((all) => all.map((e) => ["[data-part='label']", "[data-part='value']", ".dodd-sparkline"].map((s) => Math.round(e.querySelector(s).getBoundingClientRect().top))));
+      assert.deepEqual(width < 1280 ? [tops[1], tops[3]] : tops.slice(1), width < 1280 ? [tops[0], tops[2]] : [tops[0], tops[0], tops[0]], `${name} at ${width}px`);
     }
     // The names of the numbers stay on one line, also just above and below where they change from two by two to four in a row.
     for (const width of [1025, 1100, 1240, 1241, 1279, 1280, 1500, 1501]) {
@@ -306,7 +320,7 @@ flow("overview.unread", { server: "empty" }, async ({ page, go, shot }) => {
     await part(page, "top").getByText("Some of this page can't be read: Backups").waitFor();
     await shot("unread");
     assert.equal(await page.locator(".dodd-overview .dodd-alert").count(), 1, "the other parts stay");
-    assert.match(await part(page, "health").innerText(), /45 of 47 ok/);
+    assert.match(await part(page, "health").innerText(), /45 of 48 ok/);
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no full path");
     await expectAccessible(page);
     fs.writeFileSync(backup, good);

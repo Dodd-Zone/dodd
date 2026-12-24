@@ -52,7 +52,7 @@ async function read(key: string) {
 type Answer = Awaited<ReturnType<typeof read>>;
 const PARTS = ["facts", "figures", "missions", "ties"] as const;
 
-const ONE = "2026-01-01-one", TWO = "2026-01-02-two", OTHER = "2026-01-03-other";
+const ONE = "2026-01-01-one", TWO = "2026-01-02-two", OTHER = "2026-01-03-other", LOOSE = "2026-01-04-loose";
 
 async function main() {
   put("dodd.config.yaml", "moduleRoots: []\n");
@@ -67,6 +67,7 @@ async function main() {
   mission(ONE, "AA");
   mission(TWO, "AA", "on-hold");
   mission(OTHER, "BB");
+  mission(LOOSE, "");
   put("content/roadmaps/plan/roadmap.json", { title: "Plan", project: "AA", status: "active" });
   const steps = (slug: string, ...status: string[]) => put(`content/roadmaps/plan/streams/${slug.slice(11)}.json`, { mission: slug, phases: [{ id: "1", title: "One", items: status.map((s, i) => ({ id: `${s}${i}`, title: s, status: s })) }] });
   steps(ONE, "done", "doing", "dropped");
@@ -74,7 +75,7 @@ async function main() {
 
   const tasks = await import("@dodd/tasks");
   const stateDir = at(".dodd"), store = tasks.openTaskStore({ contentDir: at("content"), stateDir });
-  const late = store.create({ title: "Late", project: "AA", due: "2026-01-05", links: [`[[${ONE}]]`] });
+  const late = store.create({ title: "Late", project: "AA", due: "2026-01-05", links: [`[[${ONE}]]`, `[[${LOOSE}]]`] });
   store.create({ title: "Open", project: "AA" });
   store.update(store.create({ title: "Finished", project: "AA" }).id, { status: "done" });
   store.update(store.create({ title: "Dropped", project: "AA" }).id, { status: "dropped" });
@@ -132,7 +133,7 @@ async function main() {
     assert.deepEqual(progress(ONE), { total: 2, done: 1, running: 1, waiting: 0, blocked: 0 });
     assert.equal(progress(TWO).total, 0);
     assert.deepEqual([whole.ties.waiting.map((w) => w.title), whole.ties.working.map((a) => a.session)], [["About Late?"], ["agent-0001"]]);
-    assert.deepEqual(Object.keys(whole.ties.missions), [ONE]);
+    assert.deepEqual(Object.keys(whole.ties.missions).sort(), [ONE, LOOSE], "also of a mission without a project that one of its tasks names");
   });
   await check("the parts of its Overview", () => {
     const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;

@@ -14,7 +14,7 @@ import type { InstallStatus, MigrationRow, PackRelease, ReleaseCheckRepo } from 
 import type { PackStateRow } from "../lib/pack-state";
 import type { VersionsPage } from "../lib/pages/versions";
 import type { UpdateHistoryRow } from "../lib/update-history";
-import { fileProblemInWords, invalidInWords } from "../lib/format/invalid-file";
+import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/format/invalid-file";
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
@@ -223,12 +223,34 @@ test("why a file is not valid, in a sentence", () => {
   assert.equal(list("moduleRoots: Invalid input: expected array, received number"), '"moduleRoots" has to be a list, and it is a number.');
   assert.equal(list("name: Invalid input: expected string, received undefined", 'mode: Invalid option: expected one of "a"|"b"'), '"name" is missing; "mode" has to be one of a, b.');
   assert.match(list("a: x", "b: x", "c: x", "d: x")!, /; and 1 more\.$/);
+  assert.equal(list('(root): Unrecognized key: "a"'), '"a" is no setting that this core knows.');
+  assert.equal(list('(root): Unrecognized keys: "a", "b"'), '"a", "b" are no settings that this core knows.');
   assert.equal(invalidInWords("Cannot read C:\\x: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.", "the place, and never the line");
   assert.equal(invalidInWords("needs core >=9"), null, "that is about something else");
   // The parser has messages without a place, and one ends with the value of a setting.
   assert.equal(fileProblemInWords("Unresolved alias (the anchor must be set before the alias): made-up-value"), "It is not valid YAML.");
   assert.equal(invalidInWords("manifest is not valid YAML: Unresolved alias: made-up-value"), "It is not valid YAML.");
   assert.equal(fileProblemInWords("Cannot read: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.");
+  // A message of the parser that begins like the schema's, with the line of the file below it.
+  const escape = 'Invalid escape sequence \\q at line 3, column 11:\n\n  token: "\\qmade-up-value"\n          ^^\n';
+  for (const said of [escape, escape.replace(" at line 3, column 11", ""), escape.replace(" at line 3, column 11", "").replace("  token", "  - token")]) {
+    for (const words of [invalidInWords(said) ?? "", fileProblemInWords(said) ?? "", withoutContent(said)]) assert.doesNotMatch(words, /made-up-value/, said);
+  }
+  assert.equal(fileProblemInWords(escape), "It is not valid YAML at line 3, column 11.");
+  for (const heading of ["Invalid job config at C:/x/config.yaml", "Invalid job definition at C:/x/config.yaml", "Invalid module manifest at C:/x/dodd.module.yaml"]) assert.equal(fileProblemInWords(`${heading}:\n  - name: Invalid input: expected string, received undefined`), '"name" is missing.', heading);
+  // Any other reader: its own sentence stays, what the parser adds goes.
+  assert.equal(withoutContent("The manifest is not valid YAML: Unresolved alias (the anchor must be set before the alias): made-up-value"), "The manifest is not valid YAML.");
+  assert.equal(withoutContent("pack manifest is invalid (dodd.pack.yaml is not valid YAML: Unresolved alias: made-up-value)"), "pack manifest is invalid (dodd.pack.yaml is not valid YAML).", "a bracket that was opened is closed");
+  assert.equal(withoutContent("The manifest is not valid YAML: Missing closing quote at line 2, column 5"), "The manifest is not valid YAML at line 2, column 5.");
+  for (const text of ['{"a": made-up-value}', '{"a":"b" made-up-value}', "made-up-value", "{", '{"a":"made-up-value']) {
+    try {
+      JSON.parse(text);
+      assert.fail(text);
+    } catch (err) {
+      assert.equal(withoutContent((err as Error).message), "It is not valid JSON.", (err as Error).message);
+    }
+  }
+  for (const other of ["Command failed: git status", "EACCES: permission denied, open 'C:/x'", "It is not valid YAML at line 4, column 7.", "It is not valid JSON."]) assert.equal(withoutContent(other), other);
   for (const own of ["module 'tools' needs core >=9.0.0, this core is 0.65.0: skipped", "job 'digest' is also defined at C:/x; the first one wins", "module folder 'a' does not match its manifest name 'b'", "EACCES: permission denied, open 'C:/x'"]) assert.equal(fileProblemInWords(own), null, own);
 });
 
@@ -343,6 +365,6 @@ test("the list as it is drawn", async () => {
   assert.doesNotMatch(most, /Show \d/);
   const raw = "spawn C:/x/pnpm.exe ENOENT";
   const folded = history([attempt(1, { outcome: "failed", reason: "The update failed. Its receipt has the details." })], 1, { "dashboard:a-1": [{ label: "Error", value: raw }] });
-  assert.match(folded, /<summary[^>]*>[\s\S]*Details of the last attempt from the dashboard[\s\S]*<\/summary>[\s\S]*spawn C:\/x/, "the updater's own words are under a fold");
+  assert.match(folded, /<summary[^>]*>[\s\S]*Details of this attempt from the dashboard[\s\S]*<\/summary>[\s\S]*spawn C:\/x/, "the updater's own words are under a fold");
   assert.ok(!folded.split("<details")[0]!.includes(raw));
 });

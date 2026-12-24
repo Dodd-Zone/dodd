@@ -13,7 +13,7 @@ import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, r
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
@@ -49,6 +49,15 @@ let touched = 0;
 /** Makes the open page read again, as any changed task does. */
 const elsewhere = () => put("content/tasks/T-9990-elsewhere.md", `---\nid: T-9990\ntitle: Changed elsewhere ${++touched}\nstatus: todo\nowner: me\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n`);
 const heading = (page) => inside(page).getByRole("heading", { level: 1 });
+const tab = async (page, id) => {
+  await page.getByRole("navigation", { name: /: tabs$/ }).locator(`a[href$="?tab=${id}"]`).click();
+  await page.waitForURL(new RegExp(`tab=${id}$`));
+};
+/** To another page, from which Back comes to this tab. */
+const leave = async (page, phone) => {
+  await page.locator(phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]').click();
+  await page.waitForURL("**/review");
+};
 
 flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
   if (phone) await page.setViewportSize({ width: 360, height: 780 });
@@ -88,7 +97,7 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
-flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
+flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
   const same = async (title) => {
     await eventually(async () => assert.equal(await heading(page).innerText(), title));
     await body(page).locator("[data-part='facts'] code").filter({ hasText: createHash("sha256").update(fs.readFileSync(path.join(ws, REPORT))).digest("hex") }).waitFor({ state: "attached" });
@@ -102,9 +111,12 @@ flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
   await page.waitForTimeout(500);
   assert.equal(looks.length, 0, "a report that comes as it was read is not read twice");
 
-  // While the owner is on another tab.
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
-  await page.waitForURL(/tab=missions/);
+  // While the owner is on another tab, and on another page.
+  await tab(page, "missions");
+  put(REPORT, report("Payments audit, read again"));
+  await tab(page, "audit");
+  await same("Payments audit, read again");
+  await leave(page, phone);
   put(REPORT, report("Payments audit, corrected", "<script>draw()</script>"));
   await page.goBack();
   await same("Payments audit, corrected");
@@ -125,6 +137,31 @@ flow("own.report-version", { server: "empty" }, async ({ page, go }) => {
   release();
   await same("Payments audit, final");
   assert.equal(await alert(page, "This report has a script of its own").count(), 0);
+  await page.unroute("**/documents/audit*");
+
+  // It changes and is then as it was, just while its frame is on the way: a new frame, and nobody waits for the refused one.
+  let refused = 0;
+  await page.route("**/documents/audit*", async (route) => {
+    if (refused) return route.continue();
+    put(REPORT, report("Something else"));
+    const answer = await route.fetch();
+    refused = answer.status();
+    put(REPORT, report("Payments audit, final"));
+    await route.fulfill({ response: answer });
+  });
+  await page.getByRole("button", { name: "Reload" }).click();
+  await eventually(() => assert.equal(refused, 409));
+  await same("Payments audit, final");
+
+  // A notice that came up while the owner was on another page.
+  await page.locator(phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]').click();
+  await page.waitForURL("**/review");
+  put("content/_kit/dodd-kit.css", "@import 'x.css';");
+  try {
+    await page.goBack();
+    await alert(page, "The kit stylesheet tries to load a file and was not used.").waitFor();
+    await same("Payments audit, final");
+  } finally { fs.rmSync(path.join(ws, "content/_kit"), { recursive: true }); }
 });
 
 flow("own.report-fails", desktop, async ({ page, go, shot }) => {
@@ -168,7 +205,13 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   approveApp(ws);
   elsewhere();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk"));
-  assert.equal(await body(page).getByRole("link", { name: "Review access" }).count(), 1, "the access stands there once");
+  assert.equal(await body(page).getByRole("link", { name: "App access" }).getAttribute("href"), "/projects/ATLAS?tab=settings#pj-access");
+  const may = body(page).locator(".dodd-disclosure").filter({ hasText: "What it may do" });
+  await may.getByText("0 of 3 granted").waitFor();
+  await may.locator("summary").press("Enter");
+  assert.match((await may.innerText()).replace(/\s+/g, " "), /Read project tasks See the open and finished tasks of this project\. Not granted/);
+  await expectAccessible(page);
+  await shot("app");
 
   // Another version waits: the approved one goes on. Once it is approved the open page takes it, and blames nobody.
   put(`${APP}/index.html`, app("Payout desk 2"));
@@ -190,9 +233,8 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await heading(page).waitFor();
   assert.equal(await body(page).locator("[data-fallback]").count(), 0);
 
-  // Approved on another device while the owner is on another tab.
-  await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Missions", exact: true }).click();
-  await page.waitForURL(/tab=missions/);
+  // Approved on another device while the owner is on another page.
+  await leave(page, false);
   put(`${APP}/index.html`, app("Payout desk 3"));
   approveApp(ws);
   await page.goBack();
@@ -205,6 +247,29 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await refused.waitFor();
   assert.equal(await refused.getByRole("link", { name: "App access" }).getAttribute("href"), "/projects/ATLAS?tab=settings#pj-access");
   await inside(page).getByText("Answer: out-of-scope").waitFor();
+  // It is said until the owner grants just that, in another tab of the browser.
+  const settings = await page.context().newPage();
+  for (const [title, left] of [["Send requests", 1], ["Read project tasks", 0]]) {
+    await settings.goto(`${url("settings")}#pj-access`);
+    await settle(settings);
+    const row = settings.locator("#pj-access").getByRole("listitem").filter({ hasText: title });
+    await row.getByRole("button", { name: `Grant selected capabilities: ${title}` }).press("Enter");
+    await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
+    await row.getByText("Granted", { exact: true }).waitFor();
+    elsewhere();
+    await may.getByText(`${2 - left} of 3 granted`).waitFor();
+    assert.equal(await refused.count(), left, title);
+  }
+  await settings.close();
+  // What was granted can't be read.
+  const file = path.join(ws, ".dodd/project-grants.json"), good = fs.readFileSync(file);
+  fs.writeFileSync(file, "{");
+  try {
+    elsewhere();
+    await may.getByText("Can't be read", { exact: true }).waitFor();
+    await may.getByText("What was granted can't be read. Until that is repaired the app may do nothing.").waitFor({ state: "attached" });
+    await shot("app-unread");
+  } finally { fs.writeFileSync(file, good); }
 
   // It leaves its page: closed, and Retry really starts it again.
   await inside(page).getByRole("button", { name: "Open the bank's page" }).click();
@@ -248,6 +313,14 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   assert.deepEqual(await page.evaluate(() => window.opened), ["https://example.com/statements"]);
   if (!fs.existsSync(path.join(ws, ".dodd", "activation"))) approveApp(ws);
 
+  // Another version takes the question away, and the page says so.
+  await inside(page).getByRole("link", { name: "Another link" }).click();
+  await dialog(page).waitFor();
+  put(REPORT, report("Payments audit, corrected"));
+  elsewhere();
+  await page.getByText("Payments audit has changed, so its question is gone. Nothing was sent.").waitFor();
+  assert.equal(await dialog(page).count(), 0);
+
   // A request that leaves this PC goes only after Send, and an answer always comes back.
   const sent = [];
   await page.route("**/app/actions", (route) => {
@@ -280,4 +353,27 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await dialog(page).getByRole("button", { name: "Send" }).click();
   await inside(page).getByText("Answer: done").waitFor();
   assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest]);
+
+  // The first press of all in a page just opened, right on the button that sends. It was a double click: the second one hits what is beside the
+  // question or its cross in the moment it opens, and counts for nothing.
+  await go(`${dashboard.base}/review`);
+  await go(url("app"));
+  await heading(page).waitFor();
+  await page.evaluate(() => new MutationObserver((_, seen) => {
+    const spots = document.querySelectorAll("dialog [data-part='scrim'], dialog [data-part='actions'] button");
+    if (!spots.length) return;
+    seen.disconnect();
+    window.hit = spots.length;
+    for (const spot of spots) spot.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  }).observe(document.body, { childList: true, subtree: true }));
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).click({ delay: 100 });
+  await dialog(page).waitFor();
+  assert.equal(await page.evaluate(() => window.hit), 2);
+  await settled(page);
+  assert.equal(await dialog(page).count(), 1, "it still asks");
+  // Back leaves the page and its question, and nothing goes out.
+  await page.goBack();
+  await page.waitForURL("**/review");
+  await dialog(page).waitFor({ state: "detached" });
+  assert.deepEqual(sent.map((s) => s.confirm ?? null), [null, null, QUESTION.digest, null]);
 });

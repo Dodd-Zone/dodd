@@ -1,19 +1,4 @@
-/* The button that copies the command to go on with a session (CopyResume.tsx), and the text that SafeMarkdown.tsx draws. */
-
-/* The copy-resume square: quiet until the row is hovered or focused. */
-.ss-copy {
-  position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center;
-  border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface-1); color: var(--fg-3);
-  cursor: pointer; opacity: 0; transition: opacity 0.12s, color 0.12s, border-color 0.12s;
-}
-.ss-copy:focus-visible, .ss-copy[data-state] { opacity: 1; }
-.ss-copy:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
-.ss-copy[data-state="copied"] { color: var(--ok); border-color: var(--ok); }
-.ss-copy[data-state="failed"] { color: var(--danger); border-color: var(--danger); }
-.ss-copy:disabled { cursor: not-allowed; opacity: 0.35; }
-@media (hover: none) { .ss-copy { opacity: 1; } }
-.ss-copy-btn { display: inline-flex; align-items: center; gap: 6px; }
-.ss-copy-btn[data-state="copied"] { color: var(--ok); border-color: var(--ok); }
+/* The text that SafeMarkdown.tsx draws. */
 
 /* ---- Text from outside (SafeMarkdown.tsx) ---- */
 .tx { font-size: 13px; line-height: 1.6; color: var(--fg); overflow-wrap: anywhere; }
@@ -44,8 +29,6 @@
    Atlas / Coral overrides (design bundle: screens.css, "sessions"). The
    legacy page rules live in globals.css, so these are scoped to the shell.
    ============================================================= */
-
-.ss-copy { border-radius: var(--radius-lg); }
 
 .tx a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .tx code { background: var(--surface-0); border: 1px solid var(--line); }

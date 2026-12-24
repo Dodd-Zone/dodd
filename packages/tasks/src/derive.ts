@@ -155,8 +155,7 @@ export function focusStep(t: Pick<Task, "due" | "scheduled">, today: string, clo
   return 3;
 }
 
-/** The order to work in: the deadline first, the plan second (Today's week strip
- *  and lists). Step 1 by earliest due, step 2 by earliest planned day, step 3 by
+/** The order to work in: the deadline first, the plan second (the task lists). Step 1 by earliest due, step 2 by earliest planned day, step 3 by
  *  planned day then due; ties by priority, then most recently updated.
  *  Example: A planned today and due on the 20th, B planned the 18th and due the
  *  16th: B comes first, because its deadline is earlier. */

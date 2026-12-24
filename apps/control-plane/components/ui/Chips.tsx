@@ -1,7 +1,6 @@
 // Shared chip primitives. Render the functional-contract markup verbatim:
 //   .kind-chip[data-kind] > .kind-chip-dot   (colored via globals.css)
 //   .status-badge.{active,draft,on-hold,complete}
-//   .kind-dot[data-kind]
 // These class/attribute hooks are part of the DESIGN-BRIEF Functional contract
 // and must not be renamed.
 
@@ -53,10 +52,6 @@ export function KindChip({ kind }: { kind: string }) {
       {kindLabel(kind)}
     </span>
   );
-}
-
-export function KindDot({ kind }: { kind: string }) {
-  return <span className="kind-dot" data-kind={kindDotKind(kind)} />;
 }
 
 export function StatusBadge({ status }: { status?: string | null }) {

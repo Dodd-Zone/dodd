@@ -215,6 +215,24 @@ void (async () => {
     assert.deepEqual([shown(), reads.length], ["second", 2]);
   }
 
+  /** A press is dropped, and somebody presses again before it is asked for once more: the first one is done when that reading has come, not before. */
+  async function leftToTheNext() {
+    reads.length = 0;
+    let done = false;
+    const first = refreshWhenBack(router, true).then(() => { done = true; });
+    await until("the page is read", () => reads.length === 1);
+    window.history.replaceState(null, "", `${LIST}&q=b`);
+    const second = refreshWhenBack(router, true);
+    await until("it is read again", () => reads.length === 2);
+    await settled();
+    assert.deepEqual([done, shown() === "both"], [false, false], "nothing has been read yet");
+    send(reads[1], "both");
+    await Promise.all([first, second]);
+    await until("what was read shows", () => shown() === "both");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(reads.length, 2, "one reading for both");
+  }
+
   let failed = 0;
   let n = 0;
   for (const back of [true, false]) {
@@ -229,7 +247,7 @@ void (async () => {
       }
     }
   }
-  for (const [name, run] of [["held back while the address changes", heldBack], ["pressed again on its way", pressedAgain]] as const) {
+  for (const [name, run] of [["held back while the address changes", heldBack], ["pressed again on its way", pressedAgain], ["dropped, and pressed again at once", leftToTheNext]] as const) {
     n += 1;
     try {
       await run();

@@ -86,7 +86,7 @@ export async function readVersions({ withMigrations = true } = {}) {
   const unchecked: { of: Concerns; name: string; uncommitted: number | null }[] = s ? [{ of: "core", name: "Dodd core", uncommitted: s.uncommitted }, ...s.packs.map(({ name, dir, uncommitted }) => ({ of: { dir }, name, uncommitted }))] : [];
   unread.push(...unchecked.filter((c) => c.uncommitted === null).map(({ of, name }) => ({ of, name, reason: "Its local changes are not known: `git status` failed or took more than 5 seconds. Run it in that checkout, then retry." })));
   const unlisted: { of: Concerns; name: string }[] = s ? [...(s.tagsUnread ? [{ of: "core" as const, name: "Dodd core" }] : []), ...s.packs.filter((p) => p.tagsUnread).map(({ name, dir }) => ({ of: { dir }, name }))] : [];
-  unread.push(...unlisted.map(({ of, name }) => ({ of, name: `the releases of ${name}`, reason: "Git could not list them, so whether a newer one is out is not known. Run `git tag --merged origin/main` in that checkout to see why, then retry." })));
+  unread.push(...unlisted.map(({ of, name }) => ({ of, name: `the releases of ${name}`, reason: "Git could not list them, so whether a newer one is out is not known. To see why, run `git tag --merged refs/dodd/release-check/main` in that checkout, or with origin/main where it has no such ref, then retry." })));
   if (s?.migrationsError) unread.push({ of: "list", name: "Migrations", reason: `Which migrations wait is not known. The system says: ${bare(s.migrationsError)}` });
 
   // The install status has what concerns an update; a file of a module or a job that is not right belongs here as much.

@@ -216,6 +216,24 @@ async function main() {
     await breaks({ rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(JSON.stringify(p.partial), /not valid YAML at line 4, column \d+\./); } }, ["damaged"], good, before);
     // The same for a job, where the parser gives no place and ends with the value.
     await breaks({ rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: notes-digest\nexec:\n  token: *made-up-value\n", named: /notes-digest/, of: [CONTRACT_PACK_ID], never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("made-up-value"), "no value of a setting"); assert.match(JSON.stringify([p, open]), /It is not valid YAML\./); } }, ["damaged"], good, before);
+    // A backslash in quotes, as in a path: that message begins like the schema's, and has the line of the file below it.
+    for (const rel of [`packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, `packs/${CONTRACT_PACK_ID}/modules/fx-notes/dodd.module.yaml`]) {
+      await breaks({ rel, junk: 'name: notes-digest\nexec:\n  token: "\\qmade-up-value"\n', named: /fx-notes|notes-digest/, of: [CONTRACT_PACK_ID], never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("made-up-value"), `${rel}: no value of a setting`); assert.match(JSON.stringify([p, open]), /It is not valid YAML at line 3, column \d+\./); } }, ["damaged"], good, before);
+    }
+    // The pack's own manifest, in the row and in the open row.
+    for (const junk of ["schema: dodd.pack/1\ndescription: *made-up-value\n", 'schema: dodd.pack/1\ndescription: "\\qmade-up-value"\n']) {
+      const manifest = path.join(ws, "packs", CONTRACT_PACK_ID, "dodd.pack.yaml");
+      const kept = fs.readFileSync(manifest);
+      fs.writeFileSync(manifest, junk);
+      try {
+        const page = await loadVersionsPage();
+        const said = JSON.stringify([page, await Promise.all(page.rows.map((r) => loadVersion(r.id)))]);
+        assert.ok(!said.includes("made-up-value"), `no line of the manifest: ${said}`);
+        assert.match(said, /not valid YAML/);
+      } finally {
+        fs.writeFileSync(manifest, kept);
+      }
+    }
     // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
     await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, of: PACKS, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good, before);
     // Settings that were saved and could not be opened since: once the rights are repaired the page is right again, without another save.

@@ -1,6 +1,6 @@
 /* =============================================================
-   Carbon base components (components/ui): Button, Field, Tabs,
-   Inspector, Toast, LineDiff. Role variables only (tokens.css);
+   Carbon base components (components/ui): Button, Field,
+   Inspector, LineDiff. Role variables only (tokens.css);
    targets at least 24px, 44px for primary and phone actions
    (contract-responsive). Pages adopt these slice by slice.
    ============================================================= */
@@ -197,7 +197,7 @@
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
-.kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .inv-status, .inv-ticket, .tk-tag, .mr-status, .c-tag {
+.kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .tk-tag, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;

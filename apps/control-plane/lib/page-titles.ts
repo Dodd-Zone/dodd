@@ -59,6 +59,8 @@ export interface NamedRecord {
   title: string;
 }
 
+type Named = NamedRecord | readonly NamedRecord[] | null;
+
 export type TitleQuery = Record<string, string | string[] | undefined>;
 
 /** The pages that are a `?tab=` of an address: today's and the redesign's (lib/nav.ts). The first tab has the address's own title. */
@@ -113,9 +115,10 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
 /**
  * The title of the page at `path` with the given query, without the " · Dodd" suffix.
  * `path` is the address without its query: "/tasks", "/projects/ATLAS", "/packs/notes/page".
- * An address no page serves gets the missing-page title. `named`: the open record, if the page has read it.
+ * An address no page serves gets the missing-page title. `named`: the records of the page that it has read: its own, and the open one.
  */
-export function documentTitle(path: string, query: TitleQuery = {}, named?: NamedRecord | null): string {
+export function documentTitle(path: string, query: TitleQuery = {}, named: Named = null): string {
+  const nameOf = (id: string) => [named ?? []].flat().filter((r) => r.id === id && r.title.trim()).at(-1)?.title;
   const clean = trimTrailingSlashes(path) || "/";
   const parts = clean.split("/").filter(Boolean).map((s) => {
     try {
@@ -125,19 +128,20 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
     }
   });
   const seg = parts.map(clip);
+  const ownName = () => clip(nameOf(parts[1]) ?? parts[1]);
   let base: string | undefined = PAGE_TITLES[clean];
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
-    else if (seg[0] === "roadmaps" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/roadmaps"]}`;
+    else if (seg[0] === "roadmaps" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/roadmaps"]}`;
     // The redesign's record pages; until each exists its address opens today's page (lib/redirects.mjs).
-    else if (seg[0] === "tasks" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/tasks"]}`;
-    else if (seg[0] === "missions" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/missions"]}`;
+    else if (seg[0] === "tasks" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/tasks"]}`;
+    else if (seg[0] === "missions" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/missions"]}`;
     else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · ${PAGE_TITLES["/library"]}`;
     else if (seg[0] === "review" && seg.length > 2) {
       const id = parts.slice(2).join("/");
-      base = `${clip((named?.id === `${parts[1]}:${id}` && named.title.trim()) || id)} · Review`;
+      base = `${clip(nameOf(`${parts[1]}:${id}`) ?? id)} · Review`;
     }
-    else if (seg[0] === "packs" && seg.length === 3) base = `${(named?.id === `${parts[1]}/${parts[2]}` && named.title.trim()) || `${seg[2]} · ${seg[1]}`} · System`;
+    else if (seg[0] === "packs" && seg.length === 3) base = `${nameOf(`${parts[1]}/${parts[2]}`) ?? `${seg[2]} · ${seg[1]}`} · System`;
     else return NOT_FOUND_TITLES.page;
   }
   if (clean === "/tasks") {
@@ -147,17 +151,19 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
   }
   const tab = one(query, "tab");
   if (TAB_TITLES[clean] && Object.hasOwn(TAB_TITLES[clean], tab)) base = TAB_TITLES[clean][tab];
-  const open = OPEN_RECORD[clean]?.find(([param]) => one(query, param));
+  // A task opens over the page of a roadmap and of a mission.
+  const opens = OPEN_RECORD[clean] ?? (seg.length === 2 && (seg[0] === "roadmaps" || seg[0] === "missions") ? OPEN_RECORD["/tasks"] : undefined);
+  const open = opens?.find(([param]) => one(query, param));
   if (!open) return base;
   const id = one(query, open[0]);
-  return `${clip((named?.id === id && named.title.trim()) || open[1](id))} · ${base}`;
+  return `${clip(nameOf(id) ?? open[1](id))} · ${base}`;
 }
 
 /** What a page of a pack is called in a title: its own name and its pack's, each cut by itself. */
 export const packPageName = (page: string, pack: string) => `${clip(page)} · ${clip(pack)}`;
 
-/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title, and the record's name where it is known already. */
-export function pageMeta(path: string, query: TitleQuery = {}, named?: NamedRecord | null): Metadata {
+/** Next metadata for the page at `path`; pass the page's query where a view or record changes the title, and the names that are known already. */
+export function pageMeta(path: string, query: TitleQuery = {}, named: Named = null): Metadata {
   return { title: documentTitle(path, query, named) };
 }
 
@@ -169,6 +175,6 @@ export function titleQueryOf(params: { keys(): Iterable<string>; getAll(key: str
 }
 
 /** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
-export function fullTitle(path: string, query: TitleQuery = {}, named?: NamedRecord | null): string {
+export function fullTitle(path: string, query: TitleQuery = {}, named: Named = null): string {
   return `${documentTitle(path, query, named)} · ${SITE_TITLE}`;
 }

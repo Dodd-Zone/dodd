@@ -293,8 +293,11 @@ const idPart = (s: string) => s.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/^[^a-z
 // summary with its own `project:` belongs to that project, also where no README
 // is tagged (content/missions/general/sessions/). Opt-in through `discover.frontmatter`;
 // links, symlinks and unknown keys are skipped.
-function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<string>, taken: Set<string>, heads?: Heads): Generator<void, { sources: Source[]; truncated: boolean }> {
+// `only` looks for these content paths alone, by the same rules: it opens no folder that leads to none of them. It says
+// the same about them as the whole discovery, except that one the whole discovery stops before (its limits) is found.
+function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set<string>, taken: Set<string>, heads?: Heads, only?: ReadonlySet<string>): Generator<void, { sources: Source[]; truncated: boolean }> {
   const out: Source[] = [];
+  const onTheWay = only && new Set([...only].flatMap((rel) => rel.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
   const budget = discoveryBudget(4000, 8 * 1024 * 1024, undefined, heads);
   const ids = new Set(taken), added = new Set<string>();
   const addSource = (rel: string, owner: string, base: string, title: string | undefined) => {
@@ -313,7 +316,7 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
       if (out.length >= MAX_DISCOVERED) { budget.truncate(); return; }
       if (!run.isDirectory() || run.name.startsWith(".") || run.name.startsWith("_")) continue;
       const runRel = `${rel}/sessions/${run.name}/summary.md`;
-      if (added.has(runRel)) continue;
+      if (added.has(runRel) || (only && !only.has(runRel))) continue;
       const summary = path.join(sessions, run.name, "summary.md");
       if (!sourcePathAllowed({ path: runRel }, areas)) continue;
       const sh = budget.heading(summary);
@@ -330,6 +333,7 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
       if (e.name.startsWith(".") || e.name.startsWith("_") || e.isSymbolicLink()) continue;
       const childRel = `${rel}/${e.name}`;
       if (e.isDirectory()) {
+        if (onTheWay && !onTheWay.has(childRel)) continue;
         if (e.name === "sessions") yield* sessionsOf(dir, rel);
         else if (!SECRET_DIR.test(e.name) && e.name !== "evidence") {
           if (depth < 4) yield* walk(path.join(dir, e.name), childRel, depth + 1);
@@ -338,6 +342,8 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
         continue;
       }
       if (!e.isFile() || e.name !== "README.md") continue;
+      // A session's summary takes its project from this file.
+      if (only && !only.has(childRel) && !onTheWay!.has(`${rel}/sessions`)) continue;
       if (!sourcePathAllowed({ path: childRel }, areas)) continue;
       const head = budget.heading(path.join(dir, e.name));
       if (head === undefined) continue;
@@ -348,6 +354,7 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
     }
   };
   for (const area of [...areas].sort()) {
+    if (onTheWay && !onTheWay.has(area)) continue;
     const dir = path.join(contentDir, area);
     try { if (!fs.lstatSync(dir).isDirectory()) continue; } catch { continue; }
     yield* walk(dir, area, 1);
@@ -374,11 +381,11 @@ function matchLineEndings(current: string, next: string): string {
   return next;
 }
 
-export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it). */ onDiscover?: () => void }) {
+export function createProjectContextService(options: { workspaceRoot: string; now?: () => Date; /** Test seam: called for every snapshot built, with whether it includes frontmatter discovery. */ onSnapshot?: (discover: boolean) => void; /** Test seam: called each time frontmatter discovery actually runs (a snapshot built with discovery on a registry that enables it), with the paths it looks for when it isn't the whole one. */ onDiscover?: (only?: string[]) => void }) {
   const root = fs.realpathSync(path.resolve(options.workspaceRoot));
   const now = options.now ?? (() => new Date());
   function snapshot(discover = true): Snapshot { return drain(snapshotSteps(discover)); }
-  function* snapshotSteps(discover: boolean, heads?: Heads): Generator<void, Snapshot> {
+  function* snapshotSteps(discover: boolean, heads?: Heads, only?: ReadonlySet<string>): Generator<void, Snapshot> {
     options.onSnapshot?.(discover);
     const content = path.join(root, "content");
     try { if (fs.existsSync(content)) checkedPath(root, "content"); } catch { throw new ProjectContextError("settings_invalid", "The content root must be a regular workspace directory."); }
@@ -420,17 +427,17 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     // Explicit entries win: a listed path keeps its declared owner and sharing.
     const sources: Source[] = registry.sources.map((s) => ({ ...s, origin: "registry" as const }));
     const s = { projects: settings.projects, manifests, registry, registryPresent, areas, sources, discoveryTruncated: false };
-    if (discover) yield* frontmatterSteps(s, heads);
+    if (discover) yield* frontmatterSteps(s, heads, only);
     return s;
   }
   const contentPathKey = (rel: string) => rel.replaceAll("\\", "/").toLowerCase();
   function addFrontmatter(s: Snapshot) { drain(frontmatterSteps(s)); }
-  function* frontmatterSteps(s: Snapshot, heads?: Heads): Generator<void, void> {
+  function* frontmatterSteps(s: Snapshot, heads?: Heads, only?: ReadonlySet<string>): Generator<void, void> {
     if (!s.registry.discover.frontmatter) return;
-    options.onDiscover?.();
+    options.onDiscover?.(only && [...only]);
     const listed = new Set(s.sources.map((source) => contentPathKey(source.path)));
     const owners = new Map([...s.manifests.values()].map(({ directory, manifest }) => [contentPathKey(directory), manifest.key]));
-    const found = yield* discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)), heads);
+    const found = yield* discoverFrontmatter(path.join(root, "content"), s.areas, new Set(s.projects.map(({ key }) => key)), new Set(s.sources.map(({ id }) => id)), heads, only);
     s.discoveryTruncated ||= found.truncated;
     for (const source of found.sources) {
       const relative = contentPathKey(source.path);
@@ -1092,8 +1099,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   /** A declined update that can't be read with its files because one is gone, from its record. An update of a file that this
    *  project may not see any more stays closed. `currentDigest` is "" for a file that is gone. */
-  function declinedAndGone(args: { project: string; proposalId: string }): ReturnType<typeof getUpdateWith> | undefined {
-    const s = snapshot(), p = resolveIn(s, args.project), record = storedRecord(p, args.proposalId), declined = declineOf(record.id, shownAs(record));
+  function declinedAndGone(args: { project: string; proposalId: string }, s: Snapshot): ReturnType<typeof getUpdateWith> | undefined {
+    const p = resolveIn(s, args.project), record = storedRecord(p, args.proposalId), declined = declineOf(record.id, shownAs(record));
     const now = new Map(("files" in record ? record.files : [record]).map((f) => [f.path, fileNow(f.path)])), gone = [...now].filter(([, n]) => "out" in n && n.out === "gone").map(([file]) => file);
     if (!declined || !gone.length || [...now.keys()].some((file) => { const listed = s.sources.filter((x) => x.path === file); return listed.length ? !listed.every((x) => visible(p, x)) : !gone.includes(file); })) return undefined;
     const hashOf = (file: string) => { const n = now.get(file)!; return "hash" in n ? n.hash : ""; };
@@ -1235,14 +1242,22 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (!Origin.safeParse(origin).success) throw new ProjectContextError("input_invalid", "The proposal origin is invalid.");
     return { origin };
   }
+  const pathsOf = (record: z.infer<typeof Proposal> | RelatedRecord) => ("files" in record ? record.files.map((f) => f.path) : [record.path]);
+  /** One update with its files, to read. Like the list (allUpdates) it needs one snapshot without discovery, and one with it
+   *  only when the registry can't place a file, which then looks for this update's files alone: walking through all of
+   *  content/ takes most of the time. Applying reads everything again, whole and by itself. */
   function getUpdate(args: { project: string; proposalId: string }) {
-    try { return getUpdateWith(args); } catch (error) {
-      const declined = error instanceof ProjectContextError && error.code === "update_unavailable" ? declinedAndGone(args) : undefined;
+    const unavailable = (error: unknown) => error instanceof ProjectContextError && error.code === "update_unavailable";
+    const quick = snapshot(false);
+    try { return getUpdateWith(args, quick); } catch (error) { if (!unavailable(error)) throw error; }
+    const complete = drain(snapshotSteps(true, undefined, new Set(pathsOf(storedRecord(resolveIn(quick, args.project), args.proposalId)))));
+    try { return getUpdateWith(args, complete); } catch (error) {
+      const declined = unavailable(error) ? declinedAndGone(args, complete) : undefined;
       if (declined) return declined;
       throw error;
     }
   }
-  function getUpdateWith(args: { project: string; proposalId: string }, snap?: Snapshot) {
+  function getUpdateWith(args: { project: string; proposalId: string }, snap: Snapshot) {
     try {
       const related = relatedProposalFor(args.project, args.proposalId, snap, false);
       const declined = declineOf(related.record.id, related.record.revisionSetDigest), receipt = declined ? undefined : relatedReceiptFor(related.record.id, related.record);
@@ -1276,7 +1291,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function updateQueueState() { return folderState(path.join(root, ".dodd", "knowledge-updates"), (name) => /^[0-9a-f-]{36}\.json$/i.test(name)); }
   function listUpdates(args: { project: string; limit?: number }) {
     const limit = bound(args.limit, 50, 1, 200);
-    const p = resolveIn(snapshot(), args.project);
+    const p = resolveIn(snapshot(false), args.project);
     const empty = { project: p, updates: [] as UpdateSummary[], total: 0, truncated: false };
     if (p.status !== "registered" || !fs.existsSync(path.join(root, ".dodd", "knowledge-updates"))) return empty;
     const dir = stateDirectory();
@@ -1307,22 +1322,22 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { project: p, updates, total, truncated };
   }
   // Every registered project's proposals, newest first, in one pass: the Review page and its count.
-  // listUpdates per project builds a full snapshot (frontmatter discovery included) per project and
-  // three or four more per record: on a real workspace with 14 projects and 21 records that was 19-24 s,
-  // synchronously. This builds ONE snapshot for the whole listing, without discovery: a record the
-  // registry cannot place is retried once against a discovered snapshot, built at most once. Status
+  // This builds ONE snapshot for the whole listing, without discovery, where listUpdates builds one or
+  // two per record. A record the registry cannot place is retried once against a discovered snapshot,
+  // built at most once, which looks for the files of the listed updates and no others. Status
   // is exactly what listUpdates reports (same getUpdate, same snapshot rules). Read-only: no lock is
   // taken, nothing is recovered; a record that cannot be read or whose source is no longer its
   // project's shows as unavailable. A failed snapshot (a broken registry, settings file or content
   // root) fails the whole listing, as it does in listUpdates: it is never an empty list. A record is
   // listed when its stored project is a registered project's key, which is also exactly when
   // listUpdates lists it: a record of a project that is gone, or stored under an alias, is not listed.
-  // `undecided` counts those of them, and the unavailable ones, that nobody applied.
-  function listAllUpdates(args: { limit?: number } = {}) { return drain(allUpdates(args)); }
+  // `undecided` counts those of them, and the unavailable ones, that nobody applied. `only` lists the
+  // update with this id and reads no other, so every number is about this one.
+  function listAllUpdates(args: { limit?: number; only?: string } = {}) { return drain(allUpdates(args)); }
   /** The same list without holding the process: the turn is given back between short pieces. `heads` is the
    *  caller's to keep, so a later call reads only the changed files of the discovery again. */
   function listAllUpdatesAsync(args: { limit?: number; heads?: Heads } = {}) { return inSlices(allUpdates(args)); }
-  function* allUpdates(args: { limit?: number; heads?: Heads }): Generator<void, {
+  function* allUpdates(args: { limit?: number; heads?: Heads; only?: string }): Generator<void, {
     updates: ProjectUpdateSummary[]; total: number; truncated: boolean;
     /** Records that can't be read at all, so no project lists them. Absent when there are none. */
     skipped?: number;
@@ -1335,13 +1350,14 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const empty = { updates: [] as ProjectUpdateSummary[], total: 0, truncated: false };
     if (!fs.existsSync(path.join(root, ".dodd", "knowledge-updates"))) return empty;
     const dir = stateDirectory();
-    const files = fs.readdirSync(dir).filter((n) => /^[0-9a-f-]{36}\.json$/i.test(n))
+    const files = fs.readdirSync(dir).filter((n) => /^[0-9a-f-]{36}\.json$/i.test(n) && (args.only === undefined || n === `${args.only}.json`))
       .map((n) => { try { return { n, t: fs.lstatSync(path.join(dir, n)).mtimeMs }; } catch { return { n, t: 0 }; } })
       .sort((a, b) => b.t - a.t).slice(0, 1000);
     const budget = { remaining: 64 * MAX_SOURCE_BYTES };
     let registryOnly: Snapshot | undefined, discovered: Snapshot | undefined;
     const quick = () => (registryOnly ??= snapshot(false));
-    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads)); };
+    const listed: (z.infer<typeof Proposal> | RelatedRecord)[] = [];
+    const complete = function* () { return (discovered ??= yield* snapshotSteps(true, args.heads, new Set(listed.flatMap(pathsOf)))); };
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
     const updates: ProjectUpdateSummary[] = [];
     const undecided: { unavailable: number; unregistered: number; interrupted?: number } = { unavailable: 0, unregistered: 0 };
@@ -1353,7 +1369,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
       if (!registeredKeys.has(record.project)) { if (!wasDecided(record)) undecided.unregistered++; continue; }
       total++;
-      if (updates.length >= limit) { truncated = true; continue; }
+      if (listed.length >= limit) truncated = true; else listed.push(record);
+    }
+    for (const record of listed) {
+      yield;
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
       const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; appliedAt = "files" in u ? u.receipt?.appliedAt : u.appliedAt; if ("files" in u) receipt = u.receipt?.status; review = reviewOf(u); changesAsked = u.changesAsked; };
       let changesAsked: ChangesAsked | undefined, declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
@@ -1368,7 +1387,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       }
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
-      const paths = "files" in record ? record.files.map((file) => file.path) : [record.path];
+      const paths = pathsOf(record);
       updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}), ...(changesAsked ? { changesAsked } : {}) });
     }
     return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(undecided.unavailable || undecided.unregistered || undecided.interrupted ? { undecided } : {}) };

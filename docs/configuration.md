@@ -284,8 +284,9 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 
 **`kinds`**: `id`, `label`, optional `dot` (reuse another kind's colour), optional
 `capture`.
-- `capture` is what the Capture dialog writes: `folder`, `file`, `frontmatter`,
-  `destination` (hint text), and optional `dated`, `domains`, `extraDirs`, `body`.
+- `capture` is what is written when a note of the Inbox becomes an item of this kind (also
+  `POST /api/items/create`): `folder`, `file`, `frontmatter`, `destination` (hint text), and
+  optional `dated`, `domains`, `extraDirs`, `body`.
 - Placeholders: `{slug}`, `{slugFile}`, `{domain}`, `{today}`.
 
 **`statuses`**: mission statuses, in picker order. Default: `active`, `draft`,

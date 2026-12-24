@@ -1,0 +1,86 @@
+// P15, Inbound and its open record: two made-up sources as in frame 0045, one of them read only in part.
+import { installSiblingPack } from "../../../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+import { panel, settled } from "../../lib/record.mjs";
+
+const PACK = "fx-inbound";
+const NOW = "2026-12-22T14:00:00.000Z";
+const before = (hours) => new Date(Date.parse(NOW) - hours * 3600_000).toISOString();
+const PAYOUT = "A payout arrived twice for a new shop";
+const FORM = "Partner form: a second contact for the Ashfield account";
+const open = "/inbound?record=mail%3Am-1";
+const button = (page, name) => panel(page).getByRole("button", { name, exact: true });
+const archive = async (page) => {
+  await settled(page); // the panel refuses a press right after it appeared
+  await button(page, "Archive in Dodd").press("Enter");
+};
+
+// One module reads every source from one file, so a state says what each source answers.
+const PROVIDER = `exports.version = 1;
+const read = (id) => {
+  const all = JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "rows.json"), "utf8"));
+  return { cached: true, fetchedAt: ${JSON.stringify(before(0.07))}, ...all[id] };
+};
+exports.createDashboardProvider = () => ({ readSource: async (id) => read(id), cachedSource: read });
+`;
+const row = (key, title, hours, more) => ({ key, type: "item", title, age_iso: before(hours), url: `https://example.invalid/item/${key}`, ...more });
+const MAIL = [
+  row("m-1", PAYOUT, 1, { decision: { kind: "owner-question", label: "Answer the shop" }, meta: { project: "NOVA" } }),
+  row("m-2", "Question about the payout day in the week of the holidays", 5),
+  row("m-3", "The invoice of November shows the old address", 26),
+];
+const FORMS = [row("f-1", FORM, 3), row("f-2", "Partner form: a new shop asks for a test account", 49)];
+const SOURCES = [["mail", "Support mail"], ["forms", "Partner forms"]];
+
+// A source that a provider reads comes with a pack: only there can one answer some rows and say that it could not read the rest.
+const write = ({ ws, put }, rows = {}, sources = SOURCES) => {
+  installSiblingPack(ws, PACK, "1.0.0");
+  const pack = `packs/${PACK}`;
+  put(`${pack}/dodd.pack.yaml`, `schema: dodd.pack/1\nid: ${PACK}\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.41.0 <1.0.0"\ncontributions:\n  - { id: feed, type: provider, entry: provider.cjs }\n`);
+  put(`${pack}/package.json`, JSON.stringify({ name: PACK }));
+  put(`${pack}/provider.cjs`, PROVIDER);
+  put(`${pack}/modules/${PACK}/dodd.module.yaml`, JSON.stringify({
+    name: PACK,
+    description: "Made-up sources for the states of Inbound.",
+    dashboardProvider: { version: 1, entry: "../../provider.cjs" },
+    contributes: { inbound: sources.map(([id, label]) => ({ id, label, reader: "provider", renderer: "provider" })) },
+  }));
+  put(`${pack}/rows.json`, JSON.stringify({
+    mail: { rows: MAIL },
+    forms: { rows: FORMS, error: "Only the first page of forms could be read.", detail: "page 2: timed out" },
+    ...rows,
+  }));
+  put("dodd.config.yaml", `moduleRoots: [${pack}/modules]\n`);
+};
+const WITH_ALERTS = [...SOURCES, ["alerts", "Release alerts"]];
+
+export const P15 = {
+  url: "/inbound",
+  write: (kit) => write(kit),
+  states: {
+    default: { expect: ["Support mail", "Partner forms", PAYOUT, /can't be read: Partner forms/, "read in part", FORM, "Owner decision"] },
+    "source-partly": "the same as default: the frame's usual page has one source that was read only in part",
+    "source-failed": { write: (kit) => write(kit, { alerts: { rows: [], cached: false, error: "The token was refused." } }, WITH_ALERTS), expect: [/can't be read: .*Release alerts/, PAYOUT] },
+    promoted: "waits for the second pull request of RD-57: the record has no button for a task yet",
+    record: { url: open, expect: ["Archive in Dodd", "Hides it here and in Review until it shows new activity. Nothing changes at the source.", "Open at Support mail"] },
+    loading: { hold: PAYOUT, expect: "Loading records", never: PAYOUT },
+    empty: { write: (kit) => write(kit, { mail: { rows: [] }, forms: { rows: [] } }), expect: "Nothing arrived" },
+    "no-match": { url: "/inbound?q=nothing-like-it", expect: ["No records match these filters", "Clear filters"] },
+    "source-unreadable": { change: ({ put }) => put(".dodd/inbound/archive.json", "{ half"), expect: [/can't be read: .*Inbound archive/, PAYOUT] },
+    unreadable: "not on this page: no one file holds it, and a source that can't be read is named beside the others (source-failed)",
+    "old-data": "not on this page: it is read again only after a change or Retry, and a source that then fails is named (source-partly)",
+    "unknown-record": { url: "/inbound?record=mail%3Anever-there", expect: "No source sends this record any more. It may have been closed or deleted there." },
+    long: { write: (kit) => write(kit, { mail: { rows: [row("m-1", `${"A subject line that somebody wrote without ever taking a breath ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, 1)] } }), url: open, expect: "A subject line that somebody wrote" },
+    one: { write: (kit) => write(kit, { mail: { rows: MAIL.slice(0, 1) }, forms: { rows: [] } }), expect: PAYOUT, never: FORM },
+    many: { write: (kit) => write(kit, { mail: { rows: Array.from({ length: 150 }, (_, i) => row(`n-${i}`, `Mail ${i + 1} of many`, i + 1)) } }), expect: ["Show 50 more", /can.t be read: Partner forms/] },
+    "change-fails": {
+      url: open,
+      act: async ({ page }) => {
+        await page.route("**/api/inbound/archive", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+        await archive(page);
+      },
+      expect: "Not archived: The file is locked",
+    },
+    offline: { url: open, act: async ({ page, ctx }) => { await settled(page); await ctx.setOffline(true); await button(page, "Archive in Dodd").press("Enter"); }, expect: "The dashboard did not answer." },
+    "read-only": "waits for a read-only view in the app: there is none yet",
+  },
+};

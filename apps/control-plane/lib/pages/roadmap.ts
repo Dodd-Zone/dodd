@@ -16,6 +16,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { prSummary, PR_URL_RE, withPrStates } from "@/lib/roadmap-pr";
 import { ago } from "@/lib/format/display";
+import { wordsOf } from "@/lib/roadmap-words";
 import { streamAnchor, phaseAnchor, type Section, type Step, type Stream } from "@/lib/roadmap-view";
 import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
@@ -31,6 +32,8 @@ export interface RoadmapPageView {
   summary?: string;
   sections: Section[];
   streams: Stream[];
+  /** The one mission that each of its streams names, said once: then none of them says it. */
+  mission?: Stream["mission"];
   /** Steps whose status disagrees with their task. */
   drift: number;
   /** Done steps without proof, while the roadmap is not finished or put away. */
@@ -80,16 +83,16 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
   const due = it.linkedTask?.due ?? it.due;
   return {
     tie: id ? `${stream}:${id}` : null,
-    title: it.title,
+    title: wordsOf(it.title),
     status: it.effectiveStatus,
     ...(task ? { task } : {}),
     owner: it.owner,
     ...(due ? { due } : {}),
     ready: !!it.ready,
-    note: it.note,
+    note: it.note && wordsOf(it.note),
     drift: it.drift,
     unproven: asksForProof && !!it.unproven,
-    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.reason ? `${b.title ?? b.ref} (${b.reason})` : b.title ?? b.ref),
+    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => `${b.title ? wordsOf(b.title) : b.ref}${b.reason ? ` (${b.reason})` : ""}`),
     prs,
     links,
     files,
@@ -105,16 +108,16 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
   return {
     id: s.id,
     anchor: streamAnchor(s.id),
-    title: s.title,
+    title: wordsOf(s.title),
     ...(s.error ? { error: errors.get(s.id) ?? "Its file can't be read." } : {}),
     // A mission whose file can't be read is still named: the link leads to what is known of it.
     ...(slug && mission ? { mission: { title: "unread" in mission ? slug : mission.title, href: `/missions?mission=${encodeURIComponent(slug)}` } } : {}),
-    summary: s.summary,
+    summary: s.summary && wordsOf(s.summary),
     next: s.next.length ? renderMarkdown(`## Next\n\n${s.next.map((n, i) => `${i + 1}. ${n.replace(/\s+/g, " ")}`).join("\n")}`) : null,
     sections: sectionsOf(s.sections, s.id),
     phases: s.phases.map((p) => ({
       anchor: phaseAnchor(s.id, p.id),
-      title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, p.title) : "",
+      title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, wordsOf(p.title)) : "",
       steps: p.items.map((it) => stepOf(s.id, it, broken, asksForProof)),
     })),
     done: s.counts.done,
@@ -166,6 +169,8 @@ function pageOf(slug: string) {
   const broken = new Map(tasks.flatMap((t) => (t.broken ? [[t.id, "Its file can't be read."] as const] : [])));
   const asksForProof = roadmap.status !== "complete" && roadmap.status !== "archived";
   const streams = roadmap.streams.map((s) => streamOf(s, broken, asksForProof, errors));
+  const first = streams[0]?.mission;
+  const mission = streams.length > 1 && streams.every((s) => s.mission && s.mission.href === first?.href) ? first : undefined;
   return {
     partial,
     slug,
@@ -174,9 +179,10 @@ function pageOf(slug: string) {
     ...(roadmap.project ? { project: roadmap.project } : {}),
     status: roadmap.status,
     updated: roadmap.updated,
-    summary: roadmap.summary,
+    summary: roadmap.summary && wordsOf(roadmap.summary),
     sections: sectionsOf(roadmap.sections, "roadmap"),
-    streams,
+    streams: mission ? streams.map((s) => ({ ...s, mission: undefined })) : streams,
+    ...(mission ? { mission } : {}),
     drift: roadmap.driftCount,
     unproven: asksForProof ? roadmap.unprovenCount : 0,
     done: roadmap.counts.done,

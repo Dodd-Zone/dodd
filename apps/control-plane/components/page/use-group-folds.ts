@@ -15,6 +15,7 @@ const openedOf = (id: string) => `open:${id}`;
 export function useGroupFolds(name: string | undefined, holds?: string, because?: string, begins: readonly string[] = [], narrowed = false) {
   const [kept, setKept] = useState<string[]>([]);
   const [refused, setRefused] = useState<string>();
+  const [byHand, setByHand] = useState<string[]>([]);
   useLayoutEffect(() => {
     let stored: unknown;
     try {
@@ -24,11 +25,14 @@ export function useGroupFolds(name: string | undefined, holds?: string, because?
   }, [name]);
 
   return {
+    /** Opened by hand since the page was opened. A header that goes while its group is open stays then: it is what was pressed, and what closes it. */
+    openedByHand: (id: string) => byHand.includes(id),
     isOpen: (id: string) => kept.includes(openedOf(id)) || (!kept.includes(id) && (narrowed || !begins.includes(id))) || (id === holds && because !== refused),
     fold: (id: string, open: boolean) => {
       const others = kept.filter((k) => k !== id && k !== openedOf(id));
       const next = open ? (begins.includes(id) ? [...others, openedOf(id)] : others) : begins.includes(id) && !narrowed ? others : [...others, id];
       if (id === holds) setRefused(open ? undefined : because);
+      if (open) setByHand((was) => (was.includes(id) ? was : [...was, id]));
       setKept(next);
       try {
         if (name) localStorage.setItem(keyOf(name), JSON.stringify(next));

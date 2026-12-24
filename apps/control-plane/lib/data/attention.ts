@@ -8,7 +8,7 @@ import type { JobWithState } from "@dodd/jobs";
 import type { AttentionRule } from "@/lib/overview-registry";
 import { ago, displayTitle, plainText } from "@/lib/format/display";
 import { randomUUID } from "node:crypto";
-import { jobIsLate } from "@/lib/job-health";
+import { jobFails, jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
@@ -187,7 +187,8 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       });
     }
     const streak = job.consecutiveFailures ?? 0;
-    if (streak >= ESCALATE_AFTER_FAILURES) {
+    // By the rule of the count and of System > Jobs (jobFails): once a run was skipped after them, the job no longer counts as failing.
+    if (jobFails(job) && streak >= ESCALATE_AFTER_FAILURES) {
       // One row per job: the escalation replaces "last run failed".
       items.push({
         id: `job:${job.name}:failing`,
@@ -468,14 +469,6 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
       }
     }
   }
-}
-
-/** Sources that failed to load, so the page can say "I could not check
- *  this" rather than implying an all-clear it has not verified. */
-export function failedSources(results: Record<string, PromiseSettledResult<unknown>>): string[] {
-  return Object.entries(results)
-    .filter(([, r]) => r.status === "rejected")
-    .map(([name]) => name);
 }
 
 /** An error as one paragraph, in full: the row wraps it (it used to stop at

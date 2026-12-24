@@ -89,6 +89,12 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   await (phone ? drift.tap() : drift.hover());
   await page.locator(".dodd-roadmap .dodd-tip").filter({ hasText: "says something else" }).waitFor();
 
+  // The browser's tab says the title, and the one of a task while it is open.
+  const tab = (title) => eventually(async () => assert.equal(await page.title(), `${title} · Work · Roadmaps · Dodd`));
+  await tab("Payments 2027");
+  await go(url(SLUG, "?task=T-0001"));
+  await tab("Retry failed payouts · Payments 2027");
+
   await go(url(SLUG, "?status=all"));
   assert.equal(await rows(page).count(), 12);
   assert.equal(await row(page, "Old dashboard").count(), 1);

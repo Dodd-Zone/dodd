@@ -62,7 +62,7 @@ export async function expectWidths(page, widths = WIDTHS) {
  *  `list`: this list only, where a record's page is a list page, too. */
 export const openedRow = (page, list = ".dodd-page") => page.locator(list).first().waitFor({ state: "detached" });
 
-/** With the keys only: from the search through the filters to a row, into it, and Back to the same row. */
+/** With the keys only: from the search through the filters to a row, into it, and Back to the same row. Then the single keys: two rows at least. */
 export async function expectKeyboard(page, own) {
   await page.locator(".dodd-page input[type='search']").focus();
   const first = page.locator(LINKS).first();
@@ -79,6 +79,15 @@ export async function expectKeyboard(page, own) {
   await page.goBack();
   await eventually(async () => assert.equal(await focused(page), name, "Back returns to the row"));
   assert.equal(page.url(), list, "and to the same list");
+  // The single keys: j and k go from row to row, / to the search.
+  await page.keyboard.press("j");
+  const next = await focused(page);
+  assert.ok(next !== name && (await page.locator(LINKS).allTextContents()).includes(next), `j goes to the next row, not to "${next}"`);
+  await page.keyboard.press("k");
+  assert.equal(await focused(page), name, "k goes back");
+  await page.keyboard.press("/");
+  assert.equal(await page.evaluate(() => document.activeElement.matches(".dodd-page input[type=search]")), true, "/ goes to the search");
+  assert.equal(page.url(), list, "and types nothing into it");
 }
 
 /** The page's own part: the menu and the top bar have specs of their own. A dialog is asked about by its `scope`. */

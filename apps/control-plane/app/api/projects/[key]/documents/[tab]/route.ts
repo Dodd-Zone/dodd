@@ -1,5 +1,5 @@
-// GET /api/projects/:key/documents/:tab: a report tab's document (with `?v=<version>` only that
-// one, 409 otherwise), or `app?rev=<digest>` for the trusted app (the approved revision only; 409 otherwise). The policy is in the response
+// GET /api/projects/:key/documents/:tab: a report tab's document (with `?v=<stamp>` only the one
+// that the page speaks of, 409 otherwise), or `app?rev=<digest>` for the trusted app (the approved revision only; 409 otherwise). The policy is in the response
 // headers and includes `sandbox`, so the document has an opaque origin even when this URL is
 // opened directly in a tab. docs/project-hub.md, gh-contract 4.3.
 import { NextResponse } from "next/server";

@@ -14,7 +14,7 @@ import { jobSources, loadWorkspaceConfig } from "@dodd/jobs";
 import yaml from "js-yaml";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import type { InstallStatus } from "@/lib/data/install";
-import { invalidInWords } from "@/lib/format/invalid-file";
+import { invalidInWords, NO_JSON, withoutContent } from "@/lib/format/invalid-file";
 import type { PageError } from "@/lib/pages/page-view";
 import { entriesOf } from "@/lib/readable-roots";
 import { isReleaseCheck, isUpdateStatus } from "@/lib/update-steps";
@@ -23,8 +23,8 @@ import { isReleaseCheck, isUpdateStatus } from "@/lib/update-steps";
 const packOf = (root: string) => (path.basename(root) === "modules" ? path.dirname(root) : root);
 
 /**
- * An error message without the folders of this PC, which are in the text of every failed command. A pack can stand anywhere, mostly
- * beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
+ * An error message without what a parser quotes from a file, and without the folders of this PC, which are in the text of every failed
+ * command. A pack can stand anywhere, mostly beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
  */
 export function bare(text: string): string {
   const packs = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1).map(packOf); // the first is the core's own
@@ -33,7 +33,7 @@ export function bare(text: string): string {
     .sort(([a], [b]) => b.length - a.length)
     .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name]] as const)
     // Only the whole folder: "ws" is not the beginning of "ws-packs".
-    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), text)
+    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), withoutContent(text))
     .split("\n")[0]!;
 }
 
@@ -97,7 +97,7 @@ export interface UnreadSource extends PageError {
 /** `dirs`: the folders of the packs that the page lists. */
 export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const errors: UnreadSource[] = [];
-  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: [reason, system && system !== FOREIGN ? `The system says: ${system}` : system].filter(Boolean).join(" "), of });
+  const say = (of: Concerns, name: string, reason: string, system?: string | null) => errors.push({ name, reason: [reason, system && ![FOREIGN, NO_JSON].includes(system) ? `The system says: ${system}` : system].filter(Boolean).join(" "), of });
 
   // Settings that are not valid name no pack, and that must not look like "no pack is installed".
   const { path: file, error } = loadWorkspaceConfig(WORKSPACE_ROOT);
@@ -120,11 +120,11 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   }
 
   const overrides = readPackOverrides(WORKSPACE_ROOT);
-  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", overrides.message);
+  if (!overrides.ok) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", bare(overrides.message ?? ""));
   // The pack host reads such a file as "no pack is named", since it does not have the word for it.
   else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say("packs", ".dodd/machine.yaml", "It says which packs are off on this PC, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
   const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
-  if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", lock.errors[0]?.message);
+  if (!lock.ok) say("packs", LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", bare(lock.errors[0]?.message ?? ""));
 
   for (const p of s?.packs ?? []) if (!p.version) say({ dir: p.dir }, `the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
   const known = new Set((s?.packs ?? []).map((p) => same(p.dir)));

@@ -162,11 +162,10 @@ function readRowsFile(src: InboundSource): SourceResult {
     const stat = fs.statSync(fp);
     const raw = fs.readFileSync(fp, "utf8");
     const data = JSON.parse(raw) as unknown;
-    const rows: InboundRow[] = Array.isArray((data as { rows?: unknown }).rows)
-      ? ((data as { rows: InboundRow[] }).rows)
-      : Array.isArray(data)
-        ? (data as InboundRow[])
-        : [];
+    const list = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
+    // A file of another shape says nothing about the source: that is not "nothing there".
+    if (!Array.isArray(list)) return { rows: [], cached: false, error: "The cache file holds no list of rows." };
+    const rows = list as InboundRow[];
     // Backfill age for rows that lack it.
     for (const r of rows) {
       if (!r.age && r.age_iso) r.age = ageLabel(r.age_iso);
@@ -459,7 +458,7 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
   const all: InboundRow[] = registered
     .filter((s) => s.feed)
     .flatMap((s) => sources[s.id].rows.filter((r) => !r.archived));
-  all.sort((a, b) => (b.age_iso || "").localeCompare(a.age_iso || ""));
+  all.sort((a, b) => String(b.age_iso || "").localeCompare(String(a.age_iso || "")));
   log.info("aggregated", {
     ...Object.fromEntries(registered.map((s) => [s.id, sources[s.id].rows.length])),
     ms: Date.now() - t0,
@@ -527,13 +526,7 @@ function decisionsOf(
   return { items, unchecked };
 }
 
-/** From a feed the page already built: what the Review page lists. */
-export function inboundDecisionsFromFeed(feed: InboundFeed): { items: ReviewItem[]; unchecked: string[] } {
-  const onPacks = onPackPages();
-  return decisionsOf(contributions().inbound.filter((s) => s.page === "inbound" && !onPacks.has(s.id)), feed.sources);
-}
-
-/** The same from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
+/** What Review lists of the sources, from the on-disk and in-memory caches only: no provider is asked to fetch, so the nav badge
  *  never waits on one. Exact once anything has loaded the feed, and low until then (like inboundCachedCount). */
 export function inboundCachedDecisions(): { items: ReviewItem[]; unchecked: string[] } {
   const archive = readArchive();

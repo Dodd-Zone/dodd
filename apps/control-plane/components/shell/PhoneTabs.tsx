@@ -10,12 +10,13 @@
 // Search (the palette), Refresh and Feedback, then the pages of Knowledge, Activity and
 // System, then each installed pack's pages (rule N2), then Work's Task
 // settings; at the foot, the workspace counts and the owner with the date. It is a modal: focus
-// stays inside, Escape or the backdrop closes it, and focus returns to the More
+// stays inside, Escape, Back or the backdrop closes it, and focus returns to the More
 // button (lib/use-modal-focus.ts). MoreSheet is exported so
 // scripts/components.selftest.ts can render it open.
 
 import Link from "next/link";
 import { useState } from "react";
+import { useCloseRequest } from "@dodd/ui";
 import { Button } from "@dodd/ui/button";
 import { CountBadge } from "@dodd/ui/count-badge";
 import type { IconName } from "@dodd/ui/icons";
@@ -241,6 +242,7 @@ export function PhoneTabs({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetRef = useModalFocus<HTMLDivElement>(moreOpen, () => setMoreOpen(false));
+  useCloseRequest(moreOpen, () => setMoreOpen(false));
   const tabs = phoneTabs(nav);
   const tabbedIds = new Set(tabs.filter((t) => t.kind === "page").map((t) => t.id));
   // More reads as current when the page is reached from it: a destination that

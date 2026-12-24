@@ -25,10 +25,6 @@ const log = makeLogger("scan");
 
 // ---------- Types ----------
 
-// Parsed frontmatter is untrusted YAML — keep it as a record of unknown values
-// and narrow at each access site (same defensive reads as the JS source).
-type Frontmatter = Record<string, unknown>;
-
 // A single scheduled-job config record: the validated config.yaml (same schema
 // the scheduler uses, via @dodd/jobs) plus the derived display fields. `name`
 // is the DISPLAY name here; the job id is the record key. A definition that
@@ -321,7 +317,7 @@ export interface ScanProblem {
   reason: string;
   header?: boolean;
 }
-interface ItemScan {
+export interface ItemScan {
   items: Item[];
   problems: ScanProblem[];
 }
@@ -367,10 +363,11 @@ export function itemsList(): Item[] {
   return readItems().items;
 }
 
-/** The items, and what of them could not be read. That a file can be read again is no change that is seen: Retry says it (POST /api/library/events). */
-export function readItems(): ItemScan {
-  const roots = itemRoots();
-  const { items, problems } = reuseWhileUnchanged("items", roots.map((r) => r.dir), () => scanItems(roots));
+/** The items, and what of them could not be read. That a file can be read again is no change that is seen: Retry says it (POST /api/library/events).
+ *  `only`: those of one folder of content/, for a page that shows no other. */
+export function readItems(only?: string): ItemScan {
+  const roots = itemRoots().filter((r) => !only || r.prefix === only);
+  const { items, problems } = reuseWhileUnchanged(only ? `items of ${only}` : "items", roots.map((r) => r.dir), () => scanItems(roots));
   return { items: [...items], problems };
 }
 

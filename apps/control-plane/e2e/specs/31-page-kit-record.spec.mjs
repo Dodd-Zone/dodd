@@ -380,12 +380,12 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
     await links(page).nth(1).focus();
     await page.keyboard.press("ArrowDown");
     await asks(page).getByRole("button", { name: "Keep editing" }).click();
-    // A page that opens by itself once something was captured.
+    // A way out that comes with a toast: "Open" of the captured note.
     await page.route("**/api/inbox", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"id":"x","title":"A thought"}' }));
     await page.getByRole("button", { name: "Capture" }).click();
-    await page.getByRole("button", { name: "More options" }).click();
-    await page.locator("#capture-title-input").fill("A thought");
-    await page.locator("#capture-submit").click();
+    await page.locator("#capture-text").fill("A thought");
+    await page.locator("#capture-text").press("Control+Enter");
+    await page.locator("[data-part=toast]").getByRole("button", { name: "Open", exact: true }).press("Enter");
     await asks(page).getByRole("button", { name: "Keep editing" }).click();
     await asks(page).waitFor({ state: "detached" });
     const [closing] = await Promise.all([page.waitForEvent("dialog"), page.close({ runBeforeUnload: true })]);
@@ -519,13 +519,35 @@ flow("record.first-load", {}, async ({ page, ctx, base }) => {
 });
 
 flow("record.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
+  // The tabs under the top bar replace their entry: three tabs, one Back, the page before.
+  const tab = async (strip, name, address) => {
+    await page.getByRole("navigation", { name: `${strip} pages` }).getByRole("link", { name }).click();
+    await page.waitForURL((url) => url.pathname + url.search === address);
+  };
   await go("/tasks");
   await go("/review");
-  await page.getByRole("navigation", { name: "Review pages" }).getByRole("link", { name: /History/ }).click();
-  await page.waitForURL("**/review?tab=history");
-  await page.goBack();
-  await page.waitForURL((url) => url.pathname === "/review" && !url.search);
+  await tab("Review", /History/, "/review?tab=history");
+  await tab("Review", /Waiting/, "/review");
+  await tab("Review", /History/, "/review?tab=history");
   await page.goBack();
   await page.waitForURL((url) => url.pathname === "/tasks");
   assert.deepEqual(await scrolled(page), [0, 0]);
+
+  // From a list that was scrolled the next tab opens at its top, and so does the first one when its tab is pressed again.
+  await go("/tasks");
+  await links(page).last().scrollIntoViewIfNeeded();
+  for (const [name, address] of [[/Missions/, "/missions"], [/Tasks/, "/tasks"]]) {
+    await tab("Work", name, address);
+    await links(page).first().waitFor();
+    await eventually(async () => assert.ok((await scrolled(page)).every((top) => top < 50), address));
+  }
+
+  // A record that is open beside its list: the tab takes its entry, and Back leads to the list without it.
+  await links(page).first().press("Enter");
+  await panel(page).waitFor();
+  assert.ok(query(page).get("task"));
+  await tab("Work", /Missions/, "/missions");
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname + url.search === "/tasks");
+  await panel(page).waitFor({ state: "detached" });
 });

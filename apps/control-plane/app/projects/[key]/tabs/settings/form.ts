@@ -14,6 +14,8 @@ export type Draft = {
   color: string;
   defaultTab: string;
 };
+export interface FirstTab { id: string; name: string }
+
 /** What each field is called in the Save bar. */
 export const NAMES: Record<keyof Draft, string> = { name: "name", alias: "other name", description: "description", status: "status", logo: "logo", color: "colour", defaultTab: "default tab" };
 
@@ -30,6 +32,12 @@ export const draftOf = ({ values, logo }: ProjectSettingsForm): Draft => ({
   color: (values.color ?? "").toUpperCase(),
   defaultTab: values.defaultTab ?? "overview",
 });
+
+/** The tabs a project can open with. Where an id of its page is one of Dodd's by now, project.yaml still means the page by it. */
+export function firstTabs(own: readonly FirstTab[], { tabs, moved }: { tabs: readonly FirstTab[]; moved: ReadonlyMap<string, string> }, stored: string | null): FirstTab[] {
+  const word = new Map([...moved].map(([was, id]) => [id, was]));
+  return [...own.filter(({ id }) => !moved.has(id)), ...tabs.map(({ id, name }) => ({ id: id === stored ? id : word.get(id) ?? id, name }))];
+}
 
 /** The body of a save: only what changed. */
 export function saveOf(form: ProjectSettingsForm, { alias, logo, defaultTab, ...changed }: Partial<Draft>) {

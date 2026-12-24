@@ -3,7 +3,7 @@ import "server-only";
 // Per-workspace settings from <workspace>/dodd.config.yaml (identity, display),
 // with neutral defaults so a fresh workspace shows nothing org-specific. Values
 // that belong to a module (the GitHub owner) are that module's
-// config: see moduleConfig() in lib/data/contributions.ts. The file is read through the same loader the scheduler
+// config: see contributions() in lib/data/contributions.ts. The file is read through the same loader the scheduler
 // uses (mtime-cached), so edits apply on the next request.
 
 import os from "node:os";

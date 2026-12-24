@@ -3,12 +3,26 @@
 This text belongs to [A project](../dashboard.md#projects-projects-projectskey) and is put together with it before the
 release. Until then it counts where the two differ.
 
+**The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
+opened. The number cards that lead to a tab and the "All …" links do the same; **Waiting on me** leads to Review and adds an entry.
+
+**A task or a mission opens beside the tab** it is pressed in, on Overview, Tasks and Missions (`components/projects/ProjectRecords.tsx`),
+and on a phone in its place. The address names it: `?tab=missions&mission=<slug>`, `?tab=tasks&task=<id>`. In an open mission its
+tasks and checkpoints open in the same place, and in an open task its mission; one takes the place of the other in the history, so one
+Back leads to the tab: to the row that was pressed, or, after a step from one record to the next, to the row of the one that was open
+last, if it has one. With a record open a change of tab takes the record's entry, and Back then leads to the
+tab before it. **Open full page**, "Open in Tasks" and "Open in Missions" lead to the pages of all of them.
+
+Roadmaps, items of Review, sessions, jobs, notes, documents and other projects keep their own pages. A row that leads to one has an
+arrow at its end. An app's own link to a task leaves the project, as before.
+
 **A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
 
 | Tab | What stands there |
 | --- | --- |
 | Report, its file is missing | "This report file is missing: <path>", with Retry |
 | Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
+| App, its folder can't be looked into now | the App tab stays, and its approved version goes on |
 | App, not approved | "Waiting for approval", with a link to its item in Review |
 | App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
 | App, damaged or not valid | that it doesn't run, with a link to its item in Review |
@@ -26,9 +40,12 @@ opens and says so.
 **Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
 0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
 `ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
-project.yaml has another id. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
+project.yaml has another id, and Settings offers it as the tab to open with, under its own label. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
 `missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
 `overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
 anew. The line and the report are always from the same version of the file; a change shows when the page is read again. How reports and apps are isolated: [project-hub.md](../project-hub.md).
+
+**Settings** keeps what is typed and not saved in this browser until it is saved or discarded, also on another page and after
+a reload. Nothing asks before leaving.

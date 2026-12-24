@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { escapeIsBack } from "../lib/device.mjs";
 import { eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const phone = { kinds: ["phone"] };
@@ -53,6 +55,44 @@ flow("phone.filters", phone, async ({ page, go }) => {
   });
 });
 
+// The device's Back closes what lies over the page, one thing for each press, and the page stays.
+flow("phone.back", phone, async ({ page, go }) => {
+  await go("/activity");
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await escapeIsBack(page);
+  const at = await page.evaluate(() => [location.href, history.length]);
+  const stays = async (words) => assert.deepEqual(await page.evaluate(() => [location.href, history.length]), at, words);
+  const back = async (locator, words) => {
+    await locator.waitFor();
+    await page.keyboard.press("Escape");
+    await locator.waitFor({ state: "detached" });
+    await stays(words);
+  };
+  const tab = (name) => page.locator(".dodd-phone-tabs").getByRole("button", { name });
+
+  // A filter with several values takes each one at once, so its sheet has nothing to be done with.
+  const type = page.getByRole("dialog", { name: "Type" });
+  await page.getByRole("combobox", { name: /^Type/ }).click();
+  await type.getByRole("button", { name: "Close", exact: true }).waitFor();
+  await back(type, "the choices of a filter");
+
+  await settled(page); // the second press of a double one is refused
+  await tab("Capture").click();
+  const capture = page.getByRole("dialog", { name: "Capture" });
+  await capture.getByRole("textbox").fill("Half a thought");
+  await back(capture, "Capture");
+  await settled(page);
+  await tab("Capture").click();
+  assert.equal(await capture.getByRole("textbox").inputValue(), "Half a thought", "Back keeps what is typed");
+  await back(capture, "Capture once more");
+
+  await settled(page);
+  await tab("More").click();
+  await back(page.getByRole("dialog", { name: "More" }), "More");
+  // The focus goes back a moment after the sheet has left the page.
+  await eventually(async () => assert.equal(await tab("More").evaluate((e) => e === document.activeElement), true, "the focus is back on its button"));
+});
+
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
   await go("/");
   let controls = 0;
@@ -74,10 +114,10 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
 // behind is inert while the sheet is open, Tab stays in the sheet, and closing the sheet gives the page back.
 flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
-  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The details of Inbound are one.
+  // A record of the page kit is no sheet on a phone but the page itself (spec 31). The set of an activation group is one.
   const sheet = page.locator('[role="dialog"][aria-modal="true"]').last();
-  const details = page.getByRole("button", { name: /details/i }).first();
-  await go("/inbound");
+  const details = page.locator("main [data-register-row] a").first();
+  await go("/review/activation");
   await details.click();
   await sheet.waitFor();
   await eventually(async () => {
