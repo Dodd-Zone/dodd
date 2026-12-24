@@ -90,7 +90,10 @@ flow("lines.newer", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   await line.getByRole("button", { name: "Show it" }).evaluate((e) => e.click());
   await page.getByText("Dodd isn't answering.", { exact: false }).first().waitFor();
   fs.rmSync(path.join(ws, REPORT));
+  const back = page.waitForResponse((response) => response.url().includes("/api/health"), { timeout: 60_000 });
   await page.unroute("**/api/health*");
+  await back; // Show it acts now
+  await page.waitForTimeout(2000);
   await page.getByText("Below is the report as it was last read.", { exact: false }).waitFor();
   await page.waitForTimeout(1000);
   assert.equal(await marked(page), "yes", "the report stays");
