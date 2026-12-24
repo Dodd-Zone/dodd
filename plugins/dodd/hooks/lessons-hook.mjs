@@ -67,8 +67,8 @@ import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPr
 import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
-import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, segmentsOf, simpleCommands, withVariables, withoutDocs, writtenWords } from "./guard-shell.mjs";
+import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, readable, segmentsOf, simpleCommands, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -985,18 +985,23 @@ function* givenReasons(call, command, filled, textOnly) {
   }
 }
 
-/** A longer command isn't read step by step; the git guard has the same limit. */
-const READ_MAX = 300_000;
 /** How many texts a call may hand on to be judged, and how long they may be together. */
 const GIVEN_MAX = 200;
 const GIVEN_TEXT_MAX = 400_000;
 /** A command that couldn't be read to its end: it is stopped when it names protected state at all, or deletes and names .dodd. */
 function* cutReasons(command) {
-  const text = unquote(withoutDocs(command));
+  const text = unquote(withoutSaved(command));
   yield* shellState(text);
   const trust = trustWords(text);
   if (trust) yield hit("trust", trust);
   if (REMOVES_RE.test(text) && /\.dodd\b/i.test(text)) yield hit("folder", wordsAt(text, /\.dodd\b[^\s]*/i));
+}
+
+/** A command that is too long to be read step by step: it is stopped when it names anything protected at all. */
+function* tooLongReasons(text, { ws, env }) {
+  yield* cutReasons(text);
+  const bare = unquote(text);
+  for (const [kind, re] of [["folder", /\.dodd(?![\w-])/i], ...namesInstalled(ws, env)]) if (re.test(bare)) yield hit(kind, wordsAt(bare, re));
 }
 
 /** What stopped a call: the kind of thing it reaches and the words that say so. */
@@ -1375,21 +1380,22 @@ function* approvalReasons(call, textOnly = false) {
     }
     const trust = (SHELL_INDIRECT_RE.test(runs) && (trustWords(unquote(runs)) || trustWords(unquote(joined(runs))))) || inStep(whole, trustWords);
     if (trust && !relieved()) yield hit("trust", trust);
-    // Too long to be read step by step in time.
-    if (full.length > READ_MAX) {
-      yield* cutReasons(full);
+    // The checks above read a call of any length; the ones below read its steps.
+    const { text: read, long: tooLong } = readable(full, powershell);
+    if (tooLong) {
+      yield* tooLongReasons(read, call);
       return;
     }
     try {
-      const filled = call.given ? [] : withVariables(full);
-      yield* writtenReasons(call, full, textOnly, filled.length > 0);
-      const blocks = powershellForm(withoutDocs(runs, powershell), powershell);
+      const filled = call.given ? [] : withVariables(read);
+      yield* writtenReasons(call, read, textOnly, filled.length > 0);
+      const blocks = powershellForm(withoutDocs(read === full ? runs : emptyMessages(read), powershell), powershell);
       if (blocks) {
         const forms = withVariables(blocks);
         if (forms.cut) yield* cutReasons(runs);
         for (const text of [blocks, ...forms]) yield* writtenReasons(call, text, textOnly, text === blocks && forms.length > 0);
       }
-      if (!call.given) yield* givenReasons(call, full, filled, textOnly);
+      if (!call.given) yield* givenReasons(call, read, filled, textOnly);
     } catch (e) {
       // A long call that can't be read to its end is not done (inWorker). In a short one the text as it stands decides.
       if (long) throw e;

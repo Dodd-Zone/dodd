@@ -36,6 +36,16 @@ function installedRoots(ws, env) {
 }
 const claudeHomes = (env) => [...new Set([env.CLAUDE_CONFIG_DIR, path.join(os.homedir(), ".claude")].filter(Boolean).map((p) => path.resolve(p)))];
 
+/** The names of the installed folders beside the workspace, and of the settings files, in a text that can't be read step by step. */
+export function namesInstalled(ws, env) {
+  const org = path.dirname(path.resolve(ws));
+  const names = installedRoots(ws, env).filter((root) => root.startsWith(org + path.sep)).map((root) => path.basename(root).replace(/[^\w-]/g, "\\$&"));
+  return [
+    ["program", new RegExp(String.raw`(?<![\w-])(?:dodd-core|${[...names, ""].join("|")}packages(?=[\s\\/*]*(?:$|\s))|plugins[\\/]cache)(?![\w-])`, "i")],
+    ["hooks", /(?<![\w-])(?:settings(?:\.local)?\.json|installed_plugins\.json|hooks\.json|CLAUDE_CONFIG_DIR|CODEX_HOME)\b|(?:^|[\s\\/])\.(?:claude|codex)(?![\w-])/i],
+  ];
+}
+
 /** Is there a checkout of its own (`.git`) between the file and the installed folder it is in, a worktree for example? */
 function ownCheckout(file, root) {
   for (let dir = path.dirname(file); dir.length > root.length; dir = path.dirname(dir)) if (exists(dir, ".git")) return true;

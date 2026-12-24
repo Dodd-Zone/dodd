@@ -65,6 +65,7 @@ const WRAPPERS = {
   winpty: null,
   busybox: null,
   timeout: /^(?:-[sk]|--signal|--kill-after)$/,
+  watch: /^(?:-n|--interval)$/,
   nice: /^(?:-n|--adjustment)$/,
   ionice: /^-[cnp]$/,
   stdbuf: /^-[ioe]$/,
@@ -190,7 +191,8 @@ const INNER_MAX = 200;
  * Read `text` from `i` up to `closer` ("" the end, ")" of a substitution, '"' of a string, "body" a here-document whose
  * substitutions run) and return where that is. Into `found`: `subs`, the substitutions at this level; `shells`,
  * here-documents that a shell reads; `cuts`, the places of the other here-documents, which are only text; `docs`, the
- * places of all; `codes`, those that an interpreter runs; `limit.cut`, set when it is nested too deep to be read.
+ * places of all; `codes`, those that an interpreter runs; `saved`, the places of
+ * those that nothing runs; `limit.cut`, set when it is nested too deep to be read.
  */
 function read(text, i, closer, found, ps, quiet = false, level = 0) {
   if (level > DEPTH_MAX) {
@@ -256,7 +258,9 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
           if (TO_SHELL_RE.test(part)) {
             if (!quiet) found.shells.push(body);
           } else {
-            if (!quiet && INTERPRETS_RE.test(part)) found.codes.push(body);
+            const code = INTERPRETS_RE.test(part);
+            if (code && !quiet) found.codes.push(body);
+            if (closer === "" && !code && !(doc.runs && /\$\(|`/.test(body))) found.saved.push([from, to]);
             found.cuts.push([from, to]);
             if (doc.runs) read(body, 0, "body", { ...found, cuts: [], docs: [] }, ps, quiet, level + 1);
           }
@@ -288,7 +292,7 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
 }
 
 const readAll = (text, powershell) => {
-  const found = { subs: [], shells: [], codes: [], cuts: [], docs: [], limit: { cut: false } };
+  const found = { subs: [], shells: [], codes: [], saved: [], cuts: [], docs: [], limit: { cut: false } };
   read(text, 0, "", found, powershell);
   return found;
 };
@@ -296,6 +300,22 @@ const without = (text, places) => places.sort((a, b) => b[0] - a[0]).reduce((kep
 
 /** The command without the texts of its here-documents; the rest of the line that begins one stays. */
 export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
+
+/** The command without the here-documents that are only saved or printed. The line that begins one stays, and so does each that a shell or an interpreter runs. */
+export const withoutSaved = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).saved) : text);
+
+/** A longer command isn't read step by step: the answer would come after the time limit of the hook. */
+const READ_MAX = 300_000;
+let last = {};
+/** What the guards read of a command: { text, long }. A long one without the texts it saves; `long`: it is still too long, and its text as it stands decides. */
+export function readable(command, powershell = false) {
+  if (command.length <= READ_MAX) return { text: command, long: false };
+  if (last.command !== command || last.powershell !== powershell) {
+    const text = withoutSaved(command, powershell);
+    last = { command, powershell, text, long: text.length > READ_MAX };
+  }
+  return last;
+}
 
 const CODE_ARG_RE = /\b(?:node|deno|bun|tsx|python3?|py|ruby|php|perl)(?:\.exe)?(?:\s+--?\w[\w=:.-]*)*?\s+(?:-\w*[ecpr]|--eval|--print)\s+("(?:[^"\\]|\\[^])*"|'[^']*')/gi;
 /** The code that a command gives to an interpreter as an argument: `python -c "..."`, `node -e '...'`. */
@@ -762,7 +782,7 @@ const READS = new Set([
   "sha1sum", "sha256sum", "md5sum", "cksum", "du", "df", "tree", "realpath", "readlink", "dirname", "basename", "test", "[", "[[", "cd", "pushd", "popd", "pwd", "echo", "printf", "which", "whereis", "column", "paste", "fold", "base64", "gzip", "zcat", "bat", "code", "explorer", "open", "start",
   "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
-  "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "jsonlint", "markdownlint", "markdownlint-cli2",
+  "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "mypy", "ruff", "jsonlint", "markdownlint", "markdownlint-cli2",
   "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
 /** The options with which such a program writes what it names. */
@@ -775,6 +795,7 @@ const WRITES_WITH = {
   awk: /^inplace$/,
   gawk: /^inplace$/,
   fd: /^(?:-[xX]|--exec(?:-batch)?)$/,
+  ruff: /^(?:--fix(?:-only)?|format|clean)$/,
 };
 /** Does this program only read here? */
 function onlyReads(program, args) {

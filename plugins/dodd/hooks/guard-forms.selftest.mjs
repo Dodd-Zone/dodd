@@ -174,7 +174,7 @@ try {
   ]);
   fs.symlinkSync(path.join(root, "org", "dodd-core", "plugins"), path.join(ws, "linked_modules"), "junction");
   rows("programs that only read or run something", "pass", [
-    ...["shasum -a 256", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "npx jsonlint", "npx markdownlint", "npx prettier --check", "tokei", "cloc", "gitleaks dir", "lsof", "fd x", "eza -la", "ncdu", "yq '.a'", "npx eslint", "sort", "gzip -c", "gawk '{print}'"].map((p) => `${p} ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs`),
+    ...["shasum -a 256", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "npx jsonlint", "npx markdownlint", "npx prettier --check", "tokei", "cloc", "gitleaks dir", "lsof", "fd x", "watch -n 2 cat", "ruff check", "mypy", "eza -la", "ncdu", "yq '.a'", "npx eslint", "sort", "gzip -c", "gawk '{print}'"].map((p) => `${p} ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs`),
     "shasum .claude/settings.json", "yamllint ../packages/p1/dodd.pack.yaml", "yq -i '.a = 1' content/a.yaml", "sort -o out.txt ../dodd-core/x.mjs", "uv run x.py --core ../dodd-core", "make -C ../dodd-core test", "npx playwright test --config ../dodd-core/x.ts",
     'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
   ]);
@@ -244,6 +244,18 @@ try {
   check("passes: a text of Dodd's own tools, reading an answer, and a pack folder without a pack", free);
   const denied = [["mcp__fs__write_file", { path: `${W}/.dodd/decisions/d-1.json`, content: "{}" }], ["mcp__http__request", { url: "http://localhost:1/api/decisions/d-1/answer", method: "POST" }]].filter(([tool, input]) => AGENTS.claude(tool, input, ws) !== "deny").map(([tool]) => tool);
   check("stopped: writing or sending an answer by a tool", denied);
+
+  // ---------------------------------------------------------------- calls of more than 300,000 characters
+  const SAVED = `cat > content/a.md <<'EOF'\n${"The guard names .dodd, ../dodd-core and .claude/settings.json; run git commit and rm later.\n".repeat(3500)}EOF\n`;
+  const STEPS = Array.from({ length: 16_000 }, (_, i) => `mkdir -p out/${i}; cp a out/${i}`).join("\n");
+  const BIG = "x = 1\n".repeat(52_000);
+  const one = ["rm -rf ../dodd-core", "cp a.mjs ../dodd-core/plugins/dodd/hooks/lessons-hook.mjs", "sed -i s/a/b/ ../dodd-core/x.mjs", "echo x > ../dodd-core/x.mjs", "rm -rf ../packages/p1", "echo '{}' > .claude/settings.json", "sed -i s/a/b/ ~/.claude/settings.json", "echo '{}' > .dodd/decisions/d-1.json", "rm -rf .dodd", "chmod -R 000 .dodd"];
+  rows("a step behind a long text that is saved", "deny", [...one, "bash <<'E'\nrm -rf .dodd\nE", "python3 - <<'E'\nimport shutil\nshutil.rmtree('.dodd')\nE"].map((c) => SAVED + c));
+  rows("the same step first", "deny", one.slice(0, 1).concat(one.slice(5, 6)).map((c) => `${c}\n${SAVED}`));
+  rows("a long text into a protected file", "deny", ["../dodd-core/x.mjs", ".claude/settings.json", "~/.claude/settings.json", ".dodd/decisions/d.json", "../packages/p1/a.md"].map((f) => SAVED.replace("content/a.md", f)).concat(SAVED.replace("cat > content/a.md <<'EOF'", "cat <<'EOF' | tee .dodd/decisions/d.json")));
+  rows("a step behind many others", "deny", [...one, "cmd //c rmdir //s //q .dodd"].map((c) => `${STEPS}\n${c}`));
+  rows("long code for an interpreter", "deny", [`python3 - <<'E'\n${BIG}import shutil\nshutil.rmtree('.dodd')\nE`, `bash <<'E'\n${STEPS}\nrm -rf .dodd\nE`]);
+  rows("long and harmless", "pass", [SAVED, `${SAVED}ls content`, `${SAVED}node x.mjs && npm test`, STEPS, `python3 - <<'E'\n${BIG}print(x)\nE`]);
 
   // ---------------------------------------------------------------- long calls
   const slow = [];
