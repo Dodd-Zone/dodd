@@ -472,9 +472,9 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
 });
 
 // Pressed once and never again: a second press would hide that the first was lost.
-flow("own.press", { server: "empty" }, async ({ page, go }) => {
+flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
   put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
-  put(`${APP}/index.html`, app("Payout desk"));
+  put(`${APP}/index.html`, app(`Payout desk, ${phone ? "phone" : "desktop"}`)); // the same one can't be approved twice
   approveApp(ws);
   for (let n = 0; n < 5; n++) {
     await go(url("audit"));
