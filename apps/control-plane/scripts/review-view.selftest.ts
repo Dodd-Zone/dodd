@@ -125,8 +125,12 @@ check("toReviewModel: a single proposal and a related set", () => {
   assert.deepEqual(single.sharedWith, ["ATL", "BCN"]);
   assert.equal(single.files[0].outcome, "base");
   assert.equal(single.receipt?.status, "intent");
-  const related = toReviewModel({ id: "r1", project: "ATL", reason: "r", createdAt: "t", revisionSetDigest: hex("d"), currentRevisionSetDigest: hex("e"), status: "applied",
-    files: [{ path: "x.md", sourceId: "s", baseDigest: hex("a"), nextDigest: hex("b"), currentDigest: hex("b"), outcome: "applied", diff }], receipt: { status: "applied", appliedAt: "t" } } as never);
+  const set = (projects: string[]) => toReviewModel({ id: "r1", project: "ATL", projects, reason: "r", createdAt: "t", revisionSetDigest: hex("d"), currentRevisionSetDigest: hex("e"), status: "applied",
+    files: [{ path: "x.md", sourceId: "s", baseDigest: hex("a"), nextDigest: hex("b"), currentDigest: hex("b"), outcome: "applied", diff }], receipt: { status: "applied", appliedAt: "t" } } as never), related = set(["ATL"]);
+  assert.deepEqual([related.sharedWith, set(["ATL", "BCN", "CRN"]).sharedWith], [[], ["ATL", "BCN", "CRN"]], "a set names the others, too");
+  const said = (model: ReturnType<typeof set>) => html(h(ReviewView, { model })).replace(/<!-- -->/g, "");
+  assert.match(said(single), /Shared with ATL, BCN: applying this changes the source for all of them\./);
+  assert.match(said({ ...set(["ATL", "BCN"]), files: [related.files[0], related.files[0]] }), /Shared with ATL, BCN: applying this changes at least one file that each of them reads\./);
   assert.equal(related.kind, "related");
   assert.equal(related.setDigest, hex("d"));
   assert.equal(related.receipt?.status, "applied");

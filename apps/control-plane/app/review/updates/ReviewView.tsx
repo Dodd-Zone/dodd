@@ -56,7 +56,7 @@ export function ReviewView({ model, details, renderPath, children }: { model: Re
         {!model.receipt && <span>{n - changed} of {n} base{n === 1 ? "" : "s"} current</span>}
       </p>
       {details}
-      {model.sharedWith.length > 0 && <p role="note" className="rv-note">Shared with {model.sharedWith.join(", ")}: applying this changes the source for all of them.</p>}
+      {model.sharedWith.length > 0 && <p role="note" className="rv-note">Shared with {model.sharedWith.join(", ")}: applying this changes {n === 1 ? "the source for all of them" : "at least one file that each of them reads"}.</p>}
       {message && <p role={message.role} className="rv-state-message">{message.text}</p>}
     </header>
     <ol className="rv-files" aria-label="Affected files">
