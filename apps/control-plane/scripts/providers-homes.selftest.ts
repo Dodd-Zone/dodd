@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import fs from "node:fs";
-import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
@@ -521,6 +521,91 @@ async function changes(root: string) {
     assert.ok(file().startsWith(listed([...left])), file());
     assert.ok(file().includes("# the names") && file().includes(`${B}: Bbb # b`) && !file().includes(`: ${name}`), file());
   }
+
+  // What the write and the route promise. Each of these starts from a file of its own.
+  const { readMachineRegistry, writeMachineRegistry } = await import("../../../packages/core-lib/src/project-identity");
+  const { takeLock, releaseLock } = await import("../../../packages/core-lib/src/locks.mjs");
+  const ws = path.join(root, "ws");
+  // The dashboard has no YAML of its own; this is the one the registry is read with.
+  const { parse, stringify } = createRequire(path.join(HERE, "../../../packages/core-lib/package.json"))("yaml") as { parse: (text: string) => unknown; stringify: (value: unknown) => string };
+  const own = (claudeTool: Record<string, unknown>) => fs.writeFileSync(machine, `# mine\n${stringify({ version: 1, agentHomes: { claude: claudeTool } })}`);
+  const tool = () => (parse(file()) as { agentHomes: { claude: Record<string, unknown> } }).agentHomes.claude;
+  const spare = path.join(user, "spare", "claude");
+  fs.mkdirSync(path.join(spare, "projects"), { recursive: true });
+  const addSpare = async (more: Record<string, unknown> = {}) => send({ ...add, name: "Spare", folder: spare, revision: await revision(), ...more });
+  const spareId = async () => (await load()).rows.find((r) => r.name === "Spare")!.id;
+
+  // The file is made for its owner alone, also where it is patched.
+  own({ extraHomes: [more] });
+  const opened = mock.method(fs, "openSync");
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await addSpare()).status, 200);
+    assert.ok(file().startsWith("# mine"), "patched, not written anew");
+    assert.deepEqual(opened.mock.calls.filter((c) => String(c.arguments[0]).startsWith(`${machine}.`)).map((c) => c.arguments[2]), [0o600]);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+
+  // What Dodd doesn't know of a tool's entry is carried over.
+  own({ extraHomes: [more], later: { kept: true } });
+  assert.equal((await addSpare()).status, 200);
+  assert.deepEqual(tool().later, { kept: true });
+
+  // Ten further homes and no more.
+  own({ extraHomes: Array.from({ length: 10 }, (_, i) => path.join(user, "ten", String(i))) });
+  res = await addSpare();
+  assert.equal(res.status, 422);
+  assert.match(res.error!, /10 further homes/);
+
+  // A new name passes the same checks as a first one.
+  own({ extraHomes: [spare, more], names: { [spare]: "Spare", [more]: "More" } });
+  for (const [name, words] of [["more", /is called/], [" ", /Give the home a name/], ["x".repeat(41), /at most 40/]] as const) {
+    res = await send({ action: "rename", tool: "claude", id: await spareId(), name, revision: await revision() });
+    assert.equal(res.status, 422, name);
+    assert.match(res.error!, words);
+  }
+
+  // One folder written twice goes at once, else it would be back.
+  own({ extraHomes: [spare, spare + path.sep, more], names: { [spare]: "Spare" } });
+  assert.equal((await send({ action: "remove", tool: "claude", id: await spareId(), revision: await revision() })).status, 200);
+  assert.deepEqual(tool().extraHomes, [more]);
+
+  // A name that was left for the folder goes when the folder comes again.
+  own({ extraHomes: [more], names: { [spare + path.sep]: "Old" } });
+  assert.equal((await addSpare()).status, 200);
+  assert.deepEqual(Object.values(tool().names as object), ["Spare"]);
+
+  // A byte order mark stays, and a patch that would not say what was meant is not used.
+  fs.writeFileSync(machine, `\uFEFF# mine\nversion: 1\n`);
+  assert.equal((await addSpare()).status, 200);
+  assert.ok(file().startsWith("\uFEFF# mine"), JSON.stringify(file().slice(0, 20)));
+  const meant = { version: 1, agentHomes: { claude: { extraHomes: [more] } } };
+  writeMachineRegistry(ws, meant, readMachineRegistry(ws).revision, [{ agentHomes: { claude: { extraHomes: [spare] } } }]);
+  assert.deepEqual(parse(file()), meant);
+
+  // Another writer at work: 409, and the file is as it was.
+  const lock = path.join(ws, ".dodd", "locks", "project-identity.lock");
+  assert.ok(takeLock(lock, { pid: process.pid }).ok);
+  try {
+    res = await addSpare();
+    assert.equal(res.status, 409);
+    assert.match(res.error!, /Something else is writing/);
+  } finally {
+    releaseLock(lock);
+  }
+  // Two additions read the same file; the one that writes second is told.
+  const second409 = await revision();
+  const other = path.join(user, "other", "claude");
+  fs.mkdirSync(other, { recursive: true });
+  const two = await Promise.all([spare, other].map((folder, i) => send({ ...add, name: `Two ${i}`, folder, revision: second409 })));
+  assert.deepEqual(two.map((r) => r.status).sort(), [200, 409], JSON.stringify(two));
+
+  // A body over the limit is no change, however good the rest of it is.
+  own({ extraHomes: [more] });
+  assert.equal((await addSpare({ padding: "x".repeat(8_200) })).status, 400);
+  assert.deepEqual(tool().extraHomes, [more]);
 
   // Damaged and not allowed: named, never written over. Missing alone is an empty list.
   for (const broken of ["agentHomes: [\n", "version: 1\nagentHomes:\n  claude:\n    extraHomes: not-a-list\n"]) {
