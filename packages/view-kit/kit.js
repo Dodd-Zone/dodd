@@ -79,9 +79,18 @@
     var t = String(value || "").trim();
     return t.length <= 2000 && (/^\/(?![/\\])[^\u0000-\u0020\u007f\\]*$/.test(t) || /^https:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t)) ? t : "";
   }
+  /** A place in this document, as the browser would go there: a fold around it opens, and the page around the frame scrolls along. */
+  function place(name) {
+    try { name = decodeURIComponent(name); } catch (error) { /* as it is written */ }
+    var to = document.getElementById(name) || document.getElementsByName(name)[0] || (/^(top)?$/i.test(name) ? root : null);
+    for (var fold = to; fold; fold = fold.parentElement) if (fold.nodeName === "DETAILS") fold.open = true;
+    if (to && to.scrollIntoView) to.scrollIntoView();
+  }
+  /** A press on a link. The host knows its own full address (http://localhost:...), and says so when it follows none: href is "" for an unsafe one. */
   function navigate(value) {
-    var t = target(value);
-    if (t) post("navigate", { href: t });
+    var t = String(value || "").trim();
+    if (t.charAt(0) === "#") place(t.slice(1));
+    else if (t) post("navigate", { href: target(t) || (t.length <= 2000 && /^http:\/\/[^\u0000-\u0020\u007f\\]+$/.test(t) ? t : "") });
   }
   // The host's port: accepted once, only from the parent window.
   window.addEventListener("message", function (event) {
@@ -376,7 +385,7 @@
     });
   }
   // Capture phase, so a page handler cannot get in first. A link is never followed by the frame itself:
-  // a safe target becomes a navigate message for the host to decide on, anything else is dropped.
+  // a place in the document is scrolled to, the rest becomes a navigate message for the host to decide on.
   document.addEventListener("click", function (event) {
     var from = event.target instanceof Element ? event.target : null;
     var link = from && from.closest("[data-dodd-link]");
