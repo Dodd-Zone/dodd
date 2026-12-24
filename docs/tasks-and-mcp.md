@@ -426,14 +426,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
-  others are for Review, whose page doesn't list questions yet, so until it does they are answered with
-  `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
+- Overview counts the open questions, and Review lists them, each with its options to answer with. A step of a
+  roadmap that a question holds leads there ("Decide in Review"). The route is
+  `POST /api/decisions/<id>/answer`. An option answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from a roadmap), or is appended to its notes (older forms and
+    from Review), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;

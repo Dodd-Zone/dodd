@@ -292,7 +292,8 @@ same state as `scheduler`. Neither one exposes paths or lease ids.
 - One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid, stale after 60
   minutes). A cron fire and Run now cannot double-run.
 - There are no automatic retries. After three failures in a row the brief (`dodd_brief`) names the job
-  under "Needs you" as failing, until a later run ends well or is skipped, and a run still `running` after 30 minutes as stuck.
+  under "Needs you" as failing, until a later run ends well or is skipped.
+- A run still `running` after 30 minutes is named there as stuck.
 - At each fire, a switched-off job is skipped without a run row. A paused fire is
   recorded as a skip.
 
