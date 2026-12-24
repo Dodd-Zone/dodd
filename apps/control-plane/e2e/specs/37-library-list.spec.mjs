@@ -44,7 +44,7 @@ const panel = (page) => page.locator(".dodd-panel");
 const text = (page) => page.locator(".dodd-document > [data-part='text']");
 const search = (page) => page.getByRole("searchbox", { name: "Search the library" });
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
-const GONE = "This document no longer exists. It was moved, renamed or deleted.";
+const GONE = "This document is not there any more. It may have been moved, renamed or deleted.";
 const NOTE = "2026-12-20-reverse-charge";
 const VAULT_ITEM = "vault/decisions/ledger-rounding/README.md";
 /** A note of this test only: tests share the workspace. */
@@ -275,13 +275,13 @@ flow("library.address", desktop, async ({ page, go }) => {
   ]) {
     await go(url(old));
     await eventually(() => assert.equal(query(page), now, old));
-    assert.equal(await page.getByText("That view no longer exists").count(), 0, old);
+    assert.equal(await page.getByText("no such view any more").count(), 0, old);
   }
   await go(url(`?view=inbox&item=${idOf.note(NOTE)}`));
   await page.waitForURL("**/inbox?note=**");
   // One that no filter can say.
   await go(url("?view=stale"));
-  await page.getByText("That view no longer exists; showing everything").waitFor();
+  await page.getByText("The Library has no such view any more; showing everything").waitFor();
   assert.deepEqual(await expectCount(page), [ALL, ALL]);
   await page.getByRole("button", { name: "Dismiss" }).click();
   await eventually(() => assert.equal(page.url(), url()));

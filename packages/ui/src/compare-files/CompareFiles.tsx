@@ -258,7 +258,7 @@ export function CompareFiles({ files, reason, onRetry, file, defaultFile = 0, on
         {words ? <span data-part="words">{words}</span> : null}
         {unread && textOf(reason) ? <span data-part="reason" dir="auto">{textOf(reason)}</span> : null}
       </div>
-      {unread && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
+      {unread && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Retry</Button></div> : null}
       {content}
     </section>
   );

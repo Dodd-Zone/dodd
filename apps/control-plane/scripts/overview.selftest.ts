@@ -325,7 +325,7 @@ async function main() {
     assert.deepEqual([...new Set(rowsOf(v, "decisions"))], [null], "not known in any project, and never 0");
     for (const p of v.projects!.rows) assert.equal(p.state, p.overdue ? "Needs attention" : "Unknown", p.key);
   });
-  await check("a project that is gone: its update can be declined in Review, so nothing is said; an interrupted set stands at the number, without an alert that Retry can't answer", async () => {
+  await check("a project that is gone: its update can be declined in Review, so nothing is said; an interrupted set stands at the number, without an alert that Retry can't answer; a damaged record has one", async () => {
     const { createProjectContextService } = await import("@dodd/project-context");
     put("content/projects/gone/project.yaml", "version: 1\nkey: GONE\nname: Gone\n");
     for (const id of ["one", "two"]) put(`content/projects/gone/${id}.md`, "# One\n");
@@ -341,12 +341,16 @@ async function main() {
     put(".dodd/feedback", "a file in place of the folder");
     const both = await load();
     fs.rmSync(at(".dodd/feedback"));
+    put(receipt, "{");
+    const torn = await load();
     fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
     assert.deepEqual([open.waiting.partial, /gone/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
     assert.equal(v.waiting.partial, true);
     assert.match(v.waiting.note, / · 1 interrupted knowledge update of a project that is gone$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
     assert.match(both.waiting.note, / · The feedback reports can't be read · 1 interrupted knowledge update of a project that is gone$/, "it hides no fault");
+    assert.deepEqual([torn.missing.numbers!.map((m) => [m.name, m.reason]), torn.projects!.unsure], [[["Knowledge updates", "1 undecided knowledge update of a renamed or removed project can't be shown: its record is damaged."]], false]);
+    assert.doesNotMatch(torn.waiting.note, /gone/);
     assert.deepEqual(parts(await load()), well);
   });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {

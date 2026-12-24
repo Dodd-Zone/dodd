@@ -90,15 +90,14 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
     return item && item.status !== "pending" ? item.decided ?? null : undefined;
   }
   if (kind === "update") {
-    const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref);
+    const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref), at = ref.indexOf("/");
     if (u?.declined) return u.declined.at;
-    if (!u || (u.status !== "applied" && u.receipt !== "applied" && u.receipt !== "reconciled")) return undefined;
-    if (u.appliedAt || !u.receipt) return u.appliedAt ?? null;
     try {
-      const set = readUpdate(WORKSPACE_ROOT, u.project, u.id); // the list has no time for a set of files
-      return ("files" in set && set.receipt?.appliedAt) || null;
+      // Its record says so whatever became of the files or of the project since.
+      const { declined, receipt } = readStoredUpdate(WORKSPACE_ROOT, ref.slice(0, at), ref.slice(at + 1));
+      return declined ? declined.at : receipt && receipt.status !== "intent" ? receipt.appliedAt ?? null : undefined;
     } catch {
-      return null;
+      return u?.status === "applied" ? u.appliedAt ?? null : undefined;
     }
   }
   if (kind === "lesson") {

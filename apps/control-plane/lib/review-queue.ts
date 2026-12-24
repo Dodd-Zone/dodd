@@ -635,6 +635,8 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
 };
 /** What stands before the name of whoever it comes from. */
 export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
+/** These are decided only after their text was read, and their bars are the tallest: with their fields they cover nearly half of a phone. */
+export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */

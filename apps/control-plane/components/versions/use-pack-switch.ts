@@ -63,7 +63,7 @@ export function usePackSwitch() {
       const r = await fetch(`/api/packs/${encodeURIComponent(row.id)}/enabled`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: on }) });
       const answer = (await r.json().catch(() => null)) as Answer | null;
       if (r.status >= 500 || (r.ok && !answer)) return await lost(answer?.error ?? "The answer of the dashboard could not be read.");
-      if (!r.ok) return say({ switched, failed: "Not changed", message: answer?.error || `The pack could not be switched: the dashboard answered with error ${r.status}.` });
+      if (!r.ok) return say({ switched, failed: "Not changed", message: answer?.error || `The pack could not be switched: the dashboard answered with an error (${r.status}).` });
       // By the clock of the server, as the time of a read is.
       const at = Date.parse(r.headers.get("date") ?? "") || Date.now();
       say({ switched: { to: on ? "active" : "disabled", at }, message: inWords(on, answer!) });

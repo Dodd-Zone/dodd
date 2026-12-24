@@ -202,7 +202,7 @@ export const NOTE: RecordKind<NoteRecord, ListedNote> = {
   from: "/api/inbox/record",
   all: { href: "/inbox", label: "All notes" },
   words: {
-    missing: "This note is no longer in the Inbox. It was filed as something else, or deleted for good.",
+    missing: "This note is no longer in the Inbox. It may have been filed as something else or deleted.",
     gone: "This note is no longer in the Inbox. What you see is from before.",
   },
   restore: (id) => restoreFromTrash("note", `inbox/${id.split("/").at(-1)}`),

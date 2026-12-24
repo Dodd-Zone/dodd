@@ -54,7 +54,7 @@ no numbers.
 `packages/tasks` (`@dodd/tasks`) owns these formats. The dashboard, MCP
 and local CLI use the same task library:
 
-- the dashboard (Tasks page, brain-dump box, `/api/tasks`, `/api/inbox`);
+- the dashboard (Tasks, Inbox, Capture, `/api/tasks`, `/api/inbox`);
 - the Dodd MCP server (shared Streamable HTTP daemon or stdio), for Claude, Codex, and Antigravity sessions;
 - the local CLI (`dodd.mjs task-get`).
 
@@ -230,8 +230,9 @@ A question from a task key that Dodd cannot match is refused while a broken file
 - **Delete** moves the task file and its comments to `content/.trash/tasks/`.
   Its id and key stay taken, and Tasks, Settings, Trash restores it.
 
-**Projects, statuses and priorities** live in `content/tasks/settings.yaml`,
-edited on the dashboard (Tasks, Settings). Without the file a workspace has the
+**Projects, statuses and priorities** live in `content/tasks/settings.yaml`.
+The dashboard edits the statuses, the priorities and the default project in Tasks, Settings; a project
+is added on the Projects page and edited in its own Settings tab. Without the file a workspace has the
 built-in statuses and priorities and no projects. A file that does not parse is
 ignored (the defaults are used) and the Tasks page says why.
 
@@ -367,7 +368,7 @@ has `pastPartial: true`. The waiting items are read again when a file they come 
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
 is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the
 Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
-never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
+never fetches Inbound: a source not loaded yet is named in `unread` and makes waiting partial. A job definition that
 doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
@@ -425,14 +426,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
-  others are for Review, whose page doesn't list questions yet, so until it does they are answered with
-  `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
+- Overview counts the open questions, and Review lists them, each with its options to answer with. A step of a
+  roadmap that a question holds leads there ("Decide in Review"). The route is
+  `POST /api/decisions/<id>/answer`. An option answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from a roadmap), or is appended to its notes (older forms and
+    from Review), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;
@@ -646,7 +647,7 @@ System > Jobs) catches that:
   name a GitHub PR exactly; `/files`, `/commits`, `/checks`, query and fragment
   suffixes are accepted, owner/repository case is normalized. Body prose is not
   a source of linked PRs.
-- It groups terminal PRs into one Needs you question per task: what acceptance
+- It groups terminal PRs into one question per task, in Review: what acceptance
   work remains? The context includes other open/closed/merged linked PRs, the
   task's status and `waiting_on`. Closed without merging is labelled explicitly.
   Long PR lists are shortened in the question; the task keeps the full links.
@@ -655,7 +656,7 @@ System > Jobs) catches that:
   task yourself. **Snooze for 7 days** offers the same states again on the first
   run at least seven days after the answer. It does not schedule a new run or
   change task dates. A changed terminal-state group can prompt sooner.
-  An answer from Needs you arrives as a task comment; one sent only as
+  An answer given in Review arrives as a task comment; one sent only as
   `{ choice }` (older forms, API clients) is appended to the task's notes.
 - A fingerprint of the terminal states and full timestamps prevents repeated
   questions for an unchanged group, answered or not. A changed group is checked
@@ -693,7 +694,7 @@ A Claude Code session counts as **tracked** when any of these holds:
 - it is a scheduled job run.
 
 The sessions that you started in the last 7 days and that are none of these count as
-**untracked**, at most 200, in Needs you and `dodd_brief`. Those that agents started never do.
+**untracked**, at most 200, in the brief (`dodd_brief`). Those that agents started never do.
 
 ### Finding work from a previous session (`session_find`)
 
@@ -939,8 +940,8 @@ workspace points at the core checkout.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
-| `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
+| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([tasks.md](dashboard/tasks.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
+| `task_list` | Filtered task list. `scope` (the work scopes in [tasks.md](dashboard/tasks.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
 | `task_update` | Update fields. Takes `if_updated`. |
@@ -965,7 +966,7 @@ workspace points at the core checkout.
 | `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
 | `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
 | `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
-| `feedback_report` | Write down something wrong or missing in Dodd ([dashboard.md](dashboard.md), "System", "Feedback reports"). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
+| `feedback_report` | Write down something wrong or missing in Dodd ([feedback.md](dashboard/feedback.md)). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
 
 ### Tools from installed packs
 

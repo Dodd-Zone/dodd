@@ -1026,6 +1026,22 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await panel(page).waitFor({ state: "detached" });
   assert.equal(page.url(), list);
 
+  // Those of a question stay in view over a text that is longer than the screen.
+  const asked = addQuestion(ws, "long01", "Which text is the longest?", { options: ["The first", "The second"], context: Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long context.`).join("\n\n") });
+  await go(at(asked));
+  for (const name of ["The first", "The second"]) await button(page, name).waitFor();
+  await settled(page);
+  const seen = await panel(page).evaluate((e) => ({ position: getComputedStyle(e.querySelector(":scope > [data-part='footer']")).position, top: e.querySelector(":scope > [data-part='footer']").getBoundingClientRect().top, longer: e.scrollHeight > innerHeight * 1.5 }));
+  assert.ok(seen.position === "sticky" && seen.longer && seen.top > 200 && seen.top < 800, JSON.stringify(seen));
+  fs.rmSync(fileOf(ws, ".dodd/decisions/Q-long01.json"));
+
+  // Those of a candidate and of an update would cover nearly half of the screen: they stand under the text, not over it.
+  for (const kind of ["candidate", "update"]) {
+    await go(at((await queue()).items.find((i) => i.kind === kind && i.decidable && !i.leftover).id));
+    await noteOf(page).waitFor();
+    await eventually(async () => assert.equal(await panel(page).locator("> [data-part='footer']").evaluate((e) => getComputedStyle(e).position), "static", kind));
+  }
+
   // "Review it" leads to the beginning of the new text, whatever scrolls.
   const long = (summary) => writeLesson(ws, "long-one", { summary, body: Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of a long lesson.`).join("\n\n") });
   await go(at(long("The first text.")));
@@ -1039,6 +1055,17 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await button(page, "Approve").click();
   await press(page, "Review it");
   await eventually(async () => assert.equal(await top(), 0));
+});
+
+flow("review.bar", desktop, async ({ page, go }) => {
+  // On a computer the bar of every kind stays in view, that of a candidate, the tallest, too.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const kind of ["candidate", "update", "question"]) {
+    await go(at((await queue()).items.find((i) => i.kind === kind && i.decidable && !i.leftover).id));
+    await noteOf(page).or(bar(page).getByRole("button").first()).first().waitFor();
+    await settled(page);
+    assert.equal(await panel(page).locator("> [data-part='footer']").evaluate((e) => getComputedStyle(e).position), "sticky", kind);
+  }
 });
 
 // After the others: it takes items away that they count.

@@ -40,7 +40,7 @@ export const P14 = {
     default: { expect: [NOTE, "Archive old VERGE checkout experiments from Q3"] },
     note: { url: open, change: withProject, act: ({ page }) => fill(page), expect: ["Does the invoice need the customer's VAT number printed?", "Creates a task for you in NOVA. Nothing is written until you choose Create.", "Delete"] },
     "unreadable-notes": { change: ({ ws }) => { writeBroken(ws); }, act: ({ page }) => page.getByText("Details").click(), expect: ["2 notes can't be read: quick-idea.md, untitled-3.md", "a text with a colon needs quotes (line 2)"] },
-    "note-gone": { url: "/inbox?note=inbox/never-there.md", expect: "This note is no longer in the Inbox. It was filed as something else, or deleted for good." },
+    "note-gone": { url: "/inbox?note=inbox/never-there.md", expect: "This note is no longer in the Inbox. It may have been filed as something else or deleted." },
     // The clock stands still here, so a newer list doesn't lead to a newer note: the change that comes too late does.
     "went-away": {
       once: true, url: open,

@@ -693,7 +693,7 @@ doesn't have them.
   and answer it once. Merging another idea into one keeps its note when the note was about
   the current version.
 
-**Needs you** shows:
+**Needs you** in the brief (`dodd_brief`) shows:
 - the number of candidates waiting;
 - lessons that do not validate;
 - one row per lesson that recurred after it was injected.
@@ -753,7 +753,7 @@ and refuses (409) while the lesson has a change waiting. The same actions from
 the CLI, a script or an agent write the file and leave the change pending, and
 the CLI says so.
 
-**Where it shows.** Review and its number in the menu, a line above the Lessons list, a Needs you row, one session-start
+**Where it shows.** Review and its number in the menu, a line above the Lessons list, a row under Needs you in the brief, one session-start
 line naming what waits, and `doctor.mjs` (`lesson approval`).
 
 **The first approval on a machine** (owner decision 2026-12-09: one click, fail
@@ -762,7 +762,7 @@ absent: never approved here, a fresh clone, a second machine, or the state was
 lost in any way, a deleted `.dodd` or `git clean -fdx` included) **no lesson is
 injected**, guards included. Session start says lessons are paused until the
 user approves the current set, tells agents to give the user the link
-(`lessons.mjs approve --print`) and never to open it, and Needs you and `doctor`
+(`lessons.mjs approve --print`) and never to open it, and the brief and `doctor`
 say so too. Nothing approves by itself: `upgrade`, `migrate --apply --yes` and
 `doctor` only report what the first approval would do and write nothing.
 
@@ -892,7 +892,7 @@ For source edits, use the editor or a patch. For commit and PR text with
 command examples, prepare a file and use `git commit -F` or `--body-file`.
 Shell code in a here-document can run commands, so the guard still checks it.
 For a queue, a direct file read avoids executing an inline interpreter.
-The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
+The [dashboard test runner](dashboard/tests.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
 **Commands that only read files or name something in a text** (owner decision Q82).

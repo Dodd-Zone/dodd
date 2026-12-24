@@ -56,7 +56,7 @@ export async function PUT(req: Request, { params }: Context) {
   if (!sameOriginBrowserRequest(req)) return answer({ error: "Project settings are saved from the dashboard's own page.", code: "browser-only" }, 403);
   const { key } = await params;
   const text = await readCapped(req);
-  if (text === null) return answer({ error: "The request is too large.", issues: [{ field: "(body)", message: "the request is larger than a save can be (a logo may be 256 KiB)" }] }, 422);
+  if (text === null) return answer({ error: "The request is too large.", issues: [{ field: "(body)", message: "the request is larger than a save can be (a logo may be 256 KB)" }] }, 422);
   let body: unknown;
   try {
     body = JSON.parse(text);

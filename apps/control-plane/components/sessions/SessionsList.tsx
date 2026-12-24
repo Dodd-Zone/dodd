@@ -100,7 +100,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
   const wrong = read ? ([["where", read.where], ["project", read.project], ["status", read.status], ["by", read.by]] as const).flatMap(([name, value]) => notThere(fields[name], value) ?? []) : [];
   const search = view?.search;
   const unfinished = search && search.searched < search.of ? search : null;
-  const none = !narrowed ? (view?.all ? "You have not started a session yet" : "No sessions yet. Sessions of Claude Code and Codex on this computer appear here by themselves.")
+  const none = !narrowed ? (view?.all ? "No session you started is on this computer (transcripts expire)" : "No sessions yet. Sessions of Claude Code and Codex on this computer appear here by themselves.")
     : read?.where.includes("antigravity") ? "Sessions of Antigravity are not in this list"
     : unfinished ? (unfinished.building ? "Nothing found so far. The search is still being prepared." : "Nothing found, but not every session could be searched")
     : `No sessions match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`;
@@ -151,7 +151,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       toolbar={toolbar}
       notes={() => (
         <>
-          {failed ? <InlineAlert key="lost" tone="error" text="The dashboard does not answer. These are the sessions from before." sources={[{ name: "Sessions", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
+          {failed ? <InlineAlert key="lost" tone="error" text="The dashboard did not answer. These are the sessions from before." sources={[{ name: "Sessions", reason: "What you chose is read when the dashboard answers again" }]} onRetry={retry} /> : null}
           {unfinished ? (
             <InlineAlert
               key="search" tone={unfinished.building ? "info" : "partial"}
