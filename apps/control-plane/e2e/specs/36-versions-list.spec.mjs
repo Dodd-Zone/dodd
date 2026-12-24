@@ -613,7 +613,11 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   await dialog(page).getByText("Restart the dashboard now? Scheduled jobs pause while it restarts.", { exact: true }).waitFor();
   await yes("Restart").click();
   await dialog(page).getByText("The dashboard answered with an error (500).", { exact: true }).waitFor();
-  await dialog(page).getByRole("button", { name: "Close" }).last().click();
+  // The cross that every dialog has, and one button under the text. Both have a name.
+  assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 2);
+  const foot = dialog(page).locator("[data-part=foot]").getByRole("button");
+  assert.deepEqual(await foot.allTextContents(), ["Close"], "nothing to say yes to");
+  await foot.click();
   await gone();
   assert.deepEqual(posts(), [{ restartOnly: true }]);
 
@@ -668,7 +672,7 @@ flow("versions.update-stops-a-job", desktop, async ({ page, go }) => {
   await press(updateNow(page));
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
   await dialog(page).getByRole("button", { name: "Update now", exact: true }).waitFor();
-  status = { state: "upgrading", at: new Date().toISOString() };
+  status = { state: "upgrading", at: new Date().toISOString(), what: ["disk-space 0.3.0 -> 0.4.0"] };
   await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
   await alert(page, "An update is running").waitFor();
   assert.equal(posts().length, 4, "asked once more, and no yes was sent");

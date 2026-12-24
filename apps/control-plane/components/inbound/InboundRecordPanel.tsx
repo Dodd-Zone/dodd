@@ -89,11 +89,9 @@ function Actions({ record }: { record: InboundRecord }) {
     const done = await change(async () => { previous = await send(record, !archived); }, `“${record.title}” was not ${archived ? "restored" : "archived"}`);
     going.current = false;
     if (!done || archived) return;
+    const undo = (): void => void send(record, false, previous).then(() => changed?.(), (err: unknown) => toast(`“${record.title}” is still archived: ${reasonOf(err)}`, { tone: "error", action: { label: "Retry", onSelect: undo } }));
     toast(`Archived in Dodd, the source is unchanged: ${record.title}${record.decision ? " (it left Review, too)" : ""}`, {
-      action: {
-        label: "Undo",
-        onSelect: () => void send(record, false, previous).then(() => changed?.(), (err: unknown) => toast(`“${record.title}” is still archived: ${reasonOf(err)}`, { tone: "error" })),
-      },
+      action: { label: "Undo", onSelect: undo },
     });
   };
   const act = useRef(toggle);

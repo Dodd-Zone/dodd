@@ -372,11 +372,17 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   assert.equal(await note(page).inputValue(), "please refuse this", "what was typed stays");
 
   // Leaving asks: Back, a link and another record.
+  await save.focus();
   await back(page);
-  await asks(page).getByText("Not saved: note.").waitFor();
+  await asks(page).getByText(`Not saved: note of “${name}”.`).waitFor();
+  assert.equal(await focused(page), "Keep editing", "a stray Enter throws nothing away");
+  const drawn = await asks(page).evaluate((d) => [d.matches("dialog:modal"), getComputedStyle(d.querySelector("[data-part=title]")).fontFamily === getComputedStyle(document.querySelector("h1")).fontFamily]);
+  assert.deepEqual(drawn, [true, true], "over everything, its title in the font of the headings");
+  await expectAccessible(page);
   await page.keyboard.press("Escape");
   await asks(page).waitFor({ state: "detached" });
   assert.deepEqual([query(page).get("task"), await note(page).inputValue()], [id, "please refuse this"]);
+  assert.ok(await save.evaluate((b) => b === document.activeElement), "the focus is back on what had it");
   await page.locator(phone ? ".dodd-phone-tabs a" : ".app nav a[href='/projects']").first().click();
   await asks(page).getByRole("button", { name: "Keep editing" }).click();
   await asks(page).waitFor({ state: "detached" });

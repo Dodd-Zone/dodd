@@ -14,6 +14,7 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
 import type { ListedNote, NoteRecord } from "@/lib/pages/inbox";
+import { named } from "@/lib/pages/words";
 import { kindLabel } from "@/lib/kind-meta";
 import { restoreFromTrash } from "@/lib/tasks-client";
 import { afterSending } from "@/lib/typed-text";
@@ -146,7 +147,7 @@ function Footer({ note, actions, process, archive, phone }: { note: NoteRecord; 
           <Button icon="restore" busy={busy === "back"} busyLabel="Moving back…" onClick={() => void actions.back()}>Move back to the Inbox</Button>
         )}
         <InlineConfirm
-          question="Move to trash? You can restore it in Task settings." confirmLabel="Move to trash" tone="destructive" busy={busy === "delete"} busyLabel="Moving to trash…"
+          question={`Move ${named(note.title)} to trash? You can restore it in Task settings.`} confirmLabel="Move to trash" tone="destructive" busy={busy === "delete"} busyLabel="Moving to trash…"
           trigger={<Button variant="destructive" icon="trash">Delete</Button>} onConfirm={() => void actions.remove()}
         />
       </div>
