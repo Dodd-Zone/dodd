@@ -1,6 +1,7 @@
 // The dashboard's process is really gone while a page of it is open, and comes back: a link, a filter, a save, Retry and the error pages. The page
 // stays and says so in one sentence, and what was asked for comes by itself. A dashboard of this file only, which every test stops and starts.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,10 +26,15 @@ const start = async () => {
   dashboard ??= await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), port, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
 };
 const stop = async () => {
-  const { base } = dashboard;
+  const { server } = dashboard;
   dashboard.stop();
   dashboard = null;
-  await eventually(() => assert.rejects(fetch(`${base}/api/health`), "nobody listens there any more"));
+  // Asked to end, it still answers on the connections that the browser holds open.
+  if (server.exitCode === null && server.signalCode === null) {
+    const gone = once(server, "exit");
+    server.kill("SIGKILL");
+    await gone;
+  }
 };
 before(async () => {
   writeMissions(ws);
@@ -100,7 +106,7 @@ away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   assert.deepEqual([new URL(page.url()).pathname, await note.inputValue()], ["/page-kit-record", "written while nobody answered"]);
   // Nothing waits for the other page any more: this one can be read, saved and left.
   await panel(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: /Save|Retry/ }).press("Enter");
-  await panel(page).getByRole("group", { name: "Save changes" }).waitFor({ state: "detached" });
+  await panel(page).getByRole("group", { name: "Save changes" }).waitFor({ state: "hidden" });
   const read = page.waitForResponse((r) => r.url().includes("_rsc=") && r.ok());
   await page.evaluate(() => window.next.router.refresh());
   await read;
@@ -152,6 +158,11 @@ for (const [name, part, words] of [["one-page", "TasksList", IN_PAGE], ["whole-a
     await page.locator(".dodd-error-page summary").click();
     await page.locator(".dodd-error-page dd").getByText(words).waitFor();
     await shot(name);
+    // The way out waits, too: on a page that is broken whole it is a load of its own.
+    if (part === "Shell") {
+      await alert.getByRole("link", { name: "Go to Overview" }).click();
+      await stays("the way out was pressed");
+    }
     await start();
     await repair(page);
     await press(page, retry(alert));

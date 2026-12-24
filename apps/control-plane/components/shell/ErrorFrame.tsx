@@ -4,8 +4,8 @@
 // fold, to hand on. It reads no context of the app: the page for the whole app stands where the frame with all of them has failed.
 // Pinned by scripts/error-pages.selftest.ts; in a browser by e2e/specs/45-error-pages.spec.mjs.
 
-import { startTransition, useEffect, useState, type ReactNode } from "react";
-import { CopyButton, Disclosure, InlineAlert } from "@dodd/ui";
+import { startTransition, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { CopyButton, Disclosure, InlineAlert, LinkButton } from "@dodd/ui";
 import { notAnswering } from "@/components/page/away";
 import { askDashboard } from "@/components/page/page-asks";
 import { detailsText, errorDetails } from "@/lib/error-details";
@@ -23,17 +23,26 @@ export function retryRoute(router: { refresh: () => void }, reset: () => void, s
   });
 }
 
-/** Retry, but only when the dashboard answers: without it a read of the page ends on the browser's own error page, and the details are gone. */
-export function useRetry(retry: () => void): { asking: boolean; away: boolean; ask: () => void } {
+/** Goes on only when the dashboard answers: without it a load of a page ends on the browser's own error page, and the details are gone. */
+export function useAsked(): { asking: boolean; away: boolean; ask: (go: () => void) => void } {
   const [{ asking, away }, set] = useState({ asking: false, away: false });
-  const ask = async () => {
+  const ask = async (go: () => void) => {
     set({ asking: true, away });
     const now = await askDashboard();
     set({ asking: false, away: now === "away" });
-    if (now !== "away") retry();
+    if (now !== "away") go();
   };
-  return { asking, away, ask: () => void ask() };
+  return { asking, away, ask: (go) => void ask(go) };
 }
+
+/** To Overview by a whole load, where the router can't lead there. */
+export const WholeWay = ({ ask }: { ask: (go: () => void) => void }) => (
+  <LinkButton href="/" label="Go to Overview" onClick={(e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
+    e.preventDefault();
+    ask(() => window.location.assign("/"));
+  }} />
+);
 
 /** The version of Dodd, asked for only now: nothing of the page that failed is needed for it. null: not known. undefined: not yet. */
 function useVersion(): string | null | undefined {

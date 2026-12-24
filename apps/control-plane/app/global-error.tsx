@@ -6,8 +6,7 @@
 
 import "./globals.css";
 import { useState } from "react";
-import { LinkButton } from "@dodd/ui";
-import { ErrorScreen, useRetry } from "@/components/shell/ErrorFrame";
+import { ErrorScreen, useAsked, WholeWay } from "@/components/shell/ErrorFrame";
 import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
 
 /** `:where` weighs nothing: where the app's stylesheet is there, it wins. Without it the browser's own dark colours are used. */
@@ -30,11 +29,7 @@ const STOPPED_MS = 10_000;
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const [reloading, setReloading] = useState(false);
-  const { asking, away, ask } = useRetry(() => {
-    setReloading(true);
-    window.location.reload();
-    setTimeout(() => setReloading(false), STOPPED_MS);
-  });
+  const { asking, away, ask } = useAsked();
   return (
     <html lang="en" style={{ colorScheme: "dark" }}>
       <head>
@@ -50,10 +45,14 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
               error={error}
               title={ERROR_TITLES.frame}
               advice="If that does not help, restart Dodd on its computer. Copy the details below before you restart Dodd."
-              way={<LinkButton href="/" label="Go to Overview" />}
+              way={<WholeWay ask={ask} />}
               away={away}
               retrying={asking || reloading}
-              onRetry={ask}
+              onRetry={() => ask(() => {
+                setReloading(true);
+                window.location.reload();
+                setTimeout(() => setReloading(false), STOPPED_MS);
+              })}
             />
           </div>
         </main>
