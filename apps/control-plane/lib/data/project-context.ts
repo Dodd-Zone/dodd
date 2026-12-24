@@ -3,7 +3,8 @@
 
 import path from "node:path";
 import { parseFrontmatter, splitFrontmatter } from "@dodd/core-lib/frontmatter";
-import { createProjectContextService, ProjectContextError, type ProjectRelationship, type SourceDescriptor, type SourceStatus } from "@dodd/project-context";
+import { createProjectContextService, ProjectContextError, type ProjectContextService, type ProjectRelationship, type SourceDescriptor, type SourceStatus } from "@dodd/project-context";
+import { contextHeads } from "@/lib/data/context-heads";
 import { loadTaskSettings } from "@dodd/tasks";
 import { cutAtWord, plainWords, plainWordsOfCut } from "@dodd/tasks/excerpt";
 import type { PageError } from "@/lib/pages/page-view";
@@ -114,7 +115,7 @@ function said(error: unknown): Error {
 
 export function readKnowledge(root: string, key: string, { query = "", wholeWord = false }: { query?: string; wholeWord?: boolean } = {}): ProjectKnowledge {
   try {
-    const service = createProjectContextService({ workspaceRoot: root });
+    const service = createProjectContextService({ workspaceRoot: root, heads: contextHeads });
     const { project, sources, totalSources, areas, relationships, totalRelationships, discovery, discoveryTruncated, unresolvedPrimary = [] } = service.get(key);
     const names = new Map(loadTaskSettings(path.join(root, "content")).projects.map((p) => [p.key, p.name]));
     const unread: PageError[] = [];
@@ -143,10 +144,14 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
   }
 }
 
+/** The knowledge updates that may still wait, for readReviewInput: what was decided isn't read again. */
+export const openUpdates = (root: string): Pick<ProjectContextService, "listAllUpdates"> =>
+  ({ listAllUpdates: (args) => createProjectContextService({ workspaceRoot: root, heads: contextHeads }).listAllUpdates({ ...args, open: true }) });
+
 /** One source in full; null where the project has none of this name. */
 export function readSource(root: string, key: string, id: string): SourceText | null {
   try {
-    const service = createProjectContextService({ workspaceRoot: root });
+    const service = createProjectContextService({ workspaceRoot: root, heads: contextHeads });
     let first, text;
     // A file that changes between two parts is read once more from its start.
     for (let again = 0; ; again += 1) {

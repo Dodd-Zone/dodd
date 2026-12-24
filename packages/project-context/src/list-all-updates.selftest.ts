@@ -385,6 +385,49 @@ test("a record on a frontmatter-discovered source is listed with the same status
   });
 }
 
+test("for a caller that shows only what waits: all that can wait is listed as before, and no declined one and no single applied one", () => {
+  const all = states.service().listAllUpdates(), open = states.service().listAllUpdates({ open: true });
+  const idOf = (name: string) => want[name]!.id;
+  const out = ["single applied", "single applied, then edited", "single declined", "set declined, then a file removed"].map(idOf);
+  assert.deepEqual(open.updates, all.updates.filter((u) => !out.includes(u.id)));
+  assert.equal(all.total - open.total, out.length);
+  assert.deepEqual([open.undecided, open.skipped, open.truncated], [all.undecided, all.skipped, all.truncated]);
+});
+
+test("a service that is given the heads of earlier reads finds a new, a changed and a removed document like one without them", () => {
+  const x = make("kept-heads", true);
+  const note = (project: string, title: string) => `---\nstatus: active\nproject: ${project}\n---\n# ${title}\n`;
+  const file = x.put("content/missions/2026-01-01-alpha/README.md", note("AA", "Alpha"));
+  const heads = new Map();
+  const kept = () => createProjectContextService({ workspaceRoot: x.root, heads }).get("AA").sources.map((s) => s.title);
+  const fresh = () => x.service().get("AA").sources.map((s) => s.title);
+  assert.deepEqual(kept(), ["Alpha"]);
+  assert.equal(heads.size, 1);
+  const other = x.put("content/missions/2026-01-02-beta/README.md", note("AA", "Beta"));
+  assert.deepEqual(kept(), fresh());
+  assert.equal(kept().length, 2);
+  fs.writeFileSync(file, note("AA", "Alpha, renamed"));
+  assert.deepEqual(kept(), fresh());
+  assert.ok(kept().includes("Alpha, renamed"));
+  // Another file of the same size and date takes its place: a copy that keeps the date does this.
+  const before = fs.statSync(file), swap = x.put("content/missions/2026-01-01-alpha/swap.md", note("BB", "Alpha, renamed"));
+  fs.utimesSync(swap, before.atime, before.mtime);
+  fs.renameSync(swap, file);
+  assert.equal(fs.statSync(file).size, before.size);
+  assert.deepEqual([kept(), fresh()], [["Beta"], ["Beta"]]);
+  // The right to read is taken, which leaves date and size alone. Root and Windows read it all the same.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const all = () => createProjectContextService({ workspaceRoot: x.root, heads }).get("AA");
+    fs.chmodSync(other, 0);
+    assert.deepEqual([all().sources.length, all().discoveryTruncated, x.service().get("AA").discoveryTruncated], [0, true, true]);
+    fs.chmodSync(other, 0o600);
+    assert.equal(all().sources.length, 1);
+  }
+  fs.writeFileSync(file, note("BB", "Alpha, moved"));
+  fs.rmSync(other);
+  assert.deepEqual([kept(), fresh()], [[], []]);
+});
+
 test("a failed snapshot fails the listing with the error listUpdates gives; it is never an empty list", () => {
   const code = (run: () => unknown): string => {
     try { run(); } catch (e) { assert.ok(e instanceof ProjectContextError, String(e)); return e.code; }
