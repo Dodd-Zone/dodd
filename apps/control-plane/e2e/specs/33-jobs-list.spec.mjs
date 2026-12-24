@@ -713,7 +713,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
   }
 });
 
-// "Try again" with a finger, ten times (P27): it fails, says so and is there for the next press; then it works, and the list has the focus.
+// "Retry" with a finger, ten times (P27): it fails, says so and is there for the next press; then it works, and the list has the focus.
 flow("jobs.retry", { server: "empty", kinds: ["phone"], timeout: 180_000 }, async ({ page, go }) => {
   const modules = modulesOf(ws, "studio-tools");
   const away = path.join(root, "modules");
@@ -825,7 +825,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   for (const [job, id] of [["content-health", 999999], ["content-health", "1e1"], ["session-index", old]]) {
     await go(atNoon(`?job=${job}&run=${id}`));
     await run.getByText(`There is no run ${id} of ${job}.`).waitFor();
-    assert.equal(await run.getByRole("button", { name: /Retry|Try again/ }).count(), 0, "it will not be there the next time");
+    assert.equal(await run.getByRole("button", { name: "Retry" }).count(), 0, "it will not be there the next time");
   }
 
   // No answer: Retry stands beside the words, and the focus goes to the run once it is there, or once nothing is left to try.
@@ -855,7 +855,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   fs.mkdirSync(logPath);
   await go(atNoon(`?job=content-health&run=${old}`));
   await run.getByText("The file of this log can't be read.").waitFor();
-  await run.getByRole("button", { name: "Try again" }).waitFor();
+  await run.getByRole("button", { name: "Retry" }).waitFor();
   const long = logged(`${"A line of the log that says nothing much, many times.\n".repeat(170_000)}The last line\n`);
   await go(atNoon(`?job=content-health&run=${long.id}`));
   await lines.getByText("The last line", { exact: true }).waitFor();

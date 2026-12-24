@@ -80,7 +80,7 @@ export function SessionWithGap(): ReactElement {
   );
 }
 
-/** Can't be read at first. "Try again" reads it again, which takes a moment. */
+/** Can't be read at first. "Retry" reads it again, which takes a moment. */
 export function SessionReadAgain(): ReactElement {
   const [entries, setEntries] = useState<readonly TranscriptEntry[] | null | undefined>(null);
   return <Transcript label="Session that is read again" entries={entries} onRetry={() => { setEntries(undefined); setTimeout(() => setEntries(LOAN), 200); }} />;

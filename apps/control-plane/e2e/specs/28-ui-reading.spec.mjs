@@ -109,7 +109,7 @@ describe("Reading", { concurrency: true }, () => {
     const holder = ex("document", "pictures-from-other-websites").locator(".dodd-picture", { hasText: "charts.example.com" }).last();
     await holder.getByRole("button", { name: "Load picture from charts.example.com", exact: true }).focus();
     await page.keyboard.press("Enter");
-    const again = holder.getByRole("button", { name: "Try again: picture from charts.example.com", exact: true });
+    const again = holder.getByRole("button", { name: "Retry: picture from charts.example.com", exact: true });
     await again.waitFor();
     assert.deepEqual([await holder.getByRole("status").textContent(), await focused(again)], ["Couldn't load the picture", true]);
     assert.equal(await style(holder.locator("[data-part=state]"), "color"), rgb("coral"));
