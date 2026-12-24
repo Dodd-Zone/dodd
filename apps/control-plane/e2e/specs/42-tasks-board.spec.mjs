@@ -233,4 +233,8 @@ flow("board.dates", desktop, async ({ page, go }) => {
   const headers = page.locator(".dodd-page details > summary h2");
   await eventually(async () => assert.deepEqual((await headers.allInnerTexts()).map((h) => h.split(" · ")[0]), ["Overdue", "This week", "Later", "No date"]));
   assert.equal(new URL(page.url()).search, "");
+  // Chosen in another order, the projects stay when the order changes back.
+  await go(url("?sort=title&group=owner"));
+  await by("project");
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("group"), "project"));
 });

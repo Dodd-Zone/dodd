@@ -94,7 +94,7 @@ const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedb
 const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere);
 const goneWords = (u: CountsUnread) => u.reason.replace(/ can't be shown: .+$/, " of a project that is gone");
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than the owner's actions. */
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Roadmaps", project: "Projects of these items" };
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {

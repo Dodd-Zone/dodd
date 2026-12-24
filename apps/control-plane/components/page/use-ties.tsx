@@ -14,7 +14,7 @@ import type { Ties, TieWaiting } from "@/lib/ties";
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
   ...Object.fromEntries(Object.entries(KIND_NAMES).map(([kind, [, many]]) => [kind, many])),
-  presence: "Agents", review: "What waits for you", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
+  presence: "Agents", review: "Waiting", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
 };
 
 /** An agent begins and ends without a file of the page changing. */
@@ -29,7 +29,7 @@ export interface TiesRead {
   reading: boolean;
   read: () => void;
 }
-export const TiesContext = createContext<Pick<Ties, "missions"> | null>(null);
+export const TiesContext = createContext<(Pick<Ties, "missions"> & Partial<Pick<Ties, "steps">>) | null>(null);
 
 /** What a roadmap step waits for, in its row. An action of the owner can't be decided in Review: it is done, and the row opens its task already. */
 export const StepWaits = ({ waiting, of }: { waiting: TieWaiting; of: string }) =>
@@ -68,7 +68,7 @@ export function TiesNote({ ties: { now, error, reading, read }, asOf, sources, f
     return () => { clearInterval(clock); document.removeEventListener("visibilitychange", ifSeen); };
   }, [read, asOf]);
   const retry = { onRetry: read, retrying: reading, focusAfter };
-  if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: What waits for you, Agents${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "What waits for you, Agents", reason: error }]} {...retry} />;
+  if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: Waiting, Agents${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "Waiting, Agents", reason: error }]} {...retry} />;
   const lost = (now?.unread ?? []).filter((u) => sources.includes(u.source)).map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }));
   return lost.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(lost.map((u) => u.name))])}`} sources={lost} {...retry} /> : null;
 }

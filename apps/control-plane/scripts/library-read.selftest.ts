@@ -55,8 +55,21 @@ test("the Library is read once and as it is", async () => {
   bumpContentGeneration();
   const half = await loadLibraryPage();
   assert.equal(own(half.rows), 8);
-  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["content/missions/2026-12-03-broken/README.md"], ["content/vault"]]);
+  assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["2026-12-03-broken"], ["content/vault"]]);
+  assert.match(half.headers[0]!.reason, /^content\/missions\/2026-12-03-broken\/README\.md: the lines between the two "---" at the top aren't valid YAML \(.+\)\.$/);
   for (const { reason } of [...half.headers, ...half.partial]) assert.ok(reason && !reason.includes(root) && !reason.includes("\n"), reason);
+  // A document nobody may read is named by its short name (Windows has no such rights).
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    put("missions/2026-12-04-locked/README.md", "type: mission\ntitle: Locked");
+    const locked = path.join(root, "content/missions/2026-12-04-locked/README.md");
+    fs.chmodSync(locked, 0);
+    bumpContentGeneration();
+    const named = (await loadLibraryPage()).partial.find((p) => p.item);
+    assert.deepEqual([named?.name, named?.reason], ["2026-12-04-locked", "content/missions/2026-12-04-locked/README.md: The file can't be read"]);
+    fs.rmSync(path.dirname(locked), { recursive: true });
+    bumpContentGeneration();
+    await loadLibraryPage();
+  }
   // As long as something can't be read the scan is kept all the same, for this page and every other. Retry reads again.
   const { POST } = await import("../app/api/library/events/route");
   await new Promise((resolve) => setTimeout(resolve, 200));

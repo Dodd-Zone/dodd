@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import playwright from "playwright-core";
+import { dashboardEnv, launchBrowser, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
@@ -41,6 +42,8 @@ const body = (page) => page.locator(".dodd-project > [data-part='tab']");
 const alert = (page, words) => body(page).locator(".dodd-alert").filter({ hasText: words });
 const frame = (page) => page.locator(".dodd-project-document iframe");
 const inside = (page) => page.frameLocator(".dodd-project-document iframe");
+/** The same once its document has started: while the page loads there are two for a moment. */
+const shownIn = (page) => page.frameLocator(".dodd-project-document > [data-ready] > iframe");
 const atDocument = (page) => page.evaluate(() => document.activeElement.className.includes("dodd-project-document"));
 const dialog = (page) => page.getByRole("dialog");
 /** Longer than a question refuses a press. */
@@ -322,7 +325,7 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await go(url("audit"));
   await body(page).getByText("Loading Payments audit").waitFor({ state: "attached" });
   await alert(page, "The report didn't start within 5 seconds.").waitFor();
-  assert.equal(await frame(page).isVisible(), false);
+  assert.equal(await frame(page).evaluate((e) => getComputedStyle(e).opacity), "0");
   await shot("not-loaded");
   held = false;
   await alert(page, "The report didn't start").getByRole("button", { name: "Retry" }).press("Enter");
@@ -330,6 +333,26 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   assert.equal(await alert(page, "The report didn't start").count(), 0);
   assert.equal(await atDocument(page), true, "the focus is at the report, and never in its frame by itself");
   await alert(page, "This report has a script of its own").waitFor();
+
+  // One that is there and hasn't started: nobody can press or reach what isn't seen.
+  let asked = 0;
+  const silent = (route) => ++asked && route.fulfill({ contentType: "text/html", body: "<button style='position:fixed;inset:0;width:100%;height:100%' onclick='this.textContent=1' onfocus='this.textContent=1'>0</button>" });
+  await page.route("**/documents/audit*", silent);
+  await go(url("audit"));
+  // The page takes a document that sends nothing for a refused one, reads itself again and gives it a second frame, once.
+  await eventually(async () => assert.equal(asked, 2));
+  const button = inside(page).locator("button");
+  await button.waitFor({ state: "attached" });
+  // With one of these the browser now and then keeps sending presses to the page after the frame is shown, too rarely for own.press to find it.
+  const off = await frame(page).evaluate((e) => { const { visibility, pointerEvents } = getComputedStyle(e); return { visibility, pointerEvents, inert: e.closest("[inert]") !== null }; });
+  assert.deepEqual(off, { visibility: "visible", pointerEvents: "auto", inert: false });
+  const { x, y } = await frame(page).boundingBox();
+  await page.mouse.click(x + 40, y + 40);
+  await body(page).getByRole("button", { name: "Reload" }).focus();
+  for (let n = 0; n < 4; n++) { await page.keyboard.press("Tab"); assert.notEqual(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"); }
+  assert.equal(await button.textContent(), "0");
+  assert.equal(asked, 2, "no press here brings a new frame");
+  await page.unroute("**/documents/audit*", silent);
 
   await go(url("gone"));
   await alert(page, "This report file is missing: reports/bank-contracts.html").waitFor();
@@ -453,6 +476,125 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   await shot("closed");
   await closed.getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 3"));
+});
+
+// Pressed once and never again: a second press would hide that the first was lost.
+flow("own.press", { server: "empty" }, async ({ page, phone, go }) => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  put(`${APP}/index.html`, app(`Payout desk, ${phone ? "phone" : "desktop"}`)); // the same one can't be approved twice
+  approveApp(ws);
+  for (let n = 0; n < 5; n++) {
+    await go(url("audit"));
+    await inside(page).locator("#c").click();
+    await eventually(async () => assert.equal(await inside(page).locator("#c").isChecked(), true, `report, opening ${n + 1}`));
+    await go(url("app"));
+    await inside(page).getByRole("button", { name: "Read a task" }).click();
+    await eventually(async () => assert.notEqual(await inside(page).locator("#said").textContent(), "Nothing asked yet", `app, opening ${n + 1}`));
+  }
+});
+
+// A frame can't be made dead on purpose. What the page gets from one, and never from one that works, is sent to it here.
+flow("own.dead-frame", { server: "empty" }, async ({ page, go, shot }) => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  const signs = (type, count, buttons = 0) => frame(page).evaluate((e, [type, count, buttons]) => {
+    const box = e.getBoundingClientRect();
+    for (let n = 0; n < count; n++) e.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, buttons, clientX: box.left + 20 + n, clientY: box.top + 20 }));
+    return e.style.maxWidth !== "";
+  }, [type, count, buttons]);
+  const mark = () => inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+  const kept = () => inside(page).locator("html").getAttribute("data-kept");
+  /** Longer than a frame is woken and rests. */
+  const rest = async () => { await page.waitForTimeout(400); assert.equal(await frame(page).evaluate((e) => e.style.maxWidth), "", "it is as wide as before"); };
+  const shown = async () => { await page.locator(".dodd-project-document > [data-ready]").waitFor(); await heading(page).waitFor(); await mark(); };
+  const open = async () => { await go(url("audit")); await shown(); };
+
+  await open();
+  assert.equal(await signs("pointermove", 2), false, "the pointer may come in");
+  await signs("pointerout", 1);
+  assert.equal(await signs("pointermove", 9, 1), false, "a drag that began in the page");
+  assert.equal(await signs("pointermove", 3), true, "woken");
+  await rest();
+  assert.equal(await signs("pointerdown", 1, 1), true, "woken again");
+  assert.equal(await frame(page).evaluate((e) => e.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))), false, "such a press gives the frame no focus");
+  await rest();
+  assert.equal(await kept(), "yes");
+  await signs("pointerdown", 1, 1);
+  await eventually(async () => assert.equal(await kept(), null, "loaded anew"));
+  await shown();
+  for (let n = 0; n < 5; n++) { await signs("pointerdown", 1, 1); await rest(); }
+  assert.equal(await kept(), "yes", "once, and never again");
+  const said = alert(page, "The report doesn't get your presses. Reload the page to use it.");
+  assert.equal(await said.count(), 1);
+  await expectAccessible(page);
+  await shot("dead");
+  await said.getByRole("button", { name: "Reload the page" }).press("Enter");
+  await eventually(async () => assert.equal(await said.count(), 0));
+
+  // What the owner typed or pressed in it stays.
+  await open();
+  await inside(page).locator("#c").click();
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.nodeName), "IFRAME"));
+  await page.waitForTimeout(100);
+  for (let n = 0; n < 4; n++) { await signs("pointerdown", 1, 1); await rest(); }
+  await said.waitFor();
+  assert.equal(await kept(), "yes");
+  assert.equal(await inside(page).locator("#c").isChecked(), true);
+  // It works after all: the line goes.
+  await said.getByRole("button").focus();
+  await inside(page).locator("#c").click();
+  await eventually(async () => assert.equal(await said.count(), 0));
+});
+
+/**
+ * A page on a screen of another scale. It is the browser's own scale: under Playwright's deviceScaleFactor no press ever reaches a sandboxed frame
+ * that has round corners or lies under a fixed bar, also in a page of two lines, and with the browser's own scale all of them do.
+ */
+async function onScreen({ scale, width, height, touch = false }, see) {
+  const browser = await launchBrowser(playwright, process.env.E2E_BROWSER, { args: [`--force-device-scale-factor=${scale}`, `--window-size=${width},${height}`] });
+  try {
+    const page = await (await browser.newContext({ viewport: null, hasTouch: touch, colorScheme: "dark" })).newPage();
+    page.setDefaultTimeout(15_000);
+    await see(page);
+    assert.equal(await page.evaluate(() => devicePixelRatio), scale);
+  } finally { await browser.close(); }
+}
+
+flow("own.scale", desktop, async () => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  put(`${APP}/index.html`, app("Payout desk, scaled"));
+  approveApp(ws);
+  for (const screen of [{ scale: 1.25, width: 1280, height: 900 }, { scale: 2.625, width: 390, height: 844, touch: true }]) await onScreen(screen, async (page) => {
+    const press = (it) => (screen.touch ? it.tap() : it.click());
+    await page.goto(url("audit"));
+    await press(shownIn(page).locator("#c"));
+    await eventually(async () => assert.equal(await shownIn(page).locator("#c").isChecked(), true, `report, scale ${screen.scale}`));
+    await page.goto(url("app"));
+    await press(shownIn(page).getByRole("button", { name: "Read a task" }));
+    await eventually(async () => assert.notEqual(await shownIn(page).locator("#said").textContent(), "Nothing asked yet", `app, scale ${screen.scale}`));
+  });
+});
+
+flow("own.dead-frame-edge", desktop, async () => {
+  put(REPORT, report("Payments audit, December", "<input type='checkbox' id='c'>"));
+  await onScreen({ scale: 1.25, width: 1280, height: 900 }, async (wide) => {
+    await wide.goto(url("audit"));
+    await wide.locator(".dodd-project-document > [data-ready]").waitFor();
+    await eventually(async () => assert.equal(await frame(wide).count(), 1, "the one that came with the page's own HTML is gone"));
+    await wide.addStyleTag({ content: ".dodd-project-document { margin: 0.4px 0 0 0.3px !important; } .dodd-project-document iframe { height: 200.3px !important; }" });
+    await frame(wide).scrollIntoViewIfNeeded();
+    await wide.waitForTimeout(500);
+    await frame(wide).evaluate((e) => {
+      window.woken = 0;
+      new MutationObserver(() => { if (e.style.maxWidth) window.woken++; }).observe(e, { attributes: true, attributeFilter: ["style"] });
+    });
+    const { x, y, width, height } = await frame(wide).boundingBox();
+    for (const off of [-1, -0.6, -0.2, 0.2, 0.6, 1]) {
+      for (const at of [y + off, y + height - off]) { await wide.mouse.move(x + 40, at); await wide.mouse.move(x + 240, at, { steps: 12 }); }
+      for (const at of [x + off, x + width - off]) { await wide.mouse.move(at, y + 40); await wide.mouse.move(at, y + 160, { steps: 12 }); }
+    }
+    await wide.waitForTimeout(300);
+    assert.equal(await wide.evaluate(() => window.woken), 0, "a frame that works is left alone");
+  });
 });
 
 flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => {

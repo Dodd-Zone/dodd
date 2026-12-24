@@ -51,6 +51,8 @@ const bar = (page) => form(page).getByRole("group", { name: "Save changes", exac
 const button = (page, name) => bar(page).getByRole("button", { name, exact: true });
 /** With the key: the bar refuses a press that comes in the moment it appears, as nobody can have meant it. */
 const press = (page, name) => button(page, name).press("Enter");
+/** A save is in the file before the page has the answer, and until it has, the button takes no press: a test that saves again waits for this. */
+const answered = (page) => eventually(async () => assert.notEqual(await bar(page).getAttribute("data-state"), "saving"));
 const section = (page, name) => form(page).getByRole("group", { name, exact: true });
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
 const says = (locator, words) => eventually(async () => assert.match(await text(locator), words));
@@ -216,6 +218,7 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /purpose: My words\nstatus: paused/));
   await eventually(async () => assert.match(await text(section(page, "Lifecycle")), /Paused/));
+  await answered(page);
 
   // The same field: nothing is replaced unseen.
   await about.fill("My next words");
@@ -229,6 +232,7 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   assert.equal(await about.inputValue(), "My next words");
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /purpose: My next words/));
+  await answered(page);
 
   // What is typed while a save is on its way is a next change, also where something else is stored than was sent.
   const other = form(page).getByLabel(/^Add another name/);
@@ -245,6 +249,7 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await other.fill("Second name");
   answer();
   await eventually(async () => assert.match(read(ORBIT), /First name/));
+  await answered(page);
   await says(bar(page), /1 unsaved change: other name/);
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /First name[\s\S]*Second name/));

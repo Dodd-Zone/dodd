@@ -170,6 +170,11 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   this version only. When the server refuses it, because the file changed since or the page came back from the browser's
   memory, the page is read again. **Reload** and **Retry** take a new frame, too. A new frame has to earn the owner's focus again, and the
   page never gives focus to a frame by itself, because that would count as the owner's input.
+- Now and then the browser sends every press to the page after a frame was shown, and the document gets none. How often depends on how the
+  frame starts, which was counted and not explained: a report starts transparent and behind "Loading", an app hidden and with another height
+  than it gets. The page notices a dead frame by a press, or three moves in a row, that arrive at the `iframe` element, not at its very edge. It makes the frame
+  narrower for a moment, twice at most, then takes a new one, once and only if the owner's input never reached the document. After that it says
+  so and offers to reload the page. A press that arrived at the page gives the frame no focus and doesn't count as the owner's input.
 - A report with a script of its own is shown with a notice that what the script draws is missing.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,
   uses `@import` or names a `url()` other than `data:` is ignored with a notice.
@@ -224,7 +229,7 @@ Beside `task.get`, `task.update` and `knowledge.propose`
 | Action | Effect | What it does |
 | --- | --- | --- |
 | `project.data.save` | write | Checks `{ name, value, ifRevision? }` against the save's schema in the approved `app/view.yaml` and writes `_local/app/<name>.json` atomically. At most 256 KiB. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `not-ignored` when Git would commit the file. |
-| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt? }`. |
+| `project.feed.read` | read | The cached value of a granted feed, as `{ state, value?, fetchedAt?, reason? }`. `state`: `ok`; `pending`, not fetched yet; `error`, the last request failed: there is no value, and `reason` says why (up to 0.65.0 this was `pending`). A feed that is no longer granted or configured is refused as `out-of-scope`. |
 | `project.trigger` | outward | `{ name, input }`. The input is checked against the trigger's schema first; then the call answers `confirm-required` with a digest of the action, input and destination, bound also to the project, the trigger and the full URL (query included), until the owner's click confirms that digest. Changing any of them afterwards voids it. The result comes after the request finished. |
 
 Only a host gives these actions a capability set, computed from what the core

@@ -140,8 +140,8 @@ async function main() {
   for (const [folder, gone, own] of FOLDERS) {
     const rel = `content/${folder}`;
     await broken(`${folder}: missing`, ...moved(rel), gone, null);
-    await broken(`${folder}: a file in its place`, ...replaced(rel), { ...links, ...own }, new RegExp(`^${folder}|^known-issues|^vault/`));
-    if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`^${folder}|^known-issues|^vault/`));
+    await broken(`${folder}: a file in its place`, ...replaced(rel), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
+    if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
   }
 
   // A folder whose names can be listed while its files can't be reached: no check that reads it says "all is well" or a whole number.
@@ -172,7 +172,7 @@ async function main() {
     try {
       bumpContentGeneration();
       await heard();
-      assert.match((await load()).partial.map((p) => p.name).join(), /^missions\/atlas-payments$/);
+      assert.match((await load()).partial.map((p) => `${p.name}: ${p.reason}`).join(), /^atlas-payments: content\/missions\/atlas-payments: This folder can't be read\./);
     } finally {
       open();
     }
@@ -199,16 +199,64 @@ async function main() {
     assert.deepEqual([said(after), after.partial], [sound, []], "right again on the next read");
   });
 
-  await check("a session with a damaged summary is called by its folder", async () => {
+  await check("a session with a damaged summary is counted in the sentence, and its folder is in the fold", async () => {
     const rel = "content/missions/nova-search/sessions/2026-01-05-search-index/summary.md";
     put(ws, rel, "---\ntitle: [\n---\nText, and [[verge-plan]].\n");
     await heard();
     try {
       const { partial } = await load();
-      assert.deepEqual(partial.map((p) => p.name), ["2026-01-05-search-index"]);
+      assert.deepEqual(partial.map((p) => p.name), ["1 session log"]);
+      assert.match(partial[0]!.reason, /^content\/missions\/nova-search\/sessions\/2026-01-05-search-index: The front matter of this file is damaged\./);
       assert.ok((await loadHealthProblem("wiki-links")).items.some((i) => i.title === "2026-01-05-search-index"));
     } finally {
       fs.rmSync(path.dirname(at(rel)), { recursive: true });
+    }
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
+  await check("several session logs are counted together, a log is read again when only its text changed, and what lies outside content/ has a word", async () => {
+    const logs = ["2026-01-06-one", "2026-01-07-two"].map((name) => `content/missions/nova-search/sessions/${name}/summary.md`);
+    for (const rel of logs) put(ws, rel, "---\ntitle: [\n---\nText.\n");
+    await heard();
+    const { partial } = await load();
+    assert.deepEqual(partial.map((p) => p.name), ["2 session logs"]);
+    for (const rel of logs) assert.ok(partial[0]!.reason.includes(`${path.posix.dirname(rel)}: The front matter`), partial[0]!.reason);
+    // The same length and the same date.
+    const log = at(logs[0]!), lean = (title: string) => `---\nschema: 3\ntitle: ${title}\n---\n`;
+    const wrong = async () => (await loadHealthProblem("session-logs")).items.map((i) => i.detail).join();
+    put(ws, logs[0]!, `${lean("One")}\n\`\`\`yaml\na: [\n\`\`\`\n`);
+    await heard();
+    const was = fs.statSync(log);
+    assert.match(await wrong(), /does not parse/);
+    fs.writeFileSync(log, fs.readFileSync(log, "utf8").replace("a: [", "a: 1"));
+    fs.utimesSync(log, was.atime, was.mtime);
+    await heard();
+    assert.doesNotMatch(await wrong(), /does not parse/);
+    for (const rel of logs) fs.rmSync(path.dirname(at(rel)), { recursive: true });
+    // A file where the folder with the skills belongs.
+    fs.rmSync(at(".agents"), { recursive: true, force: true });
+    put(ws, ".agents/skills", "a file\n");
+    await heard();
+    assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["Skills of .agents", ".agents/skills: This folder can't be read"]]);
+    fs.rmSync(at(".agents"), { recursive: true });
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
+  if (RIGHTS) await check("a folder beside content/ that a link leads to: its name in the sentence, its place in the fold", async () => {
+    const rel = "content/missions/nova-search/beside.md";
+    put(ws, rel, "[A plan](../../../private/plans/a.md)\n");
+    put(ws, "private/plans/a.md", "# A plan\n");
+    fs.chmodSync(at("private/plans"), 0);
+    await heard();
+    try {
+      const { partial } = await load();
+      assert.deepEqual(partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["plans", "private/plans: This folder can't be read"]]);
+    } finally {
+      fs.chmodSync(at("private/plans"), 0o755);
+      fs.rmSync(at("private"), { recursive: true });
+      fs.rmSync(at(rel));
     }
     await heard();
     assert.deepEqual(said(await load()), sound);
@@ -237,19 +285,20 @@ async function main() {
 
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.
   const some = "2+"; // the two links of ATLAS, and maybe more
+  const one = "1+"; // its link to a file; what a file says that nobody may read any more isn't told from before
   const FILES: [name: string, file: string, damaged: Record<string, string>, denied: Record<string, string>, named: RegExp][] = [
-    ["a mission", ATLAS, { "mission-status": some }, { "mission-status": "1+", "wiki-links": "–" }, /atlas-payments: /],
-    ["a report", REPORT, { "reports-unread": "3+" }, { "reports-unread": "2+", "wiki-links": some }, /-daily(\.md)?: /],
-    ["a page of the vault", "content/vault/learnings/exports/README.md", { "vault-sources": "–" }, { "vault-sources": "–", "wiki-links": some }, /exports: /],
-    ["an inbox note", "content/inbox/2026-01-03-idea.md", { "inbox-old": "1+" }, { "inbox-old": "–", "wiki-links": some }, /2026-01-03-idea(\.md)?: /],
-    ["a roadmap", "content/roadmaps/orbit/README.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some }, /orbit: /],
-    ["a task", "content/tasks/T-0001-ship.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some }, /T-0001-ship(\.md)?: /],
-    ["the known issues", "content/vault/learnings/known-issues/README.md", { "known-issues": "1+", "vault-sources": "1+" }, { "known-issues": "–", "vault-sources": "1+", "wiki-links": some }, /known-issues: /],
+    ["a mission", ATLAS, { "mission-status": some }, { "mission-status": "1+", "wiki-links": "–", "file-links": "–" }, /atlas-payments: /],
+    ["a report", REPORT, { "reports-unread": "3+" }, { "reports-unread": "2+", "wiki-links": some, "file-links": one }, /-daily(\.md)?: /],
+    ["a page of the vault", "content/vault/learnings/exports/README.md", { "vault-sources": "–" }, { "vault-sources": "–", "wiki-links": some, "file-links": one }, /exports: /],
+    ["an inbox note", "content/inbox/2026-01-03-idea.md", { "inbox-old": "1+" }, { "inbox-old": "–", "wiki-links": some, "file-links": one }, /2026-01-03-idea(\.md)?: /],
+    ["a roadmap", "content/roadmaps/orbit/README.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some, "file-links": one }, /orbit: /],
+    ["a task", "content/tasks/T-0001-ship.md", { roadmaps: "1+" }, { roadmaps: "1+", "wiki-links": some, "file-links": one }, /T-0001-ship(\.md)?: /],
+    ["the known issues", "content/vault/learnings/known-issues/README.md", { "known-issues": "1+", "vault-sources": "1+" }, { "known-issues": "–", "vault-sources": "1+", "wiki-links": some, "file-links": one }, /known-issues: /],
     // A project file that doesn't load is what its check is for: a row more.
     ["a project", "content/projects/orbit/project.yaml", { "project-files": "2" }, { "project-files": "2", activation: "1+" }, /projects\/orbit: /],
     ["content.yaml", "content.yaml", { "mission-status": "–" }, { "mission-status": "–" }, /^content\.yaml: /],
-    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^lessons: The record of approved lessons/],
-    ["the activation", ".dodd/activation/state.json", { activation: "–" }, { activation: "–" }, /^activation: /],
+    ["the approvals of lessons", ".dodd/lessons/activations.json", { "lessons-unverified": "–", lessons: some }, { "lessons-unverified": "–", lessons: some }, /^Lessons: The record of approved lessons/],
+    ["the activation", ".dodd/activation/state.json", { activation: "–" }, { activation: "–" }, /^Approved skills: /],
     ["CLAUDE.md", "CLAUDE.md", {}, { "loaded-size": "–" }, /^CLAUDE\.md: /],
   ];
   for (const [name, file, damaged, denied, named] of FILES) {

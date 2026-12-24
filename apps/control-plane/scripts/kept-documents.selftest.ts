@@ -78,7 +78,10 @@ void (async () => {
   const { clearDocCache, docCacheStats, readListing } = await import("../lib/data/doc-cache");
   const { keepDocuments, saveKept, stopKeeping } = await import("../lib/data/kept");
   const { bumpContentGeneration, closeContentWatchers } = await import("../lib/content-watch");
-  const { readAhead, startKeptDocuments } = await import("../lib/data/read-ahead");
+  const { readAhead, readAheadForHealth, startKeptDocuments } = await import("../lib/data/read-ahead");
+  const { notesReadAhead, readDoc, readFilesAhead, textOf } = await import("../lib/data/doc-cache");
+  const { loadHealth } = await import("../lib/data/health");
+  const parsedLinks = () => (globalThis as unknown as Record<symbol, Map<string, unknown>>)[Symbol.for("dodd.file-links")]!;
 
   const file = at(".dodd/cache/kept/documents-1.json");
   const place = { file, version: "9.9.9+build", workspace: root };
@@ -318,6 +321,68 @@ void (async () => {
   assert.equal(docCacheStats().misses, ahead, "the lists open nothing after reading ahead");
   same(page, "after reading ahead");
 
+  // Reading ahead for Health: the page then opens only what changed, and says what a page that reads everything says.
+  stopKeeping();
+  const links = async () => JSON.stringify((await loadHealth()).checks.filter((c) => c.id === "file-links" || c.id === "wiki-links"));
+  const target = note("read-ahead");
+  const before = doc("read ahead");
+  put(target, before);
+  // Notes that no list shows, and Health reads.
+  put("content/missions/one/README.md", doc("one"));
+  put("content/missions/one/sessions/2026-01-02-two/interaction-log.md", "# A full log\n");
+  put("content/tasks/T-0001-one.md", doc("one"));
+  put("content/roadmaps/road/notes.md", doc("notes"));
+  forget();
+  await readAheadForHealth(await readAhead());
+  assert.ok(notesReadAhead());
+  const parsed = docCacheStats().misses;
+  const sound = await links();
+  assert.equal(docCacheStats().misses, parsed, "Health parses no note again after reading ahead");
+  put(target, `${before}\nSee [gone](not-there.md) and [[no-such-page]].\n`);
+  closeContentWatchers();
+  const broken = await links();
+  assert.ok(broken !== sound && broken.includes("not-there.md") && broken.includes("no-such-page"), "a note that changed after it was read ahead is read again");
+  forget();
+  parsedLinks().clear();
+  const [one, two] = await Promise.all([links(), links()]);
+  assert.deepEqual([one, two], [broken, broken], "two pages at once that read everything themselves find the same");
+  // Another text of the same length with the old date is another file all the same.
+  await readAheadForHealth(await readAhead());
+  const dated = fs.statSync(at(target));
+  put(target, fs.readFileSync(at(target), "utf8").replace("not-there.md", "not-here!.md"));
+  fs.utimesSync(at(target), dated.atime, dated.mtime);
+  closeContentWatchers();
+  assert.match(await links(), /not-here!\.md/);
+  // One that nobody may read any more is named, and nothing is said of it from before (Windows has no such rights).
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    fs.chmodSync(at(target), 0);
+    closeContentWatchers();
+    const { checks, unread } = await loadHealth();
+    fs.chmodSync(at(target), 0o644);
+    assert.deepEqual([checks.find((c) => c.id === "file-links")!.items.filter((i) => i.detail?.includes("not-here!")), unread.length > 0], [[], true]);
+  }
+  // The task list can't be read: the notes are read ahead all the same.
+  fs.rmSync(at("content/tasks"), { recursive: true, force: true });
+  put("content/tasks", "a file, where a folder should be");
+  forget();
+  await readAheadForHealth(await readAhead());
+  assert.ok(notesReadAhead() && docCacheStats().entries > 0);
+  fs.rmSync(at("content/tasks"));
+  put(target, before);
+  forget();
+  assert.equal(await links(), sound);
+
+  // A text that was read ahead counts only while the file is still that one.
+  forget();
+  const texts = await readFilesAhead([{ file: at(target), document: false }, { file: at("content/not-there.md"), document: false }]);
+  assert.deepEqual([[...texts.keys()], textOf(at(target), texts)], [[at(target)], before]);
+  put(target, `${before}\nOne line more.\n`);
+  assert.match(textOf(at(target), texts), /One line more/);
+  readDoc(at(target));
+  put(target, before);
+  assert.equal(textOf(at(target), texts), before, "also when the text comes from the parsed document");
+  assert.throws(() => textOf(at("content/not-there.md"), texts), { code: "ENOENT" });
+
   // What instrumentation.ts starts: reads ahead and writes the file by itself.
   stopKeeping();
   forget();
@@ -334,6 +399,19 @@ void (async () => {
   for (let i = 0; i < 100 && !fs.existsSync(file); i++) await pause(100);
   assert.ok(fs.existsSync(file), "the dashboard's own start writes the kept file");
   assert.ok(keptNames().includes(note("stays")) && keptNames().includes("content/ops-runs/digest/loose.md"));
+
+  // Reading ahead for Health waits while a page is asked for.
+  const asked = new EventEmitter();
+  channel("http.server.request.start").publish({ response: asked });
+  let done = false;
+  const reading = readAheadForHealth([]).then(() => { done = true; });
+  await pause(150);
+  assert.equal(done, false, "it waits for the page");
+  asked.emit("close");
+  // Its own timers don't keep the process alive.
+  for (let i = 0; i < 100 && !done; i++) await pause(50);
+  assert.ok(done, "it goes on when the page has left");
+  await reading;
 
   // A round that only saves has looked for nothing. A note is deleted while one waits for an open request, and
   // the next round is skipped because that one is busy: the round after takes the note's text out.
