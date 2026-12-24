@@ -90,6 +90,13 @@ itself, unless you have used it already. When that doesn't help, or can't be don
 An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
 app's request; the request is refused then, and a message asks to press again.
 
+**A link that leads nowhere** (`lib/refused-link.ts`): a plain `http:` address, which Dodd doesn't open, is shown with a button to copy it. For a
+page of Dodd that a report or app may not lead to, and for a file or anything else, whose address the frame doesn't send, a message says
+what to do.
+
+**A tab that isn't there** (an address with another `?tab=`): the Overview opens and says so. A project whose `project.yaml` is in an older
+form can have no tabs of its own; the same line says that too, in the words of Settings.
+
 **The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
 opens and says so. Settings is never that tab.
 
@@ -143,7 +150,7 @@ nothing. The image is written under a name made of its bytes, never over another
 settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
 another project has are refused (422 `issues`, shown at their fields), a changed project is 409 `reason: "changed"`, a held lock 503.
 After a 409 the page reads the project again: a change of other fields stays and the save goes out once more; one of the same field is
-named in the Save bar, and only a second press replaces it.
+named in the Save bar, which offers Keep mine and Discard mine; after Keep mine, Save replaces it. A description stands in full under the field until then.
 While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
 the file named in `unread`. While any project file or the settings file can't be read, names and aliases can't change
 (another project may be in it), and `unread` names the file. A save that would make another project disappear is

@@ -132,11 +132,12 @@ function before(html, end) {
  * Stands before a dashboard and lets everything through, but keeps a page's answer from the piece on that holds `words`: the page is still
  * loading, for as long as somebody looks. With `cut` the connection ends there instead.
  */
-async function holding(base, words, cut) {
+export async function holding(base, words, cut) {
   const server = http.createServer((request, response) => {
     const isPage = request.headers["sec-fetch-dest"] === "document";
     const headers = { ...request.headers, ...(isPage ? { "accept-encoding": "identity" } : {}) };
-    const ask = http.request(`${base}${request.url}`, { method: request.method, headers }, (answer) => {
+    // The address goes in as a path: written behind `base`, one like "*@elsewhere/" would name another host.
+    const ask = http.request(base, { path: request.url, method: request.method, headers }, (answer) => {
       response.writeHead(answer.statusCode, answer.headers);
       if (!isPage) return answer.pipe(response);
       let text = "";

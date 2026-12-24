@@ -12,7 +12,7 @@ import type { ProposalItem, QueueItem } from "@dodd/lessons";
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
-import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
+import { REVIEW_KINDS, type ReviewAskedBy, type ReviewKind } from "@/lib/review-queue";
 import { visible } from "@/lib/unseen";
 
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
@@ -46,6 +46,8 @@ export interface ReviewHistoryRow {
   project: string | null;
   /** An applied knowledge update whose files differ from how they were. Whether a restore can be proposed is looked at anew when it is opened (`restore` of the item). */
   canRestore: boolean;
+  /** It was posted where others read it: an idea that was sent as an issue. */
+  posted?: true;
 }
 export interface ReviewHistoryQuery {
   kind?: ReviewKind[] | null;
@@ -178,7 +180,9 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
     done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: outcome.was === "issue" && !outcome.prev ? "Issue" : "Where it is built", href: url } : null) },
   };
   if (!Object.hasOwn(by, status)) return null;
-  return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
+  const made = row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
+  if (status === "issue" || (status === "done" && outcome.was === "issue")) made.posted = true;
+  return made;
 }
 
 /** An agent's report that the owner kept; null for the owner's own, which nobody decided, and while it waits. A rejected one is deleted. */
@@ -214,6 +218,10 @@ export interface ReviewHistoryItem {
   files: ReviewHistoryFile[] | null;
   /** What isn't kept, or can't be read now. */
   gone: string | null;
+  /** Who it came from, as while it waited; null where its store doesn't keep that. */
+  askedBy: ReviewAskedBy | null;
+  /** "Revision details", only what its store keeps. */
+  revision: { label: string; value: string }[];
 }
 
 /** A text for the panel, whole; what a reader couldn't see is written out. */

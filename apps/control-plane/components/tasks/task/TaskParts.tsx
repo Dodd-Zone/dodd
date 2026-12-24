@@ -11,10 +11,14 @@ import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskPath, TaskRecord } from "@/lib/pages/task";
+import { named } from "@/lib/pages/words";
 import { classifyLink } from "@/lib/task-links";
 import { deleteTask, getTaskSessions, restoreFromTrash, type TaskSessionInfo } from "@/lib/tasks-client";
 
 type Props = { record: RecordView<TaskRecord>; level: 2 | 3 };
+
+/** Without a folder its log can't be read; the logs of Antigravity are never read for a title, so nothing is wrong there. */
+const nameOf = ({ title, where, agent }: TaskSessionInfo) => title ?? (where ? "Session without a title" : agent === "antigravity" ? "Antigravity session" : "Session with a title that can't be read");
 
 /** The newest first. Their titles come a moment later: reading them takes longer than the task. */
 export function TaskSessions({ record: { task }, ...at }: Props) {
@@ -37,8 +41,8 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
           const lost = typeof found === "object" && !info;
           return (
             <li key={id}>
-              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info?.title ?? `Session ${short}`} />}
-              <code>{info?.where ? `${info.where}:${short}` : short}</code>
+              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info ? nameOf(info) : `Session ${short}`} />}
+              {info || lost ? <code>{info?.where ? `${info.where}:${short}` : short}</code> : null}
             </li>
           );
         })}
@@ -51,7 +55,7 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
 
 export function TaskReferences({ record: { paths, links }, ...at }: Props) {
   return paths.length || links.length ? (
-    <PanelSection title="References" count={paths.length + links.length} {...at}>
+    <PanelSection title="Files and folders" count={paths.length + links.length} {...at}>
       <ul className="dodd-task-links">
         {paths.map(({ path, kind }) => <li key={path}><Path path={path} missing={kind === "missing"} />{kind === "outside" ? <span data-part="outside">Outside the folders Dodd reads</span> : null}</li>)}
         {links.map(({ label, href }) => <li key={`${label} ${href}`}>{href ? <TextLink as={href.startsWith("/") ? Link : undefined} href={href} label={label} /> : <span>{label}</span>}</li>)}
@@ -91,10 +95,10 @@ export function TaskDelete({ task }: { task: TaskRecord["task"] }) {
   /** The task is still the open one. An answer that comes later closes no other. */
   const here = useRef(false);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  const undo = () => change(async () => {
+  const undo = (): Promise<boolean> => change(async () => {
     await restoreFromTrash("task", task.id);
     toast(`“${task.title}” is back`);
-  }, `“${task.title}” is still in the trash`);
+  }, `“${task.title}” is still in the trash`, undefined, () => void undo());
   const remove = () => change(async () => {
     await deleteTask(task.id);
     toast(`“${task.title}” is in the trash`, { action: { label: "Undo", onSelect: () => void undo() } });
@@ -106,7 +110,7 @@ export function TaskDelete({ task }: { task: TaskRecord["task"] }) {
         {error && !busy ? <InlineAlert tone="error" text={`Could not delete the task: ${error}`} /> : null}
         {current && !trashed ? (
           <InlineConfirm
-            question="Move to trash? You can restore it in Task settings." confirmLabel="Move to trash" tone="destructive" busy={busy} busyLabel="Moving to trash…"
+            question={`Move ${named(task.title)} to trash? You can restore it in Task settings.`} confirmLabel="Move to trash" tone="destructive" busy={busy} busyLabel="Moving to trash…"
             trigger={<Button variant="quiet" icon="trash">Delete</Button>} onConfirm={() => void remove()}
           />
         ) : null}

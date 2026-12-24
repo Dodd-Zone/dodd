@@ -18,13 +18,15 @@ import { resolveNav } from "../lib/nav";
 const BASE = "http://127.0.0.1:4000";
 const { JSDOM } = createRequire(path.resolve(import.meta.dirname, "../../../packages/view-kit/package.json"))("jsdom");
 const { window: page } = new JSDOM("<!doctype html><html><body></body></html>", { url: `${BASE}/`, pretendToBeVisual: true });
-for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "navigator", "Node", "Element", "HTMLElement", "HTMLAnchorElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "getComputedStyle"])
+for (const name of ["document", "location", "history", "localStorage", "sessionStorage", "navigator", "Node", "Element", "HTMLElement", "HTMLAnchorElement", "HTMLDialogElement", "HTMLInputElement", "HTMLTextAreaElement", "MutationObserver", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "getComputedStyle"])
   Object.defineProperty(globalThis, name, { value: page[name], configurable: true, writable: true });
 // What jsdom leaves out.
 class Unseen { observe() {} unobserve() {} disconnect() {} }
 const media = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
 for (const at of [globalThis, page]) Object.assign(at, { ResizeObserver: Unseen, IntersectionObserver: Unseen, matchMedia: media });
 Object.assign(globalThis, { window: page, self: page, requestAnimationFrame: (go: () => void) => setTimeout(go), cancelAnimationFrame: clearTimeout, IS_REACT_ACT_ENVIRONMENT: true });
+// Nor a top layer: a question is a <dialog>.
+Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 
 let close: (() => Promise<void>) | null = null;
 afterEach(async () => {

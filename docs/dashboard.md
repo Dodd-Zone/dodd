@@ -104,7 +104,7 @@ is cut and shows its whole text as a tooltip. At 1024px and below search shows i
 
 **Tabs.** Under the title on Review, Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Waiting has the number of the menu, Inbox the notes that wait, Inbound its
-open records and Versions and updates the releases that wait; no number is shown for 0 or one that can't be read, and more than 99 is "99+".
+open records and Versions and updates the releases that wait; no number is shown for 0 or one that can't be read. It is the same number as on the page.
 A project brings its own tabs in the same place and look (`.dodd-tabs`). Going from tab to tab replaces the entry in the
 browser's history ([page-kit.md](dashboard/page-kit.md#tabs-and-back)).
 

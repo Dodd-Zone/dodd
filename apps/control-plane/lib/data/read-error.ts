@@ -4,7 +4,7 @@ import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
-const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(err) ?? "");
+export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(err) ?? "");
 
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 export function why(err: unknown): string {

@@ -32,7 +32,7 @@ function countOf(d: NavDestination, badges: Record<string, number | null>) {
   const ids = [...new Set([d.id, ...d.children.map((c) => c.id)])].filter((id) => (badges[id] ?? 0) > 0);
   if (!ids.length) return null;
   const count = ids.reduce((sum, id) => sum + (badges[id] ?? 0), 0);
-  return <CountBadge count={count} max={99} label={COUNTED[ids[0]!]?.(count) ?? "new"} />;
+  return <CountBadge count={count} max={999} label={COUNTED[ids[0]!]?.(count) ?? "new"} />;
 }
 
 const face = (icon: IconName, label: string, count?: React.ReactNode) => (
@@ -144,7 +144,7 @@ export function PhoneTabs({
               <Icon name={t.icon} size={20} />
               <span data-part="caption">
                 <span data-part="label">{t.label}</span>
-                {count ? <CountBadge count={count.count} partial={count.partial} max={99} label="waiting for a decision" /> : null}
+                {count ? <CountBadge count={count.count} partial={count.partial} max={999} label="waiting for a decision" /> : null}
                 {t.id === "review" && !counted ? <span data-part="count-room" aria-hidden="true" /> : null}
               </span>
             </>

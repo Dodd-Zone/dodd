@@ -532,7 +532,7 @@ flow("tasks.create-late", desktop, async ({ page, go }) => {
   await row(page, "ATLAS-154").getByRole("link").first().click();
   await panel(page).getByText("Notes of ATLAS-154").waitFor();
   answer();
-  await page.getByText(/^Created T-\d+/).first().waitFor();
+  await page.getByText(/^Created “Answered late”/).first().waitFor();
   assert.equal(asked(page, "task"), id("ATLAS-154"));
   await page.unroute(isNew);
   await page.getByRole("button", { name: "Open", exact: true }).press("Enter");
@@ -558,7 +558,7 @@ flow("tasks.create-left", desktop, async ({ page, go }) => {
   await page.evaluate(() => { window.addEventListener("popstate", () => { window.left = true; }, { once: true }); history.back(); });
   await page.waitForFunction(() => window.left);
   answer();
-  await page.getByText(/^Created T-\d+/).first().waitFor();
+  await page.getByText(/^Created “Answered elsewhere”/).first().waitFor();
   await page.getByRole("heading", { name: "Projects" }).first().waitFor();
   assert.deepEqual([new URL(page.url()).pathname, asked(page, "task")], ["/projects", null]);
   await page.unroute(isNew);
@@ -641,6 +641,8 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     await settled(page);
     await panel(page).locator("summary", { hasText: "Details" }).click();
     await panel(page).getByText(/Repair the file by hand/).first().waitFor();
+    await panel(page).getByRole("heading", { name: "Damaged task file" }).waitFor();
+    await panel(page).getByText("Its file is damaged, so nothing can be changed here. Repair it by hand: content/tasks/T-0900-task.md").waitFor();
     await go(url("?unfiled=1"));
     assert.deepEqual(await expectCount(page), [0, 62], "nobody knows that it has no project");
     await page.getByText("1 task file can't be read: content/tasks/T-0900-task.md").waitFor();
@@ -648,12 +650,34 @@ flow("tasks.broken", desktop, async ({ page, go }) => {
     fs.rmSync(file, { force: true });
   }
   await eventually(async () => assert.equal(await page.getByText("task file can't be read").count(), 0, "the page follows the repair"));
+  const project = path.join(ws, "content/projects/broken-kite");
+  try {
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, "project.yaml"), "version: [\n");
+    await go(url());
+    await page.getByText("Some project files can't be read, so a task may be missing from a project or stand under its former name.").first().waitFor();
+    await page.getByText("content/projects/broken-kite/project.yaml can't be read or has a mistake in it. Correct the file, then retry.").first().waitFor({ state: "attached" });
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+  }
 });
 
 // Check 8 and the widths of the design: the list alone, and with a task beside it.
 flow("tasks.widths", desktop, async ({ page, go }) => {
   await go(url("?status=all"));
   await expectWidths(page);
+  // A long key moves the titles of every group, so they still stand under each other.
+  const starts = () => rows(page).locator("[data-part='title']").evaluateAll((all) => [...new Set(all.map((e) => Math.round(e.getBoundingClientRect().x)))]);
+  const [short] = await starts();
+  try {
+    writeTask(ws, 900, { key: "LONGESTKEY-10452", title: "One with a long key", project: "ATLAS", due: 1 });
+    await go(url());
+    await row(page, "LONGESTKEY-10452").waitFor();
+    const at = await starts();
+    assert.ok(at.length === 1 && at[0] > short, `the titles start at ${at}, and at ${short} without it`);
+  } finally {
+    fs.rmSync(fileOf(ws, 900), { force: true });
+  }
   await go(url(`?task=${id("ATLAS-142")}`));
   for (const width of [1280, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1080 });

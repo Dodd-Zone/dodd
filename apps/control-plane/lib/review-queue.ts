@@ -435,7 +435,7 @@ const update: Adapter<UpdateRecord> = {
         : u.status === "interrupted" ? { word: "Interrupted while it was written", role: "danger" } : u.status === "conflict" || u.review?.changedElsewhere ? { word: "A file changed since", role: "warn" }
         : why ? { word: "Too long to show here", role: "warn" } : WAITING,
       ...(never ? { note: `${begun ? "Applying it was interrupted, so part of it may be written. " : ""}${why} "Decline" closes it for good.` } : {}),
-      askedBy: origin ? { kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null } : null,
+      askedBy: origin ? appAsked(origin) : null,
       blocked: why ?? undefined,
     };
   },
@@ -554,17 +554,24 @@ const inbound: Adapter<InboundRecord> = {
   },
 };
 
+/** The project view that proposed a knowledge update. */
+export const appAsked = (origin: string): ReviewAskedBy => ({ kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null });
+
+/** The agent that wrote a feedback report. Who it is and where it ran are its own words, so the name stands in quotation marks. */
+export function reporterOf(by: { label: string | null; session: string | null }): ReviewAskedBy {
+  const [, tool, session] = /^(claude|codex|antigravity):([\w-]+)$/.exec(by.session ?? "") ?? [];
+  return {
+    kind: "agent", ref: by.label ?? "agent", label: by.label ? `Agent ${quote(by.label, 80)}` : "An agent",
+    href: session ? `/sessions?${new URLSearchParams({ session: `${tool === "claude" ? "claude-code" : tool}:${session}` })}` : null,
+  };
+}
+
 const feedback: Adapter<FeedbackRecord> = {
   id: (r) => r.report.id,
   toItem: ({ report: { at, by }, title }) => {
-    // Who it is and where it ran are the agent's own words, so the name stands in quotation marks.
-    const [, tool, session] = /^(claude|codex|antigravity):([\w-]+)$/.exec(by.session ?? "") ?? [];
     return {
       title: line(title) || "A report without a title", project: null, waitingSince: iso(at), state: WAITING,
-      askedBy: {
-        kind: "agent", ref: by.label ?? "agent", label: by.label ? `Agent ${quote(by.label, 80)}` : "An agent",
-        href: session ? `/sessions?${new URLSearchParams({ session: `${tool === "claude" ? "claude-code" : tool}:${session}` })}` : null,
-      },
+      askedBy: reporterOf(by),
     };
   },
   actions: ({ report: { id }, expected }) => [

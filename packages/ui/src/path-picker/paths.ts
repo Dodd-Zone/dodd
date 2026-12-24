@@ -2,7 +2,7 @@
 
 const separatorOf = (path: string) => (path.includes('\\') ? '\\' : '/');
 /** The path without a separator at its end, except for "/" and "C:\", which are nothing without theirs. */
-const bare = (path: string) => (/^([a-z]:)?[\\/]$/i.test(path) ? path : path.replace(/[\\/]+$/, ''));
+const bare = (path: string) => (/^([a-z]:)?[\\/]$/i.test(path) ? path : path.replace(/(?<![\\/])[\\/]+$/, ''));
 
 /** A typed or pasted path: without the quotes that Windows puts around a copied one, and without a separator at its end. */
 export const cleanPath = (text: string): string => bare(text.trim().replace(/^"(.*)"$/, '$1').trim());

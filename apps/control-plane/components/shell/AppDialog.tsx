@@ -9,18 +9,20 @@
 //
 //   if (!(await askConfirm("Reject this?", { confirmLabel: "Reject" }))) return;
 //
-// Focus stays in the dialog, Escape cancels, and focus returns to the control
-// that asked (lib/use-modal-focus.ts). Back on a phone closes only the dialog.
+// It is @dodd/ui's Dialog: focus stays in it, Escape, Back, the cross and a press
+// beside it mean no, and focus returns to the control that asked.
 // Where the address goes elsewhere all the same (Back in a browser), every open
 // question is answered with no and every notice closes: what they were about is
 // not on the screen any more, and nothing may start from there.
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Button, useCloseRequest } from "@dodd/ui";
-import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
+import { Button, Dialog } from "@dodd/ui";
+import { lastOutsideFocus, TYPING } from "@/lib/use-modal-focus";
 
 interface Request {
+  /** Each question is a dialog of its own, so that the next one in line takes the focus as the first did. */
+  id: number;
   kind: "confirm" | "notice";
   message: string;
   title: string;
@@ -35,10 +37,11 @@ interface Request {
 
 let push: ((r: Request) => void) | null = null;
 const waiting: Request[] = [];
+let asked = 0;
 
-function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
+function ask(r: Omit<Request, "id" | "resolve" | "typing">): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = { ...r, typing: !!document.activeElement?.matches(`${TYPING},.modal-backdrop`), resolve };
+    const req = { ...r, id: ++asked, typing: !!document.activeElement?.matches(`${TYPING},dialog`), resolve };
     if (push) push(req);
     else waiting.push(req); // before the host mounts
   });
@@ -61,8 +64,9 @@ export function showNotice(message: string, opts: { title?: string } = {}): Prom
 export function AppDialogHost() {
   const [queue, setQueue] = useState<Request[]>([]);
   const current = queue[0] ?? null;
-  const okRef = useRef<HTMLButtonElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDialogElement>(null);
+  const yes = useRef<HTMLButtonElement>(null);
+  const no = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     push = (r) => setQueue((q) => [...q, r]);
@@ -78,8 +82,6 @@ export function AppDialogHost() {
     // By itself, not by its place: Escape can reach this twice, as a key and as the request to close.
     setQueue((q) => q.filter((r) => r !== current));
   };
-  const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
-  useCloseRequest(!!current, () => answer(false));
 
   const leave = useRef(() => {});
   leave.current = () => {
@@ -101,55 +103,46 @@ export function AppDialogHost() {
     return () => window.removeEventListener("popstate", step);
   }, [current]);
 
-  // A confirmation opens on Cancel, so a stray Enter does not reject, post or
-  // write anything; a notice opens on its one button. Either one that
-  // comes up while the reader types opens on the dialog itself: on a button,
-  // the next space or Enter would answer it unread.
+  // The browser gives the focus back to the control that asked. Where that one had lost it before the dialog came, this finds it.
+  const open = current !== null;
   useEffect(() => {
-    if (current) (current.typing ? dialogRef.current : (cancelRef.current ?? okRef.current))?.focus();
-  }, [current, dialogRef]);
+    if (!open) return;
+    return () => {
+      setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body) lastOutsideFocus()?.focus();
+      });
+    };
+  }, [open]);
 
   if (!current) return null;
-  const lines = current.message.split(/\n{2,}/);
+  const { kind, discards, message } = current;
   return (
-    <div
-      ref={dialogRef}
-      className="modal-backdrop"
+    <Dialog
+      key={current.id}
+      ref={box}
+      className="app-dialog"
+      role={kind === "confirm" ? "alertdialog" : "dialog"}
+      aria-describedby="app-dialog-text"
       tabIndex={-1}
-      role={current.kind === "confirm" ? "alertdialog" : "dialog"}
-      aria-modal="true"
-      aria-labelledby="app-dialog-title"
-      aria-describedby="app-dialog-body"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) answer(false);
-      }}
+      title={current.title}
+      // A confirmation opens on Cancel, so a stray Enter does not reject, post or
+      // write anything; a notice opens on its one button. Either one that
+      // comes up while the reader types opens on the dialog itself: on a button,
+      // the next space or Enter would answer it unread.
+      start={current.typing ? box : kind === "confirm" ? no : yes}
+      onClose={() => answer(false)}
+      footer={
+        <div data-part="buttons">
+          {kind === "confirm" ? <Button ref={no} variant={discards ? "primary" : "quiet"} onClick={() => answer(false)}>{current.cancelLabel}</Button> : null}
+          <Button ref={yes} variant={discards ? "destructive" : "primary"} onClick={() => answer(true)}>{current.confirmLabel}</Button>
+        </div>
+      }
     >
-      <div className="modal app-dialog">
-        <div className="capture-header">
-          <strong id="app-dialog-title">{current.title}</strong>
-        </div>
-        <div className="capture-body" id="app-dialog-body">
-          {lines.map((l, i) => (l.startsWith("- ") ? (
-            <ul key={i} className="app-dialog-text">
-              {l.slice(2).split("\n- ").map((one) => <li key={one}>{one}</li>)}
-            </ul>
-          ) : (
-            <p key={i} className="app-dialog-text">
-              {l}
-            </p>
-          )))}
-        </div>
-        <div className="capture-footer">
-          {current.kind === "confirm" ? (
-            <Button ref={cancelRef} variant={current.discards ? "primary" : "secondary"} onClick={() => answer(false)}>
-              {current.cancelLabel}
-            </Button>
-          ) : null}
-          <Button ref={okRef} variant={current.discards ? "destructive" : "primary"} onClick={() => answer(true)}>
-            {current.confirmLabel}
-          </Button>
-        </div>
+      <div id="app-dialog-text" data-part="text">
+        {message.split(/\n{2,}/).map((l, i) => (l.startsWith("- ") ? (
+          <ul key={i}>{l.slice(2).split("\n- ").map((one) => <li key={one}>{one}</li>)}</ul>
+        ) : <p key={i}>{l}</p>))}
       </div>
-    </div>
+    </Dialog>
   );
 }

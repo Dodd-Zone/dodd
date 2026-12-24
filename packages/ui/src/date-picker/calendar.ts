@@ -52,7 +52,7 @@ function withoutYear(monthOf: number, date: number, today: number): number | und
  * "Dec 24", "Thu 24 Dec", "today", "tomorrow", "yesterday" and "fri", which is the next one after today.
  */
 export function parseDate(text: string, today: number): string | null {
-  const t = text.toLowerCase().replace(/·.*$/, '').replace(/[\s,]+/g, ' ').trim().replace(/\.$/, '');
+  const t = text.toLowerCase().replace(/^([^·]*)·.*$/, '$1').replace(/[\s,]+/g, ' ').trim().replace(/\.$/, '');
   const near = { yesterday: -1, today: 0, tomorrow: 1 }[t];
   if (near !== undefined) return isoDay(today + near);
   const [first, ...others] = t.split(' ');
