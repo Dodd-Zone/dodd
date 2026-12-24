@@ -443,6 +443,74 @@ try {
   } finally {
     driver.kill();
   }
+
+  // ---------- one pack alone (--only) ----------
+  // A second locked pack beside the first. Newer releases of the core and of both packs are out.
+  const twoSrc = path.join(TMP, 'src', 'q');
+  const two = (version, extra = {}) => ({ 'dodd.pack.yaml': manifest(version, { id: 'fixture-two', ...extra }) });
+  put(twoSrc, 'modules/qm/dodd.module.yaml', 'name: qm\n');
+  initRepo(twoSrc);
+  release(twoSrc, '0.1.0', two('0.1.0'));
+  const twoStore = path.join(V, 'q.git');
+  git(TMP, 'clone', '-q', '--bare', twoSrc, twoStore);
+  git(TMP, '--git-dir', twoStore, 'config', 'remote.origin.url', 'https://github.com/dodd-zone/q.git');
+  git(TMP, '--git-dir', twoStore, 'config', `url.${twoSrc.replace(/\\/g, '/')}.insteadOf`, 'https://github.com/dodd-zone/q.git');
+  repos.q = { link: path.join(org, 'packages', 'q'), store: twoStore, current: '0.1.0', previous: null };
+  writeState(V, { repos: { ...readState(V).repos, q: repos.q } });
+  flipLink(repos.q.link, prepareVersion(V, { name: 'q', store: twoStore }, '0.1.0'));
+  git(repos.q.link, 'fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/dodd/release-check/main');
+  fs.writeFileSync(cfgFile, `${cfgBefore.trimEnd()}\n  - ../packages/q/modules\n`);
+  const both = packsCli(['lock', '--preview']);
+  const bothWritten = both.status === 0 ? packsCli(['lock', '--write', '--expected-plan', JSON.parse(both.stdout).planId]) : both;
+  release(twoSrc, '0.2.0', two('0.2.0'));
+  const pins = () => JSON.parse(fs.readFileSync(lockFile, 'utf8')).packs;
+  const twoPin = JSON.stringify(pins()['fixture-two']);
+  const lockStart = fs.readFileSync(lockFile);
+  const untouched = () => at('p', '0.4.0') && at('q', '0.1.0') && at('dodd-core', '1.3.0') && fs.readFileSync(lockFile).equals(lockStart);
+
+  const onlyPlan = (id) => { const r = up(['--check', '--json', '--only', id]); return r.status === 0 ? JSON.parse(r.stdout) : { error: tail(r) }; };
+  const one = onlyPlan('fixture-pack');
+  check('--only plans exactly one change: that pack and its pin; the core and the other pack have no target',
+    bothWritten.status === 0 && !one.core?.target && one.packs?.filter((p) => p.target).map((p) => p.id).join() === 'fixture-pack' &&
+    one.lock?.changes?.map((c) => c.id).join() === 'fixture-pack' && one.blockers?.length === 0 && one.upToDate === false, JSON.stringify(one));
+  for (const args of [['--only', 'core'], ['--only'], ['--only', '--yes'], ['--only', 'fixture-pack', '--to', '1.4.0']]) {
+    const r = up([...args, '--check']);
+    check(`refused: ${args.join(' ')}`, r.status === 2 && untouched(), tail(r));
+  }
+  const nobody = onlyPlan('fixture-none');
+  check('an unknown pack is a blocker with its reason, not "up to date"', nobody.upToDate === false && /no pack 'fixture-none'/.test(nobody.blockers?.join() ?? ''), JSON.stringify(nobody));
+
+  const moved = up(['--only', 'fixture-pack', '--yes', '--expected-plan', one.planId]);
+  check('--only moves that pack; the core and the other pack stay, and so does the other pin',
+    moved.status === 0 && last(ws).state === 'committed' && at('p', '0.6.0') && at('q', '0.1.0') && at('dodd-core', '1.3.0') &&
+    pins()['fixture-pack'].version === '0.6.0' && JSON.stringify(pins()['fixture-two']) === twoPin, tail(moved));
+  const wayBack = versionsCli('rollback', '--yes');
+  check('... and the way back returns the pack and the lock bytes', wayBack.status === 0 && untouched(), tail(wayBack));
+  const died = up(['--only', 'fixture-pack', '--yes'], { DODD_UPGRADE_FAULT: 'after:link:p' });
+  const healed = up(['--recover', '--yes']);
+  check('a one-pack update that dies after its link moved ends on the old release, lock included',
+    died.status === 70 && healed.status === 0 && last(ws).state === 'rolled-back' && untouched(), tail(died) + tail(healed));
+
+  // The other pack's folder no longer matches its pin: updating one must not write a new pin for the other.
+  fs.writeFileSync(lockFile, JSON.stringify((() => { const l = JSON.parse(lockStart); l.packs['fixture-two'].version = '0.0.9'; return l; })(), null, 2) + '\n');
+  const staleLock = fs.readFileSync(lockFile);
+  const other = onlyPlan('fixture-pack');
+  const otherRun = up(['--only', 'fixture-pack', '--yes']);
+  check("another pack's pin would change: refused, and neither the links nor the lock move",
+    other.problems?.some((p) => p.code === 'lock-other-pins' && /'fixture-two'/.test(p.message)) && otherRun.status === 2 && at('p', '0.4.0') && at('q', '0.1.0') && fs.readFileSync(lockFile).equals(staleLock), JSON.stringify(other.blockers) + tail(otherRun));
+  fs.writeFileSync(lockFile, lockStart);
+
+  const secondOnly = up(['--only', 'fixture-two', '--yes']);
+  release(twoSrc, '0.3.0', two('0.3.0', { host: { core: '>=1.4.0 <2.0.0' } }));
+  const needs = onlyPlan('fixture-two');
+  check('a release that needs a newer core is a blocker that says so, and that Update now takes both',
+    secondOnly.status === 0 && needs.upToDate === false && /supports core >=1\.4\.0 <2\.0\.0.*Core v\d+\.\d+\.\d+ is out: Update now/.test(needs.blockers?.join() ?? ''), tail(secondOnly) + JSON.stringify(needs.blockers));
+
+  release(packSrc, '0.7.0', { 'dodd.pack.yaml': manifest('0.7.0', { platforms: [process.platform === 'win32' ? 'linux' : 'win32'] }) });
+  const lockHere = fs.readFileSync(lockFile);
+  const brokenRun = up(['--only', 'fixture-pack', '--yes']);
+  check('a release that the pack gate refuses is not installed: the old one stays, lock included',
+    brokenRun.status === 2 && /platform/.test(brokenRun.stderr) && at('p', '0.4.0') && fs.readFileSync(lockFile).equals(lockHere), tail(brokenRun));
   }
   }
 
