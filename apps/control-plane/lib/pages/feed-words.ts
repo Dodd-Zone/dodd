@@ -33,8 +33,8 @@ export const isNarrowed = ({ q, type, project, who }: FeedValues) => Boolean(q |
 /** The filters of `read`, the values some rows were read for: without how many were asked for. */
 export const filtersOf = (read: string) => JSON.stringify({ ...(JSON.parse(read || "{}") as Partial<FeedValues>), limit: undefined });
 
-/** A piece of a sentence: a key or a job's name (`key`), the word of a failed run, or the end of a long title, which a phone leaves out (`rest`). */
-export interface Part { text: string; as?: "key" | "failed" | "rest" }
+/** A piece of a sentence: a key or a job's name (`key`), the word of a failed run, or the end of a long title: `rest` is left out on a phone and in a project's Overview, `end`, which stands after it, also where a list is of middle width. */
+export interface Part { text: string; as?: "key" | "failed" | "rest" | "end" }
 type Say = string | Part;
 
 const FIELDS: Record<string, string> = {
@@ -159,8 +159,9 @@ export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, str
   },
 };
 
-/** So many signs surely fit into the two lines of a phone, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two. */
+/** So many signs surely fit into the two lines of a phone and of a list of middle width, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two. */
 const ROOM = 72;
+const MORE_ROOM = 110;
 const LEAST = 24;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\u30FB\u30FC\uFF01-\uFF60\uFFE0-\uFFE6]/u;
 const signs = new Intl.Segmenter();
@@ -177,20 +178,23 @@ function beginning(words: string, room: number): string {
   }
   return out.trimEnd();
 }
-/** A long title that hides what is said after it gives its end up: that is a part of its own, `rest`. */
+/** A long title that hides what is said after it gives its end up: that is a part of its own, or two (`rest`, `end`). */
 function withRest(parts: Part[], { title }: FeedRow): Part[] {
   const all = plain(parts);
-  const over = all.length * 2 <= ROOM ? 0 : widthOf(all) - ROOM; // most are short
-  if (over <= 0) return parts;
+  const width = all.length * 2 <= ROOM ? 0 : widthOf(all); // most are short
+  if (width <= ROOM) return parts;
   for (const name of [title, TASK.exec(title)?.[2]]) {
     const at = name ? parts.findIndex(({ text }) => text.includes(quoted(name))) : -1;
     if (at < 0) continue;
     const { text: said } = parts[at]!;
     const from = said.indexOf(quoted(name!)) + 1;
     const end = from + name!.length;
-    const cut = from + beginning(name!, Math.max(LEAST, widthOf(name!) - over)).length;
+    const cutFor = (room: number) => (width <= room ? end : from + beginning(name!, Math.max(LEAST, widthOf(name!) - (width - room))).length);
+    const [cut, later] = [cutFor(ROOM), cutFor(MORE_ROOM)];
     const nothingAfter = at === parts.length - 1 && end + 1 === said.length;
-    return nothingAfter || cut >= end ? parts : [...parts.slice(0, at), { text: said.slice(0, cut) }, { text: said.slice(cut, end), as: "rest" }, { text: said.slice(end) }, ...parts.slice(at + 1)];
+    if (nothingAfter || cut >= end) return parts;
+    const pieces: Part[] = [{ text: said.slice(0, cut) }, { text: said.slice(cut, later), as: "rest" }, { text: said.slice(later, end), as: "end" }, { text: said.slice(end) }];
+    return [...parts.slice(0, at), ...pieces.filter((p) => p.text), ...parts.slice(at + 1)];
   }
   return parts;
 }

@@ -269,7 +269,7 @@ flow("feed.new-events", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
-// A phone cuts a sentence after two lines: the title gives way, not what happened.
+// A sentence is cut after two lines: the title gives way, not what happened. A wide list shows all of it.
 flow("feed.long-title", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
   const long = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
   writeTask(main.ws, 90, { key: "ATLAS-190", title: long, project: "ATLAS" });
@@ -281,11 +281,12 @@ flow("feed.long-title", { server: "empty" }, ({ page, phone, go }) => restoring(
     const [task, note] = [row(page, "ATLAS-190"), row(page, "Note archived")];
     assert.equal(await task.locator("[data-part='name']").textContent(), `ATLAS-190 "${long}" changed: notes`, "all of it is there");
     assert.equal(await note.locator("a").count(), 0, "a note that is gone has no link");
-    for (const width of phone ? [390, 360] : [1440]) {
+    for (const width of phone ? [390, 360] : [1440, 1000, 800]) {
       await page.setViewportSize({ width, height: 844 });
       const cut = (one) => one.locator("[data-part='title']").evaluate((e) => e.scrollHeight > e.clientHeight + 1);
       assert.deepEqual([await cut(task), await cut(note)], [false, false], `${width}: what happened can be seen`);
-      assert.equal((await task.locator("[data-as='rest']").boundingBox()).width > 1, !phone, `${width}: the whole title where there is room`);
+      const seen = async (as) => (await task.locator(`[data-as='${as}']`).boundingBox()).width > 1;
+      assert.deepEqual([await seen("rest"), await seen("end")], [!phone, width === 1440], `${width}: as much of the title as there is room for`);
     }
     await expectNotClipped(page);
     await expectAccessible(page);

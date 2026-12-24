@@ -255,7 +255,9 @@ test("what the Feed page says", async (t) => {
 
     // On a phone a long title gives its end up for what happened, and only for that.
     const long = "A title that goes on for as long as anybody could type it, and then for some more words";
-    const phone = (event: string, title: string, rest: Partial<FeedRow> = {}) => sentence(made(event, title, rest)).map((p) => (p.as === "rest" ? "…" : p.text)).join("");
+    const without = (...gone: string[]) => (event: string, title: string, rest: Partial<FeedRow> = {}) =>
+      sentence(made(event, title, rest)).map((p, i, all) => (!gone.includes(p.as ?? "") ? p.text : gone.includes(all[i - 1]!.as ?? "") ? "" : "…")).join("");
+    const phone = without("rest", "end"), middle = without("end");
     const edited = { detail: "notes", change: { fields: ["notes"] } };
     for (const [said, begins, ends] of [
       [phone("task.edited", `T-0007 ${long}`, edited), 'T-0007 "A title that goes on for as long as', '…" changed: notes'],
@@ -264,6 +266,12 @@ test("what the Feed page says", async (t) => {
     ]) assert.ok(said!.startsWith(begins!) && said!.endsWith(ends!) && said!.length <= 73, said);
     assert.equal(say("task.edited", `T-0007 ${long}`, edited), `T-0007 "${long}" changed: notes`, "the whole sentence is there");
     assert.equal(phone("inbox.archived", long, { detail: "The same words stand in another note that is older than this one" }), 'Note archived "A title that goes on for…": The same words stand in another note that is older than this one');
+    const longer = `${long}, although nobody asked for them`;
+    assert.equal(middle("task.edited", `T-07 ${long}`, edited), `T-07 "${long}" changed: notes`, "it fits into a list of middle width");
+    assert.match(middle("task.edited", `T-0007 ${longer}`, edited), /^T-0007 "A title .* for some.*…" changed: notes$/);
+    assert.ok(middle("task.edited", `T-0007 ${longer}`, edited).length <= 111 && phone("task.edited", `T-0007 ${longer}`, edited).length <= 73);
+    assert.equal(say("task.edited", `T-0007 ${longer}`, edited), `T-0007 "${longer}" changed: notes`);
+    assert.equal(middle("inbox.archived", long, { detail: "x".repeat(200) }), `Note archived "A title that goes on for…": ${"x".repeat(200)}`, "both ends are cut at the same place");
     assert.equal(phone("decision.asked", long), `Asked "${long}"`, "nothing is said after it");
     assert.equal(phone("task.edited", "T-0007 Retry payouts", edited), 'T-0007 "Retry payouts" changed: notes', "it fits");
     const wide = "銀行の応答が遅いときに支払いをもう一度送るまでの待ち時間を決めて、記録に残す仕事";

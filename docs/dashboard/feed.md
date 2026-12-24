@@ -13,7 +13,9 @@ is also the description of the row's link.
   doesn't know shows the entry's title.
 - A task has its project key and a mission, a task and a note the title that their own pages show now; one that is gone keeps the
   name its line has. A state is the word of the settings or, for a mission, its id as words ("moved to On hold").
-- On a phone a sentence has two lines. A long title is shortened there ("…"), so that what happened after it stays in view; the row holds the whole title for a screen reader. A row without a link shows all of it.
+- A sentence has two lines. A long title is shortened ("…"), so that what happened after it stays in view: most on a phone and in a project's
+  "Recent activity", less in a list up to 960px. A wider list shows the whole title, over up to four lines. The row holds all of it for a screen
+  reader, and a row without a link shows all of it.
 - A due date says where it went: "due date moved to 24 Dec", "set to" where there was none, "removed", and what else was changed after it. Lines of
   0.65.0 and older have no dates and say "changed: due date".
 - A release has the name that the page Versions uses: "Dodd core 0.61.0 installed".
