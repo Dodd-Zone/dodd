@@ -1,6 +1,7 @@
-// Frontmatter grammar, compatibility fixtures and inert body serialization.
+// @selftest react-server
+// Frontmatter grammar, compatibility fixtures, inert body serialization and the limit for a header's size.
 //
-//   pnpm --filter @dodd/control-plane selftest
+//   node --conditions=react-server --import tsx scripts/frontmatter-safety.selftest.ts
 //
 // The side effects the payloads try (a file written, a global set) are checked
 // directly; "it threw" alone would not show that nothing ran.
@@ -215,6 +216,88 @@ for (const separator of ["\u2028", "\u2029"]) {
   check("no production file loads gray-matter", offenders.length === 0, offenders.join(", "));
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${pass}/${total} passed`);
-process.exit(pass === total ? 0 : 1);
+// ---- a header has a limit: 100,000 characters when it is written out as JSON ----
+// A list or a text that several fields share is one value in memory, and each field repeats it when a page or an
+// answer is written. So the size that counts is the written one, not the one in the file.
+const LIMIT = 100_000;
+/** Three nested lists, ten times each, and a text that fills the header up to exactly `size` characters. */
+const sized = (size: number, title = "Shared") => {
+  const ten = (name: string) => `[${Array(10).fill(`*${name}`).join(", ")}]`;
+  const yaml = (fill: number) => `title: ${title}\nword: &a abcdefgh\nrow: &b ${ten("a")}\ntable: &c ${ten("b")}\ntags: ${ten("c")}\nfill: ${"f".repeat(fill)}\n`;
+  const one = (text: string) => ({ title, word: "abcdefgh", row: Array(10).fill("abcdefgh"), table: Array(10).fill(Array(10).fill("abcdefgh")), tags: Array(10).fill(Array(10).fill(Array(10).fill("abcdefgh"))), fill: text });
+  return `---\n${yaml(size - JSON.stringify(one("")).length)}---\n\n# ${title}\n\nText.\n`;
+};
+const reasonOf = (raw: string) => {
+  try {
+    parseFrontmatter(raw);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+{
+  // Filled up by a text, 87,000 characters of the header stand in the file itself; the lists bring the rest.
+  const at = attempt(() => parseFrontmatter(sized(LIMIT)));
+  check("a header of exactly the limit is read", at.ok && JSON.stringify(at.value.data).length === LIMIT, at.ok ? String(JSON.stringify(at.value.data).length) : "threw");
+  check("one character more is a header that can't be read, and the reason names the limit", /too large.*100,000/.test(reasonOf(sized(LIMIT + 1))), reasonOf(sized(LIMIT + 1)));
+
+  // A small file: seven levels of ten are ten million values written out, and one list of ten in memory at each level.
+  const levels = ["x0: &x0 [a, a, a, a, a, a, a, a, a, a]", ...Array.from({ length: 6 }, (_, i) => `x${i + 1}: &x${i + 1} [${Array(10).fill(`*x${i}`).join(", ")}]`)].join("\n");
+  const small = `---\ntitle: Small\n${levels}\n---\nBody\n`;
+  check("a small file whose header grows above the limit is refused", small.length < 500 && /too large/.test(reasonOf(small)), reasonOf(small));
+  // These have no end when written out: an answer at all shows that the measuring stops at the limit.
+  for (const [name, yaml] of [["list", "x: &x [*x, *x]"], ["map", "x: &x {a: *x}"]] as const) {
+    check(`a ${name} that holds itself is refused`, /too large/.test(reasonOf(`---\n${yaml}\n---\nBody\n`)));
+  }
+  for (const [name, raw] of [
+    ["JSON", `---json\n${JSON.stringify({ a: "j".repeat(LIMIT) })}\n---\nBody\n`],
+    ["a long name of a field", `---json\n${JSON.stringify({ ["k".repeat(LIMIT)]: 1 })}\n---\nBody\n`],
+    ["bytes", `---\na: !!binary ${Buffer.alloc(LIMIT / 2).toString("base64")}\n---\nBody\n`],
+    ["characters that are written longer", `---json\n${JSON.stringify({ a: "\u0001".repeat(LIMIT / 5) })}\n---\nBody\n`],
+  ] as const) check(`the limit counts ${name}`, /too large/.test(reasonOf(raw)), reasonOf(raw));
+  check("a long text under a small header does not count", reasonOf(`---\ntitle: T\n---\n${"b".repeat(LIMIT * 2)}`) === "");
+}
+
+void (async () => {
+  // What the readers make of it. Paths are taken from the environment when these modules load.
+  process.env.DODD_HOME = tmp;
+  process.env.PORT = "1";
+  fs.writeFileSync(path.join(tmp, "dodd.config.yaml"), "moduleRoots: []\n");
+  const note = (name: string) => `vault/learnings/${name}/README.md`;
+  const put = (name: string, text: string) => {
+    const file = path.join(tmp, "content", note(name));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  const NOTES = 20;
+  for (let i = 0; i < NOTES; i++) put(`under-${i}`, sized(LIMIT, `Under ${i}`));
+  const over = put("over", sized(LIMIT + 1, "Over"));
+  const broken = put("broken", "---\ntitle: [unclosed\n---\n\n# Broken\n");
+  const before = [over, broken].map((file) => `${fs.statSync(file).mtimeMs} ${fs.readFileSync(file, "utf8")}`);
+
+  const { readItems } = await import("../lib/scan.ts");
+  const { readDoc, readListing } = await import("../lib/data/doc-cache.ts");
+  const { splitFrontmatter: taskParts, taskFileData } = await import("@dodd/tasks");
+  const { items, problems } = readItems();
+  const under = items.filter((it) => /^Under \d+$/.test(it.title));
+  check("many notes just under the limit are all read, with their fields", under.length === NOTES && under.every((it) => it.tags.length === 10), `${under.length} of ${NOTES}`);
+  check("together they are written out in proportion to their number", JSON.stringify(under).length < NOTES * LIMIT);
+  check("a list names the note above the limit like the one with broken YAML, and no other", problems.map((p) => `${p.id} ${p.header}`).sort().join() === `${note("broken")} true,${note("over")} true`, JSON.stringify(problems));
+  check("the reason says what is wrong", /too large.*100,000/.test(problems.find((p) => p.id === note("over"))?.reason ?? ""));
+  const listed = items.find((it) => it.id === note("over"));
+  check("the note stays in the list, and none of its fields goes with it", !!listed && listed.tags.length === 0, JSON.stringify(listed)?.slice(0, 200));
+  check("its whole text is still there to read", readDoc(over)?.content === fs.readFileSync(over, "utf8") && Object.keys(readListing(over)?.data ?? { x: 1 }).length === 0);
+
+  const refuses = (fn: () => unknown) => !attempt(fn).ok;
+  const large = `---json\n${JSON.stringify({ title: "T", a: "j".repeat(LIMIT) })}\n---\nBody\n`;
+  check("the reader of tasks and inbox notes refuses it as it refuses broken YAML", refuses(() => taskParts(large)) && refuses(() => taskFileData(large)) && refuses(() => taskParts("---\ntitle: [unclosed\n---\n")));
+  check("no file was changed", [over, broken].every((file, i) => `${fs.statSync(file).mtimeMs} ${fs.readFileSync(file, "utf8")}` === before[i]));
+
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  console.log(`\n${pass}/${total} passed`);
+  process.exit(pass === total ? 0 : 1);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

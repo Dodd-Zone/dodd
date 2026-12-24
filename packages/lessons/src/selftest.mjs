@@ -245,6 +245,18 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("outside a workspace the hook is silent", (() => { const r = runHook("prompt", { session_id: "x", cwd: os.tmpdir(), prompt: "kafka" }); return r.status === 0 && r.out === null; })());
   check("bad stdin is silent", (() => { const r = spawnSync(process.execPath, [HOOK, "prompt"], { input: "not json", encoding: "utf8", env: HOOK_ENV }); return r.status === 0 && r.stdout === ""; })());
   check("an unknown mode is silent", (() => { const r = spawnSync(process.execPath, [HOOK, "nope"], { input: "{}", encoding: "utf8", env: HOOK_ENV }); return r.status === 0 && r.stdout === ""; })());
+  // A header above the limit (100,000 characters when written out) is one that can't be read: that lesson is left out and
+  // named, and the session goes on with the others.
+  const says = {};
+  for (const [name, text] of [["broken", "---\ntype: lesson\nid: [unclosed\n---\n"], ["large", `---json\n${JSON.stringify({ type: "lesson", id: "other", title: "Other", summary: "Other.", category: "behaviour", always: true, status: "active", severity: "medium", created: "2026-10-01", last_verified: "2026-10-23", triggers: {}, note: "n".repeat(100_000) })}\n---\n`]]) {
+    const at = makeWorkspace(`header-${name}`);
+    writeLesson(at, "good", { category: "behaviour", always: true, triggers: {} });
+    writeLesson(at, "other", {}, text);
+    const r = runHook("session-start", { session_id: "z", cwd: at, source: "startup" });
+    const { lessons, problems } = loadLessons(at);
+    says[name] = { status: r.status, stderr: r.stderr, good: JSON.stringify(r.out).includes("Summary for good"), other: JSON.stringify(r.out).includes("Other."), loaded: lessons.map((l) => l.id).join(), named: problems.map((p) => p.id).join(), prompt: runHook("prompt", { session_id: "z", cwd: at, prompt: "hello" }).status };
+  }
+  check("a header above the limit stops no session: the hook does as with broken YAML", JSON.stringify(says.large) === JSON.stringify(says.broken) && JSON.stringify(says.broken) === JSON.stringify({ status: 0, stderr: "", good: true, other: false, loaded: "good", named: "other", prompt: 0 }), JSON.stringify(says));
   const empty = makeWorkspace("empty");
   check("a workspace with no lessons is silent", runHook("session-start", { session_id: "y", cwd: empty, source: "startup" }).out === null);
 }
