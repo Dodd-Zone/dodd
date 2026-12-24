@@ -824,7 +824,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
       fs.writeFileSync(`${file}.lock`, "{}"); // a writer that was cut off
     }));
     check("the attempt is on disk before gh is called", before?.title === "Idea a" && before.repo === "o/r", JSON.stringify(before));
-    check("an issue that can't be recorded is named by its address", unrecorded.error?.message.includes("https://github.com/o/r/issues/7"), unrecorded.error?.message);
+    check("an issue that can't be recorded is named by its address", unrecorded.error?.message.includes(posted.stdout.trim()), unrecorded.error?.message);
     fs.rmSync(`${file}.lock`);
     ran = 0;
     const again = press("a", answering(posted));
