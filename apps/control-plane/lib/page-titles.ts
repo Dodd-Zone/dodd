@@ -32,7 +32,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/review/updates": "Review · Knowledge update",
   "/library": "Knowledge · Library",
   "/library/lessons": "Knowledge · Lessons",
-  "/library/proposals": "Knowledge · Proposals",
   "/library/health": "Knowledge · Health",
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",

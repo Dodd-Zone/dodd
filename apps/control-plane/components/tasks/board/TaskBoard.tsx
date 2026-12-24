@@ -44,10 +44,10 @@ export function TaskBoard({ tasks, view, clock, link, reread }: { tasks: Task[];
     };
   };
   // A column that is empty because of the filters doesn't say that there are no tasks.
-  const filtered = [...query.keys()].some((name) => !["view", "task", "group", "sort"].includes(name));
+  const filtered = [...query.keys()].some((name) => !["view", "group", "sort", "tab", "task", "mission"].includes(name));
   const inList = (statuses: string[]) => {
     const q = new URLSearchParams(query);
-    for (const name of ["view", "task", "group"]) q.delete(name);
+    for (const name of ["view", "task", "mission", "group"]) q.delete(name);
     q.set("status", statuses.join(","));
     return `${path}?${q}`;
   };

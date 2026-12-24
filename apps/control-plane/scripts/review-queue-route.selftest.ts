@@ -842,6 +842,14 @@ async function main() {
     assert.deepEqual(p.evidence, { references: [{ path: "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md", href: null }], sessions: [session], said: ["It took 4 s."] });
     assert.equal(p.summary, "Cache the brief.\n\nThe longer case.", "its evidence stands once, in the part of that name");
     assert.equal(fact(p, "Raised"), "3 times");
+    assert.deepEqual([fact(p, "Open issue with the same idea"), fact(p, "Similar ideas that wait")], [undefined, undefined]);
+    // An issue with the same idea, found by a look that worked, then kept while GitHub can't be asked; and a similar idea that still waits.
+    const issue = "https://github.com/acme/orbit/issues/7", hint = (issueLookup: object) => editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { openIssue: issue, issueLookup, possibleDuplicates: ["p-2", "p-gone", "p-1"] }));
+    hint({ status: "ok", at: "2026-12-02T10:00:00.000Z" });
+    const hinted = await full("proposal:p-1");
+    assert.deepEqual([fact(hinted, "Open issue with the same idea"), fact(hinted, "Similar ideas that wait")], [issue, "Name the ports"]);
+    hint({ status: "error", at: "2026-12-03T10:00:00.000Z", lastSuccessAt: "2026-12-02T10:00:00.000Z" });
+    assert.equal(fact(await full("proposal:p-1"), "Open issue with the same idea"), `${issue} (as of 2026-12-02; the last look at GitHub failed)`);
     // A file of the content folder that is there gets a link, also as a line of an idea's evidence; one outside of it, or gone, stays a text.
     put("content/vault/notes/ports.md", "# Ports\n"); put("elsewhere/secret.md", "# Not for the Library\n");
     fs.symlinkSync(at("elsewhere"), at("content/vault/way-out"), "junction");
@@ -958,7 +966,7 @@ async function main() {
     assert.deepEqual([(await full(`feedback:${plain}`)).status, (await view("feedback:F-000000000000"))[1]], ["waiting", "unknown"], "nor does another report's");
     const [torn, other] = ["11111111-2222-4333-8444-555555555555", "11111111-2222-4333-8444-666666666666"];
     put(`.dodd/knowledge-updates/${torn}.json`, "{");
-    assert.equal(await unread(`update:AA/${torn}`), "1 knowledge update can't be read.");
+    assert.equal(await unread(`update:AA/${torn}`), "This knowledge update can't be read.");
     assert.deepEqual([(await full(`update:AA/${proposed.id}`)).status, (await view(`update:AA/${other}`))[1], (await view(`update:BB/${proposed.id}`))[1]], ["waiting", "unknown", "unknown"], "nor does another update's; and one is asked for by its own project");
     restore(clean);
   });
@@ -1128,6 +1136,11 @@ async function main() {
     const q = await loadReviewQueue();
     assert.deepEqual([q.unread, q.partial], [[], false], "both were applied: nothing waits");
     restore(clean);
+    // An interrupted set beyond the limits of a search: Reconcile can't reach its files. The engine's own test makes such a workspace.
+    const { readReviewInput } = await import("../lib/review-reader");
+    const said = (beyond: number, alone?: boolean) => readReviewInput(workspace, { listAllUpdates: () => ({ updates: [], total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, beyond } }) }, alone).unread.filter((u) => u.source === "update").map((u) => u.reason);
+    const why = "the workspace has more files than one search looks through, and a file of", help = "lies beyond them. List that file in project-context.yaml, then reconcile the update.";
+    assert.deepEqual([said(1), said(2), said(1, true)], [[`1 interrupted knowledge update can't be shown: ${why} it ${help}`], [`2 interrupted knowledge updates can't be shown: ${why} each ${help}`], [`This interrupted knowledge update can't be shown: ${why} it ${help}`]]);
   });
   await check("damaged requests for checks and restores are named; without the file nothing was requested", async () => {
     const clean = snapshot(), file = activation.requestsFile(workspace), left = queue.items.map((i) => i.id).filter((id) => id !== "activation:check:AA/main" && !id.endsWith("|restore"));
@@ -1233,7 +1246,7 @@ async function main() {
     const see = async (id: string) => { const v = await loadReviewItem(id); return v.status === "unread" ? v.reason : v.status; };
     const update = `update:AA/${proposed.id}`, CANT = "can't be read.";
     const sources: [string, string, string, string | null][] = [
-      ["candidate:c-new", ".dodd/lessons/queue.json", `The lesson candidates ${CANT}`, "{"], ["proposal:p-1", ".dodd/proposals/queue.json", `The ideas from sessions ${CANT}`, "{"], [update, record, `1 knowledge update ${CANT}`, "{"],
+      ["candidate:c-new", ".dodd/lessons/queue.json", `The lesson candidates ${CANT}`, "{"], ["proposal:p-1", ".dodd/proposals/queue.json", `The ideas from sessions ${CANT}`, "{"], [update, record, `This knowledge update ${CANT}`, "{"],
       ["candidate:c-new", ".dodd/lessons", `The lesson candidates ${CANT}`, null], ["proposal:p-1", ".dodd/proposals", `The ideas from sessions ${CANT}`, null], [update, ".dodd/knowledge-updates", `The knowledge updates ${CANT}`, null],
     ];
     for (const [id, rel, reason, damaged] of sources) {

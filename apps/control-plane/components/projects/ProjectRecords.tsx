@@ -1,6 +1,7 @@
 "use client";
 
 // A task or a mission of a project opens beside the tab it is pressed in (Overview, Tasks, Missions), and not on the page of all of them.
+// Tasks and Missions are lists of the page kit, which bring the place for it (useProjectRecords); the Overview has it from ProjectRecords.
 // The rows take their link from RecordLinks. Inside an open mission its tasks open in the same place, and in an open task its mission:
 // one takes the place of the other, so one Back leads to the tab. Everything else keeps its own page.
 // Styles: app/styles/dodd-project.css. Pinned by e2e/specs/38-project-page.spec.mjs (project.rows, project.panel).
@@ -29,18 +30,25 @@ export function useShownRows(rows: readonly unknown[] | null) {
   useEffect(() => { if (rows) show(rows); }, [show, rows]);
 }
 
+/** Both kinds in one place. `open`: the id of the one that is open. `list(of)`: the kind that is the list's own, with whatever is open in its place, for a ListPage. */
+export function useProjectRecords() {
+  const tasks = useRecordPanel(task), missions = useRecordPanel(mission);
+  const open = tasks.record.id ?? missions.record.id, panel = tasks.panel ?? missions.panel;
+  const list = <T extends typeof tasks | typeof missions>(own: T): T => ({ ...own, record: { ...own.record, id: open }, panel });
+  return { tasks, missions, open, panel, list, links: { task: tasks.link, mission: missions.link } };
+}
+
 /** `name`: that of the tab. */
 export function ProjectRecords({ name, children }: { name: string; children: ReactNode }) {
   const { ties } = useProjectPage();
   const { asOf, changed } = useContext(ListContext);
   const [rows, show] = useState<readonly unknown[] | null>(null);
-  const tasks = useRecordPanel(task), missions = useRecordPanel(mission);
-  const open = tasks.record.id ?? missions.record.id, panel = tasks.panel ?? missions.panel;
+  const { open, panel, links } = useProjectRecords();
   const { list, watch } = useListFocus(ALL, rows !== null, open);
   const enter = usePanelEntry(list, open);
   const host = useMemo(() => ({ list, rows: rows ?? [], asOf, changed }), [list, rows, asOf, changed]);
   return (
-    <RecordLinks.Provider value={{ task: tasks.link, mission: missions.link }}>
+    <RecordLinks.Provider value={links}>
       <div className="dodd-page dodd-project-records" data-panel={panel ? "" : undefined}>
         <div data-part="list">
           <div ref={list} data-part="rows" role="group" aria-label={name} tabIndex={-1} className="dodd-focus" {...watch} onClick={enter}>

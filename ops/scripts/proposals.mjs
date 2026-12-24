@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The proposal queue from the command line: improvement ideas that sessions wrote,
-// waiting for a decision. The dashboard's Proposals page (/library/proposals) does
+// waiting for a decision. The dashboard's Review page (/review) does
 // the same, and also turns one into a task. docs/shipping.md, "Ideas from sessions".
 //
 //   node ops/scripts/proposals.mjs [--ws <workspace>] intake [--backfill]   # read logs (and, once, old summaries)
@@ -15,7 +15,7 @@
 //   node ops/scripts/proposals.mjs suggest <cid> --clear
 //   node ops/scripts/proposals.mjs suggest --file <suggestions.json> [--by <who>]   # [{ cid, action, target?, note }]
 //
-// A suggestion is advice shown next to an item on the Proposals page (actions: done,
+// A suggestion is advice shown next to an item on Review (actions: done,
 // merge, issue, task, lesson, reject, keep); it decides nothing.
 //
 // `issue` scans the text with the leak scan's rules first. On a work install
@@ -138,7 +138,7 @@ if (cmd === 'intake') {
       process.exit(0);
     }
   }
-  // The same strict account as the Proposals page: no token for it is an error, never the active account.
+  // The same strict account as the dashboard: no token for it is an error, never the active account.
   const issueGh = (args) => {
     let env;
     try {

@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/library/proposals/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    }
-  },
   "apps/control-plane/app/review/RoleTag.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -136,28 +131,9 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/library/MergeTargets.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/PendingLesson.tsx": {
     "dodd/legacy-class": {
       "count": 19
-    }
-  },
-  "apps/control-plane/components/library/ProposalCard.tsx": {
-    "dodd/legacy-class": {
-      "count": 30
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-input": {
-      "count": 2
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/library/SourcePath.tsx": {
@@ -168,14 +144,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/primitives/Combobox.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/Select.tsx": {
     "dodd/legacy-class": {
       "count": 8
@@ -184,22 +152,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/primitives/layout.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/primitives/more.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
-      "count": 12
+      "count": 1
     }
   },
   "apps/control-plane/components/primitives/table.tsx": {

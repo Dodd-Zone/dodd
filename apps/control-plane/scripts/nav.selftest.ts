@@ -69,7 +69,7 @@ check("destinations open the right pages", () => {
 check("destination tabs in the frames' order", () => {
   const { destinations } = resolveNav();
   assert.deepEqual(kids(destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
-  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "health"]);
+  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "health"]);
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
   assert.deepEqual(kids(destinations, "system"), ["jobs", "versions", "providers", "feedback"]);
   assert.deepEqual(kids(destinations, "today"), []);

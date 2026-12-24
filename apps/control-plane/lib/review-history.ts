@@ -173,7 +173,8 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
     lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/review?kind=candidate" } },
     merged: { detail: merged ? `into "${merged}"` : null, target: ref ? { label: merged, href: `/review?${new URLSearchParams({ item: `proposal:${ref}` })}` } : null },
     rejected: { detail: outcome.note ?? null, target: null },
-    done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: "Where it is built", href: url } : null) },
+    // Without a new place the `ref` is still the issue it was sent as.
+    done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: outcome.was === "issue" && !outcome.prev ? "Issue" : "Where it is built", href: url } : null) },
   };
   if (!Object.hasOwn(by, status)) return null;
   return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
@@ -193,6 +194,9 @@ export interface ReviewHistoryFile { path: string; before: string | null; after:
 /** What a restore is bound to: the files as they are now. */
 export interface ReviewRestore { action: "restore" | "propose-related-restore"; project: string; proposalId: string; expectedDigest: string }
 
+/** `advised`: what the monthly review recommends for it, and why. */
+export interface ReviewSent { cid: string; as: "issue" | "task"; expectedSent: string; advised: { label: string; note: string | null } | null }
+
 /** One decided item, for the panel of the page. */
 export interface ReviewHistoryItem {
   row: ReviewHistoryRow;
@@ -203,6 +207,8 @@ export interface ReviewHistoryItem {
   texts: { label: string; value: string; code: boolean }[];
   /** Puts the files of an applied update back, as a new update that waits. null: nothing can be put back. */
   restore: ReviewRestore | null;
+  /** An idea with an issue or a task that isn't marked as built yet, bound to how it is shown. null: nothing to mark. */
+  sent: ReviewSent | null;
   /** The files the decision applied; null when it applied none, or when they aren't kept. */
   files: ReviewHistoryFile[] | null;
   /** What isn't kept, or can't be read now. */

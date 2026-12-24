@@ -206,7 +206,7 @@ export function listDir(dir: string): { path: string; parent: string | null; ent
 /**
  * Show a file in the system file manager (Explorer selects it; macOS Finder reveals it;
  * elsewhere its folder opens). Only paths inside the workspace or its Claude memory
- * folder, and only ones that exist: the Lessons and Proposals pages use it for a
+ * folder, and only ones that exist: Lessons and Review use it for a
  * lesson's or an idea's source. Nothing is opened or run, only shown.
  */
 export function revealPath(p: string): void {

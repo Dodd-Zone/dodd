@@ -87,7 +87,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Projects** (`/projects`): the register and each project's page.
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
-- **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
+- **Knowledge**: the Library's sections: Library (`/library`), Lessons
   and Health (`/library/<section>`).
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
@@ -739,7 +739,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is System > Versions and updates.
+destination's tabs (Library, Lessons, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -891,23 +891,9 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
 
 See [lessons.md](lessons.md).
 
-**Proposals** (`/library/proposals`) holds the improvement ideas sessions wrote
-down, queued by the proposals-intake job. Ideas raised in more sessions come
-first; `?layer=` and `?suggested=<action>` filter them. Each card shows the
-source session and every other session that raised it (copy the full path, or show
-it in Explorer), the idea's `detail`, and a suggestion when `dodd:improve` left one,
-with **Apply**. For each one, edit the title and summary, then:
-- **Preview GitHub issue** shows the destination, draft and leak scan result.
-  **Create issue** posts the draft after confirmation.
-- **Make a task;**
-- **To lessons:** sends it to the lesson queue;
-- **Merge** it into another idea, or **Reject** it;
-- **Done:** it is already built; the note says where (a PR, a release, a file).
-
-Ideas sent to an issue or a task stay under **Sent to an issue or a task** until
-they are marked Done.
-
-See [shipping.md](shipping.md), "Ideas from sessions".
+The improvement ideas of sessions wait on [Review](#review-review), and what was decided about them is in its
+History ([dashboard/review.md](dashboard/review.md)). Where they come from: [shipping.md](shipping.md), "Ideas from
+sessions".
 
 ### Inbox `/inbox`
 

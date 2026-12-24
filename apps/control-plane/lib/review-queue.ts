@@ -427,7 +427,8 @@ const update: Adapter<UpdateRecord> = {
   toItem: ({ update: u, project }) => {
     const origin = u.review?.origin, begun = declineBegun(u), why = whyNotApplied(u), never = u.status === "interrupted" && !begun ? null : lost(u);
     return {
-      title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, leftover: Boolean(never), project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
+      title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
+      leftover: Boolean(never) && u.declinable?.file !== "beyond", // an entry in project-context.yaml brings that one back: it waits for the owner, and "Decline all" leaves it out
       state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : begun ? { word: "Interrupted, and the file changed since", role: "danger" }
         : u.status === "interrupted" ? { word: "Interrupted while it was written", role: "danger" } : u.status === "conflict" || u.review?.changedElsewhere ? { word: "A file changed since", role: "warn" }
         : why ? { word: "Too long to show here", role: "warn" } : WAITING,
@@ -458,6 +459,7 @@ const update: Adapter<UpdateRecord> = {
 const OUT_OF_REACH: Record<NonNullable<ProjectUpdateSummary["declinable"]>["file"], { word: string; why: string }> = {
   gone: { word: "A file isn't available", why: "A file it changes isn't available any more, so it can't be applied." },
   large: { word: "A file is too large", why: "A file it changes is larger than 1 MiB now, so it can't be applied." },
+  beyond: { word: "A file isn't found here", why: "The workspace has more files than one search looks through, and a file it changes lies beyond them, so it can't be applied. To apply it, list that file in project-context.yaml." },
   other: { word: "A file can't be changed here", why: "A file it changes can't be read or changed here now, so it can't be applied." },
 };
 /** Applying its one file was interrupted, and Apply can't finish it any more: the file is neither the old nor the new one. */

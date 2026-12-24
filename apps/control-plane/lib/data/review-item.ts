@@ -268,10 +268,12 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "proposal": {
       const { item } = r, { layer } = item.draft, evidence = (item.draft.evidence ?? []).map(String), raised = 1 + (item.mentions?.length ?? 0);
+      const similar = (item.possibleDuplicates ?? []).flatMap((cid) => getProposalsState().pending.find((i) => i.cid === cid && cid !== item.cid)?.draft.title ?? []);
+      const { status: looked, lastSuccessAt } = item.issueLookup ?? {}, old = looked === "error" ? ` (as of ${day(lastSuccessAt) ?? "an earlier look"}; the last look at GitHub failed)` : "";
       return {
         summary: ideaAsked(item),
         evidence: seenIn([item.source, ...(item.mentions ?? []), ...evidence.filter(isPath).map((e) => ({ path: e.trim() }))], evidence.filter((e) => !isPath(e))),
-        revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
+        revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue && `${item.openIssue}${old}`], ["Similar ideas that wait", list(similar)], ["Shown as", r.expected]],
         mergeTargets: () => { const { pending, sent } = getProposalsState(); return [...pending, ...sent].filter((i) => i.cid !== item.cid).map((i) => ({ id: i.cid, title: i.draft.title, expected: shownDigest("proposal-target", i) })); },
       };
     }
