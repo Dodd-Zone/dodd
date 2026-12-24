@@ -1,0 +1,75 @@
+"use client";
+
+// What can still be asked for at a decision in Review's History: one line that says what the press does, and a question that has to be
+// answered first. What was typed is kept in this browser until it is sent. Pinned by e2e/specs/38-review-history.spec.mjs.
+
+import { useContext, useState } from "react";
+import { Button, Field, InlineAlert, Textarea } from "@dodd/ui";
+import { RecordContext, useChange } from "@/components/page/record-context";
+import { useKeptText } from "@/components/shell/leave-guard";
+import { toast } from "@/components/shell/ToastHost";
+import type { ReviewSent } from "@/lib/review-history";
+import { afterSending, useTyped } from "@/lib/typed-text";
+
+interface AskingProps {
+  /** The name under which the text is kept. */
+  name: string;
+  label: string;
+  busyLabel: string;
+  /** What the press does, in a sentence. */
+  effect: string;
+  question: string;
+  maxLength: number;
+  /** Why it can't be sent without an answer: "It needs a reason". */
+  needs: string;
+  busy: boolean;
+  error: string | null;
+  /** True when it is done: then the text goes. */
+  onSend: (text: string) => Promise<boolean>;
+}
+
+export function Asking({ name, label, busyLabel, effect, question, maxLength, needs, busy, error, onSend }: AskingProps) {
+  const { current } = useContext(RecordContext)!;
+  const [text, setText] = useTyped(name, "");
+  const [open, setOpen] = useState(Boolean(text));
+  useKeptText(Boolean(text.trim()));
+  const sendIt = async () => {
+    if (!text.trim() || !(await onSend(text.trim()))) return;
+    setText(afterSending(text, ""));
+    setOpen(false);
+  };
+  return (
+    <div className="rq-asking">
+      {open ? <Field label={question}><Textarea rows={2} maxLength={maxLength} autoFocus={!text} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} /></Field> : null}
+      {error ? <InlineAlert tone="error" text={error} /> : null}
+      <div data-part="press">
+        <p className="rq-line rq-by">{effect}</p>
+        {open ? <Button variant="quiet" disabledReason={busy ? "It is being sent" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
+        <Button busy={busy} busyLabel={busyLabel} disabledReason={!current ? "What you see is from before" : open && !text.trim() ? needs : undefined} onClick={() => (open ? void sendIt() : setOpen(true))}>{label}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Closes an idea that became an issue or a task once it is built. Only as it is shown here: one that was changed or closed elsewhere stays as it is. */
+export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent }) {
+  const { footer } = useContext(RecordContext)!;
+  const { change, busy, error } = useChange();
+  const mark = async (note: string) => {
+    const title = footer?.closest(".dodd-panel")?.querySelector<HTMLElement>("h2[tabindex='-1']");
+    const marked = await change(async () => {
+      const res = await fetch("/api/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, action: "done", note, expectedSent }) });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The dashboard answered with an error (${res.status}).`);
+      toast("Idea marked as done");
+    }, "The idea was not marked as done");
+    // The button goes with it. Whoever has gone on meanwhile stays there.
+    if (marked && title?.isConnected && (!document.activeElement || document.activeElement === document.body)) title.focus({ preventScroll: true });
+    return marked;
+  };
+  return (
+    <Asking
+      name={`done:${cid}`} label="Mark as done" busyLabel="Marking…" question="Where was it built?" maxLength={800} needs="It needs the place"
+      effect={`Closes the idea as built. Its ${as} stays as it is.`} busy={busy} error={error} onSend={mark}
+    />
+  );
+}

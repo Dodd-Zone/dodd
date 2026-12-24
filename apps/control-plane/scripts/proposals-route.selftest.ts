@@ -84,7 +84,7 @@ async function main() {
       const r = await post({ cid: "p-clean", action: "issue", force }, hdrs);
       const body = await json(r);
       assert.deepEqual([r.status, body.code], [403, "browser-only"], `${label}, force ${force}`);
-      assert.match(String(body.error), /Proposals page/);
+      assert.match(String(body.error), /Review page \(\/review\)/);
     }
   }
   const forced = await post({ cid: "p-leak", action: "issue", force: true }, CURL);
@@ -140,7 +140,32 @@ async function main() {
   assert.equal(confirmed.status, 200, JSON.stringify(await json(confirmed.clone())));
   assert.deepEqual([statusOf("p-lost"), creates()], ["issue", tried + 1]);
 
-  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force (passed)");
+  // One that became an issue or a task is marked done as it was shown. A changed one is refused, and so is one that is done; both stay as they are.
+  const { readProposals, shownDigest } = await import("@dodd/lessons");
+  const stored = (cid: string) => readProposals(workspace).items.find((i) => i.cid === cid)!;
+  const queue = path.join(workspace, ".dodd", "proposals", "queue.json");
+  for (const cid of ["p-task", "p-clean"]) {
+    const was = stored(cid), expectedSent = shownDigest("sent-proposal", was), text = fs.readFileSync(queue, "utf8");
+    const done = (more: object = {}) => post({ cid, action: "done", note: "Built in #12", expectedSent, ...more });
+    const refused = async (r: Response, reason: string | undefined, status = 409) => assert.deepEqual([r.status, (await json(r)).reason], [status, reason], cid);
+    fs.writeFileSync(queue, text.replace(JSON.stringify(was.draft.summary), JSON.stringify("Another text.")));
+    const edited = fs.readFileSync(queue, "utf8");
+    assert.notEqual(edited, text);
+    await refused(await done(), "changed");
+    assert.equal(fs.readFileSync(queue, "utf8"), edited, "a changed idea stays as it is");
+    fs.writeFileSync(queue, text);
+    await refused(await done({ expectedSent: "no digest" }), undefined, 400);
+    await refused(await done({ action: "reject" }), undefined, 400);
+    assert.equal(fs.readFileSync(queue, "utf8"), text);
+    const answer = await done();
+    assert.equal(answer.status, 200, JSON.stringify(await json(answer.clone())));
+    assert.deepEqual([stored(cid).status, stored(cid).outcome], ["done", { ref: was.outcome!.ref, note: "Built in #12", was: was.status }]);
+    const after = fs.readFileSync(queue, "utf8");
+    await refused(await done({ note: "Built elsewhere" }), "decided");
+    assert.equal(fs.readFileSync(queue, "utf8"), after);
+  }
+
+  console.log("proposals route: issue is an owner click; agents get browser-only and cannot force; a sent idea is marked done as it was shown (passed)");
 }
 
 main()

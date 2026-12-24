@@ -136,7 +136,27 @@ try {
     }
   });
 
-  check("a rejection that is sent twice is one rejection; a changed or otherwise decided item isn't one", () => {
+  check("an idea with an issue or a task is marked done as it was shown; a changed one, and one that is done, is refused", () => {
+    const sent = (send) => { const w = workspace(); send(w); return { w, expectedSent: shownDigest("sent-proposal", w.p()) }; };
+    const issue = (w) => proposalToIssue(w.ws, "p", { repo: "o/r", runGh: gh([]), scan: clean }), task = (w) => proposalToTask(w.ws, "p", "T-0009");
+    for (const send of [issue, task]) {
+      const { w, expectedSent } = sent(send), was = w.p();
+      const done = markProposalDone(w.ws, "p", { note: "#12", expectedSent });
+      assert.deepEqual([done.status, done.outcome], ["done", { ref: was.outcome.ref, note: "#12", was: was.status }]);
+      refused(w, "decided", () => markProposalDone(w.ws, "p", { note: "#13", expectedSent }), w.p().decided);
+      for (const change of [(i) => { i.draft.summary = "Another."; }, (i) => { i.outcome.ref = "T-0010"; }, (i) => { i.status = "pending"; delete i.outcome; }, (i) => { i.cid = "gone"; }]) {
+        const other = sent(send);
+        other.w.edit("proposals", "p", change);
+        refused(other.w, "changed", () => markProposalDone(other.w.ws, "p", { note: "#12", expectedSent: other.expectedSent }));
+      }
+      // The digest of one that waits is another one: a page from before it was sent can't close it.
+      const early = workspace(), expected = shownDigest("proposal", early.p());
+      send(early);
+      refused(early, "decided", () => markProposalDone(early.ws, "p", { note: "#12", expected }));
+    }
+  });
+
+  check("a rejection that is sent twice is one rejection;a changed or otherwise decided item isn't one", () => {
     const w = workspace(), expected = shownDigest("candidate", w.c());
     rejectCandidate(w.ws, "c", { expected });
     const once = w.files();

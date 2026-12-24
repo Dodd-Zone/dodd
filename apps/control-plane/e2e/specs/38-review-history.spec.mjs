@@ -157,6 +157,40 @@ flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   assert.equal(writes().length, 2);
 });
 
+flow("review.history-done", desktop, async ({ page, go, shot }) => {
+  const writes = watchWrites(page), all = (await (await fetch(`${dashboard.base}/api/review/history`)).json()).all;
+  const stored = () => JSON.parse(fs.readFileSync(fileOf(ws, ".dodd/proposals/queue.json"), "utf8")).items.find((i) => i.cid === "p-names");
+  // The ideas that became an issue or a task and aren't marked as built.
+  await go(url("&outcome=issue,task"));
+  await eventually(async () => assert.equal(await count(page), `2 of ${all}`));
+  await openRow(page, "Name the ports in the runbook");
+  const press = panel(page).getByRole("button", { name: "Mark as done", exact: true }), where = panel(page).getByRole("textbox", { name: "Where was it built?" });
+  await press.click();
+  assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs the place");
+  assert.ok(await where.evaluate((field) => field === document.activeElement), "the place can be typed at once");
+  await where.fill("Release 0.66.0");
+  await settled(page);
+  await shot("history-done");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  assert.deepEqual(writes(), []);
+  // The idea changed since: it stays as it is, and so does what was typed. The next press is about what is there now.
+  editQueue(ws, "idea", (items) => { items.find((i) => i.cid === "p-names").draft.summary = "Name every port."; });
+  await press.click();
+  await panel(page).locator(".dodd-alert").filter({ hasText: "changed since it was shown" }).waitFor();
+  assert.deepEqual([stored().status, await where.inputValue()], ["issue", "Release 0.66.0"]);
+  await text(page, "Name every port.").waitFor();
+  await eventually(async () => assert.notEqual(await press.getAttribute("aria-disabled"), "true"));
+  await settled(page);
+  await press.click();
+  await press.waitFor({ state: "detached" });
+  await text(page, "Where it was built").waitFor();
+  assert.deepEqual([stored().status, stored().outcome], ["done", { ref: "https://github.com/acme/orbit/issues/9", note: "Release 0.66.0", was: "issue" }]);
+  assert.equal(writes().length, 2);
+  await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
+  assert.ok(await heading(page).evaluate((title) => title === document.activeElement), "the focus stays in the record");
+});
+
 flow("review.history-open", desktop, async ({ page, go }) => {
   // Decided elsewhere, from a link to what waits: the way leads to that one decision.
   const id = addQuestion(ws, "fern01", "Fern, now or later?", { hours: 9 });

@@ -330,10 +330,12 @@ const clip = (s, n) => {
 /**
  * Record that an idea is built: from pending, or after its issue or task. `ref` is where
  * it landed (a PR, a commit, a release, a file); `note` says how. An earlier ref (the
- * issue URL, the task id) is kept as `prev`.
+ * issue URL, the task id) is kept as `prev`. `expected` is the digest of an idea that waited
+ * when it was shown, `expectedSent` ("sent-proposal") of one that had its issue or task.
  */
-export function markProposalDone(ws, cid, { note = "", ref = "", expected } = {}) {
+export function markProposalDone(ws, cid, { note = "", ref = "", expected, expectedSent } = {}) {
   return mutate(ws, (q) => {
+    assertShown("sent-proposal", q.items.find((i) => i.cid === cid), expectedSent);
     const item = find(q, cid, expected);
     if (!OPEN.has(item.status)) throw new Error(`proposal ${cid} is already ${item.status}`);
     const prev = item.outcome?.ref;

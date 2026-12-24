@@ -1,19 +1,19 @@
 "use client";
 
-// Review's History tab (frame 0038): everything that was decided, newest first. A row opens the decision beside the list, read-only. The one
-// thing that can be asked for here is to put back the files of an applied knowledge update, and that waits as an update of its own.
+// Review's History tab (frame 0038): everything that was decided, newest first. A row opens the decision beside the list, read-only. Two
+// things can be asked for here: to put back the files of an applied knowledge update, which waits as an update of its own, and to close an
+// idea that became an issue or a task once it is built.
 // Pinned by e2e/specs/38-review-history.spec.mjs.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Button, Field, InlineAlert, Key, PanelSection, Row, RowFact, Status, TabList, TabPanel, Tag, Textarea, TextLink, Time, type RecordHeaderProps, type StatusProps } from "@dodd/ui";
+import { Key, PanelSection, Row, RowFact, Status, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps, type StatusProps } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListPage } from "@/components/page/ListPage";
 import { RecordContext } from "@/components/page/record-context";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
-import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { NONE } from "@/lib/filter-params";
@@ -22,7 +22,7 @@ import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-hi
 import { outcomeOf, send } from "@/lib/review-decision";
 import type { ReviewHistoryRow, ReviewOutcome, ReviewRestore } from "@/lib/review-history";
 import { KIND_NAMES, REVIEW_KINDS } from "@/lib/review-queue";
-import { afterSending, useTyped } from "@/lib/typed-text";
+import { Asking, MarkDone } from "./Asking";
 import { Compare, Facts, Files, Panes, Since, Texts } from "./parts";
 
 const done = (label: string): StatusProps => ({ kind: "done", label }), no = (label: string): StatusProps => ({ kind: "failed", label }), off = (label: string): StatusProps => ({ kind: "off", label });
@@ -37,6 +37,8 @@ const projectOf = (r: HistoryRow) => r.project ?? NONE;
 const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
   q: search("Search decided items", (r) => [r.title, r.detail, r.words, r.project, r.target?.label, OUTCOME[r.outcome].label]),
   kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), (r) => r.kind),
+  // Those there are. "Made a task" and "Sent as an issue" are the ideas that nobody has marked as done yet.
+  outcome: several("Outcome", Object.entries(OUTCOME).filter(([value]) => view?.rows.some((r) => r.outcome === value)).map(([value, { label }]) => ({ value, label: String(label) })), (r) => r.outcome),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
@@ -63,7 +65,7 @@ const DECIDED: RecordKind<DecidedItem, HistoryRow> = {
 };
 
 function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
-  const { files, restore } = item;
+  const { files, restore, sent } = item;
   const summary = <Summary item={item} level={level} />;
   return (
     <>
@@ -74,6 +76,7 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
         </Panes>
       ) : summary}
       {restore ? <RecordFooter><Restore key={restore.proposalId} restore={restore} /></RecordFooter> : null}
+      {sent ? <RecordFooter><MarkDone key={sent.cid} sent={sent} /></RecordFooter> : null}
     </>
   );
 }
@@ -101,13 +104,11 @@ function Summary({ item: { row, text, facts, texts, files, gone }, level }: { it
 const Target = ({ label, href }: { label: string; href: string }) => (/^https?:/i.test(href) ? <TextLink kind="external" className="rq-way" href={href} label={label} /> : <TextLink as={Link} className="rq-way" href={href} label={label} />);
 
 /** What is being asked for now, also by a panel that was closed since: a second press would make a second update. */
-const asking = new Set<string>();
+const proposing = new Set<string>();
 /** Asks to put the files back as they were. It writes none of them: it makes an update that waits. */
 function Restore({ restore: { action, project, proposalId, expectedDigest } }: { restore: ReviewRestore }) {
   const router = useRouter();
-  const { current, read } = useContext(RecordContext)!;
-  const [reason, setReason] = useTyped(`restore:${proposalId}`, "");
-  const [open, setOpen] = useState(Boolean(reason));
+  const { read } = useContext(RecordContext)!;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The update it made. */
@@ -115,44 +116,42 @@ function Restore({ restore: { action, project, proposalId, expectedDigest } }: {
   const live = useRef(false);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  useKeptText(Boolean(reason.trim()));
-  const propose = async () => {
-    if (live.current || !reason.trim()) return;
-    if (asking.has(proposalId)) return setError("It is being proposed already. Look under Waiting in a moment.");
+  const propose = async (reason: string): Promise<boolean> => {
+    if (live.current) return false;
+    if (proposing.has(proposalId)) {
+      setError("It is being proposed already. Look under Waiting in a moment.");
+      return false;
+    }
     live.current = true;
-    asking.add(proposalId);
+    proposing.add(proposalId);
     setBusy(true);
     setError(null);
-    const answer = await send({ method: "POST", path: "/api/knowledge-updates", body: { action, project, proposalId, expectedDigest, reason: reason.trim() } });
+    const answer = await send({ method: "POST", path: "/api/knowledge-updates", body: { action, project, proposalId, expectedDigest, reason } });
     live.current = false;
-    asking.delete(proposalId);
+    proposing.delete(proposalId);
     setBusy(false);
     const outcome = answer ? outcomeOf({ label: "Propose restore", effect: "" }, answer.status, answer.body) : { state: "uncertain" as const };
     const id = answer?.body?.id;
     if (outcome.state === "applied" && typeof id === "string") {
       const href = `/review?${new URLSearchParams({ item: `update:${project}/${id}` })}`;
-      setReason(afterSending(reason, ""));
-      setOpen(false);
       setMade(href);
-      return toast("Restore proposed", { action: { label: "Open", onSelect: () => router.push(href) } });
+      toast("Restore proposed", { action: { label: "Open", onSelect: () => router.push(href) } });
+      return true;
     }
     const wrong = outcome.state === "failed" ? outcome.message : "No answer came, so it isn't known whether the restore was proposed. Look under Waiting before you try again.";
-    if (!here.current) return toast(wrong, { tone: "error" }); // another decision is open now
-    setError(wrong);
-    // The files can have changed since: then the next press is about what is there now.
-    await read();
+    if (here.current) {
+      setError(wrong);
+      // The files can have changed since: then the next press is about what is there now.
+      await read();
+    } else toast(wrong, { tone: "error" }); // another decision is open now
+    return false;
   };
   if (made) return <p className="rq-line">The restore waits in Review. <TextLink as={Link} className="rq-way" href={made} label="Open it" /></p>;
   return (
-    <div className="rq-restore">
-      {open ? <Field label="Why should they be put back?"><Textarea rows={2} maxLength={2000} autoFocus={!reason} value={reason} readOnly={busy} onChange={(e) => setReason(e.target.value)} /></Field> : null}
-      {error ? <InlineAlert tone="error" text={error} /> : null}
-      <div data-part="press">
-        <p className="rq-line rq-by">Proposes an update that puts these files back. It then waits in Review.</p>
-        {open ? <Button variant="quiet" disabledReason={busy ? "It is being proposed" : undefined} onClick={() => setOpen(false)}>Cancel</Button> : null}
-        <Button busy={busy} busyLabel="Proposing…" disabledReason={!current ? "What you see is from before" : open && !reason.trim() ? "It needs a reason" : undefined} onClick={() => (open ? void propose() : setOpen(true))}>Propose restore</Button>
-      </div>
-    </div>
+    <Asking
+      name={`restore:${proposalId}`} label="Propose restore" busyLabel="Proposing…" question="Why should they be put back?" maxLength={2000} needs="It needs a reason"
+      effect="Proposes an update that puts these files back. It then waits in Review." busy={busy} error={error} onSend={propose}
+    />
   );
 }
 
