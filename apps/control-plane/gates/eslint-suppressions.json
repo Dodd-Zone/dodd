@@ -19,11 +19,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/shell/AppDialog.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
   "apps/control-plane/components/shell/PageLoading.tsx": {
     "dodd/legacy-class": {
       "count": 8

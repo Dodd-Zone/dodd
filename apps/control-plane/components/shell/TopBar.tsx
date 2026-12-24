@@ -180,7 +180,7 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
-        const count = n != null && n > 0 ? (n > 99 ? "99+" : `${n}${p.id === atLeast ? "+" : ""}`) : awaiting.includes(p.id) ? "\u2007" : null;
+        const count = n != null && n > 0 ? `${n}${p.id === atLeast ? "+" : ""}` : awaiting.includes(p.id) ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} replace={isTabPath(dest, open)} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
