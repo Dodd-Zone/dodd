@@ -221,8 +221,10 @@ export function addModuleRoot(core, ws, entry) {
   const file = path.join(ws, 'dodd.config.yaml');
   const yaml = yamlLib(core);
   const doc = yaml.parseDocument(fs.readFileSync(file, 'utf8'));
+  if (doc.errors.length) throw new Error(`${file} is not valid YAML`);
   const roots = doc.get('moduleRoots');
   if (roots?.items?.some((i) => (i.value ?? i) === entry)) return false;
+  if (roots === null) doc.delete('moduleRoots'); // the key with nothing under it
   doc.addIn(['moduleRoots'], entry);
   doc.get('moduleRoots').flow = false;
   writeAtomic(file, doc.toString());

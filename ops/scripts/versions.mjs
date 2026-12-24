@@ -362,7 +362,7 @@ async function selectionRollback(state, sel) {
   // A repo with a legacy folder had one before it moved in; one without was new at its install.
   const moved = unlinked.filter((t) => state.repos[t.name]?.legacy);
   if (moved.length) fail(`the previous selection is from before ${moved.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${moved.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
-  if (unlinked.length) fail(`there is nothing earlier to go back to: ${unlinked.map((t) => t.name).join(', ')} was newly installed by the last change (dodd packs install). Nothing was changed.`);
+  if (unlinked.length) fail(`Dodd cannot go back past this pack install: ${unlinked.map((t) => t.name).join(', ')} was newly installed by the last change (dodd packs install). Nothing was changed.`);
   const rev = (dir) => { try { return folderRevision(dir); } catch { return null; } };
   const from = to.map(({ artifact: _target, ...t }) => {
     const reg = state.repos[t.name];

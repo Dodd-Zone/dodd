@@ -296,8 +296,8 @@ what each mark rests on, is in [docs/setup.md](docs/setup.md#platform-and-harnes
 
 Setup offers compatible packs when Git is available. To add one later in a versions-layout install,
 stop the dashboard and run `dodd packs install <id> --yes`. Run it without `--yes` to preview.
-It needs Git. If it prints a `moduleRoots` line, add that line to `dodd.config.yaml`. Then follow
-the pack’s instructions.
+It needs Git. It adds the pack to `moduleRoots` in `dodd.config.yaml` itself; if it cannot read that
+file, it prints the lines for you to add. Then follow the pack’s instructions.
 
 | Pack | What it adds | |
 | --- | --- | --- |
@@ -331,15 +331,17 @@ CI runs all of the above. The images in this README are built from
 ## Remove Dodd
 
 There is no uninstall command. Do these steps in this order: the first two need the folders that
-the last one deletes.
+step 4 deletes.
 
 1. Stop the dashboard: `dodd stop`.
-2. Disconnect each program you connected. Each command shows the change and asks first.
+2. Disconnect each program you connected.
    - **Claude Code:** `dodd sync claude-code --undo` removes the status line and the MCP server.
-     If you attached Claude Code to the workspace, also run `dodd sync claude-code --detach`.
+     Run it again until it reports nothing to undo. If you attached Claude Code to the workspace,
+     also run `dodd sync claude-code --detach`. Both commands show the change and ask first.
      If `/plugin` still lists the `dodd` plugin or marketplace, remove it there.
    - **Codex:** there is no undo command. If you attached Codex, run
-     `dodd sync codex --only attach --detach`. Then, in your Codex folder (`~/.codex`, or
+     `dodd sync codex --only attach --detach`. It changes the files at once; add `--dry-run` to see
+     the change before. Then, in your Codex folder (`~/.codex`, or
      `CODEX_HOME`), delete the `[mcp_servers.dodd]` table from `config.toml`, and every entry
      in `hooks.json` whose command names `codex-hook.mjs`. If you used `--raise-cap`, also
      remove `project_doc_max_bytes` from `config.toml`.
@@ -347,7 +349,10 @@ the last one deletes.
 3. If you added a pack, read its README: it may have set up more, such as
    [Git checks](docs/agent-integration.md).
 4. Copy what you want to keep out of your workspace (`content/` holds your tasks and notes).
-   Then delete the org folder (`~/dodd`, or your `--org` folder) and the folder `~/.dodd`.
+   Then, in the org folder (`~/dodd`, or your `--org` folder), delete `dodd` (or your workspace's
+   name), `dodd-core`, `versions` and `packages`. If `packages` holds pack clones of your own, keep
+   them. Delete the org folder itself only if nothing else is in it. Then delete `~/.dodd`; all Dodd
+   installs of your user share it, so keep it while another one stays.
 5. If you installed the command, run `npm uninstall -g @dodd-zone/dodd`.
 
 Node.js, Git, your project repositories and your agents' own session history stay.

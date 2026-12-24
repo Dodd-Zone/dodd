@@ -46,7 +46,8 @@ import { lockHolderGone, pendingTransaction } from './lib/update-transaction.mjs
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
-import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
+import { addModuleRoot } from './setup.mjs';
 import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
 import { clean, readRepository } from './lib/pack-trust-read.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
@@ -540,18 +541,26 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   if (!plan.ok) { err(`${plan.code}: ${plan.message}`); return 1; }
   out(`${o.cmd === 'add' ? 'Register' : 'Install'} ${plan.repo} ${plan.version} (pack '${plan.id}') at ${path.join(plan.root, `${plan.repo}@${plan.version}`)}`);
   out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
-  if (!o.yes) { out('Nothing changed. Run again with --yes.'); return 0; }
+  if (plan.kind === 'install' && !plan.oldDir) out('  its modules folder is added to moduleRoots in dodd.config.yaml');
+  // A preview, or a refusal before the move, keeps no store the plan cloned.
+  if (!o.yes) { out(`Nothing changed. Run again with --yes.${discardPlan(plan)}`); return 0; }
   let port;
-  try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535`); return 2; }
+  try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535${discardPlan(plan)}`); return 2; }
   const blocked = await dashboardBlocks({ port, org: plan.org });
-  if (blocked) { err(blocked); return 1; }
+  if (blocked) { err(`${blocked}${discardPlan(plan)}`); return 1; }
   const install = (dir) => {
     if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
   };
   const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
   if (!r.ok) { err(`${r.code}: ${r.message}`); return 1; }
   out(r.message);
-  if (r.moduleRoot) out(`Add it to moduleRoots in the workspace's dodd.config.yaml:\n  - ${r.moduleRoot}`);
+  if (r.moduleRoot && fs.existsSync(path.join(r.dir, 'modules'))) {
+    try {
+      if (addModuleRoot(coreRoot, options.workspaceRoot, r.moduleRoot)) out(`Added ${r.moduleRoot} to moduleRoots in the workspace's dodd.config.yaml.`);
+    } catch {
+      out(`dodd.config.yaml could not be read, so it was not changed. Add these lines to it:\nmoduleRoots:\n  - ${r.moduleRoot}`);
+    }
+  }
   return 0;
 }
 

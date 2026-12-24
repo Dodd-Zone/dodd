@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { classifyPackFolder, installedIdentity } from '../../../packages/core-lib/src/pack-gate.mjs';
 import { HOST_PACK_APIS, TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
-import { parseOriginUrl, verifyRelease } from './pack-provenance.mjs';
+import { parseOriginUrl, trustedOrigin, verifyRelease } from './pack-provenance.mjs';
 import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
 import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
@@ -103,7 +103,7 @@ function cloneUrl(coreRoot, entry, sources) {
 export function planInstall({ coreRoot, coreVersion, id, url = null, sources = TRUSTED_SOURCES, catalog = readCatalog() }) {
   const l = layout(coreRoot);
   if (!l.ok) return l;
-  const entry = catalog.packs[id];
+  const entry = Object.hasOwn(catalog.packs, id) ? catalog.packs[id] : null;
   if (!entry) return refuse('not-in-catalog', `no pack '${id}' in the catalog (known: ${Object.keys(catalog.packs).join(', ')})`);
   const { repo } = entry;
   const link = path.join(l.org, 'packages', repo);
@@ -114,11 +114,18 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   const origin = url ?? cloneUrl(coreRoot, entry, sources);
   if (!origin && !fs.existsSync(store)) return refuse('needs-url', `the core's origin is not a trusted source, so the clone URL for ${repo} is unknown: pass --url`);
   const madeStore = !fs.existsSync(store);
+  // Every address about to be used is a trusted source's before anything is fetched from it.
+  const stored = madeStore ? null : tryGit('--git-dir', store, 'config', '--get', 'remote.origin.url') ?? '';
+  for (const [whose, address] of [[`${store} fetches from`, stored], ['the address is', url ?? (madeStore ? origin : null)]]) {
+    if (address === null) continue;
+    const t = trustedOrigin(address, { sources });
+    if (!t.ok) return refuse('untrusted-origin', `${whose} ${t.where}, which is not a trusted source; nothing was fetched${whose.startsWith(store) ? ': delete that folder and run this again' : ''}`);
+  }
   if (madeStore) {
     try { git('clone', '--quiet', '--bare', origin, store); } catch (e) { return refuse('clone-failed', `could not clone ${repo}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); }
   }
   // A refused plan leaves no store it cloned itself: the next run clones again, from the address it has then.
-  const drop = (code, message) => { if (madeStore) fs.rmSync(store, { recursive: true, force: true, maxRetries: 3 }); return refuse(code, message); };
+  const drop = (code, message) => refuse(code, message + staying(madeStore ? [removeStore(store)] : []));
   lineEndingKeys(store);
   const f = fetchTags(store);
   if (!f.ok && !tryGit('--git-dir', store, 'rev-parse', '--verify', '--quiet', MAIN_REF)) return drop('fetch-failed', `could not fetch ${repo}'s releases: ${f.error}`);
@@ -149,14 +156,58 @@ export async function applyMove(plan, options) {
   const dir = path.join(plan.root, versionDirName(plan.repo, plan.version));
   const made = { store: plan.kind === 'add' ? !fs.existsSync(store) : !!plan.madeStore, dir: !fs.existsSync(dir) };
   const progress = { switching: false };
+  let result = null;
+  let error = null;
   try {
-    return await moveSteps(plan, options, progress);
-  } finally {
-    if (!progress.switching) {
-      const gone = !made.dir || removeVersionDir(store, dir).removed;
-      if (gone && made.store) fs.rmSync(store, { recursive: true, force: true, maxRetries: 3 });
+    result = await moveSteps(plan, options, progress);
+  } catch (e) {
+    if (e.refusal) result = refuse(e.refusal, e.message);
+    else error = e;
+  }
+  // The clean-up never replaces the first reason: it only adds what it could not remove.
+  const left = progress.switching ? '' : staying(removeMade({ store, dir, made, fault: options.fault }));
+  if (error) { error.message += left; throw error; }
+  return result.ok ? result : { ...result, message: result.message + left };
+}
+
+/** What could not be removed, as the end of a message. */
+function staying(left) {
+  const names = left.filter(Boolean);
+  return names.length ? `; could not remove ${names.join(', ')}: delete it by hand` : '';
+}
+
+/** Remove a store: renamed aside first, so one that a program holds stays whole. Returns what stays, or null. */
+function removeStore(store, fault = () => {}) {
+  if (!fs.existsSync(store)) return null;
+  const aside = path.join(path.dirname(store), `.gc-${path.basename(store)}-${process.pid}`);
+  let at = store;
+  try {
+    fault('cleanup');
+    fs.renameSync(store, aside);
+    at = aside;
+    fs.rmSync(aside, { recursive: true, force: true, maxRetries: 3 });
+    return null;
+  } catch (e) {
+    return `${at} (${e.code ?? e.message})`;
+  }
+}
+
+/** Remove the release folder and then the store, each only if this install made it. */
+function removeMade({ store, dir, made, fault }) {
+  if (made.dir) {
+    try {
+      const r = removeVersionDir(store, dir);
+      if (!r.removed) return [`${dir} (${r.why})`];
+    } catch (e) {
+      return [`${dir} (${e.code ?? e.message})`];
     }
   }
+  return made.store ? [removeStore(store, fault)] : [];
+}
+
+/** After a preview, or a move that never began: the store the plan cloned goes again. */
+export function discardPlan(plan) {
+  return plan.madeStore ? staying([removeStore(plan.store)]) : '';
 }
 
 async function moveSteps(plan, { ws, coreRoot, coreVersion, install = () => {}, sources = TRUSTED_SOURCES, fault = () => {}, log = () => {} }, progress) {
@@ -172,7 +223,13 @@ async function moveSteps(plan, { ws, coreRoot, coreVersion, install = () => {}, 
     if (main) git('--git-dir', store, 'fetch', '--quiet', '--no-tags', plan.oldDir, `+${main}:${MAIN_REF}`);
   }
   lineEndingKeys(store);
-  const dir = prepareVersion(root, { name: repo, store }, version, { revision: plan.revision, install, log });
+  // The release is checked before its packages are installed, too: an install runs the pack's own scripts.
+  const checkedInstall = (folder) => {
+    const v = verifyRelease({ dir: folder, id: plan.id, version, sources });
+    if (!v.ok) throw Object.assign(new Error(`the prepared release ${folder} does not verify: ${v.message}`), { refusal: v.code });
+    install(folder);
+  };
+  const dir = prepareVersion(root, { name: repo, store }, version, { revision: plan.revision, install: checkedInstall, log });
   if (plan.kind === 'add') {
     const a = installedIdentity(plan.oldDir, plan.manifest);
     const b = installedIdentity(dir, plan.manifest);
