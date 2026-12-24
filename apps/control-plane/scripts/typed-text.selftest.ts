@@ -400,6 +400,31 @@ test("while the Inbox can't be read, it says that it isn't known, and looks agai
   assert.equal(captureBox(), null);
 });
 
+test("more words than the note that turns out to be saved are not called saved, and wait for another Save", async () => {
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  await typeNote("Buy oats. And milk.");
+  await press("Save");
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(captureBox()!.value, "Buy oats. And milk.", "the dialog stays, with the words");
+  assert.match(dialogSays(), /The earlier note is saved\. The text here is not saved yet/);
+  nothingSent();
+  await press("Save");
+  const post = waiting("/api/inbox");
+  assert.equal(post.body.text, "Buy oats. And milk.");
+  await post.answer({ id: "inbox/b.md", title: "Buy oats. And milk." }, 201);
+  assert.equal(captureBox(), null);
+});
+
+test("a note that nothing else keeps comes back into the box when the Inbox does not have it", async () => {
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", tab: "gone", since: Date.now() - 120_000 }));
+  await capture();
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox()!.value, "Buy oats.");
+  assert.match(dialogSays(), /Your text is still here/);
+});
+
 test("a note that turns out to be saved is not sent a second time", async () => {
   await capture();
   await (await send("Buy oats.")).drop();

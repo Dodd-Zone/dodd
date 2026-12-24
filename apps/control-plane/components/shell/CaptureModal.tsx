@@ -4,7 +4,8 @@
 // n key and the palette, in the middle of a wide window and as a sheet on a phone. Ctrl+Enter or "Save" sends it; a toast then leads to the
 // note. Closing keeps what is typed, also over a reload, until it is saved or cleared. A note on its way is noted until the answer says
 // that it is saved. Where no answer came, the Inbox's list says whether it was; while that can't be read, the dialog says that it isn't
-// known and looks again before it sends anything, so a note is never sent twice.
+// known and looks again before it sends anything, so the same words are never sent twice. Where the box holds more than the note that
+// turns out to be saved, it says that these words are not saved yet and waits for another "Save".
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +16,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
+import { reasonOf } from "@/components/page/record-context";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
 const NO_NOTE = { text: "" };
@@ -25,7 +27,13 @@ type Sent = typeof NONE_OUT;
 let onItsWay = false;
 /** How far the browser's clock may be ahead of the workspace's. */
 const CLOCKS_MS = 60_000;
-const UNKNOWN = "It isn't known whether the note was saved, and the Inbox can't be read. Your text is kept here.";
+const UNKNOWN = "It isn't known whether the note was saved, and the Inbox can't be read. Your text is kept here. Check the connection, then press Save: the Inbox is read first.";
+const EARLIER = "The earlier note is saved. The text here is not saved yet: press Save to add it as another note.";
+/** How long the Inbox's list may take before it counts as unreadable. */
+const LOOK_MS = 15_000;
+/** Why a note was not saved, as one or two sentences. A status without words is what a server in between answers. */
+const whyOf = (err: unknown) =>
+  err instanceof ApiError && /^HTTP \d+$/.test(err.message) ? `The dashboard could not save the note (${err.message}).` : `${reasonOf(err).replace(/\.$/, "")}.`;
 
 interface Listed { id: string; title: string; text: string; captured: string }
 /** Words without what the Inbox lays out in its own way: line ends, the "#" of a heading and the ":" after a name. */
@@ -40,7 +48,7 @@ function isSent(note: Listed, sent: Sent): boolean {
 
 /** The note of the Inbox that was sent, `null` if the Inbox does not have it, `undefined` if the Inbox can't be read. */
 async function look(sent: Sent): Promise<Listed | null | undefined> {
-  const res = await fetch("/api/inbox", { cache: "no-store" }).catch(() => null);
+  const res = await fetch("/api/inbox", { cache: "no-store", signal: AbortSignal.timeout(LOOK_MS) }).catch(() => null);
   const list = res?.ok ? ((await res.json().catch(() => null)) as { notes?: Listed[] } | null) : null;
   return list?.notes ? (list.notes.find((note) => isSent(note, sent)) ?? null) : undefined;
 }
@@ -50,10 +58,14 @@ export function CaptureModal() {
   const router = useRouter();
   const [{ text }, setNote] = useTyped("capture", NO_NOTE);
   const [out, setOut] = useTyped("capture-out", NONE_OUT);
-  const [busy, setBusy] = useState(false);
+  /** What the button says while nothing can be typed. */
+  const [busy, setBusy] = useState<"Saving…" | "Checking…" | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [again, lookAgain] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
+  // What stands in the box now, also for an answer that comes later.
+  const typed = useRef(text);
+  typed.current = text;
   // An answer can come after the dialog was closed.
   const open = useRef(captureOpen);
   useEffect(() => { open.current = captureOpen; }, [captureOpen]);
@@ -79,12 +91,13 @@ export function CaptureModal() {
     else toast(`Capture: ${why}`, { tone: "error" });
   }
 
-  /** The note is in the Inbox: the box is empty again, unless something else stands in it, and the toast leads to the note. */
+  /** The note is in the Inbox and the toast leads to it. The box is empty again and the dialog closes, unless something else stands there. */
   function saved(id: string, sent: Sent) {
     setOut(NONE_OUT);
     setNote((now) => (now.text.trim() === sent.text ? NO_NOTE : now));
-    setFailed(null);
-    if (open.current) closeCapture();
+    const more = typed.current.trim() !== "" && typed.current.trim() !== sent.text;
+    setFailed(more ? EARLIER : null);
+    if (open.current && !more) closeCapture();
     fireRefresh();
     void refreshWhenBack(router);
     const to = `/inbox?note=${encodeURIComponent(id)}`;
@@ -102,6 +115,8 @@ export function CaptureModal() {
     if (found) saved(found.id, sent);
     else {
       setOut(NONE_OUT);
+      // An empty box gets the words back: they may be kept nowhere else.
+      setNote((now) => (now.text.trim() ? now : { text: sent.text }));
       fail(`${why} It is not among the waiting notes of the Inbox. Your text is still here.`);
     }
     return true;
@@ -116,10 +131,10 @@ export function CaptureModal() {
       return () => clearTimeout(later);
     }
     onItsWay = true;
-    setBusy(true);
+    setBusy("Checking…");
     void settle(out, "No answer came.").finally(() => {
       onItsWay = false;
-      setBusy(false);
+      setBusy(null);
     });
   }, [captureOpen, out.since, again]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each occasion
 
@@ -133,14 +148,15 @@ export function CaptureModal() {
     if (onItsWay) return;
     if (out.text && out.tab !== tabId() && Date.now() < out.since + LOST_MS) return fail("A note from another window is still on its way. Try again in a moment.");
     onItsWay = true;
-    setBusy(true);
+    setBusy("Saving…");
     setFailed(null);
     try {
       // One at a time: what became of the last one is found out before the next goes out.
       if (out.text) {
         const found = await look(out);
         if (found === undefined) return fail(UNKNOWN);
-        if (found && out.text === value) return saved(found.id, out);
+        // Saved after all: if that was not these words, they wait for another "Save".
+        if (found) return saved(found.id, out);
         setOut(NONE_OUT);
       }
       const sent = { text: value, tab: tabId(), since: Date.now() };
@@ -148,7 +164,7 @@ export function CaptureModal() {
       try {
         saved((await captureToInbox(value, "capture")).id, sent);
       } catch (err) {
-        const why = `${(err as Error).message.replace(/\.$/, "")}.`;
+        const why = whyOf(err);
         // A refusal saved nothing. After anything else it may have been saved, with only the answer lost.
         if (err instanceof ApiError && err.status < 500) {
           setOut(NONE_OUT);
@@ -157,7 +173,7 @@ export function CaptureModal() {
       }
     } finally {
       onItsWay = false;
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -181,10 +197,10 @@ export function CaptureModal() {
       onClose={close}
       footer={
         <>
-          {failed ? <InlineAlert tone="error" text={failed} /> : null}
+          {failed ? <InlineAlert tone={failed === EARLIER ? "info" : "error"} text={failed} /> : null}
           <p data-part="note">Saved to the Inbox. If you close without saving, the text stays here.</p>
           <div data-part="buttons">
-            <Button id="capture-submit" variant="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</Button>
+            <Button id="capture-submit" variant="primary" busy={busy !== null} busyLabel={busy ?? "Saving…"} onClick={() => void save()}>Save</Button>
           </div>
         </>
       }
@@ -196,7 +212,7 @@ export function CaptureModal() {
         placeholder="What is on your mind?"
         rows={8}
         value={text}
-        readOnly={busy}
+        readOnly={busy !== null}
         onChange={(e) => { const typed = e.target.value; setFailed(null); setNote({ text: typed }); }}
         onKeyDown={onKey}
       />

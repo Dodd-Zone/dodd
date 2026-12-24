@@ -34,6 +34,10 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   };
   const count = async (part) => (await texts()).filter((t) => t.includes(part)).length;
 
+  // A refusal is said in the dialog's words, not in the code's.
+  const long = await page.request.post(`${base}/api/inbox`, { data: { text: "x".repeat(20_001) } });
+  assert.deepEqual([long.status(), (await long.json()).error], [400, "The note is longer than 20,000 characters. Make it shorter, then save again."]);
+
   // Capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Ctrl+Enter, as a person
   // does, while the note saves. The box takes nothing until the answer, so no words are saved twice or thrown away unseen.
   await go("/inbox");
