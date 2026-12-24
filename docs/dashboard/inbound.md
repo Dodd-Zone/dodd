@@ -1,6 +1,4 @@
-# Inbound
-
-This takes the place of "Inbound `/inbound`" in [dashboard.md](../dashboard.md) until the parts of that file are put together.
+# Inbound `/inbound`
 
 `/inbound` lists what the installed sources report (frames `0045`, `0047`), a list page of the page kit
 (`components/inbound/InboundList.tsx`, `lib/pages/inbound.ts`). The core ships no source: a module adds one
@@ -39,3 +37,17 @@ page, not here. With no source at all the page says "No sources are connected ye
   file can't be read, archived records are listed as open, the page says so, and nothing is written over it.
 - **Keys:** `j` and `k` step through the records, `e` archives or restores the open one (it stays open) and `o` opens it at its
   source. Enter on a row opens its record.
+
+**What a task keeps of its record** (`POST /api/inbound/promote`). Its `source` (`inbound:<source>:<key>`, or
+`inbound:<source>#<sha256 of the key's UTF-16 bytes>` when the key doesn't fit) is the only mark, so a
+task moved to another project or finished stays the record's. The title is the record's in one line, at most 200 characters; the
+notes quote its text as text of others, at most 2000 characters; characters nobody can see are taken out of both. Its address goes
+into `links` when it is http or https without a sign-in; a longer one than a link holds goes into the notes, and one over
+2000 characters is left out, which the notes say. A source that is on no list of `GET /api/inbound` (one of a pack's own page) answers 404.
+That read names the task of each row in `task` (`{id, key, title, status, href}`, else `null`), and says in `tasksUnread` when a
+task file can't be read: a `null` may then be wrong.
+
+**What the archive keeps.** Where the row asked for a decision, its entry in `.dodd/inbound/archive.json` also records what it asked
+(`decision`: the label, the title and the source's name), read from the source when the row is archived; Review's history uses it. A
+routine row is recorded as `null`, one the source couldn't send as `"unknown"`. An entry keeps the ones it replaced (up to three back), so
+Undo brings it back as it was. While the file can't be read, archiving is refused until it is repaired or moved away.

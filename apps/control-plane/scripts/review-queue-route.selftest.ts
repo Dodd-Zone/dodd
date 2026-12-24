@@ -12,7 +12,7 @@
 //   node --conditions=react-server --import tsx scripts/review-queue-route.selftest.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -184,7 +184,7 @@ async function main() {
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "requestsFile", "scanViews", "sha256", "stateFile"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
-      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
+      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/project-context": ["openUpdates"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"], "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
       "@/lib/review-reader": ["ReviewSources", "onlyUpdate", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"], "@/lib/roadmap-view": ["streamAnchor"],
@@ -1136,12 +1136,29 @@ async function main() {
     renameProject();
     const q = await loadReviewQueue();
     assert.deepEqual([q.unread, q.partial], [[], false], "both were applied: nothing waits");
+    const opened = async (id: string) => (await loadReviewItem(`update:${id}`)).status;
+    assert.deepEqual([await opened(`AA/${proposed.id}`), await opened(`BB/${set.id}`), await opened(`AA/${set.id}`)], ["decided", "decided", "unknown"], "also opened by themselves, although a file or the project is gone");
+    restore(clean);
+    renameProject();
+    put(`.dodd/knowledge-updates/${set.id}.receipt.json`, "not a receipt");
+    assert.equal(await opened(`BB/${set.id}`), "unread", "a damaged one isn't called decided");
+    restore(clean);
+    // More decided ones than the list has places, all newer than the one that waits.
+    const record = JSON.parse(read(`.dodd/knowledge-updates/${proposed.id}.json`));
+    for (let i = 0; i < 501; i++) {
+      const id = randomUUID();
+      put(`.dodd/knowledge-updates/${id}.json`, { ...record, id });
+      put(`.dodd/knowledge-updates/${id}.receipt.json`, { status: "applied", nextDigest: proposed.nextDigest });
+    }
+    const full = await loadReviewQueue();
+    assert.deepEqual([full.items.map((i) => i.id), full.unread, full.partial], [queue.items.map((i) => i.id), [], false], "what was decided takes no place in the list");
     restore(clean);
     // An interrupted set beyond the limits of a search: Reconcile can't reach its files. The engine's own test makes such a workspace.
     const { readReviewInput } = await import("../lib/review-reader");
-    const said = (beyond: number, alone?: boolean) => readReviewInput(workspace, { listAllUpdates: () => ({ updates: [], total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, beyond } }) }, alone).unread.filter((u) => u.source === "update").map((u) => u.reason);
-    const why = "the workspace has more files than one search looks through, and a file of", help = "lies beyond them. List that file in project-context.yaml, then reconcile the update.";
-    assert.deepEqual([said(1), said(2), said(1, true)], [[`1 interrupted knowledge update can't be shown: ${why} it ${help}`], [`2 interrupted knowledge updates can't be shown: ${why} each ${help}`], [`This interrupted knowledge update can't be shown: ${why} it ${help}`]]);
+    const said = (beyond: string[], alone?: boolean) => readReviewInput(workspace, { listAllUpdates: () => ({ updates: [], total: 0, truncated: false, undecided: { unavailable: 0, unregistered: 0, beyond } }) }, alone).unread.filter((u) => u.source === "update").map((u) => u.reason);
+    const why = (them: string) => `the workspace has more files than one search looks through, and a file of ${them} lies beyond them. List the files of ${them} in project-context.yaml, then`;
+    assert.deepEqual([said(["u-1"]), said(["u-1"], true)], ["1", "This"].map((n) => [`${n} interrupted knowledge update can't be shown (u-1): ${why("it")} it can be reconciled here.`]));
+    assert.deepEqual(said(["u-1", "u-2", "u-3", "u-4"]), [`4 interrupted knowledge updates can't be shown (u-1, u-2, u-3 and more): ${why("each")} they can be reconciled here.`]);
   });
   await check("an update whose project is gone can be declined, and no page calls it unread; nothing else is offered or taken", async () => {
     const clean = snapshot(), label = `update:AA/${proposed.id}`;

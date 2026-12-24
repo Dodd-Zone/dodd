@@ -44,7 +44,7 @@ export interface ReviewHistoryRow {
   decidedAt: string | null;
   /** The canonical project key. */
   project: string | null;
-  /** An applied knowledge update that today's route can restore. */
+  /** An applied knowledge update whose files differ from how they were. Whether a restore can be proposed is looked at anew when it is opened (`restore` of the item). */
   canRestore: boolean;
 }
 export interface ReviewHistoryQuery {
