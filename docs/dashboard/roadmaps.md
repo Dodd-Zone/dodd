@@ -16,7 +16,7 @@ its own page still shows them.
 
 A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
 and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
-their tasks (press it for what it means) and, with more than one stream, a card per stream that opens it (on a phone, with more than five streams, the cards are folded). The toolbar searches
+their tasks (press it for what it means, and that "Status: All" shows the step) and, with more than one stream, a card per stream that opens it (on a phone, with more than five streams, the cards are folded). The toolbar searches
 steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
 open while it has open steps, with its count, its progress and its mission; a finished one is folded. When every stream names the same
 mission, the header says it once and the streams don't. A step is one row: its state, title, task key, pull requests, how late it is.

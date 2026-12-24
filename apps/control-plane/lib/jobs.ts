@@ -101,11 +101,25 @@ export function jobRun(r: NonNullable<ReturnType<typeof oneRun>>): JobRun {
 
 // --- control passthroughs (the write side; back the /api/jobs/[name]/* routes) ---
 
+/** Run now runs a job in this process, and the request waits for its end. When the dashboard is told to stop, Next waits for that request and is
+ *  killed in the end. On Linux and macOS a job has a process group of its own and would go on alone. So this ends the process first: the
+ *  runner stops its job when the process exits, and the next start records the run as interrupted. Pinned by scripts/run-now-stops.selftest.ts. */
+async function endsWithDashboard<T>(run: () => Promise<T>): Promise<T> {
+  // A second for the other requests that are open.
+  const end = () => void setTimeout(() => process.exit(0), 1_000);
+  process.once("SIGTERM", end).once("SIGINT", end);
+  try {
+    return await run();
+  } finally {
+    process.off("SIGTERM", end).off("SIGINT", end);
+  }
+}
+
 /** Manually trigger a job by name. Spends tokens for runner: claude jobs; the
  *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. */
 export async function triggerJobByName(name: string): Promise<TriggerResult & { run: number | null }> {
   const svc = runningService();
-  const done = await triggerJob(svc, name);
+  const done = await endsWithDashboard(() => triggerJob(svc, name));
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 

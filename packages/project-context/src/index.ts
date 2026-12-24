@@ -346,10 +346,8 @@ function* discoverFrontmatter(contentDir: string, areas: Set<string>, known: Set
       if (e.isDirectory()) {
         if (onTheWay && !onTheWay.has(childRel)) continue;
         if (e.name === "sessions") yield* sessionsOf(dir, rel);
-        else if (!SECRET_DIR.test(e.name) && e.name !== "evidence") {
-          if (depth < 4) yield* walk(path.join(dir, e.name), childRel, depth + 1);
-          else budget.truncate();
-        }
+        // A folder below the fourth level is left out on purpose: that doesn't make the list incomplete.
+        else if (!SECRET_DIR.test(e.name) && e.name !== "evidence" && depth < 4) yield* walk(path.join(dir, e.name), childRel, depth + 1);
         continue;
       }
       if (!e.isFile() || e.name !== "README.md") continue;
@@ -731,8 +729,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
           const child = relative ? `${relative}/${item.name}` : item.name;
           if (!eligible(child, contentDir)) continue;
           if (item.isDirectory()) {
-            if (depth < ROOT_DEPTH) walk(child, depth + 1);
-            else budget.truncate();
+            if (depth < ROOT_DEPTH) walk(child, depth + 1); // deeper ones are left out on purpose, as above
           } else if (item.isFile() && /\.md$/i.test(item.name)) add(child);
         }
       }

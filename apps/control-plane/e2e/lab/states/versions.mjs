@@ -9,10 +9,11 @@ import { ago, writeCheck, writeHistory, writeUpdate, writeVersions } from "../..
 const ROWS = "It is made for core";
 const at = (id) => `/system?tab=versions&pack=${id}`;
 const config = (...packs) => `moduleRoots:${packs.length ? packs.map((id) => `\n  - packs/${id}/modules`).join("") : " []"}\n`;
-/** Answers what asks how an update stands, and every press that would begin one. */
-const updating = (status, pressed = { json: { ok: true } }) => (page) => page.route("**/api/install/update", (route) => route.fulfill(route.request().method() === "GET" ? { json: { status } } : pressed));
+/** Answers what asks how an update stands and which job runs, and every press that would begin one. */
+const updating = (status, pressed = { json: { ok: true } }, running = null) => (page) => page.route(/\/api\/install\/update(\?|$)/, (route) => route.fulfill(route.request().method() === "GET" ? { json: { status, running } } : pressed));
+const askRestart = ({ page }) => page.getByRole("button", { name: "Restart", exact: true }).press("Enter");
 const restart = async ({ page }) => {
-  await page.getByRole("button", { name: "Restart", exact: true }).press("Enter");
+  await askRestart({ page });
   await page.getByRole("alertdialog").getByRole("button", { name: "Restart", exact: true }).press("Enter");
 };
 const STOPPING = { state: "stopping", at: "2026-12-22T14:00:00.000Z", what: [] };
@@ -43,6 +44,8 @@ export const P28 = {
     "update-failed": { change: ({ ws }) => writeUpdate(ws, failed), expect: "The last update failed: No space left on the disk. Nothing was stopped or changed. Correct this, then update again." },
     "rolled-back": { change: ({ ws }) => writeUpdate(ws, { state: "rolled-back", error: "The build of the dashboard failed" }), expect: "The version from before is back." },
     restart: { before: updating(STOPPING), act: restart, expect: "The dashboard is restarting." },
+    "restart-stops-a-job": { before: updating(null, undefined, { job: "nightly-backup" }), act: askRestart, expect: ["Restart Dodd now?", "nightly-backup is still running. Restarting stops it.", "Restart now"] },
+    "restart-job-not-known": { before: updating(null, undefined, { job: null }), act: askRestart, expect: ["Restart Dodd now?", "Dodd can't read whether a job is running. Restarting stops one that is."] },
     "check-failed": { change: ({ ws }) => writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } }), expect: "The last release check could not reach every release." },
     "rollback-incomplete": { change: ({ ws }) => writeUpdate(ws, { state: "rollback-incomplete", error: "2 files changed since" }), expect: ["After you restored them", "To keep them as they are"] },
     "never-checked": { change: ({ remove }) => remove(".dodd/cache/updates/release-check.json"), expect: ["Releases not checked yet", "No release check yet"], never: "Waiting for a release" },
@@ -64,9 +67,9 @@ export const P28 = {
     one: "the same as up-to-date",
     many: { change: ({ ws }) => writeHistory(ws, 103), expect: ["Dodd core 0.1.102 to 0.1.103", "Show 20 more"] }, // the attempts to update: nobody has more than a handful of packs
     "change-fails": {
-      before: updating(null, { status: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } }),
+      before: updating(null, { status: 500, json: {} }),
       act: restart,
-      expect: ["A job is running: nightly-backup. Restart when it has finished.", "Close"],
+      expect: ["Could not restart", "The dashboard answered with an error (500).", "Close"],
     },
     offline: { act: async ({ page, ctx }) => { await ctx.setOffline(true); await page.getByRole("switch", { name: "Pack worktrees" }).press("Space"); }, expect: (page) => page.locator(".dodd-row").getByText(/Not known|Not changed/) },
     "read-only": "waits for a read-only view in the app: there is none yet",

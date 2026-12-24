@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { countsHeld, progressOf } from "../lib/mission-checkpoints";
-import { barOf, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { barOf, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
 import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -50,6 +50,9 @@ function counting() {
   assert.ok(!matches(step("todo"), "open", "refunds"));
   assert.equal(totalWords([stream], 1), "1 stream · 1 open step");
   assert.equal(driftWords(3), "Drifting: 3 steps");
+  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: the tip says the way.
+  assert.equal(driftTip(1), "1 step says something else than its task. Choose Status: All, then the step says what.");
+  assert.equal(driftTip(3), "3 steps say something else than their tasks. Choose Status: All, then the step says what.");
   const now = Date.parse("2026-12-23T12:00:00Z");
   const ago = () => "2 days ago";
   const pr = { href: "x", number: 412, state: "open", checkedAt: "2026-12-21T11:00:00Z" };
