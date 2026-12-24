@@ -15,7 +15,7 @@ import type { LessonRecord, ListedLesson } from "@/lib/pages/lessons";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { canChange, LessonActions } from "./LessonActions";
-import { RUNG, statusOf } from "./words";
+import { labelOf, RUNG, statusOf } from "./words";
 
 type At = { level: 2 | 3 };
 
@@ -78,7 +78,7 @@ function Numbers({ lesson: { deliveries, last, recurrences, cases, verified, cat
         <div><dt>Deliveries in 14 days</dt><dd>{deliveries ?? "Not known"}</dd></div>
         <div><dt>Last delivered</dt><dd>{last ? <Time value={last} {...clock} format="ago" /> : deliveries === null ? "Not known" : "Never"}</dd></div>
         <div><dt>Last verified</dt><dd>{verified ? <Time value={verified} {...clock} format="ago" /> : "Not known"}</dd></div>
-        <div><dt>Category</dt><dd>{category}</dd></div>
+        <div><dt>Category</dt><dd>{labelOf(category)}</dd></div>
         <div><dt>Recurrences</dt><dd>{recurrences === null ? "Not known" : cases.length ? `${cases.length}${since}` : "None"}</dd></div>
       </dl>
       {cases.length ? (

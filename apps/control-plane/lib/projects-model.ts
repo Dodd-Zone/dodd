@@ -68,8 +68,14 @@ export interface ProjectCard {
   questions: number | null;
   /** More may wait than `questions` says: something could only be read in part. */
   atLeast?: boolean;
+  /** Why, a sentence for each thing that could not be read. */
+  waitingUnread?: string[];
+  /** A task file that can't be read is this project's, or may be: its numbers of tasks can be too low. */
+  tasksUnread?: boolean;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
+  /** The same of its missions and their sessions: it may have changed later. */
+  activityUnread?: boolean;
   missions: ProjectMission[];
 }
 
@@ -108,11 +114,18 @@ export interface ProjectInput {
   questions: readonly { id: string; question: string; taskId?: string | null }[];
   /** What waits for the owner in a project, everything that does and not only questions (lib/data/projects.ts).
    *  Without it: the open questions of the project's tasks. */
-  waiting?: (key: string) => Pick<ProjectCard, "questions" | "atLeast">;
+  waiting?: (key: string) => Pick<ProjectCard, "questions" | "atLeast" | "waitingUnread">;
+  /** No task can be read. A single file that can't is among `tasks`. */
+  tasksShut?: boolean;
+  /** The missions of which something can't be read; null: whose it is can't be said, so it may be any project's. */
+  lostIn?: readonly (string | null)[];
   today: string;
 }
 
 const MAX_LINES = 12;
+
+/** Whose a task is by its key, where its file can't be read. */
+export const projectOfKey = (task: Task, projectOf: ProjectKeyOf) => projectOf(task.key?.replace(/-\d+$/, ""));
 
 export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (key: string) => ProjectDetail | null } {
   const { projectOf, today } = input;
@@ -122,6 +135,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     id: t.id, key: t.key ?? t.id, title: t.title, status: t.status, statusLabel: input.statusLabels[t.status] ?? t.status,
     ...(t.due ? { due: t.due } : {}), late: isOverdue(t, today), updated: t.updated,
   });
+  const unreadable = input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOfKey(t, projectOf) }] : []));
   const manifests = new Map(input.manifests.map((m) => [m.manifest.key, m]));
   const rows = new Map<string, TaskProject>(input.settingsProjects.map((p) => [p.key, p]));
   const keys = [...new Set([...input.manifests.map((m) => m.manifest.key), ...input.settingsProjects.map((p) => p.key)])];
@@ -162,6 +176,8 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
       late: mine.filter((t) => isOverdue(t, today)).length,
       dueToday: mine.filter((t) => isDueToday(t, today)).length,
       ...(input.waiting?.(key) ?? { questions: questionsOf(key).length }),
+      ...(input.tasksShut || unreadable.some((t) => t.project === key || !t.project) ? { tasksUnread: true } : {}),
+      ...(input.lostIn?.some((slug) => slug === null || missions.some((m) => m.slug === slug)) ? { activityUnread: true } : {}),
       // A task of another project can belong to one of its missions.
       lastActivity: Math.max(recentWork(key)[0]?.when ?? 0, ...missions.map((m) => m.lastActivity)) || null,
       missions,
@@ -197,7 +213,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     otherLabels: [...strays].map(([label, open]) => ({ label, open })).sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)),
     invalid: invalid.map(({ file, key, open }) => ({ file, key, open })),
     unassigned: tasks.filter((t) => !projectOf(t.project) && isOpen(t)).length,
-    unreadable: input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOf(t.key?.replace(/-\d+$/, "")) }] : [])),
+    unreadable,
     detail(key) {
       if (!keys.includes(key)) return null;
       const mine = byProject.get(key) ?? [];

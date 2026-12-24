@@ -28,7 +28,7 @@ flow("review.knowledge", { server: "rw", parallel: true }, async ({ page, base, 
   const old = page.getByRole("button", { name: /Apply reviewed update/ });
   await old.waitFor();
   assert.ok(await old.isDisabled(), "Apply is enabled before the box is ticked");
-  // B19 for the review page (fixed in R8): every control on the page is a 44px target. B19 stays listed for the knowledge pages.
+  // B19 for the review page (fixed in R8): every control on the page is a 44px target. The knowledge pages: 11-library.
   if (phone) await expectTargets(page, { scope: "main" });
   if (phone) {
     // A long nested path and a long file name stay on one row: the folder gives way first, then the name; nothing

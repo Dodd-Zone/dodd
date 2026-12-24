@@ -72,6 +72,18 @@ test("the Jobs page reads what is there", async () => {
   fs.rmdirSync(configFile(root));
   assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(":")[1]!.slice(0, 7)]), [[7, " Flow m"], [7, " EISDIR"]]);
 
+  // Read while another program writes it, the file is empty. The reading after that knows the packs again, however soon it comes.
+  const clock = Date.now;
+  Date.now = () => clock() + 60_000; // what was read of the packs before is old by now
+  try {
+    fs.writeFileSync(configFile(root), "");
+    assert.equal((await loadJobsPage()).rows.length, 7);
+    fs.writeFileSync(configFile(root), config);
+    assert.deepEqual((await loadJobsPage()).rows.map((j) => [j.id, j.source.id]), view.rows.map((j) => [j.id, j.source.id]), "every job stands under its pack");
+  } finally {
+    Date.now = clock;
+  }
+
   // What the workspace sets for a job.
   fs.writeFileSync(configFile(root), `${config}jobs:\n  daily-brief: { category: Mornings }\n  weekly-review: { timezone: Mars/Base }\n`);
   const set = await loadJobsPage();
@@ -83,7 +95,7 @@ test("the Jobs page reads what is there", async () => {
   const runs = openRuns(root);
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJobsPage();
-  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Run state"]]);
+  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Job states and runs"]]);
   assert.ok(blind.rows.every((j) => j.state === null && jobStatus(j, true).label === "State unknown"));
   const known = (view: typeof set) => view.rows.map((j) => [j.id, purposeOf(j), jobSummary(j.about), jobRunner(j.about!)]);
   assert.deepEqual(known(blind), known(set), "what a job is for, what it does and what runs it are known without its state");

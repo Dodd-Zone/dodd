@@ -40,6 +40,10 @@ test("Overview", async () => {
   assert.match(quiet.text("health"), /All healthy.*2 job runs ok in 24h.*1 pack current.*last backup yesterday 23:28/);
   assert.doesNotMatch(quiet.html, /dodd-alert|data-tone="(amber|coral)"|lower is better/, "zero is a plain number");
 
+  // A project's row is that of the Projects list: "3+", and a 0 from which something may be missing isn't known.
+  const row = { key: "ATLAS", name: "Payments platform", status: "active", state: "Needs attention", open: 2, overdue: 0, dueToday: 0, decisions: 3, atLeast: true, tasksUnread: true, lastActivity: NOW, weight: 9 } as const;
+  assert.match(draw({ projects: { rows: [row], more: 0, quiet: 0, unsure: true } }).text("projects"), /2\+ open .*– overdue .*– due today .*3\+ waiting/);
+
   const mixed = draw({
     waiting: number(12, { partial: true, note: "12 questions · GitHub isn't loaded yet" }), overdue: number(null), dueToday: number(0, { partial: true, note: "1 task file can't be read" }),
     failing: { ...number(1, { partial: true, note: "The last run of 1 job isn't known" }), latest: { label: "Nightly review", at: "2026-12-15T03:00:00Z" } },

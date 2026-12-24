@@ -3,6 +3,9 @@
 This text belongs to [A project](../dashboard.md#projects-projects-projectskey) and is put together with it before the
 release. Until then it counts where the two differ.
 
+**The tabs and Back.** A change of tab replaces the entry in the browser's history: Back leads from any tab to where the project was
+opened. The number cards that lead to a tab and the "All …" links do the same; **Waiting on me** leads to Review and adds an entry.
+
 **A tab opens also when it has nothing to show**, and says why in its own place, with the way on:
 
 | Tab | What stands there |

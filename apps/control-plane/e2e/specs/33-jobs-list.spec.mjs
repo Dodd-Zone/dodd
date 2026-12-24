@@ -154,10 +154,35 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
     assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
   }
   assert.deepEqual([await page.getByRole("heading", { name: "studio-tools" }).isVisible(), await page.getByRole("heading", { name: "Knowledge" }).isVisible()], [true, false], "only the sources have a header");
+  // One that was folded away in a wide window has its header here, too, and keeps it: what was pressed is there to be pressed again.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const purpose = page.locator("summary").filter({ has: page.getByRole("heading", { name: /^Knowledge/ }) });
+  await purpose.press("Enter");
+  await row(page, "content-review").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const shown of [true, false, true]) {
+    await purpose.press("Enter");
+    await row(page, "content-review").waitFor({ state: shown ? "visible" : "hidden" });
+    assert.deepEqual([await purpose.isVisible(), await purpose.evaluate((e) => e === document.activeElement)], [true, true], "the header stays, and so does the focus");
+  }
   await button(page, "Filters").click();
   await page.getByRole("radio", { name: "Failing", exact: true }).check();
   await eventually(() => assert.equal(query(page), "?status=failing"));
   assert.deepEqual(await expectCount(page), [1, 18]);
+});
+
+// From a run of one job to another job in the list: that one takes the place of the job and of its run, so one Back leads to the list.
+flow("jobs.back-from-another", desktop, async ({ page, go }) => {
+  await go(url());
+  await openRow(page, "content-health");
+  await part(page, "Runs").locator("[data-run]").nth(2).press("Enter");
+  await eventually(() => assert.match(query(page), /^\?job=content-health&run=/));
+  await settled(page);
+  await openRow(page, "session-index");
+  await eventually(() => assert.equal(query(page), "?job=session-index"));
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.deepEqual([query(page), await focused(page)], ["", "session-index"], "the list, with the focus on the row that was open"));
 });
 
 flow("jobs.address", desktop, async ({ page, go }) => {
@@ -465,7 +490,8 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
 
     await part(page, "Runs by itself").getByText(/On since \d+ \w+/).waitFor();
 
-    // Another time of the day, and the default again.
+    // Another time of the day, and the default again. What came of it is said, too.
+    const told = (name) => part(page, name).getByRole("status").last();
     const schedule = part(page, "Schedule");
     const edit = async () => { await schedule.getByRole("button", { name: "Edit the schedule of backup-nightly" }).click(); await settled(page); };
     await edit();
@@ -475,6 +501,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await write(() => schedule.getByRole("button", { name: "Save", exact: true }).click());
     await eventually(async () => assert.match(await said(page, "backup-nightly"), /Hourly/));
     await schedule.getByText("Changed in this workspace. The default is “Daily at 02:00” (Asia/Yerevan).").waitFor();
+    await told("Schedule").filter({ hasText: /^Saved\./ }).waitFor();
     await edit();
     await write(() => schedule.getByRole("button", { name: "Back to default" }).click());
     await eventually(async () => assert.match(await said(page, "backup-nightly"), /Daily at 02:00/));
@@ -485,6 +512,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await write(() => panel(page).getByRole("button", { name: "Run now" }).dblclick());
     await eventually(async () => assert.match(await text(shownRun(page)), /^Run of .*Started by hand · .*exit 0.*done/), { timeout: 30_000 });
     assert.equal(runsOf("backup-nightly"), had + 1);
+    await told("Runs by itself").filter({ hasText: "The run has ended well." }).waitFor();
     assert.match(query(page), /^\?job=backup-nightly&run=\d+$/, "its address is the run's");
     await eventually(async () => assert.equal(await part(page, "Runs").getByRole("listitem").count(), had + 1));
 
@@ -587,7 +615,8 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await expectAccessible(page);
     // Its panel says why, and still has its runs.
     await openRow(page, "lessons-digest");
-    await part(page, "Needs attention").getByText("The definition of this job can't be used.").waitFor();
+    await part(page, "Needs attention").getByText("The definition of this job can't be used. Correct its file, then start Dodd again. Until its file is correct it does not start by itself.").waitFor();
+    await part(page, "Schedule").getByText("Next run: not scheduled").waitFor();
     await part(page, "Runs by itself").getByText("while its definition can't be used").waitFor();
     assert.equal(await panel(page).getByRole("switch").count(), 0);
     await shownRun(page).getByText("This run kept no log.").waitFor();
@@ -603,7 +632,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
     blind = true;
     await go(url());
-    await page.getByText("Some of this page can't be read: Run state").waitFor();
+    await page.getByText("Some of this page can't be read: Job states and runs").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
     assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
@@ -631,6 +660,14 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await retry();
     await panel(page).getByRole("switch").waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
+    // The list says the same as the job: nothing can be paused or run by hand.
+    fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
+    await go(url());
+    await alerts(page).filter({ hasText: "no switch can be changed, and the jobs can't be paused or run by hand. Correct the file." }).waitFor();
+    assert.deepEqual([await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), await page.getByText("Run now still works").count()], [0, 0]);
+    fs.writeFileSync(configFile(ws), settings);
+    await go(url());
+    await button(page, "Pause all jobs").waitFor();
 
     // A definition that was edited while Dodd runs: the row and the panel say what holds now, and what to do.
     fs.writeFileSync(file, good.replace('cron: "30 6 * * *"', 'cron: "0 5 * * *"'));
@@ -682,6 +719,10 @@ flow("jobs.retry", { server: "empty", kinds: ["phone"], timeout: 180_000 }, asyn
 flow("jobs.widths", desktop, async ({ page, go }) => {
   await go(url());
   await expectWidths(page);
+  // One that is off has no next run. Its runs stand under those of the others all the same.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const starts = await page.locator(".dodd-job .dodd-run-dots").evaluateAll((all) => [...new Set(all.map((e) => Math.round(e.closest("[data-part='cell']").getBoundingClientRect().left)))]);
+  assert.equal(starts.length, 1, `the runs begin at ${starts.join(", ")} px`);
   await go(url("?job=content-review"));
   for (const width of [1280, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1080 });

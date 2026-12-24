@@ -156,7 +156,10 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
   return <div className="sr-only">{heading}</div>;
 }
 
-/** The destination's pages as tabs, under the top bar (Review, Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
+/**
+ * The destination's pages as tabs, under the top bar (Review, Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page.
+ * From tab to tab the history entry is replaced, so Back leaves the destination.
+ */
 export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }: {
   nav: NavDestination[];
   address: string;
@@ -166,6 +169,8 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
   /** The tabs whose count has not arrived yet: they keep one digit's width, so the row does not move when it does. */
   awaiting?: readonly string[];
 }) {
+  // `address` can be a page that is still on its way. The entry in the history is that of the page that is open: replaced only when that is a tab here.
+  const open = usePathname() ?? "";
   const dest = nav.find((d) => d.id === activeDestinationId(nav, address));
   if (!dest || dest.children.length < 2) return null;
   const current = activePageId(dest.children, address);
@@ -177,7 +182,7 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
         const count = n != null && n > 0 ? (n > 99 ? "99+" : `${n}${p.id === atLeast ? "+" : ""}`) : awaiting.includes(p.id) ? "\u2007" : null;
         return (
-          <Link key={p.id} href={p.href} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
+          <Link key={p.id} href={p.href} replace={isTabPath(dest, open)} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
             {count != null ? <span data-part="count">{count}</span> : null}
           </Link>
