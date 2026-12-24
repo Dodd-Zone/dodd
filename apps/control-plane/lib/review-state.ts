@@ -3,7 +3,8 @@
 
 import type { ProjectContextService } from "@dodd/project-context";
 
-export type ReviewRole = "info" | "warn" | "danger" | "ok" | "muted";
+/** `active`: the owner has begun with it. */
+export type ReviewRole = "info" | "active" | "warn" | "danger" | "ok" | "muted";
 
 /** The restore an update offers, with the digest of what its files hold now, or null. One file offers it once applied; a set
  *  when a receipt exists and a file differs from its original, an interrupted set included: Reconcile is the first suggestion,

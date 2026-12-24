@@ -10,6 +10,7 @@
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
 import type { PendingReview, ProposalItem, QueueItem } from "@dodd/lessons";
+import { awaitsReply, countsOf, draftOf, isReady, nextOpen, type Round, type RoundDrafts } from "@dodd/tasks/round-model";
 import type { ProjectUpdateSummary } from "@dodd/project-context";
 import type { PendingGroup } from "@dodd/activation";
 import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
@@ -26,7 +27,7 @@ export const PROMISED = {
   approval: "Writes the lesson and approves it: agents get it from now on.",
 } as const;
 
-export type ReviewKind = "question" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
+export type ReviewKind = "question" | "round" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
 
 export interface ReviewQueue {
   /** Oldest first; an item without a date comes last. */
@@ -111,6 +112,8 @@ export interface ReviewQueueItem {
   suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null;
     /** The reach of the lesson once every edit with a `send` is sent, and what that needs. An action that sends any edit needs this and its own `needs`. */
     reach: ReviewReach | null; needs: ReviewNeed[] } | null;
+  /** The address of the page where it is answered, for one that takes more than a press; null: it is decided in its panel. */
+  page: string | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
   /** What it asks for can't be done from here any more, and only closing it is left. It isn't counted. */
@@ -229,6 +232,8 @@ export interface QuestionRecord {
   taskTitle?: string;
   project: string | null;
 }
+/** `drafts`: what is typed and not sent; null when that can't be read. */
+export interface RoundRecord { round: Round; drafts: RoundDrafts | null; askedBy: ReviewAskedBy; project: string | null }
 export interface CandidateRecord {
   item: QueueItem;
   /** shownDigest of the stored candidate. */
@@ -277,7 +282,7 @@ export interface InboundRecord { source: string; sourceLabel: string; key: strin
 export interface FeedbackRecord { report: FeedbackReport; title: string; expected: string }
 
 interface Records {
-  question: QuestionRecord; candidate: CandidateRecord; lesson: LessonRecord; update: UpdateRecord;
+  question: QuestionRecord; round: RoundRecord; candidate: CandidateRecord; lesson: LessonRecord; update: UpdateRecord;
   activation: ActivationRecord; proposal: ProposalRecord; inbound: InboundRecord; feedback: FeedbackRecord;
 }
 export type ReviewRecord = { [K in ReviewKind]: { kind: K; record: Records[K] } }[ReviewKind];
@@ -288,6 +293,7 @@ type ItemBase = Pick<ReviewQueueItem, "title" | "askedBy" | "project" | "waiting
   changesAsked?: ReviewQueueItem["changesAsked"];
   where?: ReviewQueueItem["where"];
   leftover?: boolean;
+  page?: string;
   /** Why nothing can be chosen now: the effect of an item without actions. */
   blocked?: string;
   /** In place of the line that the main choice gives. */
@@ -370,6 +376,20 @@ const question: Adapter<QuestionRecord> = {
   },
 };
 const DISMISS = "Dismiss", OTHER = "Another answer";
+
+/** Several questions of one agent, as one item. They are answered on a page of their own, so nothing is offered here. */
+const round: Adapter<RoundRecord> = {
+  id: (r) => r.round.id,
+  toItem: ({ round: r, drafts, askedBy, project }) => {
+    const { total, answered } = countsOf(r.questions, drafts ?? {}), next = nextOpen(r, drafts ?? {});
+    return {
+      title: line(r.title, 500), askedBy, project, waitingSince: iso(r.created), page: `/review/round/${r.id}`,
+      note: `${total} question${total === 1 ? "" : "s"}. ${next ? `The next open one: ${line(next.question)}` : r.questions.some((q) => awaitsReply(q) && !isReady(q, draftOf(q, drafts ?? {}))) ? "What you want to discuss waits for a reply." : "All of them have an answer. Look and send."}`,
+      state: drafts ? { word: `${answered} of ${total} answered`, role: answered ? "active" : "info" } : { word: "Typed answers unreadable", role: "warn" },
+    };
+  },
+  actions: () => [],
+};
 /** The route takes it as an answer: text, as short as an answer may be, without space around it. */
 export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.length > 0 && o.length <= 1000 && o.trim() === o;
 
@@ -587,7 +607,7 @@ const feedback: Adapter<FeedbackRecord> = {
 
 /** One per kind. */
 export const ADAPTERS: { [K in ReviewKind]: Adapter<Records[K]> } = {
-  question, candidate, lesson, update, activation, proposal, inbound, feedback,
+  question, round, candidate, lesson, update, activation, proposal, inbound, feedback,
 };
 export const REVIEW_KINDS = Object.keys(ADAPTERS) as ReviewKind[];
 const REJECT_TOGETHER: ReviewKind[] = ["candidate", "proposal"];
@@ -596,6 +616,7 @@ const ASK_ROUTE: [RegExp, null] = [/^\/api\/review\/ask-for-changes$/, null];
 /** Every call an action may send: the route, and the `action` its body names (null: the route has none). */
 export const CALLS: Record<ReviewKind, [RegExp, string[] | null][]> = {
   question: [[/^\/api\/decisions\/Q-[0-9a-z]+\/(answer|withdraw)$/, null]],
+  round: [],
   candidate: [[/^\/api\/lessons\/candidates$/, ["accept", "merge", "reject", "admit"]], ASK_ROUTE],
   lesson: [[/^\/api\/lessons\/[a-z0-9-]+$/, ["approve"]], [/^\/api\/lessons$/, ["approve-current"]]],
   update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile", "decline", "propose-related-restore"]], ASK_ROUTE],
@@ -613,15 +634,15 @@ export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
 /** The item of one record. Throws on a damaged one, and on a call that isn't in CALLS. */
 export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   const adapter = ADAPTERS[kind] as Adapter<unknown>;
-  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, note, title, askedBy, ...base } = adapter.toItem(record);
+  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, page = null, note, title, askedBy, ...base } = adapter.toItem(record);
   const actions = adapter.actions(record), main = actions.find((a) => a.primary) ?? actions[0];
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
     id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, where, ...base, risk: main?.risk ?? null, reach,
     suggested: suggested && Object.hasOwn(ADVICE, suggested.action) ? suggested : null,
-    effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
-    note: main ? note ?? saying(main) : blocked ?? "Nothing can be chosen now.",
-    decidable: actions.length > 0, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
+    effect: main?.effect ?? (page ? "Opens the questions. Nothing is sent before you say so." : blocked) ?? "Nothing can be chosen now.",
+    note: main ? note ?? saying(main) : page ? note ?? "" : blocked ?? "Nothing can be chosen now.",
+    page, decidable: actions.length > 0 || page !== null, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
   };
 }
 
@@ -642,7 +663,7 @@ export function currentReviewId(id: string): string {
 
 /** What a kind is called on its Tag and in the filter, and all of its items together. */
 export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]> = {
-  question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
+  question: ["Question", "Questions"], round: ["Questions", "Rounds of questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
 /** What stands before the name of whoever it comes from. */
@@ -651,7 +672,7 @@ export const textTitle = (kind: ReviewKind, asked: string) => (kind === "questio
 export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
 /** These are decided only after their text was read, and their bars are the tallest: with their fields they cover nearly half of a phone. */
 export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);
-const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
+const KIND_NOUN: Record<ReviewKind, string> = { question: "question", round: "round of questions", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */
 export const isCounted = (item: Pick<ReviewQueueItem, "decidable" | "leftover">) => item.decidable && !item.leftover;
