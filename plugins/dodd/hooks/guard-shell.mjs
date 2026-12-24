@@ -104,6 +104,15 @@ function allWords(text) {
   });
 }
 
+/** The place after an assignment; a command in its value (`X=$(a b)`) is judged by itself (innerCommands). */
+function afterValue(words, i) {
+  let open = 0;
+  for (; i < words.length; i++) {
+    open += words[i].split("(").length - words[i].split(")").length;
+    if (open <= 0) return i + 1;
+  }
+  return i;
+}
 /** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
 function fromProgram(words) {
   let i = 0;
@@ -111,7 +120,7 @@ function fromProgram(words) {
   if (labels > 0) i = labels + 1;
   else if (/^[^()\s]+\)$/.test(words[0] ?? "")) i = 1;
   for (;;) {
-    while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i++;
+    while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i = afterValue(words, i);
     if (/^function$/i.test(words[i] ?? "")) {
       i += 2;
       continue;
@@ -221,7 +230,8 @@ function read(text, i, closer, found, ps, quiet = false, level = 0) {
         }
       }
       if (c === "\n" && docs.length) {
-        const line = text.slice(text.lastIndexOf("\n", i - 1) + 1, i).replace(/["']/g, "");
+        // A title that holds the word (`--title "Read a bash command"`) is no shell.
+        const line = text.slice(text.lastIndexOf("\n", i - 1) + 1, i).replace(/"[^"\n]*\s[^"\n]*"|'[^'\n]*\s[^'\n]*'/g, "_").replace(/["']/g, "");
         for (const doc of docs.splice(0)) {
           const from = i + 1;
           let to = from;
@@ -358,7 +368,7 @@ export function innerCommands(command, { powershell = false, withoutMessages = (
 
 /** A value: plain text, quoted or not, other variables, and a new temporary folder or the current one. */
 const REF = String.raw`\$(?:\{[^{}\s]*\}|\((?:mktemp|pwd)\b[^()\n]*\)|(?![({]))`;
-const VALUE = String.raw`(?:"(?:[^"$${"`"}\n]|${REF})*"|'[^'\n]*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
+const VALUE = String.raw`(?:"(?:[^"$${"`"}]|${REF})*"|'[^']*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
 const SET_RE = new RegExp(String.raw`(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(${VALUE})(?=[\s;&|)}]|$)`, "g");
 const LOOP_RE = /\bfor(?:each)?[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;`()]+)(?=[;\n])/g;
 const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]([^{}$]*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
@@ -550,7 +560,7 @@ const READS = new Set([
   "sha1sum", "sha256sum", "md5sum", "cksum", "du", "df", "tree", "realpath", "readlink", "dirname", "basename", "test", "[", "[[", "cd", "pushd", "popd", "pwd", "echo", "printf", "which", "whereis", "column", "paste", "fold", "base64", "gzip", "zcat", "bat", "code", "explorer", "open", "start",
   "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
-  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron",
+  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
 const READS_RE = /^(?:get|test|select|measure|format|join|resolve|split|compare|group|sort)-\w+$/;
 /** The programs of git that change no file of a folder they name. */
@@ -584,9 +594,10 @@ export function namedWords(words) {
     if (sub === "rm" || sub === "mv") return rest.filter((w) => !/^-/.test(w)).map((w) => (dir ? `${dir}/${w}` : w));
     return sub === "apply" || sub === "am" ? [dir || "."] : [];
   }
-  if (RUNNERS.has(program)) return [];
+  // A program given by its path is a script too, unless it is one of the system's.
+  if (RUNNERS.has(program) || (/[\\/]/.test(words[0]) && !/^\/(?:usr\/)?(?:local\/)?s?bin\//.test(words[0])) || !/^[\w.+$-]+$/.test(program)) return [];
   return args.flatMap((w) => {
     const value = /^-{0,2}[\w-]+[=:](.+)$/.exec(w)?.[1];
     return value ? [w, value] : [w];
-  }).filter((w) => !w.includes("\n"));
+  }).filter((w) => !/\n|:\/\//.test(w));
 }

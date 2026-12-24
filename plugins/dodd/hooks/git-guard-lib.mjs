@@ -1009,8 +1009,8 @@ export function prMerges(command) {
     return list;
   }
   if (cut && /\bgh\b|api\.github\.com/i.test(text) && /merge/i.test(text)) add(null, true);
+  const set = namesSet(text);
   for (const t of texts) {
-    const set = /\$/.test(t) ? namesSet(t) : null;
     for (const c of splitCommands(tokenize(t))) {
       const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
       for (let i = 0; i + 2 < words.length; i++) {
@@ -1026,7 +1026,7 @@ export function prMerges(command) {
         if (words.some((w) => GRAPHQL_MERGE_RE.test(w))) add(null, true);
         // A query from elsewhere can't be read; one from a variable that this command sets is read with it filled in.
         const name = /^query=\$\{?(\w+)\}?$/.exec(query)?.[1];
-        if (query && plain.includes("graphql") && !(name && set?.has(name))) add(null, true);
+        if (query && plain.includes("graphql") && !(name && set.has(name))) add(null, true);
       }
       const line = words.join(" ");
       if (!/api\.github\.com/i.test(line)) continue;

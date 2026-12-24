@@ -740,8 +740,11 @@ function lookFor(call, textOnly) {
   const looks = (call[LOOKS] ??= {});
   if (looks[textOnly]) return looks[textOnly];
   const looked = new Map();
+  // On Windows a path on a drive with nothing protected on it is compared as text: an external drive can take seconds to wake up.
+  const drive = (p) => path.parse(path.resolve(p)).root.toLowerCase();
+  const drives = new Set([call.ws, stateDirOf(call.ws), os.homedir(), ...HOME_NAMES.map((name) => call.env[name]).filter(Boolean)].map(drive));
   return (looks[textOnly] = (p) => {
-    if (!looked.has(p)) looked.set(p, (textOnly || /^[\\/]{2}/.test(p) ? foldCase : realTarget)(path.resolve(p)));
+    if (!looked.has(p)) looked.set(p, (textOnly || /^[\\/]{2}/.test(p) || !drives.has(drive(p)) ? foldCase : realTarget)(path.resolve(p)));
     return looked.get(p);
   });
 }
@@ -793,9 +796,10 @@ function* writtenReasons(call, command, textOnly, filled) {
     return kinds.get(key);
   };
   /** The kind that writing `word` in this way reaches, or "". */
-  const reached = (word, how, dots, into = false) => {
+  const reached = (word, how, dots, into = false, named = false) => {
     const p = shellPath(word, ws, own);
-    const from = path.isAbsolute(p) ? [cwd] : folders;
+    // A relative name doesn't name the installed Dodd because the step runs in it.
+    const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? folders.filter((f) => !kindOf(f, false)) : folders;
     if (UNREAD_RE.test(p)) {
       // Up to the first name that isn't written out: the folder, that name, and what follows.
       const [, dir = "", name = "", rest = ""] = /^((?:[^\\/$`*?[\]{}%]*[\\/]+)*)([^\\/]*)([^]*)$/.exec(p) ?? [];
@@ -806,7 +810,7 @@ function* writtenReasons(call, command, textOnly, filled) {
         const re = wildcard(name, dots);
         for (const [folder, names] of heldNames(ws)) {
           const held = Object.keys(names).find((n) => re.test(n));
-          if (held && (last || names[held] !== "folder") && starts.includes(look(folder))) return names[held];
+          if (held && (last || names[held] !== "folder") && !(named && folder === ws) && starts.includes(look(folder))) return names[held];
         }
       }
       // A variable right behind .dodd may be any of its parts.
@@ -859,7 +863,7 @@ function* writtenReasons(call, command, textOnly, filled) {
         if (kind) yield hit(kind, shown(step));
       }
       for (const word of namedWords(words)) {
-        const kind = STATE_END_RE.test(word) ? reached(word, "gone", dots) : reached(word, "write", dots);
+        const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
         if (kind) yield hit(kind, shown(step));
       }
       if (piped.length && PIPE_REMOVES_RE.test(program) && !writes.some((w) => w.how === "gone")) {

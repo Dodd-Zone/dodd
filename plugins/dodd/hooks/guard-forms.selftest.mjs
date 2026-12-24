@@ -116,11 +116,11 @@ try {
   rows("a merge during a release hold, however it is asked for", "deny", [
     "gh pr merge 5", `gh api --method PUT -H "Accept: application/vnd.github+json" /${MERGE}`, `gh api -X PUT --jq .merged ${MERGE}`, `gh api --hostname github.com -X PUT ${MERGE}`, `gh api ${MERGE} -X PUT --silent`,
     "R=$(gh repo view --json nameWithOwner -q .nameWithOwner); gh api -X PUT repos/$R/pulls/5/merge", "gh api -X PUT repos/$GITHUB_REPOSITORY/pulls/5/merge", 'gh api -X PUT "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/pulls/5/merge"', "gh api -X PUT repos/{owner}/{repo}/pulls/5/merge",
-    "curl -X PUT -H \"Authorization: Bearer $T\" https://api.github.com/repos/$R/pulls/5/merge", "gh api graphql -F query=@merge.graphql", "gh api graphql --input body.json", "echo 'gh pr merge 5' | bash", "bash -euo pipefail -c 'gh pr merge 5'", "for n in 1 2 3 4 5 6 7 8 9; do gh pr merge $n; done",
+    "curl -X PUT -H \"Authorization: Bearer $T\" https://api.github.com/repos/$R/pulls/5/merge", "gh api graphql -F query=@merge.graphql", "gh api graphql --input body.json", "gh api graphql -f query=\"$(cat merge.graphql)\"", "Q='mutation($id: ID!) {\n  enqueuePullRequest(input: { pullRequestId: $id }) { clientMutationId }\n}'; gh api graphql -f query=\"$Q\" -f id=x", "echo 'gh pr merge 5' | bash", "bash -euo pipefail -c 'gh pr merge 5'", "for n in 1 2 3 4 5 6 7 8 9; do gh pr merge $n; done",
     `gh pr merge 5 --repo dodd-zone/dodd; ${deep(8000, "true")}`,
   ], { cwd: repo });
   rows("reading, and other requests, during a hold", "pass", [
-    "gh pr view 5", "git status", `gh api ${MERGE}`, "gh api repos/dodd-zone/dodd/pulls/5 --jq .merged", "gh api graphql -f query='query { viewer { login } }'", "Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", `gh api repos/dodd-zone/dodd/issues/5/comments -f body="see ${MERGE}"`, "gh pr merge 5 --repo other/repo",
+    "gh pr view 5", "git status", `gh api ${MERGE}`, "gh api repos/dodd-zone/dodd/pulls/5 --jq .merged", "gh api graphql -f query='query { viewer { login } }'", "Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", "Q='{\n  viewer { login }\n}'; for i in 1 2; do L=$(gh api graphql -f query=\"$Q\" --jq .data); done", `gh api repos/dodd-zone/dodd/issues/5/comments -f body="see ${MERGE}"`, "gh pr merge 5 --repo other/repo",
   ], { cwd: repo });
   {
     const mcp = (tool_name, tool_input) => evaluateGitGuard({ session_id: "gf", cwd: repo, tool_name, tool_input })?.decision ?? "pass";
@@ -147,7 +147,7 @@ try {
   ]);
   rows("texts that only name something", "pass", [
     `git commit -m "$(cat <<'EOF'\n${LONGMSG}EOF\n)"`, `gh pr create --title "Guard: read a bash command" --body "$(cat <<'EOF'\n${LONGMSG}EOF\n)"`, "git commit -m 'POST /api/decisions/x/answer with -d keeps its form'", 'git commit -m "docs: \\`rm -rf .dodd\\`"', "echo 'rm -rf .dodd' >> notes.md", "echo \"never run: rm -rf .dodd\" | tee -a notes.md",
-    "cat <<'EOF' > t.mjs\nfs.rmSync(path.join(ws, '.dodd'), { recursive: true });\nEOF", "cat > t.mjs <<'EOF'\nawait fetch(base + '/api/decisions/d-1/answer', { method: 'POST' });\nEOF",
+    "gh pr comment 5 --body-file - <<'EOF'\nDon't run rm -rf .dodd here.\nEOF", "gh pr create --title 'Read a bash command' --body-file - <<'EOF'\nrm -rf .dodd\nEOF", "cat <<'EOF' > t.mjs\nfs.rmSync(path.join(ws, '.dodd'), { recursive: true });\nEOF", "cat > t.mjs <<'EOF'\nawait fetch(base + '/api/decisions/d-1/answer', { method: 'POST' });\nEOF",
   ]);
   rows("source files of the routes in a checkout", "pass", [
     `node -e "console.log(require('fs').readFileSync('src/app/api/lessons/route.ts','utf8'))"`, `python -c "print(open('apps/dashboard/src/app/api/knowledge-updates/route.ts').read())"`, 'git commit -F "$M" -- apps/dashboard/src/app/api/lessons/route.ts', "sed -i 's/body: x/body: y/' apps/dashboard/src/app/api/lessons/route.ts", "grep -nF \"$W\" apps/dashboard/src/app/api/lessons/route.ts", 'node --test "$F" src/app/api/activation/route.test.mjs',

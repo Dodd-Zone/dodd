@@ -860,14 +860,24 @@ It blocks:
 **How a shell command is read** (`plugins/dodd/hooks/guard-shell.mjs`). Besides the
 command as it stands, the guard judges:
 
-- its text with plain variables and the values of a `for` loop filled in (at most 4000
-  characters);
+- its text with plain variables and the values of a `for` loop filled in. A name that the
+  command sets itself (`DODD_HOME`, `HOME`) has that value, and a new temporary folder is
+  outside;
 - the commands inside it: in `$( )` and backticks, also in a message or an `echo`, and a
-  string or a here-document given to a shell. Text that is only saved or printed is none;
+  text that a shell gets as a string, a here-document or through a pipe. Text that is only
+  saved, printed or committed is none;
 - the paths it writes, moves or deletes, from the folder it is in at that step (`cd`
-  included), also by a wildcard;
+  included), also by a wildcard. A program such as `timeout`, `sudo` or `npx` is skipped, and
+  the one behind it counts;
 - a request to an approval route whose content is in a file or a variable, as if it held
   the approval.
+
+What is protected as a whole (`.dodd` itself, its protected parts, the installed Dodd, the
+settings files below) is judged the other way round: a step that names it is stopped unless
+its program is known to be harmless. Reading, copying or packing from it, git's reading
+commands and Dodd's own commands are. A script that is run is not looked into. When a command
+is too long or nested too deep to be read to its end, it is stopped if it names protected
+state, or deletes something and names `.dodd`.
 
 **The whole `.dodd` folder** is never deleted, moved or overwritten, also not from a folder
 above it, by a wildcard, `git clean -fdx` or `git stash --all`. One file or folder in it that
@@ -881,8 +891,9 @@ Reading both stays free.
 harness keeps. Reading it is free, and so is a checkout of its own inside it, such as a
 worktree. In the settings of Claude Code and in Codex's `hooks.json`, the part that switches
 Dodd's hooks on is the user's: `disableAllHooks`, the `DODD_*` variables, the entries of the
-Dodd plugin and of its hooks. An edit of any other setting passes; in a shell, writing one of
-these files is blocked, because its content can't be compared.
+Dodd plugin and of its hooks. An edit of any other setting passes. Where the new text can't be
+compared, the edit of such a file is blocked: in a shell, and in Codex or Antigravity when the
+call doesn't hold the text. `versions/` counts only when a release of Dodd is in it.
 
 The same guard covers applying a knowledge update, which only the user does on
 the dashboard review page (docs/project-context.md, "Deliberate knowledge
@@ -988,7 +999,8 @@ one fixed, literal shape; anything else is blocked:
 (`dodd` or `node <core>/ops/scripts/dodd.mjs`) with exactly one `--ws <folder>`
 that passes the same path rule, no `--core` and no `--`. File edits and MCP arguments
 already resolve their target against the live workspace. Tests:
-`node plugins/dodd/hooks/guard-relief.selftest.mjs` (CI runs it), including
+`node plugins/dodd/hooks/guard-forms.selftest.mjs` (each row for the three harnesses) and
+`node plugins/dodd/hooks/guard-relief.selftest.mjs` (CI runs both), including
 every bypass the council found in #337 and #340.
 
 It is built in, not a lesson, so it holds when the store is empty or damaged.
