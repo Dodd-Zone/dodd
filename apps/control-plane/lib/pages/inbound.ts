@@ -25,7 +25,7 @@ export interface ListedRecord {
   title: string;
   /** ISO time of its last activity, where the source gives one. */
   time: string | null;
-  /** The repository, where the key is "owner/repo#12". */
+  /** The repository, where the key is "owner/repo#12". In the list its name alone, with the owner where two have the same name. */
   repository: string | null;
   /** Only where the source gives one. */
   project: string | null;
@@ -127,6 +127,13 @@ function stateOf(feed: InboundFeed, id: string, label: string): Pick<ListedSourc
   return { note: read, warns: Boolean(reason), wrong: reason ? { name: label, reason } : null, unread: !src.rows.length && Boolean(reason) };
 }
 
+/** A row has little room: a repository goes by its name alone while no other one in the list has that name. */
+function named(rows: ListedRecord[]): ListedRecord[] {
+  const short = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1);
+  const all = [...new Set(rows.flatMap((r) => r.repository ?? []))];
+  return rows.map((r) => (r.repository && all.filter((other) => short(other) === short(r.repository!)).length === 1 ? { ...r, repository: short(r.repository) } : r));
+}
+
 export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageError[] } {
   const rows: ListedRecord[] = [];
   const sources: ListedSource[] = [];
@@ -146,7 +153,7 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
     for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
     rows.push(...inOrder(source.rows, tab.table).map((r) => listed(tab, r, tab.table)));
   }
-  return { rows, sources, filters, partial };
+  return { rows: named(rows), sources, filters, partial };
 }
 
 export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], filters: {} } as InboundPage, async () => {
@@ -157,29 +164,35 @@ export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], fi
 
 type Fact = NonNullable<DashboardDetail["facts"]>[number];
 const textOf = (cells: DashboardCell[]) => cells.map((c) => c.text).join(" ");
-/** A chip is one word of a state: it starts like a sentence. */
-const worded = (cells: DashboardCell[]) => cells.map((c) => (c.kind === "chip" ? { ...c, text: c.text.charAt(0).toUpperCase() + c.text.slice(1) } : c));
+/** A chip is one word of a state, and so is what a column says that is there only where the rows differ: it starts like a sentence. */
+const worded = (cells: DashboardCell[], state = false) => cells.map((c) => (state || c.kind === "chip" ? { ...c, text: c.text.charAt(0).toUpperCase() + c.text.slice(1) } : c));
 
-/** The source's columns and its own facts. A record of a repository says that first, and what it is in Review's words. Left out: the
- *  column that repeats the title, and one that the source's table hides because every row says the same. */
+/** What a source of repository records writes under Kind, which the record says in plain words. Another word is the source's own. */
+const KIND_CODES = ["", "mine", "review", "issue"];
+
+/** The source's columns and its own facts. A record of a repository says that first, and what it is in Review's words, with "your"
+ *  where the source says it is yours. Left out: the column that repeats the title, and one that the source's table hides because every
+ *  row says the same. */
 function factsOf(table: DashboardTable | undefined, row: InboundRow, title: string): Fact[] {
   const items = Object.values(table?.items ?? {});
   const item = table?.items[row.key];
   const place = repositoryRecord(row.key, row.type, row.url);
   const facts: Fact[] = [];
   const add = (label: string, cells: DashboardCell[]) => facts.push({ label, cells });
+  const theirs = textOf(item?.cells[table?.columns.findIndex((c) => c.header === "Kind") ?? -1] ?? []);
+  const kind = !place?.kind || !KIND_CODES.includes(theirs.toLowerCase()) ? null : row.type === "pr-mine" ? "Your pull request" : place.kind;
   if (place) {
     add("Repository", [{ text: place.repository }]);
     add("Number", [{ text: place.number }]);
-    if (place.kind) add("Kind", [{ text: place.kind }]);
+    if (kind) add("Kind", [{ text: kind }]);
   }
   (table?.columns ?? []).forEach((column, i) => {
     const cells = item?.cells[i] ?? [];
     if (!cells.length || (column.fill && line(textOf(cells), 300) === title)) return;
     if (column.hideWhenConstant && items.length > 1 && items.every((other) => textOf(other.cells[i] ?? []) === textOf(cells))) return;
     // "#" is no word; with a repository the number stands above already.
-    if (place && (column.header === "#" || (column.header === "Kind" && place.kind))) return;
-    add(column.header === "#" ? "Number" : column.header, worded(cells));
+    if (place && (column.header === "#" || (column.header === "Kind" && kind))) return;
+    add(column.header === "#" ? "Number" : column.header, worded(cells, column.hideWhenConstant));
   });
   const said = (f: Fact) => `${f.label}: ${textOf(f.cells)}`.toLowerCase();
   const columns = new Set(facts.map(said));

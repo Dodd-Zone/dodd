@@ -122,11 +122,17 @@ void (async () => {
       items: { "acme/atlas#13": item("#13", "Title of acme/atlas#13", [{ text: "draft", kind: "chip" }]), "acme/atlas#14": item("#14", "Another", []) },
     } as never;
     const gh = feed({ gh: read([row("gh", "acme/atlas#13", { type: "pr-mine", age_iso: hourAgo }), row("gh", "acme/atlas#14", { title: "Its own words", type: "item", url: "https://example.invalid/acme/atlas/issues/14" })], { table: repo }) });
-    assert.equal(inboundPageOf(gh).rows[0]!.repository, "acme/atlas");
+    assert.equal(inboundPageOf(gh).rows[0]!.repository, "atlas", "a row has little room");
+    const twins = inboundPageOf(feed({ gh: read([row("gh", "acme/site#1"), row("gh", "beta/site#2"), row("gh", "beta/shop#3")]) })).rows;
+    assert.deepEqual(twins.map((r) => r.repository), ["acme/site", "beta/site", "shop"], "two of one name keep their owners");
     const facts = (id: string) => inboundRecordOf(gh, id)!.detail.facts!.map((f) => `${f.label}: ${f.cells.map((c) => c.text).join(", ")}`);
-    assert.deepEqual(facts("gh:acme/atlas#13"), ["Repository: acme/atlas", "Number: #13", "Kind: Pull request", "Review: Draft", `Updated: ${hourAgo}`, "State: Open", "Opened by: mira"],
-      "no second title, no bare #, and no column that the table hides; a chip starts like a sentence");
+    assert.deepEqual(facts("gh:acme/atlas#13"), ["Repository: acme/atlas", "Number: #13", "Kind: Your pull request", "Review: Draft", `Updated: ${hourAgo}`, "State: Open", "Opened by: mira"],
+      "no second title, no bare #, and no column that the table hides; a chip starts like a sentence, and what is yours says so");
     assert.deepEqual(facts("gh:acme/atlas#14").slice(0, 4), ["Repository: acme/atlas", "Number: #14", "Kind: Issue", "Title: Another"], "a title that says something else stays");
+
+    // One record alone: the table shows its State column then, as a word. A Kind that is the source's own stays in place of Review's.
+    const alone = feed({ gh: read([row("gh", "acme/atlas#13", { url: "https://example.invalid/acme/atlas/pull/13" })], { table: { ...(repo as object), items: { "acme/atlas#13": { group: "atlas", sort: "1", filters: [""], cells: [[], [], cell("release"), [], [], cell("open"), []] } } } as never }) });
+    assert.deepEqual(inboundRecordOf(alone, "gh:acme/atlas#13")!.detail.facts!.map((f) => `${f.label}: ${f.cells[0]!.text}`), ["Repository: acme/atlas", "Number: #13", "Kind: release", "State: Open"]);
 
     // The task made from a record, and why there may be one that is not seen.
     assert.deepEqual([record.task, record.tasksUnread], [null, null]);

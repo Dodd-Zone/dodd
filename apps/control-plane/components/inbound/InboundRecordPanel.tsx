@@ -132,12 +132,17 @@ function Actions({ record }: { record: InboundRecord }) {
   );
 }
 
+/** A day, or a time with its offset: what Time can read. Another text of an age cell stands as the source wrote it. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)? ?(Z|[+-]\d{2}:?\d{2}))?$/;
+
 /** What the source says, as one card: its facts two to a line, then its words. A time is said as its row says it. */
 function Said({ detail }: { detail: InboundRecord["detail"] }) {
   const { asOf } = useContext(ListContext);
   const clock = { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
   const { facts, ...rest } = detail;
   const words = rest.blocks?.length || rest.commands?.length || rest.note;
+  // A record with only its line under the title has no card.
+  if (!facts?.length && !words) return null;
   return (
     <div className="dodd-inbound-card">
       {facts?.length ? (
@@ -145,7 +150,8 @@ function Said({ detail }: { detail: InboundRecord["detail"] }) {
           {facts.map((fact, i) => (
             <div key={i}>
               <dt>{fact.label}</dt>
-              <dd>{fact.cells.map((cell, j) => (cell.kind === "age" ? <Time key={j} value={cell.text} {...clock} format="relative" /> : <Cell key={j} cell={cell} />))}</dd>
+              <dd>{fact.cells.map((cell, j) => (cell.kind !== "age" ? <Cell key={j} cell={cell} />
+                : INSTANT.test(cell.text) ? <Time key={j} value={cell.text} {...clock} format="relative" /> : <span key={j}>{cell.text}</span>))}</dd>
             </div>
           ))}
         </dl>

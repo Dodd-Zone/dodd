@@ -36,6 +36,7 @@ const ISSUE = "ORBIT webhook retries exceed the rate limit";
 const GITHUB = [
   row("acme/orbit-hooks#318", ISSUE, 48, { type: "issue" }),
   row("acme/atlas-web#142", "HELIX login loop on expired sessions", 72, { type: "pr-review", decision: { kind: "review-request", label: "Review requested" } }),
+  row("acme/atlas-web#139", "Docs typo in the rate-limit page", 96, { type: "pr-mine" }),
 ];
 const githubTable = (rows) => ({
   version: 1,
@@ -46,10 +47,11 @@ const githubTable = (rows) => ({
   empty: "Nothing from GitHub.",
   items: Object.fromEntries(rows.map((r) => {
     const pr = r.type !== "issue";
+    const kind = r.type === "pr-review" ? "review" : r.type === "pr-mine" ? "mine" : "issue";
     return [r.key, {
-      group: r.key.split("#")[0], sort: r.age_iso, filters: pr ? ["", "review"] : [""],
+      group: r.key.split("#")[0], sort: r.age_iso, filters: kind === "review" ? ["", "review"] : [""],
       cells: [
-        [{ text: `#${r.key.split("#")[1]}` }], [{ text: r.title, kind: "link", href: r.url }], [{ text: pr ? "review" : "issue", kind: "chip" }],
+        [{ text: `#${r.key.split("#")[1]}` }], [{ text: r.title, kind: "link", href: r.url }], [{ text: kind, kind: "chip" }],
         pr ? [{ text: "passing", kind: "chip", tone: "ok" }] : [], pr ? [{ text: "4 comments" }] : [],
         [{ text: "open" }], [{ text: r.age_iso, kind: "age" }],
       ],
@@ -111,6 +113,7 @@ export const P15 = {
     default: { expect: ["Support mail", "GitHub issues", "Partner forms", PAYOUT, ISSUE, "orbit-hooks", /can't be read: Partner forms/, "read in part", FORM, "Answer the shop", "Review requested"] },
     // The open record of the frame: a record of a repository.
     "repository-record": { url: "/inbound?record=github%3Aacme%2Forbit-hooks%23318", expect: ["Repository", "acme/orbit-hooks", "#318", "Issue", "Opened by", "Make a task", "Open at GitHub issues"] },
+    "own-pull-request": { url: "/inbound?record=github%3Aacme%2Fatlas-web%23139", expect: ["acme/atlas-web", "#139", "Your pull request", "Make a task"] },
     "source-partly": "the same as default: the frame's usual page has one source that was read only in part",
     "source-failed": { write: (kit) => write(kit, { alerts: { rows: [], cached: false, error: "The token was refused." } }, WITH_ALERTS), expect: [/can't be read: .*Release alerts/, PAYOUT] },
     promoted: {

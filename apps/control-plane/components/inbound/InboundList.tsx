@@ -44,7 +44,7 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
       row={(r, clock) => (
         <Row
           // The group's head says the source; a record of a repository says which one.
-          key={r.id} {...link(r.id)} title={r.title} tags={<Tag label={r.repository?.slice(r.repository.lastIndexOf("/") + 1) ?? r.sourceLabel} kind="source" />}
+          key={r.id} {...link(r.id)} title={r.title} tags={<Tag label={r.repository ?? r.sourceLabel} kind="source" />}
           meta={[
             r.project ? <Tag key="project" label={r.project} /> : null,
             r.time ? <Time key="time" value={r.time} {...clock} format="relative" exact="row" /> : null,
