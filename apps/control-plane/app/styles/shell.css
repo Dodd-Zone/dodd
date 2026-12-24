@@ -67,6 +67,7 @@
 .app-dialog .capture-body { max-height: 60vh; overflow: auto; gap: 10px; }
 .app-dialog-text { margin: 0; color: var(--fg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-dialog-text + .app-dialog-text { color: var(--fg-2); }
+ul.app-dialog-text { padding-left: 20px; list-style: disc; }
 
 /* ---- The pack pages (app/packs): a body that scrolls ---- */
 .sys { display: flex; flex-direction: column; height: 100%; min-height: 0; }

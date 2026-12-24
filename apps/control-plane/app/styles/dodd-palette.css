@@ -14,6 +14,8 @@
 .dodd-palette > [data-part='head'] > .dodd-search { flex: 1; min-width: 0; }
 .dodd-palette > .dodd-alert { margin: var(--dodd-space-sm) var(--dodd-space-sm) 0; }
 #palette-results { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--dodd-space-sm); }
+/* Without a result the sentence stands right under the field: a phone's keyboard covers the lower half. */
+#palette-results:empty { flex: none; }
 #palette-results [data-part='group'] { padding: var(--dodd-space-md) var(--dodd-space-md) var(--dodd-space-xs); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 #palette-results [data-part='result'] {
   display: flex;

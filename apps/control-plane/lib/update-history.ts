@@ -51,7 +51,7 @@ const HELD = "A running program or another installer was in the way.";
  *  their libraries in ops/scripts; the codes are Node's). The most serious comes first and the first match counts.
  *  The self-test fails when no writer says a part any more. */
 export const REASONS: readonly (readonly [string, ...string[]])[] = [
-  ["The update failed, and the way back did not finish. Its receipt says how to recover.",
+  ["The update failed, and the way back did not finish. Its record says how to recover.",
     "rollback did not finish", "its rollback was refused", "recovery did not finish", "previous release did not start either", "nothing was rolled back"],
   ["The rollback left files that a migration had changed. They have to be restored or kept.", "changed since the migration ran", "left files a migration changed"],
   ["An unfinished update is left over and has to be recovered.", "could not be abandoned", "run node ops/scripts/upgrade.mjs --recover"],
@@ -72,7 +72,7 @@ export const REASONS: readonly (readonly [string, ...string[]])[] = [
     "cannot be moved aside", "launch adapter refused stop", "stop-running.mjs exited", "stop-running.ps1 exited", "EPERM: operation not permitted", "EBUSY: resource busy"],
   ["The update was rolled back: the previous release is in place.", "Rolled back: the previous release set is back in place"],
 ];
-const UNFINALIZED = "The new release runs, but the update was not finalized. Its receipt has the details.";
+const UNFINALIZED = "The new release runs, but the update was not finalized. Its record has the details.";
 const OTHER: Partial<Record<UpdateOutcome, string>> = {
   failed: "The update failed.", "rolled-back": "The update was rolled back.", "rollback-incomplete": "The rollback did not finish.", blocked: "The update could not start.",
 };
@@ -80,7 +80,7 @@ const ATTEMPT: Record<AttemptKind, string> = { update: "The update", restart: "T
 function reasonFor(error: unknown, outcome: UpdateOutcome, kind: AttemptKind): string | null {
   if (!error) return null;
   const known = typeof error === "string" ? REASONS.find(([, ...parts]) => parts.some((part) => error.includes(part))) : undefined;
-  return known?.[0] ?? `${OTHER[outcome] ?? "The update reported a problem."} Its receipt has the details.`.replace("The update", ATTEMPT[kind]);
+  return known?.[0] ?? `${OTHER[outcome] ?? "The update reported a problem."} Its record has the details.`.replace("The update", ATTEMPT[kind]);
 }
 
 const ENDED = ["updated", "failed", "rolled-back", "rollback-incomplete", "restarted", "blocked"] as const;
@@ -88,8 +88,8 @@ const ENDED = ["updated", "failed", "rolled-back", "rollback-incomplete", "resta
 const NOTHING = ["up-to-date", "cancelled"];
 
 const UNREAD = {
-  damaged: { updater: "A dashboard update receipt can't be read.", cli: "A terminal update receipt can't be read." },
-  unknown: { updater: "A dashboard update receipt has a state this version doesn't know.", cli: "A terminal update receipt has a state this version doesn't know." },
+  damaged: { updater: "The record of an update from the dashboard can't be read.", cli: "The record of an update from the terminal can't be read." },
+  unknown: { updater: "The record of an update from the dashboard has a state this version doesn't know.", cli: "The record of an update from the terminal has a state this version doesn't know." },
 };
 export const UPDATE_SOURCE = { updater: "updates", cli: "upgrades" } as const;
 

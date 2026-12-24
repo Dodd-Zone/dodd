@@ -91,7 +91,7 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
     <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus">
       <div data-part="about">
         <div data-part="words">{about}</div>
-        <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+        <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
       <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>

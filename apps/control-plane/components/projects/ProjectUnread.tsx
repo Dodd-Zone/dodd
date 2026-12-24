@@ -13,7 +13,7 @@ export function ProjectUnread({ projectKey, source }: { projectKey: string; sour
     <>
       <PageTitle title={projectKey} trail={[{ href: "/projects", label: "Projects" }]} />
       <div className="dodd-page">
-        <InlineAlert tone="error" text="This project can't be read. Correct the file, then retry." sources={[source]} onRetry={refresh} retrying={retrying} />
+        <InlineAlert tone="error" text={`This project can't be read: something is wrong with ${source.name}. Correct it, then retry.`} sources={[source]} onRetry={refresh} retrying={retrying} />
         <p className="dodd-page-links"><TextLink as={Link} href="/projects" label="All projects" /></p>
       </div>
     </>

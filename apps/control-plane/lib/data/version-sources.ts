@@ -129,7 +129,7 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   for (const p of s?.packs ?? []) if (!p.version) say({ dir: p.dir }, `the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
   const known = new Set((s?.packs ?? []).map((p) => same(p.dir)));
   const gitUnread = [...(s ? new Map(dirs.map((d) => [same(d), d])).values() : [])].filter((dir) => fs.existsSync(path.join(dir, ".git")) && !known.has(same(dir)) && fs.existsSync(path.join(dir, "package.json")));
-  for (const dir of gitUnread) say({ dir }, `the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
+  for (const dir of gitUnread) say({ dir }, `the folder of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
 
   const unread = {
     check: broken("cache/updates/release-check.json", isReleaseCheck),

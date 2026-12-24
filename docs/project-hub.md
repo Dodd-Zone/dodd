@@ -176,6 +176,8 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   narrower for a moment, twice at most, then takes a new one, once and only if the owner's input never reached the document. After that it says
   so and offers to reload the page. A press that arrived at the page gives the frame no focus and doesn't count as the owner's input.
 - A report with a script of its own is shown with a notice that what the script draws is missing.
+- The kit looks like the rest of the dashboard: it carries the colours, type sizes and corners of
+  `@dodd/ui`, so a report needs no styles of its own. A report that brings some keeps them.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,
   uses `@import` or names a `url()` other than `data:` is ignored with a notice.
 
