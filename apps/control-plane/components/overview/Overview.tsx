@@ -70,7 +70,7 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
       const is = t.is === "check" ? "Check result" : "failed", at = clockOf(t.at, clock);
       return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is} ${at}, ok since` } : { state: t.is === "failed" ? "failed" : "stale", text: is, detail: at }) };
     }),
-    ...(more > 0 ? [{ name: `${counted(more, "more job")} with a result to look at`, state: "stale", href: "/system" } as HealthLine] : []),
+    ...(more > 0 ? [{ name: counted(more, "more job"), href: "/system", ...(others.slice(MOST_JOBS).every((t) => t.since) ? { state: "recovered", text: "ok since" } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
     ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
     { name: "Backups", state: backup === "none" || backupOld ? "stale" : last ? "healthy" : "unavailable", text: backup === "none" ? "none yet" : last ? `last ${clockOf(last, clock)}` : null },
   ];

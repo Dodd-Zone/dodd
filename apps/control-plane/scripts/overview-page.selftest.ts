@@ -59,7 +59,9 @@ test("Overview", async () => {
   assert.match(bad.html, /aria-label="The last run of each job, 3 runs: 1 ok, 1 failed, 1 degraded"/);
   assert.ok(bad.html.includes('href="/system?job=Nightly-review"'), "a failure leads to its job");
   assert.doesNotMatch(bad.html.replace(/data-[a-z]+="degraded"/g, "").replace(/<span[^>]*data-part="spoken"[^>]*>[^<]*/g, ""), />[^<]*Degraded/, "the word is Check result");
-  assert.match(jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", { is: "check" }))).text("health"), /2 more jobs with a result to look at/);
+  const five = (over: Partial<JobTrouble>) => jobs(["A", "B", "C", "D", "E"].map((name) => trouble(name, "2026-12-15T03:00:00Z", over))).text("health");
+  assert.match(five({ is: "check" }), /stale: 2 more jobs · a result to look at/);
+  assert.match(five({ since: true }), /recovered: 2 more jobs · ok since/, "nothing to look at when all of them are well");
 
   // Nothing wrong, and nothing unknown: only then is one green line true.
   const { jobs: calm, packs } = QUIET.health, weekly = trouble("Weekly report", "2026-12-13T08:00:00Z", { href: "/system?job=weekly&run=7" });

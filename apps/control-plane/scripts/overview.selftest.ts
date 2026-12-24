@@ -99,7 +99,10 @@ async function main() {
     const v = await load(), c = await loadCounts();
     assert.deepEqual([v.waiting.value, v.overdue.value, v.dueToday.value], [c.total.waiting.now, c.total.overdue.now, c.total.dueToday.now]);
     assert.deepEqual([v.waiting.value, v.waiting.note], [1, "1 question"]);
-    const { kindsLine } = await import("../lib/pages/overview");
+    const { dueLine, kindsLine } = await import("../lib/pages/overview");
+    const none = { agent: 0, tomorrow: 0 };
+    assert.deepEqual([dueLine({ now: 0, partial: false }, none), dueLine({ now: 2, partial: false }, none)], ["0 tomorrow", "of which 0 agent · 0 tomorrow"]);
+    assert.deepEqual([dueLine({ now: 0, partial: true }, none), dueLine({ now: 2, partial: true }, none), dueLine({ now: 2, partial: true }, { agent: 1, tomorrow: 3 })], ["", "", "of which 1 agent · 3 tomorrow"], "while a task can't be read, a 0 isn't known");
     assert.equal(kindsLine(Object.entries({ proposal: 9, owner: 6, candidate: 2, feedback: 2, activation: 1, lesson: 1, newer: 1 }).map(([kind, count]) => ({ kind, count }))), "6 actions · 9 ideas · 3 lessons · 2 feedback · 1 approval · 1 other", "what only the owner can do first");
     const { loadReviewPage } = await import("../lib/pages/review");
     const review = await loadReviewPage();

@@ -89,6 +89,12 @@ export function kindsLine(kinds: Counts["detail"]["waitingByKind"]): string {
   return [...by].sort((a, b) => Number(b[0] === first) - Number(a[0] === first) || b[1] - a[1]).map(([noun, n]) => countedNoun(n, noun)).join(" · ");
 }
 
+/** "of which 2 agent · 3 tomorrow". Of tasks that are known only in part a 0 is not known, so it is left out. */
+export function dueLine({ now, partial }: Pick<CountSeries, "now" | "partial">, due: Counts["detail"]["dueToday"]): string {
+  if (!due) return "";
+  return [now && (due.agent || !partial) ? `of which ${due.agent} agent` : "", due.tomorrow || !partial ? `${due.tomorrow} tomorrow` : ""].filter(Boolean).join(" · ");
+}
+
 /** The days of the chart. `closed` counts dropped tasks too, so it is never called "done". */
 const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day, opened, closed }) => ({ date: day, opened, closed })) ?? null;
 
@@ -125,7 +131,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     timeZone,
     waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), undefined, of(...ONE_NUMBER)),
     overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
-    dueToday: numberOf(total.dueToday, detail.dueToday ? [total.dueToday.now ? `of which ${detail.dueToday.agent} agent` : "", `${detail.dueToday.tomorrow} tomorrow`].filter(Boolean).join(" · ") : "", detail.perDay.due),
+    dueToday: numberOf(total.dueToday, dueLine(total.dueToday, detail.dueToday), detail.perDay.due),
     failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },
     projects: total.open.now === null ? null : projectsOf(counts, settings.projects, today, timeZone, lost.length > 0 || lostWaiting.length > 0),
     coming: work?.items ?? null,
