@@ -10,14 +10,15 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
 
 const names = new Set<NamedRecord>();
-let named: NamedRecord | null = null;
+const NONE: readonly NamedRecord[] = [];
+let named = NONE;
 const listeners = new Set<() => void>();
 const listen = (on: () => void) => {
   listeners.add(on);
   return () => { listeners.delete(on); };
 };
 const tell = () => {
-  named = [...names].at(-1) ?? null;
+  named = [...names];
   for (const on of listeners) on();
 };
 
@@ -37,13 +38,14 @@ export function useRecordName(id: string | null | undefined, title: unknown) {
 }
 
 export function RecordTitle() {
-  const name = useSyncExternalStore(listen, () => named, () => null);
+  const name = useSyncExternalStore(listen, () => named, () => NONE);
   const path = usePathname();
   const params = useSearchParams();
   useEffect(() => {
     const title = fullTitle(path, titleQueryOf(params), name);
     // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
-    let wrote = "";
+    // null until our first write: a document can be without a title just now, and "" would read as ours already.
+    let wrote: string | null = null;
     const put = () => {
       if (document.title === wrote) return;
       document.title = title;

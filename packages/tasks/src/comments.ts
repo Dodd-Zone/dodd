@@ -123,6 +123,7 @@ export function addComment(store: TaskStore, contentDir: string, stateDir: strin
     ref: taskId,
     title: `${task.key ?? taskId} ${task.title}`,
     detail: `${name}: ${cutAtWord(plainWords(text), 139)}`,
+    plain: true,
     href: `/tasks?task=${taskId}`,
     actor: kind === "me" ? "dashboard" : name,
   });

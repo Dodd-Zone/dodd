@@ -152,6 +152,67 @@ async function main() {
       workers.forEach((id, i) => fs.rmSync(path.join(i ? claudeB : claudeA, "projects", "C--fixture", id + ".jsonl")));
     }
 
+    // A further home whose reader fails: the Feed shows the others and says that some are missing, until the next reading that works.
+    {
+      const { loadFeed } = await import("../lib/data/feed");
+      /** `kept`: the sessions of the home that fails are there from an earlier reading. */
+      const partly = async (kept: boolean) => {
+        const feed = await loadFeed({ type: ["session"], limit: 50 });
+        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", "Some sessions of Claude Code can't be read."]]);
+        const refs = feed.rows.map((r) => r.ref);
+        assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, kept, true]);
+      };
+      // Its folder is whole, but the reader's process ends with an error.
+      const crash = path.join(workspace, "crash.cjs");
+      fs.writeFileSync(crash, `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(claudeB)}) process.exit(1);\n`);
+      const options = process.env.NODE_OPTIONS;
+      process.env.NODE_OPTIONS = `${options ?? ""} --require "${crash.replace(/\\/g, "/")}"`.trim();
+      try {
+        await partly(false);
+      } finally {
+        if (options === undefined) delete process.env.NODE_OPTIONS;
+        else process.env.NODE_OPTIONS = options;
+      }
+      assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, [], "a reading that failed is not kept");
+      // The list of the further homes is damaged: which ones they are is not known. Repaired, the next answer has them.
+      const homes = fs.readFileSync(machine);
+      fs.writeFileSync(machine, "projects: [\n");
+      const damaged = await loadFeed({ type: ["session"], limit: 50 });
+      fs.writeFileSync(machine, homes);
+      assert.match(damaged.unread.map((u) => u.reason).join(), /^Some sessions of Claude Code(?: and Codex)? can't be read\.$/);
+      assert.ok(damaged.rows.some((r) => r.ref === ID.onlyA));
+      assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, []);
+      // A file in the place of its folder.
+      const folder = path.join(claudeB, "projects");
+      fs.renameSync(folder, folder + ".kept");
+      fs.writeFileSync(folder, "");
+      await partly(true);
+      fs.rmSync(folder);
+      // Nothing there at all is no fault here.
+      const quiet = async () => assert.deepEqual((await loadFeed({ type: ["session"], limit: 50 })).unread, []);
+      await quiet();
+      fs.renameSync(folder + ".kept", folder);
+      await quiet();
+      // Closed: the home, its folder, or one project in it. (Windows and an administrator have no such modes.)
+      const project = path.join(folder, "C--fixture");
+      fs.chmodSync(project, 0);
+      let closes = false;
+      try { fs.readdirSync(project); } catch { closes = true; }
+      fs.chmodSync(project, 0o755);
+      if (closes) {
+        const { forgetSessions } = await import("../lib/data/session-list");
+        for (const [dir, mode] of [[claudeB, 0], [claudeB, 0o444], [folder, 0], [folder, 0o444], [project, 0]] as const) {
+          fs.chmodSync(dir, mode);
+          forgetSessions();
+          const { unread } = await loadFeed({ type: ["session"], limit: 50 });
+          fs.chmodSync(dir, 0o755);
+          assert.deepEqual(unread.map((u) => u.reason), ["Some sessions of Claude Code can't be read."], `${path.basename(dir)} ${mode.toString(8)}`);
+        }
+        forgetSessions();
+        await quiet();
+      }
+    }
+
     // Unreadable or removed key: back to the primary home only.
     fs.writeFileSync(machine, "version: 1\nagentHomes: [not, a, mapping]\n");
     assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort(), "an invalid registry adds no root");

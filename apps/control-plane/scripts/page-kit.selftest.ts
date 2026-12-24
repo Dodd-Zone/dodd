@@ -100,6 +100,11 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   const byProject = { of: (r: Item) => r.project, order: ["ATLAS"], head: (id: string, all: unknown[]) => ({ label: id, level: 2, count: all.length }) };
   const paged = draw({ rows: Array.from({ length: 7 }, (_, i) => ({ title: `Item ${i}`, project: "ATLAS", state: i ? "todo" : "done" })) }, "", { pageSize: 4, groups: byProject });
   assert.deepEqual([paged.rows, paged.count, heads(paged.html), /Show 2 more/.test(paged.html)], [4, "6 of 7", ["ATLAS · 6"], true]);
+  // Two levels: a group without a header of its own, and an outer one that stands last, also without a row.
+  const levels = { of: (r: Item) => r.state, head: (id: string) => (id === "todo" ? null : { label: id, level: 3 }), within: { of: (r: Item) => r.project, head: (id: string) => ({ label: id, level: 2 }), last: ["ATLAS", "LOCKED", "OTHER"], stands: (id: string) => id === "LOCKED", top: (id: string) => (id === "LOCKED" ? h("p", null, "It is locked") : null) } };
+  const two = draw({}, "", { groups: levels }).html;
+  assert.deepEqual([heads(two), /<h3/.test(two), /<h3[^>]*>.{0,40}todo/s.test(two), /aria-label="BOREAL"/.test(two), /LOCKED.*It is locked/s.test(two)], [["BOREAL", "ATLAS", "LOCKED"], true, false, true, true]);
+  assert.doesNotMatch(draw({ rows: [] }, "", { groups: levels }).html, /No items yet/, "there may be some that can't be read");
   const first = draw(undefined as never, "?project=GONE", { view: undefined });
   assert.match(first.html, /dodd-skeleton.*Loading items/s);
   assert.match(first.html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE</s, "the toolbar is there before the rows, with the project of the link");
