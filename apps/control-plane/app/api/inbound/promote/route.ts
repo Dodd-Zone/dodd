@@ -19,6 +19,7 @@ import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { contributions } from "@/lib/data/contributions";
 import { buildPackSources, collapseDuplicateRows, listedOnPage, type InboundRow } from "@/lib/data/inbound";
 import { InboundUnreadableError, isMissing, promoteItem } from "@/lib/data/inbound-tasks";
+import { shutModules } from "@/lib/data/overview";
 import { withDeadline } from "@/lib/deadline";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -64,7 +65,7 @@ async function itemOf(source: string, key: string): Promise<{ row: InboundRow; l
   if (!declared) {
     // The config says where modules are. Its loader answers a damaged file with an error, a closed one with silence.
     const config = loadWorkspaceConfig(WORKSPACE_ROOT);
-    if (found.problems.inbound.length || config.error || closed(config.path)) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
+    if (found.problems.inbound.length || config.error || closed(config.path) || shutModules()) throw new InboundUnreadableError("The list of Inbound sources can't be read in full.");
     return null;
   }
   const failed = new InboundUnreadableError(`${declared.label} can't be read.`);

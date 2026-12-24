@@ -159,6 +159,7 @@ check("table: chips in a detail carry a word and an icon", () => {
   const running = renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", tone: "warn" } }));
   assert.match(running, /class="dodd-status" data-kind="running".*Running/);
   assert.doesNotMatch(running, /s-chip|data-tone="warn"/, "what still runs is no warning");
+  assert.doesNotMatch(renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", tone: "danger" } })), /data-kind="running"/, "a tone that a source chose stays");
 });
 check("table: a mono cell keeps its full value in the tooltip", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {} }));

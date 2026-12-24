@@ -126,6 +126,9 @@ export const P15 = {
     returned: { url: "/inbound?record=mail%3Am-2", change: archived(48, 50), expect: ["Returned", "You archived it earlier. The source shows new activity, so it is back."] },
     archived: { url: "/inbound?status=archived&record=mail%3Am-2", change: archived(1, 5), expect: ["Archived", "Restore", "Restoring puts it back in the list."] },
     "no-sources": { write: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n"), expect: "No sources are connected yet", never: "Nothing arrived" },
+    // The settings say where the packs are: without them no source is known, which is not the same as none.
+    "settings-damaged": { change: ({ put }) => put("dodd.config.yaml", "moduleRoots: [\n"), expect: /can't be read: Inbound sources/, never: ["No sources are connected yet", "Nothing arrived"] },
+    "record-unknown": { url: open, change: ({ put }) => put("dodd.config.yaml", "moduleRoots: [\n"), expect: "This record can't be read", never: "No source sends this record any more" },
     "task-fails": {
       url: open,
       act: async ({ page }) => {

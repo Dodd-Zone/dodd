@@ -5,6 +5,8 @@
 import type { DashboardCell, DashboardDetail, DashboardTable } from "@dodd/core-lib/dashboard-table";
 import { buildInboundFeed, type InboundFeed, type InboundRow } from "@/lib/data/inbound";
 import { archiveUnread } from "@/lib/data/inbound-archive";
+import { contributions } from "@/lib/data/contributions";
+import { CONFIG, configError, shutModules } from "@/lib/data/overview";
 import { taskStore } from "@/lib/data/tasks";
 import { ago } from "@/lib/format/display";
 import type { InboundTask } from "@/lib/inbound-task";
@@ -156,10 +158,17 @@ export function inboundPageOf(feed: InboundFeed): InboundPage & { partial: PageE
   return { rows: named(rows), sources, filters, partial };
 }
 
+/** Why sources may be missing although the feed names no problem: the settings say where the packs are, and a folder that may not be opened
+ *  reads as none. Without this a page with no sources looks like one that never had any. */
+function sourcesShut(): string | null {
+  if (configError()) return `${CONFIG} can't be used, so the sources of the packs aren't known. Correct the file, then retry.`;
+  return shutModules() ? "The folder or file of a pack or module can't be read, so its sources may be missing. Allow Dodd to read it, then retry." : null;
+}
+
 export const loadInboundPage = pageLoader("Inbound", { rows: [], sources: [], filters: {} } as InboundPage, async () => {
   const page = inboundPageOf(await buildInboundFeed());
-  const archive = archiveUnread();
-  return archive ? { ...page, partial: [...page.partial, { name: "Inbound archive", reason: archive }] } : page;
+  const shut = sourcesShut(), archive = archiveUnread();
+  return { ...page, partial: [...(shut ? [{ name: "Inbound sources", reason: shut }] : []), ...page.partial, ...(archive ? [{ name: "Inbound archive", reason: archive }] : [])] };
 });
 
 type Fact = NonNullable<DashboardDetail["facts"]>[number];
@@ -200,8 +209,8 @@ function factsOf(table: DashboardTable | undefined, row: InboundRow, title: stri
 }
 
 /** One record with what its source says about it, or null where no source sends it. It throws where its source can't be read.
- *  `word` gives a task status as the task settings call it. */
-export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: string) => string = (status) => status): InboundRecord | null {
+ *  `word` gives a task status as the task settings call it; `shut` says why a source that isn't in the feed may be there all the same. */
+export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: string) => string = (status) => status, shut: () => string | null = () => null): InboundRecord | null {
   for (const tab of feed.tabs) {
     if (!id.startsWith(`${tab.id}:`)) continue;
     const source = feed.sources[tab.id]!;
@@ -224,6 +233,8 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       tasksUnread: feed.tasksUnread ?? null,
     };
   }
+  const why = shut();
+  if (why) throw new Error(why);
   return null;
 }
 
@@ -236,4 +247,6 @@ function statusWord(status: string): string {
   }
 }
 
-export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => inboundRecordOf(await buildInboundFeed(), id, statusWord));
+const sourceUnknown = () => sourcesShut() ?? (contributions().sourcesUnread ? "A pack or module doesn't load, so the source of this record may be missing. System > Versions and updates says which." : null);
+
+export const loadInboundRecord = recordLoader<InboundRecord>("Record", async (id) => inboundRecordOf(await buildInboundFeed(), id, statusWord, sourceUnknown));
