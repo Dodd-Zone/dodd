@@ -183,11 +183,14 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
-/* Until it has started the document keeps its width, so that it measures its height, and nobody sees or presses anything of it: it is
-   transparent and lies behind what the page says meanwhile, which fills the place and takes the presses. Not with `visibility`,
-   `pointer-events` or `inert`: after those the browser now and then goes on sending presses to the page, and the document stays dead. */
+/* Until it has started the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. A report is
+   transparent and lies behind what the page says meanwhile, which fills the place and takes the presses. An app is hidden, and has another
+   height than later (ProjectDocument). Measured, not explained: in the other forms up to one frame in three got no presses once it was shown
+   (use-dead-frame.ts). So count again before changing how a frame starts. */
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; isolation: isolate; }
-.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; z-index: -1; opacity: 0; }
+.dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; }
+.dodd-project-document > [data-mode='report']:not([data-ready]) > iframe { z-index: -1; opacity: 0; }
+.dodd-project-document > [data-mode='app']:not([data-ready]) > iframe { visibility: hidden; }
 .dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
 /* A report says how tall it is. Until then, and for an app or a report that uses its window, the frame and its bar fill the window under the top bar. */
 .dodd-project-document { --window: max(20rem, calc(100dvh - 10rem)); }

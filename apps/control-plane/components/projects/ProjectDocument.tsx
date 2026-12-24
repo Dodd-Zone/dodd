@@ -21,6 +21,7 @@ import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, n
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
 import { TabLink } from "./TabLink";
+import { useDeadFrame } from "./use-dead-frame";
 
 type Artifact = { algorithm: "sha256"; digest: string; bytes: number };
 type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; prompt?: { action: string; destination: string; effect: string } };
@@ -55,9 +56,11 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
   const [tries, setTries] = useState(0);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
   const refused = useRef<{ read: object; version: string }>(null), second = useRef("");
+  /** The version whose frame got no presses and was loaded anew for it. Once, so that it never goes round. */
+  const renewed = useRef("");
   const again = () => {
     refused.current = null; // the next reading must not start one more over the frame that starts now
-    second.current = "";
+    second.current = renewed.current = "";
     setTries((n) => n + 1);
     refresh();
   };
@@ -83,12 +86,12 @@ export function ProjectDocument({ version, read, about, ...document }: DocumentP
         <div data-part="words">{about}</div>
         <Button variant="secondary" icon="reload" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
       </div>
-      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} asking={asking} retrying={refreshing} focusAfter={root} />
+      <Frame key={`${version}:${tries}`} {...document} onRetry={again} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={() => { if (renewed.current === version) return; renewed.current = version; setTries((n) => n + 1); }} asking={asking} retrying={refreshing} focusAfter={root} />
     </div>
   );
 }
 
-function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
+function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, onRefused, onRevoked, onDead, asking, retrying, focusAfter }: DocumentProps & { onRetry: () => void; onRefused: () => void; onRevoked: () => void; onDead: () => void; asking: RefObject<boolean>; retrying: boolean; focusAfter: RefObject<HTMLDivElement | null> }) {
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
@@ -96,7 +99,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const refusedAt = useRef(-Infinity);
   const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Of the document. null: an app, or a report that uses its window. The frame has the window's height then, less what stands over it. */
-  const [height, setHeight] = useState<number | null>(null);
+  // An app starts with another height than it gets: one whose size never changed was often dead (use-dead-frame.ts).
+  const [height, setHeight] = useState<number | null>(mode === "app" ? 480 : null);
   /** An open frame stays with the address it began with. */
   const [address] = useState(src);
   const [ready, setReady] = useState(false);
@@ -254,6 +258,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
   const left = fault?.kind === "navigated";
   // A report that comes after all is shown. An app that starts late is not: nobody waits for what it does then.
   const late = fault?.kind === "timeout" && !(mode === "report" && ready);
+  useDeadFrame(frame, ready && !left && !late, focused, onDead);
   const it = mode === "app" ? "The app" : "The report";
   const [question] = questions;
   return (
@@ -279,8 +284,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, o
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           allow=""
-          tabIndex={ready ? undefined : -1}
-          aria-hidden={!ready || undefined}
+          tabIndex={mode === "report" && !ready ? -1 : undefined}
+          aria-hidden={(mode === "report" && !ready) || undefined}
           style={height === null ? undefined : { height }}
           data-tab={tab}
           onLoad={() => {
