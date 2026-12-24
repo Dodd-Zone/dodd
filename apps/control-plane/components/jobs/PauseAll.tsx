@@ -10,7 +10,8 @@ import { counted } from "@/lib/pages/words";
 import { whyNot } from "./why-not";
 
 interface Pause {
-  /** For the toolbar: Pause all jobs, which asks first, or Resume all jobs. None where it can't be read which of them it is; an alert says so. */
+  /** For the toolbar: Pause all jobs, which asks first, or Resume all jobs. None where it can't be read which of them it is, and none while the
+   *  file that holds the pause can't be used; an alert says so. */
   button: ReactNode;
   asking: boolean;
   setAsking: (asking: boolean) => void;
@@ -49,12 +50,12 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
 
   // One button with two names, so that the focus stays on it. A key that is still held from "Pause all" does not resume.
   // Before the jobs are read a press is kept: the question comes with them.
-  const button = failed || paused === null ? undefined : (
+  const button = failed || paused === null || read?.configError ? undefined : (
     <Button busy={busy} busyLabel={paused ? "Resuming…" : "Pausing…"} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={() => (paused ? void change(false) : setAsking(true))}>
       {paused ? "Resume all jobs" : "Pause all jobs"}
     </Button>
   );
-  return { button, asking: asking && paused === false, setAsking, busy, said, pauseAll: () => void change(true) };
+  return { button, asking: asking && paused === false && !read?.configError, setAsking, busy, said, pauseAll: () => void change(true) };
 }
 
 /** Above the rows: the question before a pause, and what came of the last change. `on`: how many jobs start here by themselves. */
