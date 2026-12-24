@@ -50,6 +50,8 @@
 @media (min-width: 1241px) {
   .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel { --panel-width: 100%; }
   main > .dodd-page[data-list='sessions'][data-panel] { grid-template-columns: 388px minmax(0, 1fr); padding-inline-start: var(--dodd-space-lg); }
+  /* The toolbar has no line here that the first row could share, and it lies above the rows. */
+  .dodd-page[data-list='sessions'][data-panel] .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows'], [data-part='head']) { margin-top: 0; }
   .dodd-page[data-list='sessions'][data-panel] .dodd-row { margin: 0 calc(-1 * var(--dodd-space-lg)); border-width: 0 0 var(--dodd-border-width); border-radius: 0; }
   .dodd-page[data-list='sessions'][data-panel] .dodd-row:not([data-selected]) { background: none; }
   .dodd-page[data-list='sessions'][data-panel] .dodd-row.dodd-subagent { padding-inline-start: calc(var(--dodd-space-lg) + var(--dodd-space-xl)); }
