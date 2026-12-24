@@ -21,7 +21,7 @@
    is no such button, so that it moves no row when it comes. The search keeps the width of frame 0058. */
 @container (min-width: 751px) and (max-width: 960px) {
   .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 205px; }
-  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='end'] { flex: 1 0 100%; justify-content: flex-end; min-height: var(--input-height); }
+  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='end'] { flex: 1 0 100%; justify-content: flex-end; min-height: var(--dodd-size-control); }
 }
 /* Its button stands in one line with "Open full page" and the cross. */
 .dodd-page[data-list='documents'] > [data-part='panel'] .dodd-record-header [data-part='aside'] { align-self: start; }
