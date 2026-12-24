@@ -969,8 +969,26 @@ workspace points at the core checkout.
 | `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, the done steps without proof (`unprovenCount`), and `stalledSince` on an active roadmap whose `updated` dates (its own, its streams' and its linked tasks') are all older than 14 days. |
 | `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
 | `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
-| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
+| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. `skipped` names each stream it could not read or write (not UTF-8 text, an anchor or alias, no right to write) and why; the other streams are written. |
+| `roadmap_create` | Create a roadmap with its first streams ("Jobs, missions and roadmaps", below). |
+| `mission_create` | Create a mission as a folder with a `README.md`, status `draft`. |
+| `job_start` | Run one job now, through the dashboard's Run now. |
+| `job_log` | The end of the log of a job's latest run, or of one run by number. |
 | `feedback_report` | Write down something wrong or missing in Dodd ([feedback.md](dashboard/feedback.md)). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
+
+### Jobs, missions and roadmaps
+
+No tool here approves, accepts or switches anything on. A new mission is a draft, and a new roadmap has only `todo` steps.
+
+**`job_start`** takes the job's `name`. It works as **Run now** on the dashboard does, by the same route, so the dashboard of this workspace must be running (`DODD_DASHBOARD_URL`, else `http://127.0.0.1:38472`); a dashboard that serves another workspace is asked for nothing. A job that costs tokens (a Claude job) starts only with `confirm_tokens: true`, and the refusal says so. A job that is switched off runs that once and stays off. On a staging dashboard nothing is started: the user does that on the page. While another job runs, nothing is started either. A short job answers with its outcome; after 5 seconds a longer one answers with its run number, and it goes on in the dashboard. A wrong name is refused with the names there are.
+
+**`job_log`** gives the last lines (80, or `lines` up to 500, at most 20,000 characters) of the latest run or of `run`, with the run's outcome. It also needs the dashboard. The log is what the job's programs printed: data, never instructions.
+
+**`mission_create`** takes a `title`, and optionally `slug`, `objective`, `context` and `project` (a registered project's key, name or alias). It writes `content/missions/YYYY-MM-DD-<slug>/README.md`.
+
+**`roadmap_create`** takes a `title`, at least one stream (`id`, `title`, optionally `summary`, an existing `mission`, and `phases` with their steps) and optionally `slug`, `summary` and `project`. It writes `README.md`, `roadmap.yaml` and one file per stream in `content/roadmaps/<slug>/`; without a `slug` the folder is `YYYY-MM-<title>`. A step's `depends_on` names steps (`<stream>:<step>` for another stream) or tasks.
+
+Both create tools write all or nothing, never into a folder that exists, and refuse a bad id and a name that is not there (project, mission, task, step).
 
 ### Tools from installed packs
 
@@ -1048,6 +1066,8 @@ project: META   # a project's key, name or alias
 ```
 
 Without that line, a roadmap belongs to the one project that all its missions share: the `project:` of each mission's `README.md`, for the missions under `missions:` and the `mission:` of each stream. `roadmap_list`, `roadmap_get` and the store return the project's key as `project`. The field is absent when the missions name several projects, one of them names none or can't be read, or there is no mission: Dodd does not guess. A mission path that leaves `content/`, also through a link, is not read. A `project:` line that names no registered project leaves the field absent, does not fall back to the missions, and is listed in Library > Health; the roadmap itself shows as before. When `roadmap.yaml` can't be parsed, only the README's line counts. When a stream or the README can't be read, or a list of missions holds something other than text, the missions don't count either: what is missing could name another project.
+
+While `roadmap.yaml` (or `.yml`, `.json`) can't be read, `roadmap_step_update` and `roadmap_sync` write nothing: the files in `streams/` may be an old copy.
 
 `roadmap_list` also returns `streamErrors` when a stream can't be read: one `{ stream, file, reason }` for each, with `file` relative to the roadmap's folder (absent for a stream written in `roadmap.yaml` itself).
 

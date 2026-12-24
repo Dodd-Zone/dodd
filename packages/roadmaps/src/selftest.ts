@@ -868,6 +868,9 @@ phases:
   // What a write keeps, and writes by several processes at once.
   await (await import("./selftest-writes.ts")).checkWrites(join(ws, "writes"));
 
+  // A new roadmap: whole or not at all, and never over something that exists.
+  (await import("./selftest-create.ts")).checkCreate(join(ws, "create"));
+
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
 

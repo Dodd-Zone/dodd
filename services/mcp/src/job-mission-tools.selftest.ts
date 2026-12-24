@@ -188,6 +188,23 @@ try {
   r = await call("mission_create", { title: "With a damaged file", project: "WEB" });
   check("with damaged settings a mission with a project is not written", r.refused && /Nothing was written/.test(r.value.error) && folders().join() === whole.join(), r);
   check("nothing half made is left", !folders().some((f) => f.startsWith("_")), folders());
+
+  // --- roadmap_create, as an agent calls it (its rules are tested in @dodd/roadmaps) ---
+  const plan = { title: "New shop", slug: "shop", streams: [{ id: "web", title: "Web", mission: made, phases: [{ title: "One", items: [{ id: "W-1", title: "Page" }] }] }] };
+  const roadmaps = join(ws.contentDir, "roadmaps");
+  r = await call("roadmap_create", plan);
+  check("roadmap_create makes it with its stream", !r.refused && r.value.slug === "shop" && r.value.steps === 1 && existsSync(join(roadmaps, "shop", "streams", "web.yaml")), r);
+  r = await call("roadmap_create", plan);
+  check("an existing roadmap is refused", r.refused && /exists already/.test(String(r.value)), r);
+  r = await call("roadmap_create", { ...plan, slug: "other", streams: [{ id: "web", title: "Web", mission: "2026-nope" }] });
+  check("a wrong mission is answered with the missions there are", r.refused && String(r.value).includes(made) && !existsSync(join(roadmaps, "other")), r);
+  writeFileSync(join(roadmaps, "shop", "roadmap.yaml"), "streams: [\n");
+  const stream = readFileSync(join(roadmaps, "shop", "streams", "web.yaml"), "utf8");
+  r = await call("roadmap_step_update", { slug: "shop", stream: "web", step_id: "W-1", status: "doing" });
+  const synced = await call("roadmap_sync", { slug: "shop" });
+  check("with a damaged roadmap file a step update and a sync are refused and write nothing", r.refused && synced.refused && /roadmap\.yaml/.test(String(r.value)) && /roadmap\.yaml/.test(String(synced.value)) && readFileSync(join(roadmaps, "shop", "streams", "web.yaml"), "utf8") === stream, [r, synced]);
+  r = await call("roadmap_create", { ...plan, title: "Second", slug: "second" });
+  check("another damaged roadmap stops no new one", !r.refused, r);
 } finally {
   for (const res of held) res.destroy();
   server.closeAllConnections();

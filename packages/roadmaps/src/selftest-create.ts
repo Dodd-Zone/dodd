@@ -1,0 +1,89 @@
+// createRoadmap: run by selftest.ts, in a folder of its own.
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { localDate } from "@dodd/core-lib/local-date";
+import { openTaskStore } from "@dodd/tasks";
+import { createRoadmap, getRoadmap, listRoadmaps, updateRoadmapStep, type NewRoadmap } from "./index.ts";
+
+export function checkCreate(root: string): void {
+  const contentDir = join(root, "content");
+  const stateDir = join(root, ".dodd");
+  const put = (path: string, text: string) => {
+    const file = join(contentDir, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return file;
+  };
+  put("tasks/settings.yaml", "projects:\n  - key: WEB\n    name: Website\n");
+  put("missions/2026-01-01-launch/README.md", "---\nstatus: draft\n---\n# Launch\n");
+  const task = openTaskStore({ contentDir, stateDir }).create({ title: "Draw it", status: "todo", owner: "ai" });
+  const make = (plan: NewRoadmap) => createRoadmap({ contentDir, stateDir, ...plan });
+  const roadmaps = join(contentDir, "roadmaps");
+  const folders = () => (existsSync(roadmaps) ? readdirSync(roadmaps).sort() : []);
+
+  const plan: NewRoadmap = {
+    title: "New website: \"the big one\"",
+    summary: "Out with the old.",
+    project: "website",
+    streams: [
+      {
+        id: "design",
+        title: "Design",
+        mission: "2026-01-01-launch",
+        phases: [{ title: "First", items: [{ id: "1.10", title: "Sketch", task: task.id }, { id: "1.2", title: "Review", owner: "me", depends_on: ["1.10"] }] }],
+      },
+      { id: "build", title: "Build", phases: [{ id: "a", title: "A", items: [{ id: "B-1", title: "Page", depends_on: ["design:1.2", task.id] }] }] },
+      { id: "later", title: "Later" },
+    ],
+  };
+  const slug = `${localDate().slice(0, 7)}-new-website-the-big-one`;
+  assert.deepEqual(make(plan), { slug, streams: ["design", "build", "later"], steps: 3 });
+  assert.deepEqual(folders(), [slug], "nothing half made beside it");
+  const rm = getRoadmap(contentDir, stateDir, slug)!;
+  assert.deepEqual([rm.title, rm.project, rm.status, rm.error], ['New website: "the big one"', "WEB", "draft", undefined]);
+  assert.deepEqual(rm.streams.map((s) => [s.id, s.error]), [["design", undefined], ["build", undefined], ["later", undefined]]);
+  assert.deepEqual(rm.streams[0].phases[0].items.map((i) => [i.id, i.effectiveStatus]), [["1.10", "todo"], ["1.2", "todo"]], "ids that look like numbers stay as written");
+  assert.equal(listRoadmaps(contentDir, stateDir).length, 1);
+  assert.equal(updateRoadmapStep({ contentDir, stateDir, slug, streamId: "design", stepId: "1.10", status: "doing" }).updated, true);
+
+  // Never over something that exists: a roadmap, an empty folder, a file.
+  const readme = readFileSync(join(roadmaps, slug, "README.md"), "utf8");
+  assert.throws(() => make(plan), /exists already/);
+  assert.equal(readFileSync(join(roadmaps, slug, "README.md"), "utf8"), readme);
+  mkdirSync(join(roadmaps, "empty"));
+  put("roadmaps/a-file", "kept");
+  for (const taken of ["empty", "a-file"]) assert.throws(() => make({ ...plan, slug: taken }), /exists already/, taken);
+  assert.deepEqual(readdirSync(join(roadmaps, "empty")), []);
+  assert.equal(readFileSync(join(roadmaps, "a-file"), "utf8"), "kept");
+
+  // All or nothing.
+  const before = folders();
+  const one = (change: object) => ({ title: "Other", streams: [{ id: "s", title: "S" }], ...change });
+  const steps = (...items: object[]) => one({ streams: [{ id: "s", title: "S" }, { id: "t", title: "T", phases: [{ title: "P", items }] }] });
+  const refused: [object, RegExp][] = [
+    [one({ slug: "../out" }), /is no slug/],
+    [one({ title: "Ձեռք" }), /Pass slug/],
+    [one({ streams: [] }), /at least one stream/],
+    [one({ streams: [{ id: "Back End", title: "S" }] }), /is no stream id/],
+    [one({ streams: [{ id: "con", title: "S" }] }), /is no stream id/],
+    [one({ streams: [{ id: "s", title: "S" }, { id: "s", title: "S" }] }), /two streams/],
+    [one({ project: "NOPE" }), /no project NOPE.*WEB/],
+    [one({ streams: [{ id: "s", title: "S", mission: "2026-nope" }] }), /no mission 2026-nope.*2026-01-01-launch/],
+    [steps({ id: "a b", title: "X" }), /is no step id/],
+    [steps({ id: "a", title: "X" }, { id: "A", title: "Y" }), /two steps/],
+    [steps({ id: "a", title: "X", task: "T-9999" }), /no task T-9999/],
+    [steps({ id: "a", title: "X", depends_on: ["nothing"] }), /depends on nothing/],
+    [steps({ id: "a", title: "X", depends_on: ["a"] }), /names this step itself/],
+  ];
+  for (const [change, message] of refused) {
+    assert.throws(() => make(change as NewRoadmap), (e: Error) => /^Nothing was written/.test(e.message) && message.test(e.message), String(message));
+    assert.deepEqual(folders(), before, String(message));
+  }
+
+  // With a damaged settings file a project is not guessed at.
+  put("tasks/settings.yaml", "projects: [\n");
+  assert.throws(() => make(one({ project: "WEB" }) as NewRoadmap));
+  assert.deepEqual(folders(), before);
+}

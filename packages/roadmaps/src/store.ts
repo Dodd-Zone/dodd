@@ -1027,6 +1027,11 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
+/** A roadmap as it reads from `dir`, wherever that folder stands: a new one is checked before it takes its place. */
+export function readRoadmapFolder(contentDir: string, stateDir: string, dir: string, slug: string): ResolvedRoadmap {
+  return readRoadmapDir(dir, slug, openTaskStore({ contentDir, stateDir }).listFromDisk(), [], [], new Map(), projectFinder(contentDir));
+}
+
 /** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
  *  streams folder, else the roadmap file itself. A file that can't be parsed is passed over; a write never lands in one
  *  the roadmap doesn't read. */
@@ -1100,7 +1105,7 @@ const LOCK_WAIT_MS = 5_000;
 /** One roadmap write at a time in a workspace, over all processes: the dashboard, the MCP server and a job each
  *  read a file, change it and write it back. The lock is the one the task store takes (tasks/src/write-lock.ts),
  *  SQLite's, which the system lets go when a process ends, however it ends. */
-function withRoadmapLock<T>(stateDir: string, write: () => T): T {
+export function withRoadmapLock<T>(stateDir: string, write: () => T): T {
   const sqlite = loadSqlite();
   if (!sqlite) throw new Error("Nothing was written: a roadmap write needs a Node runtime with built-in SQLite.");
   let lock: InstanceType<typeof sqlite.DatabaseSync> | undefined;
