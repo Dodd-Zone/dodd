@@ -392,13 +392,31 @@
   });
 
   /* ---- Start ---- */
-  var lastHeight = 0;
+  // The height of what is in the document. root.scrollHeight is never lower than the frame, so a short document would keep a tall one.
+  var lastHeight = 0, lastWidth = window.innerWidth, lastView = window.innerHeight, follows = 0, fills = false;
+  function contentHeight() {
+    var scrollbar = Math.max(0, window.innerHeight - root.clientHeight);
+    return Math.ceil(Math.max(root.getBoundingClientRect().height, document.body.scrollHeight) + scrollbar);
+  }
   function reportSize() {
-    var height = Math.ceil(root.scrollHeight);
+    var height = contentHeight();
     if (height !== lastHeight) {
       lastHeight = height;
-      post("resize", { height: height });
+      post("resize", fills ? { height: height, fills: true } : { height: height });
     }
+  }
+  // A document that grows with its window (100vh and some more) would grow with every answer of the page. After two such steps it says so,
+  // and the page gives it a height of the page's own.
+  function resized() {
+    var grown = window.innerHeight - lastView, was = lastHeight;
+    if (window.innerWidth === lastWidth && grown) {
+      follows = (contentHeight() - was) / grown >= 0.5 ? follows + 1 : 0;
+      fills = fills || follows > 1;
+    }
+    lastWidth = window.innerWidth;
+    lastView = window.innerHeight;
+    lastHeight = 0; // said again: the frame may have another height now
+    reportSize();
   }
   function start() {
     Object.keys(builders).forEach(function (name) {
@@ -410,8 +428,10 @@
     });
     post("ready");
     reportSize();
-    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(root);
-    else window.addEventListener("load", reportSize);
+    window.addEventListener("resize", resized);
+    if (typeof ResizeObserver !== "function") return window.addEventListener("load", reportSize);
+    var sizes = new ResizeObserver(reportSize);
+    [root, document.body, document.body.firstElementChild].forEach(function (el) { if (el) sizes.observe(el); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

@@ -22,8 +22,9 @@ export const P20 = {
   states: {
     default: { expect: ["Identity", "The key cannot change", "Settlement lag, Open incidents", "Folder and repositories"] },
     leaving: {
-      act: async ({ page }) => { await describe(page); await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Tasks", exact: true }).click(); },
-      expect: ["Leave without saving?", "1 unsaved change: description"],
+      act: async ({ page }) => { await describe(page); await page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name: "Tasks", exact: true }).click(); await page.waitForURL(/tab=tasks/); await page.goBack(); },
+      expect: "1 unsaved change: description",
+      never: "Leave without saving?",
     },
     "save-fails": {
       act: async ({ page }) => {

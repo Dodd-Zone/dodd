@@ -63,11 +63,6 @@
       "count": 23
     }
   },
-  "apps/control-plane/app/styles/projects.css": {
-    "selector-disallowed-list": {
-      "count": 15
-    }
-  },
   "apps/control-plane/app/styles/register.css": {
     "selector-disallowed-list": {
       "count": 75

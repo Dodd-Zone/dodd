@@ -9,7 +9,8 @@ the bridge); this package is the kit half.
   `hello` with the nonce on it, then everything else (and every reply) uses the port. Messages
   posted before the port arrives wait in a queue.
 - `kit.js` builds the elements below once the document has parsed, turns `[[target|label]]` and
-  `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent. In an
+  `data-dodd-link` into `navigate` messages, and posts `ready` and `resize` to its parent: the height of
+  what is in the document, with `fills: true` once it has grown with its window twice (`100vh`). In an
   app document (`<html data-dodd-mode="app">`) it also exposes `dodd.action(name, input)`; the
   host answers with `{ dodd: "view/1", type: "reply", id, ok, result | error, code }`, accepted
   only when `event.source` is the parent window. It never evaluates a string and builds no markup

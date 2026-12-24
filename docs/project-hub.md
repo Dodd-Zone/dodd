@@ -127,9 +127,8 @@ A request from an agent, a script or the project's own frame
 is 403. With the app not approved, damaged or invalid, the section says why, with a link to its item in Review; with the grant
 file unreadable it offers nothing to grant.
 
-Above the app itself (tab App), a strip shows which capabilities are granted and whether each is
-on, with links to App access and the native Overview; on a phone it is one line, "Grants (N) ·
-Review access". A frame cannot navigate the owner to App access (`navigate` refuses it, like the
+The bar over the app itself (tab App) has its name, a link to App access, and a fold "What it may do" with the same rows,
+each **Granted** or **Not granted**. A frame cannot navigate the owner to App access (`navigate` refuses it, like the
 Review pages), and the agent guard blocks a browser tool that opens Settings or clicks Grant or Revoke. A refusal for scope shows the banner that
 links here.
 
@@ -186,14 +185,15 @@ A page the frame is sent to (a link, an app's own script, before or after its lo
 so it can post nothing the page acts on and receives no reply.
 
 **Questions** (an `https:` link, a `project.trigger`) are asked one after the other, at most five at a time; the rest is
-declined. Each starts with the focus on Cancel and takes no press in its first half second, because the frame chooses the
-moment. Escape and the cross decline, and an app always gets its answer.
+declined. Each starts with the focus on Cancel and takes no press in its first half second, also not on the cross or beside
+it, because the frame chooses the moment. Escape and the cross decline, and an app always gets its answer. When a new version
+of the document takes a question away, the page says so.
 
 | Type | What the page does |
 | --- | --- |
-| `ready`, `resize` | Marks the frame started, sets its height. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
+| `ready`, `resize` | Marks the frame started, sets its height: that of the document (120 to 20000 pixels), with nothing to scroll inside. A document that takes its height from its window (`100vh`, `height: 100%`) gets the height of the browser's window less the bar over it, and scrolls inside: the kit sends `fills` when it grew with its frame twice. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
 | `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
-| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the grants change; the app keeps running. |
+| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the owner grants it more of that action; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers
 (403 `browser-only`). A local process can forge those headers, so the lessons-hook guard blocks

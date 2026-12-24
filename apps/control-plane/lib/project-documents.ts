@@ -155,39 +155,43 @@ export function errorDocument(title: string, reason: string): { html: string; ha
   return { html: `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>${text(title)}</title><style>${css}</style></head><body><main role="alert" data-error><h1>${text(title)}</h1><p>${text(reason)}</p></main></body></html>\n`, hashes: [] };
 }
 
+/** The end of what holds only text: a tag in it is none. */
+const TEXT_ENDS = Object.fromEntries(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"].map((name) => [name, new RegExp(`</${name}`, "gi")]));
 /** The tag of a script that only holds data. */
 const HOLDS_DATA = /\stype\s*=\s*["']?(?:application\/(?:[\w.+-]*\+)?json|text\/(?:plain|template|x-))/i;
 /** Whether a report brings a script that would run elsewhere: here none does, so what it draws is missing. Read once from start to end. */
 export function bringsScript(markup: string): boolean {
-  const next = /<!--|<script\b[^>]*/gi, end = /<\/script/gi;
+  const next = /<!--(?:-?>)?|<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b[^>]*/gi, comment = /--!?>/g;
   for (let found; (found = next.exec(markup)); ) {
-    if (found[0] === "<!--") {
-      const close = markup.indexOf("-->", found.index + 2); // "<!-->" is a whole comment
-      if (close < 0) return false;
-      next.lastIndex = close + 3;
-    } else {
-      if (!HOLDS_DATA.test(found[0])) return true;
-      end.lastIndex = next.lastIndex;
-      if (!end.test(markup)) return false;
-      next.lastIndex = end.lastIndex;
-    }
+    const tag = found[1]?.toLowerCase();
+    if (!tag && found[0] !== "<!--") continue; // "<!-->" is a whole comment
+    if (tag === "script" && !HOLDS_DATA.test(found[0])) return true;
+    const end = tag ? TEXT_ENDS[tag]! : comment;
+    end.lastIndex = next.lastIndex;
+    if (!end.test(markup)) return false;
+    next.lastIndex = end.lastIndex;
   }
   return false;
 }
 /** What a document is made of: another one needs a new frame. */
 export const versionOf = (html: string) => sha256(html);
 
-export interface ReportDocument { ok: true; html: string; hashes: string[]; version: string; provenance: NonNullable<Mount["provenance"]>; ownScript: boolean; kitNotice?: string }
+/** `version`: of the document. `stamp`: of all that the page says about it, too. */
+export interface ReportDocument { ok: true; html: string; hashes: string[]; version: string; stamp: string; provenance: NonNullable<Mount["provenance"]>; ownScript: boolean; kitNotice?: string }
 
-/** A report tab's document and what is said about it, from one reading of its file, or why it cannot be shown. `version`: only this one. */
-export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string, version?: string | null): ReportDocument | { ok: false; status: number; reason: string } {
+/** A report tab's document and what is said about it, from one reading of its file, or why it cannot be shown. `only`: with this stamp. */
+export function reportDocument(workspaceRoot: string, record: ManifestRecord, tab: string, only?: string | null): ReportDocument | { ok: false; status: number; reason: string } {
   const found = projectMounts(workspaceRoot, record).mounts.find((m) => m.id === tab);
   if (!found) return { ok: false, status: 404, reason: "No such tab." };
   if (found.state !== "ok") return { ok: false, status: 409, reason: found.reason ?? "Unavailable." };
-  const file = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES), markup = file.bytes.toString("utf8"), kit = kitOverride(workspaceRoot);
-  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kit.css }), is = versionOf(doc.html);
-  if (version && version !== is) return { ok: false, status: 409, reason: "The report has changed since this page was read." };
-  return { ok: true, ...doc, version: is, provenance: provenanceOf(file), ownScript: bringsScript(markup), kitNotice: kit.notice };
+  let file: ReturnType<typeof readProjectFile>;
+  try { file = readProjectFile(path.join(workspaceRoot, record.directory), found.path, REPORT_MAX_BYTES); } // it can be gone since
+  catch (error) { return { ok: false, status: 409, reason: reasonOf(error) }; }
+  const markup = file.bytes.toString("utf8"), kit = kitOverride(workspaceRoot);
+  const doc = buildDocument({ markup, mode: "report", title: found.label, accent: record.manifest.branding?.accent, overrideCss: kit.css }), version = versionOf(doc.html);
+  const stamp = versionOf([version, file.modifiedAt, kit.notice].join("\n"));
+  if (only && only !== stamp) return { ok: false, status: 409, reason: "The report has changed since this page was read." };
+  return { ok: true, ...doc, version, stamp, provenance: provenanceOf(file), ownScript: bringsScript(markup), kitNotice: kit.notice };
 }
 
 /** The app's document from the approved objects only; `rev` must be the approved digest. */

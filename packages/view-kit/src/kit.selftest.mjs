@@ -33,6 +33,8 @@ async function frame(body, { app = false, port = true, hash = "" } = {}) {
   win.document.open();
   win.document.write(`<!doctype html><html${app ? ' data-dodd-mode="app"' : ""}><head><title>Fixture</title></head><body>${body}</body></html>`);
   win.document.close();
+  // jsdom lays nothing out: no scrollbar takes room.
+  Object.defineProperty(win.document.documentElement, "clientHeight", { configurable: true, get: () => win.innerHeight });
   win.eval(js);
   await tick();
   const channel = new MessageChannel();
@@ -261,6 +263,36 @@ await check("channel (D28): ready carries the nonce on the window; everything el
   assert.equal(await done, "port");
   const bad = await frame("<p>x</p>", { port: false, hash: "#n=short" });
   assert.equal(bad.messages[0].nonce, "", "a malformed fragment gives no nonce");
+});
+
+await check("size: a document says how tall what is in it is, and one that grows with its window says that it does", async () => {
+  /** What it says while the page gives the frame each height that it asked for. `tall`: its height in a window. */
+  const heights = async (tall, scrollbar = 0) => {
+    const { win, doc, messages } = await frame("<p>x</p>"), said = [];
+    let view = 700;
+    const get = (on, name, value) => Object.defineProperty(on, name, { configurable: true, get: value });
+    get(win, "innerHeight", () => view);
+    get(doc.documentElement, "clientHeight", () => view - scrollbar);
+    get(doc.body, "scrollHeight", () => tall(view));
+    get(win, "innerWidth", () => 500);
+    win.dispatchEvent(new win.Event("resize")); // another width: nothing follows from its height
+    for (let step = 0; step < 6; step++) {
+      messages.length = 0;
+      win.dispatchEvent(new win.Event("resize"));
+      await tick();
+      const { height, fills } = messages.at(-1);
+      said.push(fills ? "fills" : height);
+      if (fills || height === view) break;
+      view = height;
+    }
+    return said;
+  };
+  assert.deepEqual(await heights(() => 180), [180, 180], "short, in a tall frame; the second time its frame is as tall");
+  assert.deepEqual(await heights(() => 3000), [3000, 3000]);
+  assert.deepEqual(await heights(() => 180, 15), [195, 195], "with the room of a scrollbar");
+  assert.deepEqual(await heights((view) => view), [700], "it takes what it gets");
+  assert.deepEqual(await heights((view) => view + 32), [732, 764, "fills"]);
+  assert.deepEqual(await heights((view) => 900 + view / 10), [970, 997, 1000, 1000], "a little of it follows: it comes to rest");
 });
 
 await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source", () => {

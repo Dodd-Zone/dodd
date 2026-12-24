@@ -160,19 +160,29 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 }
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
-.dodd-project-document { display: grid; gap: var(--dodd-space-md); min-width: 0; }
+.dodd-project-document { display: grid; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 /* What it is, with Reload beside the first line; a fold under that takes the full width. */
-.dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
+.dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] { display: contents; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] > p[data-part='source'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
 /* Until it has drawn itself the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. */
 .dodd-project-document > [data-mode]:not([data-ready]) { overflow: hidden; }
 .dodd-project-document > [data-mode]:not([data-ready]) > iframe { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
-.dodd-project-document iframe { display: block; box-sizing: border-box; width: 100%; min-height: 120px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document > [data-mode] > :is([data-fallback], [data-refused], .dodd-skeleton) { padding: var(--dodd-space-md) var(--dodd-space-lg); }
+/* A document says how tall it is. Until then, and where it takes what it gets, the frame and its bar fill the window under the top bar. */
+.dodd-project-document iframe { display: block; width: 100%; height: max(20rem, calc(100dvh - 10rem)); min-height: 120px; border: 0; border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md); background: var(--dodd-color-canvas); }
+.dodd-project-document [data-part='rights'] { display: grid; gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
+.dodd-project-document [data-part='rights'] > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-project-document [data-part='rights'] > li > div { flex: 1 1 260px; min-width: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-project-document [data-part='rights'] b { color: var(--dodd-color-text); }
+.dodd-project-document [data-part='unread'] { margin: 0; }
 .dodd-project-document [data-part='facts'], .dodd-project-question dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
 .dodd-project-document [data-part='facts'] > dt, .dodd-project-question dt { color: var(--dodd-color-text-muted); }
 .dodd-project-document [data-part='facts'] > dd, .dodd-project-question dd { margin: 0; overflow-wrap: anywhere; }
