@@ -209,7 +209,7 @@ async function main() {
         assert.match((await readPosting(call) as { message: string }).message, /Nothing was posted/, lacks);
       }
       answers(new TypeError("Failed to fetch"));
-      assert.match((await readPosting(call) as { message: string }).message, /^The text couldn't be read, because Dodd isn't answering\. Nothing was posted/);
+      assert.match((await readPosting(call) as { message: string }).message, /^The text couldn't be read: the dashboard did not answer\. Nothing was posted/);
     } finally { globalThis.fetch = real; }
   });
 

@@ -184,7 +184,7 @@ export async function sendDecision(action: ReviewAction, call: ReviewCall, effec
 /** Reads the exact text that a choice would post. Changes nothing. */
 export async function readPosting(preview: ReviewCall): Promise<Posting | Outcome> {
   const answer = await send(preview), body = answer?.body;
-  if (!answer) return { state: "failed", message: "The text couldn't be read, because Dodd isn't answering. Nothing was posted." };
+  if (!answer) return { state: "failed", message: "The text couldn't be read: the dashboard did not answer. Nothing was posted." };
   if (answer.status !== 200 || !body) {
     const outcome = outcomeOf({ label: "", effect: "" }, answer.status, body ?? null);
     return outcome.state === "already" || outcome.state === "failed" ? outcome : { state: "failed", message: "The text couldn't be read. Nothing was posted." };

@@ -15,7 +15,7 @@ const INSTEAD: [old: RegExp, now: string][] = [
   [/suggested lesson/i, "lesson candidate"],
   [/^Do it on$|\bplanned day\b|\bto do it on\b/, "Planned for"],
   [/upgrade blockers/, "update"],
-  [/dashboard (?:does not|doesn't) answer|dashboard could not be reached|\bThe dashboard did not answer(?:\.|$)/i, "notAnswering() of components/page/away.ts, or what is not known now"],
+  [/dashboard (?:does not|doesn't) answer|dashboard could not be reached|^The dashboard did not answer\.?(?: |$)/i, "notAnswering() of components/page/away.ts, or what is not known now"],
   [/^HTTP $|\(HTTP $|answered with error/, "The dashboard answered with an error (500)."],
   [/does not exist any more|This \w+ no longer exists/, "is not there any more"],
   [/\d ?[KM]iB\b|^ ?[KM]iB\b/, "KB, MB"],
