@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { EmptyState, InlineAlert, Skeleton, Time } from "@dodd/ui";
+import { EmptyState, InlineAlert, Skeleton, TextLink, Time } from "@dodd/ui";
 import { DocumentFrame } from "@/components/page/DocumentFrame";
 import { useLastView } from "@/components/page/use-last-view";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
@@ -17,7 +17,6 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { packPageName } from "@/lib/page-titles";
 import type { PackPageAround, PackPageBody, Why } from "@/lib/pages/pack-page";
-import { firstNames } from "@/lib/pages/words";
 import { SnapshotFrame } from "./SnapshotFrame";
 
 /** The tab that was pressed last. Each page of a pack is drawn anew, so the focus goes to the same tab there. */
@@ -29,11 +28,11 @@ const keepFocus = (link: HTMLAnchorElement | null) => {
 };
 
 const BLANK: PackPageBody = { own: false, snapshot: null, sources: [], absent: [], why: { kind: "not installed", reason: "" } };
-/** Over the rows of the other sources, and what stands there when there are none. One that can't be read is an alert in both cases. */
-const ABSENT: Record<Why["kind"], [some: string, none: string]> = {
-  "not installed": ["Some of this page is not installed", "no installed module has"],
-  off: ["Some of this page doesn't run here", "no module that runs here has"],
-  unread: ["Some of this page can't be read", ""],
+/** What is missing, over the rows of the other sources and alone. The ids of the sources and the reason stand in the alert's fold. */
+const ABSENT: Record<Why["kind"], [some: string, all: string]> = {
+  "not installed": ["Some of this page is missing: it is not installed here.", "Nothing to show: what belongs on this page is not installed here."],
+  off: ["Some of this page is missing. It may be in a pack that doesn't run.", "Nothing to show. What belongs on this page may be in a pack that doesn't run."],
+  unread: ["Some of this page can't be read.", "What belongs on this page can't be read."],
 };
 
 /** `query`: the filter that the address names, for a page of sources. */
@@ -45,7 +44,7 @@ export function PackPage({ around: { id, label, description, pack, pages }, view
   useRecordName(`${pack.id}/${id}`, packPageName(label, pack.label));
   const retry = { onRetry: refresh, retrying: refreshing };
 
-  function body({ own, snapshot, sources, absent, why }: PackPageBody): ReactNode {
+  function body({ own, snapshot, sources, absent }: PackPageBody): ReactNode {
     if (snapshot) {
       return (
         <DocumentFrame label={label} about={<>{pack.label} · snapshot from <Time value={snapshot.at} now={now} timeZone={timeZone} format="ago" /></>} onReload={refresh} reloading={refreshing}>
@@ -55,23 +54,32 @@ export function PackPage({ around: { id, label, description, pack, pages }, view
     }
     if (own) return <EmptyState text={`${pack.label} has not written this page yet. It shows here as soon as the pack does.`} />;
     if (sources.length) return <div className="dodd-pack-sources"><HealthSources health={sources} query={query} /></div>;
-    if (!absent.length) return <EmptyState text="This page names no source." />;
-    return why.kind === "unread" ? null : <EmptyState text={`Nothing to show: ${ABSENT[why.kind][1]} ${firstNames(absent)}.`} />; // the alert says it
+    return absent.length ? null : <EmptyState text="This page names no source." />; // the alert says it
   }
 
-  const partial = view?.sources.length || view?.why.kind === "unread" ? view.partial : []; // without any source the page says it once
+  // A retry finds what can be read again. What is not installed or doesn't run is a matter of Versions and updates.
+  const missing = view?.partial.length ? { ...view.why, all: !view.sources.length, sources: view.partial } : null;
   return (
     <>
       <PageTitle title={label} trail={[{ href: "/system", label: "System" }, { href: `/system?tab=versions&pack=${encodeURIComponent(pack.id)}`, label: pack.label }]} />
       <div className="dodd-page dodd-pack-page">
         {pages.length > 1 ? (
           <TabStrip className="dodd-tabs" label={`${pack.label}: pages`} current={id}>
-            {pages.map((p) => <Link key={p.id} ref={p.id === id ? keepFocus : undefined} href={p.href} replace onNavigate={() => { pressed = p.href; }} aria-current={p.id === id ? "page" : undefined}>{p.label}</Link>)}
+            {pages.map((p) => <Link key={p.id} ref={p.id === id ? keepFocus : undefined} href={p.href} replace onNavigate={() => { pressed = p.href; }} aria-current={p.id === id ? "page" : undefined}><span>{p.label}</span></Link>)}
           </TabStrip>
         ) : null}
         {description ? <p data-part="about">{description}</p> : null}
         {error ? <InlineAlert tone="error" text={view ? `${label} can't be read now. This is from before.` : `${label} can't be read`} sources={[error]} {...retry} /> : null}
-        {partial.length ? <InlineAlert tone="partial" text={`${ABSENT[view!.why.kind][0]}: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...retry} /> : null}
+        {missing ? (
+          <InlineAlert
+            key={missing.kind} // a retry may find another reason: its button goes then, and the alert gives the focus back
+            tone={missing.all && missing.kind !== "unread" ? "info" : "partial"}
+            text={ABSENT[missing.kind][missing.all ? 1 : 0]}
+            sources={missing.sources}
+            action={<TextLink as={Link} href="/system?tab=versions" kind="more" label="Look in Versions and updates" />}
+            {...(missing.kind === "unread" ? retry : {})}
+          />
+        ) : null}
         {view ? body(view) : error ? null : <Skeleton label={`Loading ${label}`} rows={8} />}
       </div>
     </>

@@ -271,7 +271,7 @@ check("no pills in the kit: the pill radius is the control radius; tags 3px, seg
   }
   assert.deepEqual(bad, [], "pill or rounded radii in the kit");
   const comp = read("app/styles/components.css");
-  for (const cls of [".c-tag", ".c-chip", ".c-seg-item"]) {
+  for (const cls of [".tk-tag", ".c-chip", ".c-seg-item"]) {
     const block = new RegExp(`\\${cls}\\s*\\{([^}]*)\\}`).exec(comp)?.[1] ?? "";
     assert.match(block, /border-radius:\s*var\(--radius(-sm)?\)/, `${cls} is square`);
   }

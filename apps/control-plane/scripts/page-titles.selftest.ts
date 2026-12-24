@@ -41,15 +41,15 @@ const tab = (url: string) => {
 const SWEEP = [
   "/", "/?task=T-0008", "/tasks", "/tasks?view=week", "/tasks?view=board", "/tasks?view=list", "/tasks?view=list&task=T-0008",
   "/tasks?task=T-0008", "/tasks/settings", "/projects", "/projects/ATLAS", "/missions", "/missions?mission=2026-12-03-orbit-release-train",
-  "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
-  "/review/lessons", "/review/updates", "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
+  "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review",
+  "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
   "/library/lessons", "/library/health", "/sessions",
   "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/system?tab=versions", "/system?tab=versions&pack=core", "/system?tab=versions&pack=fx-notes-pack",
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
 
-check("the 34 swept addresses each have a title of their own", () => {
-  assert.equal(SWEEP.length, 34);
+check("the 31 swept addresses each have a title of their own", () => {
+  assert.equal(SWEEP.length, 31);
   const titles = SWEEP.map(tab);
   const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(dupes, [], "two addresses share a tab title");
@@ -60,7 +60,7 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/tasks"), "Work · Tasks · Dodd");
   assert.equal(tab("/tasks/settings"), "Work · Task settings · Dodd");
   assert.equal(tab("/library"), "Knowledge · Library · Dodd");
-  assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
+  assert.equal(tab("/review"), "Review · Dodd");
   assert.equal(tab("/system?tab=versions"), "System · Versions and updates · Dodd");
   assert.equal(tab("/system?tab=versions&pack=fx-notes-pack"), "fx-notes-pack · System · Versions and updates · Dodd");
   assert.equal(tab("/library/health"), "Knowledge · Health · Dodd");
@@ -89,8 +89,8 @@ check("the redesign's addresses have their titles already", () => {
     ["/system?tab=feedback", "System · Feedback"],
     ["/system?tab=constructor", "System · Jobs"],
     ["/system?job=release-check", "release-check · System · Jobs"],
-    ["/sessions?session=codex:01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
-    ["/sessions?id=01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+    ["/sessions?session=codex:01a0aaaa-0000", "Session · Activity · Sessions"],
+    ["/sessions?id=01a0aaaa-0000", "Session · Activity · Sessions"],
   ]) assert.equal(tab(url), `${title} · Dodd`, url);
 });
 
@@ -181,7 +181,7 @@ check("a title names a record only while it is open (Overview, Tasks, Missions, 
     const open = fullTitle(path, { [param]: id });
     const closed = fullTitle(path, {});
     assert.notEqual(open, closed, path);
-    const short = id.replace("codex:", "").slice(0, 8);
+    const short = path === "/sessions" ? "Session ·" : id; // a session's number is no name
     assert.ok(open.includes(short), `${path}: ${open}`);
     assert.ok(!closed.includes(short), `${path}: ${closed}`);
   }
@@ -206,7 +206,7 @@ const routeOf = (file: string) => {
 
 check("every page file sets its title from lib/page-titles.ts or only redirects", () => {
   const pages = walk(APP).filter((f) => /[\\/]page\.tsx$/.test(f));
-  assert.ok(pages.length >= 24, `found ${pages.length} pages`);
+  assert.ok(pages.length >= 23, `found ${pages.length} pages`);
   const bad: string[] = [];
   for (const f of pages) {
     const src = fs.readFileSync(f, "utf8");

@@ -27,9 +27,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/inbox": "Work · Inbox",
   "/inbound": "Work · Inbound",
   "/review": "Review",
-  "/review/activation": "Review · Activation",
-  "/review/lessons": "Review · Lessons",
-  "/review/updates": "Review · Knowledge update",
   "/library": "Knowledge · Library",
   "/library/lessons": "Knowledge · Lessons",
   "/library/health": "Knowledge · Health",
@@ -96,7 +93,7 @@ function itemName(id: string): string {
 /** A record named with its kind: "lesson:quote-paths" is quote-paths, "codex:<id>" the id. */
 const bareId = (v: string) => v.slice(v.indexOf(":") + 1) || v;
 const asIs = (v: string) => v;
-const session = (v: string) => `Session ${bareId(v).slice(0, 8)}`;
+const session = () => "Session"; // its number says nothing
 
 /** The records a page can have open through its query: `[param, how it is named]`, today's name first, then the redesign's. */
 const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {

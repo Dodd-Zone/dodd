@@ -95,7 +95,7 @@ triggers: { deploy: { schema: { type: object, properties: {}, additionalProperti
 Keys are strict. A save or trigger schema is the closed input schema of a pack tool. The whole
 `app/` folder is one activation group, `view:<KEY>/app` ([activation.md](activation.md)), so what the
 app may ask for is approved together with its code. The first "Approve current set" never
-includes app code; each app is approved on its own on `/review/activation`.
+includes app code; each app is approved on its own in Review.
 
 **Approving the code grants nothing.** Each capability is the owner's grant, kept in
 `.dodd/project-grants.json` (private, per machine, never backed up, ignored by Git), one entry per

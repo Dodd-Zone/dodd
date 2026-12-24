@@ -39,7 +39,7 @@ test("the Sessions page", async (t) => {
     forgetSessions();
     return load(address);
   };
-  const { foundIn, lengthWords, listed, rowOf, sessionAddress, tellsMore } = await import("../lib/pages/session-fields");
+  const { foundIn, lengthWords, listed, rowOf, searchLine, sessionAddress, tellsMore } = await import("../lib/pages/session-fields");
   const titles = async (address: string) => (await loadSessionsPage(address)).rows.map((r) => r.title);
 
   await t.test("begins with the owner's own, newest first", async () => {
@@ -81,6 +81,14 @@ test("the Sessions page", async (t) => {
     const rows = listed([parent], {}, null);
     assert.deepEqual(rows.map((r) => r.title), [OWN[0], ...SUBAGENTS], "so they stand below it");
     assert.deepEqual(rows.map((r) => Boolean(r.excerpt)), [false, true, false], "and the one that said it has the place");
+  });
+
+  await t.test("a search that is not at its end says why", () => {
+    const line = (searched: number, building: boolean, reason: string | null = null) => searchLine({ searched, of: 7, building, reason });
+    assert.equal(line(2, true), "Searched 2 of 7 sessions. The others follow by themselves.");
+    assert.equal(line(0, false, "The search index can't be written."), "Searched 0 of 7 sessions. The search index can't be written.");
+    assert.equal(line(6, false), "Searched 6 of 7 sessions. The files of the others can't be read.");
+    assert.equal(line(0, true, "The search index was damaged. It is being built again."), "Searched 0 of 7 sessions. The search index was damaged. It is being built again.");
   });
 
   await t.test("which rows stand in the list", async () => {

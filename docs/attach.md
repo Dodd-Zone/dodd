@@ -54,7 +54,7 @@ node <core>/ops/scripts/codex-sync.mjs --ws <workspace> --only attach [--codex-h
 - **`skills/<name>`**: a link (a junction on Windows) to the approved copy of each
   `<workspace>/.claude/skills/<name>` that has a `SKILL.md`, in
   `.dodd/activation/out/skills/claude/<name>` ([activation.md](activation.md)). An edit
-  reaches the home only after you approve it on `/review/activation`; with no approval
+  reaches the home only after you approve it in Review; with no approval
   state on this machine no skill is linked, and the links attach made are removed.
 
 **Codex**, into the home:

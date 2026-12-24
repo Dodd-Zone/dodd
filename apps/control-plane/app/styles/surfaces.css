@@ -7,7 +7,7 @@
 
 /* ---- Chip: a small pill, never the loudest thing in a row ---- */
 .s-chip { flex: none; }
-/* A tag in the Carbon shape (components.css .c-tag): a tint fill, no border. */
+/* A tag in the Carbon shape (components.css): a tint fill, no border. */
 .s-chip[data-tone="ok"] { background: var(--ok-weak); color: var(--ok); }
 .s-chip[data-tone="warn"] { background: var(--warn-weak); color: var(--warn); }
 .s-chip[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }

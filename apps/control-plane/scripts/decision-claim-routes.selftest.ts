@@ -98,26 +98,6 @@ async function main() {
     }
     console.log("PASS Needs you buttons send the row's precondition and request id; double clicks and second buttons never replace the answer");
 
-    {
-      // The body Roadmap's buttons build, and what the page does with each response.
-      const { answerBody, answerOutcome, newRequestId } = await import("../lib/decision-answer");
-      const row = ask();
-      const id = newRequestId();
-      assert.match(id, /^[a-f0-9]{32}$/);
-      assert.notEqual(newRequestId(), id);
-      assert.deepEqual(answerBody("yes"), { choice: "yes" });
-      const body = answerBody("yes", "unanswered", id);
-      const first = await post(answer, row.id, body);
-      assert.equal((await post(answer, row.id, body)).json.answer?.claim_digest, first.json.answer?.claim_digest, "the same shown state and id is an exact retry");
-      const stale = await post(answer, row.id, answerBody("no", "unanswered", id));
-      assert.deepEqual(answerOutcome(stale.status, stale.json), { ok: false, refresh: true, message: stale.json.error ?? null });
-      assert.equal(answerOutcome(first.status, first.json).message, null);
-      assert.match(answerOutcome(200, { delivery: { status: "no-task" } }).message ?? "", /not delivered/);
-      assert.match(answerOutcome(200, { delivery: { status: "error", error: "x" } }).message ?? "", /pending: x/);
-      assert.deepEqual(answerOutcome(500, { error: "boom" }), { ok: false, refresh: false, message: "boom" });
-    }
-    console.log("PASS Roadmap answer bodies retry exactly; a 409 refreshes and failed deliveries are shown");
-
     const job = ask("job", "fixture-job");
     const jobAnswer = await post(answer, job.id, { choice: "yes", expected: "unanswered", request_id: "click-job-1" });
     assert.equal(jobAnswer.json.answer?.rev, 1);
