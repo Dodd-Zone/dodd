@@ -143,11 +143,6 @@ export function Section<T>({
   );
 }
 
-/** A list of rows with hairlines between them. */
-export function Rows({ children }: { children: ReactNode }) {
-  return <div className="s-rows">{children}</div>;
-}
-
 /** One row. `href` makes it a link, `external` sends it out of the app,
  *  and without either it is inert markup.
  *
