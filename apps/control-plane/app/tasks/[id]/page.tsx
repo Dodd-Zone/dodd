@@ -19,7 +19,7 @@ export default async function Page({ params }: Props) {
   const id = idOf((await params).id);
   return (
     <>
-      <RecordTitle />
+      <RecordTitle own={id} />
       <TaskPage id={id} view={loadTask(id)} />
     </>
   );

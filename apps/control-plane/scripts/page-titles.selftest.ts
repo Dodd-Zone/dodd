@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { documentTitle, ERROR_TITLES, fullTitle, NOT_FOUND_TITLES, packPageName, PAGE_TITLES, pageMeta, recordMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
+import { documentTitle, ERROR_TITLES, fullTitle, liveTitle, NOT_FOUND_TITLES, packPageName, PAGE_TITLES, pageMeta, recordMeta, SITE_TITLE, titleQueryOf, TITLE_TEMPLATE } from "../lib/page-titles";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
 
@@ -116,8 +116,19 @@ check("a record of Inbound is not called by its raw id", () => {
 check("a record's own page brings its title, and the address stands in where there is none", () => {
   assert.deepEqual([
     recordMeta("/missions", "2026-12-03-orbit", "Orbit release"), recordMeta("/library/item", "vault/ledger #1/README.md", "One ledger"),
-    recordMeta("/library/item", "vault/ledger #1/README.md"), recordMeta("/tasks", "T-0008"),
-  ].map((m) => m.title), ["Orbit release · Work · Missions", "One ledger · Knowledge · Library", "ledger #1 · Knowledge · Library", "T-0008 · Work · Tasks"]);
+    recordMeta("/library/item", "vault/ledger #1/README.md"), recordMeta("/tasks", "T-0008"), recordMeta("/tasks", "a/b"),
+  ].map((m) => m.title), ["Orbit release · Work · Missions", "One ledger · Knowledge · Library", "ledger #1 · Knowledge · Library", "T-0008 · Work · Tasks", "a/b · Work · Tasks"]);
+});
+
+// A review of #440: the browser wrote the id over the title of the server until the record was read.
+check("a record's own page keeps the title it came with until the record is read", () => {
+  const plan = { id: "2026-plan", title: "Payments 2027" }, task = { id: "T-0008", title: "Retry failed payouts" };
+  assert.equal(liveTitle("/missions/2026-plan", {}, [], "2026-plan"), null);
+  assert.equal(liveTitle("/missions/2026-plan", { task: "T-0008" }, [task], "2026-plan"), null, "also with a task open over it");
+  assert.equal(liveTitle("/missions/2026-plan", {}, [plan], "2026-plan"), "Payments 2027 · Work · Missions · Dodd");
+  assert.equal(liveTitle("/tasks/T-0009", {}, [{ id: "T-0009", title: "T-0009" }], "T-0009"), "T-0009 · Work · Tasks · Dodd", "one that isn't there is called by its id");
+  assert.equal(liveTitle("/tasks", { task: "T-0008" }, []), "T-0008 · Work · Tasks · Dodd", "a list has no record of its own");
+  for (const file of ["app/tasks/[id]/page.tsx", "app/missions/[slug]/page.tsx"]) assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle own=/, file);
 });
 
 check("an unknown address and a bad query get a sane title", () => {

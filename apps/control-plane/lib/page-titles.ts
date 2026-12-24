@@ -176,7 +176,9 @@ export function pageMeta(path: string, query: TitleQuery = {}, named: Named = nu
 /** The metadata of a record's own page (`under` "/missions"): its title comes with the page. `title` is of the page's own reading, which
  *  is not done twice. Without one, as when the record can't be read, it is what the address says. */
 export function recordMeta(under: string, id: string, title = ""): Metadata {
-  return pageMeta(`${under}/${id.split("/").map(encodeURIComponent).join("/")}`, {}, { id, title });
+  // Only a document's id is a path.
+  const parts = under === "/library/item" ? id.split("/") : [id];
+  return pageMeta(`${under}/${parts.map(encodeURIComponent).join("/")}`, {}, { id, title });
 }
 
 /** An address's query as a title query: every value of a repeated key, so the first one wins, as it does for the page. */
@@ -189,4 +191,10 @@ export function titleQueryOf(params: { keys(): Iterable<string>; getAll(key: str
 /** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
 export function fullTitle(path: string, query: TitleQuery = {}, named: Named = null): string {
   return `${documentTitle(path, query, named)} · ${SITE_TITLE}`;
+}
+
+/** What the browser writes into the tab. `own`: the record that the page is about. While nobody has said what it is called, the title that came
+ *  with the page says more than the address: null, and that one stays. */
+export function liveTitle(path: string, query: TitleQuery, named: readonly NamedRecord[], own?: string): string | null {
+  return own !== undefined && !named.some((r) => r.id === own && r.title.trim()) ? null : fullTitle(path, query, named);
 }

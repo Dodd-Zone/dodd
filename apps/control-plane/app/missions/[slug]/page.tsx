@@ -19,7 +19,7 @@ export default async function Page({ params }: Props) {
   const slug = idOf((await params).slug);
   return (
     <>
-      <RecordTitle />
+      <RecordTitle own={slug} />
       <MissionPage id={slug} view={loadMissionPage(slug)} />
     </>
   );
