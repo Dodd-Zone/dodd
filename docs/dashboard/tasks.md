@@ -12,8 +12,8 @@ status, so no filter counts it: where one is set, a line above the rows names th
 
 Sorted by due date, as the list opens, the groups are Overdue, This week, Later and No date; in any other order they are the
 projects. **More** groups by project, status, priority, owner or due date, or not at all, and leads to Task settings. On a phone the
-open filters have List and Board. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
-some of them. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
+open filters have List and Board. A header gives the number of tasks found in its group. By project, priority and owner it also gives how
+many tasks of the group are done, also of those that a filter hides. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
 drawn at first, then Show more.
 
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to

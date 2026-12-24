@@ -85,10 +85,10 @@ arrow at its end. An app's own link to a task leaves the project.
 | App, another version waits | the approved version, under a line that says so |
 | App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
 
+What the table says of an app are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
+
 An app may write only after a press in its frame. The browser reports a very quick first press a few milliseconds after the
 app's request; the request is refused then, and a message asks to press again.
-
-These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
 
 **The tab a project opens with** (`ui.defaultTab`): when it can't be shown now, or there is none of that name, the Overview
 opens and says so. Settings is never that tab.

@@ -25,7 +25,7 @@ No event says that a session began or went on, so the page reads the list again 
 the middle what was said and done, on the right its details. From 1500px on these are three panes that scroll by themselves; in a narrower
 window the details are a fold above the transcript, and on a phone the session is the page.
 
-- **The transcript** shows the text as written. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
+- **The transcript** shows the text as written; secret-looking values are masked only in the tool calls and what came back from them. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
   Main agent of a subagent. The tool calls between two answers are one line that unfolds, with the failed and the refused ones counted and
   what came back from them: the first 100, and up to 100 later ones that failed or were refused. A subagent stands where it was started and leads to its own session. Of a very long session the middle is
   left out, and the place says how many messages that are; the search finds nothing there.

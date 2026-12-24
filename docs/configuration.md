@@ -337,7 +337,7 @@ every workspace on that checkout. Each entry:
 ```
 
 The dashboard's menu does not list views. An old `/library?view=<id>` address becomes the
-Library's filters where they can show the same ([dashboard.md](dashboard.md), "Old addresses"). A view
+Library's filters where they can show the same ([library.md](dashboard/library.md), "Old addresses"). A view
 they can't show (`preset: today` or `stale`, `under`, more than one status) shows everything and says
 so, and `?view=inbox` opens the Inbox. `GET /api/items?view=<id>` applies any view. `group`, `rail` and `hideEmpty` are still
 returned by `GET /api/views`; no page draws them.

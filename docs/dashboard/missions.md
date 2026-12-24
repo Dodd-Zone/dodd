@@ -38,10 +38,10 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
 
 **What belongs to a mission.**
 - A task belongs to a mission when its `links` has `[[<the mission's folder
-  name>]]` (a task filed under a task project, such as `CSA-12`), or when its
+  name>]]` (a task filed under a task project, such as `ATLAS-12`), or when its
   `project` is the folder name (how tasks were filed before task projects). A
   task that links several missions shows on each. A task that names no mission
   shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
-- What waits on you is at the mission as "[Ties](../dashboard.md#http-api)" says. What belongs to no mission is on Review and Tasks.
+- What waits on you is at the mission as "Ties" in [Review](../dashboard.md#review-review) says. What belongs to no mission is on Review and Tasks.

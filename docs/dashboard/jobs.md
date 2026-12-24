@@ -10,11 +10,11 @@ next run and its last ten runs.
 - **State** is one rule (`lib/job-health.ts`), the same for the row, for `status=` and for a count of failing jobs:
   Can't be read, State unknown, Runs elsewhere, Running, Off, Failed, Not scheduled, Late, Check result, On, the first that
   holds. *Check result* is a run that ended well, but a tool was refused to its agent, or the agent's report could not be read
-  (`degraded` in the run history). *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
+  (`degraded` in the run history). A job that was added since Dodd was started reads *Restart needed* instead (see below). *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
   scheduler is off or the jobs are paused, since nothing was due to start it.
 - **What runs it.** "Agent · claude" spends tokens and says so; "Script · node" does not.
-- **Schedule** in words, at the time it is in the zone of the workspace (this computer): a job kept as 08:05 UTC reads "Daily at 12:05"
-  in Yerevan. Where that can't be said in the same words, it is the job's own time with its zone. A job that is off reads
+- **Schedule** in words, at the time it is in the zone of the workspace (this computer): a job kept as 08:05 UTC reads "Daily at 10:05"
+  in a zone two hours ahead. Where that can't be said in the same words, it is the job's own time with its zone. A job that is off reads
   "Would run daily at 07:00" and has no next run.
 - **Address:** `q` (every word, in the name, id, what it does, purpose, group, source or your note), `status` (failing, on,
   off), `source`, `runner` (agent, script) and `job`, the open one. Older addresses lead to the new ones: `/pulse`,

@@ -183,7 +183,8 @@ The look is Carbon, the v0.50 design system.
   takes the focus itself, not a button, so the next space or Enter doesn't answer it unread.
 - **One history contract for records** (`lib/use-detail-param.ts`). Every open record is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review?item=`, `/library?item=`,
-  `/sessions?session=`, `/system?job=`, and `?task=` on a roadmap. Opening one from
+  `/sessions?session=`, `/system?job=`, `/system?tab=versions&pack=`, `/system?tab=feedback&report=`,
+  `/library/lessons?lesson=`, `/library/health?problem=`, `/inbound?record=`, and `?task=` on a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
   first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
@@ -241,6 +242,9 @@ The look is Carbon, the v0.50 design system.
 What several pages share: [the page kit](dashboard/page-kit.md) (lists, their records, forms, tabs and Back), [Capture](dashboard/capture.md),
 [the command palette](dashboard/command-palette.md) and [the phone's home screen](dashboard/phone.md). How the dashboard is tested ("Every state
 of a page", "Acceptance runner", "End-to-end suite"): [tests.md](dashboard/tests.md).
+
+**Versions and updates** is where a release is installed: what Update now does, in which order, and what can stop it stands in
+[versions.md](dashboard/versions.md#an-update).
 
 ### Overview `/`
 
@@ -658,7 +662,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `e` | Inbound | Archive or restore the open record; it stays open |
 | `o` | Inbound | Open the open record at its source |
 | Ctrl S | task notes, a note of the Inbox, the note of a job | Save |
-| Ctrl Enter | Capture, Feedback, a task's comment | Send |
+| Ctrl Enter | Capture, Feedback, Create task, a task's comment | Send, or create the task |
 
 Dropdowns take arrow keys, Home and End, typeahead, Enter, Space and Esc. The date
 picker takes the arrows (day and week), Page Up and Page Down (month), Enter, Space
@@ -770,7 +774,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /tasks` | Create a task. `step` (`<roadmap>/<stream>:<step>`) also writes it into that roadmap step; one that has a task already is refused with 400 before anything is made, and `stepError` in the answer says that the task was made but the step not linked. |
 | `GET /tasks/links` | The missions and the free roadmap steps a new task can be linked to. |
 | `GET /tasks/record?id=` | One task for its panel. |
-| `GET /tasks/:id/sessions` | Where each session of the task ran, for its resume command. |
+| `GET /tasks/:id/sessions` | The title of each session of the task and where it ran, for the list in the open task. |
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
 | `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
@@ -835,7 +839,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /counts` | The [shared counts](tasks-and-mcp.md#shared-counts). A source that can't be read is named in `unread`. Read only. |
 | `GET /feed` | What changed, newest first ([feed.md](dashboard/feed.md)). Read only. |
 | `/feedback` | The feedback reports ([feedback.md](dashboard/feedback.md)). |
-| `GET /versions/record?id=`, `GET /install/history`, `GET /install/update`, `POST /install/update` | A row of Versions and updates, the update history, and Update now ([versions.md](dashboard/versions.md)). |
+| `GET /versions/record?id=`, `GET /install/history`, `GET /install/update`, `POST /install/update`, `DELETE /install/update` | A row of Versions and updates, the update history, Update now, and clearing the message of the last update ([versions.md](dashboard/versions.md)). |
 | `POST /packs/:id/enabled` | `{enabled}`: turn a pack on or off on this machine. Only from the dashboard's own page. |
 | `GET /activation`, `POST /activation` | What Dodd delivers and its approval ([activation.md](activation.md)). |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
@@ -843,6 +847,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
 | `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
+| `POST /proposals` | Decides one idea, `{ cid, action }`: preview or open its issue, make a task or a lesson candidate of it, merge, reject, or mark it as done (Review, above). |
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
