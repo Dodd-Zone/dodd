@@ -118,9 +118,12 @@ flow("mission.page-task", { server: "empty" }, async ({ page, go }) => {
   await metric(page, "Open tasks").click();
   await eventually(async () => assert.equal(new URL(page.url()).hash, "#tasks"));
   await settled(page);
+  const wide = () => tasks.locator(".dodd-rows").first().evaluate((e) => e.getBoundingClientRect().width);
+  const before = await wide();
   for (const close of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
     await row.click();
     await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
+    if (await tasks.isVisible()) assert.equal(await wide(), before, "the page under the task stays as it is");
     await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0148"));
     await settled(page);
     await close();

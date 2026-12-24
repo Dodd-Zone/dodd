@@ -19,7 +19,7 @@ import { useRegularRead } from "@/components/page/use-regular-read";
 import { toast } from "@/components/shell/ToastHost";
 import type { PageView } from "@/lib/pages/page-view";
 import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, projectFileFault } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { useTyped } from "@/lib/typed-text";
 import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
@@ -58,10 +58,10 @@ export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
     <div className="dodd-task-settings">
       {last.error ? <InlineAlert key="error" tone="error" text={good ? "The task settings can't be read now. This is from before." : "The task settings can't be read"} sources={[last.error]} {...retry} /> : null}
       {broken ? <InlineAlert key="broken" tone="error" text="Nothing can be saved until content/tasks/settings.yaml is repaired: it can't be used" sources={[{ name: "content/tasks/settings.yaml", reason: broken }]} {...retry} /> : null}
-      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projects }]} {...retry} /> : null}
+      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projectFileFault(projects) }]} {...retry} /> : null}
       {last.partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(last.partial.map((p) => p.name))])}`} sources={last.partial} {...retry} /> : null}
       {files ? <InlineAlert key="files" tone="warning" text={`${counted(files, "task file")} can't be read, so ${files === 1 ? "it is" : "they are"} in none of these numbers`} action={<TextLink as={Link} href="/tasks" label="Tasks" />} /> : null}
-      {good ? <SettingsForm page={good} usage={last.usage}>{trash}</SettingsForm> : trash}
+      {good ? <SettingsForm page={good} usage={last.usage} locked={broken ? "This can't be saved until content/tasks/settings.yaml is repaired" : projects ? "This can't be saved until each project file can be read" : undefined}>{trash}</SettingsForm> : trash}
     </div>
   );
 }
@@ -89,11 +89,14 @@ function useAnchors(there: boolean) {
   }, [router, there]);
 }
 
+/** The bar without Save: what is typed stays, and can be taken back. */
+const LOCKED = (message: string) => ({ state: "conflict", message, onReview: undefined, onKeep: undefined }) as const;
+
 /** Without the task files nobody knows what uses a status, and 0 would let it go without a question. */
 const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null);
 
-/** `children` stand between the form and its Save bar, which is the last thing on the page. */
-function SettingsForm({ page, usage: read, children }: { page: Readable; usage: TaskSettingsPage["usage"]; children: ReactNode }) {
+/** `children` stand between the form and its Save bar, which is the last thing on the page. `locked`: why nothing can be saved now. */
+function SettingsForm({ page, usage: read, locked, children }: { page: Readable; usage: TaskSettingsPage["usage"]; locked?: string; children: ReactNode }) {
   const [{ settings }, setNow] = useNewest({ settings: page.settings, readAt: page.readAt });
   // Kept as long as the draft: what is typed while a new entry is saved, or left before the answer, still has it under the key it had before.
   const [madeText, setMadeText] = useTyped(`made:${KEEP}`, "");
@@ -212,7 +215,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
         </FormSection>
       </section>
       {children}
-      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); } }} />
+      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); }, ...(locked && dirty && bar.state !== "saving" ? LOCKED(locked) : {}) }} />
     </>
   );
 }

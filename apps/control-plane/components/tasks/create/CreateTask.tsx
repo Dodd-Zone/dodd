@@ -198,7 +198,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
           <PathsField label="Files and folders" error={wrong.refs} value={listOf(form.refs)} onChange={(paths) => set("refs")(paths.join("\n"))} />
         </FormSection>
         <Field label="Notes" error={wrong.notes} help="Markdown. “## Brief” says what an agent should do; “- [ ]” begins an item of the checklist.">
-          <Textarea mono rows={6} value={form.notes} readOnly={busy} onChange={(e) => set("notes")(e.target.value)} />
+          <Textarea mono rows={5} value={form.notes} readOnly={busy} onChange={(e) => set("notes")(e.target.value)} />
         </Field>
       </form>
     </Dialog>

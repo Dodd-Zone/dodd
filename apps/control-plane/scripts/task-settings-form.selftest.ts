@@ -216,4 +216,5 @@ test("a failed Restore says why", () => {
   assert.match(whyNotRestored(new TypeError("Failed to fetch")), /^The dashboard did not answer, so it is not known/);
   assert.match(whyNotRestored(new ApiError("No task T-0001", 404)), /not in the trash any more/);
   assert.match(whyNotRestored(undefined), /gave no reason/);
+  assert.equal(whyNotRestored(new ApiError("EACCES: permission denied, rename 'C:\\w\\a' -> 'C:\\w\\b'", 409)), "It was not restored: the system does not allow it (EACCES).", "without a path");
 });

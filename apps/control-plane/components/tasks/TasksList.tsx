@@ -7,7 +7,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
+import { Button, InlineAlert, Menu, ROW_LAYOUTS, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
@@ -18,7 +18,7 @@ import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, pushFilters, readFilters, writeFilters } from "@/lib/filter-params";
 import { matching, specOf } from "@/lib/pages/list-spec";
 import { DUE_GROUPS, groupOf, groupsByDate, priorityWords, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, inWords, isRefused } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { dateInZone } from "@/lib/zone-time";
 import { TaskBoard } from "./board/TaskBoard";
@@ -26,6 +26,9 @@ import { CreateTask } from "./create/CreateTask";
 import { TASK } from "./task/TaskPanel";
 
 const SHAPE = { view: one(["list", "board"], "list"), group: one([...TASK_GROUPS, NONE]) };
+
+/** The titles of all groups stand under each other, also beside a long key: 12px of the mono font are 7.2px wide. */
+const columnsFor = (rows: readonly Task[]) => ({ ...ROW_LAYOUTS.task, key: Math.min(160, Math.max(96, ...rows.map((t) => Math.ceil((t.key ?? t.id).length * 7.2)))) });
 
 const fileOf = (t: Task) => `content/${t.path}`;
 
@@ -54,7 +57,7 @@ function Unreadable({ view, board, query }: { view: TasksView; board: boolean; q
   const broken = view.rows.filter((t) => t.broken);
   // Whether it answers to them or not, it has no column on the board.
   if (!broken.length || !board && matching(filters, readFilters(specOf(filters), query), broken).length) return null;
-  const sources = broken.map((t) => ({ name: fileOf(t), reason: `${t.broken}. Its project, owner and status are not known. Repair the file by hand.` }));
+  const sources = broken.map((t) => ({ name: fileOf(t), reason: `${inWords(t.broken!)}. Its project, owner and status are not known. ${isRefused(t.broken) ? "Check the file" : "Repair the file by hand"}.` }));
   return <InlineAlert tone="partial" text={`${counted(broken.length, "task file")} can't be read: ${firstNames(sources.map((s) => s.name))}`} sources={sources} />;
 }
 
@@ -105,7 +108,7 @@ export function TaskRows({ view, task, project, above }: { view?: Loading<TasksV
     <ListPage<TasksView>
       view={view}
       noun={["task", "tasks"]}
-      layout="task"
+      layout={(_, found) => columnsFor(found)}
       fields={(read) => taskFields(read, board)}
       fixed={project ? { project } : undefined}
       events={project ? "/api/projects/events" : "/api/roadmaps/events"}
