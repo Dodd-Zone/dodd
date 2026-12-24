@@ -520,7 +520,8 @@ async function main() {
   await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
   // The folder is listed for the dates here and for the counts, before the questions are read.
   await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 3, 0);
-  await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 1, 0);
+  // It is looked at first for the kept list, then to read it.
+  await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 2, 0);
 
   closeContentWatchers();
   closeNameWatchers();

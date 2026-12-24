@@ -210,6 +210,17 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   check("claude search finds the session", f.length === 1 && f[0].matchCount > 0, f);
 }
 {
+  // The tag that Claude Code writes around a pasted text is no part of a title.
+  const home = path.join(tmp, "claude-pasted");
+  const PASTED = "c1aude00-0000-4000-8000-000000000100";
+  fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
+  fs.writeFileSync(path.join(home, "projects", "C--work", `${PASTED}.jsonl`), jsonl([
+    { type: "user", sessionId: PASTED, cwd: workDir, timestamp: cts(1), message: { role: "user", content: '<pasted_content id="a1">The ibis export stops after ten rows</pasted_content id="a1"> Find out why' } },
+  ]));
+  const labels = [["--all"], ["--tree"]].map((args) => run("claude-sessions.cjs", args, { CLAUDE_CONFIG_DIR: home }).json).map((r) => (r?.rows ?? r)?.[0]?.label);
+  check("claude: a title without the tag of a paste", labels.every((label) => label === "The ibis export stops after ten rows Find out why"), labels);
+}
+{
   // A genuine conversation of two lines: the list read and the transcript search must both keep it.
   const SHORT = "c1aude00-0000-4000-8000-000000000002";
   fs.writeFileSync(path.join(proj, `${SHORT}.jsonl`), jsonl([
