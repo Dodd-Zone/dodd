@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { ColourField, Field, FormRow, FormSection, Select, Textarea, TextField } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { useDraft } from "@/components/page/use-draft";
 import { toast } from "@/components/shell/ToastHost";
 import type { PageView } from "@/lib/pages/page-view";
@@ -64,7 +64,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   }
 
   const stored = draftOf(form);
-  const { values, set, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
+  const { values, set, theirs, bar } = useDraft(stored, NAMES, save, { keep: typedFor(project.key) });
   const change = (name: keyof Draft, value: string) => {
     setWrong(({ [name]: _, ...rest }) => rest);
     set(name, value);
@@ -87,6 +87,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
             <Field {...field("name", "Name")} help={may("name") ? undefined : "It can't change now"}><TextField {...text("name")} maxLength={80} readOnly={!may("name")} /></Field>
           </FormRow>
           <Field {...field("description", "Description")}><Textarea {...text("description")} maxLength={file ? 4000 : 500} readOnly={!may("description")} /></Field>
+          <SavedNow show={theirs.includes("description")} label="The description as it is saved now" text={stored.description} />
           {may("aliases") ? (
             <Field {...field("alias", "Add another name")} help={`Tasks filed under another name are its tasks, too.${aliases.length ? ` So far: ${aliases.join(", ")}.` : ""} A saved name stays.`}><TextField {...text("alias")} maxLength={120} /></Field>
           ) : aliases.length ? <Field label="Other names" help="They can't change now"><TextField value={aliases.join(", ")} readOnly /></Field> : null}

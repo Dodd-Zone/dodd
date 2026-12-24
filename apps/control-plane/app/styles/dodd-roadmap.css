@@ -99,10 +99,10 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   .dodd-roadmap[data-panel] > [data-part='list'] > .dodd-toolbar { margin-top: 0; padding-top: var(--dodd-space-sm); box-shadow: none; }
   .dodd-roadmap[data-panel] :is(.rp-streams, .rp-stream, .rp-phase) { scroll-margin-top: calc(var(--toolbar-height, 0px) + var(--dodd-space-md)); }
 }
-/* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
+/* As the count of a list: in a narrow place the search field needs the room, and the total stands under the open filters. */
 @container (max-width: 480px) {
   .rp-total { display: none; }
-  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: inline; }
+  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: block; order: 2; flex: 1 0 100%; }
 }
 /* A step's links are a thumb's size on a touch screen, and the row of one line stays as high as the others. */
 @container (min-width: 751px) {

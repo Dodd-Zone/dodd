@@ -140,9 +140,14 @@ body:has(.dodd-page) > ul[role='listbox'] > [data-active] { background: var(--do
   .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom-color: transparent; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
-  /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a
+  /* Beside "Filters" and the page's button little room is left to type in and to read: the search takes the line while it has focus or words in it. It shrinks a
      moment later, so that a press on what moved still lands. In the Library, whose button comes and goes with what is found, it always does:
      a button that arrives while somebody types must not move the rows. */
   .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
-  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search']:focus-within { flex-basis: 100%; transition: none; }
+  .dodd-page :is([data-list='documents'] .dodd-toolbar, .dodd-toolbar:has([data-part='end'] button)) > [data-part='tools'] > [data-part='search']:is(:focus-within, :has(input:not(:placeholder-shown))) { flex-basis: 100%; transition: none; }
+}
+/* The narrowest phones: there "Filters" alone leaves too little. */
+@container (max-width: 344px) {
+  .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { transition: flex-basis 0s 300ms; }
+  .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search']:is(:focus-within, :has(input:not(:placeholder-shown))) { flex-basis: 100%; transition: none; }
 }

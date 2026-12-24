@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, FormSection, InlineAlert, Select, Skeleton, TextLink } from "@dodd/ui";
-import { DraftBar } from "@/components/page/DraftBar";
+import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { hasDraft, useDraft } from "@/components/page/use-draft";
 import { useNewest } from "@/components/page/use-newest";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
@@ -22,7 +22,7 @@ import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-vi
 import { counted, firstNames } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { useTyped } from "@/lib/typed-text";
-import { changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
+import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
 import { KEPT, saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
@@ -165,7 +165,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     return draftOf(answer.settings);
   }
 
-  const { values, set, dirty, moved, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
+  const { values, set, dirty, moved, theirs, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
   // What was typed here is what is stored, apart from the keys of new entries: an answer that nobody waited for. Nothing is unsaved then.
   useEffect(() => {
     const there = draftOf(settings);
@@ -182,6 +182,10 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
     return (
       <>
         <Entries list={name} rows={rows} made={made} saved={settings} counts={counts?.[name] ?? null} wrong={wrong[name]} onChange={(next) => change(name, textOfRows(next))} />
+        <SavedNow
+          show={theirs.includes(name)} label={`The ${NAMES[name]} as they are saved now`}
+          text={name === "statuses" ? settings.statuses.map((s) => `${s.label} · ${CATEGORY[s.category]}`).join("\n") : settings.priorities.map((p) => p.label).join("\n")}
+        />
         <Strays list={name} settings={settings} unknown={(name === "statuses" ? usage?.unknownStatuses : usage?.unknownPriorities) ?? []} onSaved={setNow} />
       </>
     );
@@ -203,6 +207,7 @@ function SettingsForm({ page, usage: read, children }: { page: Readable; usage: 
               />
             </span>
           ) : <EmptyState text="There is no project yet" action={<TextLink as={Link} href="/projects" label="Projects" />} />}
+          <SavedNow show={theirs.includes("defaultProject")} label="The default project as it is saved now" text={settings.projects.find(({ key }) => key === settings.defaultProject)?.name ?? "No project"} />
         </FormSection>
       </section>
       {children}

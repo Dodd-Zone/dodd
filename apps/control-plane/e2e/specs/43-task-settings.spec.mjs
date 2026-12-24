@@ -172,7 +172,18 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await none();
   await todo.fill("Thrown away");
   await says(page, "Unsaved: Next in line renamed to Thrown away");
-  await button(page, "Discard").press("Enter");
+  // After Discard the focus is on the page, to be seen: in the field, and where that is gone, in its list.
+  const at = async (name) => {
+    await button(page, "Discard").press("Enter");
+    await eventually(async () => assert.equal(await focused(page), name));
+    assert.ok(await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; }), `${name} is in the window`);
+  };
+  await at("Status name");
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Not this one");
+  await says(page, /^Unsaved: /);
+  await at("Priority name");
+  assert.equal(await names(page, "Priority").count(), 4);
   await none();
 });
 
@@ -185,7 +196,12 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   await save(page);
   await says(page, "The statuses changed elsewhere since you began");
   assert.equal(read(FILE), theirs, "nothing is replaced before somebody has seen it");
-  await form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: /Review|Keep/ }).press("Enter");
+  const inBar = (name) => form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name });
+  const theirList = form(page).locator("pre").getByText("Review · Running");
+  assert.deepEqual([await theirList.isVisible(), await inBar("Discard mine").isVisible()], [true, true]);
+  await inBar("Keep mine").press("Enter");
+  await says(page, "Saving puts yours in the place of what was changed elsewhere");
+  assert.deepEqual([await theirList.isVisible(), await names(page, "Status").nth(1).inputValue()], [true, "Next"], "both stay until one is saved");
   await save(page);
   await saved(/label: Next/);
   assert.match(read(FILE), /label: Review/, "a status that was added elsewhere is not removed");

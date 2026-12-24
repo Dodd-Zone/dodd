@@ -222,7 +222,10 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await notes(page).press("Control+s");
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   assert.match(file("ATLAS-154"), /Their words/);
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await bar(page).getByText("Saving replaces the text of the notes “Their words.").waitFor();
+  assert.deepEqual([await panel(page).locator("pre").getByText("Their words.").isVisible(), await notes(page).inputValue()], [true, "My own words"], "both stay until one is saved");
   await notes(page).press("Control+s");
   await eventually(() => assert.match(file("ATLAS-154"), /My own words/));
   await button(page, "Edit").waitFor();

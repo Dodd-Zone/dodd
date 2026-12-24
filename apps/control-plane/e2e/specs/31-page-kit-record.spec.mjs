@@ -281,7 +281,8 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   assert.equal((await (await page.request.get(`${base}${FROM}?id=${id}`)).json()).note, "From another window", "nothing was replaced unseen");
   assert.equal(await note(page).inputValue(), "Mine");
   assert.equal(await save.count(), 0, "it can't be saved before it was looked at");
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
 
   // Gone meanwhile: what was typed is still there, and the panel says what happened.
@@ -398,7 +399,7 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
   await save.press("Enter");
   await bar(page).getByText("The note is now “From another window”").waitFor();
-  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
   await note(page).fill("Mine after all");
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");
