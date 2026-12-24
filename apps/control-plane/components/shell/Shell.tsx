@@ -11,7 +11,8 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { RefreshHost } from "@/components/page/use-refresh";
+import { holdPages, pagePressed } from "@/components/page/page-asks";
+import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
@@ -34,6 +35,8 @@ import { singleKeyAllowed } from "@/lib/shortcuts";
 
 // As early as this code runs, so that a report's technical details can name what failed (lib/page-errors.ts).
 installPageErrors();
+// RefreshHost, in the frame below, does the reading.
+holdPages(() => refreshWhenBack({ refresh: () => {} }));
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
 const PENDING_GIVE_UP_MS = 15_000;
@@ -161,6 +164,7 @@ function ShellInner({
       // Only dashboard pages: an /api/ download or a file link never "arrives".
       if (!activeDestinationId(nav, url.pathname)) return;
       setPending({ path: url.pathname + url.search, from: window.location.href });
+      pagePressed(url);
     };
     // Capture phase: next/link calls preventDefault on its own click, so a
     // bubbling listener would see every in-app link as already handled.

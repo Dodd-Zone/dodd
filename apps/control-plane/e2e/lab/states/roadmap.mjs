@@ -61,7 +61,7 @@ export const P13 = {
     },
     offline: {
       act: async ({ page: at, ctx }) => { await ctx.setOffline(true); await at.getByRole("button", { name: "Refresh pull request states" }).click(); },
-      expect: "Could not refresh the pull request states: the dashboard did not answer. What you see is from before.",
+      expect: "Could not refresh the pull request states: Dodd isn't answering. If it doesn't come back in a minute, start Dodd again. What you see is from before.",
     },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

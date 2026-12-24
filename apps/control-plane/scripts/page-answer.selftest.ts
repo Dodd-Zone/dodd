@@ -58,6 +58,7 @@ void (async () => {
   Object.assign(globalThis, { __webpack_require__: Object.assign(() => parts, { u: () => "" }), __next_require__: () => parts });
 
   const React = here(OWN.react);
+  Object.assign(globalThis, { React }); // the kit is written for the JSX of the bundler
   const { createRoot } = here(OWN["react-dom/client"]);
   const { default: AppRouter } = here(next("client/components/app-router"));
   const { createMutableActionQueue, publicAppRouterInstance: router } = here(next("client/components/app-router-instance"));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { whyNot } from "@/components/page/away";
 import type { TextHits } from "@/lib/pages/library-fields";
 import { answeredWith } from "@/lib/pages/words";
 
@@ -24,7 +25,7 @@ export function useTextHits(typed: string, read: unknown): { hits?: TextHits; fa
         const { ids } = (await r.json()) as { ids: string[] };
         setAnswer({ term, hits: { term, ids: new Set(ids) } });
       } catch (e) {
-        if (!stop.signal.aborted) setAnswer((before) => ({ ...before, term, failed: e instanceof TypeError ? "The dashboard did not answer." : (e as Error).message }));
+        if (!stop.signal.aborted) setAnswer((before) => ({ ...before, term, failed: whyNot(e) }));
       }
     }, TYPING_MS);
     return () => {

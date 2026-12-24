@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef } from "react";
 import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
+import { notKnown } from "@/components/page/away";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, reasonOf, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -43,7 +44,7 @@ async function send(record: InboundRecord, archived: boolean, previous: Entry = 
  *  Without an answer the task may be there, so that one doesn't say that none was made. */
 async function makeTask(record: InboundRecord): Promise<{ task: { id: string; key: string | null; href: string }; created: boolean }> {
   const res = await fetch("/api/inbound/promote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: record.id }) }).catch(() => {
-    throw new Error("The dashboard did not answer, so the task may or may not be there. Check the connection, then open the record again.");
+    throw new Error(notKnown("It isn't known whether the task was made.", "Then open the record again."));
   });
   const answer = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; task?: { id: string; key: string | null; href: string }; created?: boolean };
   if (res.ok && answer.task) return { task: answer.task, created: Boolean(answer.created) };

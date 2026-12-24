@@ -213,7 +213,7 @@ test("a settings file that can't be used is not the same as a broken project fil
 // Row 10 of the finds: a Restore that failed said nothing.
 test("a failed Restore says why", () => {
   assert.equal(whyNotRestored(new ApiError("a task T-0001 already exists; remove or rename it first", 409)), "It was not restored: a task T-0001 already exists; remove or rename it first.");
-  assert.match(whyNotRestored(new TypeError("Failed to fetch")), /^The dashboard did not answer, so it is not known/);
+  assert.match(whyNotRestored(new TypeError("Failed to fetch")), /^It isn't known whether it was restored\. Dodd isn't answering\./);
   assert.match(whyNotRestored(new ApiError("No task T-0001", 404)), /not in the trash any more/);
   assert.match(whyNotRestored(undefined), /gave no reason/);
   assert.equal(whyNotRestored(new ApiError("EACCES: permission denied, rename 'C:\\w\\a' -> 'C:\\w\\b'", 409)), "It was not restored: the system does not allow it (EACCES).", "without a path");

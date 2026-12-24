@@ -4,6 +4,7 @@
 
 import { useRef, useState } from "react";
 import { Button, Field, PathPicker } from "@dodd/ui";
+import { whyNot } from "@/components/page/away";
 import { listFolder, type FsListing } from "@/lib/tasks-client";
 
 export function PathsField({ label, help, error, foldersOnly, value, onChange }: { label: string; help?: string; error?: string; foldersOnly?: boolean; value: readonly string[]; onChange: (paths: string[]) => void }) {
@@ -19,7 +20,7 @@ export function PathsField({ label, help, error, foldersOnly, value, onChange }:
       const found = await listFolder(folder);
       if (mine === asked.current) setListing(found);
     } catch (err) {
-      if (mine === asked.current) setFailed(err instanceof TypeError ? "The dashboard did not answer" : (err as Error).message);
+      if (mine === asked.current) setFailed(whyNot(err));
     }
   };
   return (

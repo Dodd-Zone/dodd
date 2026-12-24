@@ -22,10 +22,10 @@ import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { WORK_SCOPES } from "@dodd/tasks/selectors";
 import { filterHref, many, one, projectFilter, readFilters, text, writeFilters } from "../lib/filter-params";
 import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/old-addresses";
-import { closeDetail, useDetailParam, withoutParam } from "../lib/use-detail-param";
 
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
+const { closeDetail, useDetailParam, withoutParam } = await import("../lib/use-detail-param");
 const { Inspector } = await import("../components/ui/Inspector");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");

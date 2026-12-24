@@ -4,6 +4,7 @@
 // Pinned by scripts/task-settings-form.selftest.ts.
 
 import { CATEGORIES } from "@dodd/tasks/derive";
+import { notKnown } from "@/components/page/away";
 import { counted, inWords } from "@/lib/pages/words";
 import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskMove, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
 
@@ -251,7 +252,7 @@ export const unusable = (settings: LoadedSettings): string | null => (settings.e
 
 /** Why a restore failed, for its row. */
 export function whyNotRestored(error: unknown): string {
-  if (error instanceof TypeError) return "The dashboard did not answer, so it is not known whether it was restored. Look again before you try once more.";
+  if (error instanceof TypeError) return notKnown("It isn't known whether it was restored.", "Then look again before you try once more.");
   if (error instanceof ApiError && error.status === 404) return "It is not in the trash any more. Somebody may have restored it already.";
   const why = (error instanceof Error && inWords(error.message)) || "the dashboard gave no reason";
   return `It was not restored: ${why.replace(/\.$/, "")}.`;

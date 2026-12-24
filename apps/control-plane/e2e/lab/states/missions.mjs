@@ -42,7 +42,7 @@ export const P10 = {
       act: async ({ page }) => { await page.route("**/api/missions/move", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })); await hold(page); },
       expect: "Could not change the status: The file is locked",
     },
-    offline: { url: open, act: async ({ page, ctx }) => { await status(page).waitFor(); await ctx.setOffline(true); await hold(page); }, expect: ["Could not change the status: The dashboard did not answer", "Checkpoints by stream"] },
+    offline: { url: open, act: async ({ page, ctx }) => { await status(page).waitFor(); await ctx.setOffline(true); await hold(page); }, expect: ["Could not change the status: Dodd isn't answering.", "Checkpoints by stream"] },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };
@@ -89,7 +89,7 @@ export const P11 = {
     "task-open": { act: async ({ page }) => { await page.locator("#waiting").getByText("Should failed payouts").waitFor(); await settled(page); await page.locator("#tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).click(); }, expect: (page) => page.locator(".dodd-over > .dodd-panel[data-state='ready']") },
     "status-fails": failing,
     "change-fails": failing,
-    offline: { act: async ({ page, ctx }) => { await page.locator(".dodd-record-header").getByRole("combobox").waitFor(); await ctx.setOffline(true); await holdOwn(page); }, expect: "Could not change the status: The dashboard did not answer" },
+    offline: { act: async ({ page, ctx }) => { await page.locator(".dodd-record-header").getByRole("combobox").waitFor(); await ctx.setOffline(true); await holdOwn(page); }, expect: "Could not change the status: Dodd isn't answering." },
     "no-roadmap": { url: "/missions/office-move", expect: "None yet. A checkpoint is a step in a roadmap stream that names this mission." },
     "files-unreadable": { change: ({ put }) => put(TEXT, "---\ntitle: [\n---\n"), expect: ["Some of this mission can't be read", "It can't be read."] },
     "waiting-unreadable": { before: (page) => page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })), expect: ["Some of this page can't be read: what waits for you and which agents work", FIRST] },

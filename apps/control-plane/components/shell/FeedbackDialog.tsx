@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { Button, ChoiceChips, Dialog, Field, FileButton, InlineAlert, InlineConfirm, Textarea } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
+import { notKnown } from "@/components/page/away";
 import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
@@ -76,7 +77,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
   const [context, setContext] = useState<DetailsFrom | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<{ why: string; advice: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const happened = useRef<HTMLTextAreaElement>(null);
@@ -203,7 +204,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
       if (res.status === 500) advice = " Check that the workspace folder can be written, then try again.";
     } catch {
       unknown = true;
-      why = "The dashboard did not answer, so it is not known whether the report was kept.";
+      why = "It isn't known whether the report was kept.";
     }
     sending.current = false;
     setBusy(false);
@@ -218,8 +219,8 @@ export function FeedbackDialog({ from, nav, onClose }: {
       toast("Feedback kept", to ? { action: { label: "Open", onSelect: () => leave(() => router.push(to)) } } : {});
       return;
     }
-    if (shown.current) setFailed({ why, advice });
-    else toast(`${unknown ? why : `Feedback was not kept: ${why}`}${advice} Your text is still in Feedback.`, { tone: "error" });
+    if (shown.current) setFailed(unknown ? notKnown(why, "", true) : `${why} Your text is still here.${advice}`);
+    else toast(`${unknown ? notKnown(why) : `Feedback was not kept: ${why}${advice}`} Your text is still in Feedback.`, { tone: "error" });
   };
 
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
@@ -243,7 +244,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
       onClose={onClose}
       footer={
         <>
-          {failed ? <InlineAlert tone="error" text={`${failed.why} Your text is still here.${failed.advice}`} /> : null}
+          {failed ? <InlineAlert tone="error" text={failed} /> : null}
           <div data-part="buttons">
             {(isTyped(draft) || picture) && !busy ? (
               <InlineConfirm

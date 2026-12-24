@@ -216,7 +216,7 @@ flow("settings.refused", desktop, async ({ page, go }) => {
   await name.fill("Invoice tax rules");
   await page.route("**/api/projects/NOVA/settings", (route) => route.abort());
   await press(page, "Save changes");
-  await says(bar(page), /The dashboard did not answer/);
+  await says(bar(page), /Dodd isn't answering\. What you typed is still here\./);
   assert.equal(await name.inputValue(), "Invoice tax rules");
   await page.unroute("**/api/projects/NOVA/settings");
   await press(page, "Retry");
@@ -464,7 +464,7 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   await page.route("**/app/grants", (route) => route.abort());
   await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
   await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
-  await says(access, /it is not known whether this was saved/);
+  await says(access, /It isn't known whether this was saved\. Dodd isn't answering\./);
   await page.unroute("**/app/grants");
 
   // What is granted can't be read: nothing can be granted from here.

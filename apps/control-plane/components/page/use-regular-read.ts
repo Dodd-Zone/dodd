@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { untilBack } from "./page-asks";
 import { sameDashboard } from "./use-refresh";
 
 /**
  * Reads a page again every `everyMs` while somebody can see it, and when they come back to it, for a page that also shows what no
  * event stream tells of. As every read that nobody asked for, it first asks whether the same dashboard answers. `retry` was pressed, so
- * it reads from a new build, too, but not without an answer: Next would leave the page, and what was read before would be gone.
+ * it reads from a new build, too. Without an answer a message says so, and it reads when the dashboard is back.
  * `asking` is on from the press until the refresh begins.
  */
 export function useRegularRead(asOf: string | undefined, refresh: () => void, everyMs: number): { asking: boolean; retry: () => void } {
@@ -33,6 +34,7 @@ export function useRegularRead(asOf: string | undefined, refresh: () => void, ev
     setAsking(true);
     const answers = await fetch("/api/health?scope=web", { cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
     if (answers) latest.current();
+    else void untilBack().then(() => latest.current());
     setAsking(false);
   }, []);
   return { asking, retry };

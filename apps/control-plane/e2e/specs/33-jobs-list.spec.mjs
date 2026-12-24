@@ -337,7 +337,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
 
     await page.context().setOffline(true);
     await button(page, "Save").press("Enter");
-    await panel(page).getByText(/Could not save.*The dashboard did not answer/).waitFor();
+    await panel(page).getByText(/Could not save.*Dodd isn't answering/).waitFor();
     await page.context().setOffline(false);
     await kept("after a save that failed");
     // Somebody else wrote one meanwhile: it is not replaced unseen.
@@ -394,7 +394,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     assert.deepEqual([new URL(page.url()).pathname, query(page), await cron.inputValue()], ["/system", "?job=session-index", "*/20 * * * *"]);
     await page.context().setOffline(true);
     await part(page, "Schedule").getByRole("button", { name: "Save", exact: true }).press("Enter");
-    await part(page, "Schedule").getByText("The dashboard did not answer.").waitFor();
+    await part(page, "Schedule").getByText("Dodd isn't answering.").waitFor();
     await page.context().setOffline(false);
     assert.equal(await cron.inputValue(), "*/20 * * * *", "after a save that failed");
     await part(page, "Schedule").getByRole("button", { name: "Cancel" }).press("Enter");
@@ -600,7 +600,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await page.route("**/api/jobs/pause", unanswered);
     await button(page, "Pause all jobs").press("Enter");
     await button(page, "Pause all").press("Enter");
-    await page.getByText("The jobs could not be paused. The dashboard did not answer.").waitFor();
+    await page.getByText("The jobs could not be paused. Dodd isn't answering.").waitFor();
     await page.unroute("**/api/jobs/pause", unanswered);
     await button(page, "Pause all jobs").press("Enter");
     await write(() => button(page, "Pause all").press("Enter"));
@@ -848,7 +848,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   const focus = () => eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("data-part")), "run"));
   await page.route(reading, (route) => route.abort());
   await go(atNoon(`?job=content-health&run=${old}`));
-  await run.getByText("The run can't be read. The dashboard did not answer.").waitFor();
+  await run.getByText("The run can't be read. Dodd isn't answering.").waitFor();
   await page.unroute(reading);
   await run.getByRole("button", { name: "Retry" }).press("Enter");
   await run.getByText("The index is locked by another process").waitFor();
@@ -891,7 +891,7 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   runs.raw.prepare("UPDATE job_runs SET status = 'success', ended_at = started_at WHERE id = ?").run(going.id);
   await page.route(reading, (route) => route.abort());
   await minute(page);
-  await run.getByText("The log can't be read. The dashboard did not answer.").waitFor();
+  await run.getByText("The log can't be read. Dodd isn't answering.").waitFor();
   assert.match(await text(run), /^Run of /, "the run stays");
   await page.unroute(reading);
   await run.getByRole("button", { name: "Retry" }).press("Enter");

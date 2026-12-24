@@ -116,7 +116,7 @@ flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, sh
     for (const answer of [(route) => route.abort(), (route) => route.fulfill({ status: 502, body: "Bad gateway" })]) {
       await page.route(at, answer);
       await again();
-      await panel(page).getByRole("alert").filter({ hasText: "The dashboard did not answer. Check the connection, then try again." }).waitFor();
+      await panel(page).getByRole("alert").filter({ hasText: "Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." }).waitFor();
       assert.equal(await panel(page).getByText("Not rejected.").count(), 0);
       await page.unroute(at);
     }

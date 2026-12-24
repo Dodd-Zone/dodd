@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Field, FormSection, InlineAlert, InlineConfirm, Select } from "@dodd/ui";
 import type { LoadedSettings } from "@dodd/tasks";
+import { notKnown, whyNot } from "@/components/page/away";
 import { forgetDraft } from "@/components/page/use-draft";
 import { toast } from "@/components/shell/ToastHost";
 import { saveSettings } from "@/components/tasks/settings/save-settings";
@@ -38,6 +39,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
   async function remove() {
     setBusy(true);
     setError(null);
+    let sent = false;
     try {
       const res = await fetch("/api/tasks/settings", { cache: "no-store" });
       const { settings } = (await res.json()) as { settings: LoadedSettings };
@@ -46,6 +48,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       const rest = { projects: projects.filter((p) => p.key !== key), defaultProject: defaultProject === key ? undefined : defaultProject, statuses, priorities };
       // "" clears the label, also when this save finishes one that was cut short.
       const names = Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal?.key ?? ""]));
+      sent = true;
       const { moved, notMoved } = await saveSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
       // A save goes through also when a task could not be moved: the answer names it.
       if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
@@ -56,13 +59,13 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
         toast(`${name} was removed.${tasks && goal ? ` It is not known whether ${tasks === 1 ? "its task" : `all of its ${tasks} tasks`} moved to ${goal.name}: look in Tasks for what is still under ${name} or ${key}.` : ""}`, tasks && goal ? { tone: "error" } : undefined);
         return left();
       }
-      setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
+      setError(sent && err instanceof TypeError ? notKnown("It isn't known whether the project was removed.", "Then look in Projects.") : `The project was not removed. ${whyNot(err)}`);
       setBusy(false);
     }
   }
   return (
     <FormSection title="Remove project" note="It goes out of the task settings. Its missions and roadmaps keep its key.">
-      {error ? <InlineAlert tone="error" text={`The project was not removed. ${error}`} /> : null}
+      {error ? <InlineAlert tone="error" text={error} /> : null}
       {tasks ? <Field label={`${them} to`}><Select options={[NOWHERE, ...others.map((p) => ({ value: p.key, label: p.name, recordKey: p.key }))]} value={to} onValueChange={setTo} disabled={busy} /></Field> : null}
       <InlineConfirm
         question={`Remove ${name}?${tasks ? ` ${them} to ${goal?.name ?? "no project"}.` : ""}${standard ? " New tasks then have no default project." : ""}`} confirmLabel="Remove" tone="destructive" record={to}

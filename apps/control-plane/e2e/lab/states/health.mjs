@@ -40,7 +40,7 @@ export const P24 = {
     one: { write: (kit) => { sound(kit); mission("ATLAS payments", "Text.", "nonsense")(kit); }, expect: STATUS, never: LINKS },
     many: { url: at("wiki-links"), change: mission("ATLAS payments", Array.from({ length: 207 }, (_, i) => `[[gone-${i + 1}]]`).join("\n")), expect: panel("The first 200 are shown, 7 more are not.") },
     "change-fails": "not on this page: nothing is changed here",
-    offline: { act: async ({ page, ctx }) => { await ctx.setOffline(true); await page.getByRole("link", { name: UNREAD }).press("Enter"); }, expect: "The dashboard did not answer", never: "This check can't be read" },
+    offline: { act: async ({ page, ctx }) => { await ctx.setOffline(true); await page.getByRole("link", { name: UNREAD }).press("Enter"); }, expect: "Dodd isn't answering. If it doesn't come back in a minute, start Dodd again.", never: "This check can't be read" },
     "read-only": "not on this page: nothing is changed here",
   },
 };

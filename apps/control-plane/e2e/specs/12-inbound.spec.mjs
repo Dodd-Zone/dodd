@@ -74,7 +74,7 @@ flow("inbound.task", { server: "rw" }, async ({ page, phone, go }) => {
     [{ status: 409, json: { error: "Review requests can't be read.", reason: "unreadable" } }, "No task was made: Review requests can't be read."],
     [{ status: 403, json: { error: "Only the dashboard's own page makes a task from an Inbound item." } }, "No task was made: Only the dashboard's own page"],
     [{ status: 404, json: { error: "That item isn't loaded." } }, "No task was made: Review requests no longer sends this record"],
-    [null, "The dashboard did not answer, so the task may or may not be there."],
+    [null, "It isn't known whether the task was made. Dodd isn't answering."],
   ]) {
     await page.route("**/api/inbound/promote", (route) => (answer ? route.fulfill(answer) : route.abort()), { times: 1 });
     await settled(page);
