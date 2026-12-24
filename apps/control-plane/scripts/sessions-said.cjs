@@ -38,7 +38,7 @@ function textBlocks(content) {
 }
 
 /** What the person typed on a user line: `{ text }`, `{ text, command: true }`
- *  for a slash command and for a shell command typed with "!", or null when
+ *  for a slash command, with `shell: true` for one typed with "!", or null when
  *  it is not something they typed (tool results, meta lines, local command
  *  output). */
 function claudeTyped(obj) {
@@ -46,6 +46,10 @@ function claudeTyped(obj) {
   const raw = textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '').trim();
   if (!raw) return null;
   if (/^\[Request interrupted by user[^\]]*\]$/.test(raw)) return null;
+  // A shell command, and what it printed, whatever tags stand in them.
+  const shell = /^<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/.exec(raw);
+  if (shell && shell[1]) return { command: true, shell: true, text: `! ${shell[1]}` };
+  if (/^<bash-/i.test(raw)) return null;
   // A slash command the person ran shows as the command, before the noise
   // check (whose prefixes include the command tags).
   const cmd = raw.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
@@ -54,8 +58,6 @@ function claudeTyped(obj) {
     const a = argsM ? argsM[1].trim() : '';
     return { command: true, text: a ? `${cmd[1]} ${a}` : cmd[1] };
   }
-  const shell = /^<bash-input>\s*([\s\S]*?)\s*<\/bash-input>/.exec(raw);
-  if (shell && shell[1]) return { command: true, text: `! ${shell[1]}` };
   if (isLocalEcho(raw) || !isCleanContent(raw, false)) return null;
   return { text: raw };
 }

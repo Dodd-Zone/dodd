@@ -171,12 +171,21 @@ export class SessionReaderTimeout extends Error {}
 const SLOW_MS = 10 * 60_000;
 const SLOW_AGAIN_MS = 30_000;
 const slowReaders = new Map<string, { at: number; asked: boolean }>();
+/** What each list of one agent said last, by the home and the arguments: for while its reader is slow. */
+const lastLists = new Map<string, ScriptResult>();
+/** Arguments can be the words of a search, so only the newest few are kept. */
+const KEPT = 20;
+function keep<T>(kept: Map<string, T>, key: string, value: T): void {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+}
 /** `read`, or at once SessionReaderTimeout while the last one with this key was too slow. */
 async function unlessSlow<T>(key: string, read: () => Promise<T>): Promise<T> {
   const run = () => read().then(
     (found) => { slowReaders.delete(key); return found; },
     (err) => {
-      if (err instanceof SessionReaderTimeout) slowReaders.set(key, { at: Date.now(), asked: false });
+      if (err instanceof SessionReaderTimeout) keep(slowReaders, key, { at: Date.now(), asked: false });
       else slowReaders.delete(key);
       throw err;
     });
@@ -329,9 +338,20 @@ export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEO
   if (hit && Date.now() - hit.at < FAST_CACHE_MS) return hit.data;
   let raw: ScriptResult;
   // Who sets a shorter limit waits no longer than that anyway, and says nothing about the reader.
-  const read = (home: string) => {
-    const run = () => runSessionsScript(args, timeoutMs, agent, home, workspaceScoped);
-    return timeoutMs < SCRIPT_TIMEOUT_MS ? run() : unlessSlow(JSON.stringify([agent, home, workspaceScoped, args]), run);
+  const read = async (home: string) => {
+    if (timeoutMs < SCRIPT_TIMEOUT_MS) return runSessionsScript(args, timeoutMs, agent, home, workspaceScoped);
+    const own = JSON.stringify([agent, home, workspaceScoped, args]);
+    try {
+      return await unlessSlow(own, async () => {
+        const rows = await runSessionsScript(args, timeoutMs, agent, home, workspaceScoped);
+        keep(lastLists, own, rows);
+        return rows;
+      });
+    } catch (err) {
+      const before = err instanceof SessionReaderTimeout ? lastLists.get(own) : undefined;
+      if (!before) throw err;
+      return before;
+    }
   };
   if (homes.length === 1) {
     raw = await read(homes[0]);

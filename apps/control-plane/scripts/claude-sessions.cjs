@@ -71,13 +71,11 @@ function flattenContent(content) {
 function isSlashOnly(s) {
   if (/<command-(?:name|message)>/.test(s)) return true;
   if (/^\/[a-zA-Z0-9_:-]+\s*$/.test(s)) return true;
-  // A shell command, as claudeTyped gives it.
-  if (/^! \S/.test(s)) return true;
   return false;
 }
 
 function isGenuineUser(msg) {
-  if (msg.isMeta) return false;
+  if (msg.isMeta || msg.shell) return false;
   const c = msg.content || '';
   if (!c.trim()) return false;
   if (isLocalEcho(c)) return false;
@@ -226,7 +224,7 @@ function pickLabel({ renameLabel, summaryLabel, userMessages }) {
   // Fallbacks. What a shell command printed is never a title.
   userMessages = userMessages.filter((m) => !/^<bash-/i.test(m.content));
   if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
-  if (userMessages.length) return titleOf(((opts.tree && firstMessage(userMessages)) || userMessages[0]).content);
+  if (userMessages.length) return titleOf((((opts.tree || userMessages.some((m) => m.shell)) && firstMessage(userMessages)) || userMessages[0]).content);
   return '(empty session)';
 }
 
@@ -380,12 +378,13 @@ function readTree() {
   return { rows, unreadable: blocked, broken };
 }
 
-/** The text of a user line, for titles: without the blocks the harness injects (a linked session's first message
+/** A user line, for titles: its text without the blocks the harness injects (a linked session's first message
  *  starts with a system-reminder, which became its title). The list over all agents shows a command as it was typed, and every list one of the shell. */
-function userText(obj) {
+function userMessage(obj) {
   const typed = claudeTyped(obj);
-  if (typed && typed.command && (opts.tree || typed.text.startsWith('! '))) return typed.text;
-  return flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+  const shell = !!(typed && typed.shell);
+  const content = typed && typed.command && (opts.tree || shell) ? typed.text : flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
+  return { timestamp: obj.timestamp || null, content, isMeta: !!obj.isMeta, shell };
 }
 
 function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
@@ -423,8 +422,8 @@ function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
     if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.type === 'user' && obj.message) {
-      const c = userText(obj);
-      if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      const said = userMessage(obj);
+      if (said.content) userMessages.push(said);
       const own = obj.isSidechain === true || obj.isCompactSummary ? null : claudeTyped(obj);
       if (own && !own.command) typed = true;
     } else if (obj.type === 'assistant' && obj.message) {
@@ -533,15 +532,16 @@ async function readSessionDeep(filePath, { timeline = false, terms = null, by = 
 
     if (obj.type === 'user' && obj.message) {
       userMessageCount++;
-      const c = userText(obj);
-      if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      const said = userMessage(obj), c = said.content;
+      if (c) userMessages.push(said);
       if (who === null && c && !obj.isMeta) {
         who = startedBy(c);
         // The search leaves a session it is not asked about here, not at the end of the file.
         if (!wantedBy(who, by)) return null;
       }
       if (search) {
-        if (!obj.isMeta) searchChunk(search, 'you', textBlocks(obj.message.content).replace(INJECTED_BLOCKS, ''));
+        const words = said.shell ? c : textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '');
+        if (!obj.isMeta && !/^\s*<bash-/i.test(words)) searchChunk(search, 'you', words);
         if (Array.isArray(obj.message.content)) {
           for (const b of obj.message.content) if (b && b.type === 'tool_result') searchChunk(search, 'tool output', flattenContent(b.content));
         }

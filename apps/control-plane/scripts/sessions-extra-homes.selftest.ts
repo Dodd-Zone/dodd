@@ -204,6 +204,7 @@ async function main() {
       // A reader that runs into its time limit is waited for once. Then the answer comes at once, with what was read before, and the reader is asked beside it.
       const slowReader = async (feed: typeof loadFeed) => {
         const { forgetSessions } = await import("../lib/data/session-list");
+        assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
         await hangingReader(workspace, claudeB, async (asked, later, repair) => {
           const ask = async () => { forgetSessions(); await partly(true); };
           await ask();
@@ -228,6 +229,13 @@ async function main() {
           later(31_000);
           await list();
           await until("the list's reader is asked beside the answer", () => asked(false) === before + 2);
+
+          // What it said before stays, and so it does for the one folder whose reader is slow. A list that was never read lacks that folder.
+          for (let twice = 0; twice < 2; twice++) {
+            later(31_000);
+            assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
+          }
+          assert.deepEqual(await ids("?limit=42"), [ID.onlyA, ID.dup].sort());
 
           repair();
           later(31_000);
