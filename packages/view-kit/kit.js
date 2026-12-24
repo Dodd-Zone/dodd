@@ -449,12 +449,12 @@
   function wait(again) {
     if (resting && !again) return;
     clearTimeout(resting);
-    resting = setTimeout(function () { resting = 0; look(); if (!resting) settle(); }, REST);
+    resting = setTimeout(function () { resting = 0; if (!look()) settle(); }, REST);
   }
-  /** Something may have changed: the frame, or what is in it. */
+  /** Something may have changed: the frame, or what is in it. Says whether it had. */
   function look() {
     var now = measure(), turned = window.innerHeight !== view || window.innerWidth !== width, more = now - height;
-    if (!turned && !more) return;
+    if (!turned && !more) return false;
     if (window.innerWidth !== width) step = held = back = null;
     view = window.innerHeight;
     width = window.innerWidth;
@@ -462,7 +462,7 @@
     low = null;
     if (turned) {
       if (said === "fills") windowHeight = view;
-      if (step && performance.now() - movedAt > REST) return settle();
+      if (step && performance.now() - movedAt > REST) return settle(), true;
     } else {
       movedAt = performance.now();
       steps = 0;
@@ -470,9 +470,11 @@
       if (held === null) say((said === "fills" ? view : said) + more);
     }
     wait(true);
+    return true;
   }
   /** It rests: is its frame right? */
   function settle() {
+    if (step && step.view === view && performance.now() - steppedAt < 1000) return wait(true); // the page hasn't answered yet
     var over = height - view, was = step, to = height, before = low;
     step = null;
     if (was && was.view !== view) {
