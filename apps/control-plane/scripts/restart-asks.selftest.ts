@@ -43,6 +43,10 @@ test("the job that would stop", async () => {
   assert.equal(await runningJob(), null, "nothing ever ran");
   lock(process.pid);
   assert.deepEqual(await runningJob(), { job: "nightly-backup" });
+  const { uptime } = process;
+  process.uptime = () => uptime() - 3600; // on Linux it stands still while the computer sleeps
+  assert.deepEqual(await runningJob(), { job: "nightly-backup" }, "after an hour of sleep");
+  process.uptime = uptime;
   lock(process.pid, now(-3 * 86_400_000));
   assert.equal(await runningJob(), null, "taken before this process began, so by another one with the same number");
   lock(2 ** 22 + 1);

@@ -655,11 +655,23 @@ flow("versions.update-stops-a-job", desktop, async ({ page, go }) => {
   await dialog(page).waitFor({ state: "detached" });
   await press(updateNow(page));
   await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).waitFor();
   answer = { ok: true };
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
+  await alert(page, "An update is running").waitFor();
+  const posts = () => calls.filter((c) => c.startsWith("POST")).map((c) => c.replace("POST /api/install/update ", ""));
+  assert.deepEqual(posts(), ['{"stopMcp":false}', '{"stopMcp":false}', '{"stopMcp":false,"stopping":{"job":"nightly-backup"}}']);
+
+  // Another window started an update while the question was open: the yes follows that one and starts nothing.
+  await go(url());
+  answer = { http: 409, json: { error: "x", running: { job: "nightly-backup" } } };
+  await press(updateNow(page));
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Update now", exact: true }).waitFor();
   status = { state: "upgrading", at: new Date().toISOString() };
   await dialog(page).getByRole("button", { name: "Update now", exact: true }).click();
   await alert(page, "An update is running").waitFor();
-  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['{"stopMcp":false}', '{"stopMcp":false}', '{"stopMcp":false,"stopping":{"job":"nightly-backup"}}'].map((sent) => `POST /api/install/update ${sent}`));
+  assert.equal(posts().length, 4, "asked once more, and no yes was sent");
 });
 
 flow("versions.switch", desktop, async ({ page, go }) => {

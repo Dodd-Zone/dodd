@@ -39,7 +39,7 @@ export async function runningJob(): Promise<RunningJob | null> {
   const { pid, at, job } = held;
   if (!pidAlive(pid)) return null; // what a crash left behind
   const itsOwn = (began: number) => !(began > at + SAME_MS);
-  if (pid === process.pid) return itsOwn(Date.now() - process.uptime() * 1000) ? { job } : null;
+  if (pid === process.pid) return itsOwn(performance.timeOrigin) ? { job } : null;
   const status = readSupervisorStatus(WORKSPACE_ROOT) as { roles: Record<string, { pid?: number | null; startedAt?: string | null }> } | null;
   if (status) {
     const role = Object.values(status.roles).find((r) => r?.pid === pid);

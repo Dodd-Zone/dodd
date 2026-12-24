@@ -29,6 +29,8 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   started an update or a restart already, a press follows that one and starts nothing. See "[An update](#an-update)". **Restart** restarts the dashboard after a question.
   While a job runs that would stop with it, the question names that job ("nightly-backup is still running. Restarting stops it."), and the server restarts only with a yes for
   that job; so does an update. When it can't be read whether a job runs, the question says that. A job started in a terminal goes on, so it is not asked about.
+  An update downloads and prepares first, which can take minutes, and nobody is asked about a job that starts in that time. For a program: `GET /api/install/update?running=1`
+  answers `{ "running": { "job": "nightly-backup" } }` or `null`; without a yes the `POST` answers 409 with the same `running`, and `"stopping": { "job": "nightly-backup" }` is the yes.
 - **Check for releases** runs the `release-check` job through the same trigger as Run now, also while scheduled jobs are paused. A run
   started on Jobs or by the schedule shows here too, and the page is read again when it ends.
 - **Above the rows:** a release that waits, an update that runs, a failed or blocked update with Clear message and, where only the restart failed, Retry restart, a failed

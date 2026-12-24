@@ -38,8 +38,9 @@ const askToStop = (running: RunningJob, by: "restart" | "update") =>
   askConfirm(stopsJob(running, by), by === "restart" ? { title: "Restart Dodd now?", confirmLabel: "Restart now" } : { title: "Update now?", confirmLabel: "Update now" });
 
 /** Starts it. While a job runs that nobody has said yes to, the server refuses and names it: then this asks, and again when another one has
- *  started by then. False: it did not start, and the owner knows why. `yes`: the job that the owner was asked about already. */
-async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean> {
+ *  started by then. False: it did not start, and the owner knows why. What is at work: somebody else started that while the question was
+ *  open, and nothing was started here. `yes`: the job that the owner was asked about already. */
+async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean | AtWork> {
   for (;;) {
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) });
     if (r.ok) return true;
@@ -49,6 +50,8 @@ async function start(by: "restart" | "update", body: object, failed: string, yes
       return false;
     }
     if (!(await askToStop(no.running, by))) return false;
+    const { work } = await ask();
+    if (work) return work;
     yes = no.running;
   }
 }
@@ -156,8 +159,8 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     // The question may have been open for long. It was answered with yes, so opening another page does not stop this look or the start after it.
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    if (!(await start("update", { stopMcp }, "The update did not start"))) return;
-    await follow({ kind: "update", what: [] }, true);
+    const started = await start("update", { stopMcp }, "The update did not start");
+    if (started) await follow(started === true ? { kind: "update", what: [] } : started, true);
   });
 
   const restart = () => only("restarting", "Could not restart", async () => {
@@ -168,8 +171,8 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     if (!ok) return;
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    if (!(await start("restart", { restartOnly: true }, "Could not restart", running))) return;
-    await follow({ kind: "restart", what: [] }, true);
+    const started = await start("restart", { restartOnly: true }, "Could not restart", running);
+    if (started) await follow(started === true ? { kind: "restart", what: [] } : started, true);
   });
 
   const clear = () => only("clearing", "Could not clear the message", async () => {
