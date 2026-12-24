@@ -16,7 +16,7 @@ const fieldsOf = (view: InboundPage | undefined): ListFields<ListedRecord> => ({
   source: pick("Source", Object.fromEntries((view?.sources ?? []).map((s) => [s.id, s.label])), (r) => r.source),
   status: pick("Status", { active: "Active", returned: "Returned", archived: "Archived" }, (r) => (r.state === "archived" ? "archived" : r.state === "returned" ? ["active", "returned"] : "active"), "active"),
   // The sources' own filters, where one has any.
-  ...(view && Object.keys(view.filters).length ? { filter: pick<ListedRecord>("Filter", view.filters, (r) => r.filters) } : {}),
+  ...(view && Object.keys(view.filters).length ? { filter: pick<ListedRecord>("Show", view.filters, (r) => r.filters) } : {}),
 });
 
 export function InboundList({ view }: { view?: Loading<InboundPage> }) {
@@ -25,7 +25,7 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
     <ListPage<InboundPage>
       view={view}
       noun={["record", "records"]}
-      none={(page) => (page.sources.length ? "Nothing arrived" : "No Inbound sources are installed. A module adds one by declaring it under contributes.inbound in its dodd.module.yaml.")}
+      none={(page) => (page.sources.length ? "Nothing arrived" : "No sources are connected yet")}
       fields={fieldsOf}
       layout={{ cells: [80, { width: 88, end: true }], status: 128 }}
       record={record}
@@ -43,7 +43,8 @@ export function InboundList({ view }: { view?: Loading<InboundPage> }) {
       toolbar={(_, __, page) => (page?.partial.length ? { atLeast: true } : {})}
       row={(r, clock) => (
         <Row
-          key={r.id} {...link(r.id)} title={r.title} tags={<Tag label={r.sourceLabel} kind="source" />}
+          // The group's head says the source; a record of a repository says which one.
+          key={r.id} {...link(r.id)} title={r.title} tags={<Tag label={r.repository ?? r.sourceLabel} kind="source" />}
           meta={[
             r.project ? <Tag key="project" label={r.project} /> : null,
             r.time ? <Time key="time" value={r.time} {...clock} format="relative" exact="row" /> : null,
