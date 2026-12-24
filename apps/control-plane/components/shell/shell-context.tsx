@@ -20,6 +20,10 @@ interface ShellUI {
   feedbackFrom: string | null;
   openFeedback: () => void;
   closeFeedback: () => void;
+  // the list of keyboard shortcuts
+  shortcutsOpen: boolean;
+  openShortcuts: () => void;
+  closeShortcuts: () => void;
   // refresh hook — pages register their reload fn; modals fire it after a write
   registerRefresh: (fn: () => void) => void;
   fireRefresh: () => void;
@@ -37,6 +41,7 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const refreshRef = useRef<(() => void) | null>(null);
 
@@ -48,6 +53,9 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
 
   const openFeedback = useCallback(() => setFeedbackFrom(window.location.pathname + window.location.search), []);
   const closeFeedback = useCallback(() => setFeedbackFrom(null), []);
+
+  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
 
   const registerRefresh = useCallback((fn: () => void) => {
     refreshRef.current = fn;
@@ -66,6 +74,9 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     feedbackFrom,
     openFeedback,
     closeFeedback,
+    shortcutsOpen,
+    openShortcuts,
+    closeShortcuts,
     registerRefresh,
     fireRefresh,
   };

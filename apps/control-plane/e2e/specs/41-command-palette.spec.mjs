@@ -54,7 +54,7 @@ flow("palette.commands", {}, async ({ page, phone, go, shot }) => {
   await go("/tasks");
   await open(page, phone);
   await input(page).fill(">");
-  await eventually(async () => assert.equal(await options(page).count(), 4));
+  await eventually(async () => assert.equal(await options(page).count(), 5));
   assert.deepEqual(await groups(page), ["Commands"]);
   // An option is called by what it does: the signs beside it are for the eye.
   await box(page).getByRole("option", { name: "Capture", exact: true }).waitFor();
@@ -68,6 +68,21 @@ flow("palette.commands", {}, async ({ page, phone, go, shot }) => {
   await input(page).fill(">single-key");
   await options(page).filter({ hasText: "Turn single-key shortcuts on" }).click();
   await page.getByText("Single-key shortcuts are on", { exact: true }).waitFor();
+
+  // The list of the keys is a dialog of its own, from the search and by "?".
+  await open(page, phone);
+  await input(page).fill("keyboard shortcuts");
+  await options(page).filter({ hasText: "Keyboard shortcuts" }).click();
+  const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await keys.getByText("Move through a list").waitFor();
+  await keys.getByLabel("Single-key shortcuts").waitFor();
+  await shot("keys");
+  await page.keyboard.press("Escape");
+  await keys.waitFor({ state: "hidden" });
+  await page.keyboard.press("?");
+  await keys.waitFor();
+  await page.keyboard.press("Escape");
+  await keys.waitFor({ state: "hidden" });
 
   await open(page, phone);
   await input(page).fill(">create task");
