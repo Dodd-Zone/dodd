@@ -83,8 +83,8 @@ dependencies of `apps/control-plane` only.
 `pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
 dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
 breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e-1` to `-4` jobs side by side (GitHub-hosted `ubuntu-latest`; about 4 minutes a part with
-the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all four are. It is built on `playwright-core` and Node's test runner, both already in the repo.
+`dashboard-e2e-1` to `-6` jobs side by side (GitHub-hosted `ubuntu-latest`; about 5 to 8 minutes a part with
+the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all six are. It is built on `playwright-core` and Node's test runner, both already in the repo.
 
 It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
 generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free
