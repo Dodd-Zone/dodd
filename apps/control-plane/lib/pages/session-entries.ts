@@ -30,10 +30,34 @@ function asked(text: string, asker: Asker, first: boolean): { name?: string; tex
   return { name: asker === "me" || (asker !== "parent" && !first) ? undefined : ASKER[asker], text };
 }
 
+/** "mcp__<server>__<tool>": the tool says enough here. */
+const toolName = (name: string) => name.split("__").at(-1)!;
+/** What the tools of Claude Code and Codex do. A name that is not here is said as it is. */
+const FILES: Record<string, string> = { Read: "read", Edit: "changed", MultiEdit: "changed", Write: "changed", NotebookEdit: "changed" };
+const DOES: Record<string, string> = { Bash: "ran", PowerShell: "ran", exec_command: "ran", shell: "ran", shell_command: "ran", Grep: "searched", Glob: "searched", apply_patch: "changed files" };
+/** "Ran 5 tools: read 2 files, ran 2 commands, searched". It ends in a word, because "1 failed" stands after it. How many files is said only where every call is listed. One call says itself what it was. */
+function whatTools(calls: Record<string, number>, list: readonly { name: string; input: string }[]): string | undefined {
+  const all = Object.values(calls).reduce((n, more) => n + more, 0);
+  if (all < 2) return undefined;
+  const did = new Map<string, { count: number; files?: Set<string> }>();
+  for (const [name, count] of Object.entries(calls)) {
+    const what = Object.hasOwn(FILES, name) ? `${FILES[name]} files` : Object.hasOwn(DOES, name) ? DOES[name]! : `used ${toolName(name)}`;
+    const one = did.get(what) ?? { count: 0, ...(Object.hasOwn(FILES, name) ? { files: new Set<string>() } : undefined) };
+    one.count += count;
+    did.set(what, one);
+    for (const call of list) if (call.name === name) one.files?.add(call.input);
+  }
+  const said = [...did].map(([what, { count, files }]) =>
+    files ? (list.length === all && !files.has("") ? what.replace("files", counted(files.size, "file")) : what)
+      : what === "ran" ? `ran ${counted(count, "command")}`
+      : what === "changed files" || count === 1 ? what : `${what} ${count} times`);
+  return `Ran ${all} tools: ${said.join(", ")}`;
+}
+
 const toolCalls = ({ calls, list = [] }: Extract<SessionReplyPart, { type: "tools" }>): TranscriptEntry => ({
   kind: "tools",
-  // "mcp__<server>__<tool>": the tool says enough here.
-  calls: list.map((c) => ({ name: c.name.split("__").at(-1)!, input: c.input, state: c.blocked ? "refused" : c.error ? "failed" : "done", result: c.result })),
+  label: whatTools(calls, list),
+  calls: list.map((c) => ({ name: toolName(c.name), input: c.input, state: c.blocked ? "refused" : c.error ? "failed" : "done", result: c.result })),
   omitted: Object.values(calls).reduce((n, more) => n + more, 0) - list.length,
 });
 

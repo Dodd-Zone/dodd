@@ -19,6 +19,9 @@
 /* Where rows are cards, as in the frame: the keys, then the state and where it ran at the end of that line. */
 @container (max-width: 750px) {
   .dodd-page[data-list='sessions'] .dodd-row > [data-part='key'] { order: -3; }
+  /* The three stay on one line: where they don't fit, it is the project and the task's key that take two. */
+  .dodd-page[data-list='sessions'] .dodd-row:has(> [data-part='status']) > [data-part='key'] { flex: 1 1 0; }
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='key'] > .dodd-key { flex: 0 1 auto; text-wrap: balance; }
   .dodd-page[data-list='sessions'] .dodd-row > [data-part='status'] { order: -2; margin-inline-start: auto; }
   .dodd-page[data-list='sessions'] .dodd-row > [data-part='lead'] { order: -1; }
   .dodd-page[data-list='sessions'] .dodd-row:not(:has(> [data-part='status'])) > [data-part='lead'] { margin-inline-start: auto; }

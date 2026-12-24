@@ -3,6 +3,7 @@
 
 import type { FeedRow, FeedType, FeedWho } from "@dodd/tasks";
 import { many, one, projectFilter, readFilters, text, type FilterSource } from "@/lib/filter-params";
+import { called } from "@/lib/version-history";
 
 export const TYPES: Record<FeedType, string> = { task: "Task", mission: "Mission", roadmap: "Roadmap", review: "Review", inbox: "Inbox", session: "Session", job: "Job", release: "Release" };
 export const WHO: Record<FeedWho, string> = { me: "Me", agent: "Agent", job: "Job" };
@@ -31,8 +32,8 @@ export const isNarrowed = ({ q, type, project, who }: FeedValues) => Boolean(q |
 /** The filters of `read`, the values some rows were read for: without how many were asked for. */
 export const filtersOf = (read: string) => JSON.stringify({ ...(JSON.parse(read || "{}") as Partial<FeedValues>), limit: undefined });
 
-/** A piece of a sentence: a key or a job's name (`key`), or the word of a failed run. */
-export interface Part { text: string; as?: "key" | "failed" }
+/** A piece of a sentence: a key or a job's name (`key`), the word of a failed run, or the end of a long title, which a phone leaves out (`rest`). */
+export interface Part { text: string; as?: "key" | "failed" | "rest" }
 type Say = string | Part;
 
 const FIELDS: Record<string, string> = {
@@ -48,8 +49,9 @@ const movedTo = ({ change, detail }: FeedRow) => (change && "to" in change ? ` m
 /** A property of a note is "property:<its name>". */
 const fields = ({ change }: FeedRow, names: Record<string, string>) => after(change && "fields" in change ? change.fields.map((f) => (Object.hasOwn(names, f) ? names[f] : f.replace(/^property:/, ""))).join(", ") : null);
 /** "ATLAS-7 Its title", as the task store names a task. */
+const TASK = /^([A-Z][A-Z0-9]*-\d+)(?: (.*))?$/;
 function task({ title }: FeedRow): Say[] {
-  const [, id, name] = /^([A-Z][A-Z0-9]*-\d+)(?: (.*))?$/.exec(title) ?? [];
+  const [, id, name] = TASK.exec(title) ?? [];
   return id ? [key(id), ...(name ? [` ${quoted(name)}`] : [])] : [quoted(title)];
 }
 const ofTask = (says: string | ((row: FeedRow) => string)) => (row: FeedRow): Say[] => [...task(row), typeof says === "string" ? says : says(row)];
@@ -142,15 +144,37 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "jobs.paused": plainly,
   "jobs.resumed": plainly,
   "release.installed": ({ title, detail }) => {
-    const what = /^Installed (\S+ \S+)$/.exec(title)?.[1];
-    const others = detail?.includes(", ") ? after(detail.replaceAll(" -> ", " to ")) : "";
-    return what ? [key(what), " installed", others] : [title, others];
+    // Called as on the page Versions.
+    const [, name, version] = /^Installed (\S+) (\S+)$/.exec(title) ?? [];
+    const others = detail?.includes(", ") ? after(detail.split(", ").map((one) => one.replace(/^\S+/, (repo) => called(repo)).replace(" -> ", " to ")).join(", ")) : "";
+    return name ? [key(`${called(name)} ${version}`), " installed", others] : [title, others];
   },
 };
+
+/** So many signs surely fit into the two lines of a phone, and so many of a title stay in any case. */
+const ROOM = 72;
+const LEAST = 24;
+/** A long title that hides what is said after it gives its end up: that is a part of its own, `rest`. */
+function withRest(parts: Part[], { title }: FeedRow): Part[] {
+  const over = plain(parts).length - ROOM;
+  if (over <= 0) return parts;
+  for (const name of [title, TASK.exec(title)?.[2]]) {
+    const at = name ? parts.findIndex(({ text }) => text.includes(quoted(name))) : -1;
+    if (at < 0) continue;
+    const { text: said } = parts[at]!;
+    const from = said.indexOf(quoted(name!)) + 1;
+    const end = from + name!.length;
+    // Between two whole signs: an emoji is two in a string.
+    const cut = from + name!.slice(0, Math.max(LEAST, name!.length - over)).replace(/[\uD800-\uDBFF]$/, "").trimEnd().length;
+    const nothingAfter = at === parts.length - 1 && end + 1 === said.length;
+    return nothingAfter || cut >= end ? parts : [...parts.slice(0, at), { text: said.slice(0, cut) }, { text: said.slice(cut, end), as: "rest" }, { text: said.slice(end) }, ...parts.slice(at + 1)];
+  }
+  return parts;
+}
 
 /** What happened, in one plain sentence. */
 export function sentence(row: FeedRow): Part[] {
   const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : ({ title }: FeedRow) => [title];
-  return say(row).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text);
+  return withRest(say(row).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text), row);
 }
 export const plain = (parts: readonly Part[]) => parts.map((p) => p.text).join("");

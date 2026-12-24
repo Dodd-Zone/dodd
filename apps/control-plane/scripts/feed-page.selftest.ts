@@ -237,7 +237,8 @@ test("what the Feed page says", async (t) => {
       ["job.schedule", "Backup: schedule changed", { detail: "0 3 * * * (UTC)" }, "Backup: schedule changed: 0 3 * * * (UTC)"],
       ["jobs.paused", "Scheduled jobs paused", {}, "Scheduled jobs paused"],
       ["jobs.resumed", "Scheduled jobs resumed", {}, "Scheduled jobs resumed"],
-      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0" }, "core 0.61.0 installed"],
+      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0" }, "Dodd core 0.61.0 installed"],
+      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0, dodd-pack-notes new -> 1.0.0" }, "Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Notes new to 1.0.0"],
       ["release.installed", "Installed 2 pack releases", { detail: "one 1.0.0 -> 1.1.0, two new -> 2.0.0" }, "Installed 2 pack releases: one 1.0.0 to 1.1.0, two new to 2.0.0"],
     ];
     for (const [event, title, rest, words] of cases) assert.equal(say(event, title, rest), words);
@@ -246,6 +247,21 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(sentence(made("job.failed", "Backup failed", { detail: "exit 1" })).map((p) => p.as), ["key", undefined, "failed", undefined]);
     assert.deepEqual(sentence(made("job.failed", "Backup failed 41 of 90 times", { detail: "since 10:00: exit 1" })).map((p) => p.text), ["Backup", " ", "failed 41 of 90 times", " since 10:00: exit 1"]);
     for (const event of Object.keys(SENTENCES)) assert.doesNotMatch(say(event, "Bare"), /undefined|null/, event);
+
+    // On a phone a long title gives its end up for what happened, and only for that.
+    const long = "A title that goes on for as long as anybody could type it, and then for some more words";
+    const phone = (event: string, title: string, rest: Partial<FeedRow> = {}) => sentence(made(event, title, rest)).map((p) => (p.as === "rest" ? "…" : p.text)).join("");
+    const edited = { detail: "notes", change: { fields: ["notes"] } };
+    for (const [said, begins, ends] of [
+      [phone("task.edited", `T-0007 ${long}`, edited), 'T-0007 "A title that goes on for as long as', '…" changed: notes'],
+      [phone("task.comment", `T-0007 ${long}`, { detail: "me: Yes" }), 'Comment on T-0007 "A title that goes on for as', '…": Yes'],
+      [phone("mission.status", `ATLAS-7 ${long}`), '"ATLAS-7 A title that goes on for', '…" changed its status'], // a key at its beginning belongs to the title of a mission
+    ]) assert.ok(said!.startsWith(begins!) && said!.endsWith(ends!) && said!.length <= 73, said);
+    assert.equal(say("task.edited", `T-0007 ${long}`, edited), `T-0007 "${long}" changed: notes`, "the whole sentence is there");
+    assert.equal(phone("inbox.archived", long, { detail: "The same words stand in another note that is older than this one" }), 'Note archived "A title that goes on for…": The same words stand in another note that is older than this one');
+    assert.equal(phone("decision.asked", long), `Asked "${long}"`, "nothing is said after it");
+    assert.equal(phone("task.edited", "T-0007 Retry payouts", edited), 'T-0007 "Retry payouts" changed: notes', "it fits");
+    for (const at of [22, 23, 24, 25]) assert.doesNotMatch(sentence(made("inbox.archived", `${"a".repeat(at)}${"🙂".repeat(30)}`, { detail: "b".repeat(80) }))[0]!.text, /[\uD800-\uDBFF]$/, "no half sign");
 
     // A new kind of line in the code that writes the log needs a sentence here.
     const repo = path.join(import.meta.dirname, "../../..");

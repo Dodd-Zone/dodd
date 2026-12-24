@@ -17,7 +17,7 @@ minutes. A job's run is called by its job, and says "Failed" when it did. The pr
 (`<where>:<id>`; the id alone decides, so an older link still finds a session). A value that a filter doesn't have finds nothing, and the
 page says which one it is. The search reads what was said, by you, the agent and its subagents, and shows the newest place under the title. Its index
 is built by itself in `.dodd/cache/sessions-index/` when somebody first looks; until it is whole, a line says "Searched 120 of 200
-sessions". Secret-looking values are masked in it.
+sessions". When it stopped before that, the line says why and has Retry; a stopped index is tried again at most once a minute. Secret-looking values are masked in it.
 
 No event says that a session began or went on, so the page reads the list again every minute while it is in view.
 
@@ -26,7 +26,7 @@ the middle what was said and done, on the right its details. From 1500px on thes
 window the details are a fold above the transcript, and on a phone the session is the page.
 
 - **The transcript** shows the text as written; secret-looking values are masked only in the tool calls and what came back from them. Who wrote what the agent was asked stands above it: Me, Another agent, Schedule, Job, or the
-  Main agent of a subagent. The tool calls between two answers are one line that unfolds, with the failed and the refused ones counted and
+  Main agent of a subagent. The tool calls between two answers are one line that unfolds ("Ran 3 tools: read 2 files, searched"; without a number of files where not every call is known), with the failed and the refused ones counted and
   what came back from them: the first 100, and up to 100 later ones that failed or were refused. A subagent stands where it was started and leads to its own session. Of a very long session the middle is
   left out, and the place says how many messages that are; the search finds nothing there.
 - **Search.** The words that the list was searched for are marked in the transcript, too, with previous and next; other words can be typed there.

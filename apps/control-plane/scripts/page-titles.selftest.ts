@@ -89,8 +89,8 @@ check("the redesign's addresses have their titles already", () => {
     ["/system?tab=feedback", "System · Feedback"],
     ["/system?tab=constructor", "System · Jobs"],
     ["/system?job=release-check", "release-check · System · Jobs"],
-    ["/sessions?session=codex:01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
-    ["/sessions?id=01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+    ["/sessions?session=codex:01a0aaaa-0000", "Session · Activity · Sessions"],
+    ["/sessions?id=01a0aaaa-0000", "Session · Activity · Sessions"],
   ]) assert.equal(tab(url), `${title} · Dodd`, url);
 });
 
@@ -181,7 +181,7 @@ check("a title names a record only while it is open (Overview, Tasks, Missions, 
     const open = fullTitle(path, { [param]: id });
     const closed = fullTitle(path, {});
     assert.notEqual(open, closed, path);
-    const short = id.replace("codex:", "").slice(0, 8);
+    const short = path === "/sessions" ? "Session ·" : id; // a session's number is no name
     assert.ok(open.includes(short), `${path}: ${open}`);
     assert.ok(!closed.includes(short), `${path}: ${closed}`);
   }
