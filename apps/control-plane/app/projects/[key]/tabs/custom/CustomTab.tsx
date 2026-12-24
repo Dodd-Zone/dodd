@@ -75,7 +75,7 @@ export function AppTab({ project: { key }, view: { access, version, newer } }: {
       {newer ? <InlineAlert tone="info" text="Another version of this app waits for approval. This is the approved one." action={review(appReviewHref(key))} /> : null}
       {newer === null ? <InlineAlert tone="warning" text="The app's folder can't be read now, so nobody can tell whether another version waits for approval. This is the approved one." /> : null}
       <ProjectDocument
-        projectKey={key} tab="app" mode="app" label={app.label} version={version!} read={access} artifact={app.artifact} access={actionRights(rows)} src={`/api/projects/${at}/documents/app?rev=${app.artifact.digest}`}
+        projectKey={key} tab="app" mode="app" label={app.label} version={version!} read={access} artifact={app.artifact} access={storeError ? undefined : actionRights(rows)} src={`/api/projects/${at}/documents/app?rev=${app.artifact.digest}`}
         about={
           <>
             <p data-part="source"><span><b>{app.label}</b> ·</span> <span>app of this project{rows.length ? "" : ", asks for no access"}</span> <TextLink as={TabLink} href={`/projects/${at}?tab=settings#pj-access`} label="App access" /></p>

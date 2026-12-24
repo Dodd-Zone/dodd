@@ -1,7 +1,7 @@
 "use client";
 
 // One roadmap (frame 0055): where the plan stands, stream by stream. It reads, and writes nothing of the workspace: a step opens its
-// task over the page, in the panel of the Tasks page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
+// task beside the steps, as a list does, in the panel of the Tasks page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
 // are folded is not kept. Styles: app/styles/dodd-roadmap.css. Pinned by e2e/specs/39-roadmap-page.spec.mjs.
 
 import Link from "next/link";
@@ -16,12 +16,14 @@ import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useAdoptedEntries } from "@/components/page/use-adopted-entries";
 import { useListAddress } from "@/components/page/use-list-address";
+import { useListFocus } from "@/components/page/use-list-focus";
 import { useListSteps } from "@/components/page/use-list-steps";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { usePhone } from "@/components/page/use-phone";
 import { useRefresh } from "@/components/page/use-refresh";
 import { useSearchFocus } from "@/components/page/use-search-focus";
 import { StepWaits, TiesNote, useTies } from "@/components/page/use-ties";
+import { useToolbarInView } from "@/components/page/use-toolbar-in-view";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -55,16 +57,16 @@ const EMPTY_TIE: Tie = { waiting: [], working: [] };
 /** What can say something of a step here and that the page doesn't name itself. */
 const TIED = ["presence", "review", "question", "candidate", "proposal"];
 
-/** A step's task, in the panel of the Tasks page, over this one. */
-const useTaskSheet = () => useRecordPanel(TASK, { form: "sheet" });
-type TaskPanels = ReturnType<typeof useTaskSheet>;
+/** A step's task, in the panel of the Tasks page: beside the steps, over them in a narrower window, and the page on a phone. */
+const useTaskPanel = () => useRecordPanel(TASK);
+type TaskPanels = ReturnType<typeof useTaskPanel>;
 
 interface Clock {
   now: number;
   timeZone: string;
 }
 
-/** A task that is there opens over the page, also one whose file can't be read: the panel says why. */
+/** A task that is there opens beside the steps, also one whose file can't be read: the panel says why. */
 const opens = (step: Step) => Boolean(step.task && (!step.task.lost || step.task.key));
 
 /** The address of a section of this page, as a link to it from elsewhere writes it. */
@@ -72,6 +74,8 @@ const hashTarget = () => {
   const id = window.location.hash.slice(1);
   return /^(stream|phase)-/.test(id) ? id : null;
 };
+
+const taskIn = (address: string) => new URL(address).searchParams.get("task");
 
 /** Text of the roadmap's files; a picture from another website waits for a press. */
 const Text = ({ html }: { html: CleanHtml }) => <RenderedDocument html={html} headingLevel={3} />;
@@ -182,7 +186,9 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
 
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search);
-  const list = useRef<HTMLDivElement>(null);
+  const panel = useTaskPanel();
+  const { list, movedTo, watch } = useListFocus(Infinity, true, panel.record.id);
+  const chosen = useToolbarInView(list, panel.record.id, values);
 
   // What is drawn: under a search only the streams that have a match; a stream that can't be read always.
   const kept = view.streams.map((stream) => ({
@@ -210,7 +216,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     const go = (e?: HashChangeEvent) => {
       // Back from a task to an address with a section: that link was followed before the task opened. To follow it again would take
       // the focus off the row and lose the place.
-      if (e && new URL(e.oldURL).searchParams.has("task")) return;
+      if (e && taskIn(e.oldURL) !== taskIn(e.newURL)) return;
       setTarget(hashTarget());
     };
     go();
@@ -243,18 +249,23 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(anchor);
   };
 
-  const panel = useTaskSheet();
-  // What the panel is told of the page under it: it reads its task again after a newer reading, and asks for one after a change.
-  const under = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [view.asOf, changed]);
+  // What the panel is told of the page beside it: it reads its task again after a newer reading, and asks for one after a change.
+  const beside = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [list, view.asOf, changed]);
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
-  useListSteps(list, panel.record, linked);
+  const stay = useListSteps(list, panel.record, linked, JSON.stringify([status, q]), movedTo);
+  // By hand: a link to a stream changes the filter, too, and leads to its own place.
+  const choose = (to: Parameters<typeof set>[0]) => {
+    chosen();
+    stay();
+    set(to);
+  };
 
   // A link in the task panel to a stream of this roadmap changes the address without a "hashchange": it is noted at the press and
-  // followed once the panel is gone.
+  // followed once the panel is gone. The page's own cards are followed at once, also beside a task.
   const asked = useRef<string | null>(null);
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a");
-    if (!panel.record.id || !a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!a?.closest("[data-part='panel']") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
   };
   useEffect(() => {
@@ -274,7 +285,8 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   return (
     <>
       <PageTitle inPage title={view.title} trail={trail} />
-      <div className="dodd-page dodd-roadmap" onClickCapture={follow}>
+      <div className="dodd-page dodd-roadmap" data-panel={panel.panel ? "" : undefined} onClickCapture={follow}>
+        <div data-part="list">
         <RecordHeader
           level={1}
           record={view.slug}
@@ -320,14 +332,14 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
         />
         <RegisterToolbar
           label="Filter steps"
-          search={<SearchField ref={search} label="Search steps" placeholder={phone ? "Search" : "Search steps"} value={String(values.q)} onChange={(e) => set({ q: e.target.value })} />}
+          search={<SearchField ref={search} label="Search steps" placeholder={phone ? "Search" : "Search steps"} value={String(values.q)} onChange={(e) => choose({ q: e.target.value })} />}
           filters={[{
             id: "status", label: "Status",
-            control: <FilterSelect label="Status" options={STEP_FILTERS} value={status} onChange={(value) => set({ status: value })} />,
-            chips: <ChoiceChips options={STEP_FILTERS} value={status} onValueChange={(value) => set({ status: value })} />,
+            control: <FilterSelect label="Status" options={STEP_FILTERS} value={status} onChange={(value) => choose({ status: value })} />,
+            chips: <ChoiceChips options={STEP_FILTERS} value={status} onValueChange={(value) => choose({ status: value })} />,
           }]}
           active={status !== "open" ? 1 : 0}
-          onClear={filtered ? () => set({ q: "", status: "open" }) : undefined}
+          onClear={filtered ? () => choose({ q: "", status: "open" }) : undefined}
           // Said as a list says it. The page shows its own numbers, by stream.
           shown={unread ? undefined : found}
           total={steps}
@@ -338,7 +350,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           {failed}
           <TiesNote ties={ties} asOf={view.asOf} sources={TIED} focusAfter={list} />
           {view.partial.length ? <InlineAlert tone="partial" text="Some of this roadmap can't be read" sources={view.partial} onRetry={refresh} retrying={refreshing} focusAfter={list} /> : null}
-          <div ref={list} data-part="rows" className="dodd-focus rp-streams" role="group" aria-label="Steps" tabIndex={-1}>
+          <div ref={list} data-part="rows" className="dodd-focus rp-streams" role="group" aria-label="Steps" tabIndex={-1} {...watch}>
             {shown.map(({ stream, phases }) => (
               <section key={stream.id} id={stream.anchor} className="rp-stream" aria-label={stream.title}>
                 {stream.error ? (
@@ -378,7 +390,8 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           </div>
           <Sections sections={view.sections} />
         </div>
-        <ListContext.Provider value={under}>{panel.panel}</ListContext.Provider>
+        </div>
+        {panel.panel ? <div data-part="panel"><ListContext.Provider value={beside}>{panel.panel}</ListContext.Provider></div> : null}
       </div>
     </>
   );

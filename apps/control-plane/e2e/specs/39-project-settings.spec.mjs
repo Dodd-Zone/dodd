@@ -486,6 +486,10 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await form(page).getByLabel("Description").fill("New words");
   await press(page, "Save changes");
   await eventually(async () => assert.match(read("content/tasks/settings.yaml"), /New words/));
+  // What is typed and not saved goes with it: a new project with this key doesn't show it.
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((name) => name.includes("project-settings:SIDE")).length);
+  await form(page).getByLabel("Description").fill("Words that nobody saved");
+  await eventually(async () => assert.equal(await kept(), 1));
   const remove = section(page, "Remove project");
   await remove.getByRole("combobox", { name: "Its 2 tasks go to" }).click();
   await page.getByRole("option", { name: "OTHER The other one" }).click();
@@ -494,6 +498,7 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/projects");
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
+  assert.equal(await kept(), 0);
   assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);
   for (const n of [1, 2]) assert.match(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
 

@@ -60,6 +60,8 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   const [limit, setLimit] = useState(pageSize);
   const back = useRef<Place | null>(null);
   const held = useRef<{ in: Element; row: number } | null>(null);
+  /** What took the focus of a row that went away, until the focus goes on from there. */
+  const movedTo = useRef<Element | null>(null);
   const rows = () => Array.from(list.current?.querySelectorAll(RECORD) ?? []);
 
   const path = usePathname();
@@ -94,7 +96,9 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     held.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const all = rows();
-    (all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current)?.focus({ preventScroll: true });
+    const next = all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current;
+    movedTo.current = next;
+    next?.focus({ preventScroll: true });
   });
 
   // Whoever leaves without a press on a row, such as with Forward, comes back to the place, too. Not from a list without rows, and not
@@ -170,9 +174,13 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   });
 
   return {
-    list, limit, setLimit,
+    list, limit, setLimit, movedTo,
     watch: {
-      onFocus: (e: FocusEvent) => { held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) }; },
+      onFocus: (e: FocusEvent) => {
+        held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) };
+        // The same one again, such as after another window, is still the one that the focus was moved to.
+        if (movedTo.current !== e.target) movedTo.current = null;
+      },
       onBlur: () => { held.current = null; },
       onClickCapture: (e: MouseEvent) => {
         const link = (e.target as Element).closest(LINK);

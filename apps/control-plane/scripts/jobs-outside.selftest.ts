@@ -9,9 +9,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { OutsideSchedule, OutsideTool, OutsideToolState } from "../lib/jobs-data-types";
+import type { OutsideSchedule, OutsideSchedules, OutsideTool } from "../lib/jobs-data-types";
 import { allUnread, groupCount, isOutside, noSchedule, outsideNext, outsideRows, outsideWhen, toolOf, unreadWords, type OutsideRow } from "../lib/outside-rows";
 import type { JobsView } from "../lib/pages/jobs";
+
+type OutsideToolState = OutsideSchedules["tools"][number];
 
 const NOW = Date.parse("2026-12-24T10:00:00Z");
 const clock = { now: NOW, timeZone: "Asia/Yerevan" };
@@ -45,6 +47,7 @@ test("when it runs, in words", () => {
   assert.deepEqual([when({}), when({ on: false }), when({ words: " " }), when({ words: "", on: false })], ["Daily at 07:00", "Would run daily at 07:00", "Schedule unknown", "Schedule unknown"]);
   assert.deepEqual([when({ zone: "Asia/Yerevan" }), when({ zone: "Asia/Dubai" }), when({ zone: "Europe/Paris" }), when({ zone: "Mars/Base" })], ["Daily at 07:00", "Daily at 07:00", "Daily at 07:00 (Europe/Paris)", "Daily at 07:00 (Mars/Base)"], "a zone is named where its clock differs");
   assert.equal(when({ words: "Every 30 minutes", zone: "Europe/Paris" }), "Every 30 minutes", "no time of the day");
+  assert.deepEqual(["Europe/Paris", "Asia/Kolkata", "Asia/Kathmandu", "Mars/Base"].map((zone) => when({ words: "Every hour at :05", zone })), ["Every hour at :05", "Every hour at :05 (Asia/Kolkata)", "Every hour at :05 (Asia/Kathmandu)", "Every hour at :05 (Mars/Base)"], "the same minute, but not half an hour off");
   assert.deepEqual([when({ words: "Once on 5 Jan", on: false }), when({ words: "Custom schedule", on: false })], ["Once on 5 Jan", "Custom schedule"]);
   const next = (nextRun: string | null, on = true) => outsideNext({ on, nextRun }, NOW);
   assert.deepEqual([next("2026-12-25T03:00:00Z"), next("2026-12-24T09:00:00Z"), next(null), next("soon"), next("2026-12-25T03:00:00Z", false)], [Date.parse("2026-12-25T03:00:00Z"), "due now", "none known", "none known", null]);
