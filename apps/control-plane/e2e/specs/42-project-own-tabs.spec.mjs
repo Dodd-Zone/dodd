@@ -223,7 +223,8 @@ flow("own.height", { server: "empty" }, async ({ page, go }) => {
 // A reader far down a long report stays there when the newer version takes its place. The line about it stays in sight.
 flow("own.place", { server: "empty" }, async ({ page, go }) => {
   const long = (title) => report(title, `${text(3000)}<h2 id="later">Further down</h2>${text(3000)}`);
-  put(REPORT, long("A long report"));
+  // The titles are of one length: a longer one can put the status under it on a phone, and the report's own text then starts lower.
+  put(REPORT, long("A long report 1"));
   await go(url("audit"));
   await heading(page).waitFor();
   const later = () => inside(page).locator("#later");
@@ -250,22 +251,22 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
     assert.ok(Math.abs(place - was) <= 8, `${when}: the place is at ${place} and was at ${was}\n${seen.join("\n")}`);
   };
   await kept("before");
-  put(REPORT, long("A long report, corrected"));
+  put(REPORT, long("A long report 2"));
   const press = page.getByRole("button", { name: "Show it" });
   await press.waitFor();
   const { y, height } = await press.boundingBox();
   assert.ok(y >= 0 && y + height <= page.viewportSize().height, `the line is in sight: its button is at ${y}`);
   await kept("the line came");
   await press.click();
-  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, corrected"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report 2"));
   await page.waitForTimeout(1500);
   await kept("the newer one is there");
   // Reload brings a newer one just the same. Its button is at the top, so it is pressed here without the page going there.
-  put(REPORT, long("A long report, once more"));
+  put(REPORT, long("A long report 3"));
   await press.waitFor();
   await kept("another line came");
   await page.getByRole("button", { name: "Reload" }).evaluate((e) => e.click());
-  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report, once more"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "A long report 3"));
   await page.waitForTimeout(1500);
   await kept("after Reload");
 });
