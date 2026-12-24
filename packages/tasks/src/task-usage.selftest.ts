@@ -187,6 +187,26 @@ try {
     assert.deepEqual(open(ws).saveSettings(LESS).notMoved, []);
   });
 
+  check("without a turn to write no task is called damaged", () => {
+    const ws = workspace(USING);
+    fs.rmSync(path.join(ws, ".dodd", "run"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(ws, ".dodd", "run", "task-writes.sqlite"), { recursive: true });
+    assert.deepEqual([...new Set(open(ws).saveSettings(LESS, undefined, REMAP).notMoved.map((n) => n.reason))], ["Dodd can't write in its folder .dodd"]);
+  });
+
+  check("tasks that can't be listed after the save don't sound like settings that were not saved", () => {
+    const { readdirSync } = fs;
+    for (const behind of ["settings.yaml", "T-0003-x.md"]) {
+      const ws = workspace(USING);
+      const refuse = () => { throw Object.assign(new Error(`EACCES: permission denied, scandir '${ws}'`), { code: "EACCES" }); };
+      const said = attempt(() => duringWrites((to) => { if (to.endsWith(behind)) { fs.readdirSync = refuse as never; syncBuiltinESMExports(); } }, () => open(ws).saveSettings(LESS, undefined, REMAP)));
+      fs.readdirSync = readdirSync;
+      syncBuiltinESMExports();
+      assert.equal(said, "threw The settings are saved, but the tasks can't be listed now: not allowed (EACCES). Open the task settings again: a removed value that a task still has is named there.", behind);
+      assert.equal(loadTaskSettings(at(ws).contentDir).statuses.some((s) => s.id === "blocked"), false);
+    }
+  });
+
   check("a project removed without a replacement is cleared by a second save that names it with an empty target", () => {
     const ws = workspace(USING);
     saveTaskSettings(at(ws).contentDir, LESS);

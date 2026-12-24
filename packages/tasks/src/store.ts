@@ -772,10 +772,18 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
     if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
     const plan = (t: Task) => planTask(t, old, saved, remap);
+    /** The settings are written by now, so a reading that fails must not sound as if they were not. */
+    const afterSave = <T>(read: () => T): T => {
+      try {
+        return read();
+      } catch (e) {
+        throw new Error(`The settings are saved, but the tasks can't be listed now: ${plainReason(e)}. Open the task settings again: a removed value that a task still has is named there.`);
+      }
+    };
     // Listed after the save: from here on no writer can give a task a removed status.
-    const tasks = listFromDisk();
+    const tasks = afterSave(listFromDisk);
     /** A write goes to the file that has the task's id in its name, so only that file's task may be written. */
-    const owners = () => new Map(files().reverse().map((f) => [f.id, f.file]));
+    const owners = () => afterSave(() => new Map(files().reverse().map((f) => [f.id, f.file])));
     let ids = owners();
     const ownFile = (t: Task) => ids.get(t.id) === basename(t.path);
     const failed = new Map<string, string>();
@@ -806,7 +814,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     // What is left is found by looking: locked, changed or made meanwhile, or in a file with another id.
     const touches = planned > 0 || removesAnything(old, saved, remap);
-    const left = listFromDisk();
+    const left = afterSave(listFromDisk);
     ids = owners();
     const notMoved: TaskNotMoved[] = left.flatMap((t) => {
       const id = FILE_RE.exec(basename(t.path))![1];
