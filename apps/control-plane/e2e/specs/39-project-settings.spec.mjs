@@ -127,7 +127,8 @@ flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 flow("settings.kept", desktop, async ({ page, go }) => {
-  const field = form(page).getByLabel("Description"), before = read(NOVA);
+  // By its role: after a reload the page as the server sent it is still there, hidden, for a moment.
+  const field = form(page).getByRole("textbox", { name: /^Description/ }), before = read(NOVA);
   const tab = (name) => page.getByRole("navigation", { name: /: tabs$/ }).getByRole("link", { name, exact: true }).click();
   await go(url("NOVA"));
   await field.fill("Not saved yet");

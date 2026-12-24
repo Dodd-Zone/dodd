@@ -161,11 +161,11 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
 .dodd-project-document { display: grid; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
-/* What it is, with Reload beside the first line; a fold under that takes the full width. */
+/* What it is, with Reload beside the first line; a fold under that is a strip from edge to edge. */
 .dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] { display: contents; }
-.dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; }
+.dodd-project-document > [data-part='about'] > [data-part='words'] > .dodd-disclosure { grid-column: 1 / -1; margin: 0 calc(-1 * var(--dodd-space-lg)) calc(-1 * var(--dodd-space-sm)); border-width: var(--dodd-border-width) 0 0; border-radius: 0; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] > p[data-part='source'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-sm); margin: 0; min-height: var(--dodd-size-control); align-content: center; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-document > [data-part='about'] > [data-part='words'] b { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
 @media (pointer: coarse), (max-width: 760px) {

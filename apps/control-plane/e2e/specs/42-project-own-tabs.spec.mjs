@@ -109,7 +109,7 @@ flow("own.height", { server: "empty" }, async ({ page, go, shot }) => {
   await eventually(async () => { const { view, body } = await heights(page); assert.ok(view === body && body > 4000, `${view} for ${body}`); });
 
   // These take their height from the window, so they get a window's height, and the bar over them stays in sight.
-  for (const more of ["<div style='min-height:100vh'></div>", "<style>html,body{height:100%}body{padding:0;overflow:auto}</style><div style='height:2000px'></div>"]) {
+  for (const more of ["<div style='min-height:100vh'></div>", "<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'><div style='height:2000px'></div></div>"]) {
     await shows("As tall as its window", more);
     let last;
     await eventually(async () => {
