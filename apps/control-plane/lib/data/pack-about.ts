@@ -33,7 +33,7 @@ export interface LoadedPacks {
   /** Why the jobs could not be read; the pages and the settings are there all the same. */
   jobsError: string | null;
   /** Every module and job that is not loaded because its file is not right, with the file. */
-  problems: { module: string; message: string; file: string }[];
+  problems: { module: string; message: string; file: string; /** The check of the packs holds a whole pack, in its own words. */ held: boolean }[];
 }
 
 export function loadedPacks(): LoadedPacks {
@@ -57,7 +57,7 @@ export function loadedPacks(): LoadedPacks {
     jobs,
     config: contributions().config,
     jobsError,
-    problems: (defs?.errors ?? []).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath })),
+    problems: (defs?.errors ?? []).map((e) => ({ module: e.job.replace(/^(module|packs?):/, ""), message: e.message, file: e.configPath, held: /^packs?:/.test(e.job) })),
     facts: Object.fromEntries(packs.map((pack) => [pack.dir, { pages: pack.pages.length, jobs: jobsError ? null : jobs[pack.dir]!.length, jobsOn: jobs[pack.dir]!.filter((j) => j.enabled).length, jobsUnread: unread(pack.dir) }])),
   };
 }

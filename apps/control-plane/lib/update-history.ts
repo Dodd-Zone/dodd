@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { feedReleaseRows, type FeedReceipt } from "@dodd/tasks/feed";
 import { isStep, kindOf, stillRuns, type AttemptKind } from "./update-steps";
 
-export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "running" | "stopped";
+export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "running" | "stopped" | "unknown";
 export interface UpdateChange { name: string; from: string | null; to: string | null }
 export interface UpdateHistoryRow {
   id: string;
@@ -40,6 +40,8 @@ export interface StoredReceipt {
 export interface UpdateReceipts {
   /** <state>/updates/history: one file for each step of a dashboard attempt. */
   updater: StoredReceipt[];
+  /** The updater's status file is there and can't be used, so nobody can say whether an update runs. */
+  statusUnread?: boolean;
   /** <state>/upgrades: one file for each run of upgrade.mjs. */
   cli: StoredReceipt[];
 }
@@ -155,7 +157,8 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
     records.sort((a, b) => Number(a.last) - Number(b.last) || step(a.file) - step(b.file) || a.at.localeCompare(b.at));
     const last = records.at(-1)!;
     if (NOTHING.includes(last.state)) continue;
-    const outcome = ENDED.find((s) => s === last.state) ?? (isStep(last.state) ? (stillRuns(last.at, now) ? "running" : "stopped") : null);
+    // Only the attempt of the updater's status file can be at work: the page's alert and its buttons go by that file, too.
+    const outcome = ENDED.find((s) => s === last.state) ?? (isStep(last.state) ? (!stillRuns(last.at, now) ? "stopped" : last.last ? "running" : receipts.statusUnread ? "unknown" : "stopped") : null);
     if (!outcome) {
       cannot("unknown", "updater");
       continue;
@@ -182,8 +185,6 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
   }
 
   rows.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
-  // One updater runs at a time: under a newer attempt nothing is still at work.
-  for (const row of rows.filter((r) => r.by === "dashboard").slice(1)) if (row.outcome === "running") row.outcome = "stopped";
   return { rows, unread };
 }
 

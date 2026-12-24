@@ -14,7 +14,7 @@ import type { InstallStatus, MigrationRow, PackRelease, ReleaseCheckRepo } from 
 import type { PackStateRow } from "../lib/pack-state";
 import type { VersionsPage } from "../lib/pages/versions";
 import type { UpdateHistoryRow } from "../lib/update-history";
-import { invalidInWords } from "../lib/format/invalid-file";
+import { fileProblemInWords, invalidInWords } from "../lib/format/invalid-file";
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
@@ -38,6 +38,7 @@ test("the state of the core", () => {
     [{ newerRelease: "0.66.0" }, "waiting", "Update ready", null],
     [{ atTag: null }, "attention", "Not a release", /release/i],
     [{ atTag: null, headUnread: true }, "unknown", "Not known", /tag could not be read/],
+    [{ tagsUnread: true }, "unknown", "Not known", /could not list its releases/],
     [{ uncommitted: 2 }, "attention", "Changed here", /2/],
     // `git status` gave no answer: never "Up to date".
     [{ uncommitted: null }, "unknown", "Not known", /local changes could not be checked/i],
@@ -103,6 +104,8 @@ test("the answer of a switch holds only until the page was read after it", () =>
 test("the newest release is what a check found, never the installed version", () => {
   for (const never of [core({ lastCheck: null }), core({ lastCheck: null, atTag: null })]) assert.deepEqual([never.newest, never.newestNote], [null, "Not checked yet"]);
   assert.equal(core({ lastCheck: check([repo("dodd-core", "0.64.0")]) }).newest, "0.64.0", "also when the newest tag is older than package.json");
+  assert.deepEqual([core({ tagsUnread: true }).newest, core({ tagsUnread: true }).newer], [null, false], "without the tags an older check is no answer");
+  assert.equal(versionRows(install({ packs: [release("backups", "1.4.2", { tagsUnread: true })], lastCheck: check([repo("backups", "1.4.2")]) }), [pack("backups")], [], {}, NOW)[1]!.state.label, "Not known", "a pack, too");
   assert.equal(core({ newerRelease: "0.66.0" }).newest, "0.66.0", "a newer release that the tags of the checkout show wins over an older check");
   assert.equal(core({ newerRelease: "0.66.0", lastCheck: check([repo("dodd-core", "0.67.0")]) }).newest, "0.67.0");
   assert.equal(core({ newerRelease: "0.10.0", lastCheck: check([repo("dodd-core", "0.9.0")]) }).newest, "0.10.0", "by number, not by letter");
@@ -222,6 +225,11 @@ test("why a file is not valid, in a sentence", () => {
   assert.match(list("a: x", "b: x", "c: x", "d: x")!, /; and 1 more\.$/);
   assert.equal(invalidInWords("Cannot read C:\\x: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.", "the place, and never the line");
   assert.equal(invalidInWords("needs core >=9"), null, "that is about something else");
+  // The parser has messages without a place, and one ends with the value of a setting.
+  assert.equal(fileProblemInWords("Unresolved alias (the anchor must be set before the alias): made-up-value"), "It is not valid YAML.");
+  assert.equal(invalidInWords("manifest is not valid YAML: Unresolved alias: made-up-value"), "It is not valid YAML.");
+  assert.equal(fileProblemInWords("Cannot read: bad indentation at line 4, column 7"), "It is not valid YAML at line 4, column 7.");
+  for (const own of ["module 'tools' needs core >=9.0.0, this core is 0.65.0: skipped", "job 'digest' is also defined at C:/x; the first one wins", "module folder 'a' does not match its manifest name 'b'", "EACCES: permission denied, open 'C:/x'"]) assert.equal(fileProblemInWords(own), null, own);
 });
 
 test("the notes on packs, in sentences", () => {

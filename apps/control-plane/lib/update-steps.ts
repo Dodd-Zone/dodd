@@ -5,7 +5,7 @@
 const STEPS: readonly string[] = ["preparing", "stopping", "upgrading", "starting", "rolling-back"];
 /** Nothing records whether an updater still runs. A first install of the packages can take longer than ten minutes, and no step takes this
  *  long. A step further ahead of the clock than the second figure was written before the clock was set back: it says nothing. */
-const RUNS_MS = 30 * 60_000;
+export const RUNS_MS = 30 * 60_000;
 const AHEAD_MS = 5 * 60_000;
 
 export const isStep = (state: string): boolean => STEPS.includes(state);

@@ -82,6 +82,7 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said && r !== "releases not checked yet").map(sentence) });
   if (tone === "danger") return is("failed", "Update failed");
   if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
+  if (f.tagsUnread) return is("unknown", NOT_KNOWN);
   if (!f.staging && !f.atTag) return f.headUnread ? is("unknown", NOT_KNOWN) : is("attention", "Not a release");
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.staging && f.uncommitted === null) return is("unknown", NOT_KNOWN);
@@ -127,7 +128,8 @@ export interface PlacedRow {
  */
 export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false, contentsRead = false, gitUnread }: { names?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean; gitUnread?: ReadonlySet<string> } = {}): PlacedRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
-  const newest = (name: string, newer: string | null): Pick<VersionRow, "newest" | "newestNote"> => {
+  const newest = (name: string, { newerRelease: newer, tagsUnread }: Pick<InstallStatus, "newerRelease" | "tagsUnread">): Pick<VersionRow, "newest" | "newestNote"> => {
+    if (tagsUnread) return { newest: null, newestNote: NOT_KNOWN };
     const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
     if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestNote: null };
     if (!r || r.fetchError) return { newest: null, newestNote: r ? CHECK_FAILED : NOT_CHECKED };
@@ -146,7 +148,7 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
   };
 
   add(null, s
-    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s.newerRelease), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    ? { id: CORE_ID, name: "Dodd core", repo: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
     : { id: CORE_ID, name: "Dodd core", repo: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
 
   const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
@@ -171,7 +173,7 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       name: names[dir.toLowerCase()] ?? id,
       repo: release?.name ?? null,
       installed: release?.version ?? st?.version ?? info?.version ?? null,
-      ...(release ? newest(release.name, release.newerRelease) : { newest: null, newestNote: null }),
+      ...(release ? newest(release.name, release) : { newest: null, newestNote: null }),
       newer: Boolean(release?.newerRelease),
       ...(st && st.state !== "active" ? stopped(st) : empty ? { ...here, reasons: ["What it holds is not loaded", ...here.reasons] } : here),
       facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs === null ? "jobs not known" : jobsText({ ...has, jobs: has.jobs }, true)].filter(Boolean).join(" · ") || null : null,

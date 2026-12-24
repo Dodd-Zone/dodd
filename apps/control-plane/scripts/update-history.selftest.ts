@@ -49,7 +49,7 @@ const check = async (name: string, fn: () => unknown) => { await fn(); passed +=
 async function main() {
   put("dodd.config.yaml", "jobs: {}\n");
   put("content/README.md", "# Made up\n");
-  const { loadUpdateHistory } = await import("../lib/data/update-history");
+  const { loadUpdateHistory, recordNotStarted } = await import("../lib/data/update-history");
   const { REASONS, updateHistoryRows } = await import("../lib/update-history");
   const { GET } = await import("../app/api/install/history/route");
   const { loadFeed } = await import("../lib/data/feed");
@@ -99,9 +99,14 @@ async function main() {
   });
 
   await check("an attempt whose last step is less than 30 minutes old is running, an older one stopped", () => {
+    const step = (at: string, last: boolean, statusUnread = false) => updateHistoryRows({ updater: [{ file: "status.json", ...(last ? { last: true } : {}), receipt: { source: "updater", attempt: "a", state: "upgrading", at } }], statusUnread, cli: [] }).rows[0]!.outcome;
     // A negative age is a step ahead of the clock: written before the clock was set back.
     for (const [minutes, outcome] of [[1, "running"], [29, "running"], [31, "stopped"], [-4, "running"], [-6, "stopped"], [-40 * 24 * 60, "stopped"]] as const) {
-      assert.equal(one(undefined, "upgrading", { at: new Date(Date.now() - minutes * 60_000).toISOString() }).outcome, outcome, `${minutes} minutes`);
+      const at = new Date(Date.now() - minutes * 60_000).toISOString();
+      assert.equal(step(at, true), outcome, `${minutes} minutes`);
+      // The alert and the buttons go by the status file, so a receipt alone is no update at work.
+      assert.equal(step(at, false), "stopped", `${minutes} minutes, and the status file is of another attempt`);
+      assert.equal(step(at, false, true), outcome === "running" ? "unknown" : outcome, `${minutes} minutes, and the status file can't be used`);
     }
   });
 
@@ -268,6 +273,11 @@ async function main() {
     // One updater runs at a time, so an older one that never ended was stopped.
     put(".dodd/updates/history/lost-1-1.json", { source: "updater", attempt: "lost", state: "upgrading", at: now, what: ["core 0.1.0 -> 0.2.0"] });
     assert.deepEqual([row("dashboard:fresh")!.outcome, row("dashboard:lost")!.outcome], ["running", "stopped"]);
+    // A later attempt that had nothing to install has no row, and ends the older one all the same.
+    status({ attempt: "nothing", state: "up-to-date", at: soon });
+    assert.deepEqual([row("dashboard:nothing"), row("dashboard:lost")!.outcome], [undefined, "stopped"]);
+    put(".dodd/updates/status.json", "{");
+    assert.equal(row("dashboard:lost")!.outcome, "unknown", "nobody can say");
     drop(".dodd/updates/history/lost-1-1.json");
     for (const damaged of [{ state: 5 }, { state: "failed", at: "soon" }, { state: "failed", at: soon, what: "core" }]) {
       put(".dodd/updates/status.json", damaged);
@@ -280,6 +290,17 @@ async function main() {
     put(".dodd/updates/cli-status.json", { ...cli, state: "failed", at: time(900), log: at(".dodd/upgrades/t-lost.log") });
     assert.deepEqual([row("terminal:t-lost")!.outcome, all().total], ["failed", before + 1]);
     drop(".dodd/updates/cli-status.json");
+  });
+
+  await check("an updater that could not be started keeps its row when its message is cleared", () => {
+    const before = all().total;
+    recordNotStarted("1700000000000-42", "a made-up reason");
+    assert.deepEqual([row("dashboard:1700000000000-42")!.outcome, all().total], ["failed", before + 1]);
+    drop(".dodd/updates/status.json");
+    const kept = row("dashboard:1700000000000-42")!;
+    assert.deepEqual([kept.outcome, kept.kind, all().total], ["failed", "either", before + 1]);
+    assert.doesNotMatch(kept.reason!, /made-up/, "a fixed sentence");
+    drop(".dodd/updates/history/1700000000000-42-1.json");
   });
 
   const CHECK = ".dodd/cache/updates/release-check.json";

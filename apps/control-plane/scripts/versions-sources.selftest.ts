@@ -183,6 +183,14 @@ async function main() {
       { rel: `${GIT_AT}/package.json`, named: /the version of fx-charts|the checkout of fx-charts/, empty: ["missing"], of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
       { rel: `${GIT_AT}/.git/HEAD`, named: /the checkout of fx-charts/, of: [GIT], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
     ];
+    // The main that the release check fetched is a commit that is not there any more: git can't say which tags are on it.
+    const ref = path.join(charts.dir, ".git/refs/dodd/release-check/main");
+    fs.mkdirSync(path.dirname(ref), { recursive: true });
+    fs.writeFileSync(ref, `${"1".repeat(40)}\n`);
+    const lost = await loadVersionsPage();
+    assert.match(names(lost), /the releases of fx-charts/);
+    assert.deepEqual([row(lost, GIT)!.state.label, row(lost, GIT)!.newest, row(lost, "core")!.state.label], ["Not known", null, row(first, "core")!.state.label], "never \"Up to date\"");
+    fs.rmSync(path.join(charts.dir, ".git/refs/dodd"), { recursive: true });
     for (const source of sources) await breaks(source, source.folder ? every.filter((h) => h !== "damaged") : every, good, before);
 
     // Files whose content is valid and still not what Dodd writes there.
@@ -206,6 +214,8 @@ async function main() {
     for (const rel of [".dodd/updates/history", ".dodd/upgrades"]) fs.rmSync(path.join(ws, rel), { recursive: true });
     // The line that can't be read holds a setting: the place is said, and never the line.
     await breaks({ rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(JSON.stringify(p.partial), /not valid YAML at line 4, column \d+\./); } }, ["damaged"], good, before);
+    // The same for a job, where the parser gives no place and ends with the value.
+    await breaks({ rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: notes-digest\nexec:\n  token: *made-up-value\n", named: /notes-digest/, of: [CONTRACT_PACK_ID], never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("made-up-value"), "no value of a setting"); assert.match(JSON.stringify([p, open]), /It is not valid YAML\./); } }, ["damaged"], good, before);
     // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
     await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, of: PACKS, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good, before);
     // Settings that were saved and could not be opened since: once the rights are repaired the page is right again, without another save.

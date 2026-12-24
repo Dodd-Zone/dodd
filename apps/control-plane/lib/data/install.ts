@@ -50,6 +50,8 @@ export interface InstallStatus {
   ahead: number | null;
   /** The newest release above this version, if git has one locally: a v* tag on main, which is what the updater takes. */
   newerRelease: string | null;
+  /** The release tags could not be listed, so nobody knows if a newer one is out. */
+  tagsUnread?: true;
   /** Files `git status` lists. Null: it failed or took too long, so nobody knows; 0 only when it answered. */
   uncommitted: number | null;
   migrations: MigrationRow[];
@@ -317,6 +319,8 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
     // Peeled: release tags are annotated, so the tag object itself is not HEAD.
     layout === "versions" && version && !artifact ? git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]) : noGit(),
   ]);
+  // In the versions layout the tag is looked up by its name: no answer means "none" only when git answers at all.
+  const headUnread = layout === "versions" ? !artifact && tagCommit === null && (revision === null || releases === null) : at === undefined;
   const [ahead, behind] = counts ? counts.split(/\s+/).map(Number) : [null, null];
   // A release artifact core has no tags: its newest release is the release check's (GitHub Releases).
   const latest = artifact ? artifactLatest() : releases?.at(-1);
@@ -355,7 +359,9 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
           ? version
           : null
         : at ?? null,
-    ...(at === undefined ? { headUnread: true as const } : {}),
+    ...(headUnread ? { headUnread: true as const } : {}),
+    // A core folder without git has no tags to list.
+    ...(!artifact && releases === null && fs.existsSync(path.join(ROOT, ".git")) ? { tagsUnread: true as const } : {}),
     lastCheck: check && { checkedAt: check.checkedAt, errors: check.repos.filter((r) => r.fetchError).map((r) => `${r.name}: ${r.fetchError}`), repos: check.repos },
     lastUpdate: outcome.update && isUpdateStatus(outcome.update) ? (outcome.update as unknown as UpdateStatus) : null,
     lastCliUpgrade: outcome.cli,

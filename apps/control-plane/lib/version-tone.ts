@@ -30,6 +30,8 @@ export interface VersionFacts {
   staging: boolean;
   version: string | null;
   newerRelease: string | null;
+  /** Its releases could not be listed, so `newerRelease` says nothing. */
+  tagsUnread?: boolean;
   /** The release HEAD sits exactly on, or null. */
   atTag: string | null;
   /** Its tags could not be listed, so `atTag` says nothing. */
@@ -76,6 +78,7 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
   }
 
   if (f.newerRelease) warn.push(`${f.newerRelease} is out`);
+  else if (f.tagsUnread) warn.push("git could not list its releases");
   if (!f.check) warn.push("releases not checked yet");
   else {
     const at = Date.parse(f.check.checkedAt);
@@ -124,6 +127,6 @@ export function versionFactsOf(s: InstallStatus, repo: "core" | PackRelease): Ve
     failedUpdate,
     failedCli,
   };
-  if (repo === "core") return { ...base, version: s.version, newerRelease: s.newerRelease, atTag: s.atTag, headUnread: s.headUnread, branch: s.branch, layout: s.layout, ahead: s.ahead, uncommitted: s.uncommitted };
-  return { ...base, version: repo.version, newerRelease: repo.newerRelease, atTag: repo.atTag, headUnread: repo.headUnread, uncommitted: repo.uncommitted };
+  if (repo === "core") return { ...base, version: s.version, newerRelease: s.newerRelease, tagsUnread: s.tagsUnread, atTag: s.atTag, headUnread: s.headUnread, branch: s.branch, layout: s.layout, ahead: s.ahead, uncommitted: s.uncommitted };
+  return { ...base, version: repo.version, newerRelease: repo.newerRelease, tagsUnread: repo.tagsUnread, atTag: repo.atTag, headUnread: repo.headUnread, uncommitted: repo.uncommitted };
 }

@@ -26,7 +26,7 @@ This replaces what [dashboard.md](../dashboard.md) says on these points.
   checked yet stands once, under the title of the page. "Waiting for a release" is left out until then.
 - **A newer release** is a `v*` tag on `main`, as the updater has it (`releaseTagState` in `ops/scripts/lib/releases.mjs`): the `main` that
   the last release check fetched, else `origin/main`, else the checkout's own `main` when it has no `origin`. A tag on another branch is
-  not offered. When git can't list the tags, the state is "Not known".
+  not offered. When git can't list the tags of the core or of a pack, its state and its newest release are "Not known", and an alert names it.
 - **On a phone** the two numbers of a card say which one is installed and which one is the newest.
 - **A list that has no search and no filter** shows no number: "6 of 6" said nothing. That is so on every list page.
 - **Several windows** that ask for the versions at the same time share one read.
@@ -46,7 +46,10 @@ the names that the list has, where it was started, why it did not work, and how 
 - **The status file counts as the attempt's last step**, so the alert above the rows and the history say the same, also in the moment before
   the first receipt is written.
 - **An attempt is running** for 30 minutes after its last step, for the alert, the buttons and the history (`lib/update-steps.ts`). An older
-  one did not finish. An attempt that is not the newest one is never running, since one updater runs at a time.
+  one did not finish. Only the attempt that the updater's status file is about can be running, since one updater runs at a time; while that
+  file can't be read, a recent one is "Not known". The page follows an update for as long as that, and says once when the dashboard has not
+  answered for ten minutes.
+- **An updater that could not be started** leaves a receipt, too, so its line stays when its message is cleared.
 - **The answer of `GET /api/install/history`** has a field more for each row: `kind` is `update`, `restart`, or `either` for one that failed before
   the updater had written which of the two it was.
 - **Receipts that can't be read** are named above the rows, and the others stay. "No update has run here yet" is said only when every

@@ -180,7 +180,7 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
   if (!keptPacks || keptPacks.key !== key || Math.abs(now - keptPacks.at) > 60_000) keptPacks = { at: now, key, read: packs.length ? packReleases(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots) : Promise.resolve([]) };
   const releases = await keptPacks.read.catch(() => []);
   const same = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-  const known = packs.map((p) => ({ label: p.label, release: releases.find((r) => same(r.dir, p.dir) && r.version) }));
+  const known = packs.map((p) => ({ label: p.label, release: releases.find((r) => same(r.dir, p.dir) && r.version && !r.tagsUnread) }));
   return { names: known.map((p) => p.label), behind: known.every((p) => p.release) ? known.flatMap((p) => (p.release!.newerRelease ? [`${p.label} ${p.release!.newerRelease}`] : [])) : null, partial: damaged || shut };
 }
 

@@ -75,6 +75,7 @@ const OUTCOME: Record<UpdateOutcome, VersionState> = {
   blocked: { kind: "blocked", label: "Blocked" },
   running: { kind: "running", label: "Running" },
   stopped: { kind: "attention", label: "Did not finish" },
+  unknown: { kind: "unknown", label: "Not known" },
 };
 const BY: Record<UpdateHistoryRow["by"], string> = { dashboard: "From the dashboard", terminal: "From the terminal" };
 

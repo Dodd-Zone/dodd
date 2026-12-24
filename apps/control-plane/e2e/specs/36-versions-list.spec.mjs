@@ -55,6 +55,7 @@ async function stop(page, on = {}) {
     const answer = on[name];
     if (answer === undefined) return route.abort();
     const body = typeof answer === "function" ? await answer(request) : answer;
+    if (body === null) return route.abort(); // the dashboard is away
     return route.fulfill({ status: body.http ?? 200, json: body.json ?? body });
   });
   return calls;
@@ -445,6 +446,40 @@ flow("versions.update", desktop, async ({ page, go }) => {
   await mark(page);
   status = null; // it ended, and another window cleared its message already
   await loadedAgain(page);
+});
+
+flow("versions.long-update", desktop, async ({ page, go }) => {
+  // One step that takes 25 minutes, and then a dashboard that is away for 11.
+  await page.clock.install();
+  let answer = { status: { state: "upgrading", at: new Date().toISOString() } };
+  await stop(page, { "GET /api/install/update": () => answer });
+  writeUpdate(ws, { state: "upgrading", at: ago(0) });
+  const pass = async (minutes) => {
+    for (let i = 0; i < minutes * 2; i++) {
+      await page.clock.fastForward(30_000);
+      await new Promise((done) => setTimeout(done, 40)); // the question and its answer take real time
+    }
+  };
+  try {
+    await go(url());
+    await alert(page, "An update is running").waitFor();
+    await pass(25);
+    await alert(page, "An update is running").waitFor();
+    assert.deepEqual([await updateNow(page).count(), await dialog(page).count()], [0, 0], "nothing offers a second update");
+    answer = null;
+    await pass(11);
+    await dialog(page).getByText("The dashboard has not answered for ten minutes. This page goes on asking.").waitFor();
+    await page.keyboard.press("Escape");
+    await alert(page, "An update is running").waitFor();
+    assert.equal(await updateNow(page).count(), 0);
+    await mark(page);
+    writeUpdate(ws, null);
+    answer = { status: null };
+    await pass(1);
+    await loadedAgain(page);
+  } finally {
+    writeUpdate(ws, null);
+  }
 });
 
 flow("versions.running", desktop, async ({ page, go }) => {

@@ -29,5 +29,13 @@ export function invalidInWords(message: string): string | null {
     return text[0]!.toUpperCase() + text.slice(1);
   }
   const place = /at line (\d+), column (\d+)/.exec(message);
-  return place ? `It is not valid YAML at line ${place[1]}, column ${place[2]}.` : null;
+  if (place) return `It is not valid YAML at line ${place[1]}, column ${place[2]}.`;
+  return /is not valid YAML: /.test(message) ? NO_YAML : null;
 }
+
+const NO_YAML = "It is not valid YAML.";
+/** What this core says itself about a file that it could read (packages/job-config), and what the system says about one that it could not. */
+const OWN = /^(module|job|module folder) '|^[\w.-]+: (contributes|unknown contribution)|^E[A-Z]+: |^contribution /;
+/** The same for the file of a module or a job. The parser also has messages without a place, and one of them ends with the value that it
+ *  can't read ("Unresolved alias …"). So whatever is not worded by this core is not passed on. Null: the message is this core's own. */
+export const fileProblemInWords = (message: string): string | null => invalidInWords(message) ?? (OWN.test(message) ? null : NO_YAML);
