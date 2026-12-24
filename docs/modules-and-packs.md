@@ -40,7 +40,7 @@ config:                           # values the module reads; set in dodd.config.
   jiraSite: { required: true, description: "Jira cloud host" }
   calendarDays: { description: "Days ahead", default: 7 }
 requires:
-  secrets: [JIRA_EMAIL, JIRA_API_TOKEN]       # documentation only: names the .env keys its scripts read
+  secrets: [JIRA_EMAIL, JIRA_API_TOKEN]       # names of secrets its scripts read, from .env or the environment; its jobs and services get no other module's (jobs.md)
   capabilities: [slack.read_channel]          # every capability a job here may use
   core: ">=0.3.0"                             # optional: cores this module works with (shipping.md, "Packs and core versions")
 contributes:
@@ -173,7 +173,7 @@ For an optional desktop integration, a module can declare
 `dashboardStartup: { version: 1, entry: start.cjs }`. The entry stays inside
 the module and exports `startDashboard({ coreRoot, workspace, port, moduleRoot,
 platform, node, env })`. The dashboard calls it once per process with bridge
-credentials removed from the provided environment. On Windows a module can also
+credentials and other modules' secrets removed from the provided environment. On Windows a module can also
 declare `stopEntry`, a PowerShell script within that module. A core upgrade runs
 it, and so does a deliberate dashboard stop: the stock launcher after a stop signal
 or the supervisor's stop, and `stop-running` after it freed a port that was serving

@@ -101,6 +101,10 @@ names. These add to a built-in list (`ci`, `sla`, `rca`, `ui`, `api`, `qa`,
 it is switched off ("costs ~$3 a run; inbound-fetch replaces it"), at most 300
 characters. System > Jobs finds it with the search and edits it in the open job.
 
+**`jobs.<name>.secrets`**: names of environment variables that hold a secret and that this
+job needs, although nothing in its module names them (`[MY_API_TOKEN]`). Names only, never
+values. Usually not needed; the run's log says which names were kept back ([jobs.md](jobs.md#what-a-job-gets-from-the-environment)).
+
 **`jobs.<name>.category`**: replaces the definition's `display.category`, the
 kind of work the job does (the groups inside a source on System > Jobs). Read on every
 request.
@@ -353,6 +357,24 @@ Where a variable is read decides where you set it:
 
 Nothing else loads `.env`: not the dashboard, not the scheduler, not Claude jobs,
 not the MCP server.
+
+### What a started program gets
+
+A program that Dodd starts gets the environment without the secrets that are not its own:
+
+| Program | Secrets it gets |
+| --- | --- |
+| dashboard, scheduler, updater | what an installed module names, and the names of the agent programs, git, gh and pnpm |
+| MCP server | what a pack with tools declares; git's and gh's |
+| a job | [its own](jobs.md#what-a-job-gets-from-the-environment) |
+| a pack's service or dashboard extension | what its module names |
+| git, gh, pnpm | their sign-in, and what `.gitconfig` or `.npmrc` names |
+| file manager, PowerShell, `ps` and the like | none |
+
+The role's log in `.dodd/logs` names what was kept back. A command you type yourself
+(`dodd <pack command>`, a wrapped status line) runs in the environment of your shell.
+In the core, programs start through `packages/core-lib/src/child-process.mjs`;
+`ops/scripts/child-process.selftest.mjs` fails for a file that starts them another way.
 
 Only the `DODD_*` names configure Dodd. Update old launchers, harness registrations
 and job scripts that use `JARVIS_*`. Node jobs receive Dodd metadata under the

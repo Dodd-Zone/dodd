@@ -11,8 +11,8 @@ There are two runners:
 | `node` | `exec.command` with `exec.args`, as a child process | nothing |
 | `claude` | `claude -p` with the rendered `prompt.md` and a scoped tool list | tokens |
 
-Both runners exclude `DODD_MCP_BRIDGE_TOKEN`, `DODD_MCP_BRIDGE_HEADERS`, and their
-legacy `JARVIS_*` aliases from child environments, including for CLI-triggered jobs.
+Both runners hand a job only the variables it needs ([What a job gets from the
+environment](#what-a-job-gets-from-the-environment)), including for CLI-triggered jobs.
 
 Report jobs write markdown to
 `content/ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md`, and the Library shows it.
@@ -194,6 +194,31 @@ plus these environment variables:
 
 The scheduler does not load `.env`: a script that needs secrets reads
 `<workspace>/.env` itself, as the Inbound and notification pack jobs do.
+
+## What a job gets from the environment
+
+A job gets the variables Dodd was started with, except those that hold a secret and
+that it does not name. A secret is known by its name (`..._TOKEN`, `..._KEY`,
+`..._PASSWORD`, `..._WEBHOOK_URL`, `DATABASE_URL` and the like), by a login inside an
+address, or because another module declares it. Upper and lower case count the same.
+
+These come through:
+
+- **What the module declares** in `requires.secrets` of its `dodd.module.yaml`.
+- **What the module's files name.** A name that stands in a script, a prompt or the job's
+  settings counts as declared, so an older module works unchanged. The files a pack shares
+  between its modules count too; another module's folder only when this one uses it.
+- **What the job's program needs.** A Claude job gets `ANTHROPIC_*` and `CLAUDE_*`, a Codex
+  job `OPENAI_*` and `CODEX_*`, and both what their own configuration names, such as
+  `${SERVER_TOKEN}` in `.mcp.json`. A script that calls `git` or `gh` gets the sign-in of
+  GitHub (`GH_TOKEN`, `GITHUB_TOKEN`).
+- **What you list** under `jobs.<job>.secrets` in `dodd.config.yaml`. This is for the rare
+  script that reads a name which stands nowhere in its module.
+
+The run's log says by name, never by value, what was kept back. If a job misses a key after
+an update, look there first. The dashboard and the scheduler get what any installed module
+names; for what they did not get, start Dodd again from its window after you installed the
+module that needs it.
 
 Exit code 0 is success. Standard output and error go to the run log.
 
