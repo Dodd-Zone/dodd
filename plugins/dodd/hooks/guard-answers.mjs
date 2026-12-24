@@ -37,9 +37,10 @@ export const TEXTS = {
   browser: "Dodd: this would open a page in the user's browser. Add `--print` (lessons, activation) or `--plan` (dodd open) and give the user the link.",
   browserTool: "Dodd: this page holds the user's own approvals, so a scripted browser stays away from it. Give the user the link, or test on a made-up workspace.",
   cleanup: "Dodd: after a failed `cd` this would delete the real .dodd folder. Delete the trial folder by its full path, alone in one call.",
+  folder: "Dodd: the .dodd folder holds the user's approvals, so it is never deleted, moved or overwritten as a whole. Name the one file or folder in it that must go; for a trial workspace, give its full path.",
 };
 /** The kinds whose names often stand in a text that is only written or read. */
-const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore"]);
+const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore", "folder"]);
 const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
 
 /** The words of `text` that `re` finds, up to the next space or quote on both sides, or "". */

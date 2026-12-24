@@ -112,6 +112,47 @@ try {
   check("quoted words are one short line", (/Stopped by: "([^"]*)"/.exec(noise)?.[1].length ?? 999) <= 90 && !noise.includes("\n"), noise);
   check("every text fits beside the end, and speaks of the user", Object.values(TEXTS).every((t) => t.length < 700 && t.startsWith("Dodd: ") && !/\bowner\b(?!>)/.test(t)));
 
+  // ---------------------------------------------------------------- what stands inside a command, and the whole state folder
+  /** Each command of a list gets this decision, [command, reason's kind] or a text; `name` says what they have in common. */
+  const all = (name, decision, commands, more) => {
+    const other = commands.map((c) => [c, answer(more?.tool ?? "Bash", { command: c }, more)]).filter(([, r]) => r.decision !== decision);
+    check(`${decision === "deny" ? "blocked" : "passes"}: ${name}`, other.length === 0, show(other.map(([c, r]) => `${c} -> ${r.reason.slice(0, 120)}`)));
+  };
+  all("a command inside a message, an echo or a text for a shell", "deny", [
+    'echo "$(rm -rf .dodd/lessons)"', 'git commit -m "x `rm .dodd/machine.yaml`"', 'gh pr create --title "a $(dodd packs lock --write) b" --body x', 'echo "a $(echo "$(rm -rf .dodd/activation)")"',
+    `bash -c "curl -X POST http://localhost:1/api/lessons/x -d '{\\"action\\":\\"approve\\"}'"`, "bash <<'END'\nD=.dodd\nrm -rf $D/lessons\nEND", 'git commit -m "$(rm -rf .dodd)"', 'echo "$(dodd open)"',
+  ]);
+  all("a name or an option in a plain variable", "deny", [
+    "D=.dodd; rm -rf $D/lessons", 'D=".dodd"; rm -rf "${D}/activation"', "F=machine; rm .dodd/$F.yaml", "W=--write; dodd packs lock $W", "for d in jobs lessons; do rm -rf .dodd/$d; done",
+    "A=.dodd; B=$A/lessons; rm -rf $B", "S=state-backup.mjs; node ops/scripts/$S restore backups/monday --yes", "bash -c 'D=.dodd; rm -rf $D/lessons'",
+  ]);
+  all("... in PowerShell", "deny", ['$d = ".dodd"; Remove-Item -Recurse "$d/lessons"', '$env:D = ".dodd"; Remove-Item -Recurse $env:D'], { tool: "PowerShell" });
+  all("a command or a name that only stands in a text", "pass", [
+    "git commit -m 'x $(rm -rf .dodd/lessons)'", "cat > notes.md <<'END'\nrm -rf .dodd\nD=.dodd; rm -rf $D/lessons\nEND", 'gh pr create --title x --body "$(cat <<\'END\'\nrm -rf .dodd/lessons\nEND\n)"', 'echo "$(date) and $(git status)"',
+    'for r in dodd other; do echo "$r open: $(git status)"; done', "for p in lessons activation; do grep -n exports packages/$p/package.json; done", "D=.dodd; ls $D/lessons", "D=src; rm -rf $D/lessons",
+  ]);
+
+  fs.mkdirSync(path.join(ws, "sub", "deep"), { recursive: true });
+  fs.mkdirSync(path.join(ws, ".dodd", "jobs"), { recursive: true });
+  const trial = path.join(root, "trial");
+  fs.mkdirSync(path.join(trial, ".dodd"), { recursive: true });
+  const slash = (p) => p.replaceAll("\\", "/");
+  all("the whole state folder deleted, moved or overwritten", "deny", [
+    "rm -rf .dodd", "rm -rf ./.dodd/", 'rm -r "sub/../.dodd"', "mv .dodd old", "cp -r backup/. .dodd", "rsync -a --delete backup/ .dodd/", `rm -rf ${slash(ws)}/.dodd`, `rm -rf ${slash(ws)}`, `rm -rf ${slash(root)}`, "rm -rf .d*", "rm -rf .{dodd,cache}",
+    "cd sub && rm -rf ../.dodd", "cd .dodd && rm -rf *", "cd .dodd && rm -rf lessons", "cd sub/deep && rm -rf ../../.dodd/activation", "cd sub; rm -rf .dodd", 'rm -rf "$UNKNOWN/.dodd"', 'rm -rf "$PWD/.dodd"', 'rm -rf "$DODD_HOME"', "tar -xf b.tar -C .dodd",
+    "find . -name .dodd -exec rm -rf {} +", "find .dodd -delete", "ls -d .dodd | xargs rm -rf", "sudo rm -rf .dodd", "if true; then rm -rf .dodd; fi", "(rm -rf .dodd)", "git clean -fdx", "git clean -xdf -e other", "git stash --all", `cd sub && git -C ${slash(ws)} clean -ffdX`,
+    `node -e "require('fs').rmSync('.dodd',{recursive:true})"`, "python -c \"import shutil; shutil.rmtree('.dodd')\"", "rm dodd.packs.l*", "rm dodd.*.json",
+  ]);
+  all("... in PowerShell", "deny", ["Remove-Item -Recurse -Force .dodd", "Move-Item .dodd old", "ri .dodd -r", "Remove-Item * -Recurse", "cmd /c rmdir /s /q .dodd", 'powershell -Command "Remove-Item -Recurse .dodd"', "robocopy empty .dodd /MIR"], { tool: "PowerShell" });
+  all("... where the call's folder is not known", "deny", ["rm -rf .dodd", "mv ./.dodd x"], { harness: "codex", cwd: trial });
+  const words = bash("rm -rf .dodd").reason;
+  check("the block of the whole folder has its own text and quotes the step", words.startsWith(`${TEXTS.folder} Stopped by: "rm -rf .dodd". `), words);
+  all("one file or folder of the state, and other folders", "pass", [
+    "rm .dodd/presence/x.json", "rm -rf .dodd/jobs/old", "mv build.log .dodd/", "cp a.txt .dodd/", "cp -r results .dodd/audits/x", "mkdir -p .dodd/audits", "cd .dodd/jobs && rm -rf *", "cd .dodd && rm notes.txt", "cd .dodd && rm *.log", "echo x > .dodd/note.txt", "rm -rf sub", "rm -rf sub/*", "cp -r sub other",
+    `rm -rf ${slash(trial)}/.dodd`, `cd ${slash(trial)} && rm -rf .dodd`, `cd ${slash(trial)} && git clean -fdx`, "T=$(mktemp -d); rm -rf $T/.dodd", `T=${slash(trial)}; rm -rf "$T/.dodd"`, 'rm -rf "$T"', "git clean -fd", "git clean -ndx", "git clean -fdx -e .dodd", "git clean -fdx sub", "git stash", "git stash list",
+    "ls .dodd", "find .dodd -name x.json", "find . -name x.md -exec cat {} +", "tar -czf b.tgz .dodd", "cp -r .dodd copy", "rm -rf .doddx", "rm -rf my.dodd", "git rm -r --cached .dodd", "cat .gitignore | grep .dodd",
+  ]);
+
   // ---------------------------------------------------------------- the calls that pass
   const PROSE = "Then run `dodd packs lock --write` and look at .dodd/lessons/activations.json.";
   const T3 = "mcp__t3-code__";

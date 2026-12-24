@@ -66,6 +66,7 @@ import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPr
 import { findGitInvocations } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { commandWords, innerCommands, programName, withVariables, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -513,9 +514,10 @@ const BROWSER_LAUNCHERS = new Set(["start-process", "saps", "start", "xdg-open",
 /**
  * Split a command into its simple commands at ; && || | and new lines outside quotes,
  * so `grep -E "a|b"` stays one command. With unbalanced quotes (`echo it's; rm x`)
- * it splits everywhere, so nothing hides behind a stray quote.
+ * it splits everywhere, so nothing hides behind a stray quote. `ends` gets what stands after each, where the quotes
+ * are balanced.
  */
-function segmentsOf(text) {
+function segmentsOf(text, ends = []) {
   const t = String(text);
   const out = [];
   let cur = "";
@@ -535,11 +537,13 @@ function segmentsOf(text) {
     if (two === "||" || two === "&&" || c === ";" || c === "|" || c === "\n") {
       out.push(cur);
       cur = "";
+      ends.push(two === "||" || two === "&&" ? two : c);
       if (two === "||" || two === "&&") i++;
       continue;
     }
     cur += c;
   }
+  if (quote) ends.length = 0;
   if (quote) return t.split(/\|\||&&|[;|\n]/);
   out.push(cur);
   return out;
@@ -697,6 +701,134 @@ const STATE_TABLE = [
   [SHELL_GRANT_RES, "grant"],
   [SHELL_PROJECT_GRANT_RES, "projectGrant"],
 ];
+/** The names under a folder that a wildcard could mean, each with its kind: [folder, names]. */
+const heldNames = (ws) => [
+  [ws, { ".dodd": "folder", "dodd.packs.lock.json": "lock", "dodd.packs.trust.json": "trust" }],
+  [stateDirOf(ws), { lessons: "lessons", activation: "activation", "knowledge-updates": "knowledge", "machine.yaml": "registry", "pack-grants.json": "grant", "project-grants.json": "projectGrant" }],
+];
+/** A wildcard as a pattern for one name. `dots`: `*` also stands for names that begin with a dot (PowerShell, find). */
+function wildcard(name, dots) {
+  const body = name.replace(/\[[^\]]*\]|\{[^}]*\}|[*?]|[.+^$()|\\[\]{}]/g, (c) => (c === "?" || c[0] === "[" && c.length > 1 ? "." : c === "*" || (c[0] === "{" && c.length > 1) ? ".*" : `\\${c}`));
+  return new RegExp(`^${dots || name.startsWith(".") || name.startsWith("{") ? "" : "(?!\\.)"}${body}$`, "i");
+}
+const HOME_WORD_RE = /^(?:~|\$\{?(?:env:)?(?:HOME|USERPROFILE)\}?|%USERPROFILE%)(?=[\\/]|$)/i;
+const HERE_WORD_RE = /^(?:\$\{?PWD\}?|\$\(pwd\))(?=[\\/]|$)/i;
+const WS_WORD_RE = /^(?:\$\{?(?:env:)?DODD_HOME\}?|%DODD_HOME%)(?=[\\/]|$)/i;
+/** A path word of a command with the names filled in that every shell knows, and a drive as Git Bash and WSL write it. */
+function shellPath(word, ws) {
+  const w = word.replace(HOME_WORD_RE, () => os.homedir()).replace(HERE_WORD_RE, ".").replace(WS_WORD_RE, () => ws);
+  return process.platform === "win32" ? w.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/") : w;
+}
+/** Does a path end in the state folder? */
+const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
+const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|sl|chdir)$/;
+const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
+/** Code that deletes or moves a path that is written out in it. */
+const CODE_REMOVES_RE = /\b(?:rm|rmdir|unlink|rename|rmtree|removedirs|move)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\1/g;
+/** Programs that delete or move what a list names. */
+const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
+
+/**
+ * What a command writes, deletes or moves, path by path (guard-shell.mjs), resolved from the folders it can be in: the
+ * whole state folder, also from above it or by a wildcard, and every protected path. A path that can't be read stops the
+ * call only where it ends in `.dodd`, and not when the same command is judged with its variables filled in as well
+ * (`filled`). Files elsewhere in .dodd are free.
+ */
+function* writtenReasons(call, command, textOnly, filled) {
+  const { ws, cwd, env, inside } = call;
+  // Claude Code runs a command in the session's folder; for the others, and for a command inside a command, it isn't known.
+  const known = !inside && (env.DODD_HARNESS || "claude-code") === "claude-code";
+  const looked = new Map();
+  const look = (p) => {
+    if (!looked.has(p)) looked.set(p, (textOnly || /^[\\/]{2}/.test(p) ? foldCase : realTarget)(path.resolve(p)));
+    return looked.get(p);
+  };
+  const live = look(stateDirOf(ws));
+  const text = commandSkeleton(command);
+  const ends = [];
+  const steps = segmentsOf(text, ends);
+  // The folders the next step can be in: after `cd x &&` only x, after `cd x;` also the one before, because cd can fail.
+  let folders = [cwd];
+  let all = [cwd];
+  /** The kind that writing `word` in this way reaches, or "". */
+  const reached = (word, how, dots) => {
+    const p = shellPath(word, ws);
+    const from = path.isAbsolute(p) ? [cwd] : folders;
+    if (/[$`*?[\]{}]|%\w+%/.test(p)) {
+      const [, dir, name] = /^(.*[\\/])?([^\\/]*)[\\/]*$/s.exec(p) ?? [];
+      if (/[*?[{]/.test(name) && !/[$`*?[\]{}]|%\w+%/.test(dir ?? "")) {
+        const re = wildcard(name, dots);
+        for (const [folder, names] of heldNames(ws)) {
+          const held = Object.keys(names).find((n) => re.test(n));
+          if (held && from.some((f) => look(path.resolve(f, dir ?? ".")) === look(folder))) return names[held];
+        }
+      }
+      return how !== "write" && !filled && STATE_END_RE.test(p) ? "folder" : "";
+    }
+    for (const f of from) {
+      const full = path.resolve(f, p);
+      const target = look(full);
+      if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
+      const kind = protectedKind(full, ws, cwd, look);
+      if (kind) return kind;
+    }
+    return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && STATE_END_RE.test(p) ? "folder" : "";
+  };
+  for (const [i, step] of steps.entries()) {
+    if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
+    const words = commandWords(step);
+    if (!words.length) continue;
+    const program = programName(words[0]);
+    if (CHANGES_FOLDER_RE.test(program)) {
+      const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws);
+      const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)))];
+      folders = next;
+      all = [...new Set([...all, ...next])].slice(-20);
+      continue;
+    }
+    for (const { word, how } of writtenWords(words)) {
+      const kind = reached(word, how, call.tool === "PowerShell" || program === "find");
+      if (kind) yield hit(kind, shown(step));
+    }
+    const listed = LIST_REMOVES_RE.test(text) && words.find((w) => STATE_END_RE.test(w));
+    if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
+  }
+  for (const m of command.matchAll(CODE_REMOVES_RE)) {
+    const kind = reached(m[2], "gone", false);
+    if (kind) yield hit(kind, shown(m[0]));
+  }
+  if (/\bgit\b/i.test(text) && /\b(?:clean|stash)\b/i.test(text)) {
+    for (const { dir, sub, args } of findGitInvocations(text, { cwd })) {
+      const has = (letter, name) => args.some((a) => a === name || (/^-[A-Za-z]+$/.test(a) && a.includes(letter)));
+      const cleans = /^clean$/i.test(sub ?? "") && has("f", "--force") && has("d", "") && (has("x", "") || has("X", "")) && !has("n", "--dry-run")
+        && !args.some((a, i) => /^(?:-e|--exclude=?)?\/?\.dodd\/?$/.test(a) && (/^-/.test(a) || /^(?:-e|--exclude)$/.test(args[i - 1] ?? "")));
+      const stashes = /^stash$/i.test(sub ?? "") && !/^(?:list|show|pop|apply|drop|clear|branch)$/.test(args[0] ?? "") && has("a", "--all");
+      if (!dir || !(cleans || stashes)) continue;
+      const paths = args.filter((a, i) => !/^-/.test(a) && !/^(?:-e|--exclude|-m|--message)$/.test(args[i - 1] ?? "") && !(stashes && i === 0));
+      if ((paths.length ? paths : ["."]).some((p) => within(live, look(path.resolve(dir, p))))) yield hit("folder", `git ${sub} ${shown(args.join(" "))}`);
+    }
+  }
+}
+
+/**
+ * What a command hands on is judged as a command too: its text with plain variables filled in, and the commands inside
+ * it, also those in a message or an echo and in a text given to a shell (guard-shell.mjs). It comes last and only adds.
+ */
+function* givenReasons(call, command, filled, textOnly) {
+  const powershell = call.tool === "PowerShell";
+  const seen = new Set([command]);
+  const inner = [command, ...filled].flatMap((text) => innerCommands(text, powershell));
+  for (const [texts, inside] of [[filled, false], [inner, true], [inner.flatMap(withVariables), true]]) {
+    for (const text of texts) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+      // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
+      const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
+      yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
+    }
+  }
+}
+
 /** What stopped a call: the kind of thing it reaches and the words that say so. */
 const hit = (kind, words) => ({ kind, words });
 /** The words of the first pattern that `text` matches, or "". */
@@ -997,8 +1129,9 @@ function* approvalReasons(call, textOnly = false) {
     // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
     const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
     // Q53, worked out once: a literal file command on a temp or worktree copy, clear of the live workspace.
-    const relieved = () => (call.relief ??= !textOnly && fileProgramRelief(full, powershell, cwd, ws, env));
-    const opens = opensBrowser(full);
+    const relieved = () => (call.relief ??= !textOnly && fileProgramRelief(full, powershell, call.inside ? null : cwd, ws, env));
+    // What a message in a text of givenReasons runs is judged as a text of its own.
+    const opens = opensBrowser(call.given ? emptyMessages(full) : full);
     if (opens && !(bash && opensOnlyInText(full))) yield hit("browser", opens);
     // A folder that is only named gets another name: the rest is judged as any command.
     if (bash && ACTIVATION_FOLDER_RE.test(full) && onlyNamesActivation(full)) full = full.replace(new RegExp(ACTIVATION_FOLDER_RE, "gi"), "packages/named");
@@ -1064,6 +1197,9 @@ function* approvalReasons(call, textOnly = false) {
     }
     const trust = (SHELL_INDIRECT_RE.test(runs) && (trustWords(unquote(runs)) || trustWords(unquote(joined(runs))))) || inStep(whole, trustWords);
     if (trust && !relieved()) yield hit("trust", trust);
+    const filled = call.given ? [] : withVariables(full);
+    yield* writtenReasons(call, full, textOnly, filled.length > 0);
+    if (!call.given) yield* givenReasons(call, full, filled, textOnly);
   } else if (FILE_TOOLS.test(tool)) {
     const kind = protectedKind(filePath(args), ws, cwd);
     if (kind) yield hit(kind, pathWords(filePath(args)));
