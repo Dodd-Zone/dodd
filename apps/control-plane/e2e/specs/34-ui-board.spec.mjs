@@ -177,9 +177,16 @@ describe("Board", { concurrency: true }, () => {
       assert.ok((await columns.evaluate((el) => el.scrollLeft)) < 10);
     });
     await toStart();
+    // A card held near the edge takes the board along, further with every frame. At the start all that shows of the next column lies
+    // there, and the board snaps back to where a column begins. So for this one move the snapping is off and the board stands further on:
+    // the finger lets go in the next column, well short of the edge, and may rest there as long as a slow machine takes.
+    await columns.evaluate((el) => { el.style.scrollSnapType = "none"; el.scrollLeft = 100; });
     const grip = await middle(handle(board, "ATLAS-142"));
-    await drag(grip, [350, grip[1]]); // the edge of the phone, a little beside the board, where the next column begins
+    const next = await board.locator("[data-column=doing]").boundingBox(), shown = await columns.boundingBox();
+    assert.ok(next.x + 40 < shown.x + shown.width - 48, "the finger lets go short of the edge");
+    await drag(grip, [next.x + 40, grip[1]], 0, 500);
     await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
+    await columns.evaluate((el) => { el.style.scrollSnapType = ""; });
     // A slow finger that stays at the edge takes the board along to the last column, and back to the first.
     const resting = async (locator) => { let was; return eventually(async () => { const now = await middle(locator); const same = String(now) === String(was); was = now; assert.ok(same && now[0] > 16 && now[0] < 344); return now; }); };
     await toStart();
