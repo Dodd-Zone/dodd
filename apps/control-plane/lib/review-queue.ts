@@ -458,6 +458,7 @@ const update: Adapter<UpdateRecord> = {
 const OUT_OF_REACH: Record<NonNullable<ProjectUpdateSummary["declinable"]>["file"], { word: string; why: string }> = {
   gone: { word: "A file isn't available", why: "A file it changes isn't available any more, so it can't be applied." },
   large: { word: "A file is too large", why: "A file it changes is larger than 1 MiB now, so it can't be applied." },
+  beyond: { word: "A file isn't found here", why: "The workspace has more files than one search looks through, and a file it changes lies beyond them, so it can't be applied. To apply it, list that file in project-context.yaml." },
   other: { word: "A file can't be changed here", why: "A file it changes can't be read or changed here now, so it can't be applied." },
 };
 /** Applying its one file was interrupted, and Apply can't finish it any more: the file is neither the old nor the new one. */

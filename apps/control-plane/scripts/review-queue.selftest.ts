@@ -304,6 +304,7 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   for (const [r, why, word, never, begun] of [
     [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Too long to show here$/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^A file changed since$/, "any more"],
     [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
+    ...[{}, { begun: true }].map((more) => [out("beyond", more), /The workspace has more files than one search looks through, .* list that file in project-context\.yaml\./, /^A file isn't found here$/, "here", "begun" in more]),
     [changedSince, /A file changed since/, /^Interrupted, and the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
   ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
     const i = reviewItem(r);
