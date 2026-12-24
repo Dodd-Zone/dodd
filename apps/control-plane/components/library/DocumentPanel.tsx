@@ -18,9 +18,8 @@ import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { markReportRead } from "@/lib/api-client";
 import type { DocumentRecord, OtherDocument } from "@/lib/pages/document";
 import type { ListedDocument } from "@/lib/pages/library";
-import { homeOf, isUnread, itemHref, itemPage, placeOf, typeLabel } from "@/lib/pages/library-fields";
-import { statusMark } from "@/lib/pages/mission-fields";
-import { counted, firstNames } from "@/lib/pages/words";
+import { homeOf, isUnread, itemHref, itemPage, placeOf, stateOfDocument, typeLabel } from "@/lib/pages/library-fields";
+import { counted, firstNames, notDone } from "@/lib/pages/words";
 import { pageKeyAllowed } from "@/lib/shortcuts";
 import { LinkPreview } from "./LinkPreview";
 
@@ -57,15 +56,16 @@ function Links({ html, children }: { html: string; children: ReactNode }) {
 }
 
 /** Mark read or unread, also with the key m. The words change once it is in the file; a failed change says why. */
-function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
+function MarkRead({ id, title, reviewed }: { id: string; title: string; reviewed: boolean }) {
   const { change, busy, error } = useChange();
   /** What the key `m` has done: the words of the button change without saying so. */
   const [marked, setMarked] = useState("");
+  const wanted = `marked ${reviewed ? "unread" : "read"}`;
   const mark = async (byKey: boolean) => {
     if (busy) return;
     setMarked("");
-    const done = await change(() => markReportRead(id, !reviewed), "Could not change the read state");
-    if (done && byKey) setMarked(reviewed ? "Marked unread" : "Marked read");
+    const done = await change(() => markReportRead(id, !reviewed), `“${title}” was not ${wanted}`);
+    if (done && byKey) setMarked(`M${wanted.slice(1)}`);
   };
   const press = useRef(mark);
   useEffect(() => { press.current = mark; });
@@ -82,7 +82,7 @@ function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
   return (
     <div className="dodd-library-action">
       <Button variant="primary" busy={busy} busyLabel="Saving…" onClick={() => void mark(false)}>{reviewed ? "Mark unread" : "Mark read"}</Button>
-      {error && !busy ? <span role="alert" className="dodd-status-error">Could not change the read state: {error}</span> : null}
+      {error && !busy ? <span role="alert" className="dodd-status-error">{notDone(`Not ${wanted}`, error)}</span> : null}
       <span className="sr-only" role="status">{marked}</span>
     </div>
   );
@@ -93,7 +93,7 @@ function Action({ of }: { of: ListedDocument }) {
   const gone = useContext(RecordContext)?.gone;
   const home = homeOf(of);
   if (gone) return null;
-  return of.kind === "report" ? <MarkRead id={of.id} reviewed={!isUnread(of)} /> : home ? <LinkButton as={Link} href={home.href} label={home.label} /> : null;
+  return of.kind === "report" ? <MarkRead id={of.id} title={of.title} reviewed={!isUnread(of)} /> : home ? <LinkButton as={Link} href={home.href} label={home.label} /> : null;
 }
 
 function Changed({ at, asOf = at }: { at: number; asOf?: string | number }) {
@@ -102,9 +102,16 @@ function Changed({ at, asOf = at }: { at: number; asOf?: string | number }) {
   return <Time value={at} now={Math.max(at, new Date(read ?? asOf).getTime())} timeZone={timeZone} format="ago" />;
 }
 
+/** A day of a file: "3 Dec". */
+function Day({ of, exact }: { of: string; exact?: "row" }) {
+  const { asOf } = useContext(ListContext);
+  const timeZone = useWorkspaceZone() ?? "UTC";
+  return <Time value={of} now={asOf ?? new Date()} timeZone={timeZone} format="date" exact={exact} />;
+}
+
 const headerOf = (d: ListedDocument, asOf?: string) => ({
   title: d.title, recordKey: d.project,
-  status: d.status && (d.kind === "mission" ? statusMark(d.status) : d.status),
+  status: stateOfDocument(d),
   facts: [
     <Tag key="type" label={typeLabel(d.kind)} kind="kind" />,
     d.kind === "report" ? <span key="read" className="dodd-library-read" data-unread={isUnread(d) || undefined}>{isUnread(d) ? "Unread" : "Read"}</span> : null,
@@ -121,7 +128,7 @@ function Other({ of: { id, title, date }, before }: { of: OtherDocument; before?
   return (
     <li>
       <span>{before ? `${before}: ` : ""}{id ? <TextLink href={itemHref(id)} label={title} /> : title}</span>
-      {id ? (date ? <code>{date}</code> : null) : <span>No document has this name</span>}
+      {id ? (date ? <Day of={date} /> : null) : <span>No document has this name</span>}
     </li>
   );
 }
@@ -155,7 +162,7 @@ function Sessions({ list, ...at }: { list: NonNullable<DocumentRecord["sessions"
       {list.length ? (
         <RowList label="Sessions">
           {list.slice(0, all ? undefined : FIRST_SESSIONS).map((s) => (
-            <Row key={s.id} href={itemHref(s.id!)} title={s.title} note={s.summary || null} meta={[s.files ? `+ ${counted(s.files, "file")}` : null, s.date ?? null]} />
+            <Row key={s.id} href={itemHref(s.id!)} title={s.title} note={s.summary || null} meta={[s.files ? `+ ${counted(s.files, "file")}` : null, s.date ? <Day key="day" of={s.date} exact="row" /> : null]} />
           ))}
         </RowList>
       ) : <p className="dodd-none">No session of this mission was logged yet.</p>}

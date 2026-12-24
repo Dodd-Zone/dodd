@@ -366,7 +366,20 @@ flow("library.parts", { server: "empty" }, async ({ page, phone, go, shot }) => 
     const sessions = panel(page).locator(".dodd-panel-section", { has: page.getByRole("heading", { name: /^Sessions/ }) });
     await eventually(async () => assert.deepEqual(await sessions.locator(".dodd-row a[data-part='title']").allTextContents(), ["Look of the 22th", "Look of the 21th", "Look of the 20th"]));
     await panel(page).getByRole("link", { name: "Open mission", exact: true }).waitFor();
+    assert.deepEqual(await sessions.locator(".dodd-row time").allTextContents(), ["22 Dec", "21 Dec", "20 Dec"]);
     await shot("mission");
+    if (!phone) {
+      // On a large screen the button stands in the line of the panel's own, and the search has its width beside the open document.
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      const box = (at) => at.evaluate((e) => { const { top, height, width } = e.getBoundingClientRect(); return { middle: top + height / 2, width }; });
+      await eventually(async () => {
+        const [button, full] = [await box(panel(page).getByRole("link", { name: "Open mission", exact: true })), await box(panel(page).getByRole("link", { name: "Open full page" }))];
+        assert.ok(Math.abs(button.middle - full.middle) <= 1, `${button.middle} and ${full.middle}`);
+        assert.ok((await box(page.locator(".dodd-toolbar .dodd-search"))).width >= 200, "the search is not cut");
+      });
+      await page.setViewportSize(size);
+    }
     await sessions.getByRole("link", { name: "Look of the 21th" }).press("Enter");
     await panel(page).getByRole("link", { name: "Look of the 20th" }).waitFor();
     await panel(page).getByRole("link", { name: "Look of the 22th" }).waitFor();

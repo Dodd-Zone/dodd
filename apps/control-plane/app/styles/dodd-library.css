@@ -17,6 +17,15 @@
   .dodd-page[data-list='documents'][data-panel] { grid-template-columns: minmax(0, 1fr) clamp(520px, 100% - 860px, 840px); }
 }
 
+/* Beside an open document one line has no room for all of the toolbar: the number and "Mark all read" stand under the filters, also while there
+   is no such button, so that it moves no row when it comes. The search keeps the width of frame 0058. */
+@container (min-width: 751px) and (max-width: 960px) {
+  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 205px; }
+  .dodd-page[data-list='documents'][data-panel] .dodd-toolbar > [data-part='tools'] > [data-part='end'] { flex: 1 0 100%; justify-content: flex-end; min-height: var(--input-height); }
+}
+/* Its button stands in one line with "Open full page" and the cross. */
+.dodd-page[data-list='documents'] > [data-part='panel'] .dodd-record-header [data-part='aside'] { align-self: start; }
+
 /* The open document. The links in it are followed by one listener around all of it, which takes no room of its own. */
 .dodd-library-record { display: contents; }
 .dodd-library-read { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }

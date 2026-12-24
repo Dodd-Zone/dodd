@@ -3,7 +3,6 @@
 // scripts/lessons-workstation.selftest.ts and scripts/lessons-pending-sources.selftest.ts.
 
 import type { ActivationRecord, Escalation, PendingReview } from "@dodd/lessons";
-import { counted } from "./pages/words";
 
 /** How the lesson reaches a session, in words. */
 export function deliveryOf(r: ActivationRecord | null): { word: string; text: string } {
@@ -30,8 +29,9 @@ export function deliveryPair(p: Pick<PendingReview, "kind" | "approved" | "curre
   return { live, after };
 }
 
+const times = (n: number) => (n === 1 ? "once" : `${n} times`);
 /** Why a lesson should be made stronger. What one press does about it, its button says; the rest is said here. */
-export function whyStronger({ rung, afterFire, unfired, unknown, proposal }: Escalation): string {
-  if (afterFire) return `Its problem came back ${counted(afterFire, "time")} after a session got it, so a reminder alone is not enough.${proposal!.auto ? "" : " To make it a guard, add a tool trigger to its file first."}`;
-  return `Its problem came back ${counted(unfired + unknown, "time")}${unknown ? "" : " in sessions that did not get it"}. Add ${rung === 1 ? "words of a message" : "a tool call"} to its triggers, in its file.`;
+export function whyStronger({ rung, recurrences, afterFire, unfired, unknown, proposal }: Escalation): string {
+  if (afterFire) return `Its problem came back ${recurrences > afterFire ? `${times(recurrences)}, ` : ""}${times(afterFire)} after a session got it, so a reminder alone is not enough.${proposal!.auto ? "" : " To make it a guard, add a tool trigger to its file first."}`;
+  return `Its problem came back ${times(unfired + unknown)}${unknown ? "" : " in sessions that did not get it"}. Add ${rung === 1 ? "words of a message" : "a tool call"} to its triggers, in its file.`;
 }

@@ -19,7 +19,7 @@ import { renderMarkdown, type Nearby } from "@/lib/markdown";
 import { sniffImage } from "@/lib/project-branding";
 import { buildRenderExtras, listSessionSiblings, sessionContext, type RenderExtrasMission, type SourceRef } from "@/lib/render-extras";
 import { buildItem, classifyItem } from "@/lib/scan";
-import { listed, type ListedDocument } from "./library";
+import { listed, taskStates, type ListedDocument } from "./library";
 import { itemHref, placeOf } from "./library-fields";
 import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
@@ -186,7 +186,7 @@ export const loadDocument = recordLoader<DocumentRecord>("Document", async (id) 
   const partial: PageError[] = [];
   if (doc.headerError) partial.push({ name: placeOf(id), reason: `Its details at the top can't be read: ${doc.headerError.replace(/[:.]$/, "")}. The whole file is shown as text.` });
   const mission = missionOf(id, partial);
-  const row = listed(item, () => mission?.project);
+  const row = listed(item, () => mission?.project, item.kind === "task" ? taskStates() : new Map());
   let tied = UNTIED;
   try {
     tied = tiedTo(id, item.kind);

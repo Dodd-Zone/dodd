@@ -59,6 +59,7 @@ flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.equal((await said(page, title)).replace(" affected", ""), `${n} | ${word}`);
   }
   assert.equal(await rows(page).locator("a, button").count(), WRONG.length, "one row is one link");
+  assert.equal(await rows(page).first().locator(".health-word").evaluate((e) => e.getBoundingClientRect().width > 10), phone, "a card says what its number counts");
   assert.equal(await page.title(), "Knowledge · Health · Dodd");
   assert.equal(await page.locator(".topbar [data-part='heading']").textContent(), "Knowledge");
   assert.equal(await page.locator(".canvas > .dodd-tabs a[aria-current='page']").textContent(), "Health");
@@ -85,6 +86,7 @@ flow("health.affected", { server: "empty" }, async ({ page, go }) => {
   for (const words of ["Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."]) await panel(page).getByText(words).waitFor();
   assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected 3"]);
   assert.deepEqual(await affected(page).evaluateAll((all) => all.map((r) => [r.querySelector("a").textContent, r.querySelector("time").textContent])), [["Backup report", "12 days ago"], ["Daily brief for NOVA", "9 days ago"], ["Weekly review of ATLAS", "8 days ago"]], "the oldest first");
+  assert.deepEqual(await affected(page).locator(".dodd-tag").allTextContents(), ["Report", "Report", "Report"]);
   assert.equal(await panel(page).getByRole("link", { name: "All unread reports" }).getAttribute("href"), "/library?type=report&status=unread");
 
   // Every item leads to a page that has it.
