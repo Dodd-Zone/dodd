@@ -872,8 +872,9 @@ command as it stands, the guard judges:
 **The whole `.dodd` folder** is never deleted, moved or overwritten, also not from a folder
 above it, by a wildcard, `git clean -fdx` or `git stash --all`. One file or folder in it that
 is not protected stays free. The user's answers (`.dodd/decisions/`) and the reports of
-problems (`.dodd/feedback/`) are not written by hand: `decision_ask` and `feedback_report` are
-the ways.
+problems (`.dodd/feedback/`) are not written by hand, and an agent doesn't send an answer to
+`/api/decisions/...` or `/api/rounds/...`: `decision_ask` and `feedback_report` are the ways.
+Reading both stays free.
 
 **The installed Dodd** (`plugins/dodd/hooks/guard-program.mjs`) changes only by an update:
 `dodd-core`, the packs and `versions/` beside the workspace, and the copy of the plugin that a

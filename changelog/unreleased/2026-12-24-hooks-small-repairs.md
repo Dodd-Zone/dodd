@@ -8,6 +8,7 @@ summary: "Small repairs in the hooks: Dodd's guard judges more calls like their 
   is protected like its parts (docs/lessons.md, "The guard").
 - An agent no longer edits the installed core, an installed pack or the settings that switch Dodd's hooks on. Every other
   setting stays free, and so does a worktree.
+- Only the user answers a question of `decision_ask`: an agent reads it, but neither writes nor sends the answer.
 - While a release is being prepared, a merge through a tool or through GitHub's API follows the same rule as
   `gh pr merge` (docs/tasks-and-mcp.md, "Merges during a release").
 - Antigravity: a command is also checked from the folder it names itself.

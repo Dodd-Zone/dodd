@@ -957,7 +957,7 @@ export function decide(input, opts = {}) {
 const API_MERGE_RE = /(?:^|\/)repos\/([^/\s"'`]+)\/([^/\s"'`?]+)\/(?:pulls\/[^/\s"'`]+\/merge(?:-async)?|merges|git\/refs\/heads\/(?:stage|main|master))(?=$|[\s"'`?/)])/i;
 const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch)\b/;
 /** A request of another program than gh that changes something. */
-const SENDS_RE = /(?:^|\s)(?:-X|--request|-Method)[ =]*["']?(?:PUT|POST|PATCH|DELETE|\$)|(?:^|\s)(?:-d|--data(?:-\w+)?|--json|-Body|-InFile|-T)(?=$|[\s=@'"{])|\bmethod["']?\s*[:=]\s*["'`]?(?:PUT|POST|PATCH|DELETE)/i;
+export const SENDS_RE = /(?:^|\s)(?:-X|--request|-Method)[ =]*["']?(?:PUT|POST|PATCH|DELETE|\$)|(?:^|\s)(?:-d|--data(?:-\w+)?|--json|-Body|-InFile|-T)(?=$|[\s=@'"{])|\bmethod["']?\s*[:=]\s*["'`]?(?:PUT|POST|PATCH|DELETE)/i;
 
 /** What the words after `gh` say: { plain (the words that are no option), repo, method, sends }. */
 function ghWords(words) {

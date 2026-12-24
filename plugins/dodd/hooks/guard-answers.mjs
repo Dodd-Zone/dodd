@@ -37,7 +37,7 @@ export const TEXTS = {
   browser: "Dodd: this would open a page in the user's browser. Add `--print` (lessons, activation) or `--plan` (dodd open) and give the user the link.",
   browserTool: "Dodd: this page holds the user's own approvals, so a scripted browser stays away from it. Give the user the link, or test on a made-up workspace.",
   cleanup: "Dodd: after a failed `cd` this would delete the real .dodd folder. Delete the trial folder by its full path, alone in one call.",
-  answers: "Dodd: the user's answers (.dodd/decisions) and the reports of problems (.dodd/feedback) are never written by hand. Ask with decision_ask and report with feedback_report; the user answers on the dashboard.",
+  answers: "Dodd: the user's answers (.dodd/decisions) and the reports of problems (.dodd/feedback) are never written by hand, nor sent to the dashboard's addresses by an agent. Ask with decision_ask and report with feedback_report; the user answers on the dashboard.",
   program: "Dodd: this belongs to the installed Dodd, which only an update changes. For a change, work in a worktree of the repository and open a pull request (docs/shipping.md).",
   hooks: "Dodd: this part of the settings switches Dodd's hooks on, and only the user changes it. Every other setting is free: use Edit for it. For this part, tell the user what to change and why.",
   folder: "Dodd: the .dodd folder holds the user's approvals, so it is never deleted, moved or overwritten as a whole. Name the one file or folder in it that must go; for a trial workspace, give its full path.",

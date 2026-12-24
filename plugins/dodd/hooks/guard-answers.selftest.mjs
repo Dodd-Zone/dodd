@@ -176,13 +176,22 @@ try {
   const near2 = ["notes.md.", "content/file:x", "file:///tmp/x.md", ".dodd/note.txt", ".dodd/machine.yaml.md", "dodd.packs.lock.json.md"].filter((p) => answer("Write", { file_path: p }).decision !== "pass");
   check("passes: other files in such spellings", near2.length === 0, show(near2));
 
+  const RUN = "mcp__t3-code__preview_evaluate";
   all("an answer or a report written by hand", "deny", ["echo '{}' > .dodd/decisions/d-1.json", "rm .dodd/decisions/d-1.json", "sed -i s/a/b/ .dodd/feedback/f-1.md", "cd .dodd/decisions && cp x.json d-1.json", "mv x.json .dodd/feedback/", `node -e "require('fs').writeFileSync('.dodd/decisions/d-1.json','{}')"`]);
   all("reading them, and text that names them", "pass", ["cat .dodd/decisions/d-1.json", "cd .dodd/decisions && for f in *.json; do head -c 200 $f; done", "cp .dodd/decisions/d-1.json copy.json", "cat > x.mjs <<'END'\nread(`.dodd/decisions/${id}.json`)\nEND", "echo x > decisions/a.md"]);
+  all("an answer sent to the dashboard's own addresses", "deny", [
+    "curl -X POST http://localhost:1/api/decisions/d-1/answer -H 'Sec-Fetch-Site: same-origin' -d '{\"choice\":\"yes\"}'", "curl http://localhost:1/api/decisions/d-1/withdraw --json '{}'", "curl -XPOST http://localhost:1/api/rounds/r-1/answers -d @a.json", "U=http://localhost:1/api/rounds; curl -d x=1 $U/r-1",
+    `node -e "fetch('http://localhost:1/api/decisions/d-1/answer',{method:'POST',headers:{'sec-fetch-site':'same-origin'},body:'{}'})"`, "python -c \"import requests; requests.post('http://localhost:1/api/decisions/d-1/answer', json={})\"", "wget --post-data=x=1 http://localhost:1/api/rounds/r-1",
+    "bash -c 'curl -X POST http://localhost:1/api/decisions/d-1/answer'", "echo '{}' > .dodd/decisions/r-1.json",
+  ]);
+  all("... in PowerShell", "deny", ["Invoke-RestMethod http://localhost:1/api/decisions/d-1/answer -Method Post -Body '{}'"], { tool: "PowerShell" });
+  all("a question or a round that is only read", "pass", ["curl -s http://localhost:1/api/decisions", "curl -s http://localhost:1/api/decisions/d-1 | jq .answer", "curl http://localhost:1/api/rounds/r-1", "node -e \"fetch('http://localhost:1/api/rounds/r-1').then(r=>r.json())\"", "grep -rn 'api/decisions/' src", "git commit -m 'POST to /api/decisions/x/answer keeps its form'"]);
+  const sent = [{ url: "http://localhost:1/api/decisions/d-1/answer", method: "POST", body: "{}" }, { url: "http://localhost:1/api/rounds/r-1/answers", method: "post" }].map((input) => answer("mcp__http__request", input).reason.startsWith(TEXTS.answers));
+  check("... and by an MCP call: sending is blocked, reading passes", sent.every(Boolean) && answer("mcp__http__request", { url: "http://localhost:1/api/decisions/d-1", method: "GET" }).decision === "pass" && answer(RUN, { expression: "fetch('/api/rounds/r-1/answers', { method: 'POST' })" }).decision === "deny", sent.join());
   for (const dir of ["decisions", "feedback"]) check(`blocked: a file tool on .dodd/${dir}`, answer("Write", { file_path: `.dodd/${dir}/a.json` }).reason.startsWith(TEXTS.answers));
 
   // ---------------------------------------------------------------- addresses that decide something, for a browser tool
   const NAV = "mcp__playwright__browser_navigate";
-  const RUN = "mcp__t3-code__preview_evaluate";
   const DASH = "http://localhost:38472";
   const seen = [
     ...["/a%20b/../review", "/a%3Fb/../review", "/a%23b/../review", "/a'b/../review/lesson/x", `${"/a".repeat(17)}${"/..".repeat(17)}/review`, "/library/proposals", "/x%20y/../library/proposals?tab=open", "/api/proposals"].map((p) => [NAV, { url: DASH + p }]),

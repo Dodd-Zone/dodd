@@ -64,7 +64,7 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
 import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
-import { findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
+import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, programKind } from "./guard-program.mjs";
@@ -445,6 +445,10 @@ function namesPackSwitch(tool, args, strings) {
 const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|\brevoke\b|pj-access|pj-cap-pick/i;
 /** Shell constructs that hide what runs: with any of them, naming the state anywhere stops the call. */
 const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powershell|pwsh|iex|invoke-expression|ri|rm|del|remove-item)\b/i;
+/** The dashboard's addresses that take the user's answers: one question, or a round of them. Reading them is free. */
+const ANSWER_ROUTE_RE = /api[\\/]+(?:decisions|rounds)[\\/]/i;
+/** SENDS_RE, and the forms of other programs and of code. */
+const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
 const APPROVE_ROUTE_RE = /api[\\/]+lessons\b/i;
 const APPROVE_WORD_RE = /approve|rebaseline/i;
@@ -1236,6 +1240,8 @@ function* approvalReasons(call, textOnly = false) {
       const words = inStep(hidden, (s) => wordsAt(decoded(s), re));
       if (words) yield hit(kind, words);
     }
+    const answers = inStep(segmentsOf(text).filter(sendsAnswer).map(unquote), (s) => wordsAt(decoded(s), ANSWER_ROUTE_RE));
+    if (answers) yield hit("answers", answers);
     const restore = segments.find((s) => STATE_BACKUP_RESTORE_RE.test(s));
     if (restore) yield hit("restore", wordsAt(restore, STATE_BACKUP_RESTORE_RE));
     if (KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton)) yield hit("knowledge", wordsAt(skeleton, KNOWLEDGE_ROUTE_RE));
@@ -1319,6 +1325,8 @@ function* approvalReasons(call, textOnly = false) {
     if (activationRoute) yield hit("activation", activationRoute);
     const applyRoute = APPLY_ACTION_RE.test(text) && inStrings(KNOWLEDGE_ROUTE_RE, decoded);
     if (applyRoute) yield hit("knowledge", applyRoute);
+    const answerRoute = (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v))) && inStrings(ANSWER_ROUTE_RE, decoded, lines);
+    if (answerRoute) yield hit("answers", answerRoute);
     if (trust) yield hit("trust", trust);
   }
 }
