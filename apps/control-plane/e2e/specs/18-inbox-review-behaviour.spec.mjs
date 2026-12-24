@@ -3,6 +3,8 @@
 // Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
 // and the notice has a visible way in.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
@@ -128,11 +130,21 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
 });
 
 flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
-  await go("/review");
-  // Before the first approval nothing is an item of the queue; the page says what is paused, and shows the set.
-  const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
-  await notice.waitFor({ state: "visible" });
-  assert.equal(await page.getByRole("button", { name: "Approve current set" }).count(), 0, "nothing can be approved unread");
-  await notice.getByRole("button", { name: "Look at the set" }).click();
-  await page.getByRole("region", { name: "What would be approved: Activation is paused on this machine" }).waitFor();
+  const ws = process.env.E2E_EMPTY_WS;
+  assert.ok(ws, "E2E_EMPTY_WS names the empty workspace");
+  // Before the first approval nothing is an item of the queue; the page says what is paused, and shows the set. With
+  // nothing to approve it says nothing, so the notice needs a skill, taken away again for the other specs.
+  const skill = path.join(ws, ".claude", "skills", "first-run");
+  const made = fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "---\nname: first-run\ndescription: Use it.\n---\n\nFirst.\n");
+  try {
+    await go("/review");
+    const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
+    await notice.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("button", { name: "Approve current set" }).count(), 0, "nothing can be approved unread");
+    await notice.getByRole("button", { name: "Look at the set" }).click();
+    await page.getByRole("region", { name: "What would be approved: Activation is paused on this machine" }).waitFor();
+  } finally {
+    if (made) fs.rmSync(made, { recursive: true, force: true });
+  }
 });
