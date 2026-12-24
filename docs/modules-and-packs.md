@@ -298,7 +298,7 @@ shows them as text, at "State" in its details: the `title`, or the `label` where
 A chip whose `label` is the task's branch is left out: the branch stands there already.
 The rows of Tasks and of roadmaps don't show them. The callback receives
 `{id, key, repo, branch, worktree, pr, status}` for each task and returns chips by task ID: `{label, tone?, icon?, title?}`, where `label` is at most
-40 characters, `tone` is `ok`, `warn` or `danger`, `icon` is one of the host's chip
+40 characters, `tone` is `ok`, `warn`, `danger` or `running`, `icon` is one of the host's chip
 icons (`DASHBOARD_ICONS` in `@dodd/core-lib/dashboard-table`) and `title` says more than the label.
 It is synchronous and must answer from a cache: it is called each time a task is opened or read
 again, so a slow callback slows that. Chips for tasks it was not asked about are
