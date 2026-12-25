@@ -246,9 +246,17 @@ flow("review.round.note", both, async ({ page, phone, go }) => {
   await eventually(() => assert.deepEqual([readDrafts(ws, id)["1"].note, readDrafts(ws, id)["1"].choices], [undefined, ["In the browser"]]));
   await focused(/^Add a note/);
   await expectNotClipped(page);
-  await press(/^Bring the note back/);
+  const back = one.getByRole("button", { name: /^Bring the note back/ });
+  await back.scrollIntoViewIfNeeded();
+  const { y } = await one.boundingBox();
+  await back.click();
   await eventually(() => assert.equal(readDrafts(ws, id)["1"]?.note, "Only if it works offline."));
   assert.equal(await note.inputValue(), "Only if it works offline.");
+  // The focus is in the note that came back, the next Tab goes on from there, and the page stays where it was.
+  await focused(/^Your note/);
+  await page.keyboard.press("Tab");
+  await focused(/^Remove the note/);
+  assert.equal((await one.boundingBox()).y, y, "the page didn't move");
   // Taken away at once after typing, before that was saved: the note doesn't come back by itself.
   await note.fill("Never mind");
   await press(/^Remove the note/);

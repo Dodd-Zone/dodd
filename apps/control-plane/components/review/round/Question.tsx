@@ -73,6 +73,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
   };
   /** The note that was taken away, until another one is begun. */
   const [removed, setRemoved] = useState(""), adder = useRef<HTMLButtonElement>(null), leaving = useRef(false);
+  const field = useRef<HTMLTextAreaElement>(null), returning = useRef(false);
   const noted = input.note !== undefined || noting || Boolean(input.discuss);
   const leaveNote = () => {
     leaving.current = true;
@@ -80,11 +81,11 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
     setNoting(false);
     if (input.note !== undefined) put({ note: undefined });
   };
-  // The button that was pressed is gone; the focus goes to the one that stands there now.
+  // The button that was pressed is gone; the focus goes to what stands there now: "Add a note", or the note that came back.
   useLayoutEffect(() => {
-    if (!leaving.current || noted) return;
-    leaving.current = false;
-    adder.current?.focus({ preventScroll: true });
+    if (noted ? !returning.current : !leaving.current) return;
+    leaving.current = returning.current = false;
+    (noted ? field : adder).current?.focus({ preventScroll: true });
   }, [noted]);
   const rest = fixed ? wholeWords(draft) : "";
   const labels = q.options?.map((o) => o.label) ?? [];
@@ -142,7 +143,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
               <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={() => put({ text: q.recommended })}>Use this</Button></div>
             ) : null}
             {noted ? (
-              <Textarea rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
+              <Textarea ref={field} rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
             ) : null}
             <div className="qf-more">
               {noted ? (
@@ -153,7 +154,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
               ) : (
                 <>
                   <Button ref={adder} variant="quiet" icon="plus" onClick={() => { setRemoved(""); setNoting(true); }} aria-label={`Add a note: ${clean(q.question)}`}>Add a note</Button>
-                  {removed ? <Button variant="quiet" onClick={() => { put({ note: removed }); setRemoved(""); }} aria-label={`Bring the note back: ${clean(q.question)}`}>Bring the note back</Button> : null}
+                  {removed ? <Button variant="quiet" onClick={() => { returning.current = true; put({ note: removed }); setRemoved(""); }} aria-label={`Bring the note back: ${clean(q.question)}`}>Bring the note back</Button> : null}
                 </>
               )}
               {q.kind === "one" && input.choices?.length ? <Button variant="quiet" onClick={() => put({ choices: [] })} aria-label={`Clear the answer: ${clean(q.question)}`}>Clear the answer</Button> : null}
