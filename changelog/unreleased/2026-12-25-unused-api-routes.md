@@ -13,4 +13,4 @@ summary: "Nine routes of the dashboard's API that no page asks — a script of y
 
 ## Upgrade steps
 - **Optional:** a script that reads one of these routes takes `GET /api/feed` for the activity, `GET /api/items?kind=report` for the
-  reports and `GET /api/items` for the items.
+  reports and `GET /api/items` for the items. The others have no replacement.

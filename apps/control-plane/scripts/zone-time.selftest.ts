@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dateInZone, rememberZoneOffset,stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
+import { dateInZone, rememberZoneOffset, stampInZone, validZone, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp } from "../lib/inbox-notes";
 
 void (async () => {
@@ -52,14 +52,12 @@ void (async () => {
     // A browser that does not know the zone the server sent uses its own instead of throwing a RangeError.
     assert.equal(stampInZone(at, "Etc/Unknown"), stampInZone(at, undefined));
     assert.equal(dateInZone(at, "Not/AZone"), dateInZone(at, undefined));
-    assert.ok(zoneLabel(at, "garbage"));
     // ...unless the server sent its offset for that zone: then the browser counts at the server's offset.
     assert.equal(zoneOffsetMinutes(new Date(at), "Asia/Yerevan"), 240);
     assert.equal(zoneOffsetMinutes(new Date(at), "America/St_Johns"), -210);
     rememberZoneOffset("Not/Known", 240);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15 01:30");
     assert.equal(dateInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15");
-    assert.equal(zoneLabel(at, "Not/Known"), "GMT+4");
     rememberZoneOffset("Asia/Yerevan", 0);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30", "a zone the runtime knows ignores the offset");
     // The server: Node reports TZ=garbage as Etc/Unknown and keeps local time in UTC; the workspace zone says UTC.
