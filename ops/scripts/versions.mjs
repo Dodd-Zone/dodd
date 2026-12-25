@@ -45,7 +45,7 @@ import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLeg
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { installRelease } from './lib/pnpm.mjs';
 import {
   artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
@@ -205,9 +205,9 @@ const originUrl = (dir) => {
   }
 };
 
-/** Install a release folder: pnpm install from its lockfile; in the core, the native SQLite binary too. */
+/** Install a release folder: the packages it needs, from its lockfile; in the core, the native SQLite binary too. */
 function install(dir) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  installRelease(dir);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native)) execFileSync(process.execPath, [native], { cwd: dir, stdio: 'inherit' });
 }
