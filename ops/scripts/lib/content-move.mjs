@@ -15,11 +15,13 @@
 //     tasks made from a moved file's open steps;
 //   - applies `edits` (whole-file writes the caller adds, e.g. a migration's index);
 //   - backs up every file it changes and records a manifest, so rollback() puts the
-//     folders and files back. A failure part-way rolls back what was done.
+//     folders and files back. A failure part-way rolls back what was done. A file that was
+//     changed after the move is kept beside the one that comes back.
 // A rewritten file keeps its mtime for the same reason the renames do, to within the
 // microsecond or so utimes can set (it takes seconds as a double). A rolled-back file gets
 // its exact time back where the copy from its backup keeps it (Windows), since the intakes
 // compare mtimes exactly.
+import { writeFileAtomic } from '../../../packages/core-lib/src/fs-atomic.mjs';
 import { trimTrailingSlashes } from '../../../packages/core-lib/src/trim-text.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -316,6 +318,13 @@ export function runningWriters() {
   }
 }
 
+const hash = (data) => crypto.createHash('sha256').update(data).digest('hex');
+const hashOf = (file) => hash(fs.readFileSync(file));
+/** The number that the file system gave a folder, with its birth: a rename keeps both, another folder has others. */
+const folderId = (dir) => {
+  const st = fs.statSync(dir, { bigint: true, throwIfNoEntry: false });
+  return st?.ino ? `${st.ino}-${st.birthtimeNs}` : undefined;
+};
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
 /**
@@ -345,9 +354,9 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
   }
   backupDir = path.resolve(backupDir || path.join(stateDirOf(ws), 'content-moves', stamp()));
   fs.mkdirSync(path.join(backupDir, 'files'), { recursive: true });
-  const manifest = { createdAt: new Date().toISOString(), workspace: ws, moves: plan.moves, renamed: [], files: [], created: [], removed: [] };
+  const manifest = { createdAt: new Date().toISOString(), workspace: ws, moves: plan.moves, renamed: [], files: [], created: [], removed: [], after: {} };
   const manifestFile = path.join(backupDir, 'manifest.json');
-  const save = () => fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+  const save = () => writeFileAtomic(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
   let backups = 0;
   const backup = (file) => {
     const to = path.join(backupDir, 'files', String(++backups));
@@ -362,13 +371,14 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
   };
   save();
   try {
-    // 1. Back up the files that will change, where they are now.
-    for (const f of plan.files) manifest.files.push({ rel: `content/${f.oldRel}`, ...backup(abs(f.oldRel)) });
-    for (const s of plan.state) manifest.files.push({ rel: path.relative(ws, s.file).split(path.sep).join('/'), ...backup(s.file) });
+    // 1. Back up the files that will change, where they are now. `after` is what the move writes: a later rollback
+    // keeps a copy of whatever differs from it.
+    for (const f of plan.files) manifest.files.push({ rel: `content/${f.oldRel}`, after: hash(f.text), ...backup(abs(f.oldRel)) });
+    for (const s of plan.state) manifest.files.push({ rel: path.relative(ws, s.file).split(path.sep).join('/'), after: hash(s.text), ...backup(s.file) });
     for (const e of edits) {
       const rel = path.relative(ws, e.file).split(path.sep).join('/');
       if (rel.startsWith('..')) throw new Error(`${e.file} is outside the workspace`);
-      if (fs.existsSync(e.file) && fs.statSync(e.file).isFile()) manifest.files.push({ rel, ...backup(e.file) });
+      if (fs.existsSync(e.file) && fs.statSync(e.file).isFile()) manifest.files.push({ rel, ...(e.remove ? {} : { after: hash(e.text) }), ...backup(e.file) });
     }
     save();
     // 2. The folder moves.
@@ -377,11 +387,18 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
       // A link made since the plan must not take the move: check before the folder is made and again before the rename.
       const leaves = () => { if (!resolvesInside(content, m.from) || !resolvesInside(content, m.to)) throw new Error(`${m.from} -> ${m.to}: a link or junction leads outside content/`); };
       leaves();
-      fs.mkdirSync(path.dirname(abs(m.to)), { recursive: true });
-      leaves();
-      fs.renameSync(abs(m.from), abs(m.to));
-      manifest.renamed.push(m);
+      // Recorded first: a move that is cut off here must not leave a folder that its undo doesn't know of.
+      manifest.renamed.push({ ...m, id: folderId(abs(m.from)) });
       save();
+      try {
+        fs.mkdirSync(path.dirname(abs(m.to)), { recursive: true });
+        leaves();
+        fs.renameSync(abs(m.from), abs(m.to));
+      } catch (e) {
+        manifest.renamed.pop();
+        save();
+        throw e;
+      }
     }
     // 3. The rewrites, each keeping its file's times.
     const write = (file, text, times) => {
@@ -408,7 +425,10 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
         const existed = fs.existsSync(e.file);
         fs.mkdirSync(path.dirname(e.file), { recursive: true });
         fs.writeFileSync(e.file, e.text);
-        if (!existed) manifest.created.push(rel);
+        if (!existed) {
+          manifest.created.push(rel);
+          manifest.after[rel] = hash(e.text);
+        }
       }
       save();
     }
@@ -418,7 +438,7 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
   } catch (e) {
     let undone = '';
     try {
-      rollbackContentMove(manifestFile);
+      rollbackContentMove(manifestFile, { allowRunning: true });
       undone = 'Everything done so far was put back.';
     } catch (r) {
       undone = `Putting it back failed too (${r.message}); run move-content.mjs --rollback "${manifestFile}".`;
@@ -427,37 +447,105 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
   }
 }
 
-/** Undo an applied (or half-applied) move from its manifest. */
-export function rollbackContentMove(manifestFile) {
+/** Does the file hold something that neither the move nor the time before it left there? A manifest of an older
+ *  core has no `after`, so each file that the move rewrote counts as changed and is kept once. */
+function changedSince(f, file) {
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+  const now = hashOf(file);
+  if (now === hashOf(f.backup)) return false;
+  return now !== f.after;
+}
+
+/**
+ * Undo an applied (or half-applied) move from its manifest. Returns the manifest, and in `kept` the copies of the
+ * files that were changed after the move: each stands beside its file.
+ */
+export function rollbackContentMove(manifestFile, { allowRunning = false } = {}) {
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  if (manifest.rolledBackAt) throw new Error(`this move was rolled back already (${manifest.rolledBackAt}). Nothing was changed.`);
   const ws = manifest.workspace;
   const content = path.join(ws, 'content');
   const abs = (rel) => path.join(content, ...rel.split('/'));
+  if (!allowRunning) {
+    const busy = runningWriters();
+    if (busy) throw new Error(`close the dashboard first (it writes the files this puts back):\n${busy}\nNothing was changed.`);
+  }
+  // Is the folder at its old place already, after an undo or a move that was cut off, or by hand? Only its number tells: what
+  // stands there can be another one.
+  const isBack = (m) => Boolean(m.id) && !fs.existsSync(abs(m.to)) && folderId(abs(m.from)) === m.id;
+  const find = (id) => fs.readdirSync(content, { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory())
+    .map((e) => path.join(e.parentPath, e.name)).find((dir) => folderId(dir) === id);
+  // Where a move's folder is now: a later move of the same call can have taken it along (`b=a/b` with `a=c`).
+  const place = (m) => manifest.renamed.slice(manifest.renamed.indexOf(m) + 1).filter((o) => !isBack(o)).reduce((rel, o) => mapPath(rel, [o]) ?? rel, m.to);
+  // Looked at before anything changes: a rename that fails halfway would leave the rest undone. The old place of such
+  // moves comes free only on the way back.
+  const crosses = (m) => manifest.renamed.some((o) => o !== m && (`${o.to}/`.startsWith(`${m.from}/`) || `${m.to}/`.startsWith(`${o.from}/`)));
+  const away = manifest.renamed.filter((m) => !isBack(m));
+  const blocked = away.flatMap((m) => {
+    if (!fs.existsSync(abs(place(m)))) return [`content/${place(m)} is gone; put the folder back there first (undo a later move of it)`];
+    // Another number alone can be a copied workspace. That the folder itself stands somewhere else can't.
+    const moved = m.id && folderId(abs(place(m))) !== m.id && find(m.id);
+    if (moved) return [`content/${place(m)} is another folder now; move it somewhere else (the one that this move put there is ${path.relative(ws, moved).split(path.sep).join('/')})`];
+    return fs.existsSync(abs(m.from)) && !crosses(m) ? [`content/${m.from} is there again; move it somewhere else`] : [];
+  });
+  if (blocked.length) throw new Error(`the move cannot be undone:\n- ${blocked.join('\n- ')}\nNothing was changed.`);
+  const ids = away.map((m) => folderId(abs(place(m)))); // an older record has none, and a copied workspace has others
+  away.forEach((m, i) => (m.id = ids[i]));
+  writeFileAtomic(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+  const kept = [];
+  const time = stamp();
+  // Where a path inside a moved folder is once the folder is back.
+  const back = manifest.renamed.map((m) => ({ from: m.to, to: m.from }));
+  const home = (file) => {
+    const rel = mapPath(path.relative(content, file).split(path.sep).join('/'), back);
+    return rel === null ? file : abs(rel);
+  };
+  // A name has at most 255 characters (Windows) or bytes: a long one is cut, so that the copy can be made.
+  const copyName = (file) => {
+    let name = path.basename(file);
+    while (Buffer.byteLength(name) > 200) name = [...name].slice(0, -1).join('');
+    for (let n = 1; ; n++) {
+      const copy = path.join(path.dirname(file), `${name}.changed-since-move-${time}${n > 1 ? `-${n}` : ''}`);
+      if (!fs.existsSync(copy)) return copy;
+    }
+  };
   const pruneEmpty = (start) => {
     let dir = start;
-    while (dir.startsWith(content + path.sep) && fs.existsSync(dir) && !fs.readdirSync(dir).length) {
-      fs.rmdirSync(dir);
+    while (dir.startsWith(content + path.sep) && !(fs.existsSync(dir) && fs.readdirSync(dir).length)) {
+      if (fs.existsSync(dir)) fs.rmdirSync(dir);
       dir = path.dirname(dir);
     }
   };
   for (const rel of [...manifest.created].reverse()) {
     const p = path.join(ws, ...rel.split('/'));
+    if (fs.statSync(p, { throwIfNoEntry: false })?.isFile() && hashOf(p) !== manifest.after?.[rel]) {
+      const copy = copyName(p);
+      fs.renameSync(p, copy);
+      kept.push(home(copy));
+    }
     fs.rmSync(p, { force: true });
     pruneEmpty(path.dirname(p));
   }
-  for (const rel of manifest.removed) {
-    const p = path.join(ws, ...rel.split('/'));
-    // A removed folder was empty; a removed file is restored from its backup below.
-    if (!manifest.files.some((f) => f.rel === rel)) fs.mkdirSync(p, { recursive: true });
-  }
   for (const m of [...manifest.renamed].reverse()) {
-    fs.mkdirSync(path.dirname(abs(m.from)), { recursive: true });
-    fs.renameSync(abs(m.to), abs(m.from));
+    if (!isBack(m)) {
+      fs.mkdirSync(path.dirname(abs(m.from)), { recursive: true });
+      fs.renameSync(abs(m.to), abs(m.from));
+    }
     pruneEmpty(path.dirname(abs(m.to))); // the folders the move created
+  }
+  // After the renames: a folder made at the new place again would stand in the way of the next try.
+  for (const rel of manifest.removed) {
+    // A removed folder was empty; a removed file is restored from its backup below.
+    if (!manifest.files.some((f) => f.rel === rel)) fs.mkdirSync(home(path.join(ws, ...rel.split('/'))), { recursive: true });
   }
   for (const f of manifest.files) {
     const target = path.join(ws, ...f.rel.split('/'));
     fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (changedSince(f, target)) {
+      const copy = copyName(target);
+      fs.copyFileSync(target, copy, fs.constants.COPYFILE_EXCL);
+      kept.push(copy);
+    }
     fs.copyFileSync(f.backup, target);
     // On Windows the copy already puts back the exact mtime, and utimes (seconds as a double)
     // would move it by up to a microsecond, which the intakes' exact `seen` check reads as
@@ -466,6 +554,6 @@ export function rollbackContentMove(manifestFile) {
     if (!f.mtimeNs || fs.statSync(target, { bigint: true }).mtimeNs !== BigInt(f.mtimeNs)) fs.utimesSync(target, f.atimeMs / 1000, f.mtimeMs / 1000);
   }
   manifest.rolledBackAt = new Date().toISOString();
-  fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
-  return manifest;
+  writeFileAtomic(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+  return { ...manifest, kept };
 }
