@@ -570,13 +570,15 @@ await check("size: a document that takes a height from its window gets the windo
     "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
     "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
   };
-  for (const [name, body] of Object.entries(uses)) {
-    const it = await sized(body, (view, content) => view + content);
+  // The pages are built one after another and then waited for side by side, so no page is being built in another's quiet time.
+  const pages = [];
+  for (const [name, body] of Object.entries(uses)) pages.push([name, await sized(body, (view, content) => view + content)]);
+  await Promise.all(pages.map(async ([name, it]) => {
     assert.deepEqual(await it.rest(), ["fills"], name);
     it.set(5000);
     assert.deepEqual(await it.rest(), [], `${name}, more in it`);
     assert.equal(it.view, 700, name);
-  }
+  }));
   const app = await sized("<p>x</p>", undefined, { app: true, content: 3000 });
   assert.deepEqual([await app.rest(), app.view], [["fills"], 700], "an app always");
 });
@@ -594,14 +596,15 @@ await check("size: every other document is as tall as what is in it, up and down
     "a picture in its own words": "<style>p{background:url(data:image/png;base64,AAAA/64vh+AAAA)}</style><p>x</p>",
     "placed in a part of its own": "<style>.in{position:absolute;bottom:0}</style><div style='position:relative'><p class='in'>x</p></div>",
   };
-  for (const [name, body] of Object.entries(others)) {
-    const it = await sized(body);
+  const pages = [];
+  for (const [name, body] of Object.entries(others)) pages.push([name, await sized(body)]);
+  await Promise.all(pages.map(async ([name, it]) => {
     assert.deepEqual(await it.rest(), [200], name);
     for (const content of [2000, 200, 90, 1200]) {
       it.set(content);
       assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
     }
-  }
+  }));
 });
 
 await check("size: a report says its height up to 100000 pixels, and beyond that takes the window's", async () => {

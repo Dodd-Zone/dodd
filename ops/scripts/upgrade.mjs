@@ -77,7 +77,7 @@ import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
-import { checkPnpmVersion, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
+import { checkPnpmVersion, installRelease, needsPackages, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
@@ -194,9 +194,11 @@ const instance = (() => {
 
 // ------------------------------------------------------------------ transaction steps
 
-/** pnpm install (where there is a lockfile) and, in a core, ensure-native. */
+/** The npm packages and, in a core, ensure-native. A release folder gets what it needs to run; a single checkout
+ *  (`frozen: false`) may be somebody's working copy, so it gets its author's tools too. */
 function installDeps(dir, { frozen = true } = {}) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', ...(frozen ? ['--frozen-lockfile'] : []), '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  if (frozen) installRelease(dir);
+  else if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native) && spawnSync(process.execPath, [native], { stdio: 'inherit' }).status !== 0) throw new Error(`ensure-native failed in ${dir}`);
 }
@@ -205,8 +207,9 @@ const coreMovedIn = (j) => moved(j).some((r) => r.role === 'core');
 
 /** Probe beside the target manifest so Corepack sees the new pin, even across a major upgrade. */
 function checkTargetPnpm({ dir, revision }) {
-  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml').split('\n');
+  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml').split('\n');
   if (!files.includes('pnpm-lock.yaml') || !files.includes('package.json')) return;
+  if (VINFO && !needsPackages((f) => (files.includes(f) ? git('-C', dir, 'show', `${revision}:${f}`) : null))) return;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-pnpm-'));
   try {
     fs.writeFileSync(path.join(scratch, 'package.json'), git('-C', dir, 'show', `${revision}:package.json`));
