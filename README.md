@@ -130,7 +130,7 @@ What the update migrated in your workspace stays migrated, unless you add `--rev
 
 ## If something is wrong
 
-`dodd doctor` checks everything and changes nothing. Then see [Troubleshooting](docs/maintenance.md#troubleshooting), or
+`dodd doctor` checks the install and changes nothing. Then see [Troubleshooting](docs/maintenance.md#troubleshooting), or
 [open an issue](https://github.com/Dodd-Zone/dodd/issues).
 
 ## Platform and harness support

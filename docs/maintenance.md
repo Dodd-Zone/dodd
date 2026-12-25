@@ -5,13 +5,14 @@ Checking, updating, backing up, moving and repairing an install. The last part, 
 ## Checking an install
 
 ```sh
-dodd doctor                                              # or, from a core checkout:
-node ops/scripts/doctor.mjs --ws <workspace>
+dodd doctor                                              # the quick check
+node ops/scripts/doctor.mjs --ws <workspace>             # the full one, in the core's folder
 ```
 
 It changes nothing. Each row is `ok`, `info`, `WARN` (works, fix it), `FAIL` (broken, exit code 1) or `skip` (could not be checked), with the fix. It looks at
 the tools, the core and its packs, the workspace's files and content, Claude Code, Codex and Antigravity, lessons, private state and pending migrations.
-`--quick` skips the slow checks, `--fetch` looks for newer releases first, `--json` is for programs, `--port <n>` for a dashboard on another port.
+`dodd doctor` leaves out the three slow checks: job definitions, lessons, and whether Claude Code may load the workspace's imports. The full one makes them, and only it
+takes `--fetch`, which looks for newer releases first. `--json` is for programs, `--port <n>` for a dashboard on another port.
 
 Run it after you edit the workspace by hand, or when a `dodd:*` skill looks wrong. More places to look:
 
@@ -62,7 +63,8 @@ node ops/scripts/state-backup.mjs restore <folder> --ws <workspace>
   Keep it like `.env`: it can hold credentials, such as a tunnel token. On Windows it gets the permissions of its folder, so put it in your user profile; other users can often read a
   folder at the top of another drive.
 - `restore` never overwrites. It wants a workspace without private state and checks the whole backup before it writes.
-- **Private state is there already:** `restore --merge` adds only the files that are missing. What you deleted since the backup comes back.
+- **Private state is there already:** `restore --merge` adds only the files that are missing. What you deleted since the backup comes back. If one file here differs from the backup, it
+  names the file and restores nothing.
 - **It stopped halfway:** run the same restore again. If the backup is lost, `abandon-restore --ws <workspace>` ends it, but keeps the files that were already restored:
   check them, or empty `.dodd/` before another restore. `create` refuses until you did one of the two.
 - **"Nested copies":** an old full copy of a workspace lies inside `.dodd/`. Choose `--include-nested-copies` or `--exclude-nested-copies`.
@@ -168,6 +170,18 @@ not help when install scripts are ignored.
 `dodd.config.yaml` has a mistake, often in the spaces at the start of a line. `dodd doctor` names the line. Repair it first: `dodd stop` and `dodd rollback` don't work
 before that.
 
+### An update stopped halfway, or the next one says `txn-pending`
+
+In the core's folder (`<org>/dodd-core`), with Dodd stopped (`dodd stop`):
+
+```sh
+node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
+node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # goes back to the version before
+dodd start --background
+```
+
+The log is in `.dodd/updates/`. When the folder of the core is gone, or a file changed in between: [shipping.md](shipping.md#the-update-transaction).
+
 ### Jobs do not run
 
 1. Is Dodd running? Nothing fires while it is stopped, for example after a restart of the computer.
@@ -185,7 +199,7 @@ Its page on System > Jobs has the log.
 - **Degraded:** Claude asked for a tool that the job does not allow. Add the capability or change the prompt ([jobs.md](jobs.md)).
 - **It fails before Claude starts:** a `{{…}}` without a value. The log names it.
 - **`SELF_SIGNED_CERT_IN_CHAIN`:** behind a company proxy, add `--use-system-ca` to the job's `exec.args`.
-- **Stuck as running:** the next start of Dodd marks it failed.
+- **Stuck as running:** the next start of Dodd marks it interrupted. It is not repeated.
 
 ### System > Jobs says that dodd.config.yaml can't be used
 
