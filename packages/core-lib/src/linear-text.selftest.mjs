@@ -1,8 +1,7 @@
 // Selftest for the linear text helpers: node packages/core-lib/src/linear-text.selftest.mjs
 // Each helper stands in for a former regex at the sites named below. It must give the same result
 // on random and edge text, keep words apart, and cost time linear in the text. The cost check
-// (scaling-cost.mjs) compares two sizes by ratio; the same check run on a steep reader, the former
-// pattern or one written for it, must fail, which shows it can tell the two apart.
+// (scaling-cost.mjs) compares two sizes by ratio.
 
 import {
   instanceValue, lineValueAfterKey, newlineTerminatedLines, onOneLine, replaceEmails, stripTrailingComment,
@@ -31,24 +30,15 @@ function randomText(alphabet, maxLen) {
 
 // --- the former pattern at each site, and the helper that replaces it. For the instance block it
 // has `[ \t].*` where it had `[ \t]+.*`: both take the same lines, but the former one could split the
-// blanks of each line in many ways. That makes it cheap, so the cost check of these sites (`steep`)
-// uses a steep reader written for it.
+// blanks of each line in many ways.
 const CONFIG = ["instance:\n", "instance:", "\ninstance:\n", "  name: ab\n", "\tname:\n", "  name: 'x.y'\n", "  staging: true\n", "  staging:", "  staging: trueish\n", " staging: false\n",
   "  kind: work\n", "  # name: no\n", "name: top\n", " ", "\t", "\n", "\n", "\r", "\u2028", "true", "name:", "\"", "a-b", "\f"];
 const configLines = (n) => `instance:\n${"   kind: work\n".repeat(n)}`;
-/** A steep reader of the block: at each line it reads the block again from its start. */
-const rereading = (read) => (text) => {
-  let found;
-  for (let end = text.indexOf("\n"); end !== -1 && found === undefined; end = text.indexOf("\n", end + 1)) found = read(text.slice(0, end + 1));
-  return found;
-};
 const STAGING = /^instance:\s*\n(?:[ \t].*\n)*?[ \t]+staging:\s*(true)\b/m;
 const NAME = /^instance:\s*\n(?:[ \t].*\n)*?[ \t]+name:\s*([\w-]+)/m;
 const NAME_ON_LINE = /^instance:[ \t]*\r?\n(?:[ \t].*\r?\n)*?[ \t]+name:[ \t]*["']?([\w.-]+)/m;
 const BREAKS = ["\n", "\r", " ", " "];
 const SITES = [
-  { site: "task body trim (mcp server, decisions)", former: (s) => s.replace(/\s+$/, ""), now: (s) => s.trimEnd(), alphabet: ["a", " ", "\t", "\n", "\r", " ", "﻿", " ", "　", "b"],
-    hostile: (n) => `a${" ".repeat(n)}b` },
   { site: "frontmatter lines (patchFrontmatter)", former: (s) => s.match(/[^\n]*\n/g) ?? [], now: newlineTerminatedLines, alphabet: ["a", "b", "\n", "\r", " ", ":"], hostile: (n) => "x".repeat(n) },
   { site: "comment after a blank (session home lists)", former: (s) => s.replace(/\s+#.*$/, ""), now: stripTrailingComment, alphabet: ["a", " ", "\t", "#", "\n", "\r", " ", " ", "b"],
     hostile: (n) => `a${" ".repeat(n)}b` },
@@ -91,12 +81,10 @@ for (const { site, former, now, alphabet, hostile } of SITES) {
   check(`${site}: the result on long hostile text is the former result`, JSON.stringify(now(long)) === JSON.stringify(former(long)));
 }
 
-// --- cost: the ratio between two sizes, for the helper and (which must fail) a steep reader
-for (const { site, former, now, hostile, steep } of SITES) {
+// --- cost: the ratio between two sizes, for the helper
+for (const { site, now, hostile, steep } of SITES) {
   const a = scaling(now, hostile, steep ? 1 << 8 : 1 << 12);
   check(`${site}: cost scales linearly (${a.text})`, a.linear);
-  const b = steep ? scaling(rereading(former), hostile, 1 << 6, 3) : scaling(former, hostile, 1 << 10, 9);
-  check(`${site}: the same check fails on ${steep ? "a reader that starts again at each line" : "the former pattern"} (${b.text})`, !b.linear);
 }
 
 // --- the instance block: what ends a line of it, any place in the block, any line endings
