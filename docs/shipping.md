@@ -551,8 +551,9 @@ run. Its format is a contract for other local tools:
 
 ### Landing: merge queue
 
-A PR into `stage` lands by itself once two required checks are green on its exact
-head; nobody runs a train. It is set up once by the repo admin (the app, the `stage` ruleset, the
+A PR into `stage` lands by itself once its required checks are green on its exact
+head; nobody runs a train. They are `ci-summary`, `dodd/council` and `dodd/queue-authorization`;
+an app outside this repository posts the last one, and nothing here does. It is set up once by the repo admin (the app, the `stage` ruleset, the
 repository's "Allow auto-merge" setting) and needs the reporter job running ("Setting it up").
 
 > **The root of trust is outside the workflow.** In a `merge_group` run the job definitions come
@@ -569,7 +570,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
 
 1. **Open the PR and turn on auto-merge**: `gh pr merge <n> --repo <owner>/<name> --auto --merge`
    (the merge method is fixed by the queue, merge commit). The PR waits; GitHub
-   puts it in the queue only when both required checks pass on its head. A stacked PR
+   puts it in the queue only when the required checks pass on its head. A stacked PR
    is retargeted to `stage` first ("Council verdict as a commit status").
 2. **`ci-summary`** (an Actions job of `ci.yml`, the last one) is green when no CI
    job failed or was cancelled; a skipped job counts as passed, so a docs-only PR
@@ -2322,11 +2323,11 @@ the JSON plan; `"in-plan"` for a git target).
 which a repository whose history starts at 0.60.0 does not have, so it can't run until the
 tool is moved onto a later release. `--artifacts` (above) and `--faults` (below) run without
 the tag. Each run works in a new folder under the scratch root
-([maintenance.md](maintenance.md), "Scratch folders"), deleted when the run ends; `report.md`,
-`report.json` and `logs/` are copied first to an evidence folder (`--evidence <dir>`, outside
-the scratch root). If that copy fails the install is kept for 7 days and the run exits
-nonzero; `--keep-install` keeps it too. An explicit `--out <dir>` is not deleted and may not
-be inside the scratch root.
+([maintenance.md](maintenance.md), "Scratch folders"), deleted when the run ends; `report.json` and
+`logs/` (in a full run `report.md` too) are copied first to an evidence folder (`--evidence
+<dir>`, outside the scratch root). If that copy fails the install is kept for 7 days and the run exits
+nonzero; `--keep-install` keeps it too. An explicit `--out <dir>` is not deleted, is copied only when
+`--evidence` is given, and may not be inside the scratch root.
 
 **Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
 Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
@@ -2341,7 +2342,7 @@ does not have. The rows are `f-state-write` (the state file cannot be written du
 journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
 update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
 The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
-(`report.md`, `report.json`); it never uses ports 38472 to 38475.
+(`report.json`); it never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)
 

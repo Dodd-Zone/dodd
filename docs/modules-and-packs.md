@@ -432,7 +432,8 @@ writing the files.
    prints ([Writing the lock](#writing-the-lock)). An entry left behind that records the
    pack's `modules` is a note ("not installed here"). An entry without `modules` is not:
    with no pack folder declaring the id it reports `packs:identity` and holds every folder
-   that has no pack manifest.
+   that has no pack manifest. If such a folder is there, the preview prints no `--write` command
+   (`identity-uncertain`): delete that entry under `packs` in `dodd.packs.lock.json` by hand.
 
 What stays behind, so that installing the pack again finds everything as it was: its
 settings in `dodd.config.yaml`, caches, the `.dodd/packs/<id>/` folder, run state and

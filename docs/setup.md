@@ -28,8 +28,9 @@ dodd_org/            the org folder
     my-pack/         <pack>, optional
 ```
 
-The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
-`start.bat`, the `CLAUDE.md` imports, `moduleRoots`) must match them. An install
+The names are yours to choose. The workspace's relative paths (the `CLAUDE.md`
+imports, `moduleRoots`) must match them, and a core not named `dodd-core` needs the
+`DODD_CORE` environment variable. An install
 in another layout moves into this one with `move-workspace.mjs`
 ([maintenance.md](maintenance.md), "Moving folders").
 

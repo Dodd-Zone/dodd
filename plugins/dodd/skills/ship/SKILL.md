@@ -139,7 +139,7 @@ the owner's authorization and the host's PR-linking rules.
 gh pr create --repo <target repo> --base stage --assignee <user> --body-file <file>
 ```
 
-The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. Once the user has agreed, a core PR into `stage` goes to the merge queue: `gh pr merge <n> --repo <owner>/<name> --auto --merge` turns on auto-merge, and GitHub lands it when CI and the council have passed its head. Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
+The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. Once the user has agreed, a core PR into `stage` goes to the merge queue: `gh pr merge <n> --repo <owner>/<name> --auto --merge` turns on auto-merge, and GitHub lands it when the required checks pass (CI, the council and `dodd/queue-authorization`, which an app outside the repository posts). Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
 
 ## 7. Release
 
