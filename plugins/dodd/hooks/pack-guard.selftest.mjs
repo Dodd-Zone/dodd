@@ -67,7 +67,7 @@ try {
     const r = decide("Bash", { command });
     check(`blocks ${name}`, r.decision === "deny" && saysOf(r.reason) === "registry", JSON.stringify(r));
   }
-  check("blocks a file edit of .dodd/machine.yaml", blocks("Write", { file_path: path.join(ws, ".dodd", "machine.yaml"), content: "version: 1\n" }, true));
+  check("asks about a file edit of .dodd/machine.yaml that switches a pack, or refuses it", ["ask", "deny"].includes(decide("Write", { file_path: path.join(ws, ".dodd", "machine.yaml"), content: "version: 1\npackOverrides: { acme: { enabled: false } }\n" }, true).decision));
   check("blocks an Edit of it by a relative path", blocks("Edit", { file_path: ".dodd/machine.yaml", old_string: "true", new_string: "false" }, true));
   check("blocks an MCP fetch to the switch", blocks("mcp__fetch__fetch", { url: "http://localhost:38472/api/packs/acme/enabled", method: "POST" }));
   check("blocks a browser tool clicking the switch", blocks("mcp__plugin_playwright_playwright__browser_click", { element: "Turn off acme-feed", ref: "e12" }));

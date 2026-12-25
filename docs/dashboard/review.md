@@ -9,7 +9,7 @@ agent.
 | Questions | Several at once, on a page of their own ([below](#a-round-of-questions)) | Answer, discuss, dismiss |
 | Lesson candidate | Something sessions could know ([lessons.md](../lessons.md)) | Accept, merge, reject |
 | Lesson change | A lesson is new or was edited | Approve, or edit it again |
-| Knowledge update | An agent wants to change a document ([project-context.md](../project-context.md)) | Apply, decline |
+| Knowledge update | An agent leaves a change of a document to you ([project-context.md](../project-context.md)) | Apply, decline |
 | Activation | A skill, a check or an app changed ([activation.md](../activation.md)) | Approve; the approved version runs meanwhile |
 | Idea | A change to Dodd that a session proposed | Issue, task, lesson, merge, reject, done |
 | Inbound request | An item from outside that asks you | Archive |
@@ -47,6 +47,8 @@ A round is one row, "3 of 8 answered". It opens `/review/round/<id>`.
 
 **Apply** names the other projects that use the same document. An interrupted set offers **Reconcile** or **Propose restore**. If its project was renamed or removed,
 it can only be declined.
+
+A correction that an agent applied itself doesn't wait here. It stands in the history, marked **by Agent**.
 
 ## History
 

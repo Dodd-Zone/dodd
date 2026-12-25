@@ -119,8 +119,9 @@ It keeps agents from changing checkouts that nobody should edit: the installed c
 
 ### The guard
 
-It keeps the decisions that are yours in your hands. An agent cannot approve a lesson, skill or knowledge update, give a pack more rights, or change the
-state that records this, the installed Dodd, or your settings. Reading is free.
+It keeps the decisions that are yours in your hands. An agent cannot approve a lesson or a skill, decide a knowledge update that waits for you, give a pack
+more rights, or change the state that records this, the installed Dodd, or the settings that switch Dodd's hooks on: those you change by hand. Reading is
+free.
 
 A stopped call says what is protected, which words stopped it and the right way. These stand alone in a call and ask you:
 
@@ -131,6 +132,14 @@ A stopped call says what is protected, which words stopped it and the right way.
 | `dodd pack-grant … --yes --confirm <token>` | Changes what a pack may do |
 | `node <core>/ops/scripts/state-backup.mjs restore <backup> --ws <workspace>` | Restores a backup with its approvals |
 | `gh pr merge <number> --repo <owner>/<name> --merge` | Merges during a [release hold](tasks-and-mcp.md#notices) |
+
+In Claude Code an agent also changes `.dodd/machine.yaml`, with Edit or Write and the file's full path:
+
+- **Free:** the folders of a project.
+- **It asks you, and names every change:** everything else, such as the switch of a pack, and a folder change that ends the protection of a checkout.
+- **Blocked:** a change that Dodd can't read for certain, one by a command, and all of it in a workspace below a folder that begins with a dot.
+
+In Codex and Antigravity the question would not reach you, so the file stays blocked there: do that step in a Claude thread.
 
 - **It stopped something harmless?** Put text that only mentions a protected name into a file (`git commit -F`, `--body-file`), and edit sources with the
   editor.

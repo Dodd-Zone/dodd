@@ -85,7 +85,7 @@ Rules:
 - **`recurrence-of`:** when a problem repeats an existing lesson (`content/vault/lessons/<id>/`; this session's injections are in `.dodd/lessons/fired.jsonl`), set it, and `injected: true|false` if you know whether the lesson was in context before the problem. A recurrence after injection means the lesson is not working: say so in `what`.
 - **`lesson-candidate`** (on a signal, when no lesson covers it): `title`, a one-sentence `summary` of at most 240 characters, `category` (action, topic, behaviour, preference or reference). The user decides in Review; never write lesson or memory files yourself.
 - **`improvement-candidates`:** `title` (at most 160 characters), `summary` (at most 600), `layer` (core, pack, workspace, lesson or unsure), `evidence` and an optional `detail` written for someone deciding without this session. A bug in a tool is a fix to propose here, not a lesson. They reach Review; never open issues or edit the core for them yourself.
-- **Wrong project knowledge:** if a project source said something false, propose the correction with `knowledge_propose_update` and say so under Open.
+- **Wrong project knowledge:** if a project source said something false, correct it with `knowledge_propose_update` (`apply: true` when a check proved it) and name it; say under Open what waits for the user in Review.
 - **Evidence, not claims:** Checked lists what was actually run or read. Say what was not verified.
 
 ## 5. Check it

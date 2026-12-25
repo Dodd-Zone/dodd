@@ -25,7 +25,7 @@ The ids of the Dodd packs are in `packages/core-lib/src/pack-catalog.json`. By h
 4. Set its values in `dodd.config.yaml` and its keys in `.env`.
 5. Restart the dashboard. System > Versions and updates shows each pack, and why one doesn't load.
 
-**Off and on:** its switch there, or `packOverrides: { <id>: { enabled: false } }` in `.dodd/machine.yaml`. Its settings and history stay.
+**Off and on:** its switch there, or `packOverrides: { <id>: { enabled: false } }` in `.dodd/machine.yaml`. Its settings and history stay. An agent that changes it asks you first.
 
 ### Remove a pack
 

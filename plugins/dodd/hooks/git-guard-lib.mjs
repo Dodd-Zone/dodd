@@ -560,7 +560,7 @@ export function isMutating(sub, args) {
 
 let yamlMod;
 /** The `yaml` package, from the lessons package beside this plugin; null when absent. */
-function yamlLib() {
+export function yamlLib() {
   if (yamlMod !== undefined) return yamlMod;
   try {
     const req = createRequire(new URL("../../../packages/lessons/package.json", import.meta.url));
