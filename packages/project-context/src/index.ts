@@ -8,7 +8,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { folderState } from "@dodd/core-lib/state-layout";
-import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, type ManifestRecord } from "@dodd/core-lib/project-identity";
+import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, shownName, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { TextDecoder } from "node:util";
 import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
@@ -559,7 +559,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function knownRoots(s: Snapshot): ProjectRoot[] {
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     return s.projects.flatMap((p): ProjectRoot[] => {
       const known = s.manifests.get(p.key);
       const bindings = machine.registry.projects?.[p.key];
@@ -1715,7 +1715,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     for (const [key, binding] of Object.entries(machine.registry.projects ?? {})) {
       const manifest = s.manifests.get(key)?.manifest;
       if (!manifest) throw new ProjectContextError("registry_invalid", `Machine binding for ${key} has no project manifest.`);
@@ -1725,7 +1725,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         if (repo.id !== id) throw new ProjectContextError("registry_invalid", `Machine binding for ${key}/${id} must match the manifest spelling ${repo.id}.`);
       }
     }
-    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys, sources: s.registry.sources.length,
+    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys.map(shownName), sources: s.registry.sources.length,
       discovered: s.sources.length - s.registry.sources.length, discoveryTruncated: s.discoveryTruncated, areas: [...s.areas], relationships: s.registry.relationships.length };
   },
     resolve: (project: string) => resolveIn(snapshot(false), project), resolveTarget: (signals: ProjectSignals) => resolveSignals(snapshot(false), signals), get,

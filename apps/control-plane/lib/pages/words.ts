@@ -29,8 +29,8 @@ export const isRefused = (reason: string | undefined): boolean => /^E[A-Z]{3,}: 
 
 /** The fault of the project files as the owner needs it: which ones, and what to do. The reader does not say whether a file is damaged or kept back. Any other text stays. */
 export function projectFileFault(reason: string): string {
-  const files = [...reason.matchAll(/Project manifest (.+?) is invalid\./g)].map(([, file]) => file);
-  if (files.length) return `${files.map((file) => `${file} can't be read or has a mistake in it.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
+  const files = [...reason.matchAll(/Project manifest (.+?) is invalid(?: \(line (\d+)\))?\./g)];
+  if (files.length) return `${files.map(([, file, line]) => `${file} can't be read or has a mistake in it${line ? ` (line ${line})` : ""}.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
   if (reason.startsWith("Project manifests must be valid")) return "This folder or a file in it can't be read. Check it, then retry.";
   return reason.replace(/^Duplicate project key (.+) in project manifests\.$/, "Two project files have the key $1. Give one of them another key, then retry.");
 }
