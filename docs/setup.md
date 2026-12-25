@@ -61,7 +61,7 @@ development mode, and each start installs the dependencies.
 | Node.js 24 or newer | Everything. |
 | Git | Packs and their updates, project folders, and a source install. |
 | pnpm 10.33.2 | A source install, and to install or update a pack that names npm packages under `dependencies`, such as the Worktrees pack. |
-| `lsof`, on Linux and macOS | `dodd start`, `stop`, `open` and `update`: it finds the running dashboard. On Ubuntu: `sudo apt install lsof`. |
+| `lsof`, on macOS | `dodd start`, `stop`, `open` and `update`: it finds the running dashboard. |
 | Claude Code, Codex or Antigravity | The agents. Claude jobs run `claude -p`. |
 | GitHub CLI (`gh`), signed in | Optional: the GitHub pack, and the attestation check. |
 
@@ -79,8 +79,6 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Ubuntu 24.04:** `dodd open` says "dashboard ownership for this workspace is unverified", and so does `dodd setup` at its end. The
-  dashboard runs all the same: open http://localhost:38472 yourself.
 - **Unverified:** the commands are written from the code. CI has a macOS job, off by default
   ([macOS CI](shipping.md#macos-ci)). Reports are welcome.
 

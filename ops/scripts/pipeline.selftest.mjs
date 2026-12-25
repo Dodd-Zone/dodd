@@ -273,11 +273,16 @@ try {
     const uncertain = identify(5678);
     const verified = identify(4244);
     const win = listenerProcesses(38473, { platform: 'win32', run: () => JSON.stringify({ pids: [4244, 4244], processes: [...processes.values()] }) });
-    const unix = listenerProcesses(38473, {
-      platform: 'linux',
+    const mac = listenerProcesses(38473, {
+      platform: 'darwin',
       run: (cmd) => cmd === 'lsof' ? '4244\n' : [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'),
     });
-    for (const [host, data] of [['Windows', win], ['macOS/Linux', unix]]) {
+    // Linux finds the listener without lsof: a call of it fails here.
+    const linux = listenerProcesses(38473, {
+      platform: 'linux', linuxPids: () => [4244],
+      run: (cmd) => { if (cmd !== 'ps') throw new Error(cmd); return [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'); },
+    });
+    for (const [host, data] of [['Windows', win], ['macOS', mac], ['Linux', linux]]) {
       check(`${host} process lookup preserves the listener's ancestry`, identifyListener({
         ...data, record: rec, port: 38473, workspace: sws,
       }).kind === 'staging');
