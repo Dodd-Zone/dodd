@@ -135,7 +135,9 @@ export class Keeper {
     const why = answer.refused?.find((r) => r.question === question)?.why;
     // The answer to an earlier try was lost, or both windows have the same: then there is nothing to choose.
     if (why === "changed") return this.put(question, same(stored, now.input) ? null : { ...now, problem: "changed" });
-    this.put(question, why === "read" || why === "withdrawn" ? { ...now, problem: "closed" } : { ...now, problem: "failed", why: answer.error });
+    // A wish to discuss came after the round was withdrawn: the sent answer can still be changed, so the question says why this isn't saved.
+    const late = why === "withdrawn" && !this.kept.state.round.questions.find((q) => q.id === question)?.withdrawn;
+    this.put(question, !late && (why === "read" || why === "withdrawn") ? { ...now, problem: "closed" } : { ...now, problem: "failed", why: answer.error });
   }
   private takeQuietly(state: RoundState) {
     if (state.stamp >= this.kept.state.stamp) this.set({ state });

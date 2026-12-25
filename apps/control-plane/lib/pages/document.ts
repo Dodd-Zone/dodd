@@ -76,7 +76,7 @@ const fileAt = (id: string): string | null => {
 };
 
 /** In a folder that the Library reads. Beside those stands Dodd's own code, which has a README.md, too. */
-export const onShelf = (id: string) => VAULT_DIRS.includes(id.split("/")[0]!);
+const onShelf = (id: string) => VAULT_DIRS.includes(id.split("/")[0]!);
 
 /** The largest picture that a document shows. */
 const PICTURE_MAX = 10 * 1024 * 1024;
