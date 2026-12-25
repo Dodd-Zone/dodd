@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
-import { createProjectContextService, ProjectContextError } from "./index.ts";
+import { createProjectContextService, ProjectContextError, RULE_FILE } from "./index.ts";
 import { takeUpdateLock } from "./update-lock.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-update-"));
@@ -844,6 +844,8 @@ try {
     fails(() => apply("AA", make("AA", "limits", rel, "Limit is 500. \nSecond line.\n\n")), "update_conflict");
     const set = f.service.proposeRelatedUpdate({ project: "AA", reason: "In a set.", files: [change("limits", rel, text), change("other", "projects/atlas/other.md", "Changed.\n")] });
     fails(() => f.service.applyUpdate({ project: "AA", proposalId: set.id, reviewedDigest: set.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
+    const last = f.service.proposeRelatedUpdate({ project: "AA", reason: "Not the first file.", files: [change("other", "projects/atlas/other.md", "Changed.\n"), change("limits", rel, text)] });
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: last.id, reviewedDigest: last.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
     f.put(`content/${rel}`, "Limit is 5.\nAn edited second line.\n");
     fails(() => apply("AA", make("AA", "limits", rel, "Limit is 500.\nAn edited second line.\n")), "update_conflict");
     const asked = make("AA", "limits", rel, "Limit is 50.\nAn edited second line.\n");
@@ -893,6 +895,15 @@ try {
     set.service.applyRelatedUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.revisionSetDigest, confirmed: true });
     const alone = set.service.proposeUpdate({ project: "AA", ...set.files[0], reason: "One file of the set." });
     fails(() => set.service.applyUpdate({ project: "AA", proposalId: alone.id, reviewedDigest: alone.nextDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
+  });
+  test("which names are rule files, and a long name is checked in linear time", () => {
+    const rules = ["AGENTS.md", "projects/atlas/AGENTS.md", "projects/atlas/claude.local.md", "projects/atlas/GEMINI.md", "projects/atlas/agents.txt", "projects/atlas/tool/SKILL.md", "vault/lessons/verify/README.md", "projects/atlas/rules/style.md",
+      "vault/skills/ship/notes.md", "projects/atlas/agents/reviewer.md", "projects/atlas/commands/go.md", "projects/atlas/prompts/nightly.md", "projects/atlas/rules/two\nlines.md"];
+    const free = ["projects/atlas/README.md", "projects/atlas/method.md", "projects/atlas/agents-overview.md", "projects/atlas/my-agents.md", "projects/atlas/skill.md.bak", "projects/atlas/house-rules/style.md", "projects/atlas/rules.md", "projects/atlas/CLAUDE~1.MD", "projects/atlas/agents/"];
+    for (const [names, rule] of [[rules, true], [free, false]] as const) for (const name of names) for (const spelled of [name, name.replaceAll("/", "\\"), name.toUpperCase()]) assert.equal(RULE_FILE.test(spelled), rule, spelled);
+    const started = performance.now();
+    for (const part of ["/agents/", "/agents.a", "/skills", "/skill.md"]) RULE_FILE.test(`${part.repeat(50_000)}\n`);
+    assert(performance.now() - started < 2000);
   });
   test("a rule file listed by its short Windows name waits too", () => {
     const f = fixture(), file = f.put("content/projects/atlas/claude.local.md", "Old rule.\n"), short = "projects/atlas/CLAUDE~1.MD";

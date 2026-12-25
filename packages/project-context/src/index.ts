@@ -28,7 +28,7 @@ const MAX_REGISTRY_BYTES = 256 * 1024;
 export const DEFAULT_AREAS = ["projects", "missions", "vault", "ops-runs"];
 const NEVER_AREAS = new Set(["tasks"]);
 /** Files that tell agents what to do: the user decides about their text, also when an agent corrects it. */
-const RULE_FILE = /(?:^|[\\/])(?:(?:agents|claude|gemini)(?:\.[\w-]+)*\.(?:md|txt)|skill\.md|(?:lessons|skills|rules|agents|commands|prompts)[\\/].+)$/i;
+export const RULE_FILE = /(?:^|[\\/])(?:(?:(?:agents|claude|gemini)(?:\.[\w-]+)*\.(?:md|txt)|skill\.md)$|(?:lessons|skills|rules|agents|commands|prompts)[\\/][^])/i;
 const MAX_DISCOVERED = 2000;
 const ROOT_FILES = 100;
 const ROOT_DISCOVERY_BYTES = 128 * 1024;
