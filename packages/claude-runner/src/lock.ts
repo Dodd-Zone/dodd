@@ -192,15 +192,3 @@ export function clearStaleLock(lockPath: string, staleMs: number = DEFAULT_STALE
   const info = readLock(lockPath);
   return info && removeUnheld(lockPath, staleMs, opts.verifyHolder) ? info : null;
 }
-
-export async function withLock<T>(lockPath: string, fn: () => Promise<T> | T, label?: string): Promise<T> {
-  if (!acquireLock(lockPath, label)) {
-    const holder = readLock(lockPath);
-    throw new Error(`lock held by pid ${holder?.pid} since ${holder?.startedAt} (${lockPath})`);
-  }
-  try {
-    return await fn();
-  } finally {
-    releaseLock(lockPath);
-  }
-}

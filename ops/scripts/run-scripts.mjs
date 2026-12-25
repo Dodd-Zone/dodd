@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run a package's selftest scripts concurrently with a bounded worker pool.
-// Usage: node ../../ops/scripts/run-scripts.mjs [--concurrency N] [file ...] [--rs file ...] [--std file ...]
+// Usage: node ../../ops/scripts/run-scripts.mjs [file ...] [--rs file ...] [--std file ...]
 //   .ts / .tsx files run with --import tsx; .mjs / .js files run with bare Node.
 //   --rs enables --conditions=react-server for following scripts; --std resets it.
 import { spawn } from 'node:child_process';
@@ -8,12 +8,7 @@ import os from 'node:os';
 import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 
 const raw = process.argv.slice(2);
-const defaultConc = Math.max(4, Math.min(6, os.availableParallelism?.() ?? os.cpus().length));
-const parsePositiveInt = (value) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
-};
-let concurrency = parsePositiveInt(process.env.DODD_SCRIPT_CONCURRENCY) ?? defaultConc;
+const concurrency = Math.max(4, Math.min(6, os.availableParallelism?.() ?? os.cpus().length));
 let reactServer = false;
 const entries = [];
 
@@ -23,8 +18,6 @@ for (let i = 0; i < raw.length; i++) {
     reactServer = true;
   } else if (a === '--std') {
     reactServer = false;
-  } else if (a === '--concurrency' && raw[i + 1]) {
-    concurrency = parsePositiveInt(raw[++i]) ?? defaultConc;
   } else {
     entries.push({ file: a, reactServer });
   }

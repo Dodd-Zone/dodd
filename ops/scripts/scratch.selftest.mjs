@@ -248,20 +248,20 @@ ageDir(d.badTimeOld, 200);
 
 const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
 {
-  const p = plan(sweepRoot, { capBytes: 1e12, ...MTIME });
+  const p = plan(sweepRoot, MTIME);
   const gone = names(p, (e) => e.remove);
   check('plan: removes exactly the expired ones (owner gone and old, keep_until past, no valid marker and idle 7 days, foreign and over 7 days)',
     JSON.stringify(gone) === JSON.stringify(['r-bad-time-old', 'r-bare-old', 'r-expired', 'r-foreign-old', 'r-garbled', 'r-keep-past', 'r-with-link'].sort()), gone.join(','));
   const by = (n) => p.entries.find((e) => e.name === n);
   check('plan: a running owner is kept whatever its age', by('r-live').keep === `owner ${alive.pid} is running`, by('r-live').keep);
   check('plan: keep_until in the future keeps it', /^kept until/.test(by('r-keep-future').keep));
-  check('plan: a recent folder whose owner is gone is kept (no cap pressure)', /recent/.test(by('r-recent').keep) && !by('r-recent').remove);
+  check('plan: a recent folder whose owner is gone is kept ', /recent/.test(by('r-recent').keep) && !by('r-recent').remove);
   check('plan: another platform\'s pid is not judged, until 7 days', /not checkable/.test(by('r-foreign-young').keep));
   check('plan: a young folder with no marker is kept', !!by('r-bare-new').keep);
   check('plan: a markerless folder with a recent change deep inside is kept although its top folder is old', !!by('r-bare-busy').keep && !by('r-bare-busy').remove, JSON.stringify(by('r-bare-busy')));
   check('plan: a link and a file in the root are left alone', /link/.test(by('r-root-link').keep) && /not a folder/.test(by('stray.txt').keep));
   check('plan: reasons are readable', /owner gone/.test(by('r-expired').remove) && /keep_until passed/.test(by('r-keep-past').remove) && /no valid owner marker/.test(by('r-bare-old').remove));
-  check('plan: unknown ownership is kept: no marker 3 days old, a string pid written an hour ago, a marker time that is no date', ['r-bare-3d', 'r-bad-pid', 'r-bad-time', 'r-bare-new'].every((n) => by(n).keep && !by(n).remove && !by(n).capCandidate), JSON.stringify(['r-bare-3d', 'r-bad-pid', 'r-bad-time'].map(by)));
+  check('plan: unknown ownership is kept: no marker 3 days old, a string pid written an hour ago, a marker time that is no date', ['r-bare-3d', 'r-bad-pid', 'r-bad-time', 'r-bare-new'].every((n) => by(n).keep && !by(n).remove), JSON.stringify(['r-bare-3d', 'r-bad-pid', 'r-bad-time'].map(by)));
   // dry-run: the plan changes nothing
   check('plan: removes nothing by itself', Object.values(d).every(exists));
 }
@@ -274,7 +274,7 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
 }
 {
   // TOCTOU: the owner of a planned folder starts a run before --apply.
-  const p = plan(sweepRoot, { capBytes: 1e12, ...MTIME });
+  const p = plan(sweepRoot, MTIME);
   const mk = path.join(d.expired, MARKER_FILE);
   fs.writeFileSync(mk, JSON.stringify({ ...readMarker(d.expired), pid: alive.pid }));
   const out = apply(p);
@@ -291,64 +291,26 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   const gone = new Promise((resolve) => alive.once('exit', resolve));
   alive.kill();
   await gone;
-  const p = plan(sweepRoot, { capBytes: 1e12, ...MTIME });
+  const p = plan(sweepRoot, MTIME);
   check('plan: a folder is removable once its owner is gone', p.entries.find((e) => e.name === 'r-live').remove != null, JSON.stringify(p.entries.find((e) => e.name === 'r-live')));
 }
 
-// cap ordering: oldest first among folders whose owner is gone; running owners and keep_until are never touched
 {
-  const capRoot = path.join(BASE, 'cap', SCRATCH_DIRNAME);
-  fs.mkdirSync(capRoot, { recursive: true });
-  const mk = (name, ageH, o = {}) => {
-    const dir = path.join(capRoot, name);
-    put(path.join(dir, 'data.bin'), Buffer.alloc(MIB, 1));
-    fs.writeFileSync(path.join(dir, MARKER_FILE), JSON.stringify({ schema: 1, pid: o.pid ?? deadPid, ...here, created: ago(ageH), keep_until: o.keepUntil ?? null }));
-    return dir;
-  };
-  const c = { old: mk('c-old', 10), mid: mk('c-mid', 5), young: mk('c-young', 2), youngest: mk('c-youngest', 1),
-    live: mk('c-live-oldest', 200, { pid: process.pid }), held: mk('c-held-older', 150, { keepUntil: new Date(Date.now() + 5 * HOUR).toISOString() }) };
-  // Folders of unknown ownership (no marker; a marker with a string pid) fill the root too, but are never what the cap removes.
-  const unknownA = path.join(capRoot, 'c-unknown-fresh');
-  put(path.join(unknownA, 'data.bin'), Buffer.alloc(MIB, 1));
-  const unknownB = path.join(capRoot, 'c-unknown-badpid');
-  put(path.join(unknownB, 'data.bin'), Buffer.alloc(MIB, 1));
-  fs.writeFileSync(path.join(unknownB, MARKER_FILE), JSON.stringify({ schema: 1, pid: 'abc', ...here, created: ago(300), keep_until: null }));
-  const p = plan(capRoot, { capBytes: 6.5 * MIB, capMinAgeMs: 0 });
-  // total 8 MiB + markers, 2 MiB of it unknown; cap 6.5 MiB: the two oldest removable (old, mid) are enough to get under.
-  check('cap: removes the oldest folders whose owner is gone, until it fits', JSON.stringify(names(p, (e) => e.remove)) === JSON.stringify(['c-mid', 'c-old']), names(p, (e) => e.remove).join(','));
-  check('cap: never plans a running owner, a keep_until folder or a folder of unknown ownership', ['c-live-oldest', 'c-held-older', 'c-unknown-fresh', 'c-unknown-badpid'].every((n) => !p.entries.find((e) => e.name === n).remove));
-  check('cap: reports the size after the sweep', p.bytesAfter <= 6.5 * MIB + 2000 && !p.overCap, `${p.bytesAfter}`);
-  const tight = plan(capRoot, { capBytes: 0.5 * MIB, capMinAgeMs: 0 });
-  check('cap: protected folders can leave it over the cap, and it says so', tight.overCap && JSON.stringify(names(tight, (e) => e.remove)) === JSON.stringify(['c-mid', 'c-old', 'c-young', 'c-youngest'].sort()), names(tight, (e) => e.remove).join(','));
-  check('cap: the plan lists the removals oldest first, not in directory order', JSON.stringify(p.removal.map((e) => e.name)) === JSON.stringify(['c-old', 'c-mid']), p.removal.map((e) => e.name).join(','));
+  // Directory order is not age order: a-young sorts first, z-old is the oldest.
+  const r = path.join(BASE, 'order', SCRATCH_DIRNAME);
+  for (const [n, h] of [['a-young', 2], ['m-mid', 5], ['z-old', 10]]) {
+    put(path.join(r, n, 'data.bin'), Buffer.alloc(MIB, 1));
+    fs.writeFileSync(path.join(r, n, MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(h), keep_until: null }));
+  }
+  const p = plan(r, { maxAgeMs: 3 * HOUR });
+  check('plan: the removals are listed oldest first, and the sizes follow', p.removal.map((e) => e.name).join() === 'z-old,m-mid' && p.bytesBefore - p.bytesAfter > 2 * MIB - 1, p.removal.map((e) => e.name).join());
   const out = apply(p);
-  check('cap: --apply removes only the planned two, oldest first', !exists(c.old) && !exists(c.mid) && exists(c.young) && exists(c.youngest) && exists(c.live) && exists(c.held) && exists(unknownA) && exists(unknownB) && JSON.stringify(out.removed.map((r) => r.name)) === JSON.stringify(['c-old', 'c-mid']), JSON.stringify(out));
-  const cli = spawnSync(process.execPath, [SWEEP, '--root', capRoot, '--apply', '--cap-gib', '0.0001', '--cap-min-age-hours', '0'], { encoding: 'utf8' });
-  check('cli: --apply with a small --cap-gib removes more, oldest first, exit 0; running, kept and unknown-owner folders stay', cli.status === 0 && !exists(c.young) && !exists(c.youngest) && exists(c.live) && exists(c.held) && exists(unknownA) && exists(unknownB) && /still over the cap/.test(cli.stdout), `${cli.stdout}${cli.stderr}`);
-}
-{
-  // Directory order is not age order: a-young sorts first, z-old is the oldest. Apply goes oldest first and stops once the root fits.
-  const mkOrd = (rootName) => {
-    const r = path.join(BASE, rootName, SCRATCH_DIRNAME);
-    fs.mkdirSync(r, { recursive: true });
-    for (const [n, h] of [['a-young', 2], ['m-mid', 5], ['z-old', 10]]) {
-      put(path.join(r, n, 'data.bin'), Buffer.alloc(MIB, 1));
-      fs.writeFileSync(path.join(r, n, MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(h), keep_until: null }));
-    }
-    return r;
-  };
-  const o1 = mkOrd('ord1');
-  const p1 = plan(o1, { capBytes: 1.5 * MIB, capMinAgeMs: 0 });
-  const r1 = apply(p1);
-  check('apply: deletes in the plan\'s oldest-first order (z-old before m-mid), not directory order, and leaves the youngest', JSON.stringify(r1.removed.map((r) => r.name)) === JSON.stringify(['z-old', 'm-mid']) && exists(path.join(o1, 'a-young')), JSON.stringify(r1));
-  const o2 = mkOrd('ord2');
-  const p2 = plan(o2, { capBytes: 1.5 * MIB, capMinAgeMs: 0 });
-  fs.rmSync(path.join(o2, 'z-old'), { recursive: true });
-  const r2 = apply(p2);
-  check('apply: stops as soon as the cap is met: a folder gone since the plan counts as freed, so only m-mid goes', JSON.stringify(r2.removed.map((r) => r.name)) === JSON.stringify(['m-mid']) && exists(path.join(o2, 'a-young')), JSON.stringify(r2));
+  check('apply: removes in that order and leaves the youngest', out.removed.map((x) => x.name).join() === 'z-old,m-mid' && exists(path.join(r, 'a-young')), JSON.stringify(out));
+  const cli = spawnSync(process.execPath, [SWEEP, '--root', r, '--warn-gib', '0.0001'], { encoding: 'utf8' });
+  check('cli: says when more than --warn-gib stays', cli.status === 0 && /stay, more than 0.0001 GiB/.test(cli.stdout) && exists(path.join(r, 'a-young')), cli.stdout);
 }
 
-// round 2: the cap's age floor, copies that keep old mtimes, a cap judged by what is there now, a junction swapped in half way
+// copies that keep old mtimes, a junction swapped in half way
 {
   const r = path.join(BASE, 'volume', SCRATCH_DIRNAME);
   const reserved = ['system VOLUME information', '$Recycle.Bin', '_DevDrive-Check'];
@@ -414,27 +376,12 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
         (code === 'EIO' ? failed === code : why?.includes(code)));
     }
   }
-  {
-    // The marker turns unreadable only while the cap is measured: the folder stays and the failure is reported.
-    const r = path.join(BASE, 'cap-marker', SCRATCH_DIRNAME);
-    const marker = path.join(r, 'owner', MARKER_FILE);
-    put(marker, JSON.stringify({ pid: deadPid, ...here, created: ago(5) }));
-    put(path.join(r, 'owner', 'data'), Buffer.alloc(MIB, 1));
-    const before = plan(r, { ...aged, capBytes: 1, capMinAgeMs: HOUR });
-    const out = fault('readFileSync', marker, 'EPERM', () => apply(before));
-    check('cap measurement reports an owner marker it cannot read and keeps the folder', before.entries[0].capCandidate && exists(marker) &&
-      out.removed.length === 0 && out.skipped.length === 1 && out.skipped[0].name === 'owner' && out.skipped[0].why.includes('EPERM'), JSON.stringify(out));
-  }
 }
 {
   const r = path.join(BASE, 'floor', SCRATCH_DIRNAME);
-  put(path.join(r, 'a-minute-old', 'data.bin'), Buffer.alloc(MIB, 1));
-  fs.writeFileSync(path.join(r, 'a-minute-old', MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(1 / 60), keep_until: null }));
-  const p = plan(r, { capBytes: 0 });
-  const out = apply(p);
-  check('cap: a folder a minute old whose owner is gone (a shell that exited) is not removed for the cap, at the default age floor', !p.removal.length && out.removed.length === 0 && exists(path.join(r, 'a-minute-old')) && p.overCap, JSON.stringify(p.entries.map((e) => [e.name, e.remove, e.keep])));
-  const low = plan(r, { capBytes: 0, capMinAgeMs: 0 });
-  check('cap: ... and with the floor lowered on purpose the same folder is a candidate (the test can tell)', low.removal.length === 1);
+  put(path.join(r, 'a-minute-old', MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(1 / 60), keep_until: null }));
+  const out = apply(plan(r));
+  check('a folder a minute old whose owner is gone (a shell that exited) is kept', out.removed.length === 0 && exists(path.join(r, 'a-minute-old')), JSON.stringify(out));
 }
 {
   // A copy that keeps old modification times is still new: cp -a, tar, robocopy.
@@ -449,24 +396,12 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   // tar and rsync set directory times last; cpSync on Linux leaves them at the time the children were made.
   for (const q of [path.join(r, 'copied', 'sub'), path.join(r, 'copied')]) fs.utimesSync(q, old, old);
   check('setup: the copy kept the old modification times', Math.abs(fs.statSync(path.join(r, 'copied', 'sub', 'deep.txt')).mtimeMs - old.getTime()) < 2000);
-  const byMtime = plan(r, { capBytes: 1e12, ...MTIME });
+  const byMtime = plan(r, MTIME);
   check('treeSize/plan: judged by mtime alone the copy looks 30 days idle (the failure this guards)', !!byMtime.entries[0].remove);
-  const def = plan(r, { capBytes: 1e12 });
+  const def = plan(r);
   const out = apply(def);
   check('plan/apply: a copy made a moment ago with old mtimes is kept (newest of mtime, ctime and birthtime)', !def.entries[0].remove && exists(path.join(r, 'copied')) && out.removed.length === 0 && newestChange(fs.statSync(path.join(r, 'copied'))) > Date.now() - 5 * 60_000, JSON.stringify(def.entries[0]));
   check('treeSize: reports the newest change in a tree, not the oldest mtime', treeSize(path.join(r, 'copied')).newestMs > Date.now() - 5 * 60_000);
-}
-{
-  // The cap is judged by what the root holds when each folder is about to go.
-  const r = path.join(BASE, 'shrunk', SCRATCH_DIRNAME);
-  for (const [n, h] of [['s-a', 10], ['s-b', 8], ['s-c', 6]]) {
-    put(path.join(r, n, 'data.bin'), Buffer.alloc(MIB, 1));
-    fs.writeFileSync(path.join(r, n, MARKER_FILE), JSON.stringify({ schema: 1, pid: deadPid, ...here, created: ago(h), keep_until: null }));
-  }
-  const p = plan(r, { capBytes: 1.5 * MIB, capMinAgeMs: 0 });
-  fs.writeFileSync(path.join(r, 's-b', 'data.bin'), 'tiny');
-  const out = apply(p);
-  check('apply: the cap is measured again before each removal: s-b shrank after the plan, so only s-a goes', JSON.stringify(p.removal.map((e) => e.name)) === JSON.stringify(['s-a', 's-b']) && JSON.stringify(out.removed.map((x) => x.name)) === JSON.stringify(['s-a']) && exists(path.join(r, 's-b')) && exists(path.join(r, 's-c')), JSON.stringify(out));
 }
 {
   // A junction swapped in after the first entry is gone: the next entry is not removed through it.
@@ -525,8 +460,8 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   const m = dir && readMarker(dir);
   check('scratch.mjs new: prints only the folder, made under the root, with a valid marker for the given owner and keep_until', n.status === 0 && path.dirname(dir) === rootOfChild && m?.pid === deadPid && Date.parse(m.keep_until) > Date.now() + HOUR && !n.stderr, `${n.stdout}${n.stderr}`);
   check('scratch.mjs new: the folder outlives the command', exists(dir));
-  const sw = plan(rootOfChild, { capBytes: 0 });
-  check('scratch.mjs new: the sweeper keeps it (keep_until), even under cap pressure', !sw.entries.find((e) => e.name === path.basename(dir)).remove);
+  const sw = plan(rootOfChild);
+  check('scratch.mjs new: the sweeper keeps it (keep_until)', !sw.entries.find((e) => e.name === path.basename(dir)).remove);
   const own = run('new', 'plain');
   const mine = readMarker(own.stdout.trim());
   check('scratch.mjs new: the owner defaults to the process that ran the command', mine?.pid === mine?.ppid && Number.isInteger(mine.pid) && Math.abs(Date.parse(mine.keep_until) - (Date.now() + 24 * HOUR)) < 5 * 60_000, JSON.stringify(mine));
@@ -542,13 +477,13 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   check('scratch.mjs rm: removes a folder directly under the root, and a second rm of it is fine', rmOk.status === 0 && !exists(dir) && run('rm', dir).status === 0);
   run('rm', own.stdout.trim());
   {
-    // The shell of one tool call exits at once; its folder, a minute old, must not be cap-removed.
+    // The shell of one tool call exits at once; its folder, a minute old, must stay.
     const gonePid = spawnSync(process.execPath, ['-e', '']).pid;
     const n2 = run('new', 'short-lived', '--owner-pid', String(gonePid));
     const dir2 = n2.stdout.trim();
-    const pl = plan(rootOfChild, { capBytes: 0 });
+    const pl = plan(rootOfChild);
     const out2 = apply(pl);
-    check('scratch.mjs new: a folder whose shell exited a second ago survives a sweep under full cap pressure (kept 24 h, and too young for the cap)', n2.status === 0 && exists(dir2) && !pl.removal.some((e) => e.name === path.basename(dir2)) && !out2.removed.some((x) => x.name === path.basename(dir2)), JSON.stringify(out2));
+    check('scratch.mjs new: a folder whose shell exited a second ago survives a sweep (kept 24 h)', n2.status === 0 && exists(dir2) && !pl.removal.some((e) => e.name === path.basename(dir2)) && !out2.removed.some((x) => x.name === path.basename(dir2)), JSON.stringify(out2));
     run('rm', dir2);
   }
   {
@@ -611,7 +546,7 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   check('cli: a missing root is nothing to do (exit 0)', missing.status === 0 && /does not exist/.test(missing.stdout), missing.stdout);
   check('cli: --apply with --dry-run is a usage error', run('--apply', '--dry-run', '--root', sweepRoot).status === 2);
   check('cli: an unknown option is a usage error', run('--wat').status === 2);
-  check('cli: a negative cap is a usage error', run('--cap-gib', '-1', '--root', sweepRoot).status === 2);
+  check('cli: a negative limit is a usage error', run('--warn-gib', '-1', '--root', sweepRoot).status === 2);
   const df = run('--help');
   check('cli: --help prints the usage', df.status === 0 && /scratch-sweep\.mjs \[--dry-run \| --apply\]/.test(df.stdout));
 }
@@ -621,8 +556,7 @@ const names = (p, f) => p.entries.filter(f).map((e) => e.name).sort();
   const base = { kind: 'dir', createdMs: now - 25 * HOUR, marker: { pid: deadPid, ...here, created: ago(25), keep_until: null } };
   const cfg = { now, maxAgeMs: 24 * HOUR, foreignAgeMs: 168 * HOUR, here };
   check('decide: 25 h old, owner gone: remove', !!decide(base, cfg).remove);
-  check('decide: 23 h old, owner gone: only the cap may remove it, and only when it may take folders that young', decide({ ...base, createdMs: now - 23 * HOUR }, { ...cfg, capMinAgeMs: 0 }).capCandidate === true);
-  check('decide: by default the cap never takes a folder younger than max-age, whatever its owner state', (() => { const d1 = decide({ ...base, createdMs: now - 23 * HOUR }, cfg); return !d1.capCandidate && !d1.remove && !!d1.keep; })());
+  check('decide: 23 h old, owner gone: keep', !!decide({ ...base, createdMs: now - 23 * HOUR }, cfg).keep);
   check('decide: a folder inside a different WSL distro is not judged by pid', /not checkable/.test(decide({ ...base, marker: { ...base.marker, wsl: 'Other' }, createdMs: now - 30 * HOUR }, { ...cfg, here: { ...here, wsl: null } }).keep ?? ''));
 }
 

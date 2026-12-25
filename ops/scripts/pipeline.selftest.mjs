@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
-import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTags, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
+import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { flipLink, prepareVersion, writeState } from './lib/versions.mjs';
 import { ghEnvAsUser, ghEnvFor, proposalsGhUser, repoFromRemoteUrl, resetGhTokens } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
@@ -965,7 +965,7 @@ try {
     ts = releaseTagState(prod);
     check('S-15: tracking main is a fallback when no private main exists', ts.tags.join() === '0.2.0' && ts.mainRef === 'refs/remotes/origin/main', JSON.stringify(ts));
     git(prod, 'update-ref', '-d', 'refs/remotes/origin/main');
-    check('the tag fetch still works in a tags-only repo', fetchTags(prod).ok && releaseTags(prod).join() === '0.2.0');
+    check('the tag fetch still works in a tags-only repo', fetchTags(prod).ok && releaseTagState(prod).tags.join() === '0.2.0');
     ts = releaseTagState(prod);
     check('S-15: a tag on main is a release; tags on stage only or on a side branch are rejected', ts.tags.join() === '0.2.0' && ts.rejected.map((r) => r.version).join() === '0.0.8,0.0.9' && ts.mainRef === MAIN_REF, JSON.stringify(ts));
     git(prod, 'update-ref', 'refs/remotes/origin/main', 'v0.0.9');
@@ -1010,7 +1010,7 @@ try {
     git(dev, 'push', '-q', 'origin', 'main', 'stage', '--tags');
     fetchTags(prod);
     b = fetchReleaseBranch(prod);
-    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTags(prod).at(-1) });
+    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTagState(prod).tags.at(-1) });
     check('after the release: nothing waiting, nothing prepared', u.base === '0.3.0' && u.count === 0 && u.prepared === null, JSON.stringify(u));
     check('a missing ref reads as null', unreleasedChanges(prod, { ref: 'refs/dodd/release-check/nope', branch: 'nope', latest: '0.3.0' }) === null);
     // Stage moved during a release: a PR lands after "Release 0.4.0", main takes the
@@ -1027,7 +1027,7 @@ try {
     git(dev, 'push', '-q', 'origin', 'main', 'stage', '--tags');
     fetchTags(prod);
     b = fetchReleaseBranch(prod);
-    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTags(prod).at(-1) });
+    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTagState(prod).tags.at(-1) });
     check('main merged back into stage is no change; the late PR is', u.base === '0.4.0' && u.count === 1 && u.changes[0].pr === 25 && u.prepared === null, JSON.stringify(u));
 
     // A repo with no stage branch falls back to the remote's default branch.

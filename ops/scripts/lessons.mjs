@@ -32,7 +32,6 @@
 //   migrate ki <KI-NNN>                     a known-issues row -> a candidate
 //   migrate gotcha "<heading words>"        a gotchas section -> a candidate
 //   migrate memory <file.md>                a memory file -> a candidate (accepting it moves the memory)
-//   migrate coverage [--json]               which known-issues rows and gotchas no lesson covers yet
 // Checks
 //   logs [--all] [--file <log>]             session logs against their schema, v2 or v3 (exit 1 on errors)
 //   facts [--days 30] [--json] [--session <id>]   session facts (.dodd/sessions/*/facts.jsonl): tools, skills, agents, recurring failures
@@ -70,7 +69,6 @@ import {
   listMemoryCandidates,
   loadLessons,
   maintenanceReview,
-  migrationCoverage,
   readProposals,
   renderMaintenanceReview,
   matchPrompt,
@@ -347,24 +345,7 @@ const commands = {
   migrate() {
     const [kind, ...rest] = positional;
     const what = rest.join(" ");
-    if (kind === "coverage") {
-      // Which rows and sections no lesson covers yet: the known-issues and
-      // gotchas READMEs can be generated from lessons only when that is none.
-      const read = (...p) => {
-        const f = path.join(content, "vault", "learnings", ...p);
-        return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "";
-      };
-      const cov = migrationCoverage({ knownIssues: read("known-issues", "README.md"), gotchas: read("mcp-integration-gotchas", "README.md"), lessons: loadLessons(ws).lessons });
-      if (argv.includes("--json")) return console.log(JSON.stringify(cov, null, 2));
-      for (const [name, part, how] of [["known-issues", cov.knownIssues, "migrate ki <KI-NNN>"], ["gotchas", cov.gotchas, 'migrate gotcha "<heading words>"']]) {
-        const pct = part.total ? Math.round((part.covered.length / part.total) * 100) : 100;
-        console.log(`${name}: ${part.covered.length} of ${part.total} covered by a lesson (${pct}%)`);
-        if (part.uncovered.length) console.log(`  not yet (${how}): ${part.uncovered.slice(0, 12).join(" | ")}${part.uncovered.length > 12 ? ` | and ${part.uncovered.length - 12} more` : ""}`);
-      }
-      console.log(cov.readyToGenerate ? "Every row has a lesson: the two READMEs can now be generated from lessons." : "Not ready to generate the READMEs from lessons: a generated file would drop the rows above.");
-      return;
-    }
-    if (!kind || !what) fail('usage: lessons.mjs migrate ki <KI-NNN> | gotcha "<heading words>" | memory <file.md> | coverage [--json]', 2);
+    if (!kind || !what) fail('usage: lessons.mjs migrate ki <KI-NNN> | gotcha "<heading words>" | memory <file.md>', 2);
     const cut = (s, n = 240) => {
       const t = String(s).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
       return t.length > n ? `${t.slice(0, n - 3)}...` : t;

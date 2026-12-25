@@ -147,7 +147,7 @@ jobs:
   # runners. Each installs on its own. Together they hold every "- run:" line, in
   # the order release.mjs and ci-local.mjs replay them (lib/ci-commands.mjs), and
   # release.mjs's reuse of a stage push looks for each command in any passed job
-  # (lib/release-flow.mjs, passedStageChecks). Keep each command in exactly one
+  # (lib/release-flow.mjs, passedPushChecks). Keep each command in exactly one
   # job, as a "- run:" line; the repeated ensure-native step is named instead, so
   # it is replayed once. Most self-tests run inside one of five parallel runners
   # (ops/scripts/ci-parallel-*.mjs, a bounded pool from lib/parallel-runner.mjs):

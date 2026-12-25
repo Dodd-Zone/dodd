@@ -22,22 +22,6 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/**
- * Whether a version meets a range: space-separated comparators, all of which must
- * hold, such as ">=0.3.0" or ">=0.3.0 <0.5.0" (operators >=, >, <=, <, =).
- * Twin of satisfiesRange in packages/core-lib/src/version.mjs; keep the two in step.
- */
-export function satisfies(version, range) {
-  const parts = String(range).trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) throw new Error('empty version range');
-  return parts.every((p) => {
-    const m = /^(>=|<=|>|<|=)?v?(\d+\.\d+\.\d+)$/.exec(p);
-    if (!m) throw new Error(`not a version comparator: ${p} (use >=, >, <=, <, = and x.y.z)`);
-    const c = compareVersions(version, m[2]);
-    return { '>=': c >= 0, '>': c > 0, '<=': c <= 0, '<': c < 0, '=': c === 0 }[m[1] || '='];
-  });
-}
-
 /** Sections in file order: { heading, unreleased, version, date, body }. */
 export function sections(text) {
   const lines = text.split(/\r?\n/);

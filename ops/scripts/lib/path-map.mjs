@@ -33,8 +33,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 /**
  * Paths whose change selects every group, hard-coded here and never read from the map, so a
  * map cannot exempt itself (design note, "The safety rule"). A new entry is a change to this
- * file, which is itself in the list. `ops/scripts/evidence.mjs` is listed ahead of its move
- * into core.
+ * file, which is itself in the list.
  */
 export const SELF_PROTECTED = [
   '.github/**',
@@ -57,7 +56,6 @@ export const SELF_PROTECTED = [
   'ops/scripts/lib/workflow-lint.mjs',
   'ops/scripts/path-map.selftest.mjs',
   'ops/scripts/ci-select.selftest.mjs',
-  'ops/scripts/fixtures/path-map-history.json',
   'ops/scripts/lib/release-flow.mjs',
   'ops/scripts/lib/gh.mjs',
   'ops/scripts/lib/pnpm.mjs',

@@ -142,37 +142,8 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-/** A deadline within this many days (or past) is "close": it outranks a plan. */
+/** A deadline within this many days (or past) is "close". */
 export const CLOSE_DAYS = 7;
-
-/** Which step of the focus order a task falls in (compareFocus):
- *  1, the deadline is close (overdue or due within CLOSE_DAYS);
- *  2, planned ("scheduled") for today or earlier, deadline not close;
- *  3, everything else. */
-export function focusStep(t: Pick<Task, "due" | "scheduled">, today: string, closeDays = CLOSE_DAYS): 1 | 2 | 3 {
-  if (t.due && t.due <= addDays(today, closeDays)) return 1;
-  if (t.scheduled && t.scheduled <= today) return 2;
-  return 3;
-}
-
-/** The order to work in: the deadline first, the plan second. Step 1 by earliest due, step 2 by earliest planned day, step 3 by
- *  planned day then due; ties by priority, then most recently updated.
- *  Example: A planned today and due on the 20th, B planned the 18th and due the
- *  16th: B comes first, because its deadline is earlier. */
-export function compareFocus(a: T, b: T, today: string, closeDays = CLOSE_DAYS): number {
-  const sa = focusStep(a, today, closeDays);
-  const sb = focusStep(b, today, closeDays);
-  if (sa !== sb) return sa - sb;
-  const NONE = "9999-99-99";
-  const keys = (t: T, s: number) => (s === 1 ? [t.due ?? NONE] : s === 2 ? [t.scheduled ?? NONE] : [t.scheduled ?? NONE, t.due ?? NONE]);
-  const ka = keys(a, sa);
-  const kb = keys(b, sb);
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
-  const pa = a.priority ? a.priority_rank ?? PRIO_RANK[a.priority] ?? 50 : 99;
-  const pb = b.priority ? b.priority_rank ?? PRIO_RANK[b.priority] ?? 50 : 99;
-  if (pa !== pb) return pa - pb;
-  return b.updated.localeCompare(a.updated);
-}
 
 /** The content folder names a task names: its free-text project (how tasks were
  *  filed under a mission before task projects) and its [[links]] ([[slug]],
