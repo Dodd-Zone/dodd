@@ -334,6 +334,18 @@ try {
   });
   const pl = plan();
   check('the plan lists the pin that follows its pack', pl.lock?.changes?.[0]?.id === 'fixture-pack' && pl.lock.changes[0].from === '0.4.0' && pl.lock.changes[0].to === '0.5.0', JSON.stringify(pl.lock ?? pl));
+  const ownFile = path.join(repos.p.link, 'modules', 'pm', 'dodd.module.yaml');
+  const released = fs.readFileSync(ownFile);
+  fs.appendFileSync(ownFile, '# my own line\n');
+  const ownPlan = plan();
+  // Checked out with CRLF by an earlier version, and Git no longer converts: every file looks changed, none is.
+  fs.writeFileSync(ownFile, released.toString().replaceAll('\n', '\r\n'));
+  const crlfPlan = JSON.parse(up(['--check', '--json'], { GIT_CONFIG_VALUE_0: 'false' }).stdout);
+  const looksChanged = git(repos.p.link, '-c', 'core.autocrlf=false', 'status', '--porcelain', '--untracked-files=no');
+  fs.writeFileSync(ownFile, released);
+  check('a pack folder that differs only in its line endings is not called changed', looksChanged.includes('dodd.module.yaml') && crlfPlan.packs?.length > 0 && crlfPlan.warnings?.length === 0, JSON.stringify([looksChanged, crlfPlan.warnings]));
+  check('the plan says that a changed file of a pack stays behind, and says nothing when none is changed',
+    ownPlan.warnings?.some((w) => /you changed files of pack p \(modules\/pm\/dodd\.module\.yaml\)/.test(w) && w.endsWith('p@0.4.0 and are not in 0.5.0')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
   const cfgFile = path.join(ws, 'dodd.config.yaml');
   const cfgBefore = fs.readFileSync(cfgFile, 'utf8');
   fs.writeFileSync(cfgFile, `launch:\n  strategy: pl\n${cfgBefore}`);
