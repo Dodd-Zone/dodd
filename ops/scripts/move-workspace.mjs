@@ -467,6 +467,19 @@ for (const p of projectDirs) {
   if (shared.length) fail(`Claude session folder ${p.newName} already exists and shares ${shared.join(', ')} with ${p.name}. Nothing moved. Merge or remove one of them first.`);
 }
 
+// Claude Code's JSON records are read once before anything moves too: one that is no valid JSON would stop the move
+// halfway, with the folders at their new paths. Windows PowerShell writes a byte order mark: it is no part of the JSON.
+const BOM = '\uFEFF';
+const jsonOf = (text) => JSON.parse(text.startsWith(BOM) ? text.slice(1) : text);
+const claudeRecords = [[path.join(HOME, '.claude.json'), 'Claude Code ~/.claude.json'],
+  ...['settings.json', 'settings.local.json', path.join('plugins', 'installed_plugins.json'), path.join('plugins', 'known_marketplaces.json')].map((f) => [path.join(HOME, '.claude', f), `Claude Code ${f}`])];
+for (const [file] of claudeRecords) {
+  const text = exists(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (!rw.mentions(text)) continue;
+  // The program's own message quotes the file, which can hold keys.
+  try { jsonOf(text); } catch { fail(`${file} is no valid JSON (a comma too many, or a comment?). Nothing moved. Repair it, then run this again.`); }
+}
+
 // Every folder must be free to rename before the first one moves: a folder that a
 // program holds open (an Explorer window, an editor, a terminal whose current folder
 // is inside it) fails with EBUSY or EPERM, and would stop the move halfway. Each is
@@ -612,17 +625,14 @@ function rewriteJsonFile(file, label) {
   const text = fs.readFileSync(file, 'utf8');
   if (!rw.mentions(text)) return 0;
   const before = rw.count;
-  const indent = (/^\{\r?\n([ \t]+)/.exec(text) || [, ''])[1] || undefined;
-  const data = rewriteJson(JSON.parse(text), rw, { keys: true });
+  const indent = (/^\uFEFF?\{\r?\n([ \t]+)/.exec(text) || [, ''])[1] || undefined;
+  const data = rewriteJson(jsonOf(text), rw, { keys: true });
   const n = rw.count - before;
-  if (n && APPLY) { backup(file); writeAtomic(file, JSON.stringify(data, null, indent) + (text.endsWith('\n') ? '\n' : '')); }
+  if (n && APPLY) { backup(file); writeAtomic(file, (text.startsWith(BOM) ? BOM : '') + JSON.stringify(data, null, indent) + (text.endsWith('\n') ? '\n' : '')); }
   if (n) note(label, 1, `${file} (${n} path(s))`);
   return n;
 }
-rewriteJsonFile(path.join(HOME, '.claude.json'), 'Claude Code ~/.claude.json');
-for (const f of ['settings.json', 'settings.local.json', path.join('plugins', 'installed_plugins.json'), path.join('plugins', 'known_marketplaces.json')]) {
-  rewriteJsonFile(path.join(HOME, '.claude', f), `Claude Code ${f}`);
-}
+for (const [file, label] of claudeRecords) rewriteJsonFile(file, label);
 
 const historyFile = path.join(HOME, '.claude', 'history.jsonl');
 if (exists(historyFile)) {
