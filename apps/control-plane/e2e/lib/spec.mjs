@@ -10,13 +10,14 @@
 // a known failure goes in `bug(id, title, fn)`: while `id` is in e2e/known-bugs.json the step must
 // fail (and the suite stays green); when it starts to pass, the suite fails until the fix PR removes
 // the id. Everything outside `bug` is required.
-import { after, describe, test } from "node:test";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { afterWrite, visit } from "./page.mjs";
+import { describe } from "./pieces.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const KNOWN = JSON.parse(fs.readFileSync(path.join(HERE, "..", "known-bugs.json"), "utf8"));
