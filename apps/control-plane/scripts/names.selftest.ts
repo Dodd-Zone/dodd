@@ -109,8 +109,8 @@ async function pure() {
   });
   await check("a whole name is one also with two spaces, a non-breaking space or more than 100 characters", () => {
     const long = `Kite ${"river ".repeat(20)}end`;
-    for (const title of ["Kite  river", "Kite\u00a0river", long]) {
-      const [first] = searchNames([record("t", `${title} and more`, { at: 9 }), record("p", title, { kind: "project" })], { q: title });
+    for (const title of ["Kite  river", "Kite\u00a0river", long, long.replace(" ", "  ")]) {
+      const [first] = searchNames([record("t", `${title} and more`, { at: 9 }), record("p", title, { kind: "project" })], { q: title.replace(/\s+/g, " ") });
       assert.equal(first.kind, "project", JSON.stringify(title));
       assert.equal(first.hits[0].match.length, 1, "and is marked");
     }
@@ -146,7 +146,7 @@ async function pure() {
   });
   await check("a query is a text, never a pattern, at most 100 characters; an empty one has no groups", () => {
     assert.deepEqual(order([record("a", "a.b* (c)"), record("b", "axbbb c")], "a.b* ("), ["a"]);
-    assert.equal(cleanQuery(`  ${"x".repeat(150)}`).length, 98);
+    assert.equal(cleanQuery(`  ${"x".repeat(150)}`).length, 100);
     assert.equal(cleanQuery("x".repeat(150)).length, 100);
     assert.deepEqual(searchNames([record("a", "abc")], { q: "   " }), []);
     assert.equal(fold("ABC").text, "abc");

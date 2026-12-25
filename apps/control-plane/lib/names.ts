@@ -74,7 +74,7 @@ export function prepareName(record: NameRecord): PreparedName {
 
 /** A query as it is searched: at most 100 characters, one space between words. */
 export function cleanQuery(q: string): string {
-  return [...q].slice(0, NAME_QUERY_MAX).join("").replace(/\s+/g, " ").trim();
+  return [...q.replace(/\s+/g, " ").trim()].slice(0, NAME_QUERY_MAX).join("").trim();
 }
 
 /** Where `word` first stands at the start of a word of `text`, or -1. */

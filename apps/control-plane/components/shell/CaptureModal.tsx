@@ -30,13 +30,15 @@ let onItsWay = false;
 const CLOCKS_MS = 60_000;
 /** The last look into the Inbox got no answer at all. */
 let silent = false;
-/** `why`: what the dashboard said about the note itself. Where nothing answers at all, one sentence about that is enough. */
-const unknown = (why = "") => `${why && !silent && !isAway(why) ? `${why} ` : ""}It isn't known whether the note was saved${silent ? `. ${notAnswering(true)} Then` : ", and the Inbox can't be read. Your text is kept here. To try again,"} press Save: the Inbox is read first.`;
 const NO_ANSWER = "No answer came.";
+/** `why`: what the dashboard said about the note itself. That nothing answers is said once. */
+const unknown = (why = "") => `${why && !isAway(why) && !(silent && why === NO_ANSWER) ? `${why} ` : ""}It isn't known whether the note was saved${silent ? `. ${notAnswering(true)} Then` : ", and the Inbox can't be read. Your text is kept here. To try again,"} press Save: the Inbox is read first.`;
+const ELSEWHERE = "Another window has just sent a note. Look at the text here, then press Save again.";
 const EARLIER = "The earlier note is saved. The text here is not saved yet: press Save to add it as another note.";
 const FOUND = "The earlier note is saved.";
 /** Good to know, and no error. */
 const isNews = (said: string | null) => said === EARLIER || said === FOUND;
+const isSame = (a: Sent, b: Sent) => a.tab === b.tab && a.since === b.since;
 /** How long the Inbox's list may take before it counts as unreadable. */
 const LOOK_MS = 15_000;
 /** How long a note may be on its way: shorter than another window waits for it (LOST_MS). */
@@ -103,7 +105,7 @@ export function CaptureModal() {
   }
 
   /** This note is on its way no more. Another window may have sent a newer one since: that one stays noted. */
-  const arrived = (sent: Sent) => setOut((now) => (now.tab === sent.tab && now.since === sent.since ? NONE_OUT : now));
+  const arrived = (sent: Sent) => setOut((now) => (isSame(now, sent) ? NONE_OUT : now));
 
   /**
    * The note is in the Inbox and the toast leads to it. The box is empty again and the dialog closes, unless something else stands there.
@@ -174,10 +176,12 @@ export function CaptureModal() {
         if (found === undefined) return fail(unknown());
         // Saved after all: if that was not these words, they wait for another "Save".
         if (found) return saved(found.id, out);
-        setOut(NONE_OUT);
       }
       const sent = { text: value, tab: tabId(), since: Date.now() };
-      setOut(sent);
+      // Another window may have sent a note while the Inbox was read, perhaps this one: the text is the same in both.
+      let free = false;
+      setOut((now) => ((free = isSame(now, out)) ? sent : now));
+      if (!free) return fail(ELSEWHERE);
       try {
         const made = await captureToInbox(value, "capture", AbortSignal.timeout(SEND_MS));
         // An answer without the note's id says nothing about it: the Inbox is asked, as when no answer came.

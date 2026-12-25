@@ -711,6 +711,33 @@ test("why a note could not be written is said also while the Inbox can't be read
   assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved/);
 });
 
+test("the reason is said also when the Inbox gives no answer at all", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "The Inbox folder is full." }, 500);
+  await waiting("/api/inbox").drop();
+  assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved\. Dodd isn't answering/);
+});
+
+for (const [what, left] of [["is still on its way", { text: "Buy oats.", tab: "another", since: 5 }], ["was saved", null]] as const) {
+  test(`a note that another window sent while this one looked for an earlier one, and that ${what}, is not sent twice`, async () => {
+    const { act } = await parts;
+    await capture();
+    await (await send("Buy oats.")).drop();
+    await waiting("/api/inbox").answer({ error: "no" }, 503);
+    await press("Save");
+    const look = waiting("/api/inbox");
+    await act(() => {
+      if (left) page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify(left));
+      else page.localStorage.removeItem("dodd.typed:capture-out");
+      page.dispatchEvent(new page.Event("storage"));
+    });
+    await look.answer({ notes: [], skipped: [] });
+    nothingSent();
+    assert.match(dialogSays(), /Another window has just sent a note/);
+    assert.equal(page.localStorage.getItem("dodd.typed:capture-out"), left && JSON.stringify(left), "its mark stays");
+  });
+}
+
 test("a late answer leaves the mark of another window's newer note alone", async () => {
   const { act } = await parts;
   const newer = JSON.stringify({ text: "Call Ann.", tab: "another", since: Date.now() });
