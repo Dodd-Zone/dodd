@@ -56,10 +56,12 @@ function onlyInNotes(text: string, named: ReadonlySet<string>): boolean {
 }
 const wordsOf = (rest: string) => rest.replace(LINK, "$1").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
 
-/** The words of an item without its Markdown, for the name of its box. */
+const PICTURE = /!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g;
+
+/** The words of an item without its Markdown, for the name of its box. A picture is called by its own words, also one that is a link. */
 export function plainOf(text: string): string {
   const { rest, back } = withoutCode(text);
-  return back(wordsOf(rest)) || text;
+  return back(wordsOf(rest.replace(PICTURE, (_, words: string) => words.trim() || "picture"))) || text;
 }
 
 /** The web addresses in an item. The name of a box can't hold a link, so they stand under it. */

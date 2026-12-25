@@ -162,6 +162,7 @@ test("the checklist in the notes", () => {
   assert.equal(plainOf("`2**10` and `2**20`, ``a`b``, `` `c` ``"), "2**10 and 2**20, a`b, `c`");
   assert.deepEqual(linksIn("[![a](https://example.com/a.png)](https://example.com/b)").map((link) => link.href), ["https://example.com/a.png", "https://example.com/b"]);
   assert.deepEqual(linksIn("[a](https://example.com/a_\\(b\\)) and https://..."), [{ label: "a", href: "https://example.com/a_(b)" }]);
+  assert.deepEqual(["[![The plan](https://example.com/a_(1).png)](https://example.com/b) first", "![The plan](plan.png) read", "Draw ![](x.png)"].map(plainOf), ["The plan first", "The plan read", "Draw picture"]);
   assert.equal(plainOf("[PR [draft]](https://example.com) first"), "PR [draft] first");
   assert.deepEqual(["See [the log](https://example.com) of [[plans/may|May]]", "Run `x` **now**", "a_b * c"].map(plainOf), ["See the log of May", "Run x now", "a_b * c"]);
 });

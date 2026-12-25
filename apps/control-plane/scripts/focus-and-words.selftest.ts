@@ -790,3 +790,34 @@ test("Remove at the logo leaves the focus on Browse", async () => {
   await press([...at.place.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Remove")));
   assert.match(focused()?.textContent ?? "nothing", /^Browse/);
 });
+
+test("the folders of a project: a change that was not made keeps its path and its Retry while another one is made", async () => {
+  const { h, act, later, open } = await parts;
+  const { Folders } = await import("../app/projects/[key]/tabs/settings/Folders");
+  const settings = { projects: [{ key: "SIDE", name: "Side project", dir: "/one", dirs: ["/two", "/three"] }], statuses: [], priorities: [], mtime: 1, identityRevision: "r" };
+  const at = await open("/projects/SIDE?tab=settings");
+  const said: unknown[] = [];
+  await at.draw(h(Folders, { project: { key: "SIDE", name: "Side project" } as never, folders: ["/one", "/two", "/three"], onSaved: (form: unknown) => said.push(form) }));
+  const next = async (url: RegExp, body: unknown, status = 200) => {
+    const at = asked.findIndex((a) => url.test(a.url));
+    assert.ok(at >= 0, `${url} was asked: ${asked.map((a) => a.url)}`);
+    await asked.splice(at, 1)[0]!.answer(body, status);
+    await act(later);
+  };
+  const alerts = () => [...at.place.querySelectorAll('[role="alert"]')].map((alert) => /N?n?ot (?:taken out|added): (\S+?)(?=Retry|$)/.exec(alert.textContent!)?.[1] ?? alert.textContent);
+  const out = (name: string) => press(at.place.querySelector(`button[aria-label="Remove ${name}"]`));
+  for (const name of ["/one", "/two"]) {
+    await out(name);
+    await next(/tasks\/settings/, { settings: { ...settings, error: "it is damaged" } });
+  }
+  assert.deepEqual(alerts(), ["/one", "/two"], "each of the two is there");
+  await out("/two");
+  await next(/tasks\/settings/, { settings: { ...settings, error: "it is damaged" } });
+  assert.deepEqual(alerts(), ["/one", "/two"], "the same change again is said once");
+  await press(button("Retry"));
+  await next(/tasks\/settings/, { settings });
+  await next(/tasks\/settings/, { settings });
+  assert.deepEqual(alerts(), ["/two"], "the one that is made now goes, the other one stays");
+  await next(/projects\/SIDE\/settings/, { key: "SIDE" });
+  assert.deepEqual([said.length, alerts()], [1, ["/two"]]);
+});

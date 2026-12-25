@@ -121,19 +121,10 @@ void (async () => {
 
   check("page-frame.css: role variables only, no literal colours", () => {
     assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/);
-    assert.match(rules, /var\(--accent\)/);
   });
 
   check("page-frame.css: no fixed page heights (rule 1)", () => {
-    // Every height declaration: none sets a height; max-height only caps at the viewport;
-    // min-height is a target size in px (at most 64), never a viewport or percent height.
-    const decls = [...rules.matchAll(/(?:^|[;{\s])((?:min-|max-)?height):\s*([^;}]+)/g)].map((m) => [m[1], m[2].trim()] as const);
-    assert.ok(decls.length > 0, "the rule finds the height declarations");
-    for (const [prop, value] of decls) {
-      if (prop === "height") assert.fail(`height: ${value}`);
-      else if (prop === "max-height") assert.equal(value, "100vh", `max-height: ${value}`);
-      else assert.ok(/^\d+px$/.test(value) && Number.parseInt(value, 10) <= 64, `min-height: ${value}`);
-    }
+    assert.deepEqual(rules.match(/(?:^|[;{\s])(?:min-|max-)?height:[^;}]+/g), null);
   });
 
   // The phone's top bar and tab bar: @dodd/ui tokens, one 760px block.

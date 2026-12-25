@@ -513,7 +513,9 @@ flow("settings.folders", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await says(folders, /The folders were not changed\. content\/tasks\/settings\.yaml keeps its comments, so nothing was saved\. Not added: /);
   assert.equal(read("content/tasks/settings.yaml"), mine);
-  await folders.getByRole("button", { name: "Retry" }).press("Enter");
+  // The change that was not made before it is still there, with a Retry of its own.
+  await folders.getByRole("alert").filter({ hasText: `Not taken out: ${other}` }).waitFor();
+  await folders.getByRole("alert").filter({ hasText: `Not added: ${first}` }).getByRole("button", { name: "Retry" }).press("Enter");
   await question.getByRole("button", { name: "Save without comments" }).press("Enter");
   await folders.getByText(first, { exact: true }).waitFor();
   await eventually(async () => assert.ok(stored().includes(first)));

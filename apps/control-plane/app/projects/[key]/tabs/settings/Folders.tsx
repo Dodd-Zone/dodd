@@ -10,11 +10,16 @@ import type { ProjectSettingsForm } from "@/lib/project-settings-form";
 import { saveSettings } from "@/components/tasks/settings/save-settings";
 import { getTaskSettings } from "@/lib/tasks-client";
 
+interface Failure { id: string; text: string; retry?: () => void; retrying?: boolean }
+/** Not a path: the change is made, and the list is from before. */
+const UNREAD = "";
+
 /** The folders of a project without a file of its own: they stand in the task settings. A project.yaml names its folders itself (Places.tsx). */
 export function Folders({ project: { key, name }, folders, onSaved }: { project: TabProject; folders: readonly string[]; onSaved: (form: ProjectSettingsForm) => void }) {
-  /** What went wrong, and the change that was not made: its path would have to be typed again. */
-  const [failed, setFailed] = useState<{ text: string; retry?: () => void } | null>(null);
-  const [retrying, setRetrying] = useState(false);
+  /** What went wrong, and each change that was not made, by its paths: they would have to be typed again. */
+  const [failed, setFailed] = useState<readonly Failure[]>([]);
+  const drop = (id: string) => setFailed((was) => was.filter((f) => f.id !== id));
+  const say = (now: Failure) => setFailed((was) => (was.some((f) => f.id === now.id) ? was.map((f) => (f.id === now.id ? now : f)) : [...was, now]));
   const last = useRef<Promise<void>>(Promise.resolve());
 
   /** One after the other: a press during a save waits for it. */
@@ -24,8 +29,8 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
     last.current = last.current.then(() => save(added, gone));
   }
   async function save(added: string[], gone: string[], again = false) {
-    if (again) setRetrying(true);
-    else setFailed(null);
+    const id = [...added, ...gone].join("\n");
+    if (again) setFailed((was) => was.map((f) => (f.id === id ? { ...f, retrying: true } : f)));
     try {
       const { settings } = await getTaskSettings();
       if (settings.error) throw new Error("The task settings can't be used, so nothing was saved.");
@@ -42,21 +47,22 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
     } catch (e) {
       const lost = e instanceof TypeError;
       const what = lost ? notKnown("It isn't known whether the folders were changed.", "Then look at them again before you retry.") : `The folders were not changed. ${(e as Error).message}`;
-      return setFailed({
+      return say({
+        id,
         text: `${what} ${lost ? (added.length ? "To add" : "To take out") : added.length ? "Not added" : "Not taken out"}: ${[...added, ...gone].join(", ")}`,
         retry: () => { last.current = last.current.then(() => save(added, gone, true)); },
       });
-    } finally {
-      setRetrying(false);
     }
-    setFailed(null);
+    drop(id);
     const read = await fetch(`/api/projects/${encodeURIComponent(key)}/settings`, { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<ProjectSettingsForm>) : null)).catch(() => null);
-    if (read) onSaved(read);
-    else setFailed({ text: "It was saved, but the folders can't be read again now, so this list is from before. Reload the page." });
+    if (read) {
+      drop(UNREAD);
+      onSaved(read);
+    } else say({ id: UNREAD, text: "It was saved, but the folders can't be read again now, so this list is from before. Reload the page." });
   }
   return (
     <FormSection title="Folders" note="Each change is saved at once">
-      {failed ? <InlineAlert tone="error" text={failed.text} onRetry={failed.retry} retrying={retrying} /> : null}
+      {failed.map(({ id, text, retry, retrying }) => <InlineAlert key={id} tone="error" text={text} onRetry={retry} retrying={retrying} />)}
       <PathsField label="Add a folder" help="The first one is where its tasks' files open; sessions in any of them belong to it" foldersOnly value={folders} onChange={change} />
     </FormSection>
   );
