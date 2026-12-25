@@ -101,7 +101,7 @@ first push, run `--history`. With a list of your own private words, add `--requi
 ### Council verdict as a commit status
 
 The required status `dodd/council` says that a pull request's exact head was reviewed. Only the review app can set it. A new commit needs a new
-review.
+review. Never give that app's key or its token command (`DODD_COUNCIL_APP_TOKEN_CMD`) to an agent that writes changes: it could approve its own work.
 
 **A PASS survives a clean merge of stage:** when the only new commit merges `stage` without a conflict, the approval moves along by itself.
 
@@ -283,14 +283,15 @@ dashboard runs at a time; `--replace` stops the other one.
 **Update now** on System > Versions and updates, or from a terminal in the workspace:
 
 ```sh
-dodd update              # what would change; asks before it does it
-dodd rollback            # what going back would do; --yes does it
+dodd update --check      # what would change; changes nothing
+dodd update              # does it at once, without asking; restarts the dashboard
+dodd rollback            # what going back would do; --yes does it, after `dodd stop`. Migrations stay applied
 ```
 
 From a core checkout: `node ops/scripts/upgrade.mjs --check`, then `node ops/scripts/upgrade.mjs --ws <workspace>`. `--to <version>` picks a release.
 
 - **Packs come along,** each to its newest release that works with the new core. A pack that has none stops the update and is named. Nothing moves
-  down.
+  down. A pack you adopted in the lock is never moved: install its new release and adopt that with `dodd packs lock`.
 - **It refuses** when files were changed by hand, when a release does not contain your local commits, or when a process holds a file it must replace. It
   names what to do.
 - **Afterwards** read the printed steps of each release, and restart open agent sessions when you want their new tools.
