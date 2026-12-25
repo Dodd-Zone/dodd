@@ -88,7 +88,7 @@ export function idOf(part: string): string {
   }
 }
 
-const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
+const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", round: "round", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
 /** What one item of a kind is called; "other" for a kind this version doesn't know. */
 export const nounOf = (kind: string): string => NOUN[kind as WaitingKind] ?? "other";
 /** "2 lessons", "2 feedback". */

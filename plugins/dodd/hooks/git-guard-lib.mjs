@@ -762,9 +762,9 @@ export function pushTargets(args, { current = null } = {}) {
   return { remote, branches, all };
 }
 
-/** git config/plumbing reads for the push check, in `dir`: stdout trimmed, or null. */
-function gitQueryReal(dir, args) {
-  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true });
+/** git config/plumbing reads for the push and branch checks, in `dir`: stdout trimmed, or null. */
+function gitQueryReal(dir, args, timeout = 3000) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout, windowsHide: true });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -908,6 +908,114 @@ export function denyReason(inv, entry) {
   ].filter(Boolean).join(" ");
 }
 
+// ---------------------------------------------------------------------------
+// Finished branches: what may be deleted in a base clone
+// ---------------------------------------------------------------------------
+
+const deletesBranch = (inv) => String(inv.sub ?? "").toLowerCase() === "branch" && inv.args.some((a) => /^(?:-[a-z]*d|--del)/i.test(a));
+/** Branches nobody deletes in a base clone, beside the default branch. */
+const KEPT_BRANCHES = ["main", "master", "stage"];
+/** All Git calls of one check together; the hook has 10 seconds for everything. */
+const BRANCH_CHECK_MS = 3000;
+
+/**
+ * The names in a call that does nothing but delete branches: `[cd <folder> &&] git [-C <folder>] branch -d <name> ...`;
+ * null for any other call. `full`: one of the folders has to be a full path, because the hook doesn't know the folder
+ * that the command runs in.
+ */
+function namesToDelete(command, { full, win }) {
+  const text = command.trim();
+  let known = !full;
+  if (/[\r\n]/.test(text)) return null;
+  const words = text.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? [];
+  // A folder is read as it stands: no variable, no `..` (behind a link the shell and Git go up from different places).
+  const folder = (word = "") => {
+    const place = /^(["'])(?!~)([^"'$`]+)\1$/.exec(word)?.[2] ?? (/^(?!~[^\\/])[\p{L}\p{N}_.:\\/+@~-]+$/u.test(word) ? word : "-");
+    known ||= (win ? /^["']?(?:[a-z]:[\\/]|\/[a-z]\/|~)/i : /^["']?[/~]/).test(word);
+    return !place.startsWith("-") && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(place);
+  };
+  if (words[0] === "cd") {
+    if (!folder(words[1]) || words[2] !== "&&") return null;
+    words.splice(0, 3);
+  }
+  if (!/^git(?:\.exe)?$/.test(words.shift() ?? "")) return null;
+  if (words[0] === "-C") {
+    if (!folder(words[1])) return null;
+    words.splice(0, 2);
+  }
+  if (words.shift() !== "branch") return null;
+  const names = words.filter((w) => !/^(?:-d|-D|--delete)$/.test(w));
+  if (!known || !names.length || names.some((w) => /^-|[;&|<>()]/.test(w))) return null;
+  return names.map((w) => /^(["'])(.*)\1$/.exec(w)?.[2] ?? w);
+}
+
+/**
+ * The branches that a worktree of this repository has checked out, or that a rebase or bisect there comes back to.
+ * Throws when that can't be said: a record without a readable HEAD, or old hand-made grafts, which change what is merged.
+ */
+function branchesInUse(common, { readDir = (d) => fs.readdirSync(d), readFile = (f) => fs.readFileSync(f, "utf8") }) {
+  const orNone = (read, none) => {
+    try {
+      return read();
+    } catch (e) {
+      if (e.code === "ENOENT" || e.code === "ENOTDIR") return none;
+      throw e;
+    }
+  };
+  const worktrees = path.join(common, "worktrees");
+  if (orNone(() => readFile(path.join(common, "info", "grafts")), "").trim()) throw new Error("grafts");
+  const places = [common, ...orNone(() => readDir(worktrees), []).map((name) => path.join(worktrees, name))];
+  const headOf = (place) => {
+    const head = readFile(path.join(place, "HEAD")).trim();
+    if (!/^(?:ref: \S+|[0-9a-f]{40}(?:[0-9a-f]{24})?)$/.test(head)) throw new Error("no HEAD");
+    return head;
+  };
+  return places.flatMap((place) => [headOf(place), ...["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"]
+    .flatMap((file) => orNone(() => readFile(path.join(place, file)), "").split(/\r?\n/))]
+    .map((line) => line.trim().replace(/^ref:\s*/, "").replace(/^refs\/heads\//, ""))).filter(Boolean);
+}
+
+/**
+ * Why this deletion in a base clone is refused, or null when the work of every branch in it is proven to be in the
+ * default branch: its commit is an ancestor of origin/<default>, as this clone knows it. What can't be read or asked
+ * is a refusal. Between this answer and the deletion a branch can still move; a hook can't hold it.
+ */
+function branchRefusal(command, dir, opts) {
+  const names = namesToDelete(command, { full: opts.folderKnown === false, win: opts.win ?? process.platform === "win32" });
+  if (!names) return "Dodd git guard: in a base clone a branch is deleted only in a call of its own. Run `git -C <folder> branch -d <branch> ...` alone, with the full folder and each name written out and no other option.";
+  const stays = (name, why) => `Dodd git guard: branch \`${name}\` in ${dir} stays, so nothing in this call is deleted: ${why}`;
+  const unread = names.find((n) => !/^\w[\w./+=#@-]*$/.test(n));
+  if (unread !== undefined) return stays(unread, "this name can't be read as it stands. Write each name out; one with a comma or a letter like \"ü\" only the user can delete.");
+  const until = Date.now() + BRANCH_CHECK_MS;
+  const git = (...args) => {
+    const left = until - Date.now();
+    const out = left > 0 ? (opts.gitQuery ?? gitQueryReal)(dir, ["--no-replace-objects", ...args], left) : null;
+    if (out === null) throw new Error("no answer");
+    return out;
+  };
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase(); // On Windows and macOS a branch answers to its name in any case.
+  try {
+    const refs = git("for-each-ref", "--format=%(refname) %(symref) %(worktreepath)", "refs/heads", "refs/remotes/origin/HEAD").split(/\r?\n/).map((line) => line.split(" "));
+    const target = refs.find(([ref]) => ref === "refs/remotes/origin/HEAD")?.[1] ?? "";
+    const into = /^refs\/remotes\/origin\/(.+)$/.exec(target)?.[1];
+    if (!into) return stays(names[0], "this clone doesn't know the default branch of origin. Run `git remote set-head origin --auto` there, then try again.");
+    const kept = names.find((n) => [into, ...KEPT_BRANCHES].some((k) => same(k, n)));
+    if (kept) return stays(kept, "this branch is never deleted here. Leave it out.");
+    const heads = refs.filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, , ...at]) => ({ name: ref.slice(11), at: at.join(" ") }));
+    const unknown = names.find((n) => heads.filter((h) => same(h.name, n)).map((h) => h.name).join() !== n);
+    if (unknown) return stays(unknown, "there isn't exactly one local branch with this name, capital letters included. `git branch --list` shows them.");
+    const used = [...heads.filter((h) => h.at).map((h) => h.name), ...branchesInUse(git("rev-parse", "--path-format=absolute", "--git-common-dir"), opts)];
+    const busy = names.find((n) => used.some((u) => same(u, n)));
+    if (busy) return stays(busy, "a worktree has it checked out, or a rebase or bisect there needs it. Finish that first (`git worktree list` shows where; `git worktree prune` forgets a folder that is gone).");
+    const merged = new Set(git("for-each-ref", `--merged=${target}`, "--format=%(refname)", "refs/heads").split(/\r?\n/));
+    const open = names.find((n) => !merged.has(`refs/heads/${n}`));
+    if (open) return stays(open, `its work isn't proven to be in origin/${into} (a squash or rebase merge is no proof). Run \`git fetch origin\` and try again; if it still stays, leave it to the user.`);
+    return null;
+  } catch {
+    return stays(names[0], "Git didn't say in time, or not without an error, whether its work is merged. Check the clone with `git status` and `git worktree list`, then try again.");
+  }
+}
+
 /** What changes a repository, in the text of a command that is too long to be read step by step. */
 const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
 /** Is a command too long for the git guard, without the texts it only saves? Every check of this file then goes by its text (decide). */
@@ -915,7 +1023,8 @@ const tooLong = (command) => typeof command === "string" && readable(command).lo
 
 /**
  * Decide one PreToolUse call. Returns { decision: "deny", reason } or null (allow).
- * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir }.
+ * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir, folderKnown (false: the command may
+ * run in another folder than input.cwd) }.
  */
 export function decide(input, opts = {}) {
   const tool = input?.tool_name;
@@ -957,7 +1066,9 @@ export function decide(input, opts = {}) {
   for (const inv of risky) {
     // A protected path wins over a base clone at the same place.
     const hit = protectedMatch(inv.dir, prot, mopts) ?? (baseAllowed(inv.sub, inv.args) ? null : protectedMatch(inv.dir, bases, mopts));
-    if (hit) return { decision: "deny", reason: denyReason(inv, hit), dir: inv.dir, sub: inv.sub, entry: hit };
+    if (!hit) continue;
+    const refusal = hit.kind === "base" && deletesBranch(inv) ? branchRefusal(whole, inv.dir, opts) : denyReason(inv, hit);
+    if (refusal) return { decision: "deny", reason: refusal, dir: inv.dir, sub: inv.sub, entry: hit };
   }
   return null;
 }
