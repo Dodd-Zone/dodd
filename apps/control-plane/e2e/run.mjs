@@ -11,7 +11,8 @@
 //
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
 // --only <s>     only the spec files whose name contains <s>, or one of several with commas between them (system,ui-rows)
-// --shard 2/4    one of several parts of those files, filled by their known durations (lib/shard.mjs); CI runs the six parts side by side
+// --shard 2/4    one of several parts of those files, filled by their known durations (lib/shard.mjs); CI runs the six parts side by side,
+//                in a pull request only as many as the specs that the change reaches are worth
 // --list         print the spec files this call would run, and stop
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
@@ -24,9 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import playwright from "playwright-core";
-import { pick } from "./lib/names.mjs";
-import { shard } from "./lib/shard.mjs";
+import { chosenSpecs } from "./lib/chosen.mjs";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -58,7 +57,7 @@ if (process.platform !== "win32" && !process.env.TZ) {
 // Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
 let specs;
 try {
-  specs = shard(pick(fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs")), values.only?.join(",")), values.shard);
+  specs = chosenSpecs({ only: values.only?.join(","), part: values.shard });
 } catch (e) {
   console.error(`e2e: ${e.message}`);
   process.exit(2);
@@ -67,6 +66,12 @@ if (values.list) {
   console.log(specs.join("\n"));
   process.exit(0);
 }
+if (!specs.length) {
+  console.log("e2e: nothing to do in this part");
+  process.exit(0);
+}
+// Loaded only here: a part without work, and --list, need no install.
+const { default: playwright } = await import("playwright-core");
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
 if (values.examples && !values["serve-only"]) throw new Error("--examples requires --serve-only");
 fs.mkdirSync(root, { recursive: true });

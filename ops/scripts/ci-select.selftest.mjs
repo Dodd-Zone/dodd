@@ -232,6 +232,7 @@ const suiteFiles = (suites) => suites.map((s) => (typeof s === 'string' ? path.r
 const RUNTIME_SUITES = {
   'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()),
   'apps/control-plane/scripts/run-by-name.mjs': () => suiteFiles(buildSuites()),
+  'ops/scripts/ci-build.mjs': () => walkDir(path.join(ROOT, 'apps/control-plane')), // it builds the whole app
 };
 // Every run-time suite must resolve to a real file, or it would drop out of the guard silently.
 for (const [runner, list] of Object.entries(RUNTIME_SUITES)) {

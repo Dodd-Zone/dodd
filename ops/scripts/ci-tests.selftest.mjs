@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Self-test for the choice of tests in a pull request: lib/affected.mjs (the graph, on a small made-up repository),
+// lib/ci-tests.mjs (this repository's tests, on the checkout) and lib/ci-skip.mjs (how the runners read the list).
+// The rule behind every check: a doubt makes a test run, it never leaves one out.
+//
+//   node ops/scripts/ci-tests.selftest.mjs
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chain, createGraph, mentions, reached } from './lib/affected.mjs';
+import { chosen, runChosen, skipList } from './lib/ci-skip.mjs';
+import { affectedTests, chainTo, listTests, readFrom, repoGraph, runnerSuites } from './lib/ci-tests.mjs';
+import { partsWorth, shard } from '../../apps/control-plane/e2e/lib/shard.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail) => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${JSON.stringify(detail)}`}`);
+  }
+};
+
+// --- the graph
+const REPO = {
+  'package.json': '{ "name": "repo" }',
+  'packages/kit/package.json': JSON.stringify({ name: '@x/kit', exports: { '.': './src/index.ts', './*.css': './src/*/*.css', './*': './src/*/index.ts' } }),
+  'packages/kit/src/index.ts': "export { size } from './size.js';\n",
+  'packages/kit/src/size.ts': 'export const size = 1;\n',
+  'packages/kit/src/button/index.ts': "import './button.css';\n",
+  'packages/kit/src/button/button.css': "@import './colours.css';\n",
+  'packages/kit/src/button/colours.css': '',
+  'web/lib/data.ts': "import { size } from '@x/kit';\n// import './never.ts'\nexport const run = () => spawn('scripts/tool.mjs');\n",
+  'web/lib/never.ts': '',
+  'web/app/layout.tsx': "import '@x/kit/button.css';\n",
+  'web/app/(home)/page.tsx': "import { run } from '@/lib/data';\n",
+  'web/app/items/[id]/page.tsx': "import Row from '@/components/Row';\n",
+  'web/components/Row.tsx': "export default () => fetch(`/api/items/${id}`);\n",
+  'web/app/api/items/[id]/route.ts': "import '@/lib/store';\n",
+  'web/lib/store.ts': '',
+  'web/tests/items.spec.mjs': "await page.goto('/items/7');\n",
+  'web/tests/scan.test.mjs': "for (const f of fs.readdirSync(path.join(ROOT, 'docs'))) read(f);\nconst word = 'web';\n",
+  'docs/a/b.md': '',
+  'scripts/tool.mjs': "import './part.mjs';\n",
+  'scripts/part.mjs': '',
+  'scripts/tool.test.mjs': "spawnSync(process.execPath, [path.join(HERE, 'tool.mjs')]);\n",
+};
+const small = (repo = REPO) => createGraph({ files: Object.keys(repo), read: (f) => repo[f] ?? '', aliases: { '@/': 'web/' }, routes: [{ folder: 'web/app', api: /^route\.ts$/, page: /^page\.tsx$/ }] });
+const g = small();
+const behind = (entry, options) => [...g.behind([entry], options).keys()].sort();
+check('imports are followed: relative, an alias and a package through its exports', ['packages/kit/src/index.ts', 'packages/kit/src/size.ts', 'web/lib/data.ts'].every((f) => behind('web/app/(home)/page.tsx').includes(f)), behind('web/app/(home)/page.tsx'));
+check('a stylesheet of a package with a pattern, and what it imports', behind('web/app/layout.tsx').includes('packages/kit/src/button/colours.css'), behind('web/app/layout.tsx'));
+check('a line of comment names nothing', !behind('web/app/(home)/page.tsx').includes('web/lib/never.ts'));
+check('a script that a test starts by its name counts, with its own imports', behind('scripts/tool.test.mjs').includes('scripts/part.mjs'), behind('scripts/tool.test.mjs'));
+check('a script that product code only names does not count, unless the caller says so', !behind('web/app/(home)/page.tsx').includes('scripts/tool.mjs') && behind('web/app/(home)/page.tsx', { strings: () => true }).includes('scripts/tool.mjs'));
+const scan = g.behind(['web/tests/scan.test.mjs']);
+check('a test that lists a folder stands on every file below it, a new one too', reached(scan, 'docs/a/b.md') === 'docs/' && reached(scan, 'docs/new.md') === 'docs/');
+check('a single word that is also a folder is not taken for one', reached(scan, 'web/lib/store.ts') === null, [...scan.keys()]);
+check('the page behind an address, with [id]', g.pagesNamedIn(['web/tests/items.spec.mjs']).join() === 'web/app/items/[id]/page.tsx', g.pagesNamedIn(['web/tests/items.spec.mjs']));
+check('an API that a component calls counts when asked for', behind('web/app/items/[id]/page.tsx', { apiCalls: true }).includes('web/lib/store.ts') && !behind('web/app/items/[id]/page.tsx').includes('web/lib/store.ts'));
+check('chain() says how a test gets to a file', chain(g.behind(['scripts/tool.test.mjs']), 'scripts/part.mjs').join(' > ') === 'scripts/tool.test.mjs > scripts/tool.mjs > scripts/part.mjs');
+{
+  const { 'packages/kit/src/size.ts': _gone, ...left } = REPO;
+  const after = createGraph({ files: [...Object.keys(left), 'packages/kit/src/size.ts'], read: (f) => left[f] ?? '', aliases: { '@/': 'web/' } });
+  check('a deleted file still has its users', after.behind(['web/lib/data.ts']).has('packages/kit/src/size.ts'));
+}
+check('mentions(): require, import() and export from', mentions('a.cjs', "require('./a');\nimport('./b');\nexport * from './c';\n").imports.join() === './a,./b,./c');
+
+// --- this repository
+const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
+const graph = repoGraph({ files: tracked, read: readFrom(ROOT) });
+const suites = await runnerSuites();
+const tests = listTests({ graph, suites });
+const chooses = (...changed) => affectedTests({ graph, tests, changed });
+const specs = tests.filter((t) => t.kind === 'spec');
+check('the runners and the spec files are all known', suites.length > 200 && specs.length > 80, [suites.length, specs.length]);
+check('every suite of a runner starts from a tracked file', suites.every((s) => tracked.includes(s.entry)), suites.filter((s) => !tracked.includes(s.entry)));
+check('no name stands for two tests', new Set(tests.map((t) => t.name)).size === tests.length, tests.map((t) => t.name).filter((n, i, all) => all.indexOf(n) !== i));
+const alone = tests.filter((t) => { const r = chooses(t.entry); return !r.everything && !r.why[t.name]; });
+check('a change to a test runs that test', alone.length === 0, alone.map((t) => t.name));
+for (const f of ['pnpm-lock.yaml', 'package.json', '.github/workflows/ci.yml', 'patches/x.patch', 'ops/scripts/ci-select.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/ci-parallel-hooks.mjs']) {
+  check(`${f}: every test`, chooses(f).everything && chooses(f).skip.length === 0, chooses(f).everything);
+}
+check('a new code file that nothing uses: every test', chooses('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
+check('one unknown file among known ones: every test', chooses('apps/control-plane/app/tasks/page.tsx', 'ops/scripts/nobody-knows-this.ps1').skip.length === 0);
+check('a text that no test reads: no test', chooses('docs/shipping.md', 'packages/ui/README.md').everything === null, chooses('docs/shipping.md', 'packages/ui/README.md').everything);
+const page = chooses('apps/control-plane/app/tasks/page.tsx');
+check('a page runs the specs that open it', ['e2e/30-tasks-list.spec.mjs', 'e2e/03-tasks-crud.spec.mjs', 'e2e/42-tasks-board.spec.mjs'].every((n) => page.why[n]), page.run);
+check('a page leaves out the specs of other pages and of the component library', ['e2e/12-inbound.spec.mjs', 'e2e/21-ui-status.spec.mjs'].every((n) => page.skip.includes(n)), page.run);
+const frame = chooses('apps/control-plane/app/layout.tsx');
+check('the layout runs every spec that opens a page', ['e2e/12-inbound.spec.mjs', 'e2e/30-tasks-list.spec.mjs', 'e2e/36-health.spec.mjs'].every((n) => frame.why[n]), frame.run);
+check('a component of the library runs its specs', chooses('packages/ui/src/button/Button.tsx').why['e2e/20-ui-actions.spec.mjs'] !== undefined);
+check('one spec file does not run the others', chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run.filter((n) => n.startsWith('e2e/')).length < 5, chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run);
+check('a fixture that spec files share runs them', chooses('apps/control-plane/e2e/fixtures/tasks.mjs').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
+check('what starts the browser suite runs all of it', specs.every((t) => chooses('ops/scripts/lib/dashboard-harness.mjs').why[t.name]));
+check('chainTo() says why', chainTo(graph, tests.find((t) => t.name === 'e2e/30-tasks-list.spec.mjs'), 'apps/control-plane/e2e/fixtures/tasks.mjs').length === 2);
+check('the build runs with the tests that read it, not for a page (the browser jobs build that)', chooses('ops/scripts/core-only-smoke.mjs').why.build !== undefined && page.skip.includes('build'), page.why.build);
+
+// --- the runners' side
+check('CI_SKIP: a list, and it is gone from the environment', (() => { const env = { CI_SKIP: '["a","b --part 1"]' }; return skipList(env).has('b --part 1') && !('CI_SKIP' in env); })());
+for (const text of ['', 'none', '{"a":1}', '[1]', '["a"']) check(`CI_SKIP ${JSON.stringify(text)}: nothing is left out`, skipList({ CI_SKIP: text }).size === 0);
+const list = ['a', { name: 'b --part 1', args: ['b', '--part', '1'] }, 'new'];
+check('a suite that the list does not name runs', chosen(list, new Set(['a', 'b --part 1'])).run.join() === 'new');
+const quiet = { label: 't', log: () => {}, error: () => {} };
+check('every suite left out is a pass, an empty runner is not', await runChosen(['a'], quiet, new Set(['a'])) === 0 && await runChosen([], quiet, new Set(['a'])) === 1);
+
+// --- the parts of the browser suite
+const seconds = { a: 200, b: 50, c: 40, d: 30, e: 20, f: 10 };
+const files = Object.keys(seconds);
+check('a short list takes only the parts it is worth', partsWorth(['e', 'f'], 6, seconds) === 1 && partsWorth(files, 6, seconds) === 1 && partsWorth(files.slice(1).concat(files.slice(1)), 6, seconds) === 2);
+const short = (names, part) => shard(names, `${part}/6`, seconds, { short: true });
+check('every file of a short list is in exactly one part', [1, 2, 3, 4, 5, 6].flatMap((n) => short(files, n)).sort().join() === files.join());
+check('a part without a file is empty, not an error, only for a short list', short(['a'], 2).length === 0 && short([], 1).length === 0 && (() => { try { shard(['a'], '2/6', seconds); return false; } catch { return true; } })());
+
+console.log(`ci-tests selftest: ${passed}/${passed + failed} passed`);
+if (failed) process.exitCode = 1;
