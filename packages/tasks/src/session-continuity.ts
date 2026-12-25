@@ -104,6 +104,14 @@ function logHead(file: string): string {
   }
 }
 
+function savedAt(file: string): number {
+  try {
+    return lstatSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 function field<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -139,17 +147,22 @@ function agentInHead(head: string, ids: string[]): string | undefined {
   return typeof named === "string" && named.trim() ? named.trim() : undefined;
 }
 
-/** Each log that names one of the `wanted` sessions, newest folder first, once per session and folder. */
-function* logMatches(contentDir: string, wanted: ReadonlySet<string>): Generator<[id: string, match: SessionLogMatch, agent: string | undefined]> {
+/** When a log was written: the newer of its two dates, and for logs of one day the time the file was saved. */
+interface Written { day: string; saved: number }
+const later = (a: Written, b: Written) => a.day > b.day || (a.day === b.day && a.saved > b.saved);
+
+/** Each log that names one of the `wanted` sessions (null: any session), newest folder first. A folder gives one log
+ *  per session, the one written last; the interaction log only when no summary or handoff names the session. */
+function* logMatches(contentDir: string, wanted: ReadonlySet<string> | null, sinceFolder = ""): Generator<[id: string, match: SessionLogMatch, agent: string | undefined, written: Written]> {
   const root = contentRoot(contentDir);
   if (!root) return;
   const folders = listSessionFolders(root, { noAliases: true }).sort((a, b) =>
     b.name.localeCompare(a.name) || a.rel.localeCompare(b.rel));
   for (const folder of folders) {
-    const left = new Set(wanted);
+    if (folder.name < sinceFolder) continue;
+    const newest = new Map<string, [match: SessionLogMatch, agent: string | undefined, written: Written]>();
     let legacySummaryPath: string | undefined;
     for (const name of SESSION_FILES_WITH_ID) {
-      if (!left.size) break;
       const path = `content/${folder.rel}/${name}`;
       if (path.length > MAX_PATH || !safeLabel(path)) continue;
       const head = logHead(join(folder.abs, name));
@@ -157,11 +170,14 @@ function* logMatches(contentDir: string, wanted: ReadonlySet<string>): Generator
       const ids = sessionIdsInHead(head);
       if (name === "summary.md" && !ids.length) legacySummaryPath = path;
       for (const id of ids) {
-        if (!left.delete(id)) continue;
+        const known = newest.get(id);
+        if ((wanted && !wanted.has(id)) || (known && name === "interaction-log.md")) continue;
         const match = matchFromHead(root, legacySummaryPath ?? path, head, ids, id);
-        yield [id, match, agentInHead(head, ids)];
+        const written = { day: [match.date ?? "", match.next?.date ?? ""].sort()[1], saved: savedAt(join(folder.abs, name)) };
+        if (!known || later(written, known[2])) newest.set(id, [match, agentInHead(head, ids), written]);
       }
     }
+    for (const [id, found] of newest) yield [id, ...found];
   }
 }
 
@@ -172,6 +188,34 @@ export function* findSessionLogs(contentDir: string, query: SessionQuery): Gener
     if ((!query.harness || query.harness === match.harness) &&
         (!query.provider_instance || query.provider_instance === match.provider_instance)) yield match;
   }
+}
+
+export interface SavedNextAction {
+  session: string;
+  harness?: string;
+  next: string;
+  /** The day it was recorded. */
+  date: string;
+  /** When the log was saved, in milliseconds. */
+  saved: number;
+  path: string;
+}
+
+/** The next steps that the session folders of the last `days` days leave open, newest first. The log written last speaks
+ *  for its folder and for its session: what an older one still names is done or replaced. */
+export function savedNextActions(contentDir: string, now: Date = new Date(), days = 14): SavedNextAction[] {
+  const since = new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  const logs = [...logMatches(contentDir, null, since)].sort(([, , , a], [, , , b]) => (later(a, b) ? -1 : later(b, a) ? 1 : 0));
+  const seen = new Set<string>();
+  const out: SavedNextAction[] = [];
+  for (const [session, { path, harness, status, next }, , { saved }] of logs) {
+    const folder = dirname(path);
+    if (!seen.has(folder) && !seen.has(session) && next && status !== "complete") {
+      out.push({ session, ...(harness ? { harness } : {}), next: next.action, date: next.date, saved, path });
+    }
+    seen.add(folder).add(session);
+  }
+  return out;
 }
 
 /** The harness the session logs record for each of these sessions, in one pass; the ones no log names are left out. One

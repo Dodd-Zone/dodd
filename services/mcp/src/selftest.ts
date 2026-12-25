@@ -18,7 +18,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { startHttpMcpServer } from "./http.ts";
 import { createDoddServer } from "./server.ts";
-import { answerDecision, answerPreconditionOf, claimAnswer, getDecision, buildBrief, BRIEF_MAX_CHARS, BRIEF_WORKSPACE_HEADER, workspaceFingerprint } from "@dodd/tasks";
+import { answerDecision, answerPreconditionOf, claimAnswer, getDecision, buildBrief, BRIEF_MAX_CHARS, BRIEF_WORKSPACE_HEADER, localDate, workspaceFingerprint } from "@dodd/tasks";
 import { busyBriefInput, seedBusyWorkspace } from "../../../packages/tasks/src/brief-fixture.ts";
 import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
@@ -1046,6 +1046,18 @@ try {
         JSON.stringify(opened.resume));
       check("...and lists the sessions whose command is not known instead of guessing one",
         JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
+      // A session linked over another agent's connection is that agent's, also when the call doesn't say so.
+      const linked = "66660000-0000-4000-8000-000000000007";
+      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: linked } });
+      const relinked = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
+      check("a session linked over Antigravity's connection gets Antigravity's command", relinked.resume.includes(`agy --resume ${linked}`), JSON.stringify(relinked.resume));
+
+      // The next day a new session is told what a saved handoff left open.
+      const today = localDate(new Date());
+      put(`content/missions/example/sessions/${today}-export/handoff.md`, `---\ntype: session\nsession_id: 66660000-0000-4000-8000-000000000008\nharness: codex\ndate: ${today}\nstatus: partial\nnext:\n  date: ${today}\n  action: Build the export.\n---\n\n# Export\n`);
+      const nextDay = ((await consumer.callTool({ name: "dodd_brief", arguments: {} })) as Result).content[0].text ?? "";
+      check("dodd_brief names the next step of a saved handoff", nextDay.includes(`- Build the export. (session 66660000, codex, saved ${today} in content/missions/example/sessions/${today}-export/handoff.md)`), nextDay);
+
       // Claude Code gives out version 4 ids, so a worker or presence record that names it for a version 7 id is passed over: the log decides, else nothing.
       const [loggedV7, wrongV7, workerV7] = ["01977777-0000-7000-8000-000000000011", "01977777-0000-7000-8000-000000000012", "01977777-0000-7000-8000-000000000013"];
       put("content/missions/example/sessions/version-seven/summary.md", log(`session_id: ${loggedV7}\nharness: codex\nstatus: complete\n`));

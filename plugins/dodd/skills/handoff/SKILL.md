@@ -77,8 +77,12 @@ aliases:
   - YYYY-MM-DD-<slug>-handoff
 type: session
 session_id: <this Claude session's id>   # from CLAUDE_CODE_SESSION_ID; see below
+harness: claude-code | codex | antigravity   # the program this session runs in
 date: YYYY-MM-DD
-status: in-progress | blocked | paused
+status: partial | blocked
+next:                   # the brief shows it to the next session
+  date: YYYY-MM-DD
+  action: <the first thing to do, one line of at most 280 characters, paths from the workspace>
 tags:
   - <flat tags: service or project keys, topics (kafka, email, ci, auth, dodd, skills), tools (github, slack, grafana, snowflake)>
 ---
@@ -153,6 +157,7 @@ Ordered by priority — this is the next session's task list:
 
 **Frontmatter rules:**
 - `aliases` must use the pattern `YYYY-MM-DD-<slug>-handoff` to avoid collision with summary.md in the same session folder
+- `next.action` is the first item of Remaining Work. Put text with a `:` or `#` in double quotes
 - `tags` should be flat (no nesting). Use service names, topics, and tool names relevant to the work.
 - Add wiki-links in the Related section to any missions this handoff relates to
 

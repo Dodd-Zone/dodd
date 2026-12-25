@@ -54,6 +54,8 @@ import {
   localDate,
   openTaskStore,
   projectChoices,
+  unreadAnswersLine,
+  withSavedNextActions,
   triageNote,
   askDecision,
   getDecision,
@@ -460,7 +462,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         runAct(() => {
           const sid = a.session_id.trim();
           if (!isSessionId(sid)) return fail(`not a session id: ${a.session_id}`);
-          const task = store().linkSession(a.id.trim().toUpperCase(), sid, { harness: a.harness });
+          // Another agent's connection says which agent it is; Claude Code's is also the one of clients that don't say.
+          const harness = a.harness ?? (defaultHarness === "claude-code" ? undefined : defaultHarness);
+          const task = store().linkSession(a.id.trim().toUpperCase(), sid, { harness });
           return ok({ ...summary(task), updated: task.updated });
         }),
       ),
@@ -682,9 +686,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         paused: null,
         untracked: null,
         needsYou: null,
-        nextActions: presenceNextActions(ws.stateDir),
+        nextActions: withSavedNextActions(presenceNextActions(ws.stateDir), ws.contentDir),
         dashboardUnavailable: true,
-        extras: [roadmapsLine].filter((x): x is string => !!x),
+        extras: [unreadAnswersLine(ws.stateDir), roadmapsLine].filter(Boolean),
         unread,
         source: otherWorkspace
           ? "from the workspace files; the dashboard that answered serves another workspace (or is older than this server), so job health, Needs you and sessions are unknown"
