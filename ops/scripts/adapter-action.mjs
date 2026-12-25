@@ -3,7 +3,7 @@ import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mj
 import { runNode } from './lib/action-runtime.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { restartEnv, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
-import { moduleRootsOf } from '../../packages/core-lib/src/pack-commands.mjs';
+import { moduleRootsOf } from '../../packages/core-lib/src/module-roots.mjs';
 import path from 'node:path';
 import { installPath } from './lib/versions.mjs';
 

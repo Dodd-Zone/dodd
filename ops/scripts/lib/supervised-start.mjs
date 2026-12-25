@@ -33,7 +33,7 @@ import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
 import { installedNeeds } from "../../../packages/core-lib/src/child-process.mjs";
-import { moduleRootsOf } from "../../../packages/core-lib/src/pack-commands.mjs";
+import { moduleRootsOf } from "../../../packages/core-lib/src/module-roots.mjs";
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';

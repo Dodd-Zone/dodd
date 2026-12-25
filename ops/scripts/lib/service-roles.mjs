@@ -24,7 +24,7 @@ import {
   sameDir,
 } from "./service-supervisor.mjs";
 import { moduleNeeds, packToolNeeds } from "../../../packages/core-lib/src/child-process.mjs";
-import { moduleRootsOf } from "../../../packages/core-lib/src/pack-commands.mjs";
+import { moduleRootsOf } from "../../../packages/core-lib/src/module-roots.mjs";
 import { processIdentity, stopRecordedTree } from "../pack-services.mjs";
 
 /** An ISO time in the Windows creation-time format (six fractional digits), so it compares as a string. */

@@ -15,7 +15,7 @@
 // scheduler inside the dashboard, as before.
 
 import { installedNeeds, spawn, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
-import { moduleRootsOf } from "../../packages/core-lib/src/pack-commands.mjs";
+import { moduleRootsOf } from "../../packages/core-lib/src/module-roots.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";

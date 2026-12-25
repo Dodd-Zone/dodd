@@ -33,7 +33,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, installedNeeds, spawn, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
-import { moduleRootsOf } from '../../packages/core-lib/src/pack-commands.mjs';
+import { moduleRootsOf } from '../../packages/core-lib/src/module-roots.mjs';
 import { fileURLToPath } from 'node:url';
 import { askBackgroundStop, endRunner, runnerGone } from './lib/background.mjs';
 import { yamlLib } from './lib/migrations.mjs';
