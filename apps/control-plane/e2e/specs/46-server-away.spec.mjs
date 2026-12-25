@@ -213,6 +213,48 @@ away("server-away.discard-and-on", { kinds: ["desktop"] }, async ({ page, go }) 
   assert.deepEqual([page.url(), await note.inputValue()], [at, "written after the yes"]);
 });
 
+// The last answer counts: "Keep editing" for a second link takes the yes to the first one back.
+away("server-away.discard-and-keep", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" }), asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+  await note.fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page), at = page.url();
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await asks.getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+  await asks.getByRole("button", { name: "Keep editing" }).click();
+  await start();
+  await says(page, null);
+  await stays("nothing is loaded");
+  assert.deepEqual([page.url(), await note.inputValue()], [at, "written before the link"]);
+});
+
+// Another build answers after a while: the browser loads the page that was asked for, and doesn't ask again about what was given up.
+away("server-away.discard-new-build", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  await panel(page).getByRole("textbox", { name: "Note" }).fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const questions = [];
+  page.on("dialog", (asked) => { questions.push(asked.type()); void asked.accept(); });
+  await otherBuild(page);
+  const loaded = loads(page);
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await start();
+  await eventually(async () => assert.deepEqual(loaded.map((one) => one.replace(/T-.*/, "")), ["/page-kit-record/"]), { timeout: 15_000 });
+  await page.waitForURL((to) => to.pathname.startsWith("/page-kit-record/"));
+  assert.deepEqual(questions, []);
+});
+
 // Two links, and then another build answers: only the page that was asked for last is loaded.
 away("server-away.two-links", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/missions");

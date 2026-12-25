@@ -266,6 +266,7 @@ void (async () => {
       await end("/tasks", gone);
       await end("/api/health", gone);
       mine.freeUntil = 0;
+      assert.deepEqual(messages(), [what === "kept" ? AWAY.replace(". If", ". What you typed is still here. If") : AWAY], name);
       const more = {};
       if (begun) kept.add(more);
       await later();
@@ -274,6 +275,44 @@ void (async () => {
       assert.deepEqual(stays, begun ? [location.href] : [], name);
       assert.equal(Boolean(seen.answer), !begun || headers === AHEAD, name);
       for (const one of [form, more]) kept.delete(one);
+      guards.delete(mine);
+    }
+  });
+
+  await test("a yes is for the page that it was given for, until that has come; the next question takes it back", async () => {
+    const OTHER = new URL("http://127.0.0.1:4000/roadmaps");
+    type Mine = { what: string; stays: () => boolean; freeUntil: number; gone?: string };
+    const ask = (mine: Mine) => { mine.gone = undefined; };
+    const yes = (mine: Mine) => { ask(mine); mine.freeUntil = Infinity; };
+    for (const then of ["nothing", "Keep editing", "a yes to another link", "another link at once"]) {
+      fresh();
+      const mine: Mine = { what: "a note", stays: () => false, freeUntil: 0 };
+      guards.add(mine);
+      yes(mine);
+      const seen = read(AHEAD);
+      pagePressed(TASKS);
+      await end("/tasks", gone);
+      await end("/api/health", gone);
+      if (then === "another link at once") pagePressed(OTHER);
+      mine.freeUntil = 0;
+      if (then === "Keep editing") ask(mine);
+      if (then === "a yes to another link") { yes(mine); pagePressed(OTHER); mine.freeUntil = 0; }
+      await later();
+      await end("/api/health", HEALTH);
+      await end("/tasks", answer());
+      assert.ok(seen.answer);
+      assert.deepEqual(stays, then === "Keep editing" ? [location.href] : [], then);
+      if (then === "nothing") {
+        assert.ok(mine.freeUntil > performance.now(), "the browser doesn't ask when it loads the page");
+        // The read of the page itself begins only now, and fails once.
+        mine.freeUntil = 0;
+        const own = read(PAGE);
+        await end("/tasks", gone);
+        await end("/api/health", HEALTH);
+        await end("/tasks", answer());
+        assert.ok(own.answer, "the yes is for that one, too");
+        assert.deepEqual(stays, []);
+      } else assert.equal(mine.freeUntil, 0, `${then}: it is asked about again`);
       guards.delete(mine);
     }
   });

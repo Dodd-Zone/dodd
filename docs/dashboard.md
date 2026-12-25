@@ -174,7 +174,7 @@ The look is Carbon, the v0.50 design system.
 - **While Dodd isn't answering**, the open page stays. A press on a link, Refresh or Retry brings the message "Dodd isn't answering. If it
   doesn't come back in a minute, start Dodd again.", with **Retry**; where something is typed and not saved, it says that this is still here. Dodd is asked
   every 3 seconds. When it is back, the message goes, and the page that was asked for opens; where somebody has begun to write meanwhile, or has
-  written on after "Discard changes", that page stays instead. A record that was opened meanwhile is read then, too. A dashboard that only takes longer than 3 seconds is "slow to answer" for the
+  written on after "Discard changes" or answered a later question with "Keep editing", that page stays instead. A record that was opened meanwhile is read then, too. A dashboard that only takes longer than 3 seconds is "slow to answer" for the
   first minute. During an update or a restart from Versions and updates the message says that, for a restart up to two minutes after that page was
   left. If another build of Dodd answers while something typed is not saved, the page says that it loads again once that is saved or closed. An error page keeps its details, too, and asks again
   only when Retry or "Go to Overview" is pressed. The sentence is in `components/page/away.ts`, the waiting in `components/page/page-asks.ts`.

@@ -405,7 +405,6 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
   }
 });
 
-// Next answers a refresh that fails, or that another build answers, by loading the whole page anew. The one of every minute must not cause that.
 // "Discard changes", and then the schedule is changed once more while Dodd isn't answering: no page comes over it.
 flow("jobs.schedule-after-discard", desktop, async ({ page, go }) => {
   reset();
@@ -430,6 +429,7 @@ flow("jobs.schedule-after-discard", desktop, async ({ page, go }) => {
   assert.equal(await schedule.getByRole("button", { name: "Wednesday" }).getAttribute("aria-pressed"), "true");
 });
 
+// Next answers a refresh that fails, or that another build answers, by loading the whole page anew. The one of every minute must not cause that.
 flow("jobs.lost", desktop, async ({ page, go }) => {
   await page.clock.install();
   const at = atNoon("?job=weekly-review");

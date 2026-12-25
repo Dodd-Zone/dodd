@@ -9,14 +9,12 @@ import { RecordContext } from "@/components/page/record-context";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
 import { named } from "@/lib/pages/words";
-import { guards, holding, kept, type Guard } from "./not-saved";
+import { free, guards, holding, kept, type Guard } from "./not-saved";
 
 interface NavigateEventLike extends Event {
   navigationType: string;
   destination: { url: string; key: string };
 }
-/** After a yes the way is free: going back takes a moment, and comes by here again. */
-const FREE_MS = 3000;
 
 let asking = false;
 const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
@@ -32,10 +30,11 @@ export function leave(go: () => void, to?: URL): void {
   if (!held.length) return go();
   if (asking) return;
   asking = true;
+  for (const g of held) g.gone = undefined; // the last answer counts: a page that waits doesn't take the text any more
   void askDiscard(`Not saved: ${unsaved(held)}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
-    for (const g of held) g.freeUntil = performance.now() + FREE_MS;
+    held.forEach(free);
     setTimeout(go); // once the dialog is gone, and has given the focus back
   });
 }
@@ -75,7 +74,7 @@ export function useKeptText(typed: boolean) {
     if (!typed) return;
     let form = {};
     kept.add(form);
-    // Whoever writes on begins anew, for a page that was asked for before (page-asks.ts).
+    // Whoever writes on, in any field of the page, begins anew, for a page that was asked for before (page-asks.ts).
     const more = () => { kept.delete(form); kept.add(form = {}); };
     window.addEventListener("input", more, true);
     return () => { window.removeEventListener("input", more, true); kept.delete(form); };

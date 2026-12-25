@@ -7,7 +7,7 @@
 
 import { getAppBuildId } from "next/dist/client/app-build-id";
 import { NEXT_ROUTER_PREFETCH_HEADER, RSC_HEADER } from "next/dist/client/components/app-router-headers";
-import { guards, holding, kept } from "@/components/shell/not-saved";
+import { address, free, giveUpFor, guards, holding, kept } from "@/components/shell/not-saved";
 import { toast } from "@/components/shell/ToastHost";
 import { answered, notAnswering, tookLong, TYPED } from "./away";
 
@@ -50,7 +50,8 @@ const MOVED_MS = 1000;
 let coming: string | null = null;
 const isComing = () => coming === window.location.href;
 
-const words = () => notAnswering(isComing() ? false : undefined);
+/** What was given up for the page that is waited for is still here, but not for long. */
+const words = () => notAnswering(!isComing() && (kept.size > 0 || holding().some((g) => g.gone === undefined)));
 function say() {
   takeAway?.();
   window.dispatchEvent(new Event(WAITS_EVENT));
@@ -78,12 +79,9 @@ export function untilBack(aloud = true): Promise<"same" | "other"> {
   })());
 }
 
-const address = (to: URL | Location) => to.pathname + to.search;
 const here = (to: URL) => address(to) === address(window.location);
 
-/** What holds no page back that is asked for now: a text that was just given up ("Discard changes"), and one that its record keeps. One that is changed later is another one (leave-guard.ts). */
-const settled = () => new Set<object>([...[...guards].filter((g) => performance.now() <= g.freeUntil), ...kept]);
-/** The link that was pressed last, until the address changes. `had`: what was settled then, however long its page is waited for. */
+/** The link that was pressed last, until the address changes. `had`: the texts that their records kept then, which hold its page not back. One that is changed later is another one (leave-guard.ts). */
 let link: { to: string; from: string; had: Set<object> } | null = null;
 /** Counts each move that somebody makes: a page that was asked for before the last one may have been left since. */
 let moves = 0;
@@ -91,7 +89,8 @@ const isPressed = (to: URL) => link?.to === address(to) && link.from === window.
 /** A link was pressed. Next may wait for a read that it began before the press, so that nothing is asked for that could fail now. */
 export function pagePressed(to: URL): void {
   moves++;
-  link = { to: address(to), from: window.location.href, had: settled() };
+  link = { to: address(to), from: window.location.href, had: new Set(kept) };
+  giveUpFor(to);
   if (back) say();
 }
 
@@ -102,7 +101,9 @@ export function pagePressed(to: URL): void {
 function written(to: URL, build: "same" | "other", had: Set<object>): boolean {
   if (isComing()) return false;
   if (here(to)) return build === "other" && holding().length + kept.size > 0;
-  return [...holding(to), ...(to.pathname === window.location.pathname ? [] : kept)].some((text) => !had.has(text));
+  // Given up for this page, or for one that was pressed since: then that one comes, and nothing may stop it.
+  const gone = (at?: string) => at !== undefined && (at === address(to) || (at === link?.to && link.from === window.location.href));
+  return holding(to).some((g) => !gone(g.gone)) || (to.pathname !== window.location.pathname && [...kept].some((text) => !had.has(text)));
 }
 /** Next gives up the move that is on its way when the address is written. */
 function stay(): void {
@@ -119,8 +120,11 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
   const ahead = kind === "ahead";
   const wanted = () => !ahead || isPressed(to);
   // Not every place that opens a page says so as a link does (pagePressed).
-  const had = settled();
-  const stands = (build: "same" | "other") => kind !== "moved" && wanted() && written(to, build, (ahead && link?.had) || had);
+  const had = new Set(kept);
+  if (kind === "asked") giveUpFor(to);
+  const stands = (build: "same" | "other") => kind !== "moved" && wanted() && written(to, build, (isPressed(to) && link?.had) || had);
+  /** Next has it now. Where another build answers, the browser loads the page, and must not ask once more about what was given up for it. */
+  const ends = () => { if (kind !== "moved" && wanted()) for (const g of guards) if (g.gone === address(to)) free(g); };
   /** Which build has answered, once this read has failed: from then on it takes longer than the press that asked for it. */
   let waited: "same" | "other" | null = null;
   for (let twice = false; ; ) {
@@ -131,7 +135,7 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
       // What stands between the browser and the dashboard speaks for itself with these.
       if (answer.status < 502) {
         // Somebody may have begun to write while the answer was on its way.
-        if (!waited || !stands(waited)) return answer;
+        if (!waited || !stands(waited)) { ends(); return answer; }
         stay();
         return ahead ? answer : never();
       }
@@ -141,7 +145,7 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
     const now = stopped() ? "same" : await askDashboard();
     if (now !== "away") {
       // It answers, and only this read has failed: once more, and then it is Next's.
-      if (twice || stopped()) { if (answer) return answer; throw failed; }
+      if (twice || stopped()) { ends(); if (answer) return answer; throw failed; }
       twice = true;
       waited = now;
       waits(); // the second try can take long, too
@@ -178,7 +182,7 @@ export function holdPages(readAgain: () => Promise<void>): void {
     let late = false;
     const read = (kind: "asked" | "ahead" | "moved") => readPage(send, to, kind, () => Boolean(init?.signal?.aborted), () => { late = true; });
     if (ahead) return read("ahead");
-    if (isComing() && !here(to)) link = { to: address(to), from: window.location.href, had: settled() };
+    if (isComing() && !here(to)) link = { to: address(to), from: window.location.href, had: new Set(kept) };
     const mine = window.location.href, before = moves;
     const isBack = here(to) && moved?.to === mine && performance.now() - moved.at <= MOVED_MS;
     if (isBack) [moved, coming] = [null, mine];

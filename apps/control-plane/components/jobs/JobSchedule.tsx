@@ -28,7 +28,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
   const { change } = useChange();
   const [dirty, setDirty] = useState(false);
   const [said, say] = useState("");
-  /** The editor says only that something is changed: each press and key in it counts as another change. */
+  /** The editor says only that something is changed: each press and key in it, but for Tab, counts as another change. */
   const [changes, setChanges] = useState(0);
   const again = () => setChanges((n) => n + 1);
   useLeaveGuard(dirty ? "schedule" : null, useContext(RecordContext)?.param, changes);
@@ -51,7 +51,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
     <PanelSection title="Schedule" {...at}>
       {st.managedBy === "jobs" ? (
         <ScheduleEditor
-          className="dodd-job-schedule" onClick={again} onInput={again} onKeyDown={again} label={job.name} cron={st.cron ?? ""} timezone={st.timezone ?? ""} localTimezone={mine} timezones={zonesFor(st.timezone, mine, st.definedTimezone)} now={clock.now}
+          className="dodd-job-schedule" onClick={again} onInput={again} onKeyDown={(e) => { if (e.key !== "Tab") again(); }} label={job.name} cron={st.cron ?? ""} timezone={st.timezone ?? ""} localTimezone={mine} timezones={zonesFor(st.timezone, mine, st.definedTimezone)} now={clock.now}
           describe={describeCron} onSave={save} onDirtyChange={(is) => { setDirty(is); if (is) say(""); }}
           onReset={st.scheduleOverride || st.timezoneOverride ? () => save(null) : undefined}
         />
