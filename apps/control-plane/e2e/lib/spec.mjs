@@ -10,13 +10,14 @@
 // a known failure goes in `bug(id, title, fn)`: while `id` is in e2e/known-bugs.json the step must
 // fail (and the suite stays green); when it starts to pass, the suite fails until the fix PR removes
 // the id. Everything outside `bug` is required.
-import { after, describe, test } from "node:test";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { afterWrite, visit } from "./page.mjs";
+import { describe } from "./pieces.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const KNOWN = JSON.parse(fs.readFileSync(path.join(HERE, "..", "known-bugs.json"), "utf8"));
@@ -57,6 +58,15 @@ const getBrowser = () => (browserPromise ??= browserEndpoint()
   ? playwright.chromium.connect(browserEndpoint())
   : launchBrowser(playwright, process.env.E2E_BROWSER));
 after(async () => { if (browserPromise) await (await browserPromise).close().catch(() => {}); });
+
+/**
+ * Closes a context. A step can end while a route still fetches, holds back or reads an answer. That work then fails with nobody
+ * listening, and the test runner books it on the first test of the file, which has long passed. So the routes end first, without a word.
+ */
+export async function closeContext(ctx) {
+  for (const at of [ctx, ...ctx.pages()]) at.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}); // not awaited: nothing gets past them before the close
+  await ctx.close().catch(() => {});
+}
 
 const slug = (s) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
@@ -119,7 +129,7 @@ export function flow(name, opts, body) {
           if (problems.length) e.message += `\n  browser: ${problems.slice(0, 4).join(" | ")}`;
           throw e;
         } finally {
-          await ctx.close().catch(() => {});
+          await closeContext(ctx);
         }
       });
     }

@@ -40,7 +40,7 @@ It doesn't see a region that is cut off or scrolls inside, nor the Tab order of 
 | --- | --- |
 | `--skip-build` | Use `.next-e2e` of the last run |
 | `--only <words>` | Only files whose name has one of the words: `--only system,ui-rows` |
-| `--shard 2/4` | One part of the files. In a pull request only the specs near the change count, in as many parts as they are worth |
+| `--shard 2/4` | One part of the files, a long file in pieces (`38-review-list.spec.mjs#2/7`). In a pull request only the specs near the change count, in as many parts as they are worth |
 | `--list` | Print the files and stop; the first lines of a file say what it covers |
 | `--serve-only` | Build, serve, print the addresses, wait for Ctrl-C; `--examples` adds things to review |
 | `--keep`, `--out`, `--browser`, `--concurrency` | Keep the workspaces; folder for pictures and logs; the browser; files at once (2 to 6, by the number of processor cores) |
@@ -66,6 +66,8 @@ From `e2e/lib/spec.mjs`; it runs once per size.
 - Open with `go(url)`: it waits until the page is ready. Save with `write(() => …)`: it waits for the answer. Wait for a condition (`eventually`), never a fixed time.
 - On `rw`, use records of your own. Find things by role and visible text.
 - Give a new file its seconds in `e2e/lib/shard.mjs`: the run prints them. A self-test asks for them, because a long file without an entry starts last and the whole run waits for it.
+- No step may need the one before it: a file of more than 90 seconds runs in pieces on GitHub, each with every n-th step. `flow` does that by itself; a file with plain tests takes `describe` and `test` from
+  `e2e/lib/pieces.mjs`. One piece on your computer: `E2E_PIECE=2/7` before the command, with `--only <file>`.
 - **Shared rules** in `e2e/lib/assertions.mjs`: `expectNotClipped`, `expectReachable` (nothing under a fixed bar), `expectTargets` (44 px on a phone), `expectDetailPattern` (a record has an address, closes with Escape and
   Back), `expectSingleFrame`, `expectPersisted`.
 - `await shot("name")` keeps a picture. A spec that only takes pictures stays on a branch of its own.
