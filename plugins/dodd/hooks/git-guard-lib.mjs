@@ -351,26 +351,28 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       skipChain = c.sep === "&&";
       continue;
     }
-    let words = c.words.slice();
+    // Counted, not taken off one by one: that would move the whole list each time, seconds for a very long command.
+    let at = 0;
     // Leading VAR=value assignments (bash) and wrappers.
     let gitDirEnv = null;
     let workTreeEnv = null;
-    while (words.length) {
-      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(words[0]);
+    while (at < c.words.length) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(c.words[at]);
       if (m) {
         if (m[1] === "GIT_DIR") gitDirEnv = m[2];
         if (m[1] === "GIT_WORK_TREE") workTreeEnv = m[2];
-        words.shift();
+        at++;
         continue;
       }
-      if (WRAPPERS.has(baseName(words[0])) && words.length > 1) {
-        words.shift();
+      if (WRAPPERS.has(baseName(c.words[at])) && at + 1 < c.words.length) {
+        at++;
         // Their options, a time or a count (`timeout 60s`, `xargs -n 1`) and the place that xargs fills.
-        while (words.length && /^(?:-|[\d.]+[smhd]?$|\{\}$)/.test(words[0])) words.shift();
+        while (at < c.words.length && /^(?:-|[\d.]+[smhd]?$|\{\}$)/.test(c.words[at])) at++;
         continue;
       }
       break;
     }
+    const words = c.words.slice(at);
     if (!words.length) continue;
     const head = baseName(words[0]);
 
