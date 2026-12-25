@@ -124,7 +124,8 @@ export function readCommits(at, { commits, changed }, limits) {
   const files = [...Map.groupBy(versions.filter((e) => e.mode !== '000000'), (e) => e.oid).values()].flat();
   // A submodule has only a commit id. The content of a symlink is the path it names.
   const blobs = files.filter((e) => e.mode !== '160000');
-  return { files, objects: readObjects(at, [...blobs.map((e) => e.oid), ...commits], limits) };
+  try { return { files, objects: readObjects(at, [...blobs.map((e) => e.oid), ...commits], limits) }; }
+  catch (e) { throw Object.assign(e, { file: blobs.find((b) => b.oid === e.object)?.path }); }
 }
 
 /** The bytes as text: UTF-16 when a byte order mark says so, else UTF-8 without NUL bytes (UTF-16 that has no mark). */
@@ -183,7 +184,7 @@ export function readObjects(at, oids, { fileBytes, totalBytes, batchBytes }) {
   let room = 0;
   ids.forEach((id, i) => {
     const m = /^([0-9a-f]{40}) (?:blob|commit) (\d+)$/.exec(heads[i] ?? '');
-    if (!m || m[1] !== id) throw new NotChecked('listing');
+    if (!m || m[1] !== id) throw Object.assign(new NotChecked('listing'), { object: id });
     const size = Number(m[2]);
     total += size;
     if (size > fileBytes || total > totalBytes) throw new NotChecked('limit');
