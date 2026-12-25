@@ -180,11 +180,15 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
-        const count = n != null && n > 0 ? `${n}${p.id === atLeast ? "+" : ""}` : awaiting.includes(p.id) ? "\u2007" : null;
+        // A count that could not be read, or none found with a part unread: said as in the menu. Versions' has no room kept, so one that is
+        // on its way can't be told from it there.
+        const unread = !awaiting.includes(p.id) && ((n === null && p.id !== "versions") || (n === 0 && p.id === atLeast));
+        const count = unread ? "–" : n != null && n > 0 ? `${n}${p.id === atLeast ? "+" : ""}` : awaiting.includes(p.id) ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} replace={isTabPath(dest, open)} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {count != null ? <span data-part="count">{count}</span> : null}
+            {count != null ? <span data-part="count" aria-hidden={unread || undefined}>{count}</span> : null}
+            {unread ? <span className="sr-only">count unavailable</span> : null}
           </Link>
         );
       })}

@@ -44,6 +44,7 @@ const parts = (async () => {
   const { ToastHost } = await import("@/components/shell/ToastHost");
   const act = async (go: () => unknown) => { await React.act(async () => { await go(); }); };
   globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((done, fail) => {
+    init?.signal?.addEventListener("abort", () => fail(init.signal!.reason));
     const settled = (go: () => void) => act(async () => { go(); await new Promise((r) => setTimeout(r, 5)); });
     asked.push({
       url: String(url), body: init?.body ? JSON.parse(init.body as string) : {},
@@ -295,6 +296,18 @@ test("Discard passes by a field and a button that lost nothing, and goes from a 
   isField(await after("name", "Beacon", remove), "Name");
   for (const last of [() => null, remove]) assert.match((await after("logo", "data:image/png;base64,AA==", last)).textContent!, /^Browse/);
   isField(await after("rows", "b", remove), "Row a");
+  // The field that had the focus is thrown away; later something else is, after a press on an empty place: the old place counts no more.
+  await form.draw(h(Form, { key: "two" }));
+  await act(() => put("rows", "a,b,c"));
+  await focus(field("Row c")!);
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Row b");
+  await act(() => put("name", "Beacon"));
+  await act(() => (document.activeElement as HTMLElement).blur());
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Name");
 });
 
 test("Task settings: a second list that changes elsewhere doesn't hide that Save also replaces the first", async () => {
@@ -480,11 +493,41 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await press("Archive");
   await waiting("/api/inbox/archive").answer({ archivedAs: "inbox/triaged/2026-12/c.md" });
   assert.equal(left, 1, "the panel closes");
+  await show("b");
   await press("Undo");
   const back = waiting("/api/inbox/restore");
   assert.deepEqual(back.body, { id: "inbox/triaged/2026-12/c.md" });
-  await back.answer({ restored: "inbox/c.md" });
+  await back.answer({ error: "The file is locked" }, 500);
+  assert.match(document.body.textContent!, /The file is locked/);
+  await press("Retry");
+  const once = waiting("/api/inbox/restore");
+  assert.deepEqual(once.body, back.body, "Retry asks for the same");
+  await once.answer({ restored: "inbox/c.md" });
   assert.match(document.body.textContent!, /“Note c” is back in the Inbox/);
+});
+
+test("an Inbound record that Undo could not bring back is asked for once more by Retry", async () => {
+  const { React, open, ToastHost } = await parts;
+  const { RECORD } = await import("@/components/inbound/InboundRecordPanel");
+  const { RecordContext } = await import("@/components/page/record-context");
+  const row = { id: "github:o/r#1", source: "github", sourceLabel: "GitHub", key: "o/r#1", title: "Repair the gate", time: null, repository: null, project: null, state: "open", decision: null, url: null, activityAt: "2026-12-12T09:12:00Z", archivable: true, detail: {}, task: null, tasksUnread: null };
+  const form = await open(), footer = document.body.appendChild(document.createElement("div"));
+  const record = { id: row.id, title: row.title, param: "record", read: async () => {}, current: true, gone: false, trashed: false, leave: () => {}, footer };
+  await form.draw(React.createElement(React.Fragment, null, React.createElement(ToastHost), React.createElement(RecordContext.Provider, { value: record }, RECORD.sections(row as never, { level: 3 }))));
+  const previous = { archivedAt: "2026-12-01T00:00:00Z", activityAt: null };
+  await press("Archive in Dodd");
+  await waiting("/api/inbound/archive").answer({ previous });
+  await press("Undo");
+  const back = waiting("/api/inbound/archive");
+  assert.deepEqual([back.body.archived, back.body.previous], [false, previous]);
+  await back.answer({ error: "The file is locked" }, 500);
+  assert.match(document.body.textContent!, /“Repair the gate” is still archived: The file is locked/);
+  await press("Retry");
+  const again = waiting("/api/inbound/archive");
+  assert.deepEqual(again.body, back.body, "for the same");
+  await again.answer({ previous: null });
+  assert.ok(!button("Retry"));
+  footer.remove();
 });
 
 /** Everything this browser keeps of what was typed. */
@@ -653,6 +696,101 @@ test("a failure that comes after the dialog was closed is said in a toast, and t
   assert.match(pageSays(), /Capture: note is too long\./);
   await reopen();
   assert.equal(captureBox()!.value, "Buy oats.");
+});
+
+test("a note that is never answered is looked for after a while, and the text can be sent again", async (t) => {
+  const { act } = await parts;
+  const over: (() => void)[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    const stop = new AbortController();
+    if (ms > 15_000) over.push(() => stop.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
+    return stop.signal;
+  });
+  await capture();
+  await send("Buy oats.");
+  assert.equal(over.length, 1, "the note has a time limit");
+  await act(async () => { over[0]!(); await new Promise((r) => setTimeout(r, 5)); });
+  await waiting("/api/inbox").answer({ notes: [], skipped: [] });
+  assert.equal(captureBox()!.readOnly, false);
+  assert.match(dialogSays(), /No answer came\. It is not among the waiting notes/);
+  assert.equal(captureBox()!.value, "Buy oats.");
+});
+
+test("why a note could not be written is said also while the Inbox can't be read", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "The Inbox folder is full." }, 500);
+  await waiting("/api/inbox").answer({ error: "no" }, 503);
+  assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved/);
+});
+
+test("the reason is said also when the Inbox gives no answer at all", async () => {
+  await capture();
+  await (await send("Buy oats.")).answer({ error: "The Inbox folder is full." }, 500);
+  await waiting("/api/inbox").drop();
+  assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved\. Dodd isn't answering/);
+});
+
+for (const [what, left] of [["is still on its way", { text: "Buy oats.", tab: "another", since: 5 }], ["was saved", null]] as const) {
+  test(`a note that another window sent while this one looked for an earlier one, and that ${what}, is not sent twice`, async () => {
+    const { act } = await parts;
+    await capture();
+    await (await send("Buy oats.")).drop();
+    await waiting("/api/inbox").answer({ error: "no" }, 503);
+    await press("Save");
+    const look = waiting("/api/inbox");
+    await act(() => {
+      if (left) page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify(left));
+      else page.localStorage.removeItem("dodd.typed:capture-out");
+      page.dispatchEvent(new page.Event("storage"));
+    });
+    await look.answer({ notes: [], skipped: [] });
+    nothingSent();
+    assert.match(dialogSays(), /Another window has just sent a note/);
+    assert.equal(page.localStorage.getItem("dodd.typed:capture-out"), left && JSON.stringify(left), "its mark stays");
+  });
+}
+
+test("a late answer leaves the mark of another window's newer note alone", async () => {
+  const { act } = await parts;
+  const newer = JSON.stringify({ text: "Call Ann.", tab: "another", since: Date.now() });
+  await capture();
+  const post = await send("Buy oats.");
+  await act(() => {
+    page.localStorage.setItem("dodd.typed:capture-out", newer);
+    page.dispatchEvent(new page.Event("storage"));
+  });
+  await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
+  assert.equal(page.localStorage.getItem("dodd.typed:capture-out"), newer);
+});
+
+test("an earlier note that is found saved while the dialog opens doesn't close it", async () => {
+  page.localStorage.setItem("dodd.typed:capture", JSON.stringify({ text: "Buy oats." }));
+  page.localStorage.setItem("dodd.typed:capture-out", JSON.stringify({ text: "Buy oats.", tab: "gone", since: Date.now() - 120_000 }));
+  await capture();
+  await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
+  assert.equal(captureBox()!.value, "", "the box is free for the next one");
+  assert.equal(document.querySelector("#capture [role=status]")!.textContent, "Note: The earlier note is saved.");
+});
+
+test("Feedback opened again has nothing of the last opening from its first drawing on", async () => {
+  const { React, open, act } = await parts;
+  const { FeedbackDialog } = await import("@/components/shell/FeedbackDialog");
+  const { recentErrors, recordError } = await import("@/lib/page-errors");
+  const form = await open(), drawn: string[] = [];
+  /** What stands there as soon as it is drawn, before any effect. */
+  const Look = () => { React.useLayoutEffect(() => { drawn.push([document.querySelector(".dodd-feedback")?.textContent, ...[...document.querySelectorAll("textarea")].map((e) => e.value)].join("\n")); }); return null; };
+  const show = (from: string | null) => form.draw(React.createElement(React.Fragment, null, React.createElement(FeedbackDialog, { from, nav: [], onClose: () => {} }), React.createElement(Look)));
+  await show("/tasks");
+  await type("What happened", "The list is empty.");
+  await press("Cancel");
+  assert.match(document.body.textContent!, /Discard what you typed\?/);
+  await show(null);
+  await act(() => recordError(new Error("made up")));
+  drawn.length = 0;
+  await show("/tasks");
+  assert.match(drawn[0]!, /What happened/);
+  assert.doesNotMatch(drawn[0]!, /Discard what you typed/);
+  assert.ok(drawn[0]!.includes(recentErrors().at(-1)!), "and the errors of the page since then are in its details");
 });
 
 test("a page keeps the name of its tab to itself, so that a tab duplicated from it is another one", async () => {

@@ -15,6 +15,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
+import { askDashboard, untilBack } from "@/components/page/page-asks";
 import { toast } from "@/components/shell/ToastHost";
 import type { ActionRights } from "@/lib/project-access";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, foldsGate, navigationTarget, readyWithNonce, type Folds } from "@/lib/project-bridge";
@@ -51,15 +52,22 @@ interface DocumentProps {
   access?: ActionRights;
 }
 
+/** The room of the lines over the report. What stands there all the time doesn't count, so its fold that the reader opens doesn't either. */
+function linesAbove(root: HTMLElement) {
+  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
+  const about = root.querySelector(":scope > [data-part='about']")!.getBoundingClientRect().height;
+  return report - root.parentElement!.getBoundingClientRect().top - about;
+}
+
 /**
  * A line that comes or goes above the report, such as the one about a newer version, moves what is under it. For a reader who is down in the
- * report the page moves along, so the text stays where it is in the window. `above`: what stood over the report in its tab the last time.
+ * report the page moves along, so the text stays where it is in the window. `above`: the room of the lines the last time.
  */
 function keepPlace(root: HTMLElement, above: RefObject<number | null>) {
-  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
-  const now = report - root.parentElement!.getBoundingClientRect().top, by = above.current === null ? 0 : now - above.current;
+  const now = linesAbove(root), by = above.current === null ? 0 : now - above.current;
   above.current = now;
   if (!by) return;
+  const report = root.querySelector(":scope > [data-mode]")!.getBoundingClientRect().top;
   let box = root.parentElement;
   while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
   if (report - by < (box?.getBoundingClientRect().top ?? 0)) (box ?? document.scrollingElement!).scrollTop += by;
@@ -80,23 +88,26 @@ interface Shown<T> {
 }
 
 /**
- * `version`: what the document is made of. Another one gets a new frame, and so does Reload. A report that is being read keeps its frame
+ * `version`: what the document is made of. Another one gets a new frame, and so does Reload, once it has read the page again and found the
+ * document there. A report that is being read keeps its frame
  * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
- * being read stays under that line, and else only the line stands there.
+ * being read stays under that line (`below`), and else only the line stands there.
  */
 export function ProjectDocument<T extends object>({ version, read, fileOf, about, notices, lost, ...document }: DocumentProps & {
   /** Of a report: its file. The same tab with another file is another report. */
   fileOf?: (read: T) => string;
-  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: ReactNode;
+  version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: (below: boolean) => ReactNode;
 }) {
   const { refresh, refreshing, changed } = useProjectPage();
   const root = useRef<HTMLDivElement>(null);
   const folds = useRef<Left>(null);
   const [shown, setShown] = useState<Shown<T>>({ version, of: read, tries: 0, drawn: false, asked: null });
-  const reading = shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
-  if (shown.version !== version && (document.mode !== "report" || !shown.drawn || reading)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
-  else if (reading || (shown.version === version && shown.of !== read)) setShown({ ...shown, of: read, asked: null });
+  const reading = !lost && shown.asked !== null && shown.asked !== read; // the one that Reload asked for has arrived
+  if (reading) setShown({ version, of: read, tries: shown.tries + 1, drawn: false, asked: null });
+  else if (shown.version !== version && (document.mode !== "report" || !shown.drawn)) setShown({ version, of: read, tries: shown.tries, drawn: false, asked: null });
+  else if (shown.version === version && shown.of !== read) setShown({ ...shown, of: read, asked: null });
+  else if (lost && shown.asked) setShown({ ...shown, asked: null }); // it brought no document: a later one waits for a press
   /** The file has changed under a report that is being read. */
   const newer = shown.version !== version && document.mode === "report" && shown.drawn;
   const said = newer ? shown.of : read;
@@ -105,18 +116,31 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     if (root.current) keepPlace(root.current, above);
     else above.current = null;
   });
+  // A turned phone or a narrower window breaks the lines into other lines. No line came or went, so the page stays where it is: what the
+  // lines take now is measured again. It runs after the effect above, which has moved the page for a line by then.
+  const bare = Boolean(lost) && !shown.drawn; // nothing but the line stands here
+  useEffect(() => {
+    const around = root.current?.parentElement;
+    if (!around) return;
+    const sizes = new ResizeObserver(() => { if (root.current) above.current = linesAbove(root.current); });
+    sizes.observe(around);
+    return () => sizes.disconnect();
+  }, [bare]);
   /** The room of the frame that is replaced stays until the next one has its height, so the page doesn't move. */
   const [room, setRoom] = useState(0);
   useEffect(() => {
     if (!room) return;
-    // The frame that Reload has just started may be replaced once more, when its reading brings another version.
+    // Reload asks first: until its reading has arrived, and then the frame that it starts, the room is held longer.
     const timer = setTimeout(() => setRoom(0), shown.drawn && !shown.asked ? SETTLE_MS : START_MS);
     return () => clearTimeout(timer);
   }, [room, shown.drawn, shown.asked]);
+  /** The last reading, also for what waits until Dodd is back. */
+  const latest = useRef(read);
+  useLayoutEffect(() => { latest.current = read; });
   /** A new frame, with the newest version, at the same place in the page. */
-  const anew = (asked: object | null = null) => {
+  const anew = () => {
     setRoom(root.current?.offsetHeight ?? 0);
-    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked }));
+    setShown((was) => ({ version, of: read, tries: was.tries + 1, drawn: false, asked: null }));
   };
   const drawn = useCallback(() => setShown((was) => (was.drawn ? was : { ...was, drawn: true })), []);
   /** The reading whose document was refused, and the version that has had a second frame for it. */
@@ -130,12 +154,24 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     anew();
     return true;
   };
+  /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and it goes on once Dodd is back. */
+  const whenThere = (go: () => void) => void askDashboard().then((answer) => (answer === "away" ? untilBack().then(go) : go()));
+  /**
+   * Of a report: reads the page again, and the frame is replaced when that reading is here. A document that it can't find any more stays open
+   * under its line. An app has nothing that stays: its new frame starts at once.
+   */
+  const ask = () => {
+    refused.current = null; // the next reading must not start one more over the frame that it starts
+    second.current = renewed.current = "";
+    if (document.mode === "report") {
+      setRoom(root.current?.offsetHeight ?? 0);
+      setShown((was) => ({ ...was, asked: latest.current }));
+    } else anew();
+    refresh();
+  };
   const again = () => {
     if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
-    refused.current = null; // the next reading must not start one more over the frame that starts now
-    second.current = renewed.current = "";
-    anew(read);
-    refresh();
+    whenThere(ask);
   };
   useEffect(() => {
     const was = refused.current;
@@ -147,8 +183,8 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     setShown((was) => ({ ...was, tries: was.tries + 1 }));
   }, [read, version]);
   const show = () => {
-    anew();
-    root.current?.focus({ preventScroll: true }); // the button goes with the line it stands in
+    root.current?.focus({ preventScroll: true }); // at the press: the button goes with the line it stands in
+    whenThere(ask);
   };
   /** A question of the document is open; an address that is only shown asks nothing. */
   const asking = useRef(false);
@@ -157,17 +193,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     asking.current = false;
     toast(`${document.label} has changed, so its question is gone. What it asked for was not done.`);
   }, [shown.version]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new version takes a question away
-  if (lost && !shown.drawn) return lost;
+  if (lost && !shown.drawn) return lost(false);
   return (
     <>
-      {lost}
       {notices?.(said)}
       <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
         <div data-part="about">
           <div data-part="words">{about?.(said)}</div>
           <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
         </div>
-        {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
+        {lost ? <div data-part="lost">{lost(true)}</div> : newer ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
         <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
       </div>
     </>

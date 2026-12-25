@@ -143,7 +143,7 @@ export async function main(input) {
       const port = strategy.name === 'staging' ? JSON.parse(fs.readFileSync(path.join(ws, MARKER))).port : asked;
       report.port = port;
       execute = () => statusCommand({ ws, port, strategy: strategy.name, env, json: rest.length > 0,
-        adapter: strategy.entry ? () => adapterStatus({ entry: strategy.entry, ws, core, port, env }) : null });
+        adapter: strategy.entry ? (at) => adapterStatus({ entry: strategy.entry, ws, core, port: at, env }) : null });
     } else if (['start', 'stop', 'open', 'update'].includes(action)) {
       if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
       const flags = action === 'start' ? takeStartFlags(args) : null;

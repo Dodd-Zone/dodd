@@ -66,6 +66,16 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await failed;
   await page.locator("#capture").getByText("E2E refused. It is not among the waiting notes of the Inbox. Your text is still here.").waitFor();
   assert.equal(await box.inputValue(), `E2E lost ${stamp}`);
+  // In a window as low as a keyboard leaves it, the words stay in sight and "Save" can be scrolled to.
+  const seen = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 260 });
+  const save = page.locator("#capture-submit");
+  const inSight = (e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)); };
+  await page.locator("#capture [data-part='foot']").hover({ position: { x: 100, y: 10 } });
+  await page.mouse.wheel(0, 600);
+  await eventually(async () => assert.ok(await save.evaluate(inSight), "Save is in sight"));
+  assert.ok((await box.evaluate((e) => e.closest("[data-part='body']").clientHeight)) >= 90, "some lines of the note stay in sight");
+  await page.setViewportSize(seen);
   const again = posted();
   await box.press("Control+Enter");
   await again;

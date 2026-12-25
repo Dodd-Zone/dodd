@@ -51,7 +51,12 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
 export const answeredWith = (status: number): string => `The dashboard answered with an error (${status}).`;
 
 /** A record by its title, in a question or a message: of a long one the beginning. */
-export const named = (title: string): string => `“${title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title}”`;
+export function named(title: string): string {
+  if (title.length <= 80) return `“${title}”`;
+  // By what the eye counts: an emoji can be many of a string's units.
+  const letters = Array.from(new Intl.Segmenter("en").segment(title), (one) => one.segment);
+  return `“${letters.length > 80 ? `${letters.slice(0, 79).join("").trimEnd()}…` : title}”`;
+}
 
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

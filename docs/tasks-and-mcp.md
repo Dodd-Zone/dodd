@@ -944,7 +944,10 @@ append-only lines in `<workspace>/.dodd/notices/<YYYY-MM>.jsonl`
   **denies** any other session: the pull request waits for `release.done`. Into another
   branch the merge goes through, without `--auto` and `--admin`. All this needs
   `gh pr merge <number> --repo <owner>/<name> --merge` alone in one call; any other form,
-  or a branch that can't be looked up, is denied with the right form. `wt land` prints a warning, and the release PR's
+  or a branch that can't be looked up, is denied with the right form. A request to one of GitHub's
+  routes that merge counts as such another form. A tool that merges (T3's or GitHub's MCP server) goes
+  through for one named pull request into another branch and is denied otherwise, and so is a tool
+  that moves `stage` or `main`. A GraphQL query from a file can't be read, so it is denied until the release is done. `wt land` prints a warning, and the release PR's
   checklist states the hold for merges made in the GitHub UI, which no hook sees.
 - **Cross-session messages** (decision C-N5): `wt land` lists the other
   sessions on the repo from the presence feed, so the agent may tell them with

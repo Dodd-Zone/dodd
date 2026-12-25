@@ -107,6 +107,17 @@ async function pure() {
     // An open one before a closed one, whatever the kind.
     assert.deepEqual(searchNames([of("project", "p", "Owl", { closed: true }), of("roadmap", "r", "Owl")], { q: "owl" }).map((g) => g.kind), ["roadmap", "project"]);
   });
+  await check("a whole name is one also with two spaces, a non-breaking space or more than 100 characters", () => {
+    const long = `Kite ${"river ".repeat(20)}end`;
+    for (const title of ["Kite  river", "Kite\u00a0river", long, long.replace(" ", "  ")]) {
+      const [first] = searchNames([record("t", `${title} and more`, { at: 9 }), record("p", title, { kind: "project" })], { q: title.replace(/\s+/g, " ") });
+      assert.equal(first.kind, "project", JSON.stringify(title));
+      assert.equal(first.hits[0].match.length, 1, "and is marked");
+    }
+  });
+  await check("names that say the same but for a number stand by the number", () => {
+    assert.deepEqual(order([10, 2, 1, 11].map((n) => record(`n${n}`, `Zebra ${n}`)), "zebra"), ["n1", "n2", "n10", "n11"]);
+  });
   await check("groups are ordered by their best hit; limit, total and kind", () => {
     const names = [record("a", "about zed"), record("b", "zed first", { kind: "job" }), ...Array.from({ length: 8 }, (_, i) => record(`m${i}`, "about zed", { kind: "mission" }))];
     const groups = searchNames(names, { q: "zed" });
@@ -135,7 +146,7 @@ async function pure() {
   });
   await check("a query is a text, never a pattern, at most 100 characters; an empty one has no groups", () => {
     assert.deepEqual(order([record("a", "a.b* (c)"), record("b", "axbbb c")], "a.b* ("), ["a"]);
-    assert.equal(cleanQuery(`  ${"x".repeat(150)}`).length, 98);
+    assert.equal(cleanQuery(`  ${"x".repeat(150)}`).length, 100);
     assert.equal(cleanQuery("x".repeat(150)).length, 100);
     assert.deepEqual(searchNames([record("a", "abc")], { q: "   " }), []);
     assert.equal(fold("ABC").text, "abc");

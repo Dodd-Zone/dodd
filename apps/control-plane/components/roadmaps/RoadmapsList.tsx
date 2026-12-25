@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Icon, RoadmapRow, ROW_LAYOUTS } from "@dodd/ui";
+import { Icon, RoadmapRow, ROW_LAYOUTS, timeWords } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
@@ -43,9 +43,13 @@ export function RoadmapsList({ view, project, above }: { view?: Loading<View>; p
         <RoadmapRow
           key={r.slug} as={Link} {...clock} href={`/roadmaps/${encodeURIComponent(r.slug)}`} recordKey={r.project} title={r.title}
           progress={{ total: counts.total, done: counts.done, running: counts.doing, waiting: counts.waiting, blocked: counts.blocked }}
-          streams={r.streamCount} lastActivity={r.mtime} status={STATUS[r.status] ?? r.status} actions={project ? <Icon name="chevron-right" /> : undefined}
-          // Steps whose status disagrees with their task. Not "late", as in the frame: no date is compared.
-          warning={r.driftCount ? `Drifting: ${r.driftCount} ${r.driftCount === 1 ? "step" : "steps"}` : null}
+          // One that stands still shows the day something last moved, not the day a file of it was last touched.
+          streams={r.streamCount} lastActivity={r.stalledSince ?? r.mtime} status={STATUS[r.status] ?? r.status} actions={project ? <Icon name="chevron-right" /> : undefined}
+          // Steps whose status disagrees with their task (not "late", as in the frame: no date is compared), and since when nothing has changed.
+          warning={[
+            r.driftCount ? `Drifting: ${r.driftCount} ${r.driftCount === 1 ? "step" : "steps"}` : "",
+            r.stalledSince ? `No change since ${timeWords({ value: r.stalledSince, ...clock, format: "date" })?.text}` : "",
+          ].filter(Boolean).join(" · ")}
         />
       )}
     />

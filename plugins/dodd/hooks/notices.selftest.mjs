@@ -212,6 +212,32 @@ try {
   check("guard: another repo -> allowed", holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/y" } }, { holdFor }) === null);
   check("guard: no --repo uses the directory's repo", holdDecision({ tool_name: "PowerShell", tool_input: { command: "gh pr merge 71" } }, { holdFor, cwdRepo: () => "o/x", baseOf: () => "" })?.decision === "deny");
 
+  // The other ways to merge. None is one exact command, so none is asked about.
+  const others = [
+    "gh -R o/x pr merge 71 --merge && echo ok", "gh api -X PUT repos/o/x/pulls/71/merge", "gh api --method=PUT /repos/O/X/pulls/71/merge", "gh api repos/o/x/pulls/71/merge-async -f merge_action=merge_queue", "gh api repos/o/x/merges -f base=stage -f head=feat/x",
+    "gh api -X PATCH repos/o/x/git/refs/heads/stage -f sha=abc", "gh api -X PUT 'repos/{owner}/{repo}/pulls/71/merge'", "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    "curl -X PUT -H 'Authorization: x' https://api.github.com/repos/o/x/pulls/71/merge", "curl https://api.github.com/repos/o/x/merges -d '{\"base\":\"stage\"}'", "curl https://api.github.com/graphql -d '{\"query\":\"mutation{enablePullRequestAutoMerge(input:{})}\"}'",
+    `node -e "fetch('https://api.github.com/repos/o/x/pulls/71/merge', { method: 'PUT' })"`, 'bash -c "gh pr merge 71 --repo o/x"', 'echo "$(gh pr merge 71 --repo o/x)"', "bash <<'E'\ngh pr merge 71 --repo o/x\nE", "R=o/x; gh pr merge 71 --repo $R", "C='pr merge'; gh $C 71 --repo o/x", "for n in 71 72; do gh api -X PUT repos/o/x/pulls/$n/merge; done",
+  ];
+  const passed = others.filter((c) => into("feat/big", c, A)?.decision !== "deny");
+  check("guard: with a hold, a merge by another option order, GitHub's API or a command inside a command -> deny", passed.length === 0, passed.join(" | "));
+  const optionFirst = ["gh -R o/x pr merge 71 --merge", "gh pr -R o/x merge 71"].map((c) => [into("stage", c)?.decision, into("main", c)?.decision, into("feat/big", c)?.decision].join());
+  check("guard: with a hold, an option before the words changes nothing", optionFirst.every((d) => d === "deny,ask,"), optionFirst.join(" | "));
+  const noMerge = [
+    "gh api repos/o/x/pulls/71/merge", "gh api repos/o/x/pulls/71", "gh api -X GET repos/o/x/pulls/71/merge", "gh api repos/o/x/git/refs/heads/stage", "gh api -X PUT repos/o/y/pulls/71/merge", "curl https://api.github.com/repos/o/x/pulls/71/merge", "gh -R o/x pr view 71", "gh api graphql -f query='{ viewer { login } }'",
+    "gh pr create --repo o/x --title x --body 'then gh pr merge 71 --repo o/x'", "cat > notes.md <<'E'\ngh pr merge 71 --repo o/x\nE", "git merge origin/stage", "gh api -X PATCH repos/o/x/git/refs/heads/feat/x -f sha=abc",
+  ].filter((c) => into("stage", c) !== null);
+  check("guard: ... and a read, another repo or a text about a merge is allowed", noMerge.length === 0, noMerge.join(" | "));
+  const byTool = (base, tool_input, tool_name = "mcp__t3-code__pull_request_merge") => holdDecision({ tool_name, session_id: A, cwd: work, tool_input }, { holdFor, cwdRepo: () => "o/x", baseOf: () => base })?.decision ?? "pass";
+  const T3_MERGE = { repository: "o/x", number: 71, expectedHeadSha: "a" };
+  const GITHUB = "mcp__github__merge_pull_request";
+  const tools = [
+    byTool("main", T3_MERGE), byTool("stage", T3_MERGE), byTool("", T3_MERGE), byTool("feat/big", { expectedHeadSha: "a" }), byTool("feat/big", { ...T3_MERGE, auto: true }), byTool("feat/big", { ...T3_MERGE, stack: true }), byTool("stage", { owner: "O", repo: "x", pullNumber: 71 }, GITHUB), byTool("stage", { url: "https://github.com/o/x/pull/71" }, GITHUB), byTool("feat/big", T3_MERGE, "mcp__github__enable_pr_auto_merge"),
+    byTool("feat/big", T3_MERGE), byTool("stage", { ...T3_MERGE, repository: "o/y" }), byTool("stage", T3_MERGE, "mcp__t3-code__pull_request_read"),
+  ];
+  check("guard: with a hold, a tool that merges -> deny, unless it is one pull request into another branch now", tools.join() === [...Array(9).fill("deny"), ...Array(3).fill("pass")].join(), tools.join());
+
+
   let g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge" } });
   check("guard hook: without a hold, gh pr merge is allowed (no output)", g === null, JSON.stringify(g));
   appendNotice(st, { kind: "release.hold", repo: "o/x", text: "Core release 1.2.0 of o/x is being prepared by session aaaaaaaa. Do not merge PRs into stage until it is merged and finished.", session: A, data: { version: "1.2.0" } });
@@ -222,6 +248,21 @@ try {
   check("guard hook: gh pr merge with no --repo in a checkout of the held repo -> deny", g?.hookSpecificOutput?.permissionDecision === "deny", JSON.stringify(g));
   g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/y" } });
   check("guard hook: another repo -> allowed", g === null, JSON.stringify(g));
+  // A tool that merges, through each hook as its harness runs it. No number is given, so nothing is looked up.
+  {
+    const tool_name = "mcp__t3-code__pull_request_merge";
+    const tool_input = { repository: "o/x", expectedHeadSha: "a" };
+    const mcp = { session_id: B, cwd: work, hook_event_name: "PreToolUse", tool_name, tool_input };
+    for (const [name, script, args, payload] of [
+      ["Claude Code", HOOK, ["tool"], mcp],
+      ["Codex", path.join(HERE, "codex-hook.mjs"), ["tool", "--ws", ws], mcp],
+      ["Antigravity", path.join(HERE, "agy-hook.mjs"), ["pre-tool-use", "--ws", ws], { conversationId: B, cwd: work, toolCall: { id: "tc-1", name: "call_mcp_tool", args: { ServerName: "t3-code", ToolName: "pull_request_merge", Arguments: tool_input } } }],
+    ]) {
+      const said = JSON.stringify(run(script, args, payload));
+      check(`guard hook: with a hold, a tool that merges is denied in ${name}`, /"deny"/.test(said) && /Dodd release hold/.test(said), said);
+    }
+  }
+
   const C = "cccccccc-3333-4333-8333-333333333333";
   ctx = ctxOf(run(HOOK, ["session-start"], { session_id: C, cwd: work, source: "startup" }));
   check("a session starting during a hold is told about it", ctx.startsWith(NOTICE_HEADER) && /being prepared/.test(ctx), ctx);

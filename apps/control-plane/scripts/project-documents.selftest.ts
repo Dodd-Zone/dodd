@@ -220,6 +220,7 @@ async function main() {
     for (const own of ["/review/activation?group=x", "http://localhost:38472/review?tab=history", "https://dodd.example.test/projects/ATLAS?tab=access", "http://localhost.:38472/review?tab=history", "https://dodd.example.test./missions"]) assert.equal(said(own), "This link can't be opened from a report. Open that page of Dodd from the menu.", own);
     for (const none of ["", `http://u:${"p"}@example.test/`, `https://u:${"p"}@example.test/`, "javascript:alert(1)", "file:///srv/plan.md", "Call this number"]) assert.equal(said(none), "This link can't be opened from a report. To follow it, open the report's file in a browser.", none);
     assert.equal(said("", "app"), "This link can't be opened from an app. An app can only open pages of Dodd and addresses in the web.");
+    for (const at of ["/docs/plan.md", "/docs/plan.md?page=2#top", "https://dodd.example.test/files/sum.xlsx"]) assert.equal(said(at), "This link can't be opened from a report. To follow it, open the report's file in a browser.", at);
   });
 
   await check("the action route is the page's own request only, and takes nothing from the request but the action and input", async () => {

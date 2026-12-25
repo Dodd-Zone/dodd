@@ -89,30 +89,30 @@ export function FeedbackDialog({ from, nav, onClose }: {
   const wasOpen = useRef(false);
   const sending = useRef(false);
 
-  // Every opening: what was typed stays, else the form starts with the page it is opened from. It has that page from the first
-  // drawing on, so it is put there while drawing: a letter typed at once, before an effect has run, would keep a form without it.
+  // Every opening: what was typed stays, else the form starts with the page it is opened from, and nothing of the last opening is left.
+  // From the first drawing on, so it is put there while drawing: a letter typed at once, before an effect has run, would keep a form without it.
   const [openedFrom, setOpenedFrom] = useState<string | null>(null);
   if (from !== openedFrom) {
     setOpenedFrom(from);
     // A picture that waits keeps its page; a kind chosen before any word stays chosen.
     if (from !== null && !picture) setFresh((now) => ({ ...emptyDraft(aboutOf(from, nav)), kind: now.kind }));
+    if (from !== null) {
+      setErrors(recentErrors());
+      setFailed(null);
+      setRefused(null);
+      setAsked(false);
+      setDiscarding(false);
+    }
   }
 
   useEffect(() => {
     if (from === null) return;
-    setErrors(recentErrors());
-    setFailed(null);
-    setRefused(null);
-    setAsked(false);
-    setDiscarding(false);
     let live = true;
     fetch("/api/feedback/context", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<DetailsFrom>) : null))
       .then((got) => { if (live && got) setContext(got); })
       .catch(() => {});
     return () => { live = false; };
-    // Only an opening starts it: a picture or new pages of the menu do not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from]);
 
   // A row of the palette that opened it is gone by now: the focus goes back to what opened the palette.
