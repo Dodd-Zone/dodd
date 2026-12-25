@@ -48,7 +48,7 @@ flowchart LR
 the agents don't hold them.
 
 **Session readers** (`apps/control-plane/scripts/<agent>-sessions.cjs`) read the transcripts that the agents write to your disk. A search index of what was
-said, with secrets masked, is in `.dodd/cache/sessions-index/`.
+said, with secrets masked, is in `.dodd/cache/sessions-index/`. That is private text; no backup holds it.
 
 ## Code
 
@@ -104,9 +104,13 @@ Frontmatter is YAML. A file that starts with `---json` has JSON.
 | `logs/`, `jobs/logs/`, `jobs/scheduler.log`, `jobs/prompts/` | Logs and last prompts | Yes |
 | `run/`, `jobs/jobs.lock` | Who runs now | Only while Dodd is stopped |
 | `jobs/run-state.db` | Every run, its cost, what is due next | No |
-| `decisions/`, `activity/`, `tasks/ids/`, `sessions/` | Questions, history, used task numbers | No |
+| `decisions/`, `activity/`, `tasks/`, `sessions/` | Questions, history, used task numbers and keys | No |
 | `activation/` | What you approved | No; everything would wait for your approval again |
 | `lessons/queue.json` | Lesson proposals and your decisions | No; rejected ones would come back |
+| `lessons/activations.json` | Which lessons you approved | No; no lesson is shown until you approve again |
+| `inbound/archive.json` | What you archived in Inbound | No; it would come back as new |
+| `knowledge-updates/`, `proposals/`, `feedback/` | Proposed changes with the old text, ideas, reports | No |
+| `machine.yaml`, `pack-grants.json`, `project-grants.json` | Folders on this computer, and what packs and apps may do | No. A backup leaves the two grant files out: grant again on a new computer |
 | `packs/<id>/` | A pack's own state | No |
 
 ## Rules the code keeps

@@ -39,7 +39,9 @@ The `dodd:ship` skill walks an agent through these steps.
 4. **Scan before the push:** `node ops/scripts/leak-scan.mjs --push` ([below](#the-scan-before-a-push)).
 5. **Open the pull request into `stage`** (`gh pr create --base stage`; the default branch is `main`). Fill in the template. Say what you tested and
    what you did not. Paths in public text are relative or start with a placeholder such as `<workspace>`.
-6. **It lands** through the [merge queue](#landing-merge-queue).
+6. **A review follows.** A maintainer gives it, or an agent that a maintainer runs; never the author. If you are not a maintainer, wait for one: they also
+   turn the merge on. A new commit needs a new review.
+7. **It lands** through the [merge queue](#landing-merge-queue). Nobody merges into `stage` by hand.
 
 ### Targeted local checks
 
@@ -95,7 +97,7 @@ node ops/scripts/leak-scan.mjs --push
 
 It reads what the push would publish: every commit that `origin/stage` does not have, with its files, names, message and author. Uncommitted files are
 not read; `--untracked` does that. A finding in an older commit needs a rewritten branch, because the history is published too. Before a repository's
-first push, run `--history`. With a list of your own private words, add `--require-denylist` (`LEAK_SCAN_DENYLIST_FILE` in
+first push, run `--history`. The text of an issue or a comment is not in a commit: scan it with `--text <file>` before you post it. With a list of your own private words, add `--require-denylist` (`LEAK_SCAN_DENYLIST_FILE` in
 [configuration.md](configuration.md)): without a list only the general rules run.
 
 ### Council verdict as a commit status
@@ -259,7 +261,8 @@ node ops/scripts/staging.mjs start      # the dashboard of this checkout on the 
 node ops/scripts/staging.mjs status     # which checkout is served, how old the copy is
 ```
 
-The copy has your `.env`, so a job you run there reaches the real services. Work in the real workspace, never in the copy.
+`refresh` replaces the copy. The files named in its `staging-keep.txt` stay (one path per line), other new files at its top go to `.staging-dropped/`, and what
+you changed deeper is gone. The copy has your `.env`, so a job you run there reaches the real services. Work in the real workspace, never in the copy.
 
 ### Where a core or pack change is made
 
@@ -343,7 +346,8 @@ Each release has its own folder, and links point at the current one. Open sessio
     cache/             downloaded releases
 ```
 
-`dodd setup` makes this layout. A single checkout changes over once, with the dashboard stopped:
+`dodd setup` makes this layout. In a single checkout, an update refuses while an agent session uses its tools; `--stop-mcp` cuts those tools off until the session
+is restarted. A single checkout changes over once, with the dashboard stopped:
 
 ```sh
 node ops/scripts/versions.mjs status
@@ -351,6 +355,9 @@ node ops/scripts/versions.mjs adopt --ws <workspace> --yes
 node ops/scripts/versions.mjs undo --yes        # back, while the -legacy folders exist
 node ops/scripts/versions.mjs gc --yes          # remove releases nothing uses
 ```
+
+- `gc --include-legacy` also deletes the `-legacy` folders. After that there is no `undo`.
+- A second rollback right after the first is refused: it would go forward again. Choose a release with `--to <version>`.
 
 - `dodd packs add <org>/packages/<repo>` brings a pack's clone into the layout; `dodd packs install <id>` gets one from the catalog. Both show a preview
   without `--yes`.
