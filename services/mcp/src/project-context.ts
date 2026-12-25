@@ -1,8 +1,8 @@
 // Read-only knowledge access for an agent the user already started. Project
 // selection scopes retrieval; it is not a multi-user authentication boundary.
-// Agents propose knowledge updates here; applying one is the user's click on the
-// dashboard review page (POST /api/knowledge-updates refuses any other caller), so
-// there is no apply tool.
+// An agent proposes knowledge updates here, and with `apply` it puts its own correction in place in the same call: the
+// old text stays in the update, and the receipt says that an agent applied it. An update that waits is the user's to
+// decide on the dashboard review page (POST /api/knowledge-updates refuses any other caller), so there is no apply tool.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createProjectContextService, ProjectContextError, MAX_SOURCE_BYTES, projectReadSignals, projectWriteSignals } from "@dodd/project-context";
@@ -20,6 +20,18 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
     } catch (error) {
       if (!(error instanceof ProjectContextError)) return { isError: true, content: [{ type: "text", text: JSON.stringify({ code: "internal_error", error: "Project knowledge operation could not be completed. Inspect the current update state before retrying a write." }) }] };
       return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: error.message, code: error.code, details: error.details }, null, 2) }] };
+    }
+  };
+
+  const apply = z.boolean().optional().describe("true: apply this correction at once, with the same checks. The old text stays in the update and can be proposed again. Leave it out for what the user should decide, and when they asked to see it first.");
+  /** The proposal, and with `apply` what became of applying it: where that is refused, it waits in Review and the answer says why. */
+  const proposed = <P extends { id: string }, A extends { project: string; apply?: boolean }>(args: A, proposal: P, reviewedDigest: string) => {
+    if (args.apply !== true) return proposal;
+    try {
+      return { ...proposal, ...service.applyUpdate({ ...args, proposalId: proposal.id, reviewedDigest, confirmed: true, decidedBy: "agent" }), applied: true };
+    } catch (error) {
+      if (!(error instanceof ProjectContextError)) throw error;
+      return { ...proposal, applied: false, code: error.code, error: error.message };
     }
   };
 
@@ -56,16 +68,16 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
 
   server.registerTool("knowledge_propose_update", {
     title: "Propose a project knowledge update",
-    description: "Persist a reviewable proposal and before image without changing the source. Use the current source digest from knowledge_read. Works on sources the project owns or that are shared with it; a shared source's proposal lists every project the change reaches (projects). The reason should cite relevant evidence. Agents propose; only the user applies, with a click on the dashboard review page: tell them the page, /review/updates?project=<key>&proposalId=<id> on their Dodd dashboard, and never open it in their browser.",
-    inputSchema: { project, ...projectWriteSignals, sourceId: z.string().min(1).max(80), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1_048_576), reason: z.string().trim().min(1).max(2000) },
+    description: "Persist a proposal with a before image; the source itself changes only with `apply: true`. Use the current source digest from knowledge_read. Works on sources the project owns or that are shared with it; a shared source's proposal lists every project the change reaches (projects). The reason should cite relevant evidence. With `apply: true` a correction is applied at once; `applied` in the answer says whether it was. Without it, or when it is refused, the update waits for the user's click on the dashboard review page: tell them the page, /review/updates?project=<key>&proposalId=<id> on their Dodd dashboard, and never open it in their browser.",
+    inputSchema: { project, ...projectWriteSignals, sourceId: z.string().min(1).max(80), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1_048_576), reason: z.string().trim().min(1).max(2000), apply },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (args) => result(() => service.proposeUpdate(args)));
+  }, (args) => result(() => { const made = service.proposeUpdate(args); return proposed(args, made, made.nextDigest); }));
   server.registerTool("knowledge_propose_related_update", {
     title: "Propose a related project knowledge update",
-    description: "Persist one reviewable proposal for two to twenty related files. No source is edited until the user approves the exact revision set with a click on the dashboard review page (as for knowledge_propose_update).",
-    inputSchema: { project, ...projectWriteSignals, files: z.array(z.object({ sourceId: z.string().min(1).max(80), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1_048_576) }).strict()).min(2).max(20), reason: z.string().trim().min(1).max(2000) },
+    description: "Persist one reviewable proposal for two to twenty related files. With `apply: true` all of them are applied at once; without it no source is edited until the user approves the exact revision set with a click on the dashboard review page (both as for knowledge_propose_update).",
+    inputSchema: { project, ...projectWriteSignals, files: z.array(z.object({ sourceId: z.string().min(1).max(80), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1_048_576) }).strict()).min(2).max(20), reason: z.string().trim().min(1).max(2000), apply },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (args) => result(() => service.proposeRelatedUpdate(args)));
+  }, (args) => result(() => { const made = service.proposeRelatedUpdate(args); return proposed(args, made, made.revisionSetDigest); }));
   server.registerTool("knowledge_update_get", {
     title: "Review a knowledge update",
     description: "Read the proposal diff, reason, current revision and application status for this project. Proposal history contains the recoverable before image on disk.",

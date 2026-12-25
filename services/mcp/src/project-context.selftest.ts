@@ -172,6 +172,35 @@ A correction from APP.
   check("a project the source is not shared with cannot propose", (await call("knowledge_propose_update", { project: "REMIND", sourceId: "shared-method", expectedDigest: sharedNow.source.provenance.digest, text: "x", reason: "Not shared." })).isError === true);
   check("MCP proposes a restore without changing current text", !restoreResponse.isError && restore.nextDigest === proposal.baseDigest && readFileSync(join(contentDir, "projects/personal/budget/README.md"), "utf8").includes("document unresolved differences"));
 
+  // `apply`: an agent puts its own correction in place, with every check of the service.
+  const guide = join(contentDir, "projects/personal/budget/README.md"), shared = join(contentDir, "vault/learnings/shared/README.md");
+  const digestOf = async (project: string, sourceId: string) => unpack(await call("knowledge_read", { project, sourceId })).source.provenance.digest as string;
+  const receiptOf = (id: string) => JSON.parse(readFileSync(join(stateDir, "knowledge-updates", `${id}.receipt.json`), "utf8"));
+  const correct = async (more: Record<string, unknown>, project = "BUDGET", sourceId = "budget-guide") =>
+    call("knowledge_propose_update", { project, sourceId, expectedDigest: await digestOf(project, sourceId), text: "# Workbook guide\nCorrected totals.\n", reason: "The totals changed.", ...more });
+  const oldText = readFileSync(guide, "utf8");
+  const waiting = unpack(await correct({ apply: false, text: "# Workbook guide\nFor the user to decide.\n" }));
+  check("without apply the update waits as before", waiting.status === "proposed" && !("applied" in waiting) && readFileSync(guide, "utf8") === oldText);
+  const direct = await correct({ apply: true }), corrected = unpack(direct);
+  check("with apply the correction is in place, and the receipt says that an agent did it", !direct.isError && corrected.applied === true && corrected.status === "applied" &&
+    readFileSync(guide, "utf8") === "# Workbook guide\nCorrected totals.\n" && receiptOf(corrected.id).status === "applied" && receiptOf(corrected.id).decidedBy === "agent");
+  const undone = unpack(await call("knowledge_propose_restore", { project: "BUDGET", proposalId: corrected.id, expectedDigest: corrected.nextDigest, reason: "The first text was right." }));
+  check("the restore tool has the old text and only proposes it", undone.nextDigest === corrected.baseDigest && undone.status === "proposed" && readFileSync(guide, "utf8").includes("Corrected totals"));
+  check("the user's click says nothing about an agent", !("decidedBy" in receiptOf(proposal.id)));
+  const early = readFileSync(guide, "utf8");
+  check("a stale digest changes nothing", (await correct({ apply: true, expectedDigest: "0".repeat(64), text: "x" })).isError === true && readFileSync(guide, "utf8") === early);
+  check("a source of another project is refused", (await call("knowledge_propose_update", { project: "REMIND", sourceId: "shared-method", expectedDigest: await digestOf("APP", "shared-method"), text: "x", reason: "Not shared.", apply: true })).isError === true);
+  check("a change that a review can't show whole is refused", (await correct({ apply: true, text: "long line\n".repeat(4000) })).isError === true && readFileSync(guide, "utf8") === early);
+  const no = unpack(await correct({ text: "# Workbook guide\nDeclined text.\n" }));
+  check("the user declines it", knowledgeUpdateResponse({ action: "decline", project: "BUDGET", id: no.id, expected: no.nextDigest }, workspace, owner).status === 200);
+  const again = await correct({ apply: true, text: "# Workbook guide\nDeclined text.\n" }), asked = unpack(again);
+  check("a declined text isn't applied: the update waits, and the answer says why", !again.isError && asked.applied === false && /declined exactly this text/.test(asked.error) && asked.status === "proposed" && readFileSync(guide, "utf8") === early);
+  const set = unpack(await call("knowledge_propose_related_update", { project: "BUDGET", reason: "Both say it.", apply: true, files: [
+    { sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "# Workbook guide\nBoth.\n" },
+    { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nBoth.\n" }] }));
+  check("a set is applied together", set.applied === true && set.status === "applied" && [guide, shared].every((file) => readFileSync(file, "utf8").endsWith("\nBoth.\n")) && receiptOf(set.id).decidedBy === "agent");
+  check("the page's route takes no apply with a proposal", knowledgeUpdateResponse({ action: "propose", project: "BUDGET", sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "x", reason: "y", apply: true }, workspace).status === 400);
+
   // A real process/stdio connection exercises host wiring without calling a model.
   const launcher = fileURLToPath(new URL("../bin/dodd-mcp.mjs", import.meta.url));
   const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));

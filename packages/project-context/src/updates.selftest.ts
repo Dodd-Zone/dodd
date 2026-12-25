@@ -764,5 +764,51 @@ try {
     // One file: the first read, the one under the lock, and the last check before the write. A set: the first and the one under its locks.
     assert.deepEqual([single.walks, set.walks, apply(single.result, single.result.nextDigest), apply(set.result, set.result.revisionSetDigest)], [1, 1, 3, 2]);
   });
+  test("an agent applies its own update: the receipt says so, the old text stays, and the owner's click says nothing new", () => {
+    const f = fixture(), before = fs.readFileSync(f.file, "utf8"), p = f.propose();
+    const receipt = (id: string) => JSON.parse(fs.readFileSync(path.join(f.root, ".dodd", "knowledge-updates", `${id}.receipt.json`), "utf8"));
+    const scope = { project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true };
+    const done = f.service.applyUpdate({ ...scope, decidedBy: "agent" });
+    assert("decidedBy" in done);
+    assert.deepEqual([done.status, done.decidedBy, receipt(p.id).decidedBy], ["applied", "agent", "agent"]);
+    assert.equal(f.service.listUpdates({ project: "AA" }).updates[0]?.status, "applied");
+    const back = f.service.proposeRestore({ project: "AA", proposalId: p.id, expectedDigest: p.nextDigest, reason: "Put it back." });
+    f.service.applyUpdate({ ...scope, proposalId: back.id, reviewedDigest: back.nextDigest });
+    assert.equal(fs.readFileSync(f.file, "utf8"), before);
+    assert.equal("decidedBy" in receipt(back.id), false, "the owner's click");
+  });
+  test("an agent's set says it too, also when it was interrupted and reconciled", () => {
+    const f = relatedFixture(), scope = { ...f.scope, reviewedDigest: f.proposal.revisionSetDigest, confirmed: true };
+    const receipt = () => JSON.parse(fs.readFileSync(f.receipt, "utf8"));
+    f.service.applyUpdate({ ...scope, decidedBy: "agent" });
+    assert.deepEqual([receipt().status, receipt().decidedBy], ["applied", "agent"]);
+    const { appliedAt: _, ...begun } = receipt();
+    fs.writeFileSync(f.receipt, JSON.stringify({ ...begun, status: "intent" }));
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "reconciled");
+    assert.equal(receipt().decidedBy, "agent");
+  });
+  test("a file that an agent had begun to write stays the agent's, whoever finishes it", () => {
+    const f = fixture(), p = f.propose(), file = path.join(f.root, ".dodd", "knowledge-updates", `${p.id}.receipt.json`);
+    fs.writeFileSync(file, JSON.stringify({ status: "intent", nextDigest: p.nextDigest, decidedBy: "agent" }));
+    fs.writeFileSync(f.file, "# Notes\nReviewed guidance.\n");
+    const done = f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    assert.equal(done.recovered, true);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).decidedBy, "agent");
+  });
+  test("a text that the owner declined isn't applied by an agent under another proposal; the owner still can", () => {
+    const f = fixture(), first = f.propose();
+    f.service.declineUpdate({ project: "AA", proposalId: first.id, expected: first.nextDigest, decidedBy: "me" });
+    const again = f.propose(), scope = { project: "AA", proposalId: again.id, reviewedDigest: again.nextDigest, confirmed: true };
+    fails(() => f.service.applyUpdate({ ...scope, decidedBy: "agent" }), "update_conflict");
+    assert.match(fs.readFileSync(f.file, "utf8"), /Original guidance/);
+    assert.equal(f.service.getUpdate(scope).status, "proposed");
+    const other = f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "# Notes\nAnother text.\n", reason: "Another one." });
+    assert.equal(f.service.applyUpdate({ ...scope, proposalId: other.id, reviewedDigest: other.nextDigest, decidedBy: "agent" }).status, "applied");
+    const set = relatedFixture();
+    set.service.declineUpdate({ ...set.scope, expected: set.proposal.revisionSetDigest, decidedBy: "me" });
+    const same = set.service.proposeRelatedUpdate({ project: "AA", files: set.files, reason: "The same set." });
+    fails(() => set.service.applyUpdate({ project: "AA", proposalId: same.id, reviewedDigest: same.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
+    assert.equal(set.service.applyUpdate({ project: "AA", proposalId: same.id, reviewedDigest: same.revisionSetDigest, confirmed: true }).status, "applied");
+  });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
