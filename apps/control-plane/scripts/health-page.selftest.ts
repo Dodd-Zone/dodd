@@ -154,7 +154,8 @@ async function main() {
       if (!stat) return stat;
       const ino = real(file, { ...o, bigint: true })!.ino as bigint;
       if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
-      return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+      // The change date stands still: off Windows it is in the key too, and would tell the two folders apart by itself.
+      return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) }, o?.bigint ? { ctimeNs: 0n } : { ctimeMs: 0 });
     };
     const [away, back] = moved("content/inbox");
     // The watcher says nothing: it follows a folder that is moved.
@@ -168,8 +169,7 @@ async function main() {
       assert.equal(said(await load())["inbox-old"], undefined, "the empty folder's answer");
     } finally {
       disk.statSync = real;
-      fs.rmdirSync(at("content/inbox"));
-      back();
+      if (fs.existsSync(path.join(root, "away"))) { fs.rmdirSync(at("content/inbox")); back(); }
       closeContentWatchers();
       watched.watch = watch;
     }

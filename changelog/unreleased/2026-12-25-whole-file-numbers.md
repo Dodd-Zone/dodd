@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Two files can no longer be taken for the same one on drives with very large file numbers."
+summary: "The search, the Health page and the private state files tell files apart on drives with very large file numbers."
 ---
 
 ## What changed
