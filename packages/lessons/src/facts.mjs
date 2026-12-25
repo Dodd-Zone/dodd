@@ -23,6 +23,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { stateDirOf } from "./names.mjs";
 import { redactSecrets } from "./secrets.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const FACTS_VERSION = 1;
 /** Read at most this much transcript per extraction (the tail of a larger gap is kept). */
@@ -223,9 +224,7 @@ export function collectFacts(ws, { sessionId, transcriptPath, harness = "claude-
     const record = { v: FACTS_VERSION, at, session: sessionId, harness, event, from, to: size, ...facts, lessons: lessonsFiredSince(ws, sessionId, prev.at) };
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify(record)}\n`);
-    const tmp = `${offFile}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ offset: size, at }));
-    fs.renameSync(tmp, offFile);
+    writeFileAtomic(offFile, JSON.stringify({ offset: size, at }));
     return record;
   } catch {
     return null;

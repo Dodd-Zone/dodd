@@ -10,6 +10,9 @@
 //
 // Synchronous on purpose: callers write before they respond, so a success
 // reply always means the change is on disk.
+//
+// Plain .mjs, so the plugin hooks import it with no build step (@dodd/lessons).
+// Types: fs-atomic.d.mts.
 
 import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -20,11 +23,11 @@ import { writeWhole } from "./write-whole.mjs";
 const RETRYABLE = new Set(["EPERM", "EBUSY", "EACCES"]);
 const RETRIES = 8;
 
-function sleepMs(ms: number): void {
+function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-export function writeFileAtomic(file: string, data: string | Uint8Array, encoding: BufferEncoding = "utf8", mode?: number): void {
+export function writeFileAtomic(file, data, encoding = "utf8", mode) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   const fd = openSync(tmp, "wx", mode ?? 0o666);
@@ -43,7 +46,7 @@ export function writeFileAtomic(file: string, data: string | Uint8Array, encodin
       renameSync(tmp, file);
       return;
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? "";
+      const code = e.code ?? "";
       if (!RETRYABLE.has(code) || attempt >= RETRIES) {
         rmSync(tmp, { force: true });
         throw e;

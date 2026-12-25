@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
@@ -25,7 +26,10 @@ import {
   rememberFired,
   updateSessionState,
   validateLesson,
+  writeFileAtomic,
 } from "./store.mjs";
+import { writeCheckpoint } from "./checkpoint.mjs";
+import { collectFacts } from "./facts.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline, currentLesson } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
@@ -1305,6 +1309,53 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
 
 await import("./intake-integrity.selftest.mjs");
 await import("./intake-admission.selftest.mjs");
+// ---- the stores of the lessons flush, try a busy file again and leave no temp file behind
+{
+  const ws = makeWorkspace("durable");
+  const transcript = path.join(ws, "transcript.jsonl");
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "hello" } })}\n`);
+  const session = "durable-session-1";
+  const writers = {
+    "approval state": () => createBaseline(ws, () => null, { replaceDamaged: true }),
+    checkpoint: () => writeCheckpoint(ws, { sessionId: session, summary: "A summary." }),
+    facts: () => collectFacts(ws, { sessionId: session, transcriptPath: transcript }),
+  };
+  const real = { fsyncSync: fs.fsyncSync, renameSync: fs.renameSync };
+  const temps = () => fs.readdirSync(ws, { recursive: true }).filter((f) => String(f).endsWith(".tmp"));
+  let flushes = 0;
+  let busy = 0;
+  fs.fsyncSync = (fd) => (flushes++, real.fsyncSync(fd));
+  fs.renameSync = (from, to) => {
+    if (busy-- > 0) throw Object.assign(new Error("busy"), { code: "EPERM" });
+    return real.renameSync(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    for (const [name, write] of Object.entries(writers)) {
+      flushes = 0;
+      busy = 2;
+      let result = null;
+      try {
+        result = write();
+      } catch {
+        /* the check below says it */
+      }
+      check(`durable write: ${name} is flushed and outlasts a busy file`, Boolean(result) && flushes > 0 && busy < 0 && !temps().length, `result=${Boolean(result)} flushes=${flushes} left=${temps()}`);
+    }
+    busy = Infinity;
+    let code = null;
+    try {
+      writeFileAtomic(path.join(ws, "content", "note.md"), "x");
+    } catch (e) {
+      code = e.code;
+    }
+    check("durable write: a file that stays busy is an error and leaves no temp file", code === "EPERM" && !temps().length, `${code} ${temps()}`);
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
+  }
+}
+
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 console.log(`${pass}/${total} lessons checks passed`);
 process.exit(pass === total ? 0 : 1);
