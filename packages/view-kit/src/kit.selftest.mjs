@@ -128,7 +128,7 @@ await check("a header follows its status and words that a script sets later, and
   head.querySelector(".dk-lede").textContent = "New";
   assert.equal(again("warn").textContent, "New");
   head.querySelector(".dk-lede").textContent = "";
-  assert.equal(again("ok"), null);
+  assert.ok(again("ok") === null, "an emptied lede stays empty");
   assert.deepEqual([...head.children].map((e) => e.className), ["dk-header-row"], "nothing twice");
 });
 
