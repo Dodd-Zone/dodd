@@ -61,7 +61,7 @@ check("S2 corrupt states: not JSON, other schema, other workspace, unknown key, 
   ok(fs.readdirSync(path.dirname(stateFile(ws))).some((n) => n.startsWith("state.json.damaged-")), "damaged file kept");
 });
 
-check("S2b another file in the state's place while it is opened is refused, also on a drive whose file numbers need all 64 bits", () => {
+check("S2c another file in the state's place while it is opened is refused, also on a drive whose file numbers need all 64 bits", () => {
   const ws = workspace();
   skill(ws, "claude", "alpha", richSkill(1));
   baseline(ws);
