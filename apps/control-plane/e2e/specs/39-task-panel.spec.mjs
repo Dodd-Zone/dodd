@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { AGENTS, commentsFile, fileOf, MINE, writeAround, writeComment, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
-import { eventually, settle } from "../lib/page.mjs";
+import { eventually, keepMine, settle } from "../lib/page.mjs";
 import { expectRecord, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -248,7 +248,7 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await chip(page, "Owner").click();
   await page.getByRole("option", { name: /Agent/ }).getByText("Choose a text first").waitFor();
   await page.keyboard.press("Escape");
-  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await keepMine(bar(page));
   await bar(page).getByText("Saving replaces the text of the notes “Their words.").waitFor();
   assert.deepEqual([await panel(page).locator("pre").getByText("Their words.").isVisible(), await notes(page).inputValue()], [true, "My own words"], "both stay until one is saved");
   await notes(page).press("Control+s");
