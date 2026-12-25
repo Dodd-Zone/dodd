@@ -736,6 +736,7 @@ rmSync(wdir, { recursive: true, force: true });
 
 // --- ownership gate: daemon owns EXACTLY the managedBy: jobs configs ---
 check("jobs owned by an external scheduler keep their managedBy and are not owned here", fx.jobs.filter((j) => j.managedBy === "external").map((j) => j.name).sort().join() === "ext-monitor,ext-pulse" && !ownedJobs(fx.jobs).some((j) => j.managedBy === "external"));
+check("a cowork job is not owned here, the same job managed by jobs is", ownedJobs([{ ...jobs[0], managedBy: "cowork" }, { ...jobs[0], managedBy: "jobs" }]).map((j) => j.managedBy).join() === "jobs");
 
 store.close();
 rmSync(dir, { recursive: true, force: true });

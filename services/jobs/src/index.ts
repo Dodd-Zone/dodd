@@ -29,6 +29,7 @@ export type {
   JobsService,
   JobWithState,
   RunBrief,
+  RunOutcome,
   RestartReason,
   JobDetail,
   TriggerResult,
