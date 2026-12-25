@@ -65,6 +65,7 @@ test('corners are 3 to 5 px: no corner token is larger', () => {
 });
 
 test('token source: an alias to a token that does not exist is refused', () => {
+  assert.throws(() => flatten({ a: { x: 4 } }), /--dodd-a-x must be a string or a group, not 4/);
   assert.throws(() => flatten({ a: { x: '{b.nope}' }, b: { y: '1px' } }), /--dodd-a-x refers to --dodd-b-nope, which does not exist/);
   assert.throws(() => flatten({ a: '{b}', b: '{a}' }), /alias cycle/);
   assert.throws(() => flatten({ s: { one: 4 } }), /--dodd-s-one must be a string or a group/);
