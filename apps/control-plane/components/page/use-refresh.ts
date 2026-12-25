@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useRef, useState, useTransition } from "react";
 import { holding, kept } from "@/components/shell/not-saved";
+import { toast } from "@/components/shell/ToastHost";
 import { askDashboard, LOOK_MS, untilBack } from "./page-asks";
 
 const AGAIN_MS = 250;
@@ -24,7 +25,10 @@ export function useRefresh(): [refreshing: boolean, refresh: () => void, refresh
   const refreshNow = (also?: () => void) => start(() => { router.refresh(); also?.(); });
   const refresh = () => start(async () => {
     if ((await askDashboard()) !== "away") refreshNow();
-    else void untilBack().then(() => refreshWhenBack(router));
+    else void untilBack().then((now) => {
+      if (!readable(now, false)) toast("Dodd is back. This page loads again once what you typed is saved or closed.");
+      return refreshWhenBack(router);
+    });
   });
   return [refreshing, refresh, refreshNow];
 }

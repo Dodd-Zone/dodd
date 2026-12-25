@@ -650,6 +650,47 @@ phases:
     rmSync(dir, { recursive: true, force: true });
   }
 
+  // Where a file or a task can't be read, it may be the one that moved: then it isn't said that the roadmap stands still.
+  {
+    const dir = join(contentDir, "roadmaps", "2026-unsure");
+    const put = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    const step = (task?: string) => `stream: a\ntitle: A\nupdated: 2020-01-05\nphases:\n  - { id: "1", title: One, items: [{ id: a, title: A, status: doing${task ? `, task: ${task}` : ""} }] }\n`;
+    const since = () => getRoadmap(contentDir, stateDir, "2026-unsure")!.stalledSince;
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
+    assert.equal(since(), "2020-01-05", "the day as it was written");
+    // A time written by hand without a zone is a moment with one; a value that is no time says nothing.
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-02-10 10:00\n");
+    assert.equal(since(), new Date("2020-02-10T10:00").toISOString());
+    put("roadmap.yaml", "title: Unsure\nupdated: last spring\n");
+    put("streams/a.yaml", step().replace("2020-01-05", "soon"));
+    assert.equal(since(), undefined, "no date to judge by");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
+    put("streams/b.yaml", "stream: [\n");
+    assert.equal(since(), undefined, "a stream can't be read");
+    rmSync(join(dir, "streams", "b.yaml"));
+    put("roadmap.yaml", "title: [\n");
+    assert.equal(since(), undefined, "the roadmap's file can't be read");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("README.md", "---\ntitle: [\n---\n");
+    assert.equal(since(), undefined, "the README can't be read");
+    rmSync(join(dir, "README.md"));
+    const damaged = join(contentDir, "tasks", "T-9001-damaged.md");
+    writeFileSync(damaged, "---\nid: T-9001\ntitle: [\n---\n");
+    assert.equal(since(), "2020-01-05", "a damaged task that no step names says nothing about it");
+    for (const task of ["T-9001", "T-9002"]) {
+      put("streams/a.yaml", step(task));
+      assert.equal(since(), undefined, `${task}: a step's task can't be read, or may be the one that can't`);
+    }
+    rmSync(damaged);
+    assert.equal(since(), "2020-01-05", "a task that is just not there");
+    rmSync(dir, { recursive: true, force: true });
+  }
+
   // Which project a roadmap belongs to, and which stream files can't be read.
   {
     const root = join(ws, "projects-ws");
@@ -863,6 +904,20 @@ phases:
       syncBuiltinESMExports();
       Date.now = realNow;
     }
+  }
+
+  // Roadmaps changed at the same time stand by name, and a number in a name by its value.
+  {
+    const at = new Date("2030-01-01T00:00:00Z");
+    for (const n of [10, 2, 1]) {
+      const file = join(contentDir, "roadmaps", `wave-${n}`, "roadmap.yaml");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `title: Wave ${n}\n`);
+      fs.utimesSync(file, at, at);
+    }
+    const waves = listRoadmaps(contentDir, stateDir).filter((r) => r.slug.startsWith("wave-"));
+    assert.deepEqual(waves.map((r) => r.title), ["Wave 1", "Wave 2", "Wave 10"]);
+    for (const { slug } of waves) rmSync(join(contentDir, "roadmaps", slug), { recursive: true, force: true });
   }
 
   // What a write keeps, and writes by several processes at once.

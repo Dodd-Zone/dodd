@@ -117,8 +117,11 @@ function formOf(key: string, found: Found): Omit<ProjectSettingsForm, "readAt"> 
   const folder = path.join(WORKSPACE_ROOT, directory);
   let bindings: Record<string, { base?: string }> | undefined;
   let bound = true;
+  let local: ProjectSettingsForm["local"];
   try {
-    bindings = readMachineRegistry(WORKSPACE_ROOT).registry.projects?.[key]?.repos;
+    const { registry, revision } = readMachineRegistry(WORKSPACE_ROOT);
+    bindings = registry.projects?.[key]?.repos;
+    local = { revision, dirs: registry.projects?.[key]?.dirs ?? [] };
   } catch {
     bound = false;
     unread.push({ source: ".dodd/machine.yaml", reason: "It can't be read, so the repository folders are not known." });
@@ -137,7 +140,7 @@ function formOf(key: string, found: Found): Omit<ProjectSettingsForm, "readAt"> 
     logo = { href: read.ok ? `/api/projects/${key}/assets/logo?v=${hash(read.bytes).slice(0, 12)}` : null, path: named };
     if (!read.ok) unread.push({ source: "logo", reason: `${named} can't be shown: ${read.reason}.` });
   }
-  return { ...base, logo, folder, repositories, unread };
+  return { ...base, logo, folder, local, repositories, unread };
 }
 
 export function loadProjectSettings(key: string): ProjectSettingsForm | null {

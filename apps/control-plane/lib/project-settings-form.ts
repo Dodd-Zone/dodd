@@ -34,6 +34,9 @@ export interface ProjectSettingsForm {
   folder: string | null;
   /** Of a project without a file: every folder that the task settings name, the working directory first. */
   folders?: string[];
+  /** Of a project with a file: what this computer alone says of it, and the revision a change of it sends back. Absent while
+   *  that file can't be read. */
+  local?: { revision: string | null; dirs: string[] };
   repositories: ProjectRepository[];
   unread: { source: string; reason: string }[];
 }

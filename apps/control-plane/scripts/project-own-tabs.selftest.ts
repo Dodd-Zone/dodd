@@ -53,7 +53,7 @@ async function main() {
   manifest(NAV);
   put(WEEKLY, "<h1>Weekly report</h1>");
   put(`${DIR}/reports/big.html`, "a".repeat(1024 * 1024 + 1));
-  const { loadApp, loadReport, ownTabs } = await import("../app/projects/[key]/tabs/custom/load");
+  const { loadApp, loadReport, ownTabs, reportFile } = await import("../app/projects/[key]/tabs/custom/load");
   const { findProject } = await import("../lib/pages/project");
   const { whichTab } = await import("../lib/pages/project-tab");
   const { bringsScript, reportDocument, versionOf } = await import("../lib/project-documents");
@@ -71,6 +71,7 @@ async function main() {
     assert.deepEqual([gone.missing, gone.path, gone.shown, gone.error], [true, "reports/gone.html", undefined, undefined]);
     assert.deepEqual([big.missing, big.shown], [false, undefined]);
     assert.match(big.reason!, /over 1 MB/);
+    assert.ok(reportFile("AA", "big"), "a file that is too large is watched, for when it is saved smaller");
     fs.mkdirSync(at(`${DIR}/reports/gone.html`));
     const folder = await loadReport("AA", "gone");
     assert.deepEqual([folder.missing, folder.shown], [false, undefined], "something is there, so it isn't missing");

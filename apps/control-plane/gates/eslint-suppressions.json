@@ -51,10 +51,5 @@
     "dodd/legacy-class": {
       "count": 12
     }
-  },
-  "apps/control-plane/components/ui/StateBlocks.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
   }
 }

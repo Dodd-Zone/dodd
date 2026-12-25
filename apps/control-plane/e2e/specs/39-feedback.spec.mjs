@@ -125,7 +125,8 @@ flow("feedback.draft", writable, async ({ page, phone, go }) => {
   await field(page, "What happened").fill("Not finished yet");
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
-  if (!phone) await eventually(async () => assert.equal(await focusedName(page), "Feedback"));
+  // On a phone the sheet it was opened from is gone: the focus is on the tab that opens that one.
+  await eventually(async () => assert.ok(await opener(page, phone).evaluate((e) => e === document.activeElement), "the focus is back on what opened it"));
   await open(page, phone);
   assert.equal(await field(page, "What happened").inputValue(), "Not finished yet");
   await page.reload();
