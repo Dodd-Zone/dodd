@@ -34,7 +34,7 @@ ui:                      # the project's page: project-hub.md
   nav:
     - { id: release, label: Release, path: views/release.html }
   widgets:
-    - { id: summary, label: Summary, source: _local/widgets/summary.json, refreshSec: 60 }
+    - { id: summary, label: Summary, source: { file: summary.json }, refreshSec: 60 }
 knowledge:
   primary: [README.md]
 repos:
@@ -94,7 +94,8 @@ relationships:
   - { from: BUDGET, to: APP, type: related_to, note: The application exports data for the workbook. }
 ```
 
-A relationship tells that two projects are related. It gives no access.
+Each key under `projects` must be a project that exists, by its manifest or in the task settings. Otherwise no project's knowledge can be read until you correct it. A relationship tells
+that two projects are related. It gives no access.
 
 ### Sources from `project:` frontmatter
 
@@ -168,8 +169,10 @@ The history is in `.dodd/knowledge-updates/`, with old and new texts: private, a
 
 ## Check it
 
+In `<core>/packages/project-context`:
+
 ```sh
-pnpm --filter @dodd/project-context validate --ws <workspace> [--detail]
+node --import tsx src/validate.ts --ws <workspace> [--detail]
 ```
 
-It reads only, and names projects without a purpose, missing sources and folders that fit no manifest.
+It reads only, and names projects without a purpose, missing sources and folders that fit no manifest. A project or repository in `machine.yaml` without a manifest is an error here.

@@ -44,7 +44,7 @@ approved bytes), `out/skills/` (copies for the agents), `requests.json` (request
 ## Delivery
 
 `claude-sync --attach` and `codex-sync --only attach` link a home's `skills/<name>` to the approved copy in `out/skills/`, never to the working folder ([attach.md](attach.md)). A copy
-that differs from what was approved is built again; what can't be replaced is reported (`tampered-output`, `stale-output`). Antigravity gets only the skills of the core.
+that differs from what was approved is built again; what can't be replaced is reported (`tampered-output`, `stale-output`). Antigravity gets the skills of the core and of the installed packs, not the workspace's.
 
 ## Checks
 
