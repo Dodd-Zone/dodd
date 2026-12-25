@@ -588,7 +588,7 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". After "Keep mine" the host sets `dirty` again; its next save goes over
+to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". Enter on Save in the moment in which the conflict comes, and for half a second after it, doesn't count as "Keep mine". After "Keep mine" the host sets `dirty` again; its next save goes over
 the version that was shown, and the bar says so.
 
 ```tsx
@@ -679,7 +679,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move. The second press of a double click on Save, Discard, Retry, Undo or Dismiss
   is refused too where it would hit the page under them, and a key that is held down presses once.
 - `useToasts` joins equal toasts without an action: a failure that repeats stands there once and is announced each time.
-- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself.
+- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 

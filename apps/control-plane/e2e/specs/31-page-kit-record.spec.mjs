@@ -2,7 +2,7 @@
 // an address of its own; changes, typed text and leaving. Every test has records of its own, because the server keeps what is changed.
 import assert from "node:assert/strict";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, keepMine } from "../lib/page.mjs";
 import { expectRecord, heading, openRow, panel, query, scrolled, settled, watchWrites, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -292,7 +292,7 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   assert.equal(await note(page).inputValue(), "Mine");
   assert.equal(await save.count(), 0, "it can't be saved before it was looked at");
   assert.deepEqual(await bar(page).getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
-  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await keepMine(bar(page));
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
 
   // Gone meanwhile: what was typed is still there, and the panel says what happened.
@@ -412,10 +412,18 @@ flow("record.draft", {}, async ({ page, base, phone, go }) => {
   }
 
   // Changed elsewhere meanwhile: named, and only replaced on purpose.
-  await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
+  // The other window writes only once the save is sent. A reading of the page, such as the one after Capture, would else say it before the press.
+  let sent = false;
+  await page.route((url) => url.pathname === FROM, async (route) => {
+    if (!sent && route.request().method() === "POST") {
+      sent = true;
+      await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
+    }
+    await route.continue().catch(() => {}); // dropped
+  });
   await save.press("Enter");
   await bar(page).getByText("The note is now “From another window”").waitFor();
-  await bar(page).getByRole("button", { name: "Keep mine" }).press("Enter");
+  await keepMine(bar(page));
   await note(page).fill("Mine after all");
   await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
   await bar(page).getByRole("button", { name: "Save" }).press("Enter");

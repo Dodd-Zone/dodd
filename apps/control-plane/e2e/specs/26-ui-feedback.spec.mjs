@@ -309,6 +309,9 @@ describe("Feedback and forms", { concurrency: true }, () => {
     assert.deepEqual(await bar.getByRole("button").allTextContents(), ["Discard mine", "Keep mine"]);
     assert.equal(await focused(bar.getByRole("button", { name: "Keep mine" })), true);
     await page.keyboard.press("Enter");
+    assert.deepEqual(await events(), ["save Atlas", "save Atlas"], "in the moment of the conflict the key is still meant for Retry");
+    await settled(page);
+    await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["save Atlas", "save Atlas", "keep"]);
 
     await answer(page, "doddSave", "saved");

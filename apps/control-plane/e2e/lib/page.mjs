@@ -66,6 +66,13 @@ export async function eventually(fn, { timeout = 10_000, every = 50 } = {}) {
   }
 }
 
+/** Enter on "Keep mine", once the bar takes it: right after the conflict has come, a key may still be meant for Save. */
+export const keepMine = (bar) => eventually(async () => {
+  const button = bar.getByRole("button", { name: "Keep mine" });
+  if (await button.count()) await button.press("Enter");
+  if (await button.count()) throw new Error("the bar still asks");
+}, { every: 100 });
+
 /**
  * Run `action` (a click that saves) and wait for the server's answer to the write it makes: the first
  * response to a non-GET request on `base`. Returns that response, so a caller can check its status.
