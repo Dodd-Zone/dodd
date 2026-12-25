@@ -82,6 +82,8 @@ agentHomes: {}
 packs: {}
 packOverrides:
   example-pack: { enabled: false }
+pages:
+  APP: { weekly: never }
 ```
 
 `packOverrides.<pack-id>.enabled` turns a contract pack off or on for this
@@ -89,6 +91,10 @@ machine only. It takes precedence over the lock's `enabled` setting.
 See [modules-and-packs.md](modules-and-packs.md), "Pack host contract".
 A core from before this key rejects the whole file because its schema is strict.
 Before rolling back to such a core, remove `packOverrides`.
+
+`pages.<KEY>.<id>` says when Dodd renews a project's own page on this computer, `refresh` or `never`; the owner
+sets it in the project's Settings ([project-hub.md](project-hub.md#pages-that-dodd-renews)). A core from before this key
+leaves it in the file and ignores it.
 
 Repository map keys match the manifest IDs exactly. `dirs` and `base` are
 absolute paths on the current host. The account is a preference for GitHub

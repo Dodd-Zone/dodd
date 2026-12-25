@@ -170,6 +170,8 @@ check("spawnCapture ran node --version (exit 0)", ver.exitCode === 0, `exit=${ve
 check("spawnCapture captured stdout", ver.stdout.trim().length > 0, ver.stdout.trim().slice(0, 40));
 check("spawnCapture did not time out", ver.timedOut === false);
 check("spawnCapture wrote a log file", ver.logPath.length > 0);
+const long = await spawnCapture(process.execPath, ["-e", "for (const s of [process.stdout, process.stderr]) s.write('x'.repeat(200000) + 'end')"], { timeoutMs: 30_000, maxOutput: 100 });
+check("maxOutput keeps the end of each stream", [long.stdout, long.stderr].every((s) => s.length === 100 && s.endsWith("end")), `${long.stdout.length}, ${long.stderr.length}`);
 
 function alive(pid: number): boolean {
   try {
