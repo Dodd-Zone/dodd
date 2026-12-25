@@ -24,6 +24,7 @@ function check(name, cond, detail = "") {
 // --- checkpoint email redaction
 check("checkpoint: an address is masked, an allowed one and the words around them stay", redactForCheckpoint(`mail  a${"@"}b.dev  or  x@example.com  now`) === "mail  [redacted:email]  or  x@example.com  now");
 check("checkpoint: an allowed name counts only as the whole domain, in any case", redactForCheckpoint(`x${"@"}example.com.b.dev x${"@"}b.example.com`) === "[redacted:email] [redacted:email]" && ["example.org", "example.net", "Example.COM", "users.noreply.github.com", "anthropic.com"].every((d) => redactForCheckpoint(`x${"@"}${d}`) === `x${"@"}${d}`));
+check("checkpoint: no text is an empty text", redactForCheckpoint(null) === "" && redactForCheckpoint(undefined) === "");
 check("checkpoint: the ids of commits and threads stay", ID_TEXTS.every((t) => redactForCheckpoint(t) === t), ID_TEXTS.map(redactForCheckpoint).join(" | "));
 check("checkpoint: a long id that nothing names is masked", BARE_ID_TEXTS.every((t) => redactForCheckpoint(t).includes("[redacted")), BARE_ID_TEXTS.map(redactForCheckpoint).join(" | "));
 check("redactSecrets: hides these ids, as a page does", ID_TEXTS.every((t) => redactSecrets(t).includes("[redacted")), ID_TEXTS.map((t) => redactSecrets(t)).join(" | "));
@@ -53,6 +54,7 @@ for (const [name, fn] of [["findSecrets", findSecrets], ["redactSecrets", redact
 // --- YAML blocks of a session log
 check("session log: the YAML blocks are found in both spellings and line endings, an open one is not", JSON.stringify(yamlBlocks("```yaml\na: 1\n```\ntext\n```yml title\r\nb: [x]\r\nc: 2\r\n```\n```js\nx\n```\n```yaml\nopen")) === JSON.stringify(["a: 1", "b: [x]\r\nc: 2"]));
 check("session log: a closing fence opens no block, and a fence right after the opening one closes none", JSON.stringify([yamlBlocks("```yaml\na\n```yaml\nb\n```"), yamlBlocks("```yaml\n```\n")]) === JSON.stringify([["a"], []]));
+check("session log: a block can open right after a closing fence, not inside one, and not without a line end", JSON.stringify(["```yaml\na\n``````yaml\nb\n```", "```yaml\na\n`````yaml\nb\n```", "x\n```yaml"].map(yamlBlocks)) === JSON.stringify([["a", "b"], ["a"], []]));
 const LOG_SHAPES = [(n) => " ```yaml\n".repeat(n / 8), (n) => "```yaml".repeat(n / 8), (n) => "```yaml\na\n```\n".repeat(n / 16)];
 for (const [i, hostile] of LOG_SHAPES.entries()) {
   const a = scaling(yamlBlocks, hostile, 1 << 12);
