@@ -48,7 +48,7 @@ export interface PendingApproval {
 }
 
 export interface ActivationStatus {
-  /** none: no baseline yet (lessons load from their files); ok: approvals apply; corrupt: no lesson is served */
+  /** none: no approval yet (no lesson is served); ok: approvals apply; corrupt: no lesson is served */
   status: "none" | "ok" | "corrupt";
   baselineAt?: string | null;
   error?: string;

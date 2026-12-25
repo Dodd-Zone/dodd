@@ -12,7 +12,7 @@
 // `text` is the approved file as it was, kept only to show what changed.
 //
 // States (readActivationState):
-//   none     no file: no baseline yet; lessons load from their current files
+//   none     no file: no approval yet; no lesson is served until the user approves the current set
 //   ok       a baseline: a lesson with no record is pending as new and is not
 //            injected; a changed record serves the approved one and is pending;
 //            a deleted lesson keeps its approved record until the removal is approved
@@ -204,7 +204,7 @@ export function approveLesson(ws, id, { expectedCurrentDigest, expectedApprovedD
   return withQueueLock(activationsFile(ws), () => {
     const state = readActivationState(ws);
     if (state.status === "corrupt") throw new ActivationError("corrupt", `The lesson approval state is damaged (${state.error}); preserve .dodd/lessons/activations.json for review. Nothing was approved.`);
-    if (state.status === "none") throw new ActivationError("no-baseline", "Lesson approval has no baseline yet: run node ops/scripts/migrate.mjs --apply. Nothing was approved.");
+    if (state.status === "none") throw new ActivationError("no-baseline", "The lessons have no first approval on this machine yet: approve the current set once on Review (\"Approve current set\"). Nothing was approved.");
     const cur = currentLesson(ws, id);
     const entry = Object.hasOwn(state.lessons, id) ? state.lessons[id] : undefined;
     const damaged = entry !== undefined && entryProblem(entry) !== null;
