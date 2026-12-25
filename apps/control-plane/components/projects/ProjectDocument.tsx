@@ -177,10 +177,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     } else anew();
     refresh();
   };
+  // `pressed` is set where the press's own reading starts: set before, it would be cleared by a reading of the page that ends meanwhile.
   const again = () => {
-    setPressed(true);
-    if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
-    whenThere(ask);
+    if (lost) {
+      setPressed(true);
+      return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
+    }
+    whenThere(() => {
+      setPressed(true);
+      ask();
+    });
   };
   useEffect(() => {
     const was = refused.current;
