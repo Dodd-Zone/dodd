@@ -145,8 +145,8 @@ const unverifiedCleanup = "could not verify Windows job process tree cleanup";
 const guardianStopGraceMs = 250;
 /** After the job's group was killed, its output has this long to end before the runner lets go of it. */
 const leftGroupGraceMs = 1000;
-/** Of each stream this many characters are kept. Without a limit a job that prints without end outgrows what one string can hold,
- *  and that error ends the whole scheduler. */
+/** Of each stream at most this many characters are kept. Beyond it the middle goes, never the end, where Codex prints its report.
+ *  Without a limit a job that prints without end outgrows what one string can hold, and that error ends the whole scheduler. */
 const MAX_OUTPUT = 32 * 2 ** 20;
 
 /** Low-level: spawn any binary, capture output, enforce timeout and cancellation. */
@@ -188,9 +188,10 @@ function capture(
     let err = "";
     let cut = false;
     const kept = (text: string, more: string) => {
-      if (text.length < MAX_OUTPUT) return text + more;
+      text += more;
+      if (text.length <= MAX_OUTPUT) return text;
       cut = true;
-      return text;
+      return `${text.slice(0, MAX_OUTPUT / 2)}\n[output cut]\n${text.slice(-MAX_OUTPUT / 4)}`;
     };
     let timedOut = false;
     let cancelled = false;
@@ -241,7 +242,7 @@ function capture(
         // 'close' never comes. The run ends without it, or no other job would ever start.
         guardianStopTimer = setTimeout(() => {
           if (closed) return;
-          cleanupError = "a process that the job started left its group and may still run";
+          cleanupError = `${timedOut ? "timed out; " : ""}a process that the job started left its group and may still run`;
           child.stdout?.destroy();
           child.stderr?.destroy();
         }, leftGroupGraceMs);
@@ -316,7 +317,7 @@ function capture(
           ? "Windows Job Object helper failed before confirming process assignment"
           : undefined;
         out += decoder.end();
-        if (cut) err += `\n[output cut] the job printed more; the first ${MAX_OUTPUT / 2 ** 20} million characters of each stream are kept\n`;
+        if (cut) err += `\n[output cut] the job printed more than ${MAX_OUTPUT / 2 ** 20} million characters; the middle is left out\n`;
         if (cleanupError) err += `\n[cleanup error] ${cleanupError}\n`;
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;

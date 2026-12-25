@@ -521,6 +521,7 @@ if (process.argv[2] === "--embedded") {
         assert.equal(fullStops, 0, "a full disk must not stop dispatch");
         assert.equal(full.status().state, "owner");
         assert.equal(errors.length, 1, "it is said once");
+        assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((name) => name.endsWith(".tmp")), [], "no heartbeat leaves a file behind");
         fs.fsyncSync = fsyncSync;
         await until(() => full.status().heartbeatFailures === 0);
       } finally {

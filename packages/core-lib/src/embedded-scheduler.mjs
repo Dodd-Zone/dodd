@@ -366,6 +366,7 @@ export function startEmbeddedScheduler(opts) {
       } catch (err) {
         // Our record is there and can't be written: the disk is full or refuses.
         // Nobody else can dispatch, and stopping would end the running job.
+        refreshFailures = 0;
         if (++status.heartbeatFailures === LOST_AFTER_FAILURES) logError(`[dodd] the scheduler can't write its heartbeat (${errorCode(err)}); it goes on`);
         return;
       }
