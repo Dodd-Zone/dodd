@@ -61,6 +61,9 @@ export interface TaskRecord {
 
 const log = makeLogger("tasks");
 const ID = /^T-\d{4,}$/;
+/** Other programs empty a file before they write it. One that was written so short ago is read again after AGAIN_MS before it is called damaged. */
+const FRESH_MS = 1000, AGAIN_MS = 150;
+const isFresh = (file: string) => { try { return Math.abs(Date.now() - (statOf(file)?.mtimeMs ?? 0)) < FRESH_MS; } catch { return false; } };
 const at = (file: string) => path.join(CONTENT_ROOT, file);
 const NAMES: Record<string, string> = { roadmap: "Roadmaps", presence: "Working agents" };
 
@@ -139,7 +142,11 @@ export const loadTask = recordLoader<TaskRecord>("Task", async (id) => {
     }
   };
   look("tasks");
-  const task = store.get(id);
+  let task = store.get(id);
+  if (task?.broken && !isRefused(task.broken) && isFresh(at(task.path))) {
+    await new Promise((soon) => setTimeout(soon, AGAIN_MS));
+    task = store.get(id);
+  }
   if (!task) {
     look(".trash/tasks");
     const trashed = store.trashed().find((t) => t.id === id);

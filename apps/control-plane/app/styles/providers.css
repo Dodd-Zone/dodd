@@ -7,6 +7,13 @@
 .dodd-add-home form, .homes-remove { display: grid; gap: var(--dodd-space-md); justify-items: start; }
 .dodd-add-home form > * { justify-self: stretch; }
 .homes-recent { padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
+/* Inside the page it has the page's edge already, as the lists above it; while the homes are not there it stands outside and takes its own. */
+.dodd-page .homes-recent { padding-inline: 0; }
+@media (min-width: 761px) {
+  /* Outside the page it takes a scrollbar's width from its own room, as the page does (dodd-page.css). */
+  main > .homes-recent { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
+}
+.homes-recent > .dodd-section-header { margin-block-end: var(--dodd-space-md); }
 /* A line is no link, and the home's name is still what is read first (frame 0070). */
 .dodd-row.recent-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
 .recent-row > [data-part='lead'] { display: flex; color: var(--dodd-color-emerald); }
@@ -21,6 +28,8 @@
 .home-row [data-part='cell']:nth-child(3) > .dodd-time { color: var(--dodd-color-text-muted); }
 
 @container (width > 750px) {
+  /* The time is the last thing in its line, and ends where the state of a home does. */
+  .recent-row [data-part='cell'] { padding-inline-end: 0; }
   /* One line, centred in the row's height. */
   .dodd-page:has(.homes-about) .dodd-row { align-content: center; }
   /* A long name takes a second line: a wider column would stand in one group only. */
@@ -28,6 +37,12 @@
   .home-row > [data-part='status'] { justify-content: end; }
 }
 @container (max-width: 750px) {
+  /* A line's card: the mark beside the name, the time under the name. */
+  .dodd-row.recent-row { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .dodd-row.recent-row > [data-part='lead'] { grid-area: 1 / 1; align-self: start; min-height: var(--dodd-type-row-title-line); }
+  .dodd-row.recent-row > [data-part='main'] { grid-area: 1 / 2; }
+  .dodd-row.recent-row > [data-part='meta'] { grid-area: 2 / 2; }
+  .dodd-row.recent-row > [data-part='meta']:not(:has(> [data-part='cell']:not(:empty))) { display: none; }
   /* A home of which nothing is known has no line for it. */
   .home-row > [data-part='meta']:not(:has(> [data-part='cell']:nth-child(n + 2):not(:empty))) { display: none; }
   /* The count says it already. */

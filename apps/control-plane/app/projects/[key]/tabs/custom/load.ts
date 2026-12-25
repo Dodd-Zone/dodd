@@ -41,11 +41,11 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   return { ...file, shown: { file: at, version, stamp, provenance, ownScript, kitNotice } };
 });
 
-/** The file behind a report tab, for the page to hear of a change while the tab is open: of a report that can be shown, or that isn't there yet. */
+/** The file behind a report tab, for the page to hear of a change while the tab is open: of a report that can be shown, that isn't there yet, or that is too large now. */
 export function reportFile(key: string, tab: string): string | undefined {
   try {
     const record = recordOf(key);
-    const mount = record && projectMounts(WORKSPACE_ROOT, record).mounts.find((m) => m.id === tab && (m.state === "ok" || m.missing));
+    const mount = record && projectMounts(WORKSPACE_ROOT, record).mounts.find((m) => m.id === tab && (m.state === "ok" || m.missing || m.large));
     return mount ? path.join(WORKSPACE_ROOT, record.directory, mount.path) : undefined;
   } catch {
     return undefined; // the tab says by itself what can't be read

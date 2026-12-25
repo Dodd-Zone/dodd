@@ -575,4 +575,18 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove project" }).click();
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await page.getByText("The other one was removed. It is not known whether all of its 2 tasks moved to Docs site: look in Tasks for what is still under The other one or OTHER.").waitFor();
+
+  // Nobody answers any more, so it isn't known whether it was removed.
+  await page.unroute("**/api/tasks/settings");
+  put("content/tasks/settings.yaml", "projects:\n  - {key: LAST, name: The last one}\n");
+  await go(url("LAST"));
+  let sent = false;
+  await page.route("**/api/tasks/settings", (route) => {
+    sent ||= route.request().method() !== "GET";
+    return sent ? route.abort() : route.continue();
+  });
+  await remove.getByRole("button", { name: "Remove project" }).click();
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
+  assert.match(read("content/tasks/settings.yaml"), /LAST/);
 });

@@ -39,8 +39,9 @@ export function RefreshCached({ what, url, body = {}, summary, after = "", class
       // Where some of them did come, the answer already tells which did not, and the one of the feeds always says it whole.
       if (why) setError(answer.updated || why.startsWith("Could not refresh") ? why : failed(why));
       setNote(answer.note ?? null);
-      // Busy until the page has read anew; while the dashboard is away the page stays as it is.
-      await refreshWhenBack(router, true);
+      // Busy until the page has read anew; while the dashboard is away the page stays as it is. A failure is said at once.
+      const read = refreshWhenBack(router, true);
+      if (!why) await read;
     } catch (err) {
       setError(failed(whyNot(err)));
     } finally {
