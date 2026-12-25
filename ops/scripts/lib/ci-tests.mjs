@@ -29,8 +29,21 @@ const EVERYTHING = [
 ];
 /** Types beside plain JavaScript: nothing runs them, and the type check runs for every change. */
 const TYPES = /\.d\.[cm]?ts$/;
-/** A self-test that no runner lists is a step of its own in ci.yml or part of a package's `selftest`: both always run. */
-const OWN_STEP = /\.?selftest\.[cm]?[jt]sx?$/;
+const SELFTEST = /\.?selftest\.[cm]?[jt]sx?$/;
+/**
+ * A self-test that no runner lists may be a step of its own in ci.yml, or part of a package's `selftest` that is one: both always
+ * run. When neither is so, nobody starts it: that is a doubt, and the log names the file.
+ */
+function hasOwnStep(graph, file) {
+  const lines = graph.text('.github/workflows/ci.yml').split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => `${l.trim()} `);
+  if (lines.some((l) => l.includes(`node ${file} `))) return true;
+  for (let d = path.posix.dirname(file); d !== '.'; d = path.posix.dirname(d)) {
+    if (!graph.files.has(`${d}/package.json`)) continue;
+    const { name, scripts } = JSON.parse(graph.text(`${d}/package.json`));
+    return `${scripts?.selftest ?? ''} `.includes(` ${file.slice(d.length + 1)} `) && lines.some((l) => l.includes(`pnpm --filter ${name} selftest `));
+  }
+  return false;
+}
 /** Text for people. A test that lists or names such a file still runs; one that nobody names touches no test. */
 const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
 
@@ -184,7 +197,7 @@ function nearest(file, users) {
   for (const kind of ['spec', 'script']) {
     let left = NEAR[kind];
     // What starts a changed self-test is as near as that test itself (dodd.selftest.mjs imports setting-names.selftest.mjs).
-    const starts = (u) => OWN_STEP.test(file) && u.steps <= 1;
+    const starts = (u) => SELFTEST.test(file) && u.steps <= 1;
     const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: starts(u) || nameOf(u.test.entry) === nameOf(file) ? -2 : u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
     for (const u of list.sort((a, b) => a.far - b.far || secondsOf(a.test) - secondsOf(b.test) || (a.test.name < b.test.name ? -1 : 1))) {
       if (left <= 0 && u.far > 0) break;
@@ -233,8 +246,8 @@ export function affectedTests({ graph, tests, changed, nearest: near = false }) 
       }
     }
   }
-  const unknown = files.find((f) => !known.has(f) && ![PROSE, TYPES, OWN_STEP].some((re) => re.test(f)));
-  if (unknown) return all(`no test is known to use ${unknown}`);
+  const unknown = files.find((f) => !known.has(f) && !PROSE.test(f) && !TYPES.test(f) && !(SELFTEST.test(f) && hasOwnStep(graph, f)));
+  if (unknown) return all(SELFTEST.test(unknown) ? `no runner, step of ci.yml or other test starts ${unknown}` : `no test is known to use ${unknown}`);
   for (const [f, list] of users) for (const t of near ? nearest(f, list) : list.map((u) => u.test)) why[t.name] ??= f;
   for (const t of tests) if (ALWAYS.includes(t.name)) why[t.name] ??= 'always: it reads the source itself';
   // The self-test jobs build the dashboard only for a test that reads the build. A changed page is built by the browser jobs.

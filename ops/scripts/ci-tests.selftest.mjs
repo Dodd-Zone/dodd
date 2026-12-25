@@ -143,6 +143,11 @@ const store = nearBy('packages/tasks/src/store.ts');
 check('shared code: only the nearest tests run, the others are named as far away', specsOf(store).length > 0 && specsOf(store).length < 30 && store.far.length > 100, [specsOf(store), store.far.length]);
 check('a far test is left out, not unknown', store.everything === null && store.far.every((n) => store.skip.includes(n)));
 check('types and a self-test with a step of its own are no doubt', nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything === null, nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything);
+check('a self-test that is a step of ci.yml is no doubt', nearBy('ops/scripts/move-content.selftest.mjs').everything === null, nearBy('ops/scripts/move-content.selftest.mjs').everything);
+for (const f of ['ops/scripts/nobody-starts-this.selftest.mjs', 'apps/control-plane/scripts/nobody-starts-this.selftest.ts', 'packages/lessons/src/nobody-starts-this.selftest.mjs']) {
+  const r = nearBy('apps/control-plane/app/tasks/page.tsx', f);
+  check(`a new self-test that nobody starts: every test, and the reason names it: ${f}`, r.skip.length === 0 && r.everything?.endsWith(`starts ${f}`), r.everything);
+}
 check('near a page are the specs with its name', nearBy('apps/control-plane/app/tasks/page.tsx').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-review-list.spec.mjs').why['e2e/38-review-list.spec.mjs'] !== undefined);
 for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/pack-trust.selftest.mjs', 'packs.selftest.mjs'], ['ops/scripts/release-packs.selftest.mjs', 'release.selftest.mjs --part 1'], ['packages/ui/src/lists.selftest.ts', '@dodd/ui selftest']]) {
