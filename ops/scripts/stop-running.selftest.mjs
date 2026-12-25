@@ -55,11 +55,11 @@ async function cleanup(child) {
   else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
   await until(() => !alive(child));
 }
-async function stop(ws, port, extra = [], { ps1 = false } = {}) {
+async function stop(ws, port, extra = [], { ps1 = false, node = [] } = {}) {
   const usePs1 = process.platform === 'win32' && ps1;
   const args = usePs1
     ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', STOP.replace(/mjs$/, 'ps1'), '-Port', String(port), '-Ws', ws]
-    : [STOP, '--port', String(port), '--ws', ws, ...extra];
+    : [...node, STOP, '--port', String(port), '--ws', ws, ...extra];
   return await new Promise((resolve, reject) => {
     const env = { ...process.env }; delete env.DODD_HOME; delete env.JARVIS_HOME;
     const child = spawn(usePs1 ? 'powershell.exe' : process.execPath, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -172,6 +172,13 @@ try {
   check('fallback web and scheduler exited', fallbackRoles.every((pid) => !finalSnap.has(pid)));
   r = await stop(fallback.ws, fallback.port);
   check('free port remains a no-op with stale/missing receipt', r.status === 0, r.output);
+  if (process.platform === 'linux') {
+    // A port that answers although this system lists no listener for it (redirected, or on the host of a container).
+    const hidden = path.join(tmp, 'no-listeners.mjs');
+    fs.writeFileSync(hidden, "import fs from 'node:fs'; const read = fs.readFileSync; fs.readFileSync = (file, ...rest) => /^\\/proc\\/net\\/tcp/.test(file) ? 'sl local_address\\n' : read(file, ...rest);\n");
+    r = await stop(workspace('hidden'), sentinelPort, [], { node: ['--import', hidden] });
+    check('a port that answers without a listener in sight is not called free', r.status === 2 && /answers, but its listener can't be seen/.test(r.output) && alive(sentinel), r.output);
+  }
   check('unrelated process and caller survive every stop', alive(sentinel) && await listening(sentinelPort) && finalSnap.has(process.pid));
 
   if (process.platform === 'win32') {

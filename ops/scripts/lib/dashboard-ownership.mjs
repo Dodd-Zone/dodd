@@ -1,6 +1,7 @@
 // Private lifecycle evidence for the stock launcher. A command name, health
 // response or old pid alone is never proof that a listener belongs to Dodd.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -45,6 +46,13 @@ export function processSnapshot() {
     }
   }
   return rows;
+}
+
+/** When the process with this row of processSnapshot was started, in ms since 1970. */
+export function startedAtMs(row, platform = process.platform) {
+  if (platform === 'win32') return row.born / 1e4 - 62_135_596_800_000; // .NET ticks
+  if (platform === 'linux') return Date.now() - os.uptime() * 1000 + row.born * 10; // 1/100 s since boot
+  return row.born;
 }
 
 /** Parse `netstat.exe -ano` output for TCP listeners on `port` (handles multi-word localized states). */

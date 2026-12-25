@@ -35,6 +35,11 @@ test("a new file without a known duration is in exactly one part, and so is ever
   for (const parts of [1, 2, 3, 4, PARTS.length, 7]) assert.deepEqual(sorted(together(more, parts)), sorted(more), `${parts} parts`);
 });
 
+test("every spec file has its seconds in the table", () => {
+  const without = specs.map((f) => f.replace(/\.spec\.mjs$/, "")).filter((name) => !(name in SECONDS));
+  assert.deepEqual(without, [], `no seconds for ${without.join(", ")} in e2e/lib/shard.mjs. Run the file (--only <name>) and write down the seconds it prints: without them a long file starts last, and the whole run waits for it`);
+});
+
 test("the parts take about as long as each other", () => {
   const known = Object.keys(SECONDS).map((name) => `${name}.spec.mjs`); // only files with a figure: a new one must not fail this
   const load = PARTS.map((n) => shard(known, `${n}/${PARTS.length}`).reduce((sum, f) => sum + SECONDS[f.replace(/\.spec\.mjs$/, "")], 0));
