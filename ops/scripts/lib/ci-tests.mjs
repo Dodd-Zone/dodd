@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chain, createGraph, reached } from './affected.mjs';
-import { SECONDS } from '../../../apps/control-plane/e2e/lib/shard.mjs';
+import { secondsOf as specSeconds } from '../../../apps/control-plane/e2e/lib/shard.mjs';
 
 const APP = 'apps/control-plane';
 const OPS = 'ops/scripts';
@@ -182,7 +182,7 @@ const SLOW = {
   'scripts/inbound-promote.selftest.ts': 30,
   'scripts/sessions-extra-homes.selftest.ts': 30,
 };
-const secondsOf = (t) => (t.kind === 'spec' ? SECONDS[path.posix.basename(t.entry, '.spec.mjs')] ?? 40 : SLOW[t.name] ?? 5);
+const secondsOf = (t) => (t.kind === 'spec' ? specSeconds(path.posix.basename(t.entry)) ?? 40 : SLOW[t.name] ?? 5);
 const COMMON = new Set(['spec', 'selftest', 'route', 'page', 'index', 'list', 'apps', 'control', 'plane', 'packages', 'scripts', 'test', 'data', 'pages', 'tests', 'components']);
 /** The words of a path that say what it is about: "components/tasks/TaskPanel.tsx" -> task, panel. */
 const words = (text) => new Set(text.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/s$/, '')));

@@ -1,36 +1,41 @@
-// The order and the parts of the browser specs (run.mjs, --shard <part>/<parts>). No dashboard and no browser involved.
+// The order and the parts of the browser specs (run.mjs, --shard <part>/<parts>), and which files run in pieces. No dashboard and no
+// browser involved.
 
 /**
  * Seconds each spec file took on CI; run.mjs prints them ("e2e: <file> took <n> s"). The longest start first and the parts of
  * --shard are filled by these, so a stale figure only makes the parts uneven. A file without one counts as a middle one, and a long
  * one then starts last, while the whole run waits for it: scripts/e2e-shard.selftest.mjs asks for an entry for every file.
  * A new table, by hand: shard-times.mjs beside this file.
+ *
+ * Several figures: the file runs in that many pieces (pieces.mjs), and these are their seconds. No part of the suite can end before its
+ * longest file, so scripts/e2e-shard.selftest.mjs asks for pieces, about 50 s each, where a file takes more than 90 s. To cut one, write
+ * its seconds divided by the pieces, as many times as there are pieces. Each step must then do without the ones before it.
  */
 export const SECONDS = {
-  "38-review-list": 310,
-  "42-project-own-tabs": 260,
-  "40-lab": 251,
-  "38-project-page": 243,
-  "46-server-away": 219,
-  "36-versions-list": 207,
-  "33-jobs-list": 176,
-  "36-missions-list": 151,
-  "33-feed": 149,
-  "39-task-panel": 120,
-  "20-ui-actions": 112,
-  "42-pack-pages": 109,
-  "30-tasks-list": 99,
-  "38-review-round": 92,
-  "37-library-list": 87,
-  "31-page-kit-record": 83,
-  "32-inbox-list": 83,
-  "12-inbound": 78,
-  "34-lessons-list": 73,
-  "36-health": 71,
-  "39-roadmap-page": 71,
-  "35-providers-list": 69,
-  "36-overview": 69,
-  "27-page-kit": 65,
+  "38-review-list": [71, 36, 43, 31, 70, 34, 43],
+  "42-project-own-tabs": [56, 40, 34, 67, 48, 27],
+  "40-lab": [39, 46, 56, 58, 32, 32],
+  "38-project-page": [65, 76, 36, 37, 37],
+  "46-server-away": [53, 41, 51, 34, 49],
+  "36-versions-list": [44, 34, 67, 41, 30],
+  "33-jobs-list": [45, 35, 33, 70],
+  "36-missions-list": [59, 31, 31, 36],
+  "33-feed": [43, 74, 37],
+  "39-task-panel": [46, 28, 51],
+  "20-ui-actions": [28, 57, 32],
+  "42-pack-pages": [37, 29, 49],
+  "30-tasks-list": [34, 68],
+  "38-review-round": [62, 33],
+  "37-library-list": [56, 34],
+  "31-page-kit-record": [58, 28],
+  "32-inbox-list": [46, 40],
+  "12-inbound": [48, 33],
+  "34-lessons-list": [33, 43],
+  "36-health": [46, 28],
+  "39-roadmap-page": [45, 29],
+  "36-overview": [43, 30],
+  "35-providers-list": [21, 51],
+  "27-page-kit": [48, 20],
   "33-ui-schedule": 59,
   "16-shell": 57,
   "42-sessions-list": 54,
@@ -104,11 +109,36 @@ export const SECONDS = {
   "41-lab-all-4": 1,
 };
 
-/** How long each file takes, by the figures; a file without one counts as a middle one. */
+/** "38-review-list.spec.mjs#2/7" is the second of seven pieces of that file: which file, and which piece (undefined for a whole file). */
+export const pieceOf = (name) => {
+  const [file, piece] = name.split("#");
+  return { file, piece };
+};
+
+const nameOf = (file) => file.replace(/\.spec\.mjs$/, "");
+
+/** How long a whole file takes, all its pieces together; undefined without a figure. */
+export const secondsOf = (file, seconds = SECONDS) => {
+  const figure = seconds[nameOf(file)];
+  return Array.isArray(figure) ? figure.reduce((a, b) => a + b, 0) : figure;
+};
+
+/** The files, each one with several figures as that many pieces. run.mjs starts each piece by itself, so they can run in several parts. */
+export function inPieces(files, seconds = SECONDS) {
+  return files.flatMap((file) => {
+    const figure = seconds[nameOf(file)];
+    return Array.isArray(figure) ? figure.map((_, i) => `${file}#${i + 1}/${figure.length}`) : [file];
+  });
+}
+
+/** How long each file or piece takes, by the figures; a file without one counts as a middle one. */
 function costs(seconds) {
-  const known = Object.values(seconds).sort((a, b) => a - b);
+  const known = Object.keys(seconds).map((name) => secondsOf(name, seconds)).sort((a, b) => a - b);
   const middle = known[Math.floor(known.length / 2)] ?? 1;
-  return (file) => seconds[file.replace(/\.spec\.mjs$/, "")] ?? middle;
+  return (name) => {
+    const { file, piece } = pieceOf(name);
+    return piece ? seconds[nameOf(file)][Number.parseInt(piece, 10) - 1] : secondsOf(file, seconds) ?? middle;
+  };
 }
 
 /** A copy of the files, the longest first; equal ones by name. */

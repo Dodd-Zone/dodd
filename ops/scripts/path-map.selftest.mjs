@@ -100,7 +100,7 @@ check('the map file is where the loader reads it', fs.existsSync(path.join(ROOT,
 // The one change of selection since: the files of the dashboard that decide which tests run select
 // every group, because a mistake in them would leave tests out unseen. The old map gave them the
 // dashboard's three groups. They are compared with that rule instead, one by one.
-const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs'];
+const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
 check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === OLD_GROUPS.join(' ')));
 const compared = tracked.filter((f) => !DECIDES.includes(f));
 const viaAdapter = disagreements(selectGroups, compared, runs);
