@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { runChosen } from './lib/ci-skip.mjs';
 import {
   DEFAULT_SUITE_TIMEOUT_MS,
   partEntries,
@@ -19,7 +20,7 @@ export { DEFAULT_SUITE_TIMEOUT_MS, suiteConcurrency, suiteTimeoutMs };
 // A plain name is a script beside this file, run with bare node. An object
 // runs `node <args>` in `cwd` (relative to this folder), for a package's
 // TypeScript self-test that needs its own node_modules (tsx).
-const suites = [
+export const SUITES = [
   // Heaviest flattened --part items first (ordered by measured solo part time).
   // Part 4 ends in 26-42 s on a runner; it hung to the 15 minute limit three times, so it gets 5 minutes.
   ...partEntries('upgrade-txn.selftest.mjs', [4], { timeoutMs: 5 * 60_000 }),
@@ -100,9 +101,9 @@ export function runSuites(list, opts = {}) {
  * Run `list` and return the exit code: 0 when every suite passed, 1 when one failed, and
  * 128 + the signal number when Ctrl-C (SIGINT, 130) or SIGTERM (143) stopped the run.
  */
-export function main(list = suites, opts = {}) {
-  const concurrency = opts.concurrency ?? (list === suites ? suiteConcurrency(process.env, { max: 8 }) : suiteConcurrency());
-  return runBatch(list, { label: 'ci-parallel-selftests', baseDir: here, concurrency, ...opts });
+export function main(list = SUITES, opts = {}) {
+  const concurrency = opts.concurrency ?? (list === SUITES ? suiteConcurrency(process.env, { max: 8 }) : suiteConcurrency());
+  return (list === SUITES ? runChosen : runBatch)(list, { label: 'ci-parallel-selftests', baseDir: here, concurrency, ...opts });
 }
 
 if (isMainModule(import.meta.url)) process.exitCode = await main();

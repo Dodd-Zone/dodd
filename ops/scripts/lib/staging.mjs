@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
 import { instanceValue } from '../../../packages/core-lib/src/linear-text.mjs';
 import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
+import { listenerPids } from './dashboard-ownership.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
 export const STAGING_PORT = 38473;
@@ -416,7 +417,7 @@ export function identifyListener({ pids, processes, record, port, workspace, rep
 
 /** Capture only local process metadata. Unavailable tools or access leave the
  * result unverified. Never print a process command line (it can contain secrets). */
-export function listenerProcesses(port, { platform = process.platform, run = execFileSync } = {}) {
+export function listenerProcesses(port, { platform = process.platform, run = execFileSync, linuxPids = listenerPids } = {}) {
   const read = (cmd, args) => run(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000, windowsHide: true }).trim();
   let pids = [];
   const processes = new Map();
@@ -440,8 +441,7 @@ export function listenerProcesses(port, { platform = process.platform, run = exe
       pids = data.pids;
       for (const row of data.processes) processes.set(row.pid, row);
     } else {
-      const listeners = read('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']);
-      pids = listeners.split(/\s+/).map(Number);
+      pids = platform === 'linux' ? linuxPids(port) : read('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']).split(/\s+/).map(Number);
       for (const line of read('ps', ['-axww', '-o', 'pid=,ppid=,command=']).split('\n')) {
         const row = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
         if (row) processes.set(Number(row[1]), { pid: Number(row[1]), ppid: Number(row[2]), cmd: row[3] });
