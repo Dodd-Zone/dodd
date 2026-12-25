@@ -132,6 +132,19 @@ export const isUndecided = (q: RoundQuestion) => !q.withdrawn && !q.answer;
 /** The round waits for the owner. */
 export const isRoundOpen = (r: Round) => !r.withdrawn && r.questions.some(isUndecided);
 
+/** When something of it was decided last: an answer, or a question taken back; null: nothing yet. */
+export function lastDecided(r: Round): string | null {
+  const times = [r.withdrawn?.at, ...r.questions.map((q) => q.withdrawn?.at ?? q.answer?.at)].filter((t) => t !== undefined);
+  return times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+}
+/** Since when it no longer waits, as far as that is known; null while it does. An answer that was changed keeps only its later time, so
+ *  the others tell: this may be too early, and never too late. */
+export function closedSince(r: Round): string | null {
+  if (isRoundOpen(r)) return null;
+  const firsts = r.questions.filter((q) => q.withdrawn || !q.answer?.changed);
+  return firsts.length ? lastDecided({ ...r, questions: firsts }) : r.created;
+}
+
 /** What is typed for a question and not sent yet. */
 export const draftOf = (q: RoundQuestion, drafts: RoundDrafts): RoundDraft | null => {
   const d = Object.hasOwn(drafts, q.id) ? drafts[q.id]! : null;

@@ -367,6 +367,16 @@ try {
     check("dodd_brief from the files says not every question could be read", shortBrief.includes(`Questions waiting for an answer: at least ${before.total} (not all could be read)`), shortBrief);
     rmSync(damaged);
 
+    const round = body(await call("round_ask", { title: "How version 2 starts", settles: "What comes first.", asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" }, questions: [{ question: "Ship it?", kind: "text" }, { question: "And its name?", kind: "text" }] }));
+    const roundBrief = await briefNow();
+    check("dodd_brief from the files names an open round of questions", roundBrief.includes(`Rounds of questions: 1\n- ${round.id} How version 2 starts (0 of 2 answered)`), roundBrief);
+    const asked = body(await call("activity_list", { area: "decision" }));
+    check("activity_list has a round among the questions", asked.events.some((e: any) => e.kind === "round.asked" && e.ref === round.id) && asked.events.every((e: any) => /^(decision|round)\./.test(e.kind)), JSON.stringify(asked).slice(0, 300));
+    const roundFile = join(questions, `${round.id}.json`);
+    writeFileSync(roundFile, "{");
+    check("dodd_brief says when a round can't be read", (await briefNow()).includes("Rounds of questions: unknown (they could not be read)."));
+    rmSync(roundFile);
+
     /** `fn` while the path may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
     const shut = async (path: string, fn: () => Promise<void>) => {
       const mode = fs.statSync(path).mode;

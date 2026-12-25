@@ -22,6 +22,8 @@ import { activationsFile, entryProblem, readActivationState, readProposals, read
 import { createProjectContextService } from "@dodd/project-context";
 import { projectResolver, readDecisions, taskResolver, type Decision, type Task } from "@dodd/tasks";
 import { feedbackTitle, getFeedback, readFeedback } from "@dodd/tasks/feedback";
+import { stateOf, type Round, type RoundQuestion } from "@dodd/tasks/round-model";
+import { getRound, readRounds, RoundError, roundFile } from "@dodd/tasks/rounds";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
@@ -36,7 +38,7 @@ import { readUpdate, restoreRefusal } from "@/lib/review-reader";
 import { restoreOffer } from "@/lib/review-state";
 import { visible } from "@/lib/unseen";
 import { dateInZone } from "@/lib/zone-time";
-import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, linkedRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, CURRENT_SET, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, linkedRow, outcomeRow, proposalRow, questionRow, roundRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -81,7 +83,7 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string | nul
   const row = buildReviewHistory(rows.filter((r) => r.id === id && (decidedAt === undefined || r.decidedAt === decidedAt)), [], { limit: 1 }).rows[0];
   if (!row) {
     // A reason that names another question or report says nothing about this one.
-    const reasons = unread.filter((u) => String(id).startsWith(`${u.source}:`) && !(/\b[QF]-\w/.test(u.reason) && !u.reason.includes(id.slice(id.indexOf(":") + 1)))).map((u) => u.reason);
+    const reasons = unread.filter((u) => String(id).startsWith(`${u.source}:`) && !(/\b[QRF]-\w/.test(u.reason) && !u.reason.includes(id.slice(id.indexOf(":") + 1)))).map((u) => u.reason);
     if (reasons.length) throw new Error(reasons.join(" "));
     return null;
   }
@@ -154,6 +156,13 @@ function asked(find: () => ReviewAskedBy | null): ReviewAskedBy | null {
   }
 }
 
+/** What became of one question of a round, line by line. The talk about it stands on the round's page. */
+function saidTo({ answer, withdrawn, ...q }: RoundQuestion): string {
+  if (withdrawn) return `Withdrawn: ${withdrawn.reason}`;
+  if (!answer) return stateOf(q) === "discussing" ? "Not answered yet, it is being discussed." : "Not answered yet.";
+  return [...(answer.choices ?? []), answer.text, answer.note && `Note: ${answer.note}`, answer.read ? "An agent has read this answer." : "No agent has read this answer yet."].filter(Boolean).join("\n");
+}
+
 /** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
 const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
   question: (ref, { title }) => {
@@ -170,6 +179,22 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
       summary: document(q.context),
       texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
     };
+  },
+  round: (ref) => {
+    let r: Round;
+    try {
+      r = getRound(STATE_ROOT, ref);
+    } catch (error) {
+      if (error instanceof RoundError && error.code === "missing") return GONE;
+      throw error;
+    }
+    let task: Task | undefined;
+    const askedBy = asked(() => {
+      if (r.asked_by.kind === "task") task = taskOf(r, taskStore().list(), taskResolver(taskStore()));
+      return askerOf(r, task, jobNames());
+    });
+    // The number keeps two questions with the same words apart.
+    return { askedBy, facts: [{ label: "Task", value: task?.title ?? null, href: askedBy?.href }], summary: document(r.settles), texts: r.questions.map((q) => ({ label: visible(`${q.id}. ${q.question}`), value: saidTo(q) })) };
   },
   candidate: (ref) => {
     const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
@@ -405,6 +430,15 @@ function readRecords(): Stored {
     for (const u of [...skipped, ...damaged]) {
       stored.watch.push(...answerFiles(u.id));
       stored.unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
+    }
+  });
+
+  read("round", "The rounds of questions can't be read.", () => {
+    const { rounds, unread: skipped } = readRounds(STATE_ROOT), resolveTask = taskResolver(store);
+    for (const r of rounds) add(roundRow(r, projectKey(r.project ?? (r.asked_by.kind === "task" ? taskOf(r, tasks, resolveTask)?.project : undefined))));
+    for (const u of skipped) {
+      stored.watch.push(roundFile(STATE_ROOT, u.id));
+      stored.unread.push({ source: "round", reason: `The round ${u.id} can't be shown: ${u.reason}` });
     }
   });
 

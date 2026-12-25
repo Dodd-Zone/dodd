@@ -14,6 +14,7 @@ import {
   isFeedReceipt, loadTaskSettings, noteTitleIn, projectResolver, readDecisions, sessionHref, statusWord,
   type Feed, type FeedAbout, type FeedDraft, type FeedNames, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSays, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
+import { readRounds } from "@dodd/tasks/rounds";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { deriveCard } from "@/lib/fs-utils";
@@ -338,8 +339,14 @@ function records(settings: () => Settings, unread: FeedUnread[], read: Read): { 
   const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t])));
   const questions = once("questions", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
-    if (skipped.length) cannot(unread, "questions", "A question can't be read, so some rows have no project.");
-    return new Map(decisions.map((d) => [d.id, d.task_id ?? (d.asked_by.kind === "task" ? d.asked_by.ref : null)]));
+    const rounds = readRounds(STATE_ROOT);
+    if (skipped.length || rounds.unread.length) cannot(unread, "questions", "A question can't be read, so some rows have no project.");
+    // A round can name its project itself.
+    const byTask = ({ asked_by: by }: { asked_by: { kind: string; ref: string } }) => (by.kind === "task" ? by.ref : null);
+    return new Map<string, { task: string | null; project?: string }>([
+      ...decisions.map((d) => [d.id, { task: d.task_id ?? byTask(d) }] as const),
+      ...rounds.rounds.map((r) => [r.id, { task: byTask(r), project: r.project }] as const),
+    ]);
   });
   const tracking = once("sessions", () => {
     const found = sessionTracking(listed() ?? []);
@@ -363,7 +370,10 @@ function records(settings: () => Settings, unread: FeedUnread[], read: Read): { 
     switch (kind) {
       case "task": return ofTask(ref);
       case "mission": return ofMission(ref);
-      case "question": return ofTask(questions()?.get(ref));
+      case "question": {
+        const asked = questions()?.get(ref);
+        return asked?.project ? canonical(asked.project) : ofTask(asked?.task);
+      }
       case "project": return canonical(ref);
       case "roadmap": {
         // getRoadmap doesn't throw for all it can't read: a damaged file comes back as `error`, on the roadmap or on a

@@ -5,7 +5,7 @@
 // the x-dodd-workspace header names the MCP server's own workspace.
 
 import { NextResponse } from "next/server";
-import { activeMissions, BRIEF_MAX_CHARS, buildBrief, BRIEF_WORKSPACE_HEADER, presenceNextActions, projectResolver, workspaceFingerprint } from "@dodd/tasks";
+import { activeMissions, BRIEF_MAX_CHARS, briefRounds, buildBrief, BRIEF_WORKSPACE_HEADER, presenceNextActions, projectResolver, workspaceFingerprint, type BriefInput } from "@dodd/tasks";
 import { taskStore } from "@/lib/data/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { roadmapsBriefLine } from "@dodd/roadmaps";
@@ -19,9 +19,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const ny = await loadNeedsYou();
-  const unread: ("tasks" | "decisions" | "missions")[] = [];
+  const unread: NonNullable<BriefInput["unread"]> = [];
   if (ny.tasks.status === "rejected") unread.push("tasks");
   if (ny.unchecked.includes("questions")) unread.push("decisions");
+  if (ny.unchecked.includes("rounds of questions")) unread.push("rounds");
   let missions: ReturnType<typeof activeMissions> = [];
   try {
     missions = activeMissions(CONTENT_ROOT);
@@ -43,6 +44,7 @@ export async function GET(req: Request) {
   const text = buildBrief({
     tasks: ny.tasks.status === "fulfilled" ? ny.tasks.value : [],
     decisions: ny.questions.status === "fulfilled" ? ny.questions.value : [],
+    rounds: ny.rounds.status === "fulfilled" ? briefRounds(ny.rounds.value.rounds) : [],
     missions,
     jobs:
       ny.jobs.status === "fulfilled"

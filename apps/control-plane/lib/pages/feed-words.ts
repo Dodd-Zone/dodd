@@ -109,6 +109,11 @@ export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, str
   // An old line that doesn't say whether it was answered or withdrawn: so neither does the sentence, nor its detail.
   "decision.closed": ({ title }) => [`Question ${quoted(title)} closed`],
   "decision.withdrawn": ({ title, detail }) => [`Withdrew ${quoted(title)}${after(detail)}`],
+  // The detail of a round is a number: how many questions, or which one.
+  "round.asked": ({ title, detail }) => [`Asked ${detail === "1" ? "1 question" : `${detail ?? "several"} questions`}: ${quoted(title)}`],
+  "round.sent": ({ title, detail }) => [`Replied to ${detail === "1" ? "1 question" : `${detail ?? "several"} questions`} of ${quoted(title)}`],
+  "round.replied": ({ title, detail }) => [`Replied to question ${detail ? `${detail} ` : ""}of ${quoted(title)}`],
+  "round.withdrawn": ({ title, detail }) => [`Withdrew ${detail ? `question ${detail} of ` : ""}${quoted(title)}`],
   "review.approved": ofReview("Approved"),
   "review.applied": ofReview("Applied"),
   "review.declined": ofReview("Declined"),

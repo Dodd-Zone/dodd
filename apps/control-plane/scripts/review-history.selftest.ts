@@ -310,7 +310,8 @@ async function main() {
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
-      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
+      "@dodd/tasks/round-model": ["Round", "RoundQuestion", "isUndecided", "lastDecided", "stateOf"], "@dodd/tasks/rounds": ["getRound", "readRounds", "RoundError", "roundFile"],
+      "@dodd/tasks/feedback": ["FeedbackReport","dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
       "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf", "taskOf"],"@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
@@ -394,6 +395,50 @@ async function main() {
     // An entry an older Dodd wrote records nothing: it is listed only while the source sends the row.
     put(".dodd/inbound/archive.json", { "feed:deploy-1": { archivedAt: DAY(12), activityAt: DAY(9) } });
     assert.deepEqual([await listed(), (await loadReviewHistory()).unread], [[], []]);
+    restore(clean);
+  });
+
+  await check("a round of questions is one row from its first answer on, with every question in its panel", async () => {
+    const clean = snapshot();
+    const by = { kind: "session", ref: "someone" }, q = (id: string, more: object = {}) => ({ id, question: "Which way?", kind: "one", options: [{ label: "Left" }, { label: "Right" }], ...more });
+    const round = (id: string, questions: object[], more: object = {}) => put(`.dodd/decisions/${id}.json`, { schema: 1, id, title: `About ${id}`, settles: "Which **way** it goes.", asked_by: by, created: DAY(1), questions, ...more });
+    const answer = (n: number, more: object = {}) => ({ answer: { choices: ["Left"], at: DAY(n), by: "me", ...more } }), taken = (n: number, who: string, reason: string) => ({ at: DAY(n), reason, by: who });
+    round("R-part00", [q("1", answer(4, { note: "For now", read: { at: DAY(5), by: "codex" } })), q("2", { withdrawn: taken(6, "agent", "Settled elsewhere") }), q("3"), q("4", { talk: [{ by: "me", text: "Why?", at: DAY(7) }] })], { project: "BB" });
+    round("R-task00", [q("1", { kind: "text", options: undefined, answer: { text: "My words", at: DAY(3), by: "me" } })], { asked_by: { kind: "task", ref: asking.id }, created: new Date().toISOString() });
+    round("R-dropped", [q("1", { withdrawn: taken(8, "me", "No longer needed") })], { withdrawn: taken(8, "me", "No longer needed") });
+    round("R-byagent", [q("1", { withdrawn: taken(2, "agent", "First") }), q("2", { withdrawn: taken(9, "agent", "Last") })]);
+    round("R-waits0", [q("1"), q("2", { withdrawn: taken(2, "agent", "Doubled") }), q("3", { talk: [{ by: "me", text: "Why?", at: DAY(3) }] })]);
+    const { rows, unread } = await loadReviewHistory({ kind: ["round"] });
+    assert.deepEqual(unread, []);
+    const page = (id: string) => ({ label: "Open its page", href: `/review/round/${id}` });
+    assert.deepEqual(rows.map((r) => [r.id, r.title, r.outcome, r.detail, r.decidedBy, r.decidedAt, r.project, r.target]), [
+      ["round:R-byagent", "About R-byagent", "withdrawn", "Last", "agent", DAY(9), null, page("R-byagent")],
+      ["round:R-dropped", "About R-dropped", "withdrawn", "No longer needed", "me", DAY(8), null, page("R-dropped")],
+      ["round:R-part00", "About R-part00", "answered", "1 of 4 answered, 1 withdrawn, 2 still open", "me", DAY(6), "BB", page("R-part00")],
+      ["round:R-task00", "About R-task00", "answered", "1 of 1 answered", "me", DAY(3), "AA", page("R-task00")],
+    ], "one that only waits, with a note or a question taken back, isn't decided");
+    const part = (await loadReviewHistoryItem("round:R-part00"))!;
+    assert.deepEqual([part.summary, part.gone, part.askedBy?.kind], ["Which **way** it goes.", null, "session"]);
+    assert.deepEqual(part.texts.map((t) => [t.label, t.value]), [
+      ["1. Which way?", "Left\nNote: For now\nAn agent has read this answer."], ["2. Which way?", "Withdrawn: Settled elsewhere"],
+      ["3. Which way?", "Not answered yet."], ["4. Which way?", "Not answered yet, it is being discussed."],
+    ]);
+    const ofTask = (await loadReviewHistoryItem("round:R-task00"))!;
+    assert.deepEqual([ofTask.texts[0]!.value, ofTask.facts.map((f) => f.value)], ["My words\nNo agent has read this answer yet.", ["Which port"]]);
+    const { renamedItem } = await import("../lib/pages/review-links");
+    const leads = (query: object) => renamedItem(new URLSearchParams({ item: "round:R-part00", ...query }));
+    assert.deepEqual([leads({}), leads({ tab: "history" })], ["/review/round/R-part00", null], "the history opens it in its panel");
+
+    // A damaged one is named, the others stay, and it is back once its file is repaired in place.
+    const file = at(".dodd/decisions/R-dropped.json"), kept = fs.readFileSync(file);
+    fs.writeFileSync(file, "{");
+    const broken = await loadReviewHistory({ kind: ["round"] });
+    assert.deepEqual([broken.rows.length, broken.unread], [3, [{ source: "round", reason: "The round R-dropped can't be shown: .dodd/decisions/R-dropped.json is damaged: it is no JSON." }]]);
+    await assert.rejects(loadReviewHistoryItem("round:R-dropped"), /R-dropped can't be shown/);
+    assert.equal(await loadReviewHistoryItem("round:R-nothing"), null, "a reason about another round says nothing about this one");
+    fs.writeFileSync(file, kept);
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 5_000));
+    assert.equal((await loadReviewHistory({ kind: ["round"] })).rows.length, 4);
     restore(clean);
   });
 

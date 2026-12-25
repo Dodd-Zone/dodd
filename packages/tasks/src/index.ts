@@ -112,8 +112,8 @@ export type { DeliveryResult, DeliveryStatus, DeliveryContext } from "./task-del
 export { recordActivity, readActivity, stateDirOf, withActivityActor, enterRequest } from "./activity.ts";
 export * from "./feed.ts";
 export type { ActivityEvent, ActivityQuery } from "./activity.ts";
-export { buildBrief, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
-export type { BriefInput, BriefJob, BriefMission, BriefNextAction } from "./brief.ts";
+export { buildBrief, briefRounds, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
+export type { BriefInput, BriefRound,BriefJob, BriefMission, BriefNextAction } from "./brief.ts";
 export { presenceNextActions, workspaceFingerprint, BRIEF_WORKSPACE_HEADER } from "./brief-next.ts";
 export {
   WORK_SCOPES,

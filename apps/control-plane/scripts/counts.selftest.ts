@@ -333,6 +333,19 @@ async function main() {
     const row = (key: string) => c.projects.find((p) => p.key === key)!;
     assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
+
+    // A round of questions is one item, until its last question was decided; the first time of an answer that was changed isn't kept.
+    const round = (id: string, questions: object[], more: object = {}) => put(`.dodd/decisions/${id}.json`, { schema: 1, id, title: "How it starts", settles: "The start.", project: "BB", asked_by: { kind: "session", ref: "someone" }, created: daysAgo(10), questions: questions.map((q, i) => ({ id: `${i + 1}`, question: "Which way?", kind: "text", ...q })), ...more });
+    const answered = (n: number, more: object = {}) => ({ answer: { text: "Left", at: daysAgo(n), by: "me", ...more } }), dropped = { at: daysAgo(6), reason: "No longer needed", by: "me" };
+    round("R-closed", [answered(8), answered(6), answered(2, { changed: true })]);
+    round("R-dismissed", [{ withdrawn: dropped }], { withdrawn: dropped });
+    const more = await counts();
+    assert.deepEqual(more.total.waiting.days.slice(0, -1).map((n, i) => n! - c.total.waiting.days[i]!), [0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0]);
+    assert.equal(more.projects.find((p) => p.key === "BB")!.decided, 2, "one that was dismissed without an answer decided nothing");
+    assert.equal(more.total.waiting.now, c.total.waiting.now);
+    round("R-closed", [answered(8), {}]);
+    assert.equal((await counts()).total.waiting.now, c.total.waiting.now! + 1, "it waits as long as one question does");
+    for (const id of ["R-closed", "R-dismissed"]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
   });
 
   await check("a pack's file that can't be read any more is named at once, also while its module is in use and the result was kept; so is its return", async () => {

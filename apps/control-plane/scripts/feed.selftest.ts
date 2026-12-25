@@ -136,6 +136,15 @@ async function main() {
     assert.equal(count("decision.withdrawn", question.id), 1);
   });
 
+  await check("a round of questions has the project it names, else the one of its task, and leads to its page", async () => {
+    const { askRound } = await import("@dodd/tasks/rounds"), task = store.create({ title: "Asks a round", project: "AA" });
+    const ask = (more: object) => askRound(stateDir, { title: "How it starts", settles: "The start.", questions: [{ question: "Which way?", kind: "text" }], ...more }).id;
+    const [named, byTask, neither] = [ask({ project: "BB", asked_by: { kind: "task", ref: task.id } }), ask({ asked_by: { kind: "task", ref: task.id } }), ask({ asked_by: { kind: "session", ref: "someone" } })];
+    const { rows } = await all({ type: ["review"] });
+    assert.deepEqual([named, byTask, neither].map((id) => { const r = rows.find((x) => x.ref === id)!; return [r.event, r.project, r.href]; }),
+      [["round.asked", "BB", `/review/round/${named}`], ["round.asked", "AA", `/review/round/${byTask}`], ["round.asked", null, `/review/round/${neither}`]]);
+  });
+
   const env = { ...process.env };
   const run = (args: string[]) => spawnSync(process.execPath, ["--import", "tsx", ...args], { cwd: path.join(ROOT, "services", "jobs"), env, encoding: "utf8", timeout: 60_000 });
   const service = (await import("../lib/jobs")).getJobsService();

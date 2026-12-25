@@ -6,8 +6,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BRIEF_MAX_CHARS, briefRounds, buildBrief } from "./brief.ts";
 import { readDecisions } from "./decisions.ts";
-import { countsOf, draftOf, isRoundOpen, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
+import { feedLogRows } from "./feed.ts";
+import { closedSince, countsOf, draftOf, isRoundOpen, lastDecided, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
 import { lookDigest, readDrafts, saveDraft, sendAnswers, takeRecommendations, undoRecommendations } from "./round-owner.ts";
 import { askRound, getRound, readAnswers, readRounds, replyInRound, RoundError, roundFile, withdrawFromRound } from "./rounds.ts";
 
@@ -201,6 +203,44 @@ try {
       spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "type", s, id, String(i + 1)], { stdio: ["ignore", "ignore", "inherit"], windowsHide: true }).on("exit", done);
     })));
     assert.deepEqual([codes, Object.keys(readDrafts(s, id)).sort()], [[0, 0, 0, 0, 0, 0], ["1", "2", "3", "4", "5", "6"]]);
+  }
+
+  { // Since when it no longer waits: never later than it was
+    const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T09:00:00.000Z`, by = "me" as const;
+    const of = (questions: object[], more: object = {}) => ({ ...getAsked, ...more, created: at(1), questions: questions.map((x, i) => ({ id: `${i + 1}`, question: "Which way?", kind: "text", ...x })) }) as Round;
+    const getAsked = askRound(fresh(), ASK), sent = (day: number, more: object = {}) => ({ answer: { text: "A", at: at(day), by, ...more } }), taken = { at: at(4), reason: "Settled", by };
+    const both = (r: Round) => [closedSince(r), lastDecided(r)];
+    assert.deepEqual(both(of([{}])), [null, null]);
+    assert.deepEqual(both(of([sent(3), {}])), [null, at(3)], "one question still waits");
+    assert.deepEqual(both(of([sent(3), { withdrawn: taken }])), [at(4), at(4)]);
+    assert.deepEqual(both(of([sent(3), sent(9, { changed: true })])), [at(3), at(9)], "when the changed one was sent first isn't kept");
+    assert.deepEqual(both(of([sent(9, { changed: true })])), [at(1), at(9)]);
+    assert.deepEqual(both(of([{ withdrawn: taken }], { withdrawn: taken })), [at(4), at(4)]);
+  }
+
+  { // The brief and the feed
+    const s = fresh(), r = askRound(s, { ...ASK, title: "Reading `list` app" }), done = askRound(s, ASK);
+    withdrawFromRound(s, done.id, { reason: "Settled", by: "agent" });
+    withdrawFromRound(s, r.id, { question: "4", reason: "Settled", by: "agent" });
+    typed(s, r.id, "1", { choices: ["A"] });
+    typed(s, r.id, "3", { text: "Typed only" });
+    sendAnswers(s, r.id, looked(s, r.id, "1"));
+    const open = briefRounds(readRounds(s).rounds);
+    assert.deepEqual(open, [{ id: r.id, title: r.title, answered: 1, total: 3 }], "what is typed and not sent isn't told");
+    const brief = (more: object) => buildBrief({ tasks: [], decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files", ...more });
+    assert.ok(brief({ rounds: open }).includes(`Rounds of questions: 1\n- ${r.id} Reading \`list\` app (1 of 3 answered)\n`));
+    assert.doesNotMatch(brief({ rounds: open }), /^Nothing\.$/m);
+    assert.match(brief({ rounds: open, unread: ["rounds"] }), /^Rounds of questions: at least 1 \(not all could be read\)$/m);
+    assert.match(brief({ unread: ["rounds"] }), /^Rounds of questions: unknown \(they could not be read\)\.$/m);
+    assert.doesNotMatch(brief({ unread: ["rounds"] }), /^Nothing\.$/m);
+    assert.match(brief({}), /^Nothing\.$/m);
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `R-made${i}00000000000000`.slice(0, 22), title: "Long title ".repeat(14), answered: 0, total: 30 }));
+    assert.ok(brief({ rounds: many }).length <= BRIEF_MAX_CHARS);
+
+    const log = readdirSync(join(s, "activity")).map((f) => readFileSync(join(s, "activity", f), "utf8")).join("\n");
+    const rows = feedLogRows(log).filter((x) => x.ref === r.id);
+    assert.deepEqual(rows.map((x) => [x.event, x.detail]).sort(), [["round.asked", "4"], ["round.sent", "1"], ["round.withdrawn", "4"]]);
+    for (const row of rows) assert.deepEqual([row.type, row.title, row.href, row.about], ["review", "Reading list app", `/review/round/${r.id}`, { kind: "question", ref: r.id }]);
   }
 
   { // No folder yet is no round; a folder that is none is a fault

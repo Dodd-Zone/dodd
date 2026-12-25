@@ -14,6 +14,7 @@ import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { readPresence } from "@dodd/core-lib/presence";
 import { harnessFits, resumeCommandFor } from "@dodd/tasks/session-agents";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
+import { readRounds } from "@dodd/tasks/rounds";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
 import { registerProjectContextTools } from "./project-context.ts";
 import { registerContentTools } from "./content-tools.ts";
@@ -65,6 +66,7 @@ import {
   deliverTaskAnswersFor,
   DecisionNotFoundError,
   readActivity,
+  briefRounds,
   buildBrief,
   presenceNextActions,
   sessionLogHarnesses,
@@ -653,7 +655,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       } catch {
         /* not running: build what the files can tell */
       }
-      const unread: ("tasks" | "decisions" | "missions")[] = [];
+      const unread: ("tasks" | "decisions" | "rounds" | "missions")[] = [];
       const read = <T>(source: typeof unread[number], load: () => T[]): T[] => {
         try {
           return load();
@@ -676,6 +678,11 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           const found = readDecisions(ws.stateDir, { open: true });
           if (found.unread.length) unread.push("decisions");
           return found.decisions;
+        }),
+        rounds: read("rounds", () => {
+          const found = readRounds(ws.stateDir);
+          if (found.unread.length) unread.push("rounds");
+          return briefRounds(found.rounds);
         }),
         missions: read("missions", () => activeMissions(ws.contentDir)),
         jobs: null,
@@ -710,7 +717,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     (a) =>
       guard(() => {
         const since = new Date(Date.now() - (a.days ?? 7) * 86_400_000).toISOString();
-        const kinds = a.area ? (a.area === "job" ? ["job.", "jobs."] : [`${a.area}.`]) : undefined;
+        const kinds = a.area ? (a.area === "job" ? ["job.", "jobs."] : a.area === "decision" ? ["decision.", "round."] : [`${a.area}.`]) : undefined;
         const events = readActivity(ws.stateDir, { since, kinds, limit: a.limit ?? 50 });
         return ok({ total: events.length, events });
       }),
