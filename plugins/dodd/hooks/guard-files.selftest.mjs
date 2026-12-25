@@ -95,6 +95,7 @@ try {
   row("a key that nobody knows", edit("packOverrides:", "packoverrides: { demo: { enabled: true } }\npackOverrides:"), "ask", "packoverrides");
   row("a setting of a pack in a project", edit("ghUser: sample }", "ghUser: sample, packs: { worktrees: { landing: ff-main } } }"), "ask", "landing", "take the protection off the folder");
   row("a folder that is no text", edit("    dirs:\n", "    dirs:\n      - { a: 1 }\n"), "ask", "dirs");
+  row("a clone that is no text", edit("    repos:\n", "    repos:\n      site: { base: 12 }\n"), "ask", "projects.APP.repos.site.base: 12");
 
   // ---------------------------------------------------------------- the protection of a checkout
   row("the clone of a repository that gets another folder", edit(at("clones/app"), at("clones/other")), "ask", "take the protection off the folder", at("clones/app").split("/").at(-1), "clones/other");
@@ -132,6 +133,10 @@ try {
   no("an edit without a text", edit("", "version: 1\n"));
   no("a call with two ways to change the file", ["Write", { file_path: MACHINE, content: FREE, old_string: "a", new_string: "b" }]);
   no("an edit that carries a whole text", ["Edit", { file_path: MACHINE, old_string: "# folders on this computer", new_string: "#", content: FREE }]);
+  no("an edit with a list of edits", ["Edit", { file_path: MACHINE, edits: [{ old_string: "# folders on this computer", new_string: "#" }] }]);
+  no("a list of edits without a list", ["MultiEdit", { file_path: MACHINE, old_string: "# folders on this computer", new_string: "#" }]);
+  no("more edits than anybody reads", ["MultiEdit", { file_path: MACHINE, edits: Array.from({ length: 9 }, (_, i) => ({ old_string: i ? `# ${i - 1}` : "# folders on this computer", new_string: `# ${i}` })) }]);
+  no("a text taken out, where a tool may take the end of its line as well", edit(" on this computer", ""));
   no("no text at all", ["Write", { file_path: MACHINE }]);
   no("another tool", ["NotebookEdit", { notebook_path: MACHINE, new_source: "x" }]);
   no("a file below it", write(FREE, `${MACHINE}/x`));
