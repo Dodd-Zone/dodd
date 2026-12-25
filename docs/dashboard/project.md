@@ -28,6 +28,7 @@ an `http:` address or a file isn't opened; the page says what to do.
 
 One form with one **Save**. `GET` and `PUT /api/projects/<KEY>/settings` work for a project with a `project.yaml` (`kind: "file"`) and for one that is only in the task settings
 (`kind: "settings"`); the form says which fields each can store, and a `revision` guards against changes made elsewhere (409).
+A comment on a line of `project.yaml` that you change can be lost.
 
 - **Folders on this computer:** `PATCH` with `{ revision, repo, add, remove }` changes `.dodd/machine.yaml`, not `project.yaml`.
 - **Branding:** `accent` colours markers and borders of the project's content only, never text or status. `logo` is a file in the project folder, not a link.
