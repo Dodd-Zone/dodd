@@ -360,6 +360,19 @@ fs.rmSync(pack);
   assert.equal(unreadable.status, 2);
   assert.match(unreadable.stdout, /^Starting Dodd\r?\n$/);
   assert.match(unreadable.stderr, /unreadable-workspace-config/);
+  assert.match(unreadable.stderr, /dodd\.config\.yaml can't be read, probably a typo in the YAML\. `dodd doctor` names the line\./);
+  // A typo never keeps anyone from stopping or seeing their own dashboard.
+  write(path.join(madeWs, 'dodd.config.yaml'), 'jobs: [\n');
+  for (const action of ['stop', 'status']) {
+    const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts/dodd.mjs'), action, '--ws', madeWs, '--port', String(made)], { encoding: 'utf8', env: process.env });
+    assert.match(r.stderr, /dodd\.config\.yaml can't be read/, action);
+    assert.doesNotMatch(r.stdout + r.stderr, /unreadable-workspace-config/, action);
+  }
+  // With a launch adapter named, the stock stop must not answer for it.
+  write(path.join(madeWs, 'dodd.config.yaml'), 'launch:\n  strategy: served\n bad: [\n');
+  const adapted = spawnSync(process.execPath, [path.join(root, 'ops/scripts/dodd.mjs'), 'stop', '--ws', madeWs, '--port', String(made)], { encoding: 'utf8', env: process.env });
+  assert.equal(adapted.status, 2, adapted.stdout + adapted.stderr);
+  assert.match(adapted.stderr, /unreadable-workspace-config/);
   write(path.join(madeWs, 'dodd.config.yaml'), goodConfig);
 
   // Anything but the exact declaration keeps the separate check, each one pinned as it is.
@@ -627,6 +640,7 @@ const receipt = path.join(ws, 'receipt');
 const failBuild = path.join(ws, 'fail-build');
 const blockUpgrade = path.join(ws, 'block-upgrade');
 const busyRollback = path.join(ws, 'busy-rollback');
+const holdIn = path.join(ws, 'hold-in');
 const reviewedPlan = 'fixture-plan';
 const layoutBlocker = 'pack fixture-pack is not in the versions layout';
 const asJS = JSON.stringify;
@@ -642,7 +656,21 @@ for (const [dir, version] of [[oldCore, '1.0.0'], [newCore, '2.0.0']]) {
 write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
   import fs from 'node:fs';
   import { flipLink } from './lib/versions.mjs';
-  if (process.argv.includes('--check')) {
+  // A step that takes long enough to be interrupted (the marker names it), and the recovery after it.
+  const txnJournal = (state) => { fs.mkdirSync(${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn'))}, { recursive: true }); fs.writeFileSync(${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn/journal.json'))}, JSON.stringify({ state })); };
+  const hold = (step, state) => {
+    if (!process.argv.includes(step) || !fs.existsSync(${asJS(holdIn)}) || fs.readFileSync(${asJS(holdIn)}, 'utf8') !== step) return;
+    txnJournal(state);
+    if (step === 'commit') flipLink(${asJS(coreLink)}, ${asJS(newCore)});
+    fs.appendFileSync(${asJS(trace)}, 'held:' + step + '\\n');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+  };
+  hold('prepare', 'preparing'); hold('commit', 'switching');
+  if (process.argv.includes('--recover')) {
+    flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
+    txnJournal('rolled-back');
+    fs.appendFileSync(${asJS(trace)}, 'recover\\n');
+  } else if (process.argv.includes('--check')) {
     const blockers = fs.existsSync(${asJS(blockUpgrade)}) ? [${asJS(layoutBlocker)}] : [];
     console.log(JSON.stringify({ core: { current: '1.0.0', target: '2.0.0' }, packs: [], layout: 'versions', blockers, planId: ${asJS(reviewedPlan)} }));
   } else if (process.argv.includes('prepare')) {
@@ -690,7 +718,10 @@ const fixtureContext = `
 write(path.join(module, 'adapter.mjs'), fixtureContext + `
   import net from 'node:net';
   fs.appendFileSync(${asJS(trace)}, args[0] + ':' + version + '\\n');
-  if (args[0] === 'check') {
+  if (args[0] === 'stop' && fs.existsSync(${asJS(holdIn)}) && fs.readFileSync(${asJS(holdIn)}, 'utf8') === 'stop') {
+    fs.appendFileSync(${asJS(trace)}, 'held:stop\\n');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+  } else if (args[0] === 'check') {
     const built = fs.readFileSync(${asJS(receipt)}, 'utf8');
     console.log(built === version ? 'ready' : 'receipt-stale');
     process.exitCode = built === version ? 0 : 1;
@@ -744,6 +775,22 @@ assert.equal(invalidPreview.status, 0, invalidPreview.stderr);
 assert.equal(JSON.parse(invalidPreview.stdout).plan.error,
   'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
 write(workspaceConfig, originalConfig);
+
+// A temp folder that can't be written (gone, or on a full disk): a plain sentence, and nothing is stopped.
+if (process.platform === 'win32') {
+  const gone = path.join(tmp, 'no such temp');
+  const noTemp = (...flags) => spawnSync(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags],
+    { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, TEMP: gone, TMP: gone } });
+  let r = noTemp('--check');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).plan.error, /the temp folder .* can't be written \(ENOENT\)/);
+  r = noTemp();
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /Not updated, the dashboard was not stopped: the temp folder .* can't be written \(ENOENT\)/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(readStatus().state, 'failed');
+  assert.equal(fs.existsSync(trace), false);
+}
 
 write(blockUpgrade, '');
 const blockedPreview = runUpdater('--check');
@@ -824,6 +871,42 @@ assert.equal(fr.status.state, 'rollback-incomplete');
 assert.match(fr.status.error, /the rollback left files a migration changed \(.*changed since the migration ran, so left alone: notes\.md\): restore them and run .* --recover --ws ".*" --yes, or keep them: .* --recover --ws ".*" --yes --keep-changes/);
 assert.ok(!fr.onNew, 'the previous release is the selection');
 
+// Ctrl+C ends the step that runs, not the update: before the switch nothing is stopped, after it the previous
+// release comes back and its dashboard starts. While the dashboard is being stopped it goes down all the same, so it
+// has to come back too. (Windows: the step has no console, so Ctrl+C never reaches it.)
+if (process.platform !== 'win32') {
+  fs.unlinkSync(failBuild);
+  for (const [step, state, expected] of [
+    ['prepare', 'failed', ['held:prepare', 'recover']],
+    ['stop', 'rolled-back', ['stop:1.0.0', 'held:stop', 'recover', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']],
+    ['commit', 'rolled-back', ['stop:1.0.0', 'held:commit', 'recover', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']],
+  ]) {
+    flipLink(coreLink, oldCore);
+    write(trace, '');
+    write(holdIn, step);
+    // The dashboard that was told to stop: it closes its port only after the signal.
+    const running = step === 'stop' ? net.createServer((socket) => socket.destroy()) : null;
+    if (running) await new Promise((resolve, reject) => { running.once('error', reject); running.listen(port, '127.0.0.1', resolve); });
+    // Its own process group, as in a terminal: the signal goes to the update and to the step.
+    const child = spawn(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port)], { cwd: tmp, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { out += data; });
+    const ended = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+    for (const end = Date.now() + 30000; !fs.readFileSync(trace, 'utf8').includes('held:') && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
+    process.kill(-child.pid, 'SIGINT');
+    if (running) setTimeout(() => running.close(), 1000);
+    assert.deepEqual(await ended, { code: 1, signal: null }, `${step}: ${out}`);
+    assert.deepEqual(readTrace(), expected, `${step}: ${out}`);
+    assert.equal(readStatus().state, state);
+    assert.match(out, step === 'prepare' ? /Not updated; the dashboard was not stopped: interrupted \(SIGINT\)/ : /Not updated: the update was rolled back: interrupted \(SIGINT\)/);
+    assert.ok(samePathOf(coreLink, oldCore), step);
+    fs.rmSync(path.join(ws, '.dodd/updates/txn'), { recursive: true, force: true });
+  }
+  fs.unlinkSync(holdIn);
+  write(failBuild, '');
+  await new Promise((r) => setTimeout(r, 2500)); // the fixture dashboard closes its port
+}
+
 flipLink(coreLink, oldCore);
 fs.unlinkSync(failBuild);
 write(trace, '');
@@ -836,6 +919,16 @@ assert.match(buildSuccess.stdout, /\nUpdated\.\n  changed: core 1\.0\.0 -> 2\.0\
 assert.ok(buildSuccess.stdout.includes(`core folder: ${fs.realpathSync.native(newCore)} (was ${fs.realpathSync.native(oldCore)})`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`log: ${readStatus().log}`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`roll back: dodd stop --port ${port}, then dodd rollback --yes --port ${port}, then dodd start --port ${port}`), buildSuccess.stdout);
+// A status file that can't be written (a full or read-only disk): the update still ends well and says so.
+flipLink(coreLink, oldCore);
+fs.rmSync(statusFile);
+fs.mkdirSync(path.join(statusFile, 'in-the-way'), { recursive: true });
+write(trace, '');
+const unwritten = runUpdater();
+fs.rmSync(statusFile, { recursive: true });
+assert.equal(unwritten.status, 0, unwritten.stdout + unwritten.stderr);
+assert.equal(readTrace().at(-1), 'start:2.0.0');
+assert.match(unwritten.stdout, /\nUpdated\.\n[^]*updates could not be written \(E\w+\): free some space or make it writable\. The log is not complete\./);
 assert.match(driftedUpdate.stdout, /Not updated, nothing was stopped: no plan: The upgrade plan changed after preflight/);
 // The Windows restart: a minimised window that closes with the dashboard (no start.bat cmd /k reopen).
 const updaterSource = fs.readFileSync(path.join(root, 'ops/scripts/update.mjs'), 'utf8');

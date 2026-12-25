@@ -37,7 +37,8 @@ dodd start --background
 **Update now** on System > Versions and updates does the same as `dodd update`. [shipping.md](shipping.md#upgrading) tells what happens inside.
 
 - **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
-- **The dashboard on another port:** give `dodd rollback` the same `--port <n>`. Without it only 38472 is checked, and the folders are switched under a running dashboard.
+- **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
+  One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills.
@@ -168,18 +169,19 @@ not help when install scripts are ignored.
 - Another Dodd: `dodd stop`, or use another port with `dodd start --port <n>`.
 - Another program: find it with `netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere.
 
-### Every `dodd` command says `unreadable-workspace-config`
+### A `dodd` command says `unreadable-workspace-config`
 
-`dodd.config.yaml` has a mistake, often in the spaces at the start of a line. `dodd doctor` names the line. Repair it first: `dodd stop` and `dodd rollback` don't work
-before that.
+`dodd.config.yaml` has a mistake, often in the spaces at the start of a line. `dodd doctor` names the line. `dodd stop`,
+`dodd status` and `dodd rollback` work all the same; the others wait until it is repaired. So do `stop` and
+`status` where a pack's launch adapter starts Dodd.
 
 ### An update stopped halfway, or the next one says `txn-pending`
 
-In the core's folder (`<org>/dodd-core`), with Dodd stopped (`dodd stop`):
+`dodd doctor` names the unfinished update and prints the command. With Dodd stopped (`dodd stop`), from any folder:
 
 ```sh
-node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
-node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # goes back to the version before
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # goes back to the version before
 dodd start --background
 ```
 
