@@ -224,6 +224,21 @@ flow("review.round.row", both, async ({ page, go }) => {
   assert.equal(await page.locator(".dodd-row").filter({ hasText: title }).count(), 0);
 });
 
+flow("review.round.history", both, async ({ page, go }) => {
+  const { id, url } = round();
+  editRound(ws, answer(1, "In the browser"), id);
+  const panel = page.locator(".dodd-panel");
+  await go(`${dashboard.base}/review?tab=history&item=${encodeURIComponent(`round:${id}`)}`);
+  await panel.getByText("In the browser").first().waitFor();
+  await panel.getByText("No agent has read this answer yet.").first().waitFor();
+  await panel.getByText("Not answered yet.").first().waitFor();
+  assert.match(page.url(), /tab=history/, "it opens in the history and not on its page");
+  await expectNotClipped(page);
+  await settled(page);
+  await panel.getByRole("link", { name: "Open its page" }).first().click();
+  await page.waitForURL(url);
+});
+
 flow("review.round.widths", { server: "empty", kinds: ["low"] }, async ({ page, go }) => {
   const { id, url } = round(TYPED);
   editRound(ws, answer(1, "In the browser"), id);

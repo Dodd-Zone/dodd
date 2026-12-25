@@ -64,7 +64,8 @@ load. A store that can't be read is named in `unread`.
   line says "dashboard" for the page and for a script that called the same address, and the question doesn't say who.
 - **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
   feedback report that was kept or rejected (`feedback.*`, without a word of it, and of a rejected one without its id), a
-  question that was withdrawn (`decision.withdrawn`), a job switched off (`job.disabled`; an older Dodd shows both
+  question that was withdrawn (`decision.withdrawn`), a round of questions that was asked, sent, replied to or withdrawn
+  (`round.*`, with its title and a number, never an answer), a job switched off (`job.disabled`; an older Dodd shows both
   as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
 - **Names.** `title` is what the record is called now: "ATLAS-7 Its title" for a task, the title of a mission or a note.

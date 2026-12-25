@@ -665,6 +665,9 @@ An agent asks with `round_ask`. You find the round as one row in Review and answ
 - "Take all recommendations" fills only questions that have no answer, no draft of one and nothing to discuss.
 - Only you answer. The tools can ask, read, reply and withdraw; none of them can answer, send or see a draft.
 - At most 20 rounds wait at a time. Nothing wakes an agent when you send: it reads the answers when its session goes on.
+- `dodd_brief` names each round that waits, with how many of its questions are answered. What you typed and haven't sent isn't
+  counted there, because an agent reads the brief. A round that can't be read makes the number "at least".
+- `activity_list` and the Feed say that a round was asked, sent, replied to or withdrawn: its title and a number, never an answer or a note.
 
 ## Code work fields and PR drift
 

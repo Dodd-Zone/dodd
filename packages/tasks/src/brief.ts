@@ -247,7 +247,7 @@ function renderBody(input: BriefInput, c: Caps): string {
       for (const n of others.slice(0, c.others)) L.push(`- ${clip(n.title, 50)}: ${clip(n.reason, 60)}`);
       if (others.length > c.others) L.push(`- and ${others.length - c.others} more`);
     }
-    if (!others.length && !questions.length && !short && !rounds.length && !roundsShort &&!input.notChecked?.length) L.push("Nothing.");
+    if (!others.length && !questions.length && !short && !rounds.length && !roundsShort && !input.notChecked?.length) L.push("Nothing.");
   }
   if (input.notChecked?.length) L.push(`Not checked: ${clip(input.notChecked.join(", "), 400)}.`);
 
