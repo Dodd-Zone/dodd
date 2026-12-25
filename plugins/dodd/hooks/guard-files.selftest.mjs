@@ -1,5 +1,5 @@
-// What Edit and Write may change in this computer's registry and in the switches of Dodd's hooks (guard-files.mjs): the
-// folders of a project pass, everything else is one question that tells the whole change, and what isn't certain is
+// What Edit and Write may change in this computer's registry (guard-files.mjs): the folders of a project pass, everything
+// else is one question that tells the whole change, and what isn't certain is refused. The switches of Dodd's hooks stay
 // refused. Made-up names only, in a temporary workspace; no call is run.
 //
 //   node plugins/dodd/hooks/guard-files.selftest.mjs
@@ -8,8 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { runLessons } from "./lessons-hook.mjs";
 
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-files-")));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-files-")));
 const ws = path.join(root, "org", "ws");
+if (/[\\/]\./.test(root)) throw new Error(`The temporary folder is below a folder that begins with a dot, where the guard refuses these changes. Set another one (TMP, TMPDIR): ${root}`);
 const slash = (p) => p.replace(/\\/g, "/");
 const at = (...parts) => slash(path.join(root, ...parts));
 const ENV = { ...process.env, DODD_HOME: ws, JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_PROTECTED_PATHS: "", DODD_PROTECTED_BRANCHES: "",
@@ -171,33 +172,29 @@ try {
   fs.rmSync(MACHINE, { force: true });
   put("org/ws/.dodd/machine.yaml", BEFORE);
   fs.symlinkSync(path.join(ws, ".dodd"), path.join(ws, "state"), "junction");
-  row("the folder by another name: the same rules", write(BEFORE.replace("false", "true"), path.join(ws, "state", "machine.yaml")), "ask", "turn the pack demo on");
+  fs.mkdirSync(path.join(ws, ".claude"), { recursive: true });
+  fs.symlinkSync(path.join(ws, ".dodd"), path.join(ws, ".claude", "state"), "junction");
+  // Only the file's own full path: there the question surely reaches the user.
+  for (const [name, file] of [["a link", path.join(ws, "state", "machine.yaml")], ["a link in a harness's own folder", path.join(ws, ".claude", "state", "machine.yaml")], ["a way round", `${ws}${path.sep}content${path.sep}..${path.sep}.dodd${path.sep}machine.yaml`], ["a relative path", ".dodd/machine.yaml"]])
+    for (const [what, content] of [["a folder", FREE], ["the pack switch", BEFORE.replace("false", "true")]]) no(`${what} through ${name}`, write(content, file));
+  if (process.platform === "win32") for (const [name, file] of [["slashes", slash(MACHINE)], ["capitals", MACHINE.toUpperCase()]]) row(`the same path with ${name}`, write(BEFORE.replace("false", "true"), file), "ask", "turn the pack demo on");
+  if (process.platform === "win32") no("the long form of the path", write(FREE, `\\\\?\\${MACHINE}`));
+  {
+    // A workspace below a folder that a harness treats in its own way.
+    const inner = put("org/.claude/ws/.dodd/machine.yaml", BEFORE), home = path.join(root, "org", ".claude", "ws");
+    put("org/.claude/ws/dodd.config.yaml", "{}\n");
+    put("org/.claude/ws/content/a.md", "x");
+    const out = runLessons("tool", { session_id: "gf", cwd: home, tool_name: "Write", tool_input: { file_path: inner, content: FREE } }, { env: { ...ENV, DODD_HOME: home }, guardsOnly: true })?.hookSpecificOutput;
+    check("a workspace in such a folder: refused", out?.permissionDecision === "deny", JSON.stringify(out));
+  }
 
-  // ---------------------------------------------------------------- the switches of the hooks
-  const SETTINGS = JSON.stringify({ model: "x", env: { DODD_LESSONS: "1", OTHER_KEY: "made-up-value" }, enabledPlugins: { "dodd@dodd": true, "other@x": true }, hooks: { Stop: [{ hooks: [{ type: "command", command: "node dodd-stop.mjs" }] }] } }, null, 2);
+  // ---------------------------------------------------------------- the switches of the hooks stay the user's own
+  const SETTINGS = JSON.stringify({ model: "x", enabledPlugins: { "dodd@dodd": true } }, null, 2);
   const settings = put("claude-home/settings.json", SETTINGS);
-  const set = (old_string, new_string, file_path = settings) => ["Edit", { file_path, old_string, new_string }];
-  const off = row("Dodd's plugin off", set('"dodd@dodd": true', '"dodd@dodd": false'), "ask", "Dodd asks the user: turn the plugin dodd@dodd off?", "settings.json", "(code ");
-  check("the question names nothing else that stands in the settings", !/made-up-value|OTHER_KEY|other@x/.test(off), off);
-  row("every hook off, beside another setting", set('"model": "x"', '"model": "y",\n  "disableAllHooks": true'), "ask", "switch every hook off");
-  row("a variable of Dodd", set('"DODD_LESSONS": "1"', '"DODD_LESSONS": "0"'), "ask", 'change the env entry DODD_LESSONS: 0');
-  row("the plugin's line goes", set('    "dodd@dodd": true,\n', ""), "ask", "turn the plugin dodd@dodd off");
-  row("a hook of Dodd that runs something else", set("node dodd-stop.mjs", "node dodd-other.mjs"), "ask", "change the hooks entry Stop", "dodd-other.mjs");
-  row("a hook of Dodd that goes", write(SETTINGS.replace(/,\s*"hooks"[^]*$/, "\n}"), settings), "ask", "remove the hooks entry Stop");
-  row("a new project that switches every hook off", write('{"disableAllHooks":true}', path.join(root, "project", ".claude", "settings.json")), "ask", "switch every hook off");
-  row("another setting stays free", set('"model": "x"', '"model": "y"'), "pass");
-  // No question shows a secret: a variable is told by its name, and in other places only the secret is left out.
-  const SECRET = "ghp_" + "aB3dE5fG7hI9".repeat(3), kept = (name, call, ...words) => check(name, !row(`${name}: asked`, call, "ask", ...words).includes(SECRET));
-  kept("a variable that looks like a key", set('"DODD_LESSONS": "1"', `"DODD_LESSONS": "${SECRET}"`), "change the env entry DODD_LESSONS (its value isn't shown here)");
-  row("a variable whose name says that it is secret", set('"DODD_LESSONS": "1"', '"DODD_LESSONS": "1", "DODD_API_KEY": "short"'), "ask", "add the env entry DODD_API_KEY (its value isn't shown here)");
-  row("a long variable", set('"DODD_LESSONS": "1"', `"DODD_LESSONS": "${"long words ".repeat(12)}"`), "ask", "DODD_LESSONS (its value isn't shown here)");
-  kept("a key in the command of a hook", set("node dodd-stop.mjs", `node dodd-stop.mjs --token ${SECRET}`), "change the hooks entry Stop");
-  kept("a key in the registry", edit("packOverrides:", `providers: { http: { feed: { key: ${SECRET} } } }\npackOverrides:`), "add providers.http.feed.key: ");
-  const never = (name, call) => row(name, call, "deny", "Dodd: this part of the settings switches Dodd's hooks on.");
-  never("settings that can't be read afterwards", write("{", settings));
-  never("an edit whose text isn't there", set('"dodd@dodd":true', '"dodd@dodd":false'));
-  never("a hook too long for a question", set("node dodd-stop.mjs", `node dodd-${"x".repeat(800)}.mjs`));
-  for (const harness of ["codex", "antigravity"]) check(`${harness}: the switch is refused and names the way`, /^deny.*do this step in a Claude thread/.test(Object.values(answer(...set('"dodd@dodd": true', '"dodd@dodd": false'), harness)).join(" ")));
+  for (const file of [settings, put("org/ws/.claude/settings.json", SETTINGS), put("project/.claude/settings.local.json", SETTINGS)]) for (const [name, call] of [
+    ["an Edit", ["Edit", { file_path: file, old_string: '"dodd@dodd": true', new_string: '"dodd@dodd": false' }]], ["a Write", ["Write", { file_path: file, content: '{"disableAllHooks":true}' }]],
+  ]) row(`${name} of the switches of Dodd's hooks in ${path.relative(root, file)}`, call, "deny", "only the user changes it");
+  row("another setting stays free", ["Edit", { file_path: settings, old_string: '"model": "x"', new_string: '"model": "y"' }], "pass");
 
   // ---------------------------------------------------------------- one question is one call
   const code = (call) => /\(code ([0-9a-f]{12})\)/.exec(answer(...call).reason)?.[1];

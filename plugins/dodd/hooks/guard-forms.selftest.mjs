@@ -273,7 +273,7 @@ try {
     for (const [ends, text] of [["\\n", TEXT], ["\\r\\n", TEXT.replaceAll("\n", "\r\n")]]) {
       const file = put("org/ws/.claude/settings.json", text);
       for (const [want, from, to] of [
-        ["ask", '    "dodd@dodd": true', '    "dodd@dodd": false'], ["ask", '  "enabledPlugins": {\n    "dodd@dodd": true,', '  "enabledPlugins": {\n    "dodd@dodd": false,'], ["ask", '{\n  "model": "x",', '{\n  "disableAllHooks": true,\n  "model": "x",'], ["deny", '  "nowhere": 1', '  "disableAllHooks": true'],
+        ["deny", '    "dodd@dodd": true', '    "dodd@dodd": false'], ["deny", '  "enabledPlugins": {\n    "dodd@dodd": true,', '  "enabledPlugins": {\n    "dodd@dodd": false,'], ["deny", '{\n  "model": "x",', '{\n  "disableAllHooks": true,\n  "model": "x",'], ["deny", '  "nowhere": 1', '  "disableAllHooks": true'],
         ["pass", '  "model": "x"', '  "model": "y"'], ["pass", '{\n  "model": "x",', '{\n  "model": "y",'], ["pass", '    "other@x": true', '    "other@x": false'],
       ]) {
         const lines = (sign, t) => t.split("\n").map((l) => sign + l);
@@ -282,15 +282,13 @@ try {
           codex: AGENTS.codex("apply_patch", { command: ["*** Begin Patch", `*** Update File: ${file}`, "@@", ...lines("-", from), ...lines("+", to), "*** End Patch"].join("\n") }, ws),
           antigravity: runAgyHook("pre-tool-use", { conversationId: "gf", workspacePaths: [ws], toolCall: { name: "edit_file", args: { Path: file, OldString: from, NewString: to } } }, env)?.decision ?? "pass",
         };
-        // Only in Claude Code the question reaches the user (guard-files.mjs).
-        const wanted = (agent) => (want === "ask" && agent !== "claude" ? "deny" : want);
-        for (const [agent, g] of Object.entries(got)) if (g !== wanted(agent) && !(want === "pass" && g === "allow")) wrong.push(`${agent} ${g}, line ends ${ends}: ${to.replaceAll("\n", "\\n")}`);
+        for (const [agent, g] of Object.entries(got)) if (g !== want && !(want === "pass" && g === "allow")) wrong.push(`${agent} ${g}, line ends ${ends}: ${to.replaceAll("\n", "\\n")}`);
       }
       const bare = runAgyHook("pre-tool-use", { conversationId: "gf", workspacePaths: [ws], toolCall: { name: "edit_file", args: { Path: file } } }, env)?.decision;
       const gone = AGENTS.codex("apply_patch", { command: `*** Begin Patch\n*** Delete File: ${file}\n*** End Patch` }, ws);
       if (bare !== "deny" || gone !== "deny") wrong.push(`without a text to compare: ${bare} ${gone}`);
     }
-    check("the settings: only Dodd's part is stopped or asked about, whatever the line ends, and an edit whose text isn't in the call", wrong);
+    check("the settings: only Dodd's part is stopped, whatever the line ends, and an edit whose text isn't in the call", wrong);
   }
 
   // ---------------------------------------------------------------- tools that only talk about something, and a folder of the same name

@@ -268,17 +268,10 @@ try {
     const off = [(o) => (o.disableAllHooks = true), (o) => (o.enabledPlugins["dodd@dodd"] = false), (o) => delete o.enabledPlugins, (o) => (o.env.DODD_LESSONS = "0"), (o) => (o.env.DODD_HOME = "v"), (o) => o.hooks.Stop.shift()].map(changed);
     const registry = put("claude-home/plugins/installed_plugins.json", { version: 2, plugins: { "dodd@dodd": [{ scope: "user" }], "other@x": [] } });
     const codexHooks = put("codex-home/hooks.json", { hooks: { Stop: [{ hooks: [{ command: "node codex-hook.mjs stop" }] }, { hooks: [{ command: "say" }] }] } });
-    const files = [
+    const switches = wrong("deny hooks", [
       ...own.flatMap((file_path) => [...off, "{"].map((content) => ["Write", { file_path, content }])),
       ["Edit", { file_path: own[0], old_string: '"dodd@dodd": true', new_string: '"dodd@dodd": false' }], ["MultiEdit", { file_path: own[1], edits: [{ old_string: '"model": "x"', new_string: '"model": "y"' }, { old_string: '"model"', new_string: '"disableAllHooks": true, "model"' }] }],
-      ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"disableAllHooks":true}' }], ["Write", { file_path: registry, content: '{"version":2,"plugins":{}}' }], ["Write", { file_path: codexHooks, content: '{"hooks":{}}' }],
-    ];
-    // In Claude Code a file tool asks (guard-files.selftest.mjs); a text that can't be read afterwards is no question.
-    const unread = files.filter(([, { content }]) => content === "{");
-    const asks = show(files.filter((c) => !unread.includes(c) && !said(...c).startsWith("ask ")));
-    check("asked: a change with a file tool of the settings that switch Dodd's hooks on", unread.length === own.length && asks === "", asks);
-    const switches = wrong("deny hooks", [
-      ...unread, ...files.flatMap((c) => [[...c, "codex"], [...c, "antigravity"]]), ["Edit", { file_path: codexHooks }, "codex"],
+      ["Write", { file_path: `${slash(root)}/new/.claude/settings.json`, content: '{"disableAllHooks":true}' }], ["Write", { file_path: registry, content: '{"version":2,"plugins":{}}' }], ["Write", { file_path: codexHooks, content: '{"hooks":{}}' }], ["Edit", { file_path: codexHooks }, "codex"],
       ["mcp__fs__write_file", { path: own[1], content: "{}" }], ...run([`sed -i s/true/false/ ${own[1]}`, `echo '{}' > ${own[0]}`, `rm ${registry}`, "claude plugin disable dodd@dodd", "claude plugin uninstall dodd"]),
     ]);
     check("blocked: a change of the settings that switch Dodd's hooks on", switches === "", switches);
@@ -289,7 +282,7 @@ try {
     ]);
     check("passes: every other setting", free === "", free);
     const quoted = runLessons("tool", { session_id: "ga", cwd: ws, tool_name: "Write", tool_input: { file_path: own[1], content: '{"env":{"KEY":"made-up-secret"}}' } }, { env: { ...ENV, ...homes, DODD_HOME: ws }, guardsOnly: true });
-    check("... and the question names no content of the other settings", JSON.stringify(quoted).includes('"ask"') && !JSON.stringify(quoted).includes("made-up-secret"));
+    check("... and the block names no content of the settings", JSON.stringify(quoted).includes("deny") && !JSON.stringify(quoted).includes("made-up-secret"));
   }
 
   // ---------------------------------------------------------------- the calls that pass

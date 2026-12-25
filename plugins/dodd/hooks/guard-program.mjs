@@ -80,7 +80,7 @@ export function programKind(file, { ws, env, look, whole = false }) {
 }
 
 /** Dodd's part of a settings file as one text, or null when the file can't be read as JSON. */
-export function doddPart(text) {
+function doddPart(text) {
   let all;
   try {
     all = JSON.parse(text.replace(/^﻿/, "") || "{}");

@@ -1543,7 +1543,7 @@ function checkCall(input, ws, cwd, env, lessons) {
   if (!first) return { matched, builtin: null };
   // A file tool writes one file, and a file has one reason.
   if (FILE_TOOLS.test(tool)) {
-    const changes = changesOf(first.kind, tool, guarded, cwd, ws, env);
+    const changes = first.kind === "registry" ? changesOf(tool, guarded, ws, env) : null;
     return { matched, builtin: !changes ? { hits: [first] } : changes.length ? { ask: first.kind, changes } : null };
   }
   if (SHELL_TOOLS.test(tool)) {
@@ -1558,14 +1558,14 @@ function checkCall(input, ws, cwd, env, lessons) {
 }
 
 /**
- * What a file tool changes in this computer's registry or in the switches of the hooks (guard-files.mjs, loaded only for
- * them), or null: the call is refused. Only in Claude Code, where a question reaches the user and the call has the whole
- * change in it.
+ * What a file tool changes in this computer's registry (guard-files.mjs, loaded only for it), or null: the call is refused.
+ * Only in Claude Code, where the question reaches the user and the call has the whole change in it. The settings that
+ * switch the hooks on stay the user's own.
  */
-function changesOf(kind, tool, input, cwd, ws, env) {
-  if ((kind !== "registry" && kind !== "hooks") || (env.DODD_HARNESS || "claude-code") !== "claude-code") return null;
+function changesOf(tool, input, ws, env) {
+  if ((env.DODD_HARNESS || "claude-code") !== "claude-code") return null;
   try {
-    return createRequire(import.meta.url)("./guard-files.mjs").fileChange(kind, tool, input, path.resolve(cwd, filePath(input)), ws);
+    return createRequire(import.meta.url)("./guard-files.mjs").fileChange(tool, input, filePath(input), ws);
   } catch {
     return null;
   }

@@ -810,5 +810,22 @@ try {
     fails(() => set.service.applyUpdate({ project: "AA", proposalId: same.id, reviewedDigest: same.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
     assert.equal(set.service.applyUpdate({ project: "AA", proposalId: same.id, reviewedDigest: same.revisionSetDigest, confirmed: true }).status, "applied");
   });
+  test("a file with rules for agents waits for the owner, alone and in a set", () => {
+    for (const [i, rel] of ["projects/atlas/AGENTS.md", "projects/atlas/claude.local.md", "projects/atlas/GEMINI.md", "projects/atlas/tool/SKILL.md", "vault/lessons/verify/README.md", "projects/atlas/rules/style.md"].entries()) {
+      const f = fixture(), file = f.put(`content/${rel}`, "Old rule.\n");
+      f.registry.sources.push({ id: `rule-${i}`, path: rel, owner: "AA" }); f.save();
+      const change = { sourceId: `rule-${i}`, expectedDigest: hash("Old rule.\n"), text: "New rule.\n" };
+      const p = f.service.proposeUpdate({ project: "AA", ...change, reason: "The rule changed." }), scope = { project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true };
+      fails(() => f.service.applyUpdate({ ...scope, decidedBy: "agent" }), "update_unavailable");
+      const set = f.service.proposeRelatedUpdate({ project: "AA", files: [change, { sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "New notes.\n" }], reason: "Both." });
+      for (const apply of [f.service.applyUpdate, f.service.applyRelatedUpdate]) fails(() => apply({ project: "AA", proposalId: set.id, reviewedDigest: set.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_unavailable");
+      assert.deepEqual([fs.readFileSync(file, "utf8"), f.service.getUpdate(scope).status], ["Old rule.\n", "proposed"], rel);
+      assert.equal(f.service.applyUpdate(scope).status, "applied", "the owner's click");
+    }
+    const f = fixture(); f.put("content/projects/atlas/agents-overview.md", "Old.\n");
+    f.registry.sources.push({ id: "overview", path: "projects/atlas/agents-overview.md", owner: "AA" }); f.save();
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "overview", expectedDigest: hash("Old.\n"), text: "New.\n", reason: "A document about agents is no rule." });
+    assert.equal(f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, decidedBy: "agent" }).status, "applied");
+  });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

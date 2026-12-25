@@ -93,7 +93,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 ### 6. Draft knowledge corrections
 
 - **For each statement in a project source or a shared source that is now wrong,** draft the exact old text (unique in its file) and the new text, with the reason.
-- **The knowledge-update flow** (`knowledge_propose_update`) takes one changed block per proposal. With `apply: true` a correction that a check proves is in place at once; without it, it waits in Review for the user. Once one proposal for a source is applied, every other pending one for it conflicts.
+- **The knowledge-update flow** (`knowledge_propose_update`) takes one changed block per proposal. With `apply: true` a correction that a check proves is in place at once; without it, and always for files with rules, it waits in Review for the user. Once one proposal for a source is applied, every other pending one for it conflicts.
 - **So:** propose small sources one update each. For a large registry with many corrections, ask the user whether to edit it directly, reviewed as one git diff.
 - **Treat old session summaries as records.** Correct one only when it states a current instruction that is wrong.
 - **Registry and tags:** propose `project-context.yaml` changes (purposes, sharing, relationships) and `project:` tags for untagged content in the report.

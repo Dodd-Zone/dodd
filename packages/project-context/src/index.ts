@@ -27,6 +27,8 @@ const MAX_REGISTRY_BYTES = 256 * 1024;
 // Tasks have their own tools and are never a knowledge area.
 export const DEFAULT_AREAS = ["projects", "missions", "vault", "ops-runs"];
 const NEVER_AREAS = new Set(["tasks"]);
+/** Files that tell agents what to do: the user decides about their text, also when an agent corrects it. */
+const RULE_FILE = /(?:^|[\\/])(?:(?:agents|claude|gemini)(?:\.[\w-]+)*\.(?:md|txt)|skill\.md|(?:lessons|skills|rules|agents|commands|prompts)[\\/].+)$/i;
 const MAX_DISCOVERED = 2000;
 const ROOT_FILES = 100;
 const ROOT_DISCOVERY_BYTES = 128 * 1024;
@@ -1543,15 +1545,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       try { return !!id && !!declineOf(id, shownAs(record)) && JSON.stringify(pathsOf(storedRecord({ key: record.project }, id))) === files; } catch { return false; } // another text
     });
   }
+  /** What an agent leaves to the owner, also in its own proposal: files with rules for agents, and a text that was declined. */
+  function refuseAgent(record: z.infer<typeof Proposal> | RelatedRecord): void {
+    if (pathsOf(record).some((file) => RULE_FILE.test(file))) throw new ProjectContextError("update_unavailable", "This file holds rules for agents, so only the user applies a change of it. It waits in Review.");
+    if (declinedBefore(record)) throw new ProjectContextError("update_conflict", "The user declined exactly this text before, so an agent can't apply it. It waits in Review.");
+  }
   /** `decidedBy`: "agent" when an agent applies its own proposal (services/mcp), never set for the owner's click. */
   function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">) {
     if (args.confirmed !== true) throw new ProjectContextError("input_invalid", "Review the proposal and explicitly confirm applying it.");
     const stored = (() => { try { return getStoredUpdate(args); } catch { return undefined; } })(); // its files may be gone
     if (stored?.declined) refuseDeclined(stored.id, stored.digest);
-    if (args.decidedBy && stored && declinedBefore(storedRecord({ key: stored.project }, stored.id))) throw new ProjectContextError("update_conflict", "The user declined exactly this text before, so an agent can't apply it. It waits in Review.");
     const relatedInitial = (() => { try { return relatedProposalFor(resolveForWrite(args.project, args), args.proposalId); } catch (error) { if (error instanceof ProjectContextError && error.code === "update_unavailable") return undefined; throw error; } })();
     if (relatedInitial) return applyRelatedUpdate(args, relatedInitial);
     const initial = proposalFor(resolveForWrite(args.project, args), args.proposalId);
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.nextDigest) throw new ProjectContextError("update_conflict", "The reviewed revision does not match this proposal.");
     const physical = fs.realpathSync(initial.current.file);
     const lockId = digest(Buffer.from(process.platform === "win32" ? physical.toLowerCase() : physical));
@@ -1601,6 +1608,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     } finally { for (const release of releases) release(); }
   }
   function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.revisionSetDigest) throw new ProjectContextError("update_conflict", "The reviewed revision set does not match this proposal.");
     refuseDeclined(initial.record.id, initial.record.revisionSetDigest);
     const receipt = relatedReceiptFor(initial.record.id, initial.record);

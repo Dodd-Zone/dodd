@@ -1,16 +1,14 @@
-// What an Edit or Write changes in the two files that the approval guard (lessons-hook.mjs) reads before it answers: this
-// computer's registry (.dodd/machine.yaml) and the settings that switch Dodd's hooks on.
+// What an Edit or Write changes in this computer's registry (.dodd/machine.yaml), which the approval guard (lessons-hook.mjs)
+// reads before it answers.
 //
-// The folders of a project are everyday work and pass. Everything else in the registry, and every change of a hook switch,
-// is a question that says in words what changes. What can't be read, worked out or shown whole is null: the guard refuses
-// it. Only a change that is certain gets an answer here, so each rule below is a short list of what is known. A question
-// shows no secret: what looks like one is told by its name.
+// The folders of a project are everyday work and pass. Everything else is a question that says in words what changes.
+// What can't be read, worked out or shown whole is null: the guard refuses it. Only a change that is certain gets an answer
+// here, so each rule below is a short list of what is known. A question shows no secret.
 
 import fs from "node:fs";
 import path from "node:path";
 import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
 import { protectedBranches, protectedCheckouts, yamlLib } from "./git-guard-lib.mjs";
-import { doddPart } from "./guard-program.mjs";
 
 /** The readers of the registry take no longer file. */
 const FILE_MAX = 256 * 1024;
@@ -58,10 +56,6 @@ function textsAfter(tool, args, before) {
   }
   return texts;
 }
-
-// ---------------------------------------------------------------------------
-// The registry
-// ---------------------------------------------------------------------------
 
 /** Signs that one reader takes for the end of a line or for nothing, and another doesn't. */
 const ODD_RE = /[^\P{Cc}\t\n]|[\u2028\u2029\uFEFF]/u;
@@ -117,10 +111,17 @@ function sayDifference({ at, from, to }) {
   return changed(at.map(word).join("."), from, to);
 }
 
-function registryChange(tool, args, file, ws) {
+/** A folder that begins with a dot (a harness may treat it in its own way), a short name or a network path: a question counts only where it surely reaches the user. */
+const OWN_WAY_RE = /[\\/]\.(?!dodd[\\/])|~\d|^[\\/]{2}/i;
+/** Is the file named by the registry's own full path? */
+function byItsPath(named, ws) {
   const own = path.join(ws, ".dodd", "machine.yaml");
-  const folder = (p) => fold(fs.realpathSync.native(path.dirname(p)));
-  if (fold(path.basename(file)) !== "machine.yaml" || folder(file) !== folder(own)) return null;
+  const paths = [own, path.join(fs.realpathSync.native(path.dirname(own)), "machine.yaml")];
+  return paths.every((p) => !OWN_WAY_RE.test(p)) && paths.some((p) => fold(p) === fold(path.sep === "\\" ? named.replaceAll("/", "\\") : named));
+}
+
+function registryChange(tool, args, file, ws) {
+  if (!byItsPath(file, ws)) return null;
   const before = textNow(file);
   const was = before === null ? null : before === "" ? { version: 1 } : registryOf(before);
   const texts = was && textsAfter(tool, args, before);
@@ -139,48 +140,13 @@ function registryChange(tool, args, file, ws) {
   return [...asks];
 }
 
-// ---------------------------------------------------------------------------
-// The settings
-// ---------------------------------------------------------------------------
-
-function switchChange(tool, args, file) {
-  const before = textNow(file);
-  const texts = before === null ? null : textsAfter(tool, args, before);
-  const was = texts && doddPart(before);
-  if (!was) return null;
-  const asks = new Set();
-  for (const text of texts) {
-    const now = doddPart(text);
-    if (now === null) return null;
-    for (const says of sayParts(JSON.parse(was), JSON.parse(now))) asks.add(says);
-  }
-  return asks.size ? [...asks] : null; // the guard found a change, so nothing to tell means that it isn't understood
-}
-
-/** May a question show the value of this variable: a short text that nobody takes for a secret? */
-const isPlain = (name, value) => typeof value === "string" && value.length <= 80 && maskSecrets(`${name}=${value}`) === `${name}=${value}`;
-/** What differs between two of Dodd's parts of the settings (doddPart), in words. */
-function* sayParts([offBefore, ...before], [offNow, ...now]) {
-  if (!same(offBefore, offNow)) yield offNow ? "switch every hook off (disableAllHooks)" : "switch the hooks on again (disableAllHooks)";
-  for (const [i, name] of ["env", "plugin", "marketplace", "installed plugin", "hooks"].entries()) {
-    const [a, b] = [new Map(before[i]), new Map(now[i])];
-    for (const key of new Set([...a.keys(), ...b.keys()])) {
-      const [from, to] = [a.get(key), b.get(key)];
-      if (same(from, to)) continue;
-      if (name === "plugin" && typeof (to ?? false) === "boolean") yield `turn the plugin ${word(key)} ${to ? "on" : "off"}`;
-      // The old value stays out of the question: only names are told of what stands in the settings.
-      else yield to === undefined ? `remove the ${name} entry ${word(key)}` : `${from === undefined ? "add" : "change"} the ${name} entry ${word(key)}${name === "env" && !isPlain(key, to) ? " (its value isn't shown here)" : `: ${word(to)}`}`;
-    }
-  }
-}
-
 /**
- * What a call of a file tool changes in such a file (`kind`: "registry" or "hooks"), as a list of sentences for one
- * question. Empty: only a project's folders, so it passes. Null: not certain, so it is refused.
+ * What a call of a file tool changes in the registry, as a list of sentences for one question. `file`: as the call names it.
+ * Empty: only a project's folders, so it passes. Null: not certain, so it is refused.
  */
-export function fileChange(kind, tool, args, file, ws) {
+export function fileChange(tool, args, file, ws) {
   try {
-    const says = kind === "registry" ? registryChange(tool, args, file, ws) : kind === "hooks" ? switchChange(tool, args, file) : null;
+    const says = registryChange(tool, args, file, ws);
     return says && says.join("; ").length <= SHOWN_MAX ? says.map((one) => maskSecrets(one)) : null;
   } catch {
     return null;
