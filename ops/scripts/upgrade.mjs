@@ -424,7 +424,9 @@ const messages = () => problems.map((p) => p.message);
 // Packs: each goes to the newest release that fits the target core (4.2 check 5). One that cannot
 // be fetched is planned from the tags it already has.
 const packs = [];
-for (const p of WS ? packRepos(WS, yamlLib(CORE)) : []) {
+let packDirs = [];
+try { packDirs = WS ? packRepos(WS, yamlLib(CORE)) : []; } catch (e) { fail(e.message); }
+for (const p of packDirs) {
   const f = bundle ? { ok: false, error: 'not fetched (bundle mode)' } : fetchTags(p.dir);
   packs.push({ ...repoState(p.dir, { name: p.name }), fetchError: f.ok ? null : f.error, target: null });
   receiptRepos.push(installedRevision(p.dir, p.name));

@@ -43,23 +43,17 @@ const tokens = new Map();
 /**
  * The environment to run `gh <args>` with: env itself, or env plus GH_TOKEN for
  * the account DODD_GH_ACCOUNTS maps the target owner to. `runToken(account)`
- * returns that account's token (tests pass a fake); by default `gh auth token --user`.
+ * returns that account's token (tests pass a fake); by default `gh auth token --user`. Only a found
+ * token is remembered: a lookup that failed once is made again, so one failure doesn't leave a
+ * long-running process on gh's active account.
  */
-export function ghEnvFor(args, env = process.env, runToken = defaultToken) {
+export function ghEnvFor(args, env = process.env, runToken = lookupToken) {
   if (env.GH_TOKEN) return env;
   const account = parseGhAccounts(env.DODD_GH_ACCOUNTS).get(ghTargetOwner(args) ?? "");
   if (!account) return env;
-  if (!tokens.has(account)) tokens.set(account, runToken(account) || "");
-  const token = tokens.get(account);
+  const token = tokens.get(account) || runToken(account);
+  if (token) tokens.set(account, token);
   return token ? { ...env, GH_TOKEN: token } : env;
-}
-
-function defaultToken(account) {
-  const fake = process.env.DODD_GH_BIN;
-  const r = fake
-    ? spawnSync(process.execPath, [fake, "auth", "token", "--user", account], { encoding: "utf8", windowsHide: true })
-    : spawnSync("gh", ["auth", "token", "--user", account], { encoding: "utf8", windowsHide: true });
-  return r.status === 0 ? String(r.stdout).trim() : "";
 }
 
 // ------------------------------------------------------------ pinned accounts

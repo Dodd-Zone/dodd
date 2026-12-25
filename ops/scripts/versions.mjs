@@ -241,7 +241,11 @@ function status() {
 function adoptPlan() {
   const problems = [];
   const repos = [{ name: path.basename(SELF_CORE), dir: SELF_CORE }];
-  if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  try {
+    if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  } catch (e) {
+    problems.push(e.message);
+  }
   for (const r of repos) {
     const st = repoState(r.dir, { name: r.name });
     r.version = tag(r.dir);
