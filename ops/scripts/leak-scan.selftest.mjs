@@ -60,6 +60,22 @@ try {
   const plain = path.join(TMP, 'plain');
   fs.mkdirSync(plain);
 
+  // a listed file that cannot be read is a finding; one that is deleted in the folder is not
+  {
+    const repo = path.join(TMP, 'unread');
+    fs.mkdirSync(repo);
+    git(repo, 'init', '-q');
+    for (const name of ['locked.txt', 'gone.txt']) fs.writeFileSync(path.join(repo, name), 'nothing here\n');
+    git(repo, 'add', '.');
+    fs.rmSync(path.join(repo, 'gone.txt'));
+    const preload = path.join(TMP, 'locked.cjs');
+    fs.writeFileSync(preload, "const fs = require('node:fs'); const read = fs.readFileSync; fs.readFileSync = (f, ...a) => { if (String(f).endsWith('locked.txt')) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return read(f, ...a); };\n");
+    const one = (...args) => spawnSync(process.execPath, [...args, SCRIPT, '--root', repo], { cwd: repo, env: ENV, encoding: 'utf8' });
+    const clean = one(), locked = one('--require', preload);
+    check('a deleted listed file is no error', clean.status === 0, clean.stdout + clean.stderr);
+    check('a file that cannot be read is named, and the scan is not clean', locked.status !== 0 && /locked\.txt\s+unreadable/.test(locked.stdout) && !/gone\.txt/.test(locked.stdout), locked.stdout + locked.stderr);
+  }
+
   // mainCheckoutOf
   const m = mainCheckoutOf(wt);
   check('mainCheckoutOf: a linked worktree resolves to the main checkout', m && same(m, main), m);

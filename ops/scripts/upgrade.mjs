@@ -81,6 +81,7 @@ import { checkPnpmVersion, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
+import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
@@ -579,7 +580,6 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
   const leasedStdio = VINFO && coreMoves ? liveLeases(VINFO.root, { pruneDead: false }).filter((l) =>
     l.kind === 'dodd-mcp' && Number.isInteger(l.pid) && l.pid > 0 && typeof l.dir === 'string'
       && samePath(l.dir, CORE) && Number.isFinite(Date.parse(l.startedAt))) : [];
-  const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
   const ps = [
     `$dirs = @(${dirs.map(psQuote).join(', ')})`,
     '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
@@ -608,7 +608,7 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-upgrade-${process.pid}.ps1`);
-  if (dirs.length) fs.writeFileSync(file, ps);
+  if (dirs.length) writePsFile(file, ps);
   const scan = () => {
     const rows = dirs.length
       ? execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)

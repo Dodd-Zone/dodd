@@ -168,9 +168,22 @@ try {
   const again = mv('--already-moved');
   check('a second pass finds nothing left to change', again.status === 0 && !/session files \(\d+ working-folder records\)\s*$/m.test('') && /Codex sessions\s+0/.test(again.stdout) && /Claude desktop app records\s+0/.test(again.stdout), again.stdout + again.stderr);
 
-  const rb = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, 'backup', 'manifest.json')], { encoding: 'utf8', cwd: T });
+  // Written after the move: the rollback keeps it beside the file and names it. While an app runs, it refuses.
+  const manifestFile = path.join(T, 'backup', 'manifest.json');
+  const newer = JSON.parse(read(manifestFile)).files.find((f) => f.path.endsWith('.jsonl')).path;
+  fs.appendFileSync(newer, 'written after the move\n');
+  const app = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'codex'], { stdio: 'ignore' });
+  await new Promise((resolve) => app.once('spawn', resolve));
+  const busy = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', manifestFile], { encoding: 'utf8', cwd: T });
+  app.kill();
+  check('--rollback refuses while an app runs, and changes nothing', busy.status === 2 && /close these first/.test(busy.stderr) && fs.existsSync(newWs) && read(newer).endsWith('written after the move\n'), busy.stdout + busy.stderr);
+
+  const rb = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, 'backup', 'manifest.json')], { encoding: 'utf8', cwd: T });
   const back = JSON.parse(read(path.join(roaming, 'claude-code-sessions', 'a', 'b', 'local_1.json')));
   check('--rollback restores the folder and the records', rb.status === 0 && fs.existsSync(oldWs) && back.cwd === oldWs && bytes(r1) === size1 && bytes(r2) === size2, rb.stdout + rb.stderr);
+
+  const kept = /changed since the move, kept: (\S.*?\.jsonl\.changed-since-move-\S+)/.exec(rb.stdout)?.[1];
+  check('--rollback keeps a copy of what was written since the move, and names it', !!kept && read(kept).endsWith('written after the move\n'), rb.stdout);
 
   // ---- a parent and its child moving together, as on the personal PC
   // (Lab\Jarvis_org\jarvis -> Lab\dodd_org\dodd, Lab\Jarvis_org -> Lab\dodd_org, Lab\jarvis -> Lab\dodd)
@@ -198,7 +211,7 @@ try {
     const auto = mv2(['--apply']);
     const mf = /--rollback "([^"]+)"/.exec(auto.stdout)?.[1];
     check('without --backup the backup goes outside every moved folder, and the move completes', auto.status === 0 && fs.existsSync(path.join(L, 'dodd_org', 'dodd')) && fs.existsSync(path.join(L, 'dodd')) && !!mf && fs.existsSync(mf) && path.dirname(path.dirname(mf)) === L, auto.stdout + auto.stderr);
-    if (mf) spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', mf], { encoding: 'utf8', cwd: T });
+    if (mf) spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', mf], { encoding: 'utf8', cwd: T });
     check('...and its rollback puts all three folders back', untouched());
 
     reset();
@@ -297,7 +310,7 @@ try {
     const again3 = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...moveArgs3, '--home', home3, '--allow-running', '--already-moved'], { encoding: 'utf8', cwd: T });
     check(`${label}: a second pass changes no file`, again3.status === 0 && /files that name these folders\s+0/.test(again3.stdout), again3.stdout + again3.stderr);
 
-    const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
     if (!withPack) {
       const stopped = undo3('--require', heldOpen('held-core.cjs', newCore));
       check(`${label}: --rollback stops where a folder is held open, after the workspace is back`, stopped.status !== 0 && stopped.stderr.includes('EBUSY') && fs.existsSync(path.join(ws, 'CLAUDE.md')) && fs.existsSync(newCore) && !fs.existsSync(core), stopped.stdout + stopped.stderr);
@@ -325,7 +338,7 @@ try {
     const isLink = (p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
     const script = (args, preload) => spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...args], { encoding: 'utf8', cwd: T, env: { ...process.env, LINK_PROBE: 'EXPANDED' } });
     const move = (bk, preload) => script([...pairs.flatMap(([from, to]) => ['--move', `${from}=${to}`, '--junction', from]), '--home', home6, '--allow-running', '--apply', '--backup', path.join(T, bk)], preload);
-    const undo = (bk, preload) => script(['--rollback', path.join(T, bk, 'manifest.json')], preload);
+    const undo = (bk, preload) => script(['--allow-running', '--rollback', path.join(T, bk, 'manifest.json')], preload);
     const movedAndLinked = () => pairs.every(([from, to]) => isLink(from) && fs.realpathSync.native(from) === fs.realpathSync.native(to) && !isLink(to) && kept(from, from) && kept(to, from));
     const back = () => pairs.every(([from, to]) => !isLink(from) && kept(from, from) && !fs.existsSync(to));
 

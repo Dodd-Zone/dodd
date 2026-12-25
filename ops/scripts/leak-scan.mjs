@@ -217,11 +217,22 @@ try {
     files = git(['ls-files', '-z']).split('\0').filter(Boolean);
     if (argv.includes('--untracked')) files.push(...git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean));
     files = files.filter(keep);
-    entries = files.map((f) => ({ name: f, path: f, read: () => fs.readFileSync(path.join(ROOT, f), 'utf8') }));
+    entries = files.map((f) => ({ name: f, path: f, read: () => readListed(path.join(ROOT, f)) }));
   }
 } catch (e) {
   console.error(`[leak-scan] not a git checkout: ${ROOT}`);
   process.exit(2);
+}
+/** What Git has of a listed file: null when it is deleted here or a folder (a submodule), the target of a link. */
+function readListed(full) {
+  try {
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) return fs.readlinkSync(full);
+    return stat.isDirectory() ? null : fs.readFileSync(full, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw e;
+  }
 }
 const findings = [];
 for (const { name, path: file, read } of entries) {
@@ -229,10 +240,11 @@ for (const { name, path: file, read } of entries) {
   let text;
   try {
     text = read();
-  } catch {
+  } catch (e) {
+    findings.push(`${name}  unreadable  could not be read (${e.code ?? 'error'}), so it was not searched`);
     continue;
   }
-  if (text.includes('\0')) continue;
+  if (text === null || text.includes('\0')) continue;
   for (const h of scanText(text, RULES, { skip: (rule) => allowed(file, rule) })) findings.push(`${name}:${h.line}  ${h.rule}  ${h.shown}`);
 }
 

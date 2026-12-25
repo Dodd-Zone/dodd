@@ -46,6 +46,7 @@
 // skips the running-process check (tests only); --already-moved updates only the
 // records of folders that are already at their new paths.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -138,6 +139,8 @@ const removeDirs = (dirs) => { for (const d of [...dirs].reverse()) try { fs.rmd
 
 // ------------------------------------------------------------------ rollback
 
+function hashOf(p) { return createHash('sha256').update(fs.readFileSync(p)).digest('hex'); }
+
 if (opt('--rollback')) {
   const mf = JSON.parse(fs.readFileSync(opt('--rollback'), 'utf8'));
   // An earlier --rollback may have stopped halfway, or finished. What it put back stays: its new path
@@ -149,10 +152,30 @@ if (opt('--rollback')) {
   // Only the links this script made are removed. A real folder now at such a place holds someone's files.
   const real = mf.junctions.filter((j) => placeKind(j.path) === 'real' && !back.some((r) => lower(r.src) === lower(j.path)));
   if (real.length) fail(`nothing changed: these are no longer the links this move made:\n${real.map((j) => `  ${j.path}`).join('\n')}\nMove them somewhere else, then run --rollback again.`);
+  if (!flag('--allow-running')) {
+    const busy = running();
+    if (busy) fail(`nothing changed: close these first (they write the files this puts back):\n${busy}\nThen run the same --rollback again from a plain terminal.`);
+  }
   // The files are named by their new paths. The ones an earlier rollback restored may have changed since.
   const files = back.length && mf.filesRestored ? [] : mf.files;
   const nowAt = (p) => back.reduceRight((q, r) => (under(q, r.dst) ? r.src + q.slice(r.dst.length) : q), p);
-  for (const f of files) fs.copyFileSync(f.backup, nowAt(f.path));
+  // Whatever is neither the backup nor what the move wrote has changed since: it is kept beside the file, and named,
+  // before anything is replaced. A database's side files that the move did not back up belong to that newer state.
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const restore = files.map((f) => ({ ...f, at: nowAt(f.path) })).filter((f) => !exists(f.at) || hashOf(f.at) !== hashOf(f.backup));
+  const backedUpPaths = new Set(files.map((f) => lower(nowAt(f.path))));
+  const sides = restore.flatMap((f) => (/\.(sqlite|db)$/i.test(f.at) ? ['-wal', '-shm'].map((s) => f.at + s) : []))
+    .filter((p) => exists(p) && !backedUpPaths.has(lower(p)));
+  const changed = [...restore.filter((f) => exists(f.at) && hashOf(f.at) !== f.after).map((f) => f.at), ...sides];
+  // Where a file is once the folders are back.
+  const endsAt = (p) => mf.renames.filter((r) => !back.includes(r)).reduceRight((q, r) => (under(q, r.dst) ? r.src + q.slice(r.dst.length) : q), p);
+  for (const p of changed) {
+    const copy = `${p}.changed-since-move-${stamp}`;
+    fs.copyFileSync(p, copy, fs.constants.COPYFILE_EXCL);
+    console.log(`changed since the move, kept: ${endsAt(copy)}${endsAt(copy) === copy ? '' : ` (until the folders are back: ${copy})`}`);
+  }
+  for (const p of sides) fs.rmSync(p);
+  for (const f of restore) fs.copyFileSync(f.backup, f.at);
   writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true }, null, 2));
   // unlink takes away the link, never what it points at, and refuses a real folder.
   const links = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
@@ -857,6 +880,12 @@ if (lnks.length) {
   }
   note('desktop shortcuts', shortcuts, changes.map((c) => path.basename(c.path)).join(', '));
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// What the move left in each file it changed: a rollback keeps a copy of whatever differs from this later.
+if (APPLY) {
+  for (const f of manifest.files) if (exists(f.path)) f.after = hashOf(f.path);
+  saveManifest();
 }
 
 // ------------------------------------------------------------------ 8. junctions
