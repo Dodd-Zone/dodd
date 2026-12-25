@@ -29,7 +29,7 @@ React components come from `@dodd/ui`. The table names them by folder: `tag` has
 | `count-badge`, `key`, `tag`, `owner-mark`, `working-now`, `risk-mark`, `time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
 | `metric`, `sparkline`, `value-widget`, `progress`, `steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
 | `run-dots`, `health-strip`, `flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
-| `row`, `row/presets`, `row/html`, `row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
+| `row`, `row/html`, `row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
 | `disclosure`, `disclosure/html`, `disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
 | `board`, `board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
