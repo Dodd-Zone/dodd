@@ -140,7 +140,8 @@ export function readActivity(stateDir: string, q: ActivityQuery = {}): ActivityE
       }
     }
   }
-  events.sort((a, b) => b.at.localeCompare(a.at));
+  // Of two in one millisecond the later line is the newer one.
+  events.reverse().sort((a, b) => b.at.localeCompare(a.at));
   const out: ActivityEvent[] = [];
   for (const ev of events) {
     const prev = out[out.length - 1];

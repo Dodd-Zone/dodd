@@ -15,6 +15,7 @@ import {
   undismissSession,
 } from "@dodd/tasks";
 import { STATE_ROOT } from "@/lib/config";
+import { writeError } from "@/lib/data/read-error";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -61,7 +62,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("track failed", { id, action: String(body.action), error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    const what = body.action === "link" || body.action === "create" ? "The task's file" : "The note that this session needs no task";
+    return NextResponse.json({ error: writeError(what, e) }, { status: 500 });
   }
   log.info("session tracked", { id, action: String(body.action) });
   const t = sessionTracking();

@@ -296,6 +296,18 @@ test("Discard passes by a field and a button that lost nothing, and goes from a 
   isField(await after("name", "Beacon", remove), "Name");
   for (const last of [() => null, remove]) assert.match((await after("logo", "data:image/png;base64,AA==", last)).textContent!, /^Browse/);
   isField(await after("rows", "b", remove), "Row a");
+  // The field that had the focus is thrown away; later something else is, after a press on an empty place: the old place counts no more.
+  await form.draw(h(Form, { key: "two" }));
+  await act(() => put("rows", "a,b,c"));
+  await focus(field("Row c")!);
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Row b");
+  await act(() => put("name", "Beacon"));
+  await act(() => (document.activeElement as HTMLElement).blur());
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Name");
 });
 
 test("Task settings: a second list that changes elsewhere doesn't hide that Save also replaces the first", async () => {
