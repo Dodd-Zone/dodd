@@ -5,9 +5,10 @@ The core and every pack in one list, and above it what an update needs from you.
 - **A row** has the installed version, the newest release and one state. **Not known** means that no check could tell: none has run, the last one couldn't reach the repository, or `git status`
   failed. **Not a release** names a tag that isn't on `main`. A release counts only as a `v*` tag on `main`.
 - **Check for releases** runs the job `release-check`, also while jobs are paused.
-- **The switch** turns a pack on or off on this computer (`packOverrides` in `.dodd/machine.yaml`). Settings and history of a pack that is off stay.
+- **The switch** turns a pack on or off on this computer (`packOverrides` in `.dodd/machine.yaml`). Settings and history of a pack that is off stay. The switch restarts
+  its services and holds its jobs at once. A pack that was off when Dodd started begins with the next start. Runs missed while it was off are not caught up.
 - **Update now** updates the core and every pack; **Update** on a row updates that pack alone. The staging dashboard has neither.
-- **An open row** (`?pack=<id>`) has pages, jobs, folder, settings and the state of the pack's secrets, never their values, and why the pack doesn't run.
+- **An open row** (`?pack=<id>`) has pages, jobs, folder, settings and the names of the pack's secrets, never their values, and why the pack doesn't run.
 - **Waiting for a release:** what `stage` has that the newest release lacks, as the last check found it.
 - **Migrations waiting:** each with its command. What can't be read is named above the rows, with **Retry**.
 
