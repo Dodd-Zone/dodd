@@ -116,7 +116,8 @@ managedBy: jobs
 - `capabilities`: logical MCP tool names. They must be declared in the module
   manifest's `requires.capabilities`.
 - `timeoutMin` (default 20): the run fails at the limit. The runner attempts to
-  stop the process tree and verify cleanup before returning.
+  stop the process tree and verify cleanup before returning. A run keeps the run lock
+  for this long and ten minutes more, at least an hour, so no second job starts beside it.
 
 **Safety**
 - `ingestsExternalContent: true`: the job reads text from outside (Slack, email,
