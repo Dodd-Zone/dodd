@@ -9,13 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultExec, parseOriginUrl, trustedOrigin, verifyRelease } from './lib/pack-provenance.mjs';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const FIXTURE = fileURLToPath(new URL('./fixtures/two-module-pack/', import.meta.url));
 const AT = '@'; // credentials in URLs are built here so the source holds no address-like text
 const URL_OK = 'https://github.com/dodd-zone/dodd-pack-fx-two.git';

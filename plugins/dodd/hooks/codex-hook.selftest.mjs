@@ -24,17 +24,10 @@ import { fileURLToPath } from "node:url";
 import { ASK_NOTE, commandText, patchTargets, patchText, toolOutput } from "./codex-hook.mjs";
 import { readPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { activationsFile, createBaseline } from "../../../packages/lessons/src/activation.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "codex-hook.mjs");
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 600)})` : ""}`);
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-hook-selftest-"));
 const ws = path.join(tmp, "ws");

@@ -4,13 +4,8 @@
 //   node ops/scripts/pack-lock-plan.selftest.mjs
 import { parsePacksLock } from '../../packages/core-lib/src/pack-host.mjs';
 import { planLock } from './lib/pack-lock-plan.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const hex = (c, n) => c.repeat(n);
 const art = (c, bytes = 100) => ({ algorithm: 'sha256', digest: hex(c, 64), bytes });
 const C1 = hex('1', 40);

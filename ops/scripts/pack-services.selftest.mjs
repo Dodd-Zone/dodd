@@ -8,14 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { discoverServices, fallbackHeldRoots, isPidAlive, prepareServices, serviceStatePath, startServices, stopServices } from "./pack-services.mjs";
 import { installContractPack } from "../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 400)})` : ""}`);
-}
+import { check, pass, total } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pack-svc-")));
 const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);

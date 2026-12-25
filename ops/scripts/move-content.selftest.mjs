@@ -11,18 +11,10 @@ import { applyContentMove, normalizeMoves, planContentMove, rewriteText } from '
 import { markdownTargets, relativeMarkdownTarget } from '../../packages/core-lib/src/content-links.mjs';
 import { readQueue, runIntake } from '../../packages/lessons/src/queue.mjs';
 import { readProposals, runProposalsIntake } from '../../packages/lessons/src/proposals.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-move-content-'));
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${String(detail).slice(0, 800)}` : ''}`);
-  }
-};
 const put = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);

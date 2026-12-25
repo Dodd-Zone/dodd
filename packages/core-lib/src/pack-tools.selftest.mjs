@@ -9,15 +9,9 @@ import { fileURLToPath } from "node:url";
 import { installedIdentity } from "./pack-gate.mjs";
 import { parsePackManifest, stringifyPacksLock } from "./pack-host.mjs";
 import { DEFAULT_TOOL_TIMEOUT_MS, MAX_TOOL_DESCRIPTOR_BYTES, MAX_TOOLS_PER_PACK, listPackTools, parseToolDescriptor, validateToolArguments } from "./pack-tools.mjs";
+import { check, pass, total } from "./selftest-check.mjs";
 
 const CORE = fileURLToPath(new URL("../../../", import.meta.url));
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${String(detail).slice(0, 600)}` : ""}`);
-}
 
 const SCHEMA = {
   type: "object",
