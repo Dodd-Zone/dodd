@@ -1243,7 +1243,7 @@ async function main() {
       for (const id of ["candidate:c-new", "candidate:c-held"]) {
         set();
         const q = await loadReviewQueue(), item = [...q.items, ...q.held].find((i) => i.id === id)!, accept = item.actions.find((a) => a.id === "accept")!;
-        assert.equal(accept.effect, on ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.", `${id}, ${name}`);
+        assert.equal(accept.effect, on ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once you approve it in Review.", `${id}, ${name}`);
         if (accept.first) assert.equal((await send(accept.first)).status, 200);
         const r = await send(reviewRequest(accept));
         assert.deepEqual([r.status, r.body.approved], [200, on], `${id}, ${name}`);

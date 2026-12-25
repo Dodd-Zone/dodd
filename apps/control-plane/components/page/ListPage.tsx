@@ -62,6 +62,8 @@ interface OuterGroups<R> extends Pick<ListGroups<R>, "of" | "keep"> {
   last?: readonly string[];
   /** Whether one of `last` stands there also without a row that is found: its source can't be read, so there may be some. */
   stands?: (id: string, values: ListValues) => boolean;
+  /** Whether such a group says all that there is to say, because nothing but the choice of it is set. Then no sentence about filters stands under it. */
+  tells?: (values: ListValues) => boolean;
   /** What stands between its header and what is in it. `alert`: Retry and the focus, for an InlineAlert about its source. */
   top?: (id: string, alert: Pick<InlineAlertProps, "onRetry" | "retrying" | "focusAfter">) => ReactNode;
 }
@@ -108,7 +110,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
   /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. `narrowed`: a search or a filter is set. A button that can do nothing now is left out. */
-  toolbar?: Toolbar | ((shown: R[], found: R[], view: PageView<V> | undefined, narrowed: boolean) => Toolbar);
+  toolbar?: Toolbar | ((shown: R[], found: R[], view: PageView<V> | undefined, narrowed: boolean, values: ListValues) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V, clock: RowClock) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
@@ -259,7 +261,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           // A board shows how many each of its columns has: the number of all that are found is only said.
           countUnseen={Boolean(draw)}
           total={good ? scope.filter(counts).length : null}
-          {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined, changed.length > 0) : toolbar)}
+          {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined, changed.length > 0, values) : toolbar)}
         />
         {ready?.(good ?? undefined)}
         {links.length ? (
@@ -293,7 +295,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           {draw && good && found.length ? draw(found, good, { now, timeZone }) : null}
           {good && !scope.length && (narrowed || !partial.length) && !outerIds.length && !view?.error ? <EmptyState text={nothing ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
-          {scope.length && !found.length && !searching ? (
+          {scope.length && !found.length && !searching && !(unsure && within?.tells?.(values)) ? (
             <EmptyState
               text={nothing && !changed.length && !partial.length ? nothing : `${unsure ? `None of the ${many} that could be read` : `No ${many}`} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
               action={

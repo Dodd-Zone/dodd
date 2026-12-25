@@ -73,6 +73,12 @@ export interface ProjectsPage {
   uncounted?: boolean;
 }
 
+/** How many projects need attention, for the line beside the title: "3 need attention", "3+ need attention" where another one may. "" for none. */
+export function attentionWords({ attention, attentionAtLeast }: { attention: number | null; attentionAtLeast: number | null }): string {
+  if (attention === null) return attentionAtLeast ? `${attentionAtLeast}+ need attention` : "none known to need attention";
+  return attention ? `${attention} ${attention === 1 ? "needs" : "need"} attention` : "";
+}
+
 export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } as ProjectsPage, async () => {
   const read = await loadProjects();
   if (!read.ok) throw new Error(read.error);
@@ -86,8 +92,9 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
     labels: settings ? [] : otherLabels,
     counts: {
       projects: rows.length,
-      attention: questions || unreadable.length || rows.some((r) => r.decisions === null) ? null : rows.filter((r) => r.state === "Needs attention").length,
-      // What is known to need attention: the line beside the title says it with "+" while `attention` can't be told.
+      // null: another one may need attention. A paused or archived project never does, whatever can't be read.
+      attention: rows.some((r) => r.state === "Unknown" && (r.decisions === null || r.tasksUnread)) ? null : rows.filter((r) => r.state === "Needs attention").length,
+      // What is known to need attention.
       attentionAtLeast: rows.filter((r) => r.state === "Needs attention").length,
       unfiled: unassigned,
     },
