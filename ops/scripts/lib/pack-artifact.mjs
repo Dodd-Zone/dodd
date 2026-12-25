@@ -26,7 +26,8 @@ export function packIdentity({ repo, tag, commit }) {
 // Fail on new roots, hidden state, Windows aliases and directory/file collisions.
 const rootFiles = new Set(['.gitignore', '.gitattributes', '.leak-scan-allow.json', 'README.md',
   'LICENSE', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'CLAUDE.fragment.md', 'package.json',
-  'pnpm-lock.yaml', 'tsconfig.json', 'dodd.pack.yaml', '.github/workflows/ci.yml', '.github/workflows/pack-release.yml']);
+  'pnpm-lock.yaml', 'tsconfig.json', 'dodd.pack.yaml', '.github/workflows/ci.yml', '.github/workflows/leak-scan.yml',
+  '.github/workflows/pack-release.yml']);
 const directoryFile = /^(bin|changelog|dist|docs|modules|scripts|src|tools)\/.+\.(cjs|cmd|cs|html|jpg|json|md|mjs|png|ps1|svg|ts|txt|woff2|ya?ml)$/;
 export function checkPackPaths(paths) {
   const seen = new Map();
