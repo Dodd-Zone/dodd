@@ -46,6 +46,7 @@
 // skips the running-process check (tests only); --already-moved updates only the
 // records of folders that are already at their new paths.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -112,7 +113,10 @@ function backup(p) {
   backedUp.add(lower(p));
   const dest = path.join(backupDir, 'files', `${String(manifest.files.length).padStart(5, '0')}-${path.basename(p)}`);
   fs.copyFileSync(p, dest);
-  manifest.files.push({ path: p, backup: dest });
+  // Before the record is changed: a copy that is not whole would be worth nothing later.
+  const { size } = fs.statSync(dest);
+  if (size !== fs.statSync(p).size) throw new Error(`the backup of ${p} is not whole; it was not changed`);
+  manifest.files.push({ path: p, backup: dest, size, hash: hashOf(dest) });
   saveManifest();
 }
 function rename(src, dst) {
@@ -138,9 +142,77 @@ const removeDirs = (dirs) => { for (const d of [...dirs].reverse()) try { fs.rmd
 
 // ------------------------------------------------------------------ rollback
 
+/** The hash of a file, read in pieces: a history database can be larger than memory takes in one. */
+function hashOf(p) {
+  const hash = createHash('sha256');
+  const piece = Buffer.alloc(1 << 20);
+  const fd = fs.openSync(p, 'r');
+  try { for (let n; (n = fs.readSync(fd, piece, 0, piece.length, null)) > 0;) hash.update(piece.subarray(0, n)); }
+  finally { fs.closeSync(fd); }
+  return hash.digest('hex');
+}
+
+/** For a record written before sizes and hashes were: whether a backup can still be what its name says. */
+function looksWhole(backupFile, target) {
+  const size = fs.statSync(backupFile).size;
+  if (!size) return /-(wal|shm|journal)$/i.test(target) || !(fs.statSync(target, { throwIfNoEntry: false })?.size > 0);
+  if (/\.json$/i.test(target) && size < 1 << 27) { try { JSON.parse(fs.readFileSync(backupFile, 'utf8').replace(/^\uFEFF/, '')); } catch { return false; } }
+  if (/\.(sqlite|db)$/i.test(target)) {
+    const head = Buffer.alloc(16);
+    const fd = fs.openSync(backupFile, 'r');
+    try { fs.readSync(fd, head, 0, 16, 0); } finally { fs.closeSync(fd); }
+    return head.toString('latin1') === 'SQLite format 3\0';
+  }
+  return true;
+}
+
+/**
+ * One look over everything before anything changes. A database is one thing with the files beside it, so the
+ * records are grouped by it. Each group: { members: [{ at, backup, now, want, after }] }; `problems` names what stops.
+ */
+function lookAt(files, nowAt) {
+  const problems = [];
+  const groups = new Map();
+  const groupOf = (at) => {
+    const main = at.replace(/(\.(sqlite|db))-(wal|shm|journal)$/i, '$1');
+    if (!groups.has(lower(main))) groups.set(lower(main), { main, members: new Map() });
+    return groups.get(lower(main));
+  };
+  const hashNow = (at) => {
+    const st = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (!st) return null;
+    if (!st.isFile()) throw new Error(st.isSymbolicLink() ? 'a link stands where the file was' : 'something that is no file stands there');
+    const hash = hashOf(at);
+    fs.accessSync(at, fs.constants.W_OK);
+    fs.accessSync(path.dirname(at), fs.constants.W_OK);
+    return hash;
+  };
+  for (const f of files) {
+    const at = nowAt(f.path);
+    try {
+      if (!fs.lstatSync(f.backup).isFile()) throw new Error('its backup is no file');
+      const want = hashOf(f.backup);
+      if (f.hash ? want !== f.hash || fs.statSync(f.backup).size !== f.size : !looksWhole(f.backup, at)) throw new Error(`its backup is not whole: ${f.backup}`);
+      groupOf(at).members.set(lower(at), { at, backup: f.backup, want, after: f.after, now: hashNow(at) });
+    } catch (e) { problems.push(`${at}: ${e.code || e.message}`); }
+  }
+  for (const g of groups.values()) {
+    if (!/\.(sqlite|db)$/i.test(g.main)) continue;
+    for (const at of ['', '-wal', '-shm', '-journal'].map((s) => g.main + s)) {
+      try { if (!g.members.has(lower(at)) && exists(at)) g.members.set(lower(at), { at, backup: null, want: null, now: hashNow(at) }); }
+      catch (e) { problems.push(`${at}: ${e.code || e.message}`); }
+    }
+  }
+  return { problems, groups: [...groups.values()].map((g) => ({ main: g.main, members: [...g.members.values()] })) };
+}
+
 if (opt('--rollback')) {
   const mf = JSON.parse(fs.readFileSync(opt('--rollback'), 'utf8'));
-  // An earlier --rollback may have stopped halfway, or finished. What it put back stays: its new path
+  if (mf.rolledBack) {
+    console.log('rolled back already: 0 file(s) restored, 0 junction(s) removed, 0 rename(s) undone; nothing was changed');
+    process.exit(0);
+  }
+  // An earlier --rollback may have stopped halfway. What it put back stays: its new path
   // is empty again or, in a chain, taken by another folder that is back.
   const back = [];
   for (const r of mf.renames) {
@@ -149,10 +221,33 @@ if (opt('--rollback')) {
   // Only the links this script made are removed. A real folder now at such a place holds someone's files.
   const real = mf.junctions.filter((j) => placeKind(j.path) === 'real' && !back.some((r) => lower(r.src) === lower(j.path)));
   if (real.length) fail(`nothing changed: these are no longer the links this move made:\n${real.map((j) => `  ${j.path}`).join('\n')}\nMove them somewhere else, then run --rollback again.`);
+  if (!flag('--allow-running')) {
+    const busy = running();
+    if (busy) fail(`nothing changed: close these first (they write the files this puts back):\n${busy}\nThen run the same --rollback again from a plain terminal.`);
+  }
   // The files are named by their new paths. The ones an earlier rollback restored may have changed since.
   const files = back.length && mf.filesRestored ? [] : mf.files;
   const nowAt = (p) => back.reduceRight((q, r) => (under(q, r.dst) ? r.src + q.slice(r.dst.length) : q), p);
-  for (const f of files) fs.copyFileSync(f.backup, nowAt(f.path));
+  const { problems, groups } = lookAt(files, nowAt);
+  if (problems.length) fail(`nothing changed: these cannot be put back safely:\n${problems.map((p) => `  ${p}`).join('\n')}\nPut each right, then run the same --rollback again.`);
+  // Whatever is neither the backup nor what the move wrote has changed since: it is kept beside the file, and named,
+  // before anything is replaced. A database is kept, and put back, with all its files.
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const restore = groups.filter((g) => g.members.some((m) => m.now !== m.want));
+  // Where a file is once the folders are back.
+  const endsAt = (p) => mf.renames.filter((r) => !back.includes(r)).reduceRight((q, r) => (under(q, r.dst) ? r.src + q.slice(r.dst.length) : q), p);
+  for (const g of restore) {
+    if (!g.members.some((m) => m.now !== null && m.now !== m.want && m.now !== m.after)) continue;
+    for (const m of g.members.filter((x) => x.now !== null)) {
+      const copy = `${g.main}.changed-since-move-${stamp}${m.at.slice(g.main.length)}`;
+      fs.copyFileSync(m.at, copy, fs.constants.COPYFILE_EXCL);
+      console.log(`changed since the move, kept: ${endsAt(copy)}${endsAt(copy) === copy ? '' : ` (until the folders are back: ${copy})`}`);
+    }
+  }
+  for (const m of restore.flatMap((g) => g.members)) {
+    if (m.backup) fs.copyFileSync(m.backup, m.at);
+    else if (m.now !== null) fs.rmSync(m.at);
+  }
   writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true }, null, 2));
   // unlink takes away the link, never what it points at, and refuses a real folder.
   const links = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
@@ -160,6 +255,7 @@ if (opt('--rollback')) {
   const renames = mf.renames.filter((r) => !back.includes(r)).reverse();
   for (const r of renames) fs.renameSync(r.dst, r.src);
   removeDirs(mf.dirs || []);
+  writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true, rolledBack: true }, null, 2));
   console.log(`rolled back: ${files.length} file(s) restored, ${links.length} junction(s) removed, ${renames.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
   process.exit(0);
 }
@@ -857,6 +953,13 @@ if (lnks.length) {
   }
   note('desktop shortcuts', shortcuts, changes.map((c) => path.basename(c.path)).join(', '));
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// What the move left in each file it changed: a rollback keeps a copy of whatever differs from this later.
+if (APPLY) {
+  // One that cannot be read now has none, and so is kept at a rollback.
+  for (const f of manifest.files) try { if (exists(f.path)) f.after = hashOf(f.path); } catch { /* see above */ }
+  saveManifest();
 }
 
 // ------------------------------------------------------------------ 8. junctions
