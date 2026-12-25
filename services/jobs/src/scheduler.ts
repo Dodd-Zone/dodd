@@ -113,7 +113,7 @@ export const SCHEDULE_SYNC_MS = 30 * 1000;
  * whole safety argument for running it on a timer.
  *
  * planRuns says "catchup" whenever the period is not HANDLED, and handled means
- * a `success` or `skipped` run (see store.isHandledForPeriod). That is right at
+ * a `success` or `skipped` run, or two failed ones (see store.isHandledForPeriod). That is right at
  * boot: an ordinary failed run should be retried once, on the next
  * start. It is badly wrong every 15 minutes — a job whose run failed would be
  * retried four times an hour, forever, which for a runner: claude job is real
@@ -207,6 +207,11 @@ export async function runOne(
       log(`${name}: skip-record error ${(e as Error).message}`);
     }
     log(`${name}: skipped (biweekly off-week)`);
+    return;
+  }
+  // A second scheduler on this workspace (`jobs start` beside the dashboard) had this fire too and was first.
+  if (trigger === "cron" && scheduledAt && svc.store.isAttemptedForPeriod(name, scheduledAt)) {
+    log(`${name}: not run, the fire at ${scheduledAt} was already taken`);
     return;
   }
   let res;
