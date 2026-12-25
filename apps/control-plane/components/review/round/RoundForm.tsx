@@ -62,7 +62,7 @@ function useKeeper(record: RoundPage) {
     const again = setInterval(() => void keeper.settle(), AGAIN_MS);
     return () => clearInterval(again);
   }, [keeper, away]);
-  useLeaveGuard(Object.values(kept.typed).some((t) => t.problem) ? "answers" : null);
+  useLeaveGuard(Object.values(kept.typed).some((t) => t.problem) ? "answers" : null, undefined, JSON.stringify(Object.entries(kept.typed).map(([id, t]) => [id, t.input])));
   return { keeper, ...kept, drafts: keeper.drafts() };
 }
 
