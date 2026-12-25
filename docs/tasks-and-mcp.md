@@ -50,7 +50,8 @@ What was checked, where, and what is still open.
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
 | `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named. |
 
-- **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay.
+- **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
+  wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
 - **Two writers:** pass the `updated` value you read as `if_updated`. A stale edit is refused instead of overwriting. The MCP tools end
   `updated` with a mark of the properties and notes (`…Z#1f3a9c2e7b40`), so an edit of them by hand counts, too; a comment in the
   header doesn't. Pass it back whole; a date alone compares only the date.

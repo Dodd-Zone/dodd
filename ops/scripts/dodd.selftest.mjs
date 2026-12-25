@@ -776,9 +776,10 @@ assert.equal(JSON.parse(invalidPreview.stdout).plan.error,
   'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
 write(workspaceConfig, originalConfig);
 
-// A temp folder that can't be written (gone, or on a full disk): a plain sentence, and nothing is stopped.
+// A temp folder that can't be written (on a full disk, say): a plain sentence, and nothing is stopped. This one is
+// below a file, because Windows PowerShell makes a temp folder that is only missing.
 if (process.platform === 'win32') {
-  const gone = path.join(tmp, 'no such temp');
+  const gone = path.join(updater, 'temp');
   const noTemp = (...flags) => spawnSync(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags],
     { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, TEMP: gone, TMP: gone } });
   let r = noTemp('--check');

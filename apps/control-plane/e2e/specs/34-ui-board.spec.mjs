@@ -177,11 +177,17 @@ describe("Board", { concurrency: true }, () => {
     await drag(card, [20, card[1]]);
     await eventually(async () => assert.ok((await columns.evaluate((el) => el.scrollLeft)) > 40, "the finger scrolled the columns"));
     assert.deepEqual(await events(), []);
-    // A finger alone gets back to the first column: the open card doesn't hold the board.
-    await eventually(async () => {
-      await drag([60, card[1]], [340, card[1]]);
-      assert.ok((await columns.evaluate((el) => el.scrollLeft)) < 10);
+    // A finger alone gets back to the first column: the open card doesn't hold the board. After a swipe the columns run on for a moment, so
+    // where they stand counts once they rest. A swipe too many, at the start, is the browser's own "back", and the page is gone.
+    const rest = () => eventually(async () => {
+      const [before, now] = await columns.evaluate(async (el) => { const was = el.scrollLeft; await globalThis.doddAtRest(); return [was, el.scrollLeft]; });
+      assert.equal(now, before, "the columns still move");
+      return now;
     });
+    for (let swipes = 0; (await rest()) >= 10; swipes += 1) {
+      assert.ok(swipes < 5, "five swipes bring the first column back");
+      await drag([60, card[1]], [340, card[1]]);
+    }
     await standsAt(100); // further on, so that the next column begins well short of the edge and the finger may rest there
     const grip = await middle(handle(board, "ATLAS-142"));
     const next = await board.locator("[data-column=doing]").boundingBox(), shown = await columns.boundingBox();

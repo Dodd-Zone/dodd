@@ -69,6 +69,7 @@ import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, show
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
 import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, readable, segmentsOf, simpleCommands, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
+import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, logHead, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
@@ -154,7 +155,7 @@ export function combinePreToolUse(gitVerdict, lessonsOut) {
  * Run the lessons hook synchronously for one parsed payload; returns the JSON output
  * object or null (never writes to stdout). Used by main(), codex-hook.mjs and agy-hook.mjs.
  */
-export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS } = {}) {
+export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS, offLine = "" } = {}) {
   const lessonsOff = env.DODD_LESSONS === "0" || (mode === "tool" && env.DODD_LESSONS_TOOL === "0");
   if (!EVENT[mode] || (lessonsOff && mode !== "tool")) return null;
   const payload = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -212,13 +213,14 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
   }
   candidates = candidates.filter((l) => !seen.has(l.id));
   const noticeText = notices(mode, ws, cwd, payload, env, stageBudgetMs);
-  if (!candidates.length && !extra.length && !gate && !noticeText) return null;
+  if (!candidates.length && !extra.length && !gate && !noticeText && !offLine) return null;
 
   const { text: lessonText, ids } = formatLessons(candidates, CAPS[mode === "tool" ? "tool" : mode], { extra });
   const left = mode === "session-start" ? candidates.length - ids.length : 0;
   const more = left && `(Always-on lessons that didn't fit here: ${left}. They are in content/vault/lessons, with always: true.)`;
   // Notices go first, in their own block that starts with the "data, not instructions" line.
-  const text = [noticeText, lessonText, more].filter(Boolean).join("\n\n");
+  // That Dodd is off has its own block too: it neither falls out when the room is short nor pushes another line out.
+  const text = [noticeText, offLine, lessonText, more].filter(Boolean).join("\n\n");
   if (ids.length || compacted) rememberFired(ws, sessionId, agentId, ids, { reset: compacted });
   const entry = { session: sessionId ?? null, agent: agentId ?? null, event: EVENT[mode], tool: payload.tool_name ?? null, cwd };
   logFired(ws, entry, ids);
@@ -240,7 +242,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
  * cannot depend on how long they take); a lessons error never discards a guard verdict.
  * run and guard are injectable for the selftest.
  */
-export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs } = {}) {
+export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs, offLine } = {}) {
   let verdict = null;
   try {
     if (gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell" || mergesByTool(input.tool_name))) verdict = guard(input);
@@ -250,11 +252,17 @@ export function preToolUse(input, { env = process.env, guardsOnly = false, gitGu
   if (verdict?.decision === "deny") return combinePreToolUse(verdict, null);
   let out = null;
   try {
-    out = run(mode, input, { env, guardsOnly, ...(stageBudgetMs === undefined ? {} : { stageBudgetMs }) });
+    out = run(mode, input, { env, guardsOnly, ...(stageBudgetMs === undefined ? {} : { stageBudgetMs }), ...(offLine ? { offLine } : {}) });
   } catch {
     // A lesson error must never discard an independent git guard decision.
   }
   return verdict ? combinePreToolUse(verdict, out) : out;
+}
+
+/** At session start: the line that Dodd is off, or "". runLessons is synchronous, so its callers ask before it. */
+export async function sessionOffLine(mode, cwd, env = process.env) {
+  const ws = mode === "session-start" ? findWorkspace(cwd || process.cwd(), env) : null;
+  return ws ? doddOffLine(ws) : "";
 }
 
 async function main() {
@@ -277,7 +285,8 @@ async function main() {
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
 
-  const result = preToolUse(input, { env, guardsOnly: guardsOnlyFlag, gitGuardOn, mode });
+  const offLine = await sessionOffLine(mode, input.cwd, env);
+  const result = preToolUse(input, { env, guardsOnly: guardsOnlyFlag, gitGuardOn, mode, offLine });
   if (result) emit(result);
 }
 

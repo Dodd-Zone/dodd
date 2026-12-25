@@ -312,6 +312,14 @@ export function upgradeNotesBetween(dir, from, to, { name, sections } = {}) {
   return collectUpgradeNotes(between, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => tryGit(dir, 'show', `v${to}:${releaseFile(v)}`) });
 }
 
+/** Why the parsed settings can't name the packs, or null. An empty file (null) names none. */
+export function settingsProblem(cfg) {
+  if (cfg != null && (typeof cfg !== 'object' || Array.isArray(cfg))) return 'it holds no settings (saved as UTF-16, or a word or a list alone)';
+  const roots = cfg?.moduleRoots ?? [];
+  if (!Array.isArray(roots)) return 'moduleRoots is not a list';
+  return roots.every((r) => typeof r === 'string') ? null : 'moduleRoots has an entry that is not a path';
+}
+
 /** The workspace's packs: each moduleRoots folder's git checkout that has a
  *  package.json (its version) and release tags or an origin. `yaml` parses the config; a config that is
  *  there and can't be read is an error, never "no packs". */
@@ -320,8 +328,10 @@ export function packRepos(ws, yaml) {
   if (!yaml || !fs.existsSync(cfg)) return [];
   let roots = [];
   try {
-    roots = yaml.parse(fs.readFileSync(cfg, 'utf8'))?.moduleRoots ?? [];
-    if (!Array.isArray(roots)) throw new Error('moduleRoots is not a list');
+    const parsed = yaml.parse(fs.readFileSync(cfg, 'utf8'));
+    const problem = settingsProblem(parsed);
+    if (problem) throw new Error(problem);
+    roots = parsed?.moduleRoots ?? [];
   } catch (e) {
     throw new Error(`${cfg} can't be read, so its packs aren't known: ${e.message.split('\n')[0]}`);
   }

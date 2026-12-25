@@ -8,7 +8,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { folderState } from "@dodd/core-lib/state-layout";
-import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, type ManifestRecord } from "@dodd/core-lib/project-identity";
+import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, shownName, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { TextDecoder } from "node:util";
 import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
@@ -75,6 +75,18 @@ export const ProjectContextRegistrySchema = z.object({
   relationships: z.array(RelationshipSchema).max(1000).default([]),
 }).strict();
 export type ProjectContextRegistry = z.infer<typeof ProjectContextRegistrySchema>;
+/** Names of the file for a message: a project ID or a short word of letters as it stands, another one only as such, because it could be any text or a token. */
+const namesOf = (names: readonly PropertyKey[]) => names.slice(0, 5).map((n) => (/^(?:[A-Z][A-Z0-9]{1,9}|[A-Za-z][A-Za-z_-]{0,23})$/.test(String(n)) ? `"${String(n)}"` : "a name that isn't plain")).join(", ");
+/** Where the registry is wrong: the place, and a key that Dodd doesn't know, never a value. */
+function wrongIn({ issues: [issue] }: z.ZodError, doc: unknown): string {
+  // In `{ ... }` the words after a comma in an unquoted text read as names with nothing after them: parts of a value, not named.
+  const holder = (path: readonly PropertyKey[]) => path.reduce<any>((o, p) => o?.[p], doc);
+  const told = (names: readonly PropertyKey[], at: any) => { const named = names.filter((n) => at?.[n] !== null); return named.length ? namesOf(named) : "a word with nothing after it (in { ... }, put a text with a comma in quotes)"; };
+  const place = issue.path.map((p) => (typeof p === "number" ? String(p + 1) : namesOf([p]).replaceAll('"', ""))).join(" > ");
+  if (issue.code === "unrecognized_keys") return `project-context.yaml has a key that Dodd doesn't know${place ? ` in ${place}` : ""}: ${told(issue.keys, holder(issue.path))}.`;
+  if (issue.code === "invalid_key") return `project-context.yaml has something under "projects" that isn't a project ID: ${told(issue.path.slice(-1), holder(issue.path.slice(0, -1)))}.`;
+  return `project-context.yaml has a wrong or missing value${place ? ` in ${place}` : ""}.`;
+}
 export type KnowledgeSource = z.infer<typeof SourceSchema>;
 export type ProjectRelationship = z.infer<typeof RelationshipSchema>;
 export type ErrorCode = "project_unknown" | "project_ambiguous" | "project_conflict" | "registry_invalid" | "settings_invalid" | "source_unavailable" | "source_changed" | "input_invalid" | "update_conflict" | "update_busy" | "update_unavailable";
@@ -288,10 +300,12 @@ async function inSlices<T>(steps: Generator<void, T>): Promise<T> {
   }
 }
 const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+/** A warning of the YAML parser would print the line it is about, values and all. */
+const QUIET = { logLevel: "error" } as const;
 function frontmatterProject(head: string): string | undefined {
   const m = FRONTMATTER.exec(head);
   if (!m) return undefined;
-  try { const value = (parseYaml(m[1]) as { project?: unknown } | null)?.project; return typeof value === "string" ? value.trim() : undefined; } catch { return undefined; }
+  try { const value = (parseYaml(m[1], QUIET) as { project?: unknown } | null)?.project; return typeof value === "string" ? value.trim() : undefined; } catch { return undefined; }
 }
 const titleOf = (head: string) => /^#\s+(.+?)\s*$/m.exec(head.replace(FRONTMATTER, ""))?.[1]?.slice(0, 200);
 /** Overview excerpts skip YAML frontmatter, which is metadata rather than evidence. */
@@ -436,12 +450,19 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (registryPresent) {
       try {
         const file = checkedPath(root, REGISTRY_FILE);
-        registry = ProjectContextRegistrySchema.parse(parseYaml(textOf(readBounded(file, MAX_REGISTRY_BYTES).bytes)));
-      } catch { throw new ProjectContextError("registry_invalid", "project-context.yaml must be a safe, valid version 1 registry."); }
+        const doc: unknown = parseYaml(textOf(readBounded(file, MAX_REGISTRY_BYTES).bytes), QUIET);
+        const read = ProjectContextRegistrySchema.safeParse(doc);
+        if (!read.success) throw new ProjectContextError("registry_invalid", wrongIn(read.error, doc));
+        registry = read.data;
+      } catch (error) {
+        if (error instanceof ProjectContextError) throw error;
+        throw new ProjectContextError("registry_invalid", "project-context.yaml must be a safe, valid version 1 registry.");
+      }
     }
     const known = new Set(settings.projects.map((p) => p.key));
     const ids = new Set<string>();
-    for (const [id] of Object.entries(registry.projects)) if (!known.has(id)) throw new ProjectContextError("registry_invalid", "Project metadata must reference existing task project keys.");
+    const unknown = Object.keys(registry.projects).filter((id) => !known.has(id));
+    if (unknown.length) throw new ProjectContextError("registry_invalid", `project-context.yaml describes a project that doesn't exist, under "projects": ${namesOf(unknown)}.`);
     for (const [id, profile] of Object.entries(registry.projects)) {
       if (profile.aliases.some((alias) => settings.projects.some((p) => p.key !== id && norm(alias) === norm(p.key)))) throw new ProjectContextError("registry_invalid", "An alias may not shadow another registered project key.");
     }
@@ -559,7 +580,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function knownRoots(s: Snapshot): ProjectRoot[] {
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     return s.projects.flatMap((p): ProjectRoot[] => {
       const known = s.manifests.get(p.key);
       const bindings = machine.registry.projects?.[p.key];
@@ -1715,7 +1736,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     for (const [key, binding] of Object.entries(machine.registry.projects ?? {})) {
       const manifest = s.manifests.get(key)?.manifest;
       if (!manifest) throw new ProjectContextError("registry_invalid", `Machine binding for ${key} has no project manifest.`);
@@ -1725,7 +1746,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         if (repo.id !== id) throw new ProjectContextError("registry_invalid", `Machine binding for ${key}/${id} must match the manifest spelling ${repo.id}.`);
       }
     }
-    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys, sources: s.registry.sources.length,
+    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys.map(shownName), sources: s.registry.sources.length,
       discovered: s.sources.length - s.registry.sources.length, discoveryTruncated: s.discoveryTruncated, areas: [...s.areas], relationships: s.registry.relationships.length };
   },
     resolve: (project: string) => resolveIn(snapshot(false), project), resolveTarget: (signals: ProjectSignals) => resolveSignals(snapshot(false), signals), get,

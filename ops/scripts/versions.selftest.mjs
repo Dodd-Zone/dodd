@@ -142,6 +142,11 @@ for (const [name, text] of [['a path without the dash', 'moduleRoots: ../package
   r = cli('adopt');
   check(`adopt refuses when moduleRoots is ${name}`, r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known: moduleRoots is not a list/.test(r.stderr), r.stdout + r.stderr);
 }
+for (const [name, bytes, why] of [['settings saved as UTF-16', Buffer.from('\ufeffmoduleRoots:\n  - ../packages/dodd-acme/modules\n', 'utf16le'), 'it holds no settings'], ['a word alone', 'dodd\n', 'it holds no settings'], ['an entry without a path', 'moduleRoots:\n  - ../packages/dodd-acme/modules\n  -\n', 'moduleRoots has an entry that is not a path']]) {
+  fs.writeFileSync(settings, bytes);
+  r = cli('adopt');
+  check(`adopt refuses for ${name}`, r.status !== 0 && r.stderr.includes(`its packs aren't known: ${why}`), r.stdout + r.stderr);
+}
 fs.writeFileSync(settings, 'moduleRoots: [\n  broken: {');
 fs.mkdirSync(path.join(WS, 'content'), { recursive: true });
 r = spawnSync(process.execPath, [path.join(path.dirname(CLI), '..', '..', 'modules', 'updates', 'jobs', 'release-check', 'check.mjs')], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: WS } });
@@ -213,6 +218,15 @@ fs.rmSync(d110, { recursive: true, force: true });
 let again = null;
 try { again = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }); } catch (e) { again = e.message; }
 check('prepareVersion makes a folder again that was deleted by hand, as the hint after a rollback says', again === d110, again);
+// The default of Git for Windows: a release folder still has the release's own bytes, and Git calls it clean.
+fs.rmSync(d110, { recursive: true, force: true });
+const crlf = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' };
+Object.assign(process.env, crlf);
+try {
+  prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) });
+  const ignore = fs.readFileSync(path.join(d110, '.gitignore'), 'utf8');
+  check('prepareVersion keeps the release\'s line endings with core.autocrlf=true', ignore.includes('\n') && !ignore.includes('\r') && git(d110, 'status', '--porcelain') === '', JSON.stringify(ignore));
+} finally { for (const k of Object.keys(crlf)) delete process.env[k]; }
 const smokeStart = Date.now();
 const smoke = smokeMcp(d110, WS, { timeoutMs: 30000 });
 const smokeMs = Date.now() - smokeStart;
