@@ -591,7 +591,8 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
    picker, not from the recent list.
 
 `--rollback` refuses while Dodd or one of these apps runs. A file that changed since the move is kept beside it,
-as `<name>.changed-since-move-<time>`, and named before anything is replaced.
+as `<name>.changed-since-move-<time>`, and named before anything is replaced. When something the move renamed is
+gone since, nothing changes and its place is named: put it there again, or make an empty one there.
 
 **Into the org layout** ([setup.md](setup.md)): an install with the workspace
 beside an org folder that holds the core (and a pack) moves in one run. For

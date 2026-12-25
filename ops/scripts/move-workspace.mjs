@@ -235,6 +235,11 @@ if (opt('--rollback')) {
   for (const r of mf.renames) {
     if (placeKind(r.src) === 'real' && (placeKind(r.dst) === 'missing' || back.some((o) => lower(o.src) === lower(r.dst)))) back.push(r);
   }
+  const isGone = (p) => `${p}: it is gone; put it there again, or make an empty one there`;
+  // The undo works from the last rename to the first, so what is back is the end of the list. A rename before one
+  // that is not back only looks back: another folder stands at its old place, and what it moved is gone.
+  const early = back.filter((r) => mf.renames.slice(mf.renames.indexOf(r)).some((o) => !back.includes(o)));
+  if (early.length) fail(`nothing changed: these cannot go back:\n${early.map((r) => `  ${isGone(r.dst)}`).join('\n')}\nThen run the same --rollback again.`);
   // Only the links this script made are removed. A real folder now at such a place holds someone's files.
   const real = mf.junctions.filter((j) => placeKind(j.path) === 'real' && !back.some((r) => lower(r.src) === lower(j.path)));
   if (real.length) fail(`nothing changed: these are no longer the links this move made:\n${real.map((j) => `  ${j.path}`).join('\n')}\nMove them somewhere else, then run --rollback again.`);
@@ -243,7 +248,6 @@ if (opt('--rollback')) {
   const undo = mf.renames.filter((r) => !back.includes(r)).reverse();
   const links = new Set(mf.junctions.map((j) => lower(j.path)));
   const blocked = [];
-  const gone = new Set();
   undo.forEach((r, i) => {
     const earlier = undo.slice(0, i);
     // Where a path is now, when an earlier step of the undo is what brings it there.
@@ -251,13 +255,12 @@ if (opt('--rollback')) {
     if (!earlier.some((o) => under(r.src, o.dst))) {
       const at = nowOf(r.src);
       const kind = placeKind(at);
-      if (kind === 'real' || (kind === 'link' && !links.has(lower(at)))) blocked.push(`${at}: something stands where one goes back; move it somewhere else`);
+      // A child's link was made through the parent's, and is recorded by that path.
+      const ours = links.has(lower(at)) || (links.has(lower(r.src)) && placeKind(r.src) === 'link');
+      if (kind === 'real' || (kind === 'link' && !ours)) blocked.push(`${at}: something stands where one goes back; move it somewhere else`);
     }
-    if (placeKind(nowOf(r.dst)) === 'missing') {
-      // A moved folder has to be there. An entry that was renamed one by one and is gone since needs nothing.
-      if ((mf.moves || []).some((m) => under(r.dst, m.to))) blocked.push(`${r.dst}: it is gone; put it there again`);
-      else gone.add(r);
-    } else {
+    if (placeKind(nowOf(r.dst)) === 'missing') blocked.push(isGone(nowOf(r.dst)));
+    else {
       try { folderFor(nowOf(r.src)); } catch (e) { blocked.push(`${r.src}: its folder cannot be made (${e.code || e.message})`); }
     }
   });
@@ -302,15 +305,13 @@ if (opt('--rollback')) {
   // unlink takes away the link, never what it points at, and refuses a real folder.
   const made = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
   for (const j of made) fs.unlinkSync(j.path);
-  for (const r of undo.filter((x) => gone.has(x))) console.log(`gone since the move, nothing to put back: ${r.dst}`);
-  const renames = undo.filter((x) => !gone.has(x));
-  for (const r of renames) {
+  for (const r of undo) {
     fs.mkdirSync(path.dirname(r.src), { recursive: true });
     fs.renameSync(r.dst, r.src);
   }
   removeDirs(mf.dirs || []);
   writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true, rolledBack: true }, null, 2));
-  console.log(`rolled back: ${files.length} file(s) restored, ${made.length} junction(s) removed, ${renames.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
+  console.log(`rolled back: ${files.length} file(s) restored, ${made.length} junction(s) removed, ${undo.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
   process.exit(0);
 }
 

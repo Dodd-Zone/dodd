@@ -268,6 +268,31 @@ try {
     reset();
     const half = mv2(['--backup', path.join(T, 'bk-half'), '--apply'], { DODD_MOVE_TEST_FAIL_STEP: '2' });
     check('a rename failing halfway puts back the folders already moved', half.status === 2 && /put back the 2 folder\(s\) already moved/.test(half.stderr) && untouched(), half.stdout + half.stderr);
+
+    // The inner folder is not where the move put it: that place is named by its path of today, and nothing goes back yet.
+    const inner = moveArgs[1].split('=')[1];
+    const undo2 = (bk) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, bk, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    for (const [what, bk, leave, again] of [
+      ['put elsewhere', 'bk-elsewhere', () => fs.renameSync(inner, path.join(L, 'away')), () => fs.renameSync(path.join(L, 'away'), inner)],
+      ['deleted', 'bk-deleted', () => fs.rmSync(inner, { recursive: true }), () => fs.mkdirSync(inner)],
+    ]) {
+      reset();
+      mv2(['--backup', path.join(T, bk), '--apply']);
+      const record = read(path.join(T, bk, 'manifest.json'));
+      leave();
+      const refused = undo2(bk);
+      check(`--rollback refuses while a folder moved with its parent is ${what}, names it and changes nothing`, refused.status === 2 && refused.stderr.includes(`${inner}: it is gone`) && fs.existsSync(path.join(L, 'dodd')) && !fs.existsSync(ws) && !fs.existsSync(org) && read(path.join(T, bk, 'manifest.json')) === record, refused.stdout + refused.stderr);
+      if (fs.existsSync(path.dirname(inner))) again();
+      const undone = undo2(bk);
+      check(`...and puts all three back once a folder is there again (${what})`, undone.status === 0 && untouched(), undone.stdout + undone.stderr);
+    }
+
+    // The link at the child's old path stands inside the parent, behind the parent's own link.
+    reset();
+    mv2(['--backup', path.join(T, 'bk-both'), '--apply', '--junction', org, '--junction', core]);
+    const linked = [org, core].every((p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink());
+    const both = undo2('bk-both');
+    check('--rollback after a move that left links for a parent and its child puts both back', linked && both.status === 0 && untouched() && ![org, core].some((p) => fs.lstatSync(p).isSymbolicLink()), both.stdout + both.stderr);
   }
 
   // ---- the org layout: Lab\dodd (workspace) and Lab\dodd_org\{dodd, dodd-acme} become
@@ -354,6 +379,14 @@ try {
 
     const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
     if (!withPack) {
+      // The workspace now stands at the core's old path: that is not the core being back.
+      const record3 = path.join(T, `bk-${path.basename(L)}`, 'manifest.json');
+      const recorded = read(record3);
+      const away = path.join(L, 'away');
+      fs.renameSync(newCore, away);
+      const refused = undo3();
+      check(`${label}: --rollback refuses while the core is not where the move put it, names it and changes nothing`, refused.status === 2 && refused.stderr.includes(`${newCore}: it is gone`) && !fs.existsSync(ws) && fs.existsSync(path.join(newWs, 'content', 'x.md')) && !fs.existsSync(newCore) && read(record3) === recorded, refused.stdout + refused.stderr);
+      if (!fs.existsSync(newCore)) fs.renameSync(away, newCore);
       const stopped = undo3('--require', heldOpen('held-core.cjs', newCore));
       check(`${label}: --rollback stops where a folder is held open, after the workspace is back`, stopped.status !== 0 && stopped.stderr.includes('EBUSY') && fs.existsSync(path.join(ws, 'CLAUDE.md')) && fs.existsSync(newCore) && !fs.existsSync(core), stopped.stdout + stopped.stderr);
       // An older version leaves no note that the files are restored: then they are again, where they are now.
