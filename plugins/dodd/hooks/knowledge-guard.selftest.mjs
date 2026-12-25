@@ -7,10 +7,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { preToolUse } from "./lessons-hook.mjs";
 
-const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "lessons-hook.mjs");
 const ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-knowledge-guard-"));
 let pass = 0;
@@ -29,18 +27,7 @@ fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
 
 /** The permission decision the hook gives one tool call ("ask", "deny" or undefined), and its reason. */
 function decide(tool, input, edit = false) {
-  const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], {
-    input: JSON.stringify({ session_id: "kg", cwd: ws, tool_name: tool, tool_input: input }),
-    encoding: "utf8",
-    env: ENV,
-    timeout: 15000,
-  });
-  let out = null;
-  try {
-    out = r.stdout ? JSON.parse(r.stdout) : null;
-  } catch {
-    out = null;
-  }
+  const out = preToolUse({ session_id: "kg", cwd: ws, tool_name: tool, tool_input: input }, { env: ENV, guardsOnly: edit, gitGuardOn: !edit });
   return { decision: out?.hookSpecificOutput?.permissionDecision, reason: out?.hookSpecificOutput?.permissionDecisionReason ?? "" };
 }
 const blocks = (tool, input, edit) => decide(tool, input, edit).decision === "deny";
