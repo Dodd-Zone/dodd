@@ -53,6 +53,7 @@ import {
   readClaudeCode,
   readCodex,
   readQuotas,
+  readTail,
   safeModelName,
 } from "../../../packages/core-lib/src/quotas.mjs";
 import {
@@ -66,6 +67,7 @@ import {
   modelVendor,
   targetForModel,
 } from "../../../packages/core-lib/src/models.mjs";
+import { findWorkspace as workspace } from "../../../packages/lessons/src/store.mjs";
 import { enrich, estimateWeight } from "./advisor-context.mjs";
 import { isT3Assignment } from "./t3-delegation.mjs";
 import { readStdin } from "./hook-input.mjs";
@@ -87,28 +89,6 @@ export const DECLINE_RE =
 
 // ---------------------------------------------------------------------------
 // Workspace and state
-
-const isDir = (p) => {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/** DODD_HOME when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
-export function workspace(cwd, env) {
-  const homeVar = env.DODD_HOME;
-  if (homeVar && isDir(path.join(homeVar, "content"))) return path.resolve(homeVar);
-  let dir = cwd ? path.resolve(cwd) : null;
-  while (dir) {
-    if (fs.existsSync(path.join(dir, "dodd.config.yaml")) && isDir(path.join(dir, "content"))) return dir;
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
 
 const safeId = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 120);
 export const statePath = (home, sessionId) => path.join(home, ".dodd", "advisor", `${safeId(sessionId)}.json`);
@@ -146,19 +126,6 @@ export function vendorOf(harness, model, catalog = defaultCatalog()) {
 
 // ---------------------------------------------------------------------------
 // Claude Code: the current model and effort, from the transcript tail
-
-function readTail(file, bytes) {
-  const st = fs.statSync(file);
-  const n = Math.min(st.size, bytes);
-  const buf = Buffer.alloc(n);
-  const fd = fs.openSync(file, "r");
-  try {
-    fs.readSync(fd, buf, 0, n, st.size - n);
-  } finally {
-    fs.closeSync(fd);
-  }
-  return { text: buf.toString("utf8"), whole: n === st.size };
-}
 
 const ANSI_RE = /\u001b\[[0-9;]*m/g;
 // S-23: only Claude Code's own local-command output counts, never text a tool echoed.
