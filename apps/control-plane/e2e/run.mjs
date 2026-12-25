@@ -12,7 +12,7 @@
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
 // --only <s>     only the spec files whose name contains <s>, or one of several with commas between them (system,ui-rows)
 // --shard 2/4    one of several parts of those files, filled by their known durations (lib/shard.mjs); CI runs the six parts side by side,
-//                in a pull request only as many as the specs that the change reaches are worth
+//                in a pull request only as many as the specs near the change are worth
 // --list         print the spec files this call would run, and stop
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots

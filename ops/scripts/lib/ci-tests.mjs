@@ -174,6 +174,9 @@ const COMMON = new Set(['spec', 'selftest', 'route', 'page', 'index', 'list', 'a
 /** The words of a path that say what it is about: "components/tasks/TaskPanel.tsx" -> task, panel. */
 const words = (text) => new Set(text.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/s$/, '')));
 
+/** The name that a file and its own test share: "src/settings-text.ts" and "src/settings-text.selftest.ts". */
+const nameOf = (file) => path.posix.basename(file).replace(/^\d+-/, '').replace(/(?:\.selftest|\.spec)?\.[^.]+$/, '').toLowerCase().replaceAll('-', '');
+
 /** The nearest of the tests that reach a file: [{ test, at, steps }] -> tests. `steps`: how many files lie between, a listed folder half a step more. */
 function nearest(file, users) {
   const about = words(file.split('/').slice(-3).join('/'));
@@ -182,7 +185,7 @@ function nearest(file, users) {
     let left = NEAR[kind];
     // What starts a changed self-test is as near as that test itself (dodd.selftest.mjs imports setting-names.selftest.mjs).
     const starts = (u) => OWN_STEP.test(file) && u.steps <= 1;
-    const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: starts(u) ? -2 : u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
+    const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: starts(u) || nameOf(u.test.entry) === nameOf(file) ? -2 : u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
     for (const u of list.sort((a, b) => a.far - b.far || secondsOf(a.test) - secondsOf(b.test) || (a.test.name < b.test.name ? -1 : 1))) {
       if (left <= 0 && u.far > 0) break;
       out.push(u.test);

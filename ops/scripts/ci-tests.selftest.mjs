@@ -148,6 +148,9 @@ check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-revi
 for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/pack-trust.selftest.mjs', 'packs.selftest.mjs'], ['ops/scripts/release-packs.selftest.mjs', 'release.selftest.mjs --part 1'], ['packages/ui/src/lists.selftest.ts', '@dodd/ui selftest']]) {
   check(`a changed self-test that another one starts runs through it: ${file}`, nearBy(file).run.includes(starter), nearBy(file).run);
 }
+// One more self-test in the package must not push a file's own test out: they all share the package's name ("tasks").
+const crowded = [...tests, ...['aa', 'ab'].map((n) => ({ name: `@dodd/tasks src/${n}.selftest.ts`, entry: 'packages/tasks/src/list-memory.selftest.ts', kind: 'script' }))];
+for (const n of ['settings-text', 'task-usage']) check(`the test with the file's own name always runs: ${n}`, affectedTests({ graph, tests: crowded, changed: [`packages/tasks/src/${n}.ts`], nearest: true }).run.includes(`@dodd/tasks src/${n}.selftest.ts`));
 check('a doubt still means every test', nearBy('pnpm-lock.yaml').skip.length === 0 && nearBy('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
 check('without `nearest` nothing is far away', affectedTests({ graph, tests, changed: ['packages/tasks/src/store.ts'] }).far.length === 0);
 

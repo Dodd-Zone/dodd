@@ -36,12 +36,12 @@ export function chosen(list, skip = skipList()) {
 /** runBatch() without the suites this run leaves out. All of them left out is a pass; an empty list is still an error. */
 export async function runChosen(list, options, skip = skipList()) {
   const { run, left } = chosen(list, skip);
-  if (left.length) console.log(`${options.label}: ${left.length} of ${list.length} left out, the change does not reach them`);
+  if (left.length) console.log(`${options.label}: ${left.length} of ${list.length} left out: not near the change, so the merge queue runs them`);
   return left.length && !run.length ? 0 : runBatch(run, options);
 }
 
 /** True, with a line in the log, when a single step of CI (a build, a smoke test) is left out. */
 export function stepLeftOut(name, skip = skipList()) {
-  if (skip.has(name)) console.log(`${name}: left out, the change does not reach it`);
+  if (skip.has(name)) console.log(`${name}: left out: not near the change, so the merge queue runs it`);
   return skip.has(name);
 }

@@ -16,6 +16,6 @@ export function chosenSpecs({ only, part, skip = skipList(), files = fs.readdirS
   const wanted = only ? all : all.filter((f) => !skip.has(`e2e/${f}`));
   const short = wanted.length < all.length;
   const specs = shard(wanted, part, undefined, { short });
-  if (short) console.error(`e2e: the change reaches ${wanted.length} of ${all.length} spec files, ${specs.length} in this part`);
+  if (short) console.error(`e2e: ${wanted.length} of ${all.length} spec files are near the change, ${specs.length} in this part; the merge queue runs them all`);
   return specs;
 }
