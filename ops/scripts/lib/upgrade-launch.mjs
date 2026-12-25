@@ -9,7 +9,7 @@ import { launchStrategy } from './launch-strategy.mjs';
 import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';
 import { candidateLock } from './upgrade-txn.mjs';
-import { versionDirName } from './versions.mjs';
+import { REDO_HINT, versionDirName } from './versions.mjs';
 import { RECEIPT_FILE } from './release-artifact.mjs';
 
 // The running core: its pack gate judges the planned files, as launch-strategy.mjs does.
@@ -77,8 +77,8 @@ function targetView({ core, packs }) {
     let output = repo.destination;
     if (repo.install && fs.existsSync(path.join(output, 'node_modules', '.dodd-prepared'))) {
       if (git(output, ['rev-parse', '--verify', 'HEAD']) !== repo.revision ||
-          git(output, ['status', '--porcelain', '--untracked-files=no'])) {
-        throw new Error(`prepared release for ${repo.name} differs from the planned revision`);
+          git(output, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])) {
+        throw new Error(`prepared release for ${repo.name} differs from the planned revision (${output}): ${REDO_HINT}`);
       }
     } else {
       // An alternate index gives Git its normal checkout bytes without changing
@@ -207,7 +207,7 @@ export async function checkPinsStay(ws, { core, packs }, only) {
     const changed = [...new Set([...was.keys(), ...will.keys()])].filter((id) => id !== only && JSON.stringify(was.get(id)) !== JSON.stringify(will.get(id))).sort();
     if (changed.length) {
       throw new Error(`updating '${only}' alone would also change the lock pin of ${changed.map((id) => `'${id}'`).join(', ')}: what is installed there differs from the lock. ` +
-        `Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and settle it first.`);
+        `See the difference with node ops/scripts/packs.mjs lock --preview --ws <workspace>, and settle it first.`);
     }
   } finally {
     view.dispose();
@@ -300,7 +300,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
   const rows = [];
   const problems = [];
   // One pack alone leans on the lock for every other pack, so a damaged one is not read as none.
-  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and repair it first.` });
+  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. See what is wrong with node ops/scripts/packs.mjs lock --preview --ws <workspace>, and repair it first.` });
   const chosen = new Map(); // id -> { version, manifest }
   for (const p of packs) {
     const installed = manifestAt(p.dir, null);
@@ -366,13 +366,13 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       const planned = chosen.get(dep);
       // A dependency the owner lets stop is held on the new core, and so would be this pack.
       if (!planned && rows.some((r) => r.id === dep && r.choice === 'stopped')) {
-        problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}', which the plan keeps held (--allow-stopped ${dep}): stop '${id}' too, or turn it off.` });
+        problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}', which stays held in this update (--allow-stopped ${dep}): stop '${id}' too, or turn it off.` });
         continue;
       }
       if (!planned || typeof range !== 'string') continue;
       let ok = false;
       try { ok = version.satisfiesRange(planned.version, range); } catch { /* unreadable range: not ok */ }
-      if (!ok) problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}' ${range}, but the plan has '${dep}' ${planned.version}.` });
+      if (!ok) problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}' ${range}, but after this update '${dep}' would be ${planned.version}.` });
     }
   }
   return { rows, problems, pins };

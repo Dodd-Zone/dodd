@@ -76,7 +76,7 @@ const fileAt = (id: string): string | null => {
 };
 
 /** In a folder that the Library reads. Beside those stands Dodd's own code, which has a README.md, too. */
-const onShelf = (id: string) => VAULT_DIRS.includes(id.split("/")[0]!);
+export const onShelf = (id: string) => VAULT_DIRS.includes(id.split("/")[0]!);
 
 /** The largest picture that a document shows. */
 const PICTURE_MAX = 10 * 1024 * 1024;
@@ -94,7 +94,7 @@ function pictureAt(id: string): string | null {
 }
 
 /** Where an address leads that counts from the folder of `id`: tried from that folder, then as a place in the workspace, as the link index knows them. */
-function near(id: string): Nearby {
+export function near(id: string): Nearby {
   const find = <T>(address: string, look: (id: string) => T | null): T | null => {
     let name = address.replace(/[?#].*$/, "");
     try {
@@ -132,7 +132,7 @@ function lookFor(id: string): void {
 }
 
 /** Its text without the heading that says the title again. */
-const withoutTitle = (text: string, title: string) => text.replace(/^\s*#[ \t]+([^\r\n]+)(\r?\n|$)/, (all, heading: string) => (displayTitle({ title: heading }) === title ? "" : all));
+export const withoutTitle = (text: string, title: string) => text.replace(/^\s*#[ \t]+([^\r\n]+)(\r?\n|$)/, (all, heading: string) => (displayTitle({ title: heading }) === title ? "" : all));
 
 /** The mission whose folder it stands in, and its project. */
 function missionOf(id: string, partial: PageError[]): { slug: string; title: string; project?: string } | undefined {

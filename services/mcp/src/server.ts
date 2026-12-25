@@ -21,6 +21,7 @@ import { registerPresenceTools } from "./presence-tools.ts";
 import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
 import { registerFeedbackTools } from "./feedback-tools.ts";
+import { registerRoundTools } from "./round-tools.ts";
 import { registerJobTools, registerMissionTools, type JobToolOptions } from "./job-mission-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
@@ -254,6 +255,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   });
   registerSessionLogTools(server, workspaceRoot, ws.contentDir);
   registerFeedbackTools(server, ws.stateDir, { harness: defaultHarness, actor: defaultActor, allowEnvSessionId });
+  registerRoundTools(server, ws.stateDir, { harness: defaultHarness, runAct });
   const store = () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir });
   /** Best effort: a numbered task answer saved by a process that stopped before
    *  delivering reaches its task on the next read. It completes a write the user

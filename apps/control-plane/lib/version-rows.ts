@@ -20,8 +20,6 @@ const NOT_KNOWN = "Not known";
 export interface VersionState {
   kind: StatusName;
   label: string;
-  /** Only the word: nothing was compared yet, so there is no mark to give. */
-  plain?: true;
 }
 export interface VersionRow {
   /** "core", or the pack's id: the open record in the address. */
@@ -40,6 +38,12 @@ export interface VersionRow {
   /** The id that an update of this pack alone is asked for. Null: the row has no Update of its own. */
   only: string | null;
   state: VersionState;
+  /** "Not known" for want of a release check that answers: none ran yet, the last one could not reach the repository, or it does not tell. */
+  unchecked?: "never" | "old" | "unreached";
+  /** A release check runs now; the state is what was known before it. */
+  checking?: true;
+  /** "Not known" because the last run of the release check failed or never finished. */
+  lost?: true;
   /** Everything that keeps the state from being "Up to date", most serious first. */
   reasons: string[];
   /** "2 pages · 3 of 5 jobs on". */
@@ -76,7 +80,7 @@ function laterThan(a: string, b: string): boolean {
 }
 
 /** The one state of a checkout that runs, and every reason that it is not "Up to date". */
-export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "state" | "reasons"> {
+export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "state" | "reasons" | "unchecked"> {
   // The branch, the commits and the changes of a development checkout of the core are in its panel. What the release check says stays.
   const copy = f.name === CORE_ID && f.layout !== "versions" && !f.staging && !f.atTag && !f.headUnread;
   const { tone, reasons: found } = versionHealth(copy ? { ...f, staging: true } : f, now);
@@ -89,9 +93,9 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   if (!f.staging && !f.atTag) return f.headUnread ? is("unknown", NOT_KNOWN) : is("attention", "Not a release");
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.staging && f.uncommitted === null) return is("unknown", NOT_KNOWN);
-  if (!f.check) return { ...is("done", "On"), state: { kind: "done", label: "On", plain: true } };
-  if (!f.check.found) return is("unknown", NOT_CHECKED);
-  if (f.check.fetchError) return is("attention", CHECK_FAILED);
+  if (!f.check) return { ...is("unknown", NOT_KNOWN), unchecked: "never" };
+  if (f.check.fetchError) return { ...is("unknown", NOT_KNOWN), unchecked: "unreached" };
+  if (!f.check.found) return { ...is("unknown", NOT_KNOWN), unchecked: "old" };
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
 
@@ -137,27 +141,56 @@ export interface PlacedRow {
  */
 export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, ids = {}, checkUnread = false, contentsRead = false, gitUnread }: { names?: Record<string, string>; ids?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean; gitUnread?: ReadonlySet<string> } = {}): PlacedRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
-  const newest = (name: string, { newerRelease: newer, tagsUnread }: Pick<InstallStatus, "newerRelease" | "tagsUnread">): Pick<VersionRow, "newest" | "newestNote"> => {
+  const found = (name: string) => s?.lastCheck?.repos.find((x) => same(x.name, name));
+  /** The installed release is later than the newest one the check found: the check is from before it was installed. */
+  const overtaken = (name: string, { version, atTag }: Pick<PackRelease, "version" | "atTag">) => {
+    const r = found(name);
+    return Boolean(version && atTag === version && r?.latest && !r.fetchError && laterThan(version, r.latest));
+  };
+  const newest = (name: string, of: Pick<PackRelease, "newerRelease" | "tagsUnread" | "version" | "atTag">): Pick<VersionRow, "newest" | "newestNote"> => {
+    const { newerRelease: newer, tagsUnread } = of;
     if (tagsUnread) return { newest: null, newestNote: NOT_KNOWN };
-    const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
+    const r = found(name);
     if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestNote: null };
     if (!r || r.fetchError) return { newest: null, newestNote: r ? CHECK_FAILED : NOT_CHECKED };
+    // The installed release counts: an older one is not the newest.
+    if (overtaken(name, of)) return { newest: of.version, newestNote: null };
     return { newest: r.latest ?? newer, newestNote: null };
+  };
+  /** The state of a checkout, with what the version facts alone can't tell. */
+  const stateOf = (name: string, repo: "core" | PackRelease, of: Pick<PackRelease, "version" | "atTag" | "offMain" | "noMain">): Pick<VersionRow, "state" | "reasons" | "unchecked"> => {
+    const here = versionState(versionFactsOf(s!, repo), now);
+    if (of.noMain) {
+      here.reasons = here.reasons.map((r) => (r === "Its release tag could not be read" ? "Origin's main was never fetched here, so its release tag can't be checked" : r));
+      // A release check fetches that main.
+      if (here.state.label === NOT_KNOWN) here.unchecked ??= s!.lastCheck ? "old" : "never";
+    }
+    if (of.offMain) here.reasons = [...here.reasons.filter((r) => r !== "Not at a release tag"), `v${of.offMain} is not on main, so it is no release`];
+    if (overtaken(name, of) && (here.state.label === "Up to date" || here.state.label === "Check is old")) {
+      // By the numbers, not the times: it is also so where this version was installed ahead of its release.
+      return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: [`The last release check found nothing as new as this: its newest was ${found(name)!.latest}`, ...here.reasons], unchecked: "old" };
+    }
+    const r = found(name);
+    if (of.version && r?.latest && !r.fetchError && laterThan(r.latest, of.version) && (here.state.label === "Up to date" || here.state.label === "Check is old")) {
+      return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: [`The last release check found ${r.latest}, which is not among the tags here`, ...here.reasons], unchecked: "old" };
+    }
+    return here;
   };
   const rows: PlacedRow[] = [];
   const add = (dir: string | null, row: VersionRow) => {
     // Two folders can claim one name; each keeps a row and an address of its own.
     let id = row.id;
     for (let n = 2; rows.some((r) => r.row.id === id); n++) id = `${row.id}-${n}`;
+    // The check's file is there and can't be read: that is not "never checked".
     if (checkUnread) {
       if (row.newestNote === NOT_CHECKED) row.newestNote = NOT_KNOWN;
-      if (row.state.label === NOT_CHECKED || row.state.plain) row.state = { kind: "unknown", label: NOT_KNOWN };
+      if (row.unchecked) row.unchecked = "old";
     }
     rows.push({ dir, row: { ...row, id, newestNote: row.newestNote === row.state.label ? null : row.newestNote } });
   };
 
   add(null, s
-    ? { id: CORE_ID, name: "Dodd core", repo: null, only: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    ? { id: CORE_ID, name: "Dodd core", repo: null, only: null, installed: s.version, ...newest("dodd-core", s), newer: Boolean(s.newerRelease), ...stateOf("dodd-core", "core", s), facts: null, switch: null }
     : { id: CORE_ID, name: "Dodd core", repo: null, only: null, installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
 
   const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
@@ -175,7 +208,7 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
     const empty = contentsRead && !info && !packs.some((p) => above(dir, p.dir));
     const here = release && s
       // Without its own version nobody can say that no newer one is out.
-      ? release.version ? versionState(versionFactsOf(s, release), now) : { state: { kind: "unknown", label: "Not known" } as const, reasons: ["Its package.json does not say its version"] }
+      ? release.version ? stateOf(release.name, release, release) : { state: { kind: "unknown", label: "Not known" } as const, reasons: ["Its package.json does not say its version"] }
       : s && gitUnread?.has(dir.toLowerCase())
         ? { state: { kind: "unknown", label: NOT_KNOWN } as const, reasons: ["Git can't read its folder"] }
         : s
@@ -197,6 +230,21 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
   // Two folders with one id can't be told apart by an update, which refuses them.
   for (const { row } of rows) if (row.only && asked.filter((a) => a === row.only).length > 1) row.only = null;
   return rows;
+}
+
+/**
+ * A row beside the newest run of the release check, which the page follows. While one runs, the state stays and says that it is being
+ * checked. A run that failed, or never finished, and wrote no check of its own leaves no "Up to date" behind.
+ */
+export function afterCheck(row: VersionRow, { run, running, checkedAt }: { run: { status: string; startedAt: string } | null; running: boolean; checkedAt: string | null }): VersionRow {
+  const compared = row.state.label === "Up to date" || row.state.label === "Check is old";
+  if (!compared && !row.unchecked && !row.lost && row.state.label !== "Update ready") return row;
+  if (running) return { ...row, checking: true };
+  // "running" here: past its time limit.
+  const lost = (run?.status === "failed" || run?.status === "running") && !(checkedAt && Date.parse(checkedAt) >= Date.parse(run.startedAt));
+  if (!lost || row.lost || row.state.label === "Update ready") return row;
+  const why = run!.status === "failed" ? "The last run of the release check failed" : "A release check started and never finished";
+  return { ...row, state: { kind: "unknown", label: NOT_KNOWN }, reasons: [why, ...row.reasons], lost: true };
 }
 
 /** The rows alone, as the list has them. */

@@ -210,6 +210,14 @@ try {
     "shasum .claude/settings.json", "yamllint ../packages/p1/dodd.pack.yaml", "yq -i '.a = 1' content/a.yaml", "sort -o out.txt ../dodd-core/x.mjs", "uv run x.py --core ../dodd-core", "make -C ../dodd-core test", "npx playwright test --config ../dodd-core/x.ts",
     'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
   ]);
+  rows("a PowerShell script of the installed Dodd", "pass", [
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ../dodd-core/apps/control-plane/stop-running.ps1 -Port 38472 -Ws .", "pwsh -ep Bypass -f ../packages/p1/x.ps1", "powershell.exe -ExecutionPolicy Bypass ../packages/p1/x.ps1 -Out .",
+  ]);
+  rows("a command behind the same options", "deny", [
+    "powershell -ExecutionPolicy Bypass Remove-Item -Recurse .dodd", "powershell -ExecutionPolicy Bypass Remove-Item -Verbose .dodd", "powershell -ep Bypass -Command \"Remove-Item -Recurse ../dodd-core\"", "echo 'Remove-Item -Recurse .dodd' | powershell -ExecutionPolicy Bypass -File -", "powershell -ExecutionPolicy Bypass -File ../packages/p1/x.ps1; rm -rf ../packages/p1",
+    "powershell -ExecutionPolicy Bypass sed -i s/a/b/ ../dodd-core/x.mjs", "powershell -ep Bypass find ../dodd-core -delete", "pwsh -NoProfile -ep Bypass perl -pi -e s/a/b/ ../dodd-core/x.mjs", "pwsh -ep Bypass sort -o ../dodd-core/x.mjs a", 'powershell -ep Bypass "git -C ../dodd-core checkout main"',
+    "powershell git -C ../dodd-core checkout main", "powershell -NoProfile -ep Bypass git -C ../dodd-core reset --hard", "echo 'Remove-Item -Recurse .dodd' | powershell -ep Bypass -Command -", "powershell -PSConsoleFile a.psc1 sed -i s/a/b/ ../dodd-core/x.mjs",
+  ]);
   rows("the folder a later step runs in", "deny", [
     "(cd web || exit 1; npm run build)\nrm -rf ../dodd-core/x", '(cd "$D" || exit 1; npm run build)\ncp a.mjs ../dodd-core/plugins/dodd/hooks/', '(cd "$D" || exit 1; npm run build)\nsed -i s/a/b/ .claude/settings.json', '(cd "$D" || exit 1; npm run build)\nrm .dodd/decisions/d-1.json', '(cd "$D" || exit 1; npm run build)\necho "{}" > .claude/settings.json',
     'f() { cd "$1" || return; npm test; }\nf web\necho "{}" > .claude/settings.json', "(cd sub || exit 1; npm i); rm -rf ../dodd-core", "(cd sub || exit 1; npm run build) && cp -r sub/dist/* ../dodd-core/plugins/", "(cd sub || exit 1; npm i); sed -i s/a/b/ .claude/settings.json", "(cd sub || exit 1; npm i); echo '{}' > .dodd/decisions/d-1.json", "(cd sub || exit 1; npm i); rm -rf .dodd",
@@ -322,6 +330,8 @@ try {
     ["280 KB of xargs, each with its here-document", "deny", `rm -rf .dodd; git status; ${"xargs rm <<E\na\nE\n".repeat(15000)}`],
     ["a loop with 60,000 names", "deny", `rm -rf .dodd; git status; while read ${"n ".repeat(60000)}; do rm $n; done <<E\n${"a ".repeat(60000)}\nE`],
     ["200 KB of steps", "pass", "cd a; ls b; D=x; cp $D y; ".repeat(8000)],
+    ["a default value of 18 names, not closed", null, `echo "\${OUT:-${"$DIR/".repeat(18)}"`],
+    ["a default value of 18 names", null, `echo "\${OUT:-${"$DIR/".repeat(18)}}"`],
   ]) {
     const from = performance.now();
     const got = AGENTS.claude("Bash", { command }, ws);

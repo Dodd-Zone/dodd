@@ -94,6 +94,10 @@ sessions homes point at fixture folders), runs the files in `e2e/specs/` with `n
 removes the workspaces. The build and serve harness is `ops/scripts/lib/dashboard-harness.mjs`,
 shared with the acceptance runner.
 
+The pages count days from dates that the fixtures wrote, so on Linux and macOS a run takes a time zone (`TZ`) in which the next
+day is at least four hours away and the date is that of UTC; with `--serve-only` the pages show that zone, too. A `TZ` that is already
+set stays. On Windows the zone of the computer applies.
+
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
@@ -118,6 +122,10 @@ made-up jobs from really running, and some of them would ask Claude. A scenario 
 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
+
+**In the merge queue a failed spec file gets a second try,** alone, after all others, when at most three failed. The change was green in
+its own run already, and one test that fails by chance would put it out of the queue and start the runs behind it again. A file that
+passes then leaves a warning on the run with its name: repair it, it fails by chance. In a pull request and on your machine red stays red.
 
 **On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
 file, and keeps the pictures they take for 7 days:

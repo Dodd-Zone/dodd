@@ -12,6 +12,9 @@ import { CORE, affectedEntries, changedFiles, runCase, runEntries } from './entr
 import { ENTRY_SPECS, SKIPPED } from './lib/entry-smoke-specs.mjs';
 import { scratch } from './lib/hostile-fixtures.mjs';
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 let passed = 0;
 let failed = 0;
 const check = (name, cond, detail = '') => {

@@ -488,10 +488,14 @@ flow("task.comment", desktop, async ({ page, go }) => {
   fs.mkdirSync(comments);
   await page.reload();
   await panel(page).getByText("They can't be read.").waitFor();
+  await button(page, "Retry").waitFor(); // while the file is broken: the press below may not come to it
   fs.rmdirSync(comments);
   fs.writeFileSync(comments, kept);
-  await press(page, "Retry");
-  await panel(page).getByText("And one more").waitFor();
+  // The page hears of the repaired file by itself, too, and may have read it: then Retry is gone already.
+  await eventually(async () => {
+    if (!(await panel(page).getByText("And one more").count())) await button(page, "Retry").press("Enter", { timeout: 1000 });
+    await panel(page).getByText("And one more").waitFor({ timeout: 3000 });
+  });
   assert.equal(await panel(page).getByText("can't be read").count(), 0);
 
   // In a list of links each says whose session it is, and when.

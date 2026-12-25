@@ -105,7 +105,7 @@ blocks `release.mjs`. Either way `.github/workflows/ci.yml` keeps runs short:
 
 | What | Rule |
 | --- | --- |
-| macOS job | Off unless the repository variable `MACOS_CI` is `1`; then only the release PR (head `stage`, in this repo, into `main`), pushes to `main` and `workflow_dispatch`. Never feature PRs or pushes to `stage`. A manual run with the `macos` input runs it whatever the variable (docs/shipping.md, "macOS CI", which also has its measured cost). A skipped job leaves the `ci` workflow green, which is what `release.mjs --prepare` and `--finish` wait for. |
+| macOS job | Off unless the repository variable `MACOS_CI` is `1`; then only the release PR (head `stage`, in this repo, into `main`), pushes to `main` and `workflow_dispatch`. Never feature PRs or pushes to `stage`. A manual run with the `macos` input runs it whatever the variable (docs/shipping.md, "macOS CI"). A skipped job leaves the `ci` workflow green, which is what `release.mjs --prepare` and `--finish` wait for. |
 | Affected self-tests on PRs | The `changes` job runs `ops/scripts/ci-select.mjs`. On a PR it maps each changed path to self-test groups (`packages`, `hooks`, `scripts`, `dashboard`) with the globs of `.github/path-map.json` (data only; `ops/scripts/lib/path-map.mjs` loads it and `ops/scripts/lib/ci-paths.mjs` is the CI-group view); every heavy step but install, `ensure-native` and typecheck is gated on one group, and a job runs only when one of its steps can. A path no glob matches selects every group, and so does a self-protected path (the map, its loader, the selector, `ci.yml`, the review-tier and council scripts: `SELF_PROTECTED` in `lib/path-map.mjs`), whatever the map says, and so does a symlink, submodule or mode change at any path (read from `git diff --raw`; the repository itself tracks none, and `path-map.selftest.mjs` fails if one appears); `path-map.selftest.mjs` lints the map for dead, shadowed and unused entries. The map's `tiers` list holds the review tier's place rules (`docs/shipping.md`, "Review tier classifier"). A rule must name every group whose commands load a file it matches; `ci-select.selftest.mjs` follows each gated command's imports and fails otherwise. Paths built at run time and folders a self-test scans (`plugins/`, `migrations/`) are mapped by hand, each with a pinned check. A PR is classified with its base's copy of `ci-select.mjs` and the map, so it cannot narrow its own run (a base without them selects every group). A docs-only PR (`docs/`, `changelog/`, `CHANGELOG.md`, `README.md`) selects none and skips the self-test jobs. A failed diff fails `changes`. Pushes (`stage`, `main`, `train/**`) and manual runs select every group, so the full suite still runs before anything lands. The one exception is a merge-train landing on `stage` whose tree a passed full train run already tested: it selects none (the job reads that run with `actions: read`; docs/shipping.md, "Merge train"). `leak-scan` and `changelog` always run, and `pr-text.yml` is its own workflow. `node ops/scripts/ci-select.mjs --files <a>,<b>` shows what a change would select. |
 | Superseded runs | A newer push to a PR, or to a train branch (`train/**`), cancels that PR's or train's running `ci` run (and `pr-text` its older run). Pushes to `main` and `stage` and manual runs have a group per commit and are never cancelled, so the run `--prepare` waits for stays alive. |
 | Self-test jobs | All jobs use Node 26. Pushes, merge queue runs and manual runs also run `checks` on the Node 24 floor. `checks` (typecheck, package and hook self-tests), `checks-scripts` (the parallel suite and script self-tests), `checks-dashboard` (control-plane build, one half of its self-tests and the smoke runs, with a cached Next build), `checks-dashboard-2` (the same build and the other half) and `checks-dashboard-scripts` (the launcher and release self-tests) run at the same time, each with its own install, on GitHub-hosted `ubuntu-latest`. Every `- run:` command sits in exactly one of them, in replay order (the build of `checks-dashboard-2` is a named step, so the replay builds once), and `ci-local.mjs` and `release.mjs` replay all of them whatever the gates. Most self-tests are not `- run:` lines of their own but entries in a parallel runner's list (next row): add a new self-test to the runner of the job with the least time in the CI log. A self-test of the dashboard is in no list: `pnpm --filter @dodd/control-plane selftest` finds it by name (row "Dashboard self-tests"). Give it its own `- run:` line only when `ci-select.selftest.mjs` pins its direct command. Each job installs pnpm into `runner.temp` and sets `TMPDIR` to it, so jobs that start together never share files. |
@@ -183,6 +183,8 @@ It probes the dashboard on 38472 (a staging copy: its own port); for an install
 started on another port (`dodd start --port`), pass `--port <n>` or set
 `DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you. The MCP server is
 probed on `DODD_MCP_PORT`, else on that port plus 2, where `dodd start --port` runs it.
+A `DODD_MCP_PORT` that is the dashboard's own port is a `FAIL` (two services on one
+port), and a `git status` that fails is reported as "not known", never as a clean checkout.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
 - the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
@@ -310,7 +312,8 @@ about 20 seconds and says that it waited. On macOS and Linux the updater does no
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**
 Without git, `dodd update` does not see the packs and leaves them as they are, with
-no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml` and npm
+packages that it runs with (`dependencies` in its `package.json`);
 when it is missing, the update fails while preparing, before anything is switched.
 
 `dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
@@ -424,7 +427,8 @@ node ops/scripts/state-backup.mjs abandon-restore --ws <workspace>   # give up a
   mistyped path creates nothing.
 - **Stop writers first.** Stop the dashboard, the supervisor and scheduled jobs
   before a backup or a restore. Other files are copied one at a time, and the
-  command does not detect running writers.
+  command warns when it sees that Dodd runs for the workspace, and goes on all
+  the same: it can't see every writer, so stopping first stays the advice.
 - **What a backup carries:** every file whose layout rule is `required` or
   `optional` (`--required-only` drops the optional logs and before-images), every
   `packs/<id>/` folder, and every path the map does not know, listed as unknown so
@@ -589,6 +593,10 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
      a folder open, and run `--rollback` again: it goes on where it stopped.
 3. **Reopen:** open the desktop app's Code tab on the new folder with its folder
    picker, not from the recent list.
+
+`--rollback` refuses while Dodd or one of these apps runs. A file that changed since the move is kept beside it,
+as `<name>.changed-since-move-<time>`, and named before anything is replaced. When something the move renamed is
+gone since, nothing changes and its place is named: put it there again, or make an empty one there.
 
 **Into the org layout** ([setup.md](setup.md)): an install with the workspace
 beside an org folder that holds the core (and a pack) moves in one run. For

@@ -54,7 +54,7 @@ for (const r of repos) {
 function gitResult(r) {
   const f = fetchTags(r.dir);
   const st = repoState(r.dir, { name: r.name });
-  return { kind: r.kind, name: r.name, source: "git", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: f.ok ? null : f.error, ...onBranch(r.dir, st.latest) };
+  return { kind: r.kind, name: r.name, source: "git", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: !f.ok ? f.error : st.tagsUnread ? "git could not list its release tags" : null, ...onBranch(r.dir, st.latest) };
 }
 
 const out = path.join(stateDirOf(WS), "cache", "updates", "release-check.json");

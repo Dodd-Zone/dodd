@@ -417,6 +417,19 @@ export const codeDocs = (text, powershell = false) => (text.includes("<<") ? rea
 
 const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
 const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
+/** Its options that take a value, also cut short. */
+const POWERSHELL_VALUE_RE = /^-(?:ep|ex\w*|v\w*|inp\w*|o\w*|w\w*|settings\w*|config\w*|ps\w*|cu\w*)$/i;
+const POWERSHELL_COMMAND_RE = /^--?c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i;
+/** Where that which PowerShell runs begins in its words: behind -Command, else behind its options and their values. What
+ *  comes later belongs to the command itself, as the -C of git does. */
+export function powershellStart(words) {
+  let i = 0;
+  while (/^-/.test(words[i] ?? "")) {
+    if (POWERSHELL_COMMAND_RE.test(words[i])) return i + 1;
+    i += POWERSHELL_VALUE_RE.test(words[i]) ? 2 : 1;
+  }
+  return i;
+}
 /** The text that a simple command gives to a shell to run, or "". `piped`: what the step before it prints into it. */
 function textForShell(words, piped) {
   let [first, ...rest] = words;
@@ -435,12 +448,18 @@ function textForShell(words, piped) {
   }
   const posix = POSIX_SHELL_RE.test(name);
   if (!posix && !POWERSHELL_RE.test(name)) return "";
-  const at = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
-  if (at >= 0) return posix ? rest[at + 1] ?? "" : rest.slice(at + 1).join(" ");
+  if (posix) {
+    const at = rest.findIndex((w) => /^-[A-Za-z]*c$/.test(w));
+    if (at >= 0) return rest[at + 1] ?? "";
+  } else {
+    const from = powershellStart(rest);
+    if (POWERSHELL_COMMAND_RE.test(rest[from - 1] ?? "")) return rest[from] === "-" ? piped : rest.slice(from).join(" ");
+    rest = rest.slice(from); // `-ExecutionPolicy Bypass -File x.ps1`
+  }
   const here = rest.findIndex((w) => w.startsWith("<<<"));
   if (here >= 0) return rest[here].slice(3) || rest[here + 1] || "";
   // A shell without a script reads its commands from the pipe.
-  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.filter((w) => !/^-/.test(w)).join(" ");
+  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.join(" ");
 }
 /** What echo or printf prints. */
 function printed(words) {
@@ -498,7 +517,8 @@ const REF = String.raw`\$(?:\{[^{}\s]*\}|\((?:mktemp|pwd)\b[^()\n]*\)|(?![({]))`
 const VALUE = String.raw`(?:"(?:[^"$${"`"}]|${REF})*"|'[^']*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
 const SET_RE = new RegExp(String.raw`(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(${VALUE})(?=[\s;&|)}]|$)`, "g");
 const LOOP_RE = /\bfor(?:each)?[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;`()]+)(?=[;\n])/g;
-const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]((?:[^{}$]|\$\w+|\$\{\w+\})*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
+// `\$(?=\w)`: only the sign, its name is read as text. `\$\w+` would have several ways to read each name, and try them all.
+const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]((?:[^{}$]|\$(?=\w)|\$\{\w+\})*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
 const TEMP_RE = /^(?:TMPDIR|TEMP|TMP|RUNNER_TEMP)$/;
 /** How much text the filled in commands of one call may have together, and how many they may be. */
 const FILL_TEXT_MAX = 200_000;
@@ -909,7 +929,7 @@ const READS = new Set([
   "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
   "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "mypy", "ruff", "jsonlint", "markdownlint", "markdownlint-cli2",
-  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
+  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
 /** The options with which such a program writes what it names. */
 const WRITES_WITH = {

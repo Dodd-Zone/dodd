@@ -26,10 +26,8 @@ called from `instrumentation.ts` before the scheduler gate). It is skipped off W
 when `DODD_WIDGET=0`. The hook receives the workspace and the port the dashboard listens on,
 and the pack starts the widget only if it can bind to exactly that workspace and port
 (`-Workspace`, `-ApiUrl`, and `-OpenUrl` at a port other than 38472). A port or workspace it
-cannot bind is skipped with a line in the dashboard log. Before the widget pack release that
-carries this, the pack starts the widget only at 38472. **A staging copy on its own port now gets a
-widget too** (it used to be skipped because it is not on 38472); set `DODD_WIDGET=0` in the staging
-launcher's environment to opt out. The widget runs detached. A deliberate stop of the dashboard
+cannot bind is skipped with a line in the dashboard log. A staging copy on its own port gets a
+widget too; set `DODD_WIDGET=0` in the staging launcher's environment to opt out. The widget runs detached. A deliberate stop of the dashboard
 (`stop-running`, Ctrl+C or another stop signal to the launcher, the supervisor's `stop`) also runs the pack's
 `stop.ps1` for the workspace, so no widget is left watching a dead port. `stop-running` does so only when it
 freed a port that was serving (a port nothing listened on is a no-op), and leaves it when the workspace's stock
@@ -92,9 +90,9 @@ A row above the Claude prompt: `Dodd  ● documented` (green), `● not document
   within about 5 minutes. The band reads the dashboard at port
   38472, the port `package.json` fixes it at.
 - **Summary** runs `dodd:session-summary` as a command (`$.command.run`), as if its slash
-  command were typed. That skill writes the session's three files and, as its last step,
-  commits and pushes them to `main`, so pressing Summary pushes a commit. About 35 seconds
-  later the indicator checks again.
+  command were typed. That skill writes one `summary.md` and, in a workspace that is a git
+  checkout, commits it locally; nothing is pushed. About 35 seconds later the indicator
+  checks again.
 - **Handoff** runs `dodd:handoff` the same way.
 - **Status** runs `dodd:status` with the band's state as its argument: what is done, what is in
   progress, the open action items split into the agent's and the user's, and whether the
@@ -109,10 +107,7 @@ What a mod cannot do: the band's own background and outline and the three button
 the desktop app and cannot be recolored; a Button has no tooltip setting; nothing can float
 over the chat. The name and the state are the only parts a mod can color.
 
-The band's state is keyed to the plugin (`plugins/dodd/types/index.d.ts`, `dodd`). The
-standalone `dodd-dash-mode` plugin from before core 0.19.0 draws the same band: if it is still
-installed there are two, and `doctor.mjs` warns (`claude plugin uninstall
-dodd-dash-mode@dodd-mods`).
+The band's state is keyed to the plugin (`plugins/dodd/types/index.d.ts`, `dodd`).
 
 ## Checks
 

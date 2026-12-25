@@ -77,12 +77,14 @@ import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
-import { checkPnpmVersion, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
+import { checkPnpmVersion, installRelease, needsPackages, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
+import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
+import { codexMisfits, codexText } from './lib/codex-doctor-rows.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -192,9 +194,11 @@ const instance = (() => {
 
 // ------------------------------------------------------------------ transaction steps
 
-/** pnpm install (where there is a lockfile) and, in a core, ensure-native. */
+/** The npm packages and, in a core, ensure-native. A release folder gets what it needs to run; a single checkout
+ *  (`frozen: false`) may be somebody's working copy, so it gets its author's tools too. */
 function installDeps(dir, { frozen = true } = {}) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', ...(frozen ? ['--frozen-lockfile'] : []), '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  if (frozen) installRelease(dir);
+  else if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native) && spawnSync(process.execPath, [native], { stdio: 'inherit' }).status !== 0) throw new Error(`ensure-native failed in ${dir}`);
 }
@@ -203,8 +207,9 @@ const coreMovedIn = (j) => moved(j).some((r) => r.role === 'core');
 
 /** Probe beside the target manifest so Corepack sees the new pin, even across a major upgrade. */
 function checkTargetPnpm({ dir, revision }) {
-  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml').split('\n');
+  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml').split('\n');
   if (!files.includes('pnpm-lock.yaml') || !files.includes('package.json')) return;
+  if (VINFO && !needsPackages((f) => (files.includes(f) ? git('-C', dir, 'show', `${revision}:${f}`) : null))) return;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-pnpm-'));
   try {
     fs.writeFileSync(path.join(scratch, 'package.json'), git('-C', dir, 'show', `${revision}:package.json`));
@@ -252,10 +257,16 @@ async function migrateWith(toCore, txnId, coreMoved) {
   return { ok: mig.status === 0, run: runOfTxn(WS, txnId), error: `workspace migrations exited ${mig.status}` };
 }
 /** doctor.mjs of the to-core: a report, never a rollback (D17). */
+let codexRows = [];
+/** Said last, so it is not lost in the middle of doctor's table. */
+function sayCodex() {
+  if (codexRows.length) say(codexText(codexRows));
+}
 function doctorWith(toCore) {
   say('\nChecking the install (doctor.mjs):');
   const doc = spawnSync(process.execPath, [path.join(toCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', WS, ...(opt('--port') ? ['--port', String(DASH_PORT)] : [])], { encoding: 'utf8' });
   for (const line of `${doc.stdout || ''}${doc.stderr || ''}`.trimEnd().split('\n')) say(line);
+  codexRows = codexMisfits(doc.stdout);
   if (doc.status !== 0) {
     // Name the failed rows, so the Updates card says what to fix, not just the exit code.
     const fails = [...(doc.stdout || '').matchAll(/^\s*FAIL\s+([^:\n]+):/gm)].map((m) => m[1].trim());
@@ -336,6 +347,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     // D17: a failing doctor row is a report, not a failed commit. The driver must still start and finalize.
     if (receiptError) say(`Doctor found problems (the update is not affected): ${receiptError}`);
     process.exitCode = 0;
+    sayCodex();
     say(`Transaction ${t.txn.id} verified: start the dashboard, then --phase finalize.`);
   } else if (PHASE === 'finalize') {
     finalize(t.txn, { gc: () => gcNow(t.txn.root) });
@@ -579,7 +591,6 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
   const leasedStdio = VINFO && coreMoves ? liveLeases(VINFO.root, { pruneDead: false }).filter((l) =>
     l.kind === 'dodd-mcp' && Number.isInteger(l.pid) && l.pid > 0 && typeof l.dir === 'string'
       && samePath(l.dir, CORE) && Number.isFinite(Date.parse(l.startedAt))) : [];
-  const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
   const ps = [
     `$dirs = @(${dirs.map(psQuote).join(', ')})`,
     '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
@@ -608,7 +619,7 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-upgrade-${process.pid}.ps1`);
-  if (dirs.length) fs.writeFileSync(file, ps);
+  if (dirs.length) writePsFile(file, ps);
   const scan = () => {
     const rows = dirs.length
       ? execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
@@ -703,7 +714,8 @@ say('');
 if (notes.length) {
   say('Do these by hand (upgrade notes):');
   for (const n of notes) say(`\n### ${n.label}${n.source === 'CHANGELOG.md' ? '' : ` (${n.source})`}\n\n${n.notes}`);
-} else say('No upgrade notes: nothing to do by hand.');
+} else say(codexRows.length ? 'No upgrade notes.' : 'No upgrade notes: nothing to do by hand.');
+sayCodex();
 gcNow(VINFO?.root);
 say('\nThen restart the dashboard (dodd start --restart).');
 receiptState = receiptError ? 'failed' : 'updated';

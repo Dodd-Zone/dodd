@@ -13,7 +13,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopConfirmed, stopFile, takeStartFlags } from './lib/background.mjs';
 import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
@@ -305,6 +305,12 @@ setTimeout(() => process.exit(3), 8000);
   check('a stop that cannot tell the background start says so and fails', untold.status === 1 && /could not be told/.test(untold.said), untold);
   fs.rmSync(stopFile(copy), { recursive: true });
   fs.rmSync(backgroundFile(copy), { recursive: true });
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: copy, port: idle, strategy: 'staging', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  const { error: loud } = console;
+  console.error = () => {};
+  try { check('a doubt is not over while a background start still runs', await stopConfirmed(copy, { file: backgroundFile(copy) }, 300) === false); }
+  finally { console.error = loud; }
   write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
   check('no claim, and another workspace\'s complete claim, are no doubt', claimUnread(copy) === null && claimUnread(path.join(org, 'none')) === null);
   check('no crash: a stop, a good end, a signal, a start that never came up',
@@ -692,6 +698,11 @@ async function adapter() {
   }
   r = await run('status', ...at);
   check('status names another program on the port and is not running', r.status === 3 && /used by another program/.test(r.output), r);
+  // `dodd open`, and with it the end of `dodd setup`, says the same and opens nothing.
+  const plain = path.join(tmp, 'plain workspace');
+  write(path.join(plain, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+  r = await dodd(CORE, plain, ['open', ...at], { env: { DODD_NO_BROWSER: '' } });
+  check('open names another program on the port and the way out', r.status === 2 && /used by another program/.test(r.output) && /dodd start --port/.test(r.output) && !/unverified/.test(r.output), r);
   foreign.close();
 }
 

@@ -299,6 +299,27 @@ setTimeout(() => {}, 60_000);
   fs.rmSync(copy, { recursive: true, force: true });
   fs.writeFileSync(path.join(ws, "dodd.config.yaml"), configWith());
 
+  // Under a running supervisor, a service counts as supervised only when the supervisor has a running role for it.
+  {
+    const run = path.join(ws, ".dodd", "run");
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, "supervisor.lock.json"), JSON.stringify({ pid: process.pid, heartbeatAt: new Date().toISOString() }));
+    const declared = discoverServices({ ws, core }).map((s) => s.id);
+    const under = (roles) => {
+      fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles }));
+      return startServices({ ws, core });
+    };
+    const ready = under(Object.fromEntries(declared.map((id) => [`pack-${id}`, { state: "ready" }])));
+    check("startServices under a supervisor: a service with a running role is supervised", declared.length > 0 && ready.every((r) => r.action === "supervised"), ready);
+    const missing = under({});
+    check("startServices under a supervisor: a service without a role is not called supervised, with what to do", missing.every((r) => r.action === "not-running" && r.state === "no role" && /restart Dodd/.test(r.todo)), missing);
+    const refused = under(Object.fromEntries(declared.map((id) => [`pack-${id}`, { state: "refused" }])));
+    check("startServices under a supervisor: a refused role is not called supervised", refused.every((r) => r.action === "not-running" && r.state === "refused"), refused);
+    const idle = under(Object.fromEntries(declared.map((id) => [`pack-${id}`, { state: "idle" }])));
+    check("startServices under a supervisor: a role that waits its turn is not called one that the supervisor does not run", idle.every((r) => r.action === "not-started-yet" && !/restart/.test(r.todo)), idle);
+    fs.rmSync(run, { recursive: true, force: true });
+  }
+
   // The contract pack fixture through the real registrar: its manifest uses YAML flow mappings, which the
   // simple reader turns into strings. Only the declared service registers; the undeclared one is reported.
   {

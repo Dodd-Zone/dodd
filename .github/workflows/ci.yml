@@ -343,6 +343,8 @@ jobs:
         if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/leak-scan.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
+      - run: node ops/scripts/lib/powershell.selftest.mjs
+        if: contains(env.CI_GROUPS, 'scripts')
       - run: node ops/scripts/outward-text.selftest.mjs
         if: contains(env.CI_GROUPS, 'scripts')
 

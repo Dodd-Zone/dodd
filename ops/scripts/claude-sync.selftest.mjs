@@ -21,6 +21,9 @@ import {
 import { formatShortStatus, recordRateLimits } from "./statusline.mjs";
 import { FOLDER_NAMES, ORDINARY_PATHS, POSIX_SHELL, SCRIPT_FOLDER_NAMES, VALUES, receivedArgs, runInPosixShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATUSLINE = path.join(HERE, "statusline.mjs");
 

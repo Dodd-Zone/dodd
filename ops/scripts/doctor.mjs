@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
+import { gitStatusFailure } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
@@ -37,6 +38,7 @@ import { pendingApprovals, readActivationState } from '../../packages/lessons/sr
 import { PAUSED_LINE, currentSetPreview, pendingGroups, readActivation, verifyOutputs } from '../../packages/activation/src/index.mjs';
 import { checkClaudeAttach, checkStatusline, claudeJsonPathFor } from './claude-sync.mjs';
 import { readAttachState } from './lib/attach.mjs';
+import { readableByOthers, userFileTrouble } from './lib/user-file.mjs';
 import { comparePlugin } from './lib/plugin-drift.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
 import { isManagedMcpPort, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
@@ -113,7 +115,7 @@ const read = (file) => {
 };
 const readJson = (file) => {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     return null;
   }
@@ -196,8 +198,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-    const dirty = git('status', '--porcelain');
-    if (dirty === null) bad('checkout', 'not a git checkout');
+    const dirty = git('--no-optional-locks', 'status', '--porcelain');
+    if (dirty === null) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${gitStatusFailure(CORE) ?? 'no reason given'})`);
     else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
     else ok('uncommitted changes', 'none');
     const remotes = (git('remote') || '').split('\n').filter(Boolean);
@@ -224,7 +226,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const role = ROLE;
     if (role === 'prod' && latest) {
       const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
-      if (at && !dirty) ok('pinned to a release', `v${at}`);
+      if (dirty === null) warn('pinned to a release', `not known: ${at ? `at v${at}, but ` : ''}git status failed (see checkout)`);
+      else if (at && !dirty) ok('pinned to a release', `v${at}`);
       else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
     } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
   }
@@ -521,7 +524,10 @@ section = 'Claude Code';
 {
   const cjPath = claudeJsonPathFor({ claudeDir: CLAUDE_DIR, home: HOME, env: opt('--home') ? {} : process.env });
   const cj = readJson(cjPath);
-  if (!cj) skip('MCP server', `no ${cjPath}`);
+  // A file that is there and can't be read gets no command that would write it.
+  const cjTrouble = userFileTrouble(cjPath);
+  if (cjTrouble) warn('MCP server', cjTrouble);
+  else if (!cj) skip('MCP server', `no ${cjPath}`);
   else {
     const projects = Object.entries(cj.projects || {}).filter(([p]) => samePath(p, WS)).map(([, v]) => v.mcpServers || {});
     const servers = [cj.mcpServers || {}, ...projects];
@@ -539,7 +545,14 @@ section = 'Claude Code';
     else warn('MCP server', `dodd is not registered: no dodd_brief or task tools (${mcpFix})`);
   }
   const settingsPath = path.join(CLAUDE_DIR, 'settings.json');
+  // These files can hold access data.
+  for (const file of [cjPath, settingsPath, path.join(HOME, '.codex', 'config.toml'), path.join(HOME, '.codex', 'hooks.json')]) {
+    if (readableByOthers(file)) warn('file rights', `others on this computer can read ${file}: chmod 600 "${file}"`);
+  }
   const us = readJson(settingsPath);
+  const usTrouble = userFileTrouble(settingsPath);
+  if (usTrouble) warn('user settings', usTrouble);
+  const afterRepair = `repair ${settingsPath} first`;
   const pluginId = 'dodd@dodd';
   const wsPlugins = readJson(path.join(WS, '.claude', 'settings.json'))?.enabledPlugins;
   const localPlugins = readJson(path.join(WS, '.claude', 'settings.local.json'))?.enabledPlugins;
@@ -556,7 +569,7 @@ section = 'Claude Code';
   } else {
     const install = `register the marketplace if needed (claude plugin marketplace add "${CORE_PATH}"), then run claude plugin install dodd@dodd`;
     const observed = scoped.length ? 'no usable plugin cache for this workspace' : 'no installation registered for this workspace';
-    (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${install}`);
+    (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${usTrouble ? afterRepair : install}`);
   }
   // Claude Code reads skills, agents and the hook list from its cached copy: a core upgrade changes those only after
   // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs).
@@ -568,7 +581,7 @@ section = 'Claude Code';
     if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
     // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
     const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
-    const update = `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
+    const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
     if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
@@ -576,13 +589,15 @@ section = 'Claude Code';
   if (us?.enabledPlugins?.['dodd@dodd']) {
     const h = us.env?.DODD_HOME;
     (samePath(h, WS) ? info : ROLE === 'prod' ? warn : info)('plugin outside the workspace', samePath(h, WS) ? `dodd@dodd and DODD_HOME configured in ${settingsPath}` : `DODD_HOME in ${settingsPath} is ${h || 'unset'}: lessons in other repos read another workspace`);
-  } else info('plugin outside the workspace', 'not enabled user-wide (optional, docs/lessons.md)');
+  } else if (!usTrouble) info('plugin outside the workspace', 'not enabled user-wide (optional, docs/lessons.md)');
   // Attach (docs/attach.md): optional; once a config dir is attached, its block, managed
   // settings keys and skill links are checked against what claude-sync --attach writes.
   {
     const fix = `node "${path.join(CORE_PATH, 'ops', 'scripts', 'claude-sync.mjs')}" --attach --ws "${WS}" --claude-config-dir "${CLAUDE_DIR}"`;
     const other = readAttachState(CLAUDE_DIR)?.workspace;
-    if (other && !samePath(other, WS)) (ROLE === 'prod' ? warn : info)('attach', `${CLAUDE_DIR} is attached to another workspace (${other})`);
+    const trouble = usTrouble || cjTrouble || userFileTrouble(path.join(CLAUDE_DIR, 'CLAUDE.md'), { json: false });
+    if (trouble) warn('attach', trouble);
+    else if (other && !samePath(other, WS)) (ROLE === 'prod' ? warn : info)('attach', `${CLAUDE_DIR} is attached to another workspace (${other})`);
     else {
       const at = checkClaudeAttach({ claudeDir: CLAUDE_DIR, ws: WS, userHome: HOME, fix });
       if (!at.attached) info('attach', `${CLAUDE_DIR} is not attached (optional: every session outside the workspace gets its everywhere text, plugins and skills): ${fix}`);
@@ -632,7 +647,8 @@ section = 'Claude Code';
   {
     const sl = checkStatusline({ claudeDir: CLAUDE_DIR, coreDir: CORE_PATH });
     const fix = `node "${path.join(CORE_PATH, 'ops', 'scripts', 'claude-sync.mjs')}" --only statusline${opt('--home') ? ` --claude-dir "${CLAUDE_DIR}"` : ''}`;
-    if (sl.configured) ok('statusline quota writer', `configured in ${sl.settingsPath}`);
+    if (usTrouble) warn('statusline quota writer', usTrouble);
+    else if (sl.configured) ok('statusline quota writer', `configured in ${sl.settingsPath}`);
     else warn('statusline quota writer', `not configured in ${sl.settingsPath}: ${fix}`);
     const FRESH_MS = 15 * 60_000;
     const fmtAge = (ms) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 3_600_000)} h`);
@@ -641,9 +657,9 @@ section = 'Claude Code';
     const age = reading?.updatedAt ? Math.max(0, Date.now() - Date.parse(reading.updatedAt)) : null;
     const refresh = 'complete a turn in interactive terminal Claude Code on a plan that provides quota data; Desktop Code may leave this empty';
     if (!observed || age === null) {
-      (sl.configured ? info : warn)('quota telemetry', `no 5-hour or 7-day quota data observed in ${sl.rateLimitsFile}: ${sl.configured ? refresh : fix}`);
+      (sl.configured ? info : warn)('quota telemetry', `no 5-hour or 7-day quota data observed in ${sl.rateLimitsFile}: ${usTrouble ? afterRepair : sl.configured ? refresh : fix}`);
     } else if (age > FRESH_MS) {
-      warn('quota telemetry', `last quota data observed ${fmtAge(age)} ago: ${sl.configured ? refresh : fix}`);
+      warn('quota telemetry', `last quota data observed ${fmtAge(age)} ago: ${usTrouble ? afterRepair : sl.configured ? refresh : fix}`);
     } else {
       ok('quota telemetry', `quota data observed ${fmtAge(age)} ago in ${sl.rateLimitsFile}`);
     }
@@ -712,8 +728,19 @@ section = 'Codex';
   else if (!res.codex?.found) info('Codex', `not installed (optional): ${res.codex?.why || 'codex not found'}`);
   else {
     info('codex', `${res.codex.version}${res.codex.old ? ' (older than the version codex-sync was checked against)' : ''}`);
+    // What each piece writes: a damaged file there is named, with no command.
+    const inCodex = (name, json = false) => userFileTrouble(path.join(res.codexHome, name), { json });
+    const writes = {
+      mcp: () => inCodex('config.toml'),
+      'agents-md': () => userFileTrouble(path.join(WS, 'AGENTS.md'), { json: false }) || inCodex('config.toml'),
+      hooks: () => inCodex('hooks.json', true),
+      attach: () => inCodex('config.toml') || inCodex('AGENTS.md'),
+    };
+    const labels = { mcp: 'MCP server', 'agents-md': 'AGENTS.md' };
     for (const p of res.pieces) {
-      if (p.piece === 'mcp') {
+      const trouble = writes[p.piece]?.();
+      if (trouble) warn(labels[p.piece] ?? p.piece, trouble);
+      else if (p.piece === 'mcp') {
         if (p.state === 'ok') ok('MCP server', p.detail);
         else if (p.reason === 'missing' || p.reason === 'staging') info('MCP server', p.reason === 'missing' ? `dodd is not registered in Codex: ${fix}` : p.detail);
         else (ROLE === 'prod' ? warn : info)('MCP server', `${p.detail}: ${fix}`);
@@ -762,7 +789,9 @@ section = 'Antigravity';
     }
     const a = res.pieces?.agentsMd;
     if (a && res.agyInstalled) {
-      if (a.status === 'in-sync') ok('AGENTS.md', `current, ${a.bytes?.toLocaleString('en-US')} of ${a.cap?.toLocaleString('en-US')} B`);
+      const trouble = userFileTrouble(path.join(WS, 'AGENTS.md'), { json: false });
+      if (trouble) warn('AGENTS.md', trouble);
+      else if (a.status === 'in-sync') ok('AGENTS.md', `current, ${a.bytes?.toLocaleString('en-US')} of ${a.cap?.toLocaleString('en-US')} B`);
       else if (a.reason === 'missing') info('AGENTS.md', `not generated: ${fix}`);
       else warn('AGENTS.md', `${a.detail || a.status}: ${fix}`);
     }
@@ -882,7 +911,9 @@ section = 'Packs';
   for (const p of yaml ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
-    if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
+    const unknown = gitStatusFailure(p.dir);
+    if (unknown) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${unknown})`);
+    else if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
     else if (st.newer.length) warn(label, `${st.latest} is out (this is ${st.current}): node ops/scripts/upgrade.mjs --check`);
     else if (prodRole && (!st.atTag || st.dirty.length)) warn(label, `${st.current} but ${st.atTag ? 'with uncommitted changes' : `not at a release tag (${st.head})`}: prod takes only releases; change the pack in <org>/dev/packages/${p.name}`);
     else ok(label, `${st.current}${st.atTag ? ` (v${st.atTag})` : ''}`);
@@ -981,8 +1012,11 @@ section = 'Dashboard';
     ({ ok, info, warn, skip })[h.result]('scheduler', h.detail);
   }
   if (ROLE !== 'staging') {
+    const bound = process.env.DODD_MCP_PORT_FOR?.trim();
     if (mcpInvalid) {
       bad('MCP HTTP', `invalid DODD_MCP_PORT (${rawMcp}): a decimal port from 1024 to 65535`);
+    } else if (rawMcp && parseMcpPort(rawMcp) === dashPort && (!bound || bound === String(dashPort))) {
+      bad('MCP HTTP', `two services on one port: DODD_MCP_PORT is ${dashPort}, the dashboard's own port, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
     } else if (mcpPort === null) {
       skip('MCP HTTP', `none: no MCP server runs with dashboard port ${dashPort} (DODD_MCP_PORT unset, on 38472-38475, or its own port)`);
     } else if (isManagedMcpPort(mcpPort)) {

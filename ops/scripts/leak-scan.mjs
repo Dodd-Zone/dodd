@@ -39,7 +39,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { BINARY, allowEntry, loadRules, parseAllowlist, scanText, textRulesFor } from './lib/leak-rules.mjs';
 import { NotChecked, READ_LIMITS, branchName, changedEntries, commitAt, commitText, commitsOf, mergeBases, readCommits, textOf, timeLeft } from './lib/pr-objects.mjs';
@@ -174,7 +174,9 @@ if (PUSH) {
     read = `${commits.length} commit(s) that ${base.slice(0, 7)} does not have, with ${versions.length} file version(s) (${binary} binary, not searched), and the branch name`;
   } catch (e) {
     if (!(e instanceof NotChecked)) throw e;
-    console.error(`[leak-scan] NOT CHECKED: ${UNREAD[e.code] ?? 'git could not read the commits completely'}`);
+    // A file name with a finding is not printed here either.
+    const which = e.file && !scanText(e.file, RULES).length ? ` (${e.file})` : '';
+    console.error(`[leak-scan] NOT CHECKED: ${UNREAD[e.code] ?? 'git could not read the commits completely'}${which}`);
     process.exit(2);
   }
   console.log(`[leak-scan] push: ${read}`);
@@ -192,6 +194,7 @@ if (PUSH) {
 const git = (args, input) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29, input });
 const HISTORY = argv.includes('--history');
 const keep = (f) => !ONLY.length || ONLY.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p || f.startsWith(p + '/')));
+const unopened = []; // new folders that could not be opened
 let files;
 let entries; // [{ name, path, read() }]
 try {
@@ -206,8 +209,9 @@ try {
       if (p && !seen.has(sha) && keep(p)) seen.set(sha, p);
     }
     const types = git(['cat-file', '--batch-check=%(objectname) %(objecttype)'], [...seen.keys()].join('\n') + '\n');
-    const blobs = new Set(types.split('\n').filter((l) => l.endsWith(' blob')).map((l) => l.split(' ')[0]));
-    entries = [...seen].filter(([sha]) => blobs.has(sha)).map(([sha, p]) => ({
+    const kinds = new Map(types.split('\n').filter(Boolean).map((l) => l.split(' ')));
+    // What Git does not call a tree, a commit or a tag is read like a file: one it cannot read is then named.
+    entries = [...seen].filter(([sha]) => !['tree', 'commit', 'tag'].includes(kinds.get(sha))).map(([sha, p]) => ({
       name: `${p}@${sha.slice(0, 7)}`,
       path: p,
       read: () => git(['cat-file', 'blob', sha]),
@@ -215,24 +219,46 @@ try {
     files = [...new Set(entries.map((e) => e.path))];
   } else {
     files = git(['ls-files', '-z']).split('\0').filter(Boolean);
-    if (argv.includes('--untracked')) files.push(...git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean));
+    if (argv.includes('--untracked')) {
+      const r = spawnSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29, env: { ...process.env, LC_ALL: 'C' } });
+      if (r.status !== 0) throw new Error('git ls-files failed');
+      files.push(...r.stdout.split('\0').filter(Boolean));
+      unopened.push(...[...r.stderr.matchAll(/could not open directory '(.+)'/g)].map((m) => m[1]));
+    }
     files = files.filter(keep);
-    entries = files.map((f) => ({ name: f, path: f, read: () => fs.readFileSync(path.join(ROOT, f), 'utf8') }));
+    entries = files.map((f) => ({ name: f, path: f, read: () => readListed(f) }));
   }
 } catch (e) {
   console.error(`[leak-scan] not a git checkout: ${ROOT}`);
   process.exit(2);
 }
-const findings = [];
+/**
+ * The text of a listed file: the target of a link, and Git's index for a file that is gone from the folder (it is
+ * still committed, so it goes out with a push). Null for a submodule, and for what is in neither place.
+ */
+function readListed(file) {
+  const full = path.join(ROOT, file);
+  try {
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) return fs.readlinkSync(full);
+    return stat.isDirectory() ? null : fs.readFileSync(full, 'utf8');
+  } catch (e) {
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+    const ids = git(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file]).split('\0').filter((l) => l && !l.startsWith('160000 ')).map((l) => l.split(' ')[1]);
+    return ids.length ? ids.map((id) => git(['cat-file', 'blob', id])).join('\n') : null;
+  }
+}
+const findings = unopened.filter(keep).map((dir) => `${dir}  unreadable  the folder could not be opened, so nothing in it was searched`);
 for (const { name, path: file, read } of entries) {
   if (BINARY.test(file)) continue; // the scanner's own allowlist names rules, not terms
   let text;
   try {
     text = read();
-  } catch {
+  } catch (e) {
+    findings.push(`${name}  unreadable  could not be read (${e.code ?? 'error'}), so it was not searched`);
     continue;
   }
-  if (text.includes('\0')) continue;
+  if (text === null || text.includes('\0')) continue;
   for (const h of scanText(text, RULES, { skip: (rule) => allowed(file, rule) })) findings.push(`${name}:${h.line}  ${h.rule}  ${h.shown}`);
 }
 

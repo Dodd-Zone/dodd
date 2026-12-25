@@ -42,7 +42,10 @@ packages/view-kit/       the plain script and stylesheet inlined into sandboxed 
 packages/ui/             component library foundation: design tokens, a vendored Tabler icon subset, the status glyphs and the action components, shared by the dashboard (React) and the View Kit (plain HTML); TS source, committed generated files (packages/ui/README.md)
 packages/roadmaps/       dynamic roadmaps (content/roadmaps/) joined with tasks, presence, and decisions
 packages/lessons/        lessons, the lesson queue, session-log checks, knowledge health, sources (plain ESM; docs/lessons.md)
-modules/                 core modules: briefing, github, inbound, dodd-improve, notify, upstream-watch
+packages/activation/     owner-approved workspace skills, checks and project app code (docs/activation.md)
+packages/content-index/  full-text index over workspace content
+packages/project-context/ scoped project knowledge reads and updates (docs/project-context.md)
+modules/                 core modules: dodd-improve, updates
 plugins/dodd/          Claude Code plugin: dodd:* skills, the dodd:admin agent, the lesson hooks and the git guard (hooks/)
 .claude-plugin/          marketplace that serves plugins/dodd
 templates/workspace/     a new workspace's starting files
@@ -100,11 +103,11 @@ readiness probe uses `?scope=web`, which skips the MCP request.
 Doctor warns when a supervised scheduler is on standby and the lease has no live
 owner, or when the lease record is unreadable.
 
-There is no separate daemon and no OS scheduler entry. Jobs fire only while the
+There is no OS scheduler entry. Jobs fire only while the
 dashboard is running. Missed fires are caught up on the next start ([jobs.md](jobs.md)).
 
-**The health widget** is another process the dashboard starts. On Windows,
-The dashboard runs installed modules' optional startup extensions. The Windows widget pack starts its own hidden process from that hook.
+**The health widget** (Windows) is another process: the dashboard runs installed modules'
+optional startup extensions, and the widget pack starts its own hidden process from that hook.
 
 **Job runs** are child processes of the dashboard:
 - `node <script>` for node jobs;
@@ -207,8 +210,9 @@ proven by the stale record's token and the creation time (on Windows an orphan i
 by its recorded parent pid), before it starts a new one. A service still running from an
 earlier unsupervised start is left alone and gets no role. While a supervisor owns the workspace, `pack-services.mjs
 start` (used by `dodd update`) starts nothing and reports each service as
-`supervised`; `prepare` and `stop` are unchanged. Known limits: `start` reports `supervised` even for a
-service the supervisor has no role for (one refused or failed), and `list` shows a supervised
+`supervised` when the supervisor has a role for it that is starting, ready or waiting to restart, as
+`not-started-yet` while the role waits its turn, and else as `not-running` with what to do; `prepare` and `stop`
+are unchanged. Known limits: `list` shows a supervised
 service as `stopped` (it reads only the detached services' records); roles start one after
 another, so a slow `prepare` delays the services after it.
 
@@ -280,7 +284,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
 | `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
-| `projects/{work,personal}/<slug>/` | Project pages. |
+| `projects/<slug>/` | Project pages. Older workspaces also keep them in `projects/work/` and `projects/personal/`. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
 | `tasks/T-0001-<slug>.md` | One file per task. Comments in `tasks/comments/<id>.jsonl`; answers to its questions as immutable records in `tasks/comments/<id>.answers/<Q>.r<rev>.json` ([tasks-and-mcp.md](tasks-and-mcp.md), "Task delivery"). |
 | `ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md` | Reports written by jobs. |
@@ -301,6 +305,14 @@ filing and processing a note, accepting, verifying, merging or moving a lesson,
 and writing a session log neither change such a file nor write a header above
 the limit. Not measured: links that are rewritten after a rename, content moved
 with `move-content.mjs`, and the report of a Codex job.
+A file that is changed and written back is read with `readToWrite`
+(`packages/core-lib/src/read-to-write.mjs`). One that isn't UTF-8, such as a
+note saved in Windows-1252 or UTF-16, is refused (`NotUtf8Error`) and stays byte
+for byte: written back, its letters would be lost. The page says to save it as
+UTF-8; Dodd doesn't guess the encoding. This holds for inbox notes, tasks,
+mission statuses, reports marked as read, links after a rename, lessons, Claude
+Code's `MEMORY.md` and `dodd.config.yaml`. Reading and deleting such a file
+work as before.
 An empty JSON header means empty metadata. JSON key edits preserve untouched
 source text, including integers beyond JavaScript's safe numeric range. The
 shared patcher uses JSON token offsets for JSON edits; lesson verification also

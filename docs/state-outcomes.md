@@ -172,13 +172,12 @@ It does not cover a real browser or any harness host.
 
 `rejectCandidate` keeps a private receipt (a random id and the decision time) under the queue
 lock, so a retry is safe. `rejectionOutcomeOf(ws, cid)` (`@dodd/lessons`) turns a rejected row
-with a receipt into the outcome input (identity: the receipt id, sequence: the decision time, the
+with a receipt into the outcome input (identity: the receipt id, sequence: the decision time, and
 a short hash of the candidate's id, because the id of a scanned candidate holds its source path, and not its title), and the CLI and the dashboard route publish it with `publishOutcome`
 after the private rejection returns. `@dodd/lessons` does not import the contract, so the plugin
 hooks still load it with no build step.
 
-There is one publisher for every file system. An earlier prototype pinned directory handles
-through a Windows-only helper; it is not used. The contract creates the file with a hard link
+There is one publisher for every file system. The contract creates the file with a hard link
 and falls back to an exclusive copy where links are refused (a network share, a mount of another
 file system), and it never follows a link at `content/outcomes`. What it does not defend against
 is in "Limits".
@@ -190,14 +189,6 @@ Crash safety: the private rejection is durable before anything is published. A p
 between the two leaves a receipt with no tracked outcome; repeating `lessons.mjs reject <cid>`
 (or the dashboard's reject call) publishes it with the same id. Concurrent rejections of one
 candidate publish one file. Rejections made before receipts existed have no outcome.
-
-## Host evidence
-
-The outcomes do not depend on a harness hook: they are written by the dashboard, the MCP
-server and the job runner. What this package does not show is that Claude Code, Codex and
-Antigravity each deliver real compaction and session events to the checkpoint hooks; that
-is a separate acceptance (`session-logging` slices 5 to 7) and needs events from the real
-hosts, not simulated payloads. The outcomes tests above run on Node alone.
 
 ## Limits
 

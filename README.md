@@ -41,6 +41,8 @@ integrations and tools.
 npx @dodd-zone/dodd@latest setup
 ```
 
+In Windows PowerShell, type `npx.cmd` in place of `npx` when it says "running scripts is disabled".
+
 `setup` downloads the core release for your platform and verifies it. It installs the core in an
 org folder (`~/dodd`, or the folder you pass with `--org`). Then it:
 
@@ -52,7 +54,8 @@ org folder (`~/dodd`, or the folder you pass with `--org`). Then it:
 `--yes` takes the default answers. Running `setup` again adds what is missing and never
 overwrites your files. [docs/setup.md](docs/setup.md) has the details.
 
-To start the dashboard again, run `npx @dodd-zone/dodd@latest start`.
+Dodd does not start by itself after a restart of the PC or a sign-out. Until you run
+`npx @dodd-zone/dodd@latest start --background`, no job runs and your agents have no Dodd tools.
 
 > [!IMPORTANT]
 > At its first start in your workspace, Claude Code asks "Allow external CLAUDE.md imports?" and
@@ -78,7 +81,8 @@ To start the dashboard again, run `npx @dodd-zone/dodd@latest start`.
 Make an org folder, clone into it as `dodd-core`, then run `setup` from the clone and name the org:
 
 ```bash
-mkdir dodd && cd dodd
+mkdir dodd
+cd dodd
 git clone https://github.com/Dodd-Zone/dodd.git dodd-core
 cd dodd-core
 node ops/scripts/dodd.mjs setup --org ..
@@ -215,10 +219,10 @@ The core has four parts:
 
 ```
 dodd/                   this repo (code)
-  apps/control-plane/   dashboard (Next.js, 127.0.0.1:38472) with the scheduler inside
+  apps/control-plane/   dashboard (Next.js, 127.0.0.1:38472)
   services/jobs/        scheduler engine: discovery, catch-up, runners, templating, CLI
-  services/mcp/         Dōdd MCP server: tasks and the brain dump for agent sessions
-  packages/             core-lib, job-config, run-state, claude-runner, tasks, lessons
+  services/mcp/         Dōdd MCP server: the tools agent sessions use
+  packages/             the libraries behind them (docs/architecture.md lists each)
   modules/              core modules: dodd-improve, updates
   plugins/dodd/         Claude Code plugin: dodd:* skills and the dodd:admin agent
   templates/workspace/  starting point for a new workspace
@@ -246,8 +250,7 @@ dodd rollback --yes         # go back to what you had before the last update
 ```
 
 > [!WARNING]
-> `dodd rollback` refuses while the dashboard runs. Stop it first (<kbd>Ctrl</kbd>+<kbd>C</kbd> in
-> the window that runs it), then run `dodd start` afterwards. Migrations stay applied unless you
+> `dodd rollback` refuses while the dashboard runs. Stop it first (`dodd stop`), then run `dodd start` afterwards. Migrations stay applied unless you
 > add `--revert-migrations`.
 
 > [!NOTE]
@@ -369,6 +372,7 @@ Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd/issues).
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Dodd contributors.
+The fonts and libraries a download contains keep their own licences: [docs/licences.md](docs/licences.md).
 
 <div align="center">
 <br>

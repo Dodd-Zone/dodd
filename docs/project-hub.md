@@ -2,8 +2,8 @@
 
 A project folder is `content/projects/<slug>/` with a `project.yaml`. This page covers
 the machine side of a project page: the data widgets show, the feeds and triggers the
-owner configures, and what a granted project view may write. The page itself, reports
-and the trusted app follow in later releases of v0.52.
+owner configures, and what a granted project view may write. Reports and the trusted app
+are under [Reports, the app and isolation](#reports-the-app-and-isolation).
 
 ## Paths inside a project folder
 

@@ -214,6 +214,13 @@ async function main() {
   assert.ok(asked.asked.some((q) => /Apply these claude-code changes/.test(q)));
   const no = await runSetup(['--org', org6], { home: home6, runner: okPreview, answers: [false] });
   assert.deepEqual(no.calls.map((c) => c.args.at(-1)), ['--check', '--dry-run'], 'a no after the preview changes nothing');
+  // A file that the sync must leave alone: it exits 1, the rest is still applied, and the harness isn't reported as done.
+  const oneLeft = await runSetup(['--org', org6], { home: home6, runner: (file, args) => ({ status: args.includes('--check') || args.includes('--dry-run') || args.includes('--yes') ? 1 : 0, stdout: '', stderr: '' }), answers: [true] });
+  assert.deepEqual(oneLeft.calls.map((c) => c.args.at(-1)), ['--check', '--dry-run', '--yes'], 'what can be written still is');
+  assert.match(oneLeft.text, /Not finished: claude-code\./);
+  assert.equal(oneLeft.code, 1, 'a script sees that it is not finished');
+  assert.doesNotMatch(oneLeft.text, /^Done\./m);
+  assert.doesNotMatch(oneLeft.text, /claude-code: done/);
   const named6 = await runSetup(['--yes', '--org', org6, '--sync', 'codex,antigravity'], { home: home6, runner: okPreview });
   assert.deepEqual(named6.calls.map((c) => `${c.script} ${c.args.slice(4).join(' ')}`.trim()),
     ['codex-sync.mjs --check', 'codex-sync.mjs --dry-run', 'codex-sync.mjs', 'agy-sync.mjs --check', 'agy-sync.mjs --dry-run', 'agy-sync.mjs']);

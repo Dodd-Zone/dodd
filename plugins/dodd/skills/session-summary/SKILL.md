@@ -90,7 +90,7 @@ Rules:
 
 ## 5. Check it
 
-`node <core>/ops/scripts/lessons.mjs logs --file <path to summary.md>` must print `ok: valid schema v3 log` (`session_log_write` runs the same check). `<core>` is the Dodd core checkout: `DODD_CORE` in the workspace's `start.bat`.
+`node <core>/ops/scripts/lessons.mjs logs --file <path to summary.md>` must print `ok: valid schema v3 log` (`session_log_write` runs the same check). `<core>` is the Dodd core checkout: the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder.
 
 ## 6. Open items
 

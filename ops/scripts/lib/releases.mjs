@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
+import { gitStatusFailure } from './git-status.mjs';
 import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
 import { listReleases } from './release-fetch.mjs';
 import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
@@ -100,7 +101,10 @@ export function releaseTagState(dir) {
     for (const v of all) rejected.push({ version: v, reason: "origin's main has not been fetched, so the tag cannot be checked: run the release check or git fetch origin main" });
     return { tags, rejected, mainRef: null };
   }
-  const merged = new Set(all.length ? (tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') ?? '').split(/\r?\n/).filter(Boolean) : []);
+  const listed = all.length ? tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') : '';
+  // Not listed is not "none is on main".
+  if (out === null || listed === null) return { tags: [], rejected: [], mainRef, unread: true };
+  const merged = new Set(listed.split(/\r?\n/).filter(Boolean));
   for (const v of all) {
     if (merged.has(`v${v}`)) tags.push(v);
     else rejected.push({ version: v, reason: `v${v} is not on origin/main (a release tag must point at a commit on main)` });
@@ -218,15 +222,18 @@ export function repoState(dir, { name } = {}) {
   } catch {
     /* no package.json */
   }
-  const { tags, rejected } = releaseTagState(dir);
+  const { tags, rejected, unread } = releaseTagState(dir);
   const latest = tags[tags.length - 1] ?? null;
-  const dirty = (tryGit(dir, 'status', '--porcelain') ?? '').split('\n').filter(Boolean);
+  const status = tryGit(dir, 'status', '--porcelain');
+  const dirty = (status ?? '').split('\n').filter(Boolean);
   return {
     name: name ?? path.basename(dir),
     dir,
     current,
     latest,
     tags,
+    /** The tags could not be listed, so `latest` and `newer` say nothing. */
+    tagsUnread: Boolean(unread),
     /** v* tags that are not on main, with why: never offered as releases (S-15). */
     rejected,
     /** Releases newer than this checkout. */
@@ -331,6 +338,8 @@ export function packRepos(ws, yaml) {
 /** Why a checkout cannot fast-forward to v<target>, or [] when it can. */
 export function upgradeProblems(state, target) {
   const problems = [];
+  const unknown = gitStatusFailure(state.dir);
+  if (unknown) problems.push(`whether ${state.dir} has uncommitted changes is not known: git status failed (${unknown}). Run git status there, repair what it says, then try again`);
   if (state.dirty.length) problems.push(`uncommitted changes in ${state.dir}:\n${state.dirty.join('\n')}`);
   if (state.branch !== 'main') problems.push(`${state.dir} is on ${state.branch ?? 'a detached HEAD'}, not main`);
   if (tryGit(state.dir, 'merge-base', '--is-ancestor', 'HEAD', `v${target}`) === null) {

@@ -25,6 +25,7 @@ const suites = [
   'state-inventory.selftest.mjs',
   'agent-integration-shim.selftest.mjs',
   'claude-sync.selftest.mjs',
+  'user-files.selftest.mjs',
   'statusline.selftest.mjs',
   'review-tier.selftest.mjs',
   'review-gate.selftest.mjs',

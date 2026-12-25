@@ -28,8 +28,9 @@ dodd_org/            the org folder
     my-pack/         <pack>, optional
 ```
 
-The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
-`start.bat`, the `CLAUDE.md` imports, `moduleRoots`) must match them. An install
+The names are yours to choose. The workspace's relative paths (the `CLAUDE.md`
+imports, `moduleRoots`) must match them, and a core not named `dodd-core` needs the
+`DODD_CORE` environment variable. An install
 in another layout moves into this one with `move-workspace.mjs`
 ([maintenance.md](maintenance.md), "Moving folders").
 
@@ -41,6 +42,9 @@ You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon
 ```bash
 npx @dodd-zone/dodd@latest setup
 ```
+
+Windows PowerShell can refuse `npx` with "running scripts is disabled on this system":
+type `npx.cmd` instead, or use `cmd`.
 
 The CLI (`@dodd-zone/dodd` on npm, from the
 [Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cli) repository):
@@ -88,9 +92,9 @@ starts nothing), then `dodd start --port <free-port>`
 The installed core needs no git and no pnpm, to run or to update. Packs do in this
 release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
 `dodd update` updates packs with git too. Without git it does not see them and leaves
-them as they are, with no warning. pnpm is needed only when a pack that an update
-changes has a `pnpm-lock.yaml` ([maintenance.md](maintenance.md#updating)). setup
-also offers `git init` for the workspace when it finds git.
+them as they are, with no warning. pnpm is needed only for a pack, new or
+updated, that has a `pnpm-lock.yaml` and names `dependencies` in its `package.json`
+([maintenance.md](maintenance.md#updating)). setup also offers `git init` for the workspace when it finds git.
 
 ## From source
 
@@ -103,7 +107,7 @@ and §3 runs setup from the clone. The dashboard then runs in development mode
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only for a pack that runs with npm packages of its own (a `pnpm-lock.yaml`, and `dependencies` in its `package.json`). | `pnpm --version` in the core checkout |
 | Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
@@ -316,6 +320,20 @@ a git repository, add this `.gitignore` before the first commit:
 
 ## 4. Optional: a pack
 
+A catalog pack has an installer. It needs git and the
+[versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout), which every
+installed release has:
+
+```bash
+dodd packs install <id>     # for example: github
+```
+
+It installs the pack's release and adds its modules folder to `moduleRoots`; then do steps 4 and 5
+below. A release checkout you already have is registered with `dodd packs add <path>`. A pack from
+another repository is looked at and trusted first ([modules-and-packs.md](modules-and-packs.md)).
+
+By hand (a source install outside that layout, or a pack you are writing):
+
 1. Clone or copy the pack into the org folder's `packages/`.
 2. Run `pnpm install` inside it if it has a `package.json`.
 3. Add its modules folder to `dodd.config.yaml`:
@@ -399,6 +417,9 @@ leaves nothing running. `dodd stop` stops it like any other start.
 | `dodd logs --component <name>` | One component's log: `dashboard`, `mcp`, `scheduler`, or `pack-<id>` for a pack service. Only with the stock launcher, where the supervisor writes one log per role, for a foreground start as well. A launch adapter (remote access) and a staging copy have one log for everything. |
 | `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, does not answer yet, or the port is in use and nothing answers there in time. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
 | `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
+
+When `dodd stop` cannot make sure that the background process is off (its claim file cannot be
+read, say), it says so, names the file and ends with an error.
 
 `dodd status` works for a foreground start too. What it lists as running answers now; a record
 left by a process that has ended never reads as running. For a background start it also says
@@ -516,8 +537,8 @@ DODD_HOME=<workspace> pnpm --filter @dodd/control-plane dev
 
 Open <http://localhost:38472> by default, or the selected stock port. The server
 binds 127.0.0.1 only. The manual package command above still defaults to 38472.
-The scheduler starts inside the same process. The launchers (`start.bat`, `start.sh`)
-instead run it as a separate supervised process: a dashboard crash or a supervisor
+With the manual command the scheduler runs inside the same process. The launchers (`start.bat`,
+`start.sh`) run it as a separate supervised process: a dashboard crash or a supervisor
 `restart web` leaves a running job alone, while stopping or restarting Dodd stops the
 scheduler too and cancels a running job, which is recorded as interrupted and not run
 again automatically. `DODD_SUPERVISOR=0` keeps the single process.
@@ -592,6 +613,11 @@ node <core>/ops/scripts/claude-sync.mjs --only mcp --stdio --ws <workspace>
 # or manually:
 claude mcp add --scope user dodd -e DODD_HOME=<workspace> -- node <core>/services/mcp/bin/dodd-mcp.mjs
 ```
+
+A settings file of the harness that is there but can't be read, or is not a JSON object (an empty file,
+a missing bracket), is left as it is: the sync names it, writes the others and exits 1. Repair the file
+and run the sync again. The same holds for `codex-sync` and attach, and for a file that isn't UTF-8.
+A `config.toml` in which something is left open (a string, a table header, a multi-line string or a list) is refused, named and left alone; with other faults your own lines all stay as they are and only Dodd's entries are added or changed.
 
 The server refuses to start in three cases:
 
