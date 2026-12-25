@@ -2318,17 +2318,6 @@ adopted: `upgrade.mjs` tells it to reinstall with the bootstrap CLI. `--check` o
 target says the core's upgrade notes come after the download (`core.notes: "after-download"` in
 the JSON plan; `"in-plan"` for a git target).
 
-**The update acceptance** (`ops/scripts/update-acceptance.mjs`) was written to rehearse the
-0.51 to 0.52 update on disposable installs. Its full run needs the tag `v0.51.0` (`--from`),
-which a repository whose history starts at 0.60.0 does not have, so it can't run until the
-tool is moved onto a later release. `--artifacts` (above) and `--faults` (below) run without
-the tag. Each run works in a new folder under the scratch root
-([maintenance.md](maintenance.md), "Scratch folders"), deleted when the run ends; `report.json` and
-`logs/` (in a full run `report.md` too) are copied first to an evidence folder (`--evidence
-<dir>`, outside the scratch root). If that copy fails the install is kept for 7 days and the run exits
-nonzero; `--keep-install` keeps it too. An explicit `--out <dir>` is not deleted, is copied only when
-`--evidence` is given, and may not be inside the scratch root.
-
 **Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
 Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
 versions code (`versions.mjs`, `upgrade.mjs`, `update.mjs`, `lib/update-transaction.mjs`, `lib/upgrade-txn.mjs`,
@@ -2341,8 +2330,8 @@ and that the next command is not blocked. A fault is an `fs` call that fails (`l
 does not have. The rows are `f-state-write` (the state file cannot be written during a rollback), `f-journal-write` (the update
 journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
 update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
-The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
-(`report.json`); it never uses ports 38472 to 38475.
+The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log`. The run works in the scratch folder ([maintenance.md](maintenance.md), "Scratch folders") and deletes it at the end;
+`--out <new folder>` works there instead and keeps `report.json` and `logs/`. `--rows <id,id>` runs only the named rows. It never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)
 

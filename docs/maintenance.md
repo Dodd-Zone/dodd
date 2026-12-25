@@ -729,11 +729,8 @@ the sweeper treats a folder it cannot attribute as possibly live.
   `scratch-sweep` job in the `updates` module runs it daily at 04:40 UTC and ships **off**: enable
   it with `jobs.scratch-sweep.enabled: true` in `dodd.config.yaml` after a dry run lists what you
   expect.
-- **`update-acceptance.mjs`** puts its disposable install here by default, copies `report.md`,
-  `report.json` and `logs/` to an evidence folder (`--evidence <dir>`, default
-  `<os temp>/dodd-evidence/<folder name>`) and deletes the install at the end unless `--keep-install`
-  (then it stays 7 days). If the copy fails, the install is kept (7 days) and the run exits nonzero.
-  An explicit `--out` is the caller's, is never deleted, and may not be inside the scratch root (refused when the path as given or where it really leads is under it, so a junction or symlink into it, or one inside a folder of it, counts).
+- **`update-acceptance.mjs`** puts its disposable install here and deletes it at the end. An `--out` folder is
+  the caller's: it is never deleted, and it may not be inside the scratch root, as given or through a link.
 
 ## Troubleshooting
 
