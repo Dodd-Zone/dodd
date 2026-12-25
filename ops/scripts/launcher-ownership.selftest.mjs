@@ -1,27 +1,19 @@
 #!/usr/bin/env node
 // Real launcher/coordinator entry points in disposable copies. Preparation is
 // stubbed, and the stock port literal is mapped to an ephemeral fixture port.
-// --baseline <commit|source-fixture> --case competition|listener|metadata|coordinator replays a negative control.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
-const args = process.argv.slice(2);
-const option = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : null;
-const baseline = option('--baseline'), selected = option('--case');
-const baselineDirectory = baseline && fs.existsSync(baseline) && fs.statSync(baseline).isDirectory();
-const source = (file) => baseline
-  ? baselineDirectory ? fs.readFileSync(path.join(baseline, file), 'utf8')
-    : execFileSync('git', ['show', `${baseline}:${file}`], { cwd: CORE, encoding: 'utf8' })
-  : fs.readFileSync(path.join(CORE, file), 'utf8');
+const source = (file) => fs.readFileSync(path.join(CORE, file), 'utf8');
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-launcher-ownership-')));
 const children = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,8 +83,8 @@ async function stop(ws, port, { ps1 = false } = {}) {
 }
 function copyOwnership(root) {
   for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs']) write(path.join(root, file), source(file));
-  if (!baseline) for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
-  if (!baseline) for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
+  for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
+  for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
 }
 async function fixture(name) {
   const root = path.join(tmp, name), ws = path.join(root, 'workspace with spaces'), core = path.join(root, 'core');
@@ -103,8 +95,7 @@ async function fixture(name) {
     if (process.env.DODD_FIXTURE_METADATA === 'missing') return new Map();
     if (process.env.DODD_FIXTURE_METADATA === 'failed') throw new Error('fixture metadata unavailable');`));
   const entry = source('ops/scripts/start-dashboard.mjs');
-  if (baseline) assert.equal(entry.split('registerDashboardOwner(workspace, 38472)').length, 2, 'one stock port mapping');
-  write(path.join(core, 'ops/scripts/start-dashboard.mjs'), baseline ? entry.replace('registerDashboardOwner(workspace, 38472)', `registerDashboardOwner(workspace, ${port})`) : entry);
+  write(path.join(core, 'ops/scripts/start-dashboard.mjs'), entry);
   write(path.join(core, 'ops/scripts/ensure-native.mjs'), 'console.log("fixture native preparation");');
   const listener = path.join(root, 'listener.mjs');
   write(listener, `import fs from 'node:fs'; import net from 'node:net';
@@ -119,7 +110,7 @@ async function fixture(name) {
   return { root, ws, core, port, entry: path.join(core, 'ops/scripts/start-dashboard.mjs') };
 }
 function start(fx, mode = 'direct', metadata = 'available', gate = '') {
-  return launch([fx.entry, ...(!baseline ? ['--port', String(fx.port)] : [])], { DODD_HOME: fx.ws, DODD_SUPERVISOR: mode === 'direct' ? '0' : '1', DODD_FIXTURE_METADATA: metadata, DODD_FIXTURE_GATE: gate });
+  return launch([fx.entry, '--port', String(fx.port)], { DODD_HOME: fx.ws, DODD_SUPERVISOR: mode === 'direct' ? '0' : '1', DODD_FIXTURE_METADATA: metadata, DODD_FIXTURE_GATE: gate });
 }
 // Under the supervisor an answer on the port is not yet the web role: the supervisor binds the port itself for a
 // moment to see that it is free, and a connection made then finds nothing there on the next look. Its status file
@@ -133,7 +124,7 @@ async function ready(fx, child, mode = 'direct') {
 }
 
 try {
-  if (!selected || selected === 'competition') {
+  {
     const fx = await fixture('competition');
     const gateA = path.join(fx.root, 'gate-a'), gateB = path.join(fx.root, 'gate-b');
     const first = start(fx, 'direct', 'available', gateA);
@@ -189,7 +180,7 @@ try {
     check('racing winner cleanup releases only its receipt', !fs.existsSync(ownerFile(fx.ws)));
   }
 
-  if (!selected || selected === 'listener') {
+  {
     // Next names its server `next-server (v16.2.0)`, and Linux cuts a name after 15 characters: `next-server (v1`.
     const port = await freePort();
     const child = launch(['-e', `process.title = 'next-server (v16.2.0)'; require('node:http').createServer().listen(${port}, '127.0.0.1')`]);
@@ -206,7 +197,7 @@ try {
     await cleanup(closing);
   }
 
-  if (!selected || selected === 'metadata') {
+  {
     const cases = [];
     for (const metadata of ['available', 'missing', 'failed']) for (const mode of ['direct', 'supervised']) cases.push([metadata, mode]);
     await Promise.all(cases.map(async ([metadata, mode]) => {
@@ -230,7 +221,7 @@ try {
     }));
   }
 
-  if (!selected || selected === 'coordinator') {
+  {
     const fx = await fixture('coordinator'), owner = start(fx); await ready(fx, owner);
     const target = path.join(fx.root, 'coordinator-core'); copyOwnership(target);
     for (const suffix of ['mjs', 'ps1']) write(path.join(target, `apps/control-plane/stop-running.${suffix}`), source(`apps/control-plane/stop-running.${suffix}`));

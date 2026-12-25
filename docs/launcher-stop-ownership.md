@@ -127,16 +127,6 @@ without a fallback receipt, and the actual standalone coordinator with no
 inherited workspace environment. The coordinator fixture's upgrade deliberately
 fails and its restart shim is absent; no installation or live restart occurs.
 
-All three separate negative controls fail against reviewed commit
-`812e2b5e92a500671bc22e680272e42840a1f8ae`: the contender overwrites the receipt,
-missing metadata aborts the launcher before listening, and the standalone
-coordinator fails to stop its owned listener without an inherited workspace.
-Replay with `node ops/scripts/launcher-ownership.selftest.mjs --baseline <commit>
---case competition` (or `metadata`, `coordinator`); failure is expected only for
-the baseline. The normal suite is registered in existing Linux/macOS CI.
-All three baseline failures were verified on both Windows and Linux/WSL; the WSL
-controls read a source-only fixture exported from that exact baseline commit.
-
 Final delta source-tree results: Windows Node 26.15.0 entry-point suite **47/47**
 and stop suite **44/44**; Linux/WSL Node 24.11.1 entry-point suite **47/47** and
 isolated stop-suite rerun **46/46**. Windows pipeline **182/182**, supervisor

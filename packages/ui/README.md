@@ -16,38 +16,41 @@ Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The
 needs the CSS files named at the top of its own (Metric needs `focus.css` and `sparkline.css`). The two generated
 inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 
+React components come from `@dodd/ui`. The table names them by folder: `tag` has its stylesheet at `@dodd/ui/tag.css` and its plain form, where there is one, at
+`@dodd/ui/tag/html`.
+
 | Entry | What it gives |
 | --- | --- |
 | `@dodd/ui/tokens.css` | Every token as a `--dodd-*` custom property on `:root` (Dodd Carbon v2, dark only): colour, type, spacing, radius, border, focus ring, motion, sizes. Motion collapses to 0 under `prefers-reduced-motion`. |
 | `@dodd/ui/tokens` | The same values as a typed export: `cssVariables`, `tokens`, `cssVar("color-canvas")`. |
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
-| `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
-| `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
-| `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
-| `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
-| `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
-| `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
-| `@dodd/ui/board`, `/board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
+| `status`, `status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `count-badge`, `key`, `tag`, `owner-mark`, `working-now`, `risk-mark`, `time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
+| `metric`, `sparkline`, `value-widget`, `progress`, `steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
+| `run-dots`, `health-strip`, `flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
+| `row`, `row/html`, `row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
+| `disclosure`, `disclosure/html`, `disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
+| `board`, `board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
-| `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
-| `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
-| `@dodd/ui/tooltip`, `@dodd/ui/tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
-| `@dodd/ui/copy`, `@dodd/ui/copy/html`, `@dodd/ui/copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
-| `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
-| `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
-| `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
-| `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
-| `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
-| `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
-| `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
-| `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
-| `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
-| `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
-| `@dodd/ui/dialog`, `/dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
-| `@dodd/ui/file-button` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
-| `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
-| `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
+| `button`, `button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
+| `text-link`, `text-link/html`, `text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
+| `tooltip`, `tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
+| `copy`, `copy/html`, `copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
+| `path`, `path/html`, `path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
+| `menu`, `menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
+| `confirm`, `confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
+| `field`, `text-field`, `search-field`, `choice`, `choice-chips`, `switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `select`, `multi-select`, `combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
+| `date-picker`, `time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
+| `path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
+| `colour-field`, `editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
+| `schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
+| `sheet`, `sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
+| `dialog`, `dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
+| `FileButton` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
+| `toast`, `inline-alert`, `freshness`, `form-section`, `save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
+| `document`, `code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -67,17 +70,16 @@ It never throws; `Status` itself refuses a `kind` that does not exist.
 
 ## Adding a component
 
-A component lives in its own folder, `src/<name>/`, and needs no line in `package.json`. These files are its entries:
+A component lives in its own folder, `src/<name>/`, is exported from `src/index.ts` and needs no line in `package.json`:
 
 | File | Entry |
 |---|---|
-| `src/<name>/index.ts`: exports the React component | `@dodd/ui/<name>` |
+| `src/<name>/<Name>.tsx`: the React component | `@dodd/ui` |
 | `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
 | `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
 
-Every other file is internal: it is not meant to be imported from outside, unless you give it a line in `package.json`. The components that have a line there keep it,
-and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
-self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
+Every other file is internal.
+A component is also named in `CSS` in
 `scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
 
 ## Status and labels
@@ -242,7 +244,7 @@ example that isn't on the page fails at once, with its name. Only `ex()` and `pl
 
 ### Link button
 
-`<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+`<LinkButton href="/roadmap" label="Open the roadmap" />` and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
 somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
 
 | Props | Knobs | Parts |

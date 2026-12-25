@@ -12,6 +12,19 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.66.2 (2026-12-25)
+
+- **Changed:** Agents correct project knowledge and folder settings themselves, and ask you before they switch a pack.
+- **Changed:** The stop check and the model advisor no longer treat Dodd's own code folder as a workspace.
+- **Fixed:** Dodd's guards read more spellings of the same commands, and a very long command always gets an answer in time.
+- **Fixed:** An option, word or command that `dodd` doesn't know now gets a message and the help, and nothing else happens
+- **Fixed:** The search, the Health page and the private state files tell files apart on drives with very large file numbers.
+- **Removed:** Options, script addresses and library names that nothing used are gone, `lessons.mjs migrate coverage` among them.
+
+### Upgrade notes
+
+See [`changelog/0.66.2.md`](https://github.com/Dodd-Zone/dodd/blob/v0.66.2/changelog/0.66.2.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.66.1 (2026-12-25)
 
 - **Added:** Agent homes on System > Providers — add, name and remove the folders where Claude Code and Codex keep their sessions.

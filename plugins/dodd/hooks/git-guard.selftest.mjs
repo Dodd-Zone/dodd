@@ -216,6 +216,26 @@ check("win: incident with DODD_PROTECTED_PATHS", wdecide("cd C:/work/nope/x; git
 check("win: $env: variable expands in Set-Location", wdecide("Set-Location $env:CORE; git commit -m x", W.home, { CORE: "C:\\work\\dodd-core" }, "PowerShell")?.decision === "deny");
 check("win: unknown variable makes the dir unknown, allowed", wdecide("cd $NOPE && git commit -m x") === null);
 check("win: /mnt/c path", wdecide("git -C /mnt/c/work/dodd-core reset --hard")?.decision === "deny");
+for (const c of ["! git -C C:/work/dodd-core reset --hard", "timeout 60s git -C C:/work/dodd-core reset --hard", "xargs -n 1 git -C C:/work/dodd-core branch -D", "xargs -I {} git -C C:/work/dodd-core branch -D {}", "cmd /c git -C C:/work/dodd-core reset --hard", 'cmd //c "cd /d C:\\work\\dodd-core && git reset --hard"', "bash -lc 'git -C C:/work/dodd-core reset --hard'", "cd /d C:/work/dodd-core && git merge x", "cd C:/work/dodd-core/ap* && git merge x"]) {
+  check(`win: another spelling is denied: ${c}`, wdecide(c)?.decision === "deny");
+}
+for (const c of ["cd C:/work/tools/none*; git reset --hard", "cd C:/work/tools/none* || git reset --hard", "cd C:/work/tools/none* && ls; git reset --hard", "cd /d C:/work/tools; git reset --hard", "timeout 5 cd C:/work/tools; git reset --hard", "bash -norc -c 'git reset --hard'"]) {
+  check(`win: git stays where it was: ${c}`, wdecide(c, "C:\\work\\dodd-core")?.decision === "deny");
+}
+check("win: curly quotes count in PowerShell", wdecide("cd \u201cC:\\work\\dodd-core\u201d; git merge x", W.home, {}, "PowerShell")?.decision === "deny");
+for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", 'cd C:/work/dodd-core; cd "$(ls -d */ | head -1)"; git commit -m x', "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
+  check(`win: still allowed: ${c}`, wdecide(c) === null);
+}
+{
+  const readDir = (d) => (/^C:[\\/]work[\\/]?$/i.test(d) ? ["dodd", "dodd-core", "tools"] : /worktrees[\\/]?$/.test(d) ? ["fix-a"] : []);
+  const at = (command) => decide({ tool_name: "Bash", cwd: W.home, tool_input: { command } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists: (p) => exists(p) || /worktrees([\\/]fix-a([\\/]\.git)?)?[\\/]?$/.test(p), realpath: () => { throw new Error("no"); }, readDir, homeDir: "C:\\home\\u" })?.decision;
+  check("win: a wildcard that stands for a protected checkout", at("cd ../dodd-c* && git merge x") === "deny" && at("cd C:/work/dodd-c*/apps && git merge x") === "deny");
+  check("win: a wildcard that stands for a worktree inside one", at("cd C:/work/dodd-core/.claude/worktrees/fix* && git merge x") === undefined);
+  const long = Array.from({ length: 300 }, (_, i) => `${"a".repeat(100)}${i}`);
+  const started = Date.now();
+  const names = decide({ tool_name: "Bash", cwd: W.home, tool_input: { command: "cd C:/work/*a*a*a*b; git -C C:/work/dodd-core merge x" } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists, realpath: () => { throw new Error("no"); }, readDir: () => long, homeDir: "C:\\home\\u" });
+  check("win: a wildcard over many long names is answered at once", names?.decision === "deny" && Date.now() - started < 1000);
+}
 check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);
 
 // Unit checks on the pieces.
@@ -710,6 +730,12 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
     try { out = r.stdout ? JSON.parse(r.stdout) : null; } catch { out = { unparsed: r.stdout }; }
     return { status: r.status, out, stdout: r.stdout, stderr: r.stderr };
   };
+
+  // A long command is checked in a worker thread (guard-clock.mjs) with the same answers.
+  const longStart = "echo a; ".repeat(700);
+  const longPlain = runCombined(`${longStart}git -C ${JSON.stringify(ws)} status`, { session: "c-long" });
+  check("combined: a long command that is stopped", runCombined(`${longStart}git -C ${JSON.stringify(core)} reset --hard`, { session: "c-long" }).out?.hookSpecificOutput?.permissionDecision === "deny");
+  check("combined: a long command that goes through", longPlain.status === 0 && longPlain.out?.hookSpecificOutput?.permissionDecision === undefined, longPlain.stdout);
 
   // Deny + plain lesson context in one process (Bash & PowerShell)
   const combDenyCtx = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-deny-ctx" });

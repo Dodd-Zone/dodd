@@ -12,14 +12,7 @@ import { parsePackManifest, stringifyPacksLock } from "@dodd/core-lib/pack-host"
 // @ts-expect-error plain ESM fixture without type declarations
 import { CONTRACT_PACK_ID, installContractPack, installSiblingPack, writeMachineFile } from "../../core-lib/src/fixtures/contract-pack-fixture.mjs";
 import { discoverModules, listModules, moduleContributions } from "./modules.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const fx = installContractPack("dodd-pack-acceptance-");
 const ws: string = fx.ws;

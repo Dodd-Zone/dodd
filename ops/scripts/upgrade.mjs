@@ -74,6 +74,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { commandHelp } from './lib/command-options.mjs';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
@@ -99,6 +100,7 @@ const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const VINFO = versionInfo(CORE);
 const LAYOUT = VINFO ? 'versions' : 'single';
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('upgrade')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
 const opts = (n) => argv.flatMap((a, i) => (a === n && argv[i + 1] !== undefined ? [argv[i + 1]] : []));

@@ -12,16 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { addBullets, assembleRelease, fragmentBullet, mergeSteps, sortFragments } from './lib/changelog-fragments.mjs';
 import { collectUpgradeNotes, sections, sectionsBetween, upgradeNotes, upgradeSteps } from './lib/changelog.mjs';
 import { releaseNotes, releasePrs } from './lib/release-notes.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
 const frag = (type, summary, body = '') => `---\ntype: ${type}\nsummary: ${summary}\n---\n${body}`;
 
 // ---------- sorting, bullets, merged steps

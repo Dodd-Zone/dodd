@@ -1,7 +1,7 @@
 # Project knowledge
 
 What an agent can know about a project: its purpose, its repositories and the documents that belong to it. An agent asks for it with the tools below, gets only
-that project's text, and can propose corrections. Only you apply them.
+that project's text, and can correct it. The history keeps every old text.
 
 You need nothing for tasks alone. Add a manifest when a project has repositories, documents or a page of its own.
 
@@ -144,23 +144,30 @@ You see it on the project's page, tab **Context**: search, all sources, and the 
 
 ## Deliberate knowledge updates
 
-**An agent proposes, you apply.** It reads a source with its digest and proposes a new text with a reason. The file stays as it is until you press **Apply** in
-[Review](dashboard/review.md), where you see the exact change.
+An agent reads a source with its digest and proposes a new text with a reason. Then there are two ways:
+
+- **It corrects something that is wrong:** with `apply: true` the new text is in the file at once. The history marks it **by Agent** and keeps the old
+  text, and **Propose restore** offers that again.
+- **It leaves the decision to you:** the file stays as it is until you press **Apply** in [Review](dashboard/review.md), where you see the exact change.
 
 | Tool | Effect |
 | --- | --- |
-| `knowledge_propose_update` | Proposes a new text for one source |
+| `knowledge_propose_update` | Proposes a new text for one source, and applies it with `apply: true` |
 | `knowledge_propose_related_update` | The same for 2 to 20 files that belong together |
 | `knowledge_update_get`, `knowledge_update_list` | Reads proposals |
 | `knowledge_propose_restore`, `knowledge_propose_related_restore` | Proposes the earlier text again. It also replaces edits made since: read the change before you apply it |
 | `knowledge_reconcile_update` | Says what an interrupted set did to each file |
 
 - It may change only sources that the project owns or shares, up to 16,000 characters removed and added per file.
-- If the file changed since, Apply is refused; the agent proposes again.
+- If the file changed since, the update isn't applied; the agent proposes again.
+- An agent applies only what it proposes in the same call. It has no way to apply an update that waits for you, and no tool applies a restore.
+- A text that you declined or asked to have changed waits for you. So does a change that you undid with a restore, and a global source that the project neither owns nor shares.
+- **Rules stay yours:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md` and everything in a folder `lessons`, `skills`, `rules`, `agents`, `commands` or
+  `prompts` wait in Review, also in a set.
 - **Ask for changes** leaves a note for the agent and decides nothing. **Decline** closes the proposal for good.
 - **An interrupted set** waits in Review. If all files have the new text, reconcile records it as applied. If all have the old one, you can apply it
   again. Else finish the files by hand, or use **Propose restore**.
-- Apply and Decline work only from the dashboard's own page. A hook stops agents that try another way ([lessons.md](lessons.md#the-guard)).
+- The buttons work only from the dashboard's own page, and nobody writes the history by hand: a hook stops agents that try ([lessons.md](lessons.md#the-guard)).
 - An editor doesn't know about these locks. Don't edit the same file at that moment.
 
 The history is in `.dodd/knowledge-updates/`, with old and new texts: private, and not in Git. A short record without text goes to `content/outcomes/knowledge/`

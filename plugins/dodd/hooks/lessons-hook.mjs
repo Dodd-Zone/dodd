@@ -65,9 +65,10 @@ import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
-import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, readable, segmentsOf, simpleCommands, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -286,7 +287,9 @@ async function main() {
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
 
   const offLine = await sessionOffLine(mode, input.cwd, env);
-  const result = preToolUse(input, { env, guardsOnly: guardsOnlyFlag, gitGuardOn, mode, offLine });
+  const how = { guardsOnly: guardsOnlyFlag, gitGuardOn, mode, offLine };
+  const answer = mode === "tool" && needsClock(input.tool_input?.command) ? answerInTime(import.meta.url, "preToolUse", [input, how]) : null;
+  const result = answer?.late ? combinePreToolUse({ decision: "deny", reason: TOO_LONG }, null) : answer ? answer.value : preToolUse(input, { env, ...how });
   if (result) emit(result);
 }
 
@@ -302,11 +305,11 @@ function guardsOnly(ws, cwd, input, env = process.env, lessons = loadLessons(ws)
 }
 
 /** One gate from the matching guard lessons and the built-in approval guard (deny wins), or null. The approval guard
- *  denies, or asks about one exact command (checkCall). */
+ *  denies, or asks about one exact command or about what a file tool changes (checkCall). */
 function gateOf(guards, builtin, input, cwd) {
   if (!guards.length && !builtin) return null;
   const deny = (builtin && !builtin.ask) || guards.some((l) => l.guard === "deny");
-  const own = !builtin ? [] : [builtin.ask ? askText(builtin.ask, input, cwd) : blockText(builtin.hits, guards.length ? REASON_MAX - 300 : REASON_MAX)];
+  const own = !builtin ? [] : [builtin.changes ? askFileText(builtin.changes, filePath(input.tool_input), input, cwd) : builtin.ask ? askText(builtin.ask, input, cwd) : blockText(builtin.hits, guards.length ? REASON_MAX - 300 : REASON_MAX)];
   return { decision: deny ? "deny" : "ask", reason: reasonText([...own, ...guards.map((l) => `Dodd lesson ${l.id}: ${l.summary}`)], input, cwd), ids: guards.map((l) => l.id) };
 }
 
@@ -367,9 +370,9 @@ const STATE_BACKUP_RESTORE_RE = /\bstate-backup(\.mjs)?\s+restore\b/i;
 const ACTIVATION_ROUTE_RE = /api[\\/]+activation\b/i;
 const ACTIVATION_PAGE_RE = /\/(review\/activation|api\/activation)\b/i;
 /**
- * The same for knowledge updates (owner decision Q1: agents propose, only the user
- * applies): the proposals and receipts under .dodd/knowledge-updates, their 8.3 short
- * name, the apply code by name and the dispatcher's owner switch.
+ * The same for knowledge updates (an agent applies its own correction only through the MCP
+ * tool, and what waits is the user's): the proposals and receipts under .dodd/knowledge-updates,
+ * their 8.3 short name, the apply code by name and the dispatcher's owner switch.
  */
 const SHELL_KNOWLEDGE_RES = [
   stateRe(String.raw`(knowledge-updates\b|k[\w-]*[*?[])`),
@@ -378,7 +381,8 @@ const SHELL_KNOWLEDGE_RES = [
 ];
 /**
  * The same for the pack switch (v0.50 package 2.4): the private machine registry that holds packOverrides, and its
- * 8.3 short name. The switch itself is the user's click on System > Versions and updates.
+ * 8.3 short name. The switch is the user's click on System > Versions and updates, or their yes to an Edit or Write
+ * of that file (changesOf).
  */
 const SHELL_PACK_RES = [stateRe(String.raw`(machine\.ya?ml\b|m[\w-]*[*?[])`), /\bMACHIN~\d/i];
 /**
@@ -454,7 +458,7 @@ const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/](
 /** A route as an address, not as its source file in a checkout. */
 const asAddress = (re) => new RegExp(`(?<!\\w[\\\\/]app[\\\\/])${re.source}(?![^\\s"'?#]*\\.[cm]?[jt]sx?\\b)`, "i");
 /** SENDS_RE, and the forms of other programs and of code. */
-const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
+const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /^\s*(?:https?|xhs?)\s[^]*?(?:\s(?:POST|PUT|PATCH)\s|\s[\w-]+:?=)/.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
 const APPROVE_ROUTE_RE = /api[\\/]+lessons\b/i;
 const APPROVE_WORD_RE = /approve|rebaseline/i;
@@ -776,7 +780,7 @@ const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
-const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
+const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move|(?<=::)(?:Delete|Move))|writeFile|appendFile|(?<=::)(?:WriteAll|AppendAll)(?:Text|Lines|Bytes))(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
 /** Claude Code's own command that switches the plugin off. */
 const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
 /** Programs that delete or move, in a text that couldn't be read to its end. */
@@ -866,6 +870,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
+  const patched = patchedFiles(command);
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
@@ -897,6 +902,11 @@ function* writtenReasons(call, command, textOnly, filled) {
       for (const { word, how, into } of writes) {
         const kind = reached(word, how, dots, into, false, single);
         if (kind) yield hit(kind, shown(step));
+      }
+      const patches = patched.length ? patchFolder(words) : "";
+      for (const word of patches ? patched : []) {
+        const kind = reached(patches === "." ? word : `${patches}/${word}`, "write", dots);
+        if (kind) yield hit(kind, shown(word));
       }
       for (const word of namedWords(words)) {
         const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
@@ -958,47 +968,43 @@ function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
   let cut = false;
-  const behind = new Set();
-  const innerOf = (text) => {
-    const inner = innerCommands(text, { powershell, withoutMessages: emptyMessages });
-    cut ||= inner.cut;
-    for (const t of inner.splice(inner.usual)) behind.add(t);
-    return inner;
-  };
   const filledOf = (text) => {
     const texts = withVariables(text);
     cut ||= texts.cut;
     return texts;
   };
-  const inner = [...new Set([command, ...filled].flatMap(innerOf))];
+  const inner = [command, ...filled].map((text) => innerCommands(text, { powershell, withoutMessages: emptyMessages }));
+  const [usual, ...others] = inner[0].rooms.map((_, kind) => [...new Set(inner.flatMap((l) => l.rooms[kind]))]);
   // More than can be judged in time: the first ones, and the text as it stands.
-  if (cut || inner.length > GIVEN_MAX || behind.size > GIVEN_MAX) yield* cutReasons(command);
+  if (inner.some((l) => l.cut) || [usual, ...others].some((l) => l.length > GIVEN_MAX)) yield* cutReasons(command);
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
+  // The words of a here-document where xargs or a loop takes them.
+  const fed = withDocWords(command, powershell);
+  if (fed === null) yield* cutReasons(command);
   const judged = function* (lists) {
     let room = GIVEN_TEXT_MAX;
     const most = seen.size - 1 + 2 * GIVEN_MAX;
     for (const [texts, inside] of lists) {
       for (const text of texts) {
         if (seen.has(text)) continue;
-        seen.add(text);
         room -= text.length + 200;
-        if (room < 0 || seen.size > most) {
+        if (room < 0 || seen.size >= most) {
           yield* cutReasons(command);
           return;
         }
+        seen.add(text);
         // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
         const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
         yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
       }
     }
   };
-  yield* judged([[filled, false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
-  // Last, and with room of its own, what only the reading behind PowerShell's options finds: it takes none from the rest.
+  yield* judged([[filled, false], [usual, true], [usual.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
+  // Then the other kinds, each with room of its own: none takes any from the rest.
+  if (fed) yield* judged([[[fed, ...filledOf(fed)], false]]);
   cut = false;
-  const last = [...behind].slice(0, GIVEN_MAX);
-  const lastFilled = last.flatMap(filledOf);
+  for (const texts of others.map((l) => l.slice(0, GIVEN_MAX))) yield* judged([[texts, true], [texts.flatMap(filledOf), true]]);
   if (cut) yield* cutReasons(command);
-  yield* judged([[last, true], [lastFilled, true]]);
 }
 
 /** How many texts a call may hand on to be judged, and how long they may be together. */
@@ -1317,6 +1323,8 @@ function* approvalReasons(call, textOnly = false) {
   const args = input && typeof input === "object" ? input : {};
   if (SHELL_TOOLS.test(tool)) {
     let full = toolInputText(input);
+    const [, straight] = quotesRead(tool, full);
+    if (straight) yield* approvalReasons({ ...call, input: { ...args, command: straight }, relief: undefined }, textOnly);
     // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
     const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
     // Q53, worked out once: a literal file command on a temp or worktree copy, clear of the live workspace.
@@ -1511,13 +1519,14 @@ function isLong(tool, input) {
 }
 
 /** How long the search for what comes after the first hit may take, and the whole check of a long call: with what else
- *  the hook does, both end well inside its timeout (10 s). */
+ *  the hook does, both end well inside its timeout (10 s, 15 s in Codex). */
 const MORE_MS = 1000;
 const LONG_MS = 4500;
 /**
  * Check one call: the lessons that match it, and the approval guard's answer: `builtin` is null when nothing stops it,
- * { ask } with the kind when the whole call is one exact command of the short list (guard-answers.mjs), else { hits } with
- * everything approvalReasons finds, each kind once, for a block.
+ * { ask } with the kind when the whole call is one exact command of the short list (guard-answers.mjs) or a file tool that
+ * changes what only the user decides (with these `changes`, guard-files.mjs), else { hits } with everything approvalReasons
+ * finds, each kind once, for a block.
  * The lessons and the first hit are found here, the others in a worker thread. A long call is checked in the worker from
  * the start, so the answer comes in time: when the check doesn't finish, the call is blocked.
  */
@@ -1533,7 +1542,10 @@ function checkCall(input, ws, cwd, env, lessons) {
   const first = approvalReasons(call).next().value;
   if (!first) return { matched, builtin: null };
   // A file tool writes one file, and a file has one reason.
-  if (FILE_TOOLS.test(tool)) return { matched, builtin: { hits: [first] } };
+  if (FILE_TOOLS.test(tool)) {
+    const changes = first.kind === "registry" ? changesOf(tool, guarded, ws, env) : null;
+    return { matched, builtin: !changes ? { hits: [first] } : changes.length ? { ask: first.kind, changes } : null };
+  }
   if (SHELL_TOOLS.test(tool)) {
     const command = toolInputText(input.tool_input);
     // Claude Code runs the command in the session cwd; the adapters' calls may run elsewhere.
@@ -1543,6 +1555,20 @@ function checkCall(input, ws, cwd, env, lessons) {
     if (exact && [first, ...approvalReasons(call, true)].every((h) => h.kind === exact.kind)) return { matched, builtin: { ask: exact.kind } };
   }
   return { matched, builtin: { hits: inWorker({ ...call, first }, MORE_MS).hits } };
+}
+
+/**
+ * What a file tool changes in this computer's registry (guard-files.mjs, loaded only for it), or null: the call is refused.
+ * Only in Claude Code, where the question reaches the user and the call has the whole change in it. The settings that
+ * switch the hooks on stay the user's own.
+ */
+function changesOf(tool, input, ws, env) {
+  if ((env.DODD_HARNESS || "claude-code") !== "claude-code") return null;
+  try {
+    return createRequire(import.meta.url)("./guard-files.mjs").fileChange(tool, input, filePath(input), ws);
+  } catch {
+    return null;
+  }
 }
 
 /** What the two sides say to each other, as a number that goes up with a change: an update may put another version of this

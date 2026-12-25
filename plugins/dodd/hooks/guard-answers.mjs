@@ -3,7 +3,9 @@
 // They block and name the right way. They ask the user only for a few exact commands, each alone in its call
 // (exactCommand): writing the pack lock, trusting a pack source, giving a pack rights, restoring a backup, and, while a
 // release is being prepared, a merge into main or the release session's own merge into stage. A question shows the whole
-// command and a short code of the call, so an answer that is remembered for a session never fits another call.
+// command and a short code of the call, so an answer that is remembered for a session never fits another call. In Claude
+// Code they also ask about what an Edit or Write changes in this computer's registry (guard-files.mjs): that question tells
+// every change.
 //
 // Nothing here decides whether a call is stopped; that stays with the two guards. The exceptions they use are here too:
 // the text of a message to another T3 thread (withoutProse) and a commit of the unchanged pack lock (commitsLock).
@@ -27,8 +29,8 @@ const alone = (command) => `${command}, unchanged and alone in one call: the use
 export const TEXTS = {
   lessons: "Dodd: lesson approvals (.dodd/lessons) change only by the user's click on Review (/review/lessons). For a change, run `lessons.mjs approve <id> --print` and give the user the link.",
   activation: "Dodd: approvals of skills, checks and apps (.dodd/activation) change only by the user's click on Review (/review/activation). For a change, run `activation.mjs approve --print` and give the user the link.",
-  knowledge: "Dodd: an agent proposes a knowledge update, only the user applies or declines it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
-  registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on System > Versions and updates. For a change, give the user the page /system?tab=versions.",
+  knowledge: "Dodd: the stored knowledge updates keep the old texts, so they are never written by hand, and an update that waits is the user's decision (/review/updates). For a correction, use knowledge_propose_update with `apply: true`.",
+  registry: "Dodd: .dodd/machine.yaml holds this computer's folders and the pack switch. For a change, use Edit or Write in Claude Code, with its full path: a project's folders are free, the rest asks the user once. It stays one plain YAML document. In Codex or Antigravity, do this step in a Claude thread.",
   projectGrant: "Dodd: what a project app may do, and what it sends, is the user's click on the project's page. For a change, give the user that page.",
   lock: `Dodd: the pack lock decides which pack files may load. For a change, run \`dodd packs lock --preview\`, then ${alone("the `dodd packs lock --write ...` line it prints")} To commit the file, run \`node <core>/ops/scripts/commit-content.mjs --paths dodd.packs.lock.json\` alone.`,
   trust: `Dodd: pack trust is the user's decision. For a change, run \`dodd packs trust <owner>/<repo>\` for the preview, then ${alone("the `--write` line it prints")}`,
@@ -44,7 +46,7 @@ export const TEXTS = {
 };
 /** The kinds whose names often stand in a text that is only written or read. */
 const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore", "folder", "answers"]);
-const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
+export const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
 
 /** The words of `text` that `re` finds, up to the next space or quote on both sides, or "". */
 export function wordsAt(text, re) {
@@ -99,6 +101,12 @@ const QUESTIONS = {
 /** The question about one exact command (exactCommand). `what`: for a merge, what it does. */
 export function askText(kind, input, cwd = input?.cwd, what = QUESTIONS[kind]) {
   return `Dodd asks the user: ${what}? The call runs exactly this, in ${shown(cwd ?? "?")}: ${String(input.tool_input.command).trim()} (code ${callId(input, cwd)})`;
+}
+
+/** The question about what an Edit or Write changes (guard-files.mjs): all of it, and the file. */
+export function askFileText(changes, file, input, cwd = input?.cwd) {
+  const place = String(file).replace(/\p{C}+/gu, " ");
+  return `Dodd asks the user: ${changes.join("; ")}? The call changes ${place.length > 240 ? `…${place.slice(-240)}` : place} (code ${callId(input, cwd)})`;
 }
 
 // ---------------------------------------------------------------------------

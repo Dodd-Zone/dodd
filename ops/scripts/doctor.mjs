@@ -25,7 +25,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { compareVersions, satisfies } from './lib/changelog.mjs';
+import { commandHelp } from './lib/command-options.mjs';
+import { compareVersions } from './lib/changelog.mjs';
+import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
@@ -67,6 +69,7 @@ const DIST = coreDist(CORE);
 // Only the local bridge health probe needs credentials, not doctor's child commands.
 const bridgeCredentials = takeMcpBridgeCredentials(process.env);
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('doctor')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
   const i = argv.indexOf(n);
@@ -900,7 +903,7 @@ section = 'Packs';
       const range = yaml.parse(read(mf) || '')?.requires?.core;
       if (!range) continue;
       try {
-        checks.push([e.name, range, satisfies(version, range)]);
+        checks.push([e.name, range, satisfiesRange(version, String(range))]);
       } catch (err) {
         checks.push([e.name, range, null, err.message]);
       }

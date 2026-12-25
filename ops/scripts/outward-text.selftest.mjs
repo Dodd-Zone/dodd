@@ -15,16 +15,7 @@ import { GENERIC, TEXT_RULES, identityRulesFor, localIdentityRules, scanOutward,
 import { redactLocal } from '../../packages/core-lib/src/redact-local.mjs';
 import { APP_TOKEN, JWT_TOKEN, TOKENS, around, cuts, leftOf } from '../../packages/core-lib/src/fixtures/app-token.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const ME = { home: 'C:\\Users\\zqalice', user: 'zqalice', host: 'WS-ZQ7781' };
 const NONE = { tmp: '', home: '', host: '' };

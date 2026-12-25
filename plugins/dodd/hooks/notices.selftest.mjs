@@ -276,10 +276,9 @@ try {
     git(tmp, "init", "-q", "-b", "feat/y", dir);
     git(dir, "remote", "add", "origin", "https://github.com/o/x");
     const shell = (command) => ({ session_id: B, cwd: dir, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
-    const agy = (command) => ({ conversationId: B, cwd: dir, toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: command } } });
+    const agy = (command, cwd = dir, Cwd) => ({ conversationId: B, cwd, toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: command, ...(Cwd ? { Cwd } : {}) } } });
     const [commit, prText, merge] = [`git commit -m "see ${homePath}"`, `gh pr create --title t --body "see ${homePath}"`, "gh pr merge 71 --merge"];
-    // Antigravity's hook checks the release hold only.
-    const cases = [[GUARD, [], shell, [commit, prText, merge]], [path.join(HERE, "codex-hook.mjs"), ["tool", "--ws", ws], shell, [commit, prText, merge]], [path.join(HERE, "agy-hook.mjs"), ["pre-tool-use", "--ws", ws], agy, [merge]]];
+    const cases = [[GUARD, [], shell, [commit, prText, merge]], [path.join(HERE, "codex-hook.mjs"), ["tool", "--ws", ws], shell, [commit, prText, merge]], [path.join(HERE, "agy-hook.mjs"), ["pre-tool-use", "--ws", ws], agy, [commit, prText, merge]]];
     const answers = (origin) => {
       git(dir, "remote", "set-url", "origin", origin);
       return cases.flatMap(([script, args, payload, commands]) => commands.map((command) => {
@@ -293,7 +292,17 @@ try {
     for (const [i, origin] of named.entries()) {
       const all = answers(origin);
       seen.push(...all);
-      check(`origin ${i + 1} of ${named.length} that reaches the repo: each block comes in each hook that has it`, all.length === 7 && all.every((r) => r.stops), all.filter((r) => !r.stops).map((r) => r.text).join(" | "));
+      check(`origin ${i + 1} of ${named.length} that reaches the repo: each block comes in each hook`, all.length === 9 && all.every((r) => r.stops), all.filter((r) => !r.stops).map((r) => r.text).join(" | "));
+    }
+    {
+      // A command in Antigravity names its folder: the text goes to the repo of that folder, not to the session's.
+      const elsewhere = path.join(tmp, "by-origin-other");
+      git(tmp, "init", "-q", "-b", "feat/y", elsewhere);
+      git(elsewhere, "remote", "add", "origin", "https://github.com/o/private");
+      git(dir, "remote", "set-url", "origin", "https://github.com/o/x");
+      const said = (cwd, Cwd, more = {}) => spawnSync(process.execPath, [path.join(HERE, "agy-hook.mjs"), "pre-tool-use", "--ws", ws], { input: JSON.stringify(agy(commit, cwd, Cwd)), encoding: "utf8", env: { ...baseEnv(), DODD_OUTWARD_REPOS: "o/x", ...more }, timeout: 30_000 }).stdout;
+      const [into, away, off] = [said(elsewhere, dir), said(dir, elsewhere), said(dir, dir, { DODD_OUTWARD_GUARD: "0" })];
+      check("Antigravity: a text is checked for the repo of the command's own folder, and not with DODD_OUTWARD_GUARD=0", /"deny"/.test(into) && /outward-text guard/.test(into) && !/deny/.test(away) && !/deny/.test(off), [into, away, off].join(" | "));
     }
     for (const [i, origin] of silent.entries()) {
       const all = answers(origin);

@@ -42,7 +42,7 @@ export type {
   ModuleContributions,
 } from "./modules.ts";
 
-export { PACK_MANIFEST_FILE, HOST_CAPABILITIES, gateModules, installedIdentity, packGateFiles } from "./pack-gate.ts";
+export { packGateFiles } from "./pack-gate.ts";
 export type { PackNote, PackStatus, PackGateOptions } from "./pack-gate.ts";
 
 export {

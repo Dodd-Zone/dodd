@@ -131,7 +131,3 @@ export function sessionTracking(contentDir: string, stateDir: string, tasks: Tas
     dismissed: dismissedSessions(stateDir),
   };
 }
-
-export function isTracked(t: SessionTracking, sessionId: string): boolean {
-  return t.tasks.has(sessionId) || t.missions.has(sessionId) || t.dismissed.has(sessionId);
-}

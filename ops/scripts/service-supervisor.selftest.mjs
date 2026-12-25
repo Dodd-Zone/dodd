@@ -47,18 +47,10 @@ import { APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN, leftOf, LOOSE_TOKENS, unmasked } f
 import { shownSecrets } from "../../packages/core-lib/src/fixtures/secret-texts.mjs";
 import { scaling } from "../../packages/core-lib/src/scaling-cost.mjs";
 import { buildRoles } from "./service-supervisor.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FAST = { baseMs: 40, maxMs: 160, maxFailures: 3, stableMs: 60000 };
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail = "") {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? ` -- ${detail}` : ""}`);
-  }
-}
 async function eventually(fn, ms = 8000, every = 50) {
   const end = Date.now() + ms;
   for (;;) {
@@ -103,7 +95,6 @@ function rawRequest(port, pathname, headers) {
     req.end();
   });
 }
-
 
 try {
   // ---------------------------------------------------------------- tier 1 ----
@@ -559,8 +550,7 @@ try {
     await sup.stop();
   }
 } catch (e) {
-  failed++;
-  console.log(`FAIL selftest threw: ${e.stack ?? e}`);
+  check("selftest threw", false, e.stack ?? e);
 } finally {
   for (const sup of supervisors) await sup.stop().catch(() => {});
   for (const p of strays) {

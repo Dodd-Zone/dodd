@@ -18,15 +18,12 @@ import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hasWorkspaceConfig, stateDirOf } from "./names.mjs";
+import { stateDirOf } from "./names.mjs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { APPROVAL_TEXT_MAX, activationRecord, entryProblem, readActivationState, recordDigest, servedFrontmatter } from "./activation.mjs";
 import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** The core checkout: packages/lessons/src -> <core>. */
-export const CORE_ROOT = path.resolve(HERE, "..", "..", "..");
+export { CORE_ROOT, findWorkspace } from "./find-workspace.mjs";
 
 export const LESSONS_DIR = path.join("content", "vault", "lessons");
 export const CATEGORIES = ["action", "topic", "behaviour", "preference", "reference"];
@@ -52,35 +49,6 @@ export function today(now = new Date()) {
 /** Injection caps, in characters (Claude Code's own cap is 10,000 per hook). */
 export const CAPS = { "session-start": 2500, prompt: 1500, tool: 800 };
 const PROMPT_MAX_LESSONS = 5;
-
-// ------------------------------------------------------------------ workspace
-
-/** The workspace root: DODD_HOME when it holds
- *  content/, else the nearest folder above `cwd` with both a workspace config
- *  (dodd.config.yaml) and content/. Null when there is none. */
-export function findWorkspace(cwd, env = process.env) {
-  const isWorkspace = (dir) => {
-    try {
-      return fs.statSync(path.join(dir, "content")).isDirectory();
-    } catch {
-      return false;
-    }
-  };
-  const homeVar = env.DODD_HOME;
-  if (homeVar) {
-    const home = path.resolve(homeVar);
-    // The core checkout is never a workspace (the MCP server applies the same rule).
-    if (isWorkspace(home) && path.relative(CORE_ROOT, home) !== "") return home;
-  }
-  let dir = cwd ? path.resolve(cwd) : null;
-  while (dir) {
-    if (hasWorkspaceConfig(dir) && isWorkspace(dir) && path.relative(CORE_ROOT, dir) !== "") return dir;
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
 
 let yamlMod;
 /** The `yaml` module (this package's dependency), or null when it cannot be loaded. */
@@ -479,16 +447,9 @@ export function matchTool(lessons, toolName, toolInput, cwd) {
   const full = toolInputText(toolInput);
   const isShell = toolInput && typeof toolInput === "object" && typeof toolInput.command === "string";
   const skeleton = isShell ? commandSkeleton(full) : full;
-  const safe = (re, s) => {
-    try {
-      return new RegExp(re, "i").test(s);
-    } catch {
-      return false;
-    }
-  };
   return active(lessons, cwd)
-    .filter((l) => l.triggers.tools.some((re) => safe(re, name)))
-    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safe(re, l.guard ? full : skeleton)))
+    .filter((l) => l.triggers.tools.some((re) => safeTest(re, name)))
+    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safeTest(re, l.guard ? full : skeleton)))
     .sort(bySeverity);
 }
 

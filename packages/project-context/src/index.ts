@@ -27,6 +27,8 @@ const MAX_REGISTRY_BYTES = 256 * 1024;
 // Tasks have their own tools and are never a knowledge area.
 export const DEFAULT_AREAS = ["projects", "missions", "vault", "ops-runs"];
 const NEVER_AREAS = new Set(["tasks"]);
+/** Files that tell agents what to do: the user decides about their text, also when an agent corrects it. */
+export const RULE_FILE = /(?:^|[\\/])(?:(?:(?:agents|claude|gemini)(?:\.[\w-]+)*\.(?:md|txt)|skill\.md)$|(?:lessons|skills|rules|agents|commands|prompts)[\\/][^])/i;
 const MAX_DISCOVERED = 2000;
 const ROOT_FILES = 100;
 const ROOT_DISCOVERY_BYTES = 128 * 1024;
@@ -1092,17 +1094,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       throw new ProjectContextError("update_unavailable", "Related update is not available in this project scope.");
     }
   }
-  function receiptFor(id: string): { status: "intent" | "applied"; nextDigest: string; appliedAt?: string } | undefined {
+  /** Who applied it stands in the receipt only when that was an agent. */
+  const ByAgent = z.literal("agent").optional();
+  const byOf = (r: { decidedBy?: "agent" }) => (r.decidedBy ? { decidedBy: r.decidedBy } : {});
+  function receiptFor(id: string): { status: "intent" | "applied"; nextDigest: string; appliedAt?: string; decidedBy?: "agent" } | undefined {
     const file = stateFile(id, ".receipt.json");
     if (!fs.existsSync(file)) return undefined;
-    try { return z.object({ status: z.enum(["intent", "applied"]), nextDigest: z.string(), appliedAt: z.string().optional() }).strict().parse(JSON.parse(textOf(readBounded(file, 4096).bytes))); }
+    try { return z.object({ status: z.enum(["intent", "applied"]), nextDigest: z.string(), appliedAt: z.string().optional(), decidedBy: ByAgent }).strict().parse(JSON.parse(textOf(readBounded(file, 4096).bytes))); }
     catch { throw new ProjectContextError("update_unavailable", "The update receipt cannot be read safely."); }
   }
-  function relatedReceiptFor(id: string, proposal?: RelatedRecord): { status: "intent" | "applied" | "reconciled"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict"; error?: string }[]; appliedAt?: string } | undefined {
+  function relatedReceiptFor(id: string, proposal?: RelatedRecord): { status: "intent" | "applied" | "reconciled"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict"; error?: string }[]; appliedAt?: string; decidedBy?: "agent" } | undefined {
     const file = stateFile(id, ".receipt.json");
     if (!fs.existsSync(file)) return undefined;
     try {
-      const receipt = z.object({ status: z.enum(["intent", "applied", "reconciled"]), revisionSetDigest: z.string(), files: z.array(z.object({ path: z.string(), nextDigest: z.string(), outcome: z.enum(["pending", "applied", "base", "conflict"]), error: z.string().optional() }).strict()), appliedAt: z.string().optional(), error: z.string().optional() }).strict().parse(JSON.parse(textOf(readBounded(file, 128 * 1024).bytes)));
+      const receipt = z.object({ status: z.enum(["intent", "applied", "reconciled"]), revisionSetDigest: z.string(), files: z.array(z.object({ path: z.string(), nextDigest: z.string(), outcome: z.enum(["pending", "applied", "base", "conflict"]), error: z.string().optional() }).strict()), appliedAt: z.string().optional(), error: z.string().optional(), decidedBy: ByAgent }).strict().parse(JSON.parse(textOf(readBounded(file, 128 * 1024).bytes)));
       if (proposal) {
         const expected = new Map(proposal.files.map((entry) => [entry.path, entry.nextDigest]));
         const actual = new Map(receipt.files.map((entry) => [entry.path, entry.nextDigest]));
@@ -1249,7 +1254,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { id: record.id, project: record.project, projects, shared: projects.length > 1, ...(global ? { global: true as const, exceptProjects: global.exceptProjects } : {}), sourceId: record.sourceId, path: record.path, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}),
       baseDigest: record.baseDigest, nextDigest: record.nextDigest, currentDigest: currentHash,
       status: (declined ? "declined" : receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
-      appliedAt: receipt?.appliedAt, ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
+      appliedAt: receipt?.appliedAt, ...byOf(receipt ?? {}), ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
   }
   /** `exact`: the text goes in as it is, with its own line endings. */
   function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence, exact = false) {
@@ -1532,13 +1537,65 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       }
     } catch { /* the receipt stands */ }
   }
-  function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">) {
+  /** What an agent leaves to the owner, also in its own proposal: files with rules for agents, a file the project only sees,
+   *  and a text the owner refused before. The owner's own click never asks this. */
+  function refuseAgent(record: z.infer<typeof Proposal> | RelatedRecord): void {
+    const s = snapshot(false), p = resolveIn(s, record.project), content = fs.realpathSync.native(path.join(root, "content"));
+    for (const file of pathsOf(record)) {
+      // The name it is listed by and the one the disk has: a short name (CLAUDE~1.MD) is the same file.
+      const onDisk = path.relative(content, fs.realpathSync.native(path.join(content, file)));
+      if (RULE_FILE.test(file) || RULE_FILE.test(onDisk)) throw new ProjectContextError("update_unavailable", "This file holds rules for agents, so only the user applies a change of it. It waits in Review.");
+      // A global source that is another project's, or nobody's, reaches every project: seeing it is not owning it.
+      if (s.sources.some((item) => pathKey(item.path) === pathKey(file) && !granted(p, item))) throw new ProjectContextError("update_unavailable", "This project neither owns nor shares the file, it only sees it as a global source, so only the user applies a change of it. It waits in Review.");
+    }
+    const no = saidNoTo(record);
+    if (no) throw new ProjectContextError("update_conflict", `The user ${no} before, so an agent can't apply it. It waits in Review.`);
+  }
+  /** What the owner declined, asked to have changed, or undid: the same text of a file, or the same change of it, whatever
+   *  the blanks, the other files of the proposal or the project it was made from. */
+  function saidNoTo(record: z.infer<typeof Proposal> | RelatedRecord): string | undefined {
+    const tight = (text: string) => text.replace(/\s+/g, "");
+    const filesOf = (r: z.infer<typeof Proposal> | RelatedRecord) => ("files" in r ? r.files : [r]);
+    const keys = (f: { path: string; before: string; after: string }) => {
+      const d = diffOf(f.before, f.after);
+      return [JSON.stringify([pathKey(f.path), tight(f.after)]), JSON.stringify([pathKey(f.path), tight(d.removed), tight(d.added)])];
+    };
+    const mine = new Set(filesOf(record).flatMap(keys)), applied: { path: string; from: string; to: string; made: string; at: string; owner: boolean; same: boolean }[] = [];
+    const dir = stateDirectory(), names = new Set(fs.readdirSync(dir)), paths = new Set(pathsOf(record).map(pathKey));
+    for (const name of names) {
+      const id = /^([0-9a-f-]{36})\.json$/i.exec(name)?.[1], decided = names.has(`${id}.receipt.json`);
+      if (!id || id === record.id || (!decided && !names.has(`${id}.changes-asked.jsonl`))) continue; // nobody said anything about it
+      try {
+        const raw = JSON.parse(textOf(readBounded(path.join(dir, name), RELATED_RECORD_BYTES).bytes)) as z.infer<typeof Proposal> | RelatedRecord;
+        if (!pathsOf(raw).some((file) => paths.has(pathKey(file)))) continue; // of other files: the checks below take time
+        const other = storedRecord({ key: raw.project }, id);
+        const same = (f: Parameters<typeof keys>[0]) => keys(f).some((k) => mine.has(k)), declined = declineOf(id, shownAs(other));
+        const receipt = !decided || declined ? undefined : "files" in other ? relatedReceiptFor(id, other) : receiptFor(id);
+        if (receipt?.appliedAt) for (const f of filesOf(other)) applied.push({ path: pathKey(f.path), from: tight(f.before), to: tight(f.after), made: other.createdAt, at: receipt.appliedAt, owner: !receipt.decidedBy, same: same(f) });
+        if (receipt || !filesOf(other).some(same)) continue;
+        if (declined) return "declined this text";
+        if (!decided && lastNote(notesOf(id), shownAs(other))) return "asked for changes to this text";
+      } catch { /* a record that can't be read says nothing */ }
+    }
+    // An undo is an update the owner applied that puts back the very text an earlier one had replaced: all since that text last stood there is undone.
+    const undone = (u: typeof applied[number]) => {
+      const file = applied.filter((x) => x.path === u.path);
+      return file.some((back) => {
+        const since = file.filter((x) => x.from === back.to && x.at <= back.made).map((x) => x.at).sort().at(-1);
+        return back.owner && since !== undefined && since <= u.at && u.at <= back.made;
+      });
+    };
+    return applied.some((u) => u.same && undone(u)) ? "undid this change" : undefined;
+  }
+  /** `decidedBy`: "agent" when an agent applies its own proposal (services/mcp), never set for the owner's click. */
+  function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">) {
     if (args.confirmed !== true) throw new ProjectContextError("input_invalid", "Review the proposal and explicitly confirm applying it.");
     const stored = (() => { try { return getStoredUpdate(args); } catch { return undefined; } })(); // its files may be gone
     if (stored?.declined) refuseDeclined(stored.id, stored.digest);
     const relatedInitial = (() => { try { return relatedProposalFor(resolveForWrite(args.project, args), args.proposalId); } catch (error) { if (error instanceof ProjectContextError && error.code === "update_unavailable") return undefined; throw error; } })();
     if (relatedInitial) return applyRelatedUpdate(args, relatedInitial);
     const initial = proposalFor(resolveForWrite(args.project, args), args.proposalId);
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.nextDigest) throw new ProjectContextError("update_conflict", "The reviewed revision does not match this proposal.");
     const physical = fs.realpathSync(initial.current.file);
     const lockId = digest(Buffer.from(process.platform === "win32" ? physical.toLowerCase() : physical));
@@ -1554,12 +1611,12 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (receipt?.status === "applied") { publishKnowledgeOutcome(record, "applied", receipt.appliedAt, 1); return { ...preview(record, current.hash, current.projects, current.global), alreadyApplied: true, recovered: false }; }
       if (current.hash === record.nextDigest && receipt?.status === "intent") {
         const appliedAt = now().toISOString();
-        writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
+        writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt, ...byOf(receipt) }), "utf8", 0o600);
         publishKnowledgeOutcome(record, "applied", appliedAt, 1);
         return { ...preview(record, current.hash, current.projects, current.global), recovered: true, alreadyApplied: true };
       }
       if (current.hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed after this proposal. Nothing was overwritten.");
-      if (!receipt && !createReceipt(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest }))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
+      if (!receipt && !createReceipt(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest, ...byOf(args) }))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       const mode = fs.statSync(current.file).mode;
       // Recheck immediately before replacement. Cooperating service writers are
       // serialized; unrelated editors do not participate in this lock protocol.
@@ -1568,7 +1625,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (editable(resolveForWrite(args.project, args), current.source.id, last).hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed before replacement. Nothing was overwritten.");
       writeFileAtomic(current.file, record.after, "utf8", mode);
       const appliedAt = now().toISOString();
-      writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
+      writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt, ...byOf(args) }), "utf8", 0o600);
       publishKnowledgeOutcome(record, "applied", appliedAt, 1);
       return { ...preview(record, record.nextDigest, current.projects, current.global), alreadyApplied: false, recovered: false };
     } finally { taken.release(); }
@@ -1587,7 +1644,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       return run();
     } finally { for (const release of releases) release(); }
   }
-  function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
+  function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.revisionSetDigest) throw new ProjectContextError("update_conflict", "The reviewed revision set does not match this proposal.");
     refuseDeclined(initial.record.id, initial.record.revisionSetDigest);
     const receipt = relatedReceiptFor(initial.record.id, initial.record);
@@ -1603,7 +1661,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (latest.record.revisionSetDigest !== args.reviewedDigest || JSON.stringify(latest.record) !== JSON.stringify(initial.record)) throw new ProjectContextError("update_conflict", "The proposal changed while acquiring its update locks. Review it again.");
       const current = latest.current.map(({ entry, current }) => ({ entry, current, hash: current.hash }));
       if (current.some(({ entry, hash }) => hash !== entry.baseDigest)) throw new ProjectContextError("update_conflict", "A related source changed before apply. Nothing was overwritten.");
-      const intent: { status: "intent"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict" }[] } = { status: "intent", revisionSetDigest: latest.record.revisionSetDigest, files: latest.record.files.map((entry) => ({ path: entry.path, nextDigest: entry.nextDigest, outcome: "pending" })) };
+      const intent: { status: "intent"; revisionSetDigest: string; decidedBy?: "agent"; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict" }[] } = { status: "intent", revisionSetDigest: latest.record.revisionSetDigest, files: latest.record.files.map((entry) => ({ path: entry.path, nextDigest: entry.nextDigest, outcome: "pending" })), ...byOf(args) };
       if (!createReceipt(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       try {
         for (const { entry, current: target } of current) {
@@ -1623,7 +1681,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(interrupted), "utf8", 0o600);
         throw new ProjectContextError("update_conflict", "The related update was interrupted. Reconcile its per-file outcomes before continuing.");
       }
-      const applied = { status: "applied" as const, revisionSetDigest: latest.record.revisionSetDigest, files: intent.files, appliedAt: now().toISOString() };
+      const applied = { status: "applied" as const, revisionSetDigest: latest.record.revisionSetDigest, files: intent.files, appliedAt: now().toISOString(), ...byOf(args) };
       writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(applied), "utf8", 0o600);
       publishKnowledgeOutcome(latest.record, "applied", applied.appliedAt, latest.record.files.length);
       return { id: latest.record.id, status: "applied" as const, alreadyApplied: false, recovered: false, revisionSetDigest: latest.record.revisionSetDigest, files: applied.files };
@@ -1657,7 +1715,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       writeFileAtomic(stateFile(related.record.id, ".receipt.json"), JSON.stringify({ ...receipt, files }), "utf8", 0o600);
       return { id: related.record.id, status: "needs_decision" as const, files };
     }
-    const reconciled = { status: "reconciled" as const, revisionSetDigest: related.record.revisionSetDigest, files, appliedAt: now().toISOString() };
+    const reconciled = { status: "reconciled" as const, revisionSetDigest: related.record.revisionSetDigest, files, appliedAt: now().toISOString(), ...byOf(receipt) };
     writeFileAtomic(stateFile(related.record.id, ".receipt.json"), JSON.stringify(reconciled), "utf8", 0o600);
     publishKnowledgeOutcome(related.record, "reconciled", reconciled.appliedAt, related.record.files.length);
     return { id: related.record.id, status: "reconciled" as const, files };

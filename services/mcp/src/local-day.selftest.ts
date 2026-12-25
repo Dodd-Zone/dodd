@@ -8,14 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NIGHTS, inZone } from "../../../packages/core-lib/src/night-clock.mjs";
 import { writeSessionLog } from "./session-log-tools.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-mcp-day-"));
 mkdirSync(join(ws, "content"));

@@ -624,6 +624,15 @@ async function main() {
     assert.deepEqual(changed(before, snapshot()).filter((f) => f.startsWith("content/projects/")), [], "no file is put back by asking");
   }));
 
+  await check("an update that an agent applied says so, and can be put back", () => alone(async () => {
+    const text = "# Agent notes\n", source = { id: "by-agent", path: "projects/aa/by-agent.md", owner: "AA" };
+    put(`content/${source.path}`, text); put("project-context.yaml", { version: 1, sources: [...sources, source], projects: {} });
+    const made = context.proposeUpdate({ project: "AA", sourceId: source.id, expectedDigest: hash(text), text: `${text}Corrected.\n`, reason: "By an agent" });
+    context.applyUpdate({ project: "AA", proposalId: made.id, reviewedDigest: made.nextDigest, confirmed: true, decidedBy: "agent" });
+    const { row, restore } = (await loadReviewHistoryItem(`update:AA/${made.id}`))!;
+    assert.deepEqual([row.outcome, row.decidedBy, row.canRestore, restore?.action], ["applied", "agent", true, "restore"]);
+  }));
+
   await check("an applied update beyond the limits of a search offers no restore and says why; its file in the registry brings it back", () => alone(async () => {
     // A search finds the README.md of a folder by its head.
     const far = { id: "far", path: "projects/orbit/README.md", owner: "AA" }, text = "---\nproject: AA\n---\n# Notes\n";

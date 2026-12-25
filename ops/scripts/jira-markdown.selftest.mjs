@@ -1,14 +1,7 @@
 // node ops/scripts/jira-markdown.selftest.mjs: the Jira markdown fixes and the budget.
 
 import { checkBudget, sanitizeForJira } from './lib/jira-markdown.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed += 1;
-  else failed += 1;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${detail})` : ''}`);
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const sha = 'a'.repeat(8) + '0123456789abcdef0123456789abcdef';
 const md = [

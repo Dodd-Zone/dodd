@@ -40,6 +40,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { commandHelp } from './lib/command-options.mjs';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
@@ -55,6 +56,7 @@ import {
 import { verifyCached } from './lib/release-fetch.mjs';
 
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('versions')); process.exit(0); }
 const cmd = argv[0];
 const flag = (n) => argv.includes(n);
 const opt = (n) => {

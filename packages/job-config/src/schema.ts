@@ -83,12 +83,6 @@ export const JobConfigSchema = z
     output: z.string().optional(),
     outputs: z.array(z.string()).optional(),
 
-    // --- legacy / Cowork-transition metadata ---
-    platform: z.string().optional(),
-    folder: z.string().optional(),
-    required_connectors: z.array(z.string()).default([]),
-    created: z.string().optional(),
-
     // --- execution contract (architecture sec.4) ---
     runner: RunnerSchema,
     model: z.string().min(1),

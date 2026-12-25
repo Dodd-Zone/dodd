@@ -7,13 +7,8 @@ import { dateExamples } from './examples/dates.tsx';
 import { DatePicker, TimePicker, type DatePickerProps } from './index.ts';
 import { parseTime } from './time-picker/clock.ts';
 import { isoDay } from './time/words.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const day = (iso: string) => dayOfValue(iso)!;
 const shown = (html: string) => /<input[^>]* value="([^"]*)"/.exec(html)?.[1];
 
@@ -92,5 +87,3 @@ test('a value that is missing or odd never throws; one that can not be read is s
   assert.match(html, /<option[^>]*value="2027-02-30"/);
   assert.match(render(h(TimePicker, { 'aria-label': 'Start', name: 'start' })), /<select[^>]*name="start"[^>]*><option[^>]*value=""/);
 });
-
-console.log(`${passed} date tests passed`);

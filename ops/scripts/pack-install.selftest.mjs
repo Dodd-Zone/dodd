@@ -270,6 +270,10 @@ try {
     check('this workspace\'s dashboard blocks it', /the dashboard of .* listens on port \d+: stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = path.join(org3, 'second');
     check('another workspace of the same org blocks it (it loads the same packages/)', /stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    // The same name in capitals: the same folder on Windows, another one on Linux.
+    const capitals = path.join(path.dirname(org3), path.basename(org3).toUpperCase());
+    serves = path.join(capitals, 'dodd');
+    check('a folder that differs only in upper and lower case blocks it only where it is the same folder', (await dashboardBlocks({ port: standPort, org: org3 }) !== null) === fs.existsSync(capitals));
     serves = path.join(path.dirname(org3), 'elsewhere', 'notes.txt');
     check('a listener whose config path is not a Dodd config file is not taken at its word', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = 'not-json';
@@ -286,6 +290,15 @@ try {
     check('a live claim on the probed port blocks it before anything listens', releaseClaim.claimed && new RegExp(`listens on port ${standPort}: stop it first`).test(building ?? ''), building);
   } finally { releaseClaim(); }
   check('a released claim no longer blocks it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  // A workspace that still has its config under the old name runs from the same pack folders.
+  const oldName = path.join(org3, 'old name');
+  fs.mkdirSync(path.join(oldName, '.dodd'), { recursive: true });
+  fs.writeFileSync(path.join(oldName, 'jarvis.config.yaml'), 'instance:\n  name: old\n');
+  const releaseOld = registerDashboardOwner(oldName, 48473);
+  try {
+    const old = await dashboardBlocks({ port: standPort, org: org3 });
+    check('a live claim of a workspace with the old config name blocks it', releaseOld.claimed && /listens on port 48473: stop it first/.test(old ?? ''), old);
+  } finally { releaseOld(); fs.rmSync(oldName, { recursive: true, force: true }); }
   const errs = [];
   for (const bad of ['0', 'abc', '70000', '0xBB82']) {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });

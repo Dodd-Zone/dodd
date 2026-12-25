@@ -11,6 +11,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { AUTHOR, configuredRepos, targetSpecs, targetUrl } from './publish-release.mjs';
 import { yamlLib } from './lib/migrations.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'publish-release.mjs');
@@ -41,16 +42,6 @@ if (!partArg) {
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
 }
 const want = (p) => partArg === 'all' || partArg === p;
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${String(detail).slice(0, 1500)}` : ''}`);
-  }
-};
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), `dodd-publish-selftest-${partArg}-`));
 const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

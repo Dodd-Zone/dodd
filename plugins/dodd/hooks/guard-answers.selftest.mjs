@@ -9,19 +9,13 @@ import os from "node:os";
 import path from "node:path";
 import { TEXTS, exactCommand } from "./guard-answers.mjs";
 import { runLessons } from "./lessons-hook.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = import.meta.dirname;
 const CORE = path.resolve(HERE, "../../..");
 const ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_HARNESS: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-answers-")));
 const ws = path.join(root, "ws");
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 400)})` : ""}`);
-}
 
 /** The hook's answer to one tool call: { decision, reason }. */
 function answer(tool_name, tool_input, { cwd = ws, harness = "" } = {}) {
@@ -116,7 +110,7 @@ try {
   for (const [kind, command, words, way] of [
     ["lessons", "rm .dodd/lessons/activations.json", ".dodd/lessons/activations.json", "/review/lessons"],
     ["activation", "rm .dodd/activation/state.json", ".dodd/activation/state.json", "/review/activation"],
-    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "System > Versions and updates. For a change, give the user the page /system?tab=versions"],
+    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "use Edit or Write in Claude Code"],
     ["lock", "rm dodd.packs.lock.json", "dodd.packs.lock.json", "dodd packs lock --preview"],
     ["trust", "rm dodd.packs.trust.json", "dodd.packs.trust.json", "for the preview"],
   ]) {
