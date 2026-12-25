@@ -57,7 +57,7 @@ export function deriveCard(content: string): Card {
   return { h1, lead };
 }
 
-// OPS_RUNS_DIR-relative resolver for /api/reports paths. Report ids are now
+// OPS_RUNS_DIR-relative resolver for the ids of reports. Report ids are now
 // "<job>/<YYYY-MM>/<file>.md" (content/ops-runs/<job>/...) — no "runs/" segment.
 export function safeResolve(id: string): string | null {
   const filePath = path.resolve(OPS_RUNS_DIR, id);

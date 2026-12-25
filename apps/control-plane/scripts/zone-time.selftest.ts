@@ -3,7 +3,6 @@
 // clock instead of the workspace's zone fails here.
 // Run: node --import tsx scripts/zone-time.selftest.ts
 process.env.TZ = "Pacific/Kiritimati"; // UTC+14, the "browser"
-const WS = "Pacific/Pago_Pago"; // UTC-11, the workspace: always another calendar day than the browser
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,8 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dateInZone, rememberZoneOffset,stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
-import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
-import { dueLabel } from "../lib/tasks-client";
+import { noteStamp } from "../lib/inbox-notes";
 
 void (async () => {
   let passed = 0;
@@ -28,24 +26,15 @@ void (async () => {
     }
   };
 
-  check("a hand-edited impossible date is shown as written, not as the day it rolls over to", () => {
-    assert.equal(dueLabel("2027-02-30", "2026-12-15"), "2027-02-30 (not a real date)");
-    assert.equal(dueLabel("2027-03-02", "2026-12-15"), "2 Mar 2027");
-  });
-
   check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {
     // 18:16 in Yerevan (UTC+4) was shown as 14:16, the UTC text with its zone cut off.
     assert.equal(noteStamp("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16");
     assert.equal(noteStamp("2026-12-15T20:30:00.000Z", "Asia/Yerevan"), "2026-12-16 00:30");
-    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16 GMT+4");
-    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "UTC"), "2026-12-15 14:16 UTC");
     assert.equal(noteStamp("not a time", "UTC"), "not a time");
     // A time with no zone names no instant: shown as written, never shifted (a date-only note read as UTC
     // midnight showed 04:00, or the day before west of UTC).
     assert.equal(noteStamp("2026-12-12", "Asia/Yerevan"), "2026-12-12");
     assert.equal(noteStamp("2026-12-12", "America/Los_Angeles"), "2026-12-12");
-    assert.equal(noteStampZoned("2026-12-12", "Asia/Yerevan"), "2026-12-12 (no zone)");
-    assert.equal(noteStampZoned("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12 (no zone)");
     assert.equal(noteStamp("2026-12-12 09:12:00Z", "Asia/Yerevan"), "2026-12-12 13:12", "a space instead of T is still an instant");
     assert.equal(noteStamp("2026-12-12 09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");

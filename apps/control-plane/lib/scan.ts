@@ -12,7 +12,7 @@ import {
   OPS_RUNS_DIR, ROOT, VAULT_DIRS, VIEWS_CONFIG_FILE, WORKSPACE_ROOT, itemRoot,
 } from "./config";
 import {
-  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
+  walkMarkdown, extractDateFromName, normalizeDate, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
 import { taskFileData } from "@dodd/tasks";

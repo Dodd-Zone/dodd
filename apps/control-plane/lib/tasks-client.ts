@@ -1,10 +1,8 @@
-// Client side of Tasks: API calls and date helpers.
-// No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
+// Client side of Tasks: API calls. No server imports; @dodd/tasks is used for types only.
 
 import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskMove, TaskNotMoved, TaskUsage } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
 import { answeredWith } from "@/lib/pages/words";
-import { isCalendarDate } from "@dodd/tasks/derive";
 
 export type { TaskMove, TaskNotMoved, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
@@ -33,10 +31,6 @@ async function send<T>(url: string, init: RequestInit): Promise<T> {
 /** `step`: the roadmap step it is made for. `stepError`: the task is there, but the step could not be linked. */
 export function createTask(fields: Record<string, unknown>): Promise<Task & { stepError?: string }> {
   return send("/api/tasks", { method: "POST", body: JSON.stringify(fields) });
-}
-
-export function getTask(id: string): Promise<Task> {
-  return send<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: "GET" });
 }
 
 /** A session of a task: its title and where it ran, and for its resume command the agent and the folder to `cd` to (as on the Sessions page). */
@@ -83,11 +77,6 @@ export function addProject(p: Partial<TaskProject>, withoutComments?: number): P
   return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, ...(withoutComments === undefined ? {} : { dropComments: true, ifMtime: withoutComments }) }) });
 }
 
-export interface TrashList {
-  tasks: { id: string; key?: string; title: string; project?: string; updated: string }[];
-  notes: { id: string; title: string; deleted: string }[];
-}
-
 export function restoreFromTrash(kind: "task" | "note", id: string): Promise<{ restored: string }> {
   return send("/api/tasks/trash", { method: "POST", body: JSON.stringify({ kind, id }) });
 }
@@ -128,30 +117,4 @@ export function addTaskComment(id: string, text: string): Promise<TaskComment> {
 
 export function captureToInbox(text: string, source: string, signal: AbortSignal): Promise<{ id: string; title: string }> {
   return send("/api/inbox", { method: "POST", body: JSON.stringify({ text, source }), signal });
-}
-
-// ---------- dates ----------
-
-export function localDate(d: Date = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "today", "tomorrow", "Fri", "30 Oct", "30 Oct 2027", "2 days late".
- *  Fixed English names, not the browser's locale: the server renders this too,
- *  and a locale-formatted date differs between the two (a hydration mismatch). */
-export function dueLabel(due: string | undefined, today = localDate()): string {
-  if (!due) return "";
-  if (due === today) return "today";
-  // A hand-edited file may hold a day the calendar lacks: show it as written, never as the day it rolls over to.
-  if (!isCalendarDate(due)) return `${due} (not a real date)`;
-  const d = new Date(`${due}T00:00:00`);
-  const t = new Date(`${today}T00:00:00`);
-  const days = Math.round((d.getTime() - t.getTime()) / 86_400_000);
-  if (days === 1) return "tomorrow";
-  if (days < 0) return days === -1 ? "1 day late" : `${-days} days late`;
-  if (days < 7) return DAYS_SHORT[d.getDay()];
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${d.getFullYear() !== t.getFullYear() ? " " + d.getFullYear() : ""}`;
 }

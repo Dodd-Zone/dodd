@@ -30,7 +30,7 @@ void (async () => {
       sources,
       all: [],
       problems,
-      tabs: Object.keys(sources).map((id) => ({ id, label: id === "mail" ? "Support mail" : id, renderer: "provider", table: sources[id]!.table })),
+      tabs: Object.keys(sources).map((id) => ({ id, label: id === "mail" ? "Support mail" : id, table: sources[id]!.table })),
     });
     const read = (rows: InboundRow[], more: Partial<SourceResult> = {}): SourceResult => ({ rows, cached: true, fetchedAt: hourAgo, ...more });
 

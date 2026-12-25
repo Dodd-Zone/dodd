@@ -36,7 +36,7 @@ async function main() {
     const snapshot = () => Object.keys(data).map((rel) => fs.readFileSync(path.join(ws, rel), "utf8")).join("\0");
     const before = snapshot();
 
-    const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
+    const { packStates, supervisorPost } = await import("../lib/pack-state");
     const { shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
     const { listPacks } = await import("../lib/data/packs");
@@ -126,9 +126,6 @@ async function main() {
     assert.equal(state()?.state, "disabled");
     assert.equal(state()?.override, false);
     assert.equal(notesPage(), false, "a pack that is off has no page in the rail or under More");
-    // Its pack page says it is turned off (not "not found"); an unknown id, or an active pack, is not that.
-    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID)?.id, CONTRACT_PACK_ID, "an off pack is known as turned off");
-    assert.equal(turnedOffPack(ROOT, ws, "no-such-pack"), null);
     // The row shows the switch's answer at once: off while the page is the one read before it, and the server's word from the next read on.
     const offNow = { to: "disabled", at: Date.now() } as const;
     const readAt = (ms: number) => new Date(offNow.at + ms).toISOString();
@@ -146,7 +143,6 @@ async function main() {
     fs.rmSync(runDir, { recursive: true, force: true });
     assert.doesNotMatch(fs.readFileSync(machine, "utf8"), new RegExp(CONTRACT_PACK_ID));
     assert.equal(state()?.state, "active");
-    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID), null, "an active pack is not turned off");
     assert.ok(notesPage(), "the page is back");
     assert.equal(snapshot(), before, "turning it on again finds the same data");
 
