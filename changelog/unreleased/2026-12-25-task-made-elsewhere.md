@@ -11,3 +11,5 @@ summary: "Tasks: when a task made from a note, a session or an idea can't be wri
   no longer goes away for a moment while you type.
 - **Save bar:** after a Discard the next one goes to what it took back itself, and in a conflict on a phone the line that
   says what Save replaces is no longer cut after three lines.
+- **Feed:** of two changes of a task in the same moment the later one counts as the newer, so a due date that moved twice
+  shows its first and its last day.
