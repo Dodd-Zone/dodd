@@ -67,16 +67,25 @@ const mark = async (id: string, reviewed: boolean) => {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 };
 const report = path.join(ws, "content", "ops-runs", "job", "2026-11", "r.md");
+const upper = path.join(ws, "content", "ops-runs", "job", "2026-11", "upper.MD");
+fs.writeFileSync(upper, "# Upper\n");
 let r = await mark("job/2026-11/r.md", true);
 check("read: a .md report is marked", r.status === 200 && r.body.reviewed === true && fs.readFileSync(report, "utf8").includes("reviewed: true"), JSON.stringify(r));
+r = await mark("job/2026-11/upper.MD", true);
+check("read: a .MD report is marked", r.status === 200 && r.body.reviewed === true && fs.readFileSync(upper, "utf8").includes("reviewed: true"), JSON.stringify(r));
 r = await mark("job/2026-11/r.md", false);
 check("read: and unmarked", r.status === 200 && r.body.reviewed === false && fs.readFileSync(report, "utf8").includes("reviewed: false"), JSON.stringify(r));
 
 const json = path.join(ws, "content", "ops-runs", "job", "2026-11", "data.json");
 fs.writeFileSync(json, '{"k":"v"}\n');
+const lookalike = path.join(ws, "content", "ops-runs", "job", "2026-11", "r.md.bak");
+fs.writeFileSync(lookalike, "# Not Markdown by extension\n");
 const refused: [name: string, id: string, file: string, status: number][] = [
   ["a .json file", "job/2026-11/data.json", json, 400],
+  ["a lookalike extension", "job/2026-11/r.md.bak", lookalike, 400],
   ["a path outside", "../missions/m1/README.md", path.join(ws, "content", "missions", "m1", "README.md"), 403],
+  // 403 and not 404: the answer does not say which files exist outside.
+  ["a path outside with no file", "../missions/m1/missing.md", path.join(ws, "content", "missions", "m1", "missing.md"), 403],
   ...[".", "job/.."].map((id): [string, string, string, number] => [`the folder of the reports itself ("${id}")`, id, report, 400]),
   ["a missing report", "job/2026-11/missing.md", path.join(ws, "content", "ops-runs", "job", "2026-11", "missing.md"), 404],
   ...(linked ? [["a file behind a link that leads out", "job/link/leak.md", path.join(outside, "leak.md"), 403] as [string, string, string, number]] : []),
