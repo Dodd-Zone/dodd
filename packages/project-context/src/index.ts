@@ -1586,7 +1586,10 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (!createReceipt(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       try {
         for (const { entry, current: target } of current) {
-          writeFileAtomic(target.file, entry.after, "utf8", fs.statSync(target.file).mode);
+          // Read again right before the write: the files before this one took time, and an edit made meanwhile stays.
+          const { mode } = fs.statSync(target.file);
+          if (digest(fs.readFileSync(target.file)) !== entry.baseDigest) throw new Error("A related source changed during apply.");
+          writeFileAtomic(target.file, entry.after, "utf8", mode);
           intent.files.find((f) => f.path === entry.path)!.outcome = "applied";
           writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent), "utf8", 0o600);
         }

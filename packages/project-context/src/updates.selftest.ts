@@ -70,6 +70,19 @@ try {
     f.service.applyRelatedUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.revisionSetDigest, confirmed: true });
     assert.equal(fs.readFileSync(f.second, "utf8"), "Original method.\n");
   });
+  test("an edit of a later file while an earlier one is written stays, and the set is interrupted", () => {
+    const f = relatedFixture(), rename = fs.renameSync, first = fs.realpathSync(f.file);
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { rename(from, to); if (to === first) fs.writeFileSync(f.second, "Edited meanwhile."); }) as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try { fails(() => f.approve(), "update_conflict"); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Edited meanwhile.");
+    assert.equal(fs.readFileSync(f.file, "utf8"), f.files[0].text);
+    const review = f.review();
+    assert("files" in review);
+    assert.equal(review.status, "interrupted");
+    assert.deepEqual(review.files.map((file) => file.outcome), ["applied", "conflict"]);
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "needs_decision");
+  });
   test("a stale member leaves all sources and receipt unchanged", () => {
     const f = relatedFixture();
     fs.writeFileSync(f.second, "Concurrent edit");

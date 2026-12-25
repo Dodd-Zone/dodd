@@ -1342,6 +1342,16 @@ await import("./intake-admission.selftest.mjs");
       }
       check(`durable write: ${name} is flushed and outlasts a busy file`, Boolean(result) && flushes > 0 && busy < 0 && !temps().length, `result=${Boolean(result)} flushes=${flushes} left=${temps()}`);
     }
+    fs.writeFileSync(activationsFile(ws), "{ not json");
+    busy = 2;
+    let moved = false;
+    try {
+      moved = Boolean(createBaseline(ws, () => null, { replaceDamaged: true }));
+    } catch {
+      /* the check below says it */
+    }
+    const kept = fs.readdirSync(path.dirname(activationsFile(ws))).filter((f) => f.includes(".damaged-"));
+    check("durable write: a damaged approval state that is busy is moved aside on a later try", moved && kept.length === 1, `${moved} ${kept}`);
     busy = Infinity;
     let code = null;
     try {
@@ -1354,6 +1364,61 @@ await import("./intake-admission.selftest.mjs");
     Object.assign(fs, real);
     syncBuiltinESMExports();
   }
+}
+
+// ---- facts.jsonl holds a whole record or none, and the offset moves only after it
+{
+  const ws = makeWorkspace("facts-whole");
+  const transcript = path.join(ws, "transcript.jsonl");
+  const say = (content) => fs.appendFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`);
+  const session = "facts-whole-1";
+  const collect = () => collectFacts(ws, { sessionId: session, transcriptPath: transcript });
+  const dir = path.join(ws, ".dodd", "sessions", session);
+  const read = (name) => fs.readFileSync(path.join(dir, name), "utf8");
+  const whole = () => read("facts.jsonl").split("\n").filter(Boolean).filter((l) => {
+    try {
+      return Boolean(JSON.parse(l));
+    } catch {
+      return false;
+    }
+  }).length;
+  say("one");
+  collect();
+  fs.appendFileSync(path.join(dir, "facts.jsonl"), '{"v":1,"half');
+  say("two");
+  collect();
+  check("facts: a half line does not swallow the next record", whole() === 2, read("facts.jsonl"));
+  const before = [read("facts.jsonl"), read("facts.offset.json")];
+  say("three");
+  const real = { fsyncSync: fs.fsyncSync, writeSync: fs.writeSync };
+  const fails = {
+    "a disk that fills up": () => {
+      let calls = 0;
+      fs.writeSync = (fd, data, at, length) => {
+        if (calls++) throw Object.assign(new Error("full"), { code: "ENOSPC" });
+        return real.writeSync(fd, data, at, Math.floor(length / 2));
+      };
+    },
+    "a failed flush": () => {
+      fs.fsyncSync = () => {
+        throw Object.assign(new Error("no flush"), { code: "EIO" });
+      };
+    },
+  };
+  for (const [name, fail] of Object.entries(fails)) {
+    fail();
+    syncBuiltinESMExports();
+    let result;
+    try {
+      result = collect();
+    } finally {
+      Object.assign(fs, real);
+      syncBuiltinESMExports();
+    }
+    check(`facts: ${name} leaves the file and the offset as they were`, result === null && read("facts.jsonl") === before[0] && read("facts.offset.json") === before[1], read("facts.jsonl").slice(-200));
+  }
+  collect();
+  check("facts: the record that failed comes with the next run", whole() === 3);
 }
 
 // ---- the maintenance review finds project pages in content/projects/<slug>/, and in the older work and personal groups
@@ -1384,6 +1449,24 @@ await import("./intake-admission.selftest.mjs");
   const bare = r.cleanup.noReadme.sort().join();
   check("review: a project folder without a README is listed, a group folder is not", bare === "projects/bare,projects/personal/unwritten", bare);
   const o = review(own);
+  const readdirSync = fs.readdirSync;
+  const shut = (names) => {
+    fs.readdirSync = (dir, ...rest) => {
+      if (names.some((n) => String(dir) === path.join(m, "content", ...n.split("/")))) throw Object.assign(new Error("denied"), { code: "EACCES" });
+      return readdirSync(dir, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      return review(m).cleanup;
+    } finally {
+      fs.readdirSync = readdirSync;
+      syncBuiltinESMExports();
+    }
+  };
+  const some = shut(["projects/bare", "projects/work"]);
+  check("review: a project folder that can't be opened is named so, not as without a README", [...(some.unreadable ?? [])].sort().join() === "projects/bare,projects/work" && some.noReadme.join() === "projects/personal/unwritten", JSON.stringify(some));
+  const all = shut(["projects"]);
+  check("review: content/projects that can't be opened is named", all.unreadable?.join() === "projects", JSON.stringify(all.unreadable));
   check("review: a project folder called work, with its project.yaml, is a project", o.staleness.deadPaths.map((x) => x.path).join() === "projects/work/README.md" && !o.cleanup.noReadme.length, JSON.stringify([o.staleness.deadPaths, o.cleanup.noReadme]));
 }
 

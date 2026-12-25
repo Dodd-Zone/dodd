@@ -219,14 +219,29 @@ function projectChecks(ws, detail, { now, days }) {
 }
 
 /** The project folders under content/, as content-relative paths: projects/<slug>, and in an older workspace
- *  projects/work/<name> and projects/personal/<name>. Such a folder with its own project.yaml is a project. */
+ *  projects/work/<name> and projects/personal/<name>. Such a folder with its own project.yaml is a project.
+ *  `unreadable`: the folders among them, content/projects itself too, that can't be opened. */
 function projectFolders(content) {
-  const root = path.join(content, "projects");
-  return subdirs(root).flatMap((d) => {
-    if (fs.existsSync(path.join(root, d, "project.yaml"))) return [`projects/${d}`];
-    if (d === "work" || d === "personal") return subdirs(path.join(root, d)).map((name) => `projects/${d}/${name}`);
-    return d === "evidence" ? [] : [`projects/${d}`];
-  });
+  const folders = [];
+  const unreadable = [];
+  /** The folders inside it; null when it isn't there or can't be opened. */
+  const open = (rel) => {
+    try {
+      return fs.readdirSync(path.join(content, ...rel.split("/")), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_") && !d.name.startsWith(".")).map((d) => d.name);
+    } catch (e) {
+      if (e.code !== "ENOENT") unreadable.push(rel);
+      return null;
+    }
+  };
+  for (const d of open("projects") ?? []) {
+    const rel = `projects/${d}`;
+    const inside = open(rel);
+    if (!inside) continue;
+    const group = (d === "work" || d === "personal") && !fs.existsSync(path.join(content, "projects", d, "project.yaml"));
+    if (group) folders.push(...inside.map((name) => `${rel}/${name}`).filter((sub) => open(sub)));
+    else if (d !== "evidence" || fs.existsSync(path.join(content, "projects", d, "project.yaml"))) folders.push(rel);
+  }
+  return { folders, unreadable };
 }
 
 // ---------------------------------------------------------------- staleness
@@ -238,7 +253,7 @@ function knowledgeFiles(ws, lessons, listedPaths) {
   for (const d of subdirs(path.join(content, "vault", "learnings"))) files.add(`vault/learnings/${d}/README.md`);
   for (const p of listedPaths) files.add(p);
   for (const d of subdirs(path.join(content, "missions"))) files.add(`missions/${d}/README.md`);
-  for (const folder of projectFolders(content)) files.add(`${folder}/README.md`);
+  for (const folder of projectFolders(content).folders) files.add(`${folder}/README.md`);
   return [...files].filter((p) => fs.existsSync(path.join(content, ...p.split("/"))));
 }
 
@@ -327,8 +342,9 @@ function cleanupChecks(ws, { now, days }) {
     .filter((s) => !fs.existsSync(path.join(s.abs, "summary.md")) && !fs.existsSync(path.join(s.abs, "report.md")))
     .map((s) => s.rel);
   const noReadme = [];
+  const projects = projectFolders(content);
   const itemRoots = ["missions", "vault/learnings", "vault/decisions", "vault/lessons"];
-  const items = [...itemRoots.flatMap((root) => subdirs(path.join(content, ...root.split("/"))).map((d) => `${root}/${d}`)), ...projectFolders(content)];
+  const items = [...itemRoots.flatMap((root) => subdirs(path.join(content, ...root.split("/"))).map((d) => `${root}/${d}`)), ...projects.folders];
   for (const item of items) if (!fs.existsSync(path.join(content, ...item.split("/"), "README.md"))) noReadme.push(item);
   const empty = [];
   const large = [];
@@ -355,7 +371,7 @@ function cleanupChecks(ws, { now, days }) {
     }
   };
   for (const a of AREAS) walk(path.join(content, a), 1);
-  return { backups, noSummary, noReadme, empty, large };
+  return { backups, noSummary, noReadme, unreadable: projects.unreadable, empty, large };
 }
 
 // ---------------------------------------------------------------- the review
@@ -484,6 +500,7 @@ export function renderMaintenanceReview(r, { date = r.generatedAt.slice(0, 10) }
   list(`Backups older than ${r.days} days (.dodd/backups)`, r.cleanup.backups.map((b) => `${b.name}: ${b.days} days, ${kb(b.bytes)}`), "None.");
   list("Session folders without a summary.md", r.cleanup.noSummary.map((p) => p), "None.");
   list("Item folders without a README.md", r.cleanup.noReadme.map((p) => p), "None.");
+  list("Folders that can't be read", r.cleanup.unreadable, "None.");
   list("Empty folders", r.cleanup.empty.map((p) => p), "None.");
   list("Files over 5 MB", r.cleanup.large.map((f) => `${f.path}: ${kb(f.bytes)}`), "None.");
   return L.join("\n");

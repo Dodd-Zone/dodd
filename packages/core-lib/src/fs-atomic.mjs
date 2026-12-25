@@ -41,16 +41,22 @@ export function writeFileAtomic(file, data, encoding = "utf8", mode) {
     closeSync(fd);
     if (!whole) rmSync(tmp, { force: true });
   }
+  try {
+    renameRetrying(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** A rename that waits for a file another process holds for a moment. */
+export function renameRetrying(from, to) {
   for (let attempt = 0; ; attempt++) {
     try {
-      renameSync(tmp, file);
+      renameSync(from, to);
       return;
     } catch (e) {
-      const code = e.code ?? "";
-      if (!RETRYABLE.has(code) || attempt >= RETRIES) {
-        rmSync(tmp, { force: true });
-        throw e;
-      }
+      if (!RETRYABLE.has(e.code ?? "") || attempt >= RETRIES) throw e;
       sleepMs(25 * (attempt + 1));
     }
   }

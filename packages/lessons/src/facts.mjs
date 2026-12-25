@@ -191,6 +191,19 @@ function lessonsFiredSince(ws, sessionId, sinceIso) {
   return [...ids];
 }
 
+/** Add one line so that the file holds all of it or none: the whole file is written anew. A half line an earlier
+ *  append left is ended first, so it can't swallow this one. A file that can't be read is not replaced. */
+function appendWhole(file, line) {
+  let old = Buffer.alloc(0);
+  try {
+    old = fs.readFileSync(file);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const end = old.length && old[old.length - 1] !== 10 ? "\n" : "";
+  writeFileAtomic(file, Buffer.concat([old, Buffer.from(end + line)]));
+}
+
 /**
  * Read the transcript since this session's last record, extract its facts and append
  * one record to facts.jsonl. Returns the record, or null (nothing new, no transcript,
@@ -223,7 +236,7 @@ export function collectFacts(ws, { sessionId, transcriptPath, harness = "claude-
     const at = now.toISOString();
     const record = { v: FACTS_VERSION, at, session: sessionId, harness, event, from, to: size, ...facts, lessons: lessonsFiredSince(ws, sessionId, prev.at) };
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify(record)}\n`);
+    appendWhole(path.join(dir, "facts.jsonl"), `${JSON.stringify(record)}\n`);
     writeFileAtomic(offFile, JSON.stringify({ offset: size, at }));
     return record;
   } catch {
