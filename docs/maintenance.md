@@ -62,7 +62,9 @@ node ops/scripts/state-backup.mjs restore <folder> --ws <workspace>
   Keep it like `.env`: it can hold credentials, such as a tunnel token. On Windows it gets the permissions of its folder, so put it in your user profile; other users can often read a
   folder at the top of another drive.
 - `restore` never overwrites. It wants a workspace without private state and checks the whole backup before it writes.
-- **It stopped halfway:** run the same restore again, or `abandon-restore --ws <workspace>` if the backup is lost.
+- **Private state is there already:** `restore --merge` adds only the files that are missing. What you deleted since the backup comes back.
+- **It stopped halfway:** run the same restore again. If the backup is lost, `abandon-restore --ws <workspace>` ends it, but keeps the files that were already restored:
+  check them, or empty `.dodd/` before another restore. `create` refuses until you did one of the two.
 - **"Nested copies":** an old full copy of a workspace lies inside `.dodd/`. Choose `--include-nested-copies` or `--exclude-nested-copies`.
 - **Links** are not followed. Replace a link with a real folder, or pass `--allow-links` to go on without it.
 - Answers to a task's questions are in `content/`. Answers to jobs and sessions are only in this backup.

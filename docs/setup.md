@@ -178,7 +178,8 @@ refuse: stop that dashboard in its own window, then start again.
 
 **After a crash** the launcher restarts a part that ended, up to five times. A background start also restarts the whole
 launcher after 2, 15 and 30 seconds, then stays off and says why in the log. Ten minutes without a fault start the
-count again. Nothing restarts a foreground start.
+count again. Nothing restarts a foreground start. Stop a background start with `dodd stop`: ending its processes by hand
+counts as a crash, and it comes back.
 
 **Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked.
 
