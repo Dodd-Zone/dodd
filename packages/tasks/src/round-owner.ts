@@ -30,7 +30,7 @@ const writeDrafts = (stateDir: string, file: DraftFile, drafts: RoundDrafts) => 
 /** What a later Dodd put into a draft: it goes on into the draft that replaces it. */
 function later(draft: RoundDraft | null): object {
   if (!draft) return {};
-  const { key: _key, choices: _choices, text: _text, note: _note, discuss: _discuss, taken: _taken, beside: _beside, ...rest } = draft;
+  const { key: _key, choices: _choices, text: _text, note: _note, discuss: _discuss, taken: _taken, beside: _beside, answer_note: _answerNote, ...rest } = draft;
   return rest;
 }
 
@@ -103,7 +103,8 @@ export function undoRecommendations(stateDir: string, id: string): string[] {
     for (const q of round.questions) {
       const was = draftOf(q, drafts);
       if (!was?.taken) continue;
-      if (was.note) drafts[q.id] = { ...later(was), key: randomUUID(), note: was.note };
+      const left = { ...later(was), ...(was.note ? { note: was.note } : {}) };
+      if (Object.keys(left).length) drafts[q.id] = { ...left, key: randomUUID() };
       else delete drafts[q.id];
       emptied.push(q.id);
     }
@@ -119,13 +120,15 @@ export function sendAnswers(stateDir: string, id: string, looked: Readonly<Recor
   if (!asked.length) throw new RoundError("invalid", "There is nothing to send.");
   const { round } = changeRound(stateDir, id, (r) => {
     const file = draftFile(stateDir, id), refused: Refusal[] = [], at = new Date().toISOString(), beside: RoundDrafts = {};
+    let nobody = false; // is there to discuss with: the round was withdrawn
     for (const [qid, digest] of asked) {
       const q = r.questions.find((x) => x.id === qid);
       if (!q) throw new RoundError("invalid", "This round has no such question.");
       const draft = draftOf(q, file.drafts);
+      nobody ||= Boolean(draft?.discuss && r.withdrawn);
       if (q.withdrawn) refused.push({ question: qid, why: "withdrawn", at: q.withdrawn.at });
       else if (q.answer?.read) refused.push({ question: qid, why: "read", at: q.answer.read.at });
-      else if (draft?.discuss && r.withdrawn) refused.push({ question: qid, why: "withdrawn", at: r.withdrawn.at }); // nobody could go on with it
+      else if (draft?.discuss && r.withdrawn) refused.push({ question: qid, why: "withdrawn", at: r.withdrawn.at });
       else if (lookDigest(q, draft) !== digest) refused.push({ question: qid, why: "changed" });
       else if (!isReady(q, draft)) refused.push({ question: qid, why: "empty" });
       else {
@@ -134,7 +137,11 @@ export function sendAnswers(stateDir: string, id: string, looked: Readonly<Recor
           if ((q.talk?.length ?? 0) >= ROUND_LIMITS.talk) throw new RoundError("full", `Question ${qid} has ${ROUND_LIMITS.talk} messages, as many as it can hold, so nothing was sent. Decide it, or leave it out.`);
           q.talk = [...(q.talk ?? []), { by: "me", text: note ?? "", at }];
           // The answer that was sent goes out of the round, so it has to stand beside the wish to discuss, where draftOf finds it.
-          if (q.answer && !holdsAnswer(draft)) beside[qid] = { ...draft!, ...(q.answer.choices ? { choices: q.answer.choices } : {}), ...(q.answer.text ? { text: q.answer.text } : {}) };
+          if (q.answer) {
+            const answer = holdsAnswer(draft) ? {} : { ...(q.answer.choices ? { choices: q.answer.choices } : {}), ...(q.answer.text ? { text: q.answer.text } : {}) };
+            const answer_note = q.answer.note && q.answer.note !== note ? { answer_note: q.answer.note } : {};
+            if (Object.keys({ ...answer, ...answer_note }).length) beside[qid] = { ...draft!, ...answer, ...answer_note };
+          }
           delete q.answer;
         } else {
           q.answer = {
@@ -145,7 +152,7 @@ export function sendAnswers(stateDir: string, id: string, looked: Readonly<Recor
         q.sent_key = draft!.key;
       }
     }
-    if (refused.length) throw new RoundError("refused", "Something changed since you looked, so nothing was sent.", refused);
+    if (refused.length) throw new RoundError("refused", nobody ? "The round was withdrawn, so nothing can be discussed any more, and nothing was sent." : "Something changed since you looked, so nothing was sent.", refused);
     if (Object.keys(beside).length) writeDrafts(stateDir, file, { ...file.drafts, ...beside }); // before the round, so that it is never in neither file
   }, "send");
   recordActivity(stateDir, { kind: "round.sent", ref: id, title: round.title, detail: `${asked.length}`, href: addressOf(id) });

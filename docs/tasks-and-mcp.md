@@ -31,6 +31,8 @@ A task that can't be moved stops no other one. After the moves the tasks are rea
 once more, and every task that still holds a removed value is named in
 `notMoved` with where it was to go: the file is in use or damaged, the task was
 changed or made during the save, or the file is not the one of the id it names.
+When the tasks can't be listed then, the settings are saved all the same, and
+`unlisted` says why: `notMoved` is not known.
 Nothing is stored for later: **send the same `remap` again** to finish. The remap
 may name ids and labels no setting has any more; a project or priority entry with
 `""` as its target clears it. Add an entry for each `notMoved` value that the first
@@ -655,8 +657,8 @@ Several questions that belong together, answered on one page. `decision_ask` sta
 - **A sent answer can be changed until an agent has read it.** The reading is written down first; when that fails, nothing is
   handed out.
 - **Discuss before deciding** puts your note under the question, and the agent's reply below it. The question stays open. An answer
-  that you chose or wrote beside it isn't sent: it stays with what you typed, and counts again once the agent has replied. In a round
-  that was withdrawn there is nobody to discuss with, so that is refused, and an answer you had sent stays.
+  that you chose or wrote beside it isn't sent: it stays with what you typed, and counts again once the agent has replied. An answer you
+  had sent comes back the same way, with its note. In a round that was withdrawn there is nobody to discuss with, so that is refused, and an answer you had sent stays.
 - An agent's message under a question that you didn't want to discuss is shown there and changes nothing else.
 - A question holds 40 messages. What agents write stops at 5 MB for one round and what you send at 7 MB, because a file over 8 MB
   isn't opened.

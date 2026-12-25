@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
-import { answeredWith, counted } from "@/lib/pages/words";
+import { answeredWith, counted, withStep } from "@/lib/pages/words";
 import { stopsJob, type RunningJob } from "@/lib/restart-words";
 import { RUNS_MS } from "@/lib/update-steps";
 import { atWork, workInWords, type AtWork } from "@/lib/version-history";
@@ -27,20 +27,20 @@ interface Plan {
   error?: string;
   status?: UpdateStatus | null;
 }
-export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
+export type UpdateStep = "idle" | "asking" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
 interface Refusal { error?: string; blockers?: string[]; running?: RunningJob }
 const refusal = async (r: Response) => (await r.json().catch(() => ({}))) as Refusal;
-const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? answeredWith(r.status)}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
+const problem = (r: Response, { error, blockers }: Refusal) => `${error ?? withStep(answeredWith(r.status))}${blockers?.length ? `\n\n${lines(blockers)}` : ""}`;
 
 const askToStop = (running: RunningJob, by: "restart" | "update") =>
   askConfirm(stopsJob(running, by), by === "restart" ? { title: "Restart Dodd now?", confirmLabel: "Restart now" } : { title: "Update now?", confirmLabel: "Update now" });
 
 /** Starts it. While a job runs that nobody has said yes to, the server refuses and names it: then this asks, and again when another one has
  *  started by then. False: it did not start, and the owner knows why. What is at work: somebody else started that while the question was
- *  open, and nothing was started here. `yes`: the job that the owner was asked about already. */
-async function start(by: "restart" | "update", body: object, failed: string, yes?: RunningJob): Promise<boolean | AtWork> {
+ *  open, and nothing was started here. `yes`: the job that the owner was asked about already. `waits`: a question is open. */
+async function start(by: "restart" | "update", body: object, failed: string, waits: (open: boolean) => void, yes?: RunningJob): Promise<boolean | AtWork> {
   for (;;) {
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(yes ? { stopping: yes } : {}) }) }).catch(() => null);
     if (!r) {
@@ -53,7 +53,9 @@ async function start(by: "restart" | "update", body: object, failed: string, yes
       await showNotice(problem(r, no), { title: failed });
       return false;
     }
+    waits(true);
     if (!(await askToStop(no.running, by))) return false;
+    waits(false);
     const { work } = await ask();
     if (work) return work;
     yes = no.running;
@@ -175,19 +177,20 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     // The question may have been open for long. It was answered with yes, so opening another page does not stop this look or the start after it.
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    const started = await start("update", { stopMcp, ...(pack ? { only: pack.id } : {}) }, "The update did not start");
+    const started = await start("update", { stopMcp, ...(pack ? { only: pack.id } : {}) }, "The update did not start", (open) => setStep(open ? "asking" : "starting"));
     if (started) await follow(started === true ? { kind: "update", what: [] } : started, true);
   });
 
-  const restart = () => only("restarting", "Could not restart", async () => {
+  const restart = () => only("asking", "Could not restart", async () => {
     const looked = await fetch(`${ADDRESS}?running=1`, { cache: "no-store", signal: left.current!.signal });
     if (!looked.ok) return showNotice(problem(looked, await refusal(looked)), { title: "Could not restart" });
     const { running } = await refusal(looked);
     const ok = running ? await askToStop(running, "restart") : await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" });
     if (!ok) return;
+    setStep("restarting");
     const { work: other } = await ask();
     if (other) return follow(other, true);
-    const started = await start("restart", { restartOnly: true }, "Could not restart", running);
+    const started = await start("restart", { restartOnly: true }, "Could not restart", (open) => setStep(open ? "asking" : "restarting"), running);
     if (started) await follow(started === true ? { kind: "restart", what: [] } : started, true);
   });
 

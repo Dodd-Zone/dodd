@@ -363,7 +363,7 @@ job definitions it isn't allowed to look into.
 | `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). After an edit of a definition they go by the one the scheduler runs until the restart, as the list does. |
 | `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. `about` says what the run was (outcome, trigger, start, duration, exit code, cost, error) and `path` where its log file is. It goes by the run history, so a run is found also when the job's definition is broken or gone. |
 | `GET /api/jobs/record?id=<name>` | One job for the panel of System > Jobs: its row, its last 20 runs, since when it is on and the tokens of the last agent run. With `<tool>:<id>`, one schedule of `GET /api/jobs/outside`. |
-| `GET /api/jobs/outside` | Shown at the end of System > Jobs, too. What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
+| `GET /api/jobs/outside` | Shown at the end of System > Jobs, too. What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`; `whole` says that only a prompt is, and no schedule is missing. |
 
 The outside schedules come from the files the tools' own apps write, and only
 these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`

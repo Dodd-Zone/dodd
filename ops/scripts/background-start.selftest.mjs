@@ -13,7 +13,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopFile, takeStartFlags } from './lib/background.mjs';
 import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
@@ -274,7 +274,39 @@ setTimeout(() => process.exit(3), 8000);
   try { code = await startBackground({ ws: gone, port: gonePort, strategy: 'standard', command: [], env, timeoutS: 60, stop: async () => 0, start: stand }); }
   finally { Object.assign(console, { log: print, error }); }
   check('a start that ends before its runner has noted it is a failed start', code === 3 && /did not start in the background: the start ended with 3/.test(said.join('\n')) && !/Dodd runs in the background/.test(said.join('\n')), { code, said });
-  check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: true, restarts: 3 }).why));
+  check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: 'another program', restarts: 3 }).why));
+  // A staging copy whose background start runs without a dashboard (here: this process stands in as its runner).
+  const org = path.join(tmp, 'staging org'), copy = path.join(org, 'dev', 'dodd'), idle = await freePort();
+  for (const dir of [path.join(org, 'dodd', 'content'), path.join(org, 'dev', 'dodd-core'), copy]) fs.mkdirSync(dir, { recursive: true });
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: copy, port: idle, strategy: 'staging', runner: processSnapshot().get(process.pid), nonce: 'n', startedAt: new Date().toISOString() })));
+  const refresh = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/staging.mjs'), 'refresh', '--org', org, '--ws', path.join(org, 'dodd'), '--port', String(idle)], { encoding: 'utf8', env, timeout: 60_000, windowsHide: true });
+  check('staging refresh refuses at once while a background start of the copy runs, and names the stop with its workspace', refresh.status === 1 && /a background start of the staging copy runs/.test(refresh.stderr) && refresh.stderr.includes(`staging.mjs stop --ws "`), refresh);
+  // A claim that cannot be checked: neither refresh nor a stop may go on as if nothing ran.
+  write(backgroundFile(copy), '{');
+  const damaged = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/staging.mjs'), 'refresh', '--org', org, '--ws', path.join(org, 'dodd'), '--port', String(idle)], { encoding: 'utf8', env, timeout: 60_000, windowsHide: true });
+  check('staging refresh refuses while the claim cannot be checked, and names it', damaged.status === 1 && damaged.stderr.includes(backgroundFile(copy)) && /cannot be checked/.test(damaged.stderr), damaged);
+  const stopped = async () => {
+    const lines = [], { error: print } = console;
+    console.error = (line) => lines.push(String(line));
+    try { return { status: await stopBackground({ ws: copy, port: idle, stop: async () => 0, waitMs: 400 }), said: lines.join('\n') }; }
+    finally { console.error = print; }
+  };
+  for (const [what, content] of [['cut short', '{'], ['without its fields', '{"kind":"dodd-background"}']]) {
+    write(backgroundFile(copy), content);
+    const r = await stopped();
+    check(`a stop with a claim ${what} that no runner answers says so and fails`, r.status === 1 && /could not make sure/.test(r.said) && r.said.includes(backgroundFile(copy)), r);
+  }
+  fs.rmSync(backgroundFile(copy));
+  fs.mkdirSync(backgroundFile(copy));
+  check('a claim that cannot be opened is one that cannot be read', claimUnread(copy) === backgroundFile(copy));
+  fs.rmSync(stopFile(copy), { force: true });
+  fs.mkdirSync(stopFile(copy));
+  const untold = await stopped();
+  check('a stop that cannot tell the background start says so and fails', untold.status === 1 && /could not be told/.test(untold.said), untold);
+  fs.rmSync(stopFile(copy), { recursive: true });
+  fs.rmSync(backgroundFile(copy), { recursive: true });
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  check('no claim, and another workspace\'s complete claim, are no doubt', claimUnread(copy) === null && claimUnread(path.join(org, 'none')) === null);
   check('no crash: a stop, a good end, a signal, a start that never came up',
     [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
 
@@ -848,15 +880,62 @@ async function crash() {
   left = kill();
   check('a dashboard ended after telling the background start stays ended', asked?.noted === true && await runnerGone(a.ws, asked.record) && await gone(left) && !await listening(a.port), logText(a.ws).slice(-800));
 
-  // A restart that finds another program on the port.
-  r = await a.run(['start', '-d'], waits('3000'));
+  // A damaged claim names no runner: a stop from outside still stays a stop.
+  r = await a.run(['start', '-d'], waits('300'));
   assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
-  left = kill();
-  const squatter = net.createServer((socket) => socket.destroy());
-  await until(() => new Promise((resolve) => { squatter.once('error', () => resolve(false)); squatter.listen(a.port, '127.0.0.1', () => resolve(true)); }));
-  check('a port taken by another program is what the note says', await until(() => !liveBackground(a.ws), 30_000) && /could not start: the port is taken by another program/.test(endedNote(a.ws)?.why), logText(a.ws).slice(-800));
-  await new Promise((resolve) => squatter.close(resolve));
+  const seenUp = tree(a.ws), launcher = a.launcher();
+  assert.ok(seenUp.rows.some((x) => x.pid === launcher), 'the process to kill is under the runner of this workspace');
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  askBackgroundStop(a.ws, a.port);
+  const count0 = count(a.ws, 'adapter start, mode');
+  process.kill(launcher, 'SIGKILL');
+  left = startedBy(seenUp, launcher);
+  await gone(left);
+  await sleep(3000);
+  check('a stop with a damaged claim starts nothing again, and the runner takes the claim away', !await listening(a.port) && count(a.ws, 'adapter start, mode') === count0 && !fs.existsSync(backgroundFile(a.ws)), logText(a.ws).slice(-800));
   await orphans(left);
+
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  r = await a.run(['stop']);
+  check('dodd stop with a damaged claim is sure once the runner has left', r.status === 0 && !fs.existsSync(backgroundFile(a.ws)) && !await listening(a.port), `${r.output}\n${logText(a.ws).slice(-800)}`);
+
+  // A damaged claim while a restart is under way: nothing confirms the stop, so it does not end with 0.
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  write(path.join(a.ws, 'mode'), 'hang');
+  const hanging = count(a.ws, 'adapter start, mode hang');
+  left = kill();
+  await until(() => count(a.ws, 'adapter start, mode hang') > hanging);
+  const intact = fs.readFileSync(backgroundFile(a.ws), 'utf8');
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  r = await a.run(['stop']);
+  check('dodd stop with a damaged claim during a restart says that it could not make sure, and fails', r.status !== 0 && /could not make sure/.test(r.output), r);
+  fs.writeFileSync(backgroundFile(a.ws), intact);
+  r = await a.run(['stop']);
+  assert.ok(r.status === 0 && !liveBackground(a.ws), r.output);
+  fs.rmSync(path.join(a.ws, 'mode'));
+  await orphans(left);
+
+  // A restart that finds the port taken: the note says by what, as far as that is known.
+  const foreignWorkspace = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }, '/api/workspace-config': { path: path.join(b.ws, 'dodd.config.yaml') } };
+  for (const [holder, server] of [
+    ['another program', () => net.createServer((socket) => socket.destroy())],
+    ['something that did not answer in time', () => net.createServer(() => {})],
+    ["another workspace's Dodd dashboard", () => http.createServer((req, res) => res.end(JSON.stringify(foreignWorkspace[req.url.split('?')[0]] ?? {})))],
+  ]) {
+    r = await a.run(['start', '-d'], waits('3000'));
+    assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+    left = kill();
+    const squatter = server(), sockets = new Set();
+    squatter.on('connection', (socket) => sockets.add(socket));
+    await until(() => new Promise((resolve) => { squatter.once('error', () => resolve(false)); squatter.listen(a.port, '127.0.0.1', () => resolve(true)); }));
+    check(`a port taken by ${holder} is what the note says`, await until(() => !liveBackground(a.ws), 60_000) && endedNote(a.ws)?.why.includes(`could not start: the port is taken by ${holder},`), logText(a.ws).slice(-800));
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => squatter.close(resolve));
+    await orphans(left);
+  }
 
   // The runner itself gone: nothing restarts, and status says so.
   r = await a.run(['start', '-d']);

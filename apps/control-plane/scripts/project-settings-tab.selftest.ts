@@ -3,7 +3,7 @@
 // Run: node --import tsx scripts/project-settings-tab.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftOf, firstTabs, LOGO_MAX_KIB, refusalOf, saveOf, shownAs, untouched } from "../app/projects/[key]/tabs/settings/form";
+import { draftOf, firstTabs, LOGO_MAX_KIB, refusalOf, removedUnsure, saveOf, shownAs, untouched } from "../app/projects/[key]/tabs/settings/form";
 import { LOGO_MAX_BYTES } from "../lib/project-branding";
 import type { ProjectSettingsForm } from "../lib/project-settings-form";
 
@@ -52,3 +52,11 @@ test("a change elsewhere is in the way only when it is of the same field", () =>
 });
 
 test("the page and the server agree how large a logo may be", () => assert.equal(LOGO_MAX_KIB * 1024, LOGO_MAX_BYTES));
+
+// A review of #535: the tasks could not be listed after the save, and the page said "was removed" as if all of them had moved.
+test("a removed project whose tasks nobody could look at says so, and where to look", () => {
+  const side = { key: "SIDE", name: "Side project" };
+  assert.equal(removedUnsure(side, 5, "Docs site"), "Side project was removed. It is not known whether all of its 5 tasks moved to Docs site: look in Tasks for what is still under Side project or SIDE.");
+  assert.match(removedUnsure(side, 1), /whether its task moved to no project: look in Tasks/);
+  assert.match(removedUnsure(side, 0), /whether every task under it moved to no project: look in Tasks/);
+});

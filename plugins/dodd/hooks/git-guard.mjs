@@ -13,6 +13,10 @@
 // pack checkouts beside the workspace, and DODD_PROTECTED_PATHS (semicolon-separated).
 // The workspace itself is never protected. Logic and details: git-guard-lib.mjs.
 //
+// In a base clone, `git branch -d <branch> ...` alone in its call goes through when the work of each branch is proven
+// to be in the default branch of origin and nothing uses it (branchRefusal); what Git can't say is a refusal.
+// In Codex the call must name its full folder, because the hook doesn't know where the command runs (folderKnown).
+//
 // Protected branches, from any checkout (worktrees too): a `git push` that would
 // update main of dodd-zone/dodd (`main`, `HEAD:main`, `x:refs/heads/main`, `:main`,
 // --all, --mirror, or a bare push from main) is denied; pushing a tag is not.

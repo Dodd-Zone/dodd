@@ -59,7 +59,10 @@ function loadTsx() {
 loadTsx().register();
 const jobs = await import(pathToFileURL(path.join(coreRoot, "services", "jobs", "src", "index.ts")).href);
 // The words in which System > Jobs says why a job isn't loaded, for the log. Without them it has the place only.
-const { definitionProblem } = await import(pathToFileURL(path.join(coreRoot, "apps", "control-plane", "lib", "format", "invalid-file.ts")).href).catch(() => ({}));
+const { definitionProblem } = await import(pathToFileURL(path.join(coreRoot, "apps", "control-plane", "lib", "format", "invalid-file.ts")).href).catch((e) => {
+  log(`the words for a job that can't be used can't be loaded (${e?.code ?? e?.name ?? "no reason given"}); this log names only its place`);
+  return {};
+});
 
 const workspace = process.env.DODD_HOME;
 if (!workspace) {

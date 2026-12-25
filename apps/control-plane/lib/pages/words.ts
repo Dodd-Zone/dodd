@@ -10,6 +10,13 @@ export function firstNames(names: readonly string[], most = 3): string {
   return more > 0 ? `${names.slice(0, most).join(", ")} and ${more} more` : names.join(", ");
 }
 
+/** What can't be read, for a sentence. Several records of one name are counted, "notes (2)": each has a line of its own in the fold. */
+export function namesOf(errors: readonly PageError[]): string {
+  const times = new Map<string, number>();
+  for (const { name, said, item } of errors) times.set(said ?? name, item ? (times.get(said ?? name) ?? 0) + 1 : 1);
+  return firstNames([...times].map(([name, n]) => (n > 1 ? `${name} (${n})` : name)));
+}
+
 const MEANS: Record<string, string> = {
   ENOSPC: "the disk is full", EDQUOT: "the disk is full", EROFS: "the disk can only be read", EBUSY: "another program holds the file",
   EACCES: "the system does not allow it", EPERM: "the system does not allow it", ENOENT: "a file or folder is missing", ENOTDIR: "a file stands where a folder should be", EISDIR: "a folder stands where a file should be",
@@ -61,8 +68,10 @@ export function named(title: string): string {
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** Why a change failed, beside what was pressed: "Not marked read: The file is locked. Try again." A reason that says what to do is left as it is. */
-export const notDone = (what: string, why: string): string => `${what}: ${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:try again|retry|undo it before|start Dodd again)\b/i.test(why) ? "" : " Try again."}`;
+/** A reason with what to do about it: "The file is locked. Try again." One that says so itself is left as it is. */
+export const withStep = (why: string): string => `${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:try again|retry|undo it before|start Dodd again)\b/i.test(why) ? "" : " Try again."}`;
+/** Why a change failed, beside what was pressed: "Not marked read: The file is locked. Try again." */
+export const notDone = (what: string, why: string): string => `${what}: ${withStep(why)}`;
 
 /** A number that something may be missing from (`short`) reads "3+". A 0 like that is not known: "at least none" says nothing. */
 export const numberIn = (count: number | null, short: boolean | undefined) => ({ count: short && !count ? null : count, atLeast: short });
@@ -79,7 +88,7 @@ export function idOf(part: string): string {
   }
 }
 
-const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
+const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", round: "round", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
 /** What one item of a kind is called; "other" for a kind this version doesn't know. */
 export const nounOf = (kind: string): string => NOUN[kind as WaitingKind] ?? "other";
 /** "2 lessons", "2 feedback". */
