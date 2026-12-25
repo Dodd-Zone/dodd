@@ -276,6 +276,7 @@ export async function main(input) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
         execute = () => openLocal({ workspace: ws, port, env, path: page, opener: report.opener === 'print-url' ? null : report.opener,
           verify: strategy.name === 'staging' ? null : () => { try { return !!inspectDashboardOwner(ws, port); } catch { return false; } },
+          inTheWay: strategy.name === 'staging' ? null : async () => await alreadyRunning(ws, port, { graceMs: 0, say: () => {} }) === 2,
           start: strategy.name === 'staging' ? null : [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, '--port', String(port)] });
       }
       // DODD_NO_BROWSER=1 wins over every launcher, a pack adapter's included: print the URL only.
