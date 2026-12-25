@@ -196,10 +196,10 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
     const held = activationLine(ws);
     if (held) extra.push(held);
     if (pres?.sibling) extra.push(pres.sibling);
-    if (offLine) extra.push(offLine);
+    // These two first: the end is what falls out when the room is short.
+    if (offLine) extra.unshift(offLine);
     const claudeJson = env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
     if (harness === "claude-code" && externalImportsUnapproved(ws, { claudeJson })) {
-      // First: the end is what falls out when the room is short.
       extra.unshift(
         "Warning: this workspace's CLAUDE.md imports files from outside the project, and Claude Code has not been allowed to load them, so the core Dodd instructions are missing from this session. Tell the user: start `claude` here interactively, accept the external-imports prompt, and check with /memory.",
       );

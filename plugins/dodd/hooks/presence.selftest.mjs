@@ -170,6 +170,10 @@ try {
     const out = said(script);
     check(`${script}: after a restart the session start says that Dodd is off, and the command`, out.includes(OFF) && out.includes(`dodd start --background --port ${port}`), out);
   }
+  fs.mkdirSync(path.join(stA, "run"), { recursive: true });
+  fs.writeFileSync(path.join(stA, "run", "dashboard-owner.json"), JSON.stringify({ port }));
+  const both = JSON.stringify(hook(wsA, "session-start", { session_id: S2, cwd: wt, source: "startup" }).out ?? "");
+  check("the line stands before the other session's, so it is not the one that falls out when the room is short", both.includes(OFF) && both.indexOf(OFF) < both.indexOf("also on"), both);
   fs.rmSync(path.join(run, "dashboard-owner.json"));
   fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port } } }));
   check("after an ordinary shutdown the port comes from the last status", said("lessons-hook.mjs").includes(OFF));
