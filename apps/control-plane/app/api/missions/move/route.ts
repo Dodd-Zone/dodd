@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
 import { HeaderTooLargeError, patchFrontmatter } from "@dodd/core-lib/frontmatter";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
@@ -88,7 +89,7 @@ export async function POST(req: Request) {
   // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
   let raw, parsed;
   try {
-    raw = fs.readFileSync(readmePath, "utf8");
+    raw = readToWrite(readmePath, `content/${folder}/README.md`);
     parsed = parseFrontmatter(raw);
   } catch (err) {
     if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });

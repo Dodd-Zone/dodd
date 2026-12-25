@@ -7,7 +7,7 @@ description: "Monthly review of the lessons, both queues, proposals, rules and m
 
 The learning loop collects lessons, candidates and proposals; projects collect knowledge. Without a review they go stale and pile up: candidates wait for months, proposals that shipped stay open, lessons contradict each other or the rules, and a shared registry keeps an old fact that every project's agents read. This skill does that review. The free `maintenance-review` job (module `dodd-improve`, the 1st of each month) does the mechanical part; this skill does the judgment.
 
-`<core>` is the core checkout (`DODD_CORE` in the workspace `start.bat`), `<workspace>` the workspace, `<scratch>` the session's scratchpad.
+`<core>` is the core checkout (the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder), `<workspace>` the workspace, `<scratch>` the session's scratchpad.
 
 ## Rules that are not optional
 

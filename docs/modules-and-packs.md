@@ -360,7 +360,7 @@ contributes:
       cwd: module   # or workspace
 ```
 
-`ops/scripts/pack-services.mjs` (`prepare`, `start`, `stop`, `list`) expands `{{workspace}}`, `{{core}}`, `{{module}}`, and `{{port}}` and records each service's PID and process creation time in `<workspace>/.dodd/services/<id>.json`. The update script stops, prepares, and restarts registered services alongside the dashboard. In a supervised start the supervisor runs each service as a `pack-<id>` role after the dashboard is ready and stops it with Dodd, and `start` leaves them to it (docs/architecture.md, "Pack services"). Module manifests are read with the full YAML parser (flow mappings and block scalars included; the simple reader is only the fallback when dependencies are missing). `list`, `prepare` and `start` print each service declaration they leave out on stderr (`skipped: ...`): an entry that is not a mapping with `id` and `start`, a bad or repeated id, an unreadable manifest, or an undeclared service in a contract pack. They skip a contract pack that the pack host holds, and in an active contract pack every service the manifest does not declare as an active `service` contribution (see "Module discovery uses the pack host"); `stop` still stops every recorded service.
+`ops/scripts/pack-services.mjs` (`prepare`, `start`, `stop`, `list`) expands `{{workspace}}`, `{{core}}`, `{{module}}`, and `{{port}}` and records each service's PID and process creation time in `<workspace>/.dodd/services/<id>.json`. The update script stops, prepares, and restarts registered services alongside the dashboard. In a supervised start the supervisor runs each service as a `pack-<id>` role after the dashboard is ready and stops it with Dodd, and `start` leaves them to it (docs/architecture.md, "Processes"). Module manifests are read with the full YAML parser (flow mappings and block scalars included; the simple reader is only the fallback when dependencies are missing). `list`, `prepare` and `start` print each service declaration they leave out on stderr (`skipped: ...`): an entry that is not a mapping with `id` and `start`, a bad or repeated id, an unreadable manifest, or an undeclared service in a contract pack. They skip a contract pack that the pack host holds, and in an active contract pack every service the manifest does not declare as an active `service` contribution (see "Module discovery uses the pack host"); `stop` still stops every recorded service.
 
 On Windows, the start command runs in a hidden CMD process that can outlive the Dodd launcher. Stop verifies that CMD's creation time and follows parent links only to processes that started at or after their parent. On macOS and Linux, stop verifies the leader before signalling its process group. If a service fails during startup, Dodd uses the same identity checks to roll back its launches.
 
@@ -428,10 +428,12 @@ writing the files.
    folder without a pack manifest is still loaded: it could be the pack, so it is held until
    the key is gone.
 3. If the workspace has `dodd.packs.lock.json`, delete the pack's entry under `packs` in
-   that file by hand (no command writes the lock yet). An entry that records the pack's
-   `modules` is a note once the pack is gone ("not installed here"). An entry without
-   `modules` is not: with no pack folder declaring the id it reports `packs:identity` and
-   holds every folder that has no pack manifest, so remove it too.
+   that file: run `dodd packs lock --preview --remove <id>`, then the `--write` command it
+   prints ([Writing the lock](#writing-the-lock)). An entry left behind that records the
+   pack's `modules` is a note ("not installed here"). An entry without `modules` is not:
+   with no pack folder declaring the id it reports `packs:identity` and holds every folder
+   that has no pack manifest. If such a folder is there, the preview prints no `--write` command
+   (`identity-uncertain`): delete that entry under `packs` in `dodd.packs.lock.json` by hand.
 
 What stays behind, so that installing the pack again finds everything as it was: its
 settings in `dodd.config.yaml`, caches, the `.dodd/packs/<id>/` folder, run state and
@@ -1020,8 +1022,8 @@ says why:
     its name is loaded, holds nothing: no folder could be that pack. It is a note naming
     the key to delete, and a warning in doctor ([Remove a pack](#remove-a-pack)).
   - `modules` is a snapshot. A module renamed in a folder that lost its manifest escapes
-    the hold. The lock writer (package 4.7) must record the pack's full module set and
-    refresh it on every update.
+    the hold. `dodd packs lock --write` and the updater record the installed pack's
+    module set.
 - **`lock-invalid` / `overrides-unreadable`:** the lock is invalid, or `packOverrides`
   is invalid. A `machine.yaml` that cannot be parsed and names `packOverrides` counts too.
   Identity cannot be checked, so every pack folder is held. A `machine.yaml` that cannot
@@ -1068,7 +1070,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
   `[]`; a `/1` entry may), so a lost manifest can be traced to its folder (see `identity-uncertain`). A module name is 1 to
   128 characters with no slash, backslash, colon or control character; it is not only
   spaces and not `.` or `..`. Case, spaces, leading dots and non-ASCII letters are fine,
-  matching what a module manifest allows. No command writes the lock yet.
+  matching what a module manifest allows. `dodd packs lock --write` writes the file ([Writing the lock](#writing-the-lock)).
 - **Private override:** `.dodd/machine.yaml` `packOverrides.<id>.enabled`
   ([project-context.md](project-context.md)). It takes precedence over the lock's
   portable `enabled`. The gate reads only this key and does not check the rest of the
@@ -1092,7 +1094,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
   hook's guard blocks an agent's tool call that posts to the route, writes `.dodd/machine.yaml`, or
   clicks the switch in a browser tool. Like the lesson and knowledge guards it is a speed
   bump: a local process that forges the browser headers, scripts written to a file and then
-  run, and Codex sessions (no tool hook) are accepted gaps. The writer keeps every section of
+  run, and Codex sessions whose hooks you haven't trusted are accepted gaps. The writer keeps every section of
   the file but not its comments.
 - **Module parts:** in an active pack, a module's `dashboardProvider`,
   `dashboardStartup`, job folders, pages and services load only when the manifest declares
@@ -1165,7 +1167,7 @@ These paths are deliberately left ungated:
 through an escape (for example `"pack\x4fverrides"`) reads as having no overrides. The
 gate does not guess at it.
 
-**Open questions for the lock writer (package 4.7).** The identity covers raw bytes, so
+**Limits of the lock identity.** The identity covers raw bytes, so
 the same manifest with CRLF line endings gives `artifact-mismatch`. A manifest that
 declares its own `artifact` can never match a lock, because the identity covers the
 manifest itself. A `/2` entry always records the pack's `modules`; a `/1` entry without them,

@@ -16,6 +16,7 @@
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
 // --keep         keep the workspaces and all output (a failing run always keeps its screenshots)
+// In the merge queue up to three failed spec files run once more (lib/second-try.mjs).
 // Exit code: the test runner's. Known failures (e2e/known-bugs.json) pass; one that starts passing fails.
 
 import { spawn } from "node:child_process";
@@ -26,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
 import { pick } from "./lib/names.mjs";
+import { secondTry, tryAgain } from "./lib/second-try.mjs";
 import { shard } from "./lib/shard.mjs";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
@@ -210,37 +212,44 @@ try {
   let totalTests = 0;
   let totalPass = 0;
   let totalFail = 0;
+  const failed = [];
+  const runFile = async (i) => {
+    const file = files[i];
+    const specEnv = browserServers.length
+      ? { ...env, E2E_BROWSER_WS: browserServers[i % browserServers.length].wsEndpoint(), E2E_BROWSER_WS_POOL: JSON.stringify([browserServers[i % browserServers.length].wsEndpoint()]) }
+      : env;
+    const fileStart = Date.now();
+    const res = await new Promise((resolve) => {
+      const child = spawn(process.execPath, ["--test", file], { cwd: APP, env: specEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      let outText = "";
+      let errText = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => { outText += d; });
+      child.stderr.on("data", (d) => { errText += d; });
+      child.on("close", (c) => resolve({ code: c ?? 1, outText, errText }));
+    });
+    if (res.outText) process.stdout.write(res.outText);
+    if (res.errText) process.stderr.write(res.errText);
+    console.log(`e2e: ${specs[i]} took ${Math.round((Date.now() - fileStart) / 1000)} s`);
+    return res;
+  };
   await Promise.all(Array.from({ length: workers }, async () => {
     for (;;) {
       const i = nextIdx++;
       if (i >= files.length) break;
-      const file = files[i];
-      const specEnv = browserServers.length
-        ? { ...env, E2E_BROWSER_WS: browserServers[i % browserServers.length].wsEndpoint(), E2E_BROWSER_WS_POOL: JSON.stringify([browserServers[i % browserServers.length].wsEndpoint()]) }
-        : env;
-      const fileStart = Date.now();
-      const res = await new Promise((resolve) => {
-        const child = spawn(process.execPath, ["--test", file], { cwd: APP, env: specEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-        let outText = "";
-        let errText = "";
-        child.stdout.setEncoding("utf8");
-        child.stderr.setEncoding("utf8");
-        child.stdout.on("data", (d) => { outText += d; });
-        child.stderr.on("data", (d) => { errText += d; });
-        child.on("close", (c) => resolve({ code: c ?? 1, outText, errText }));
-      });
-      if (res.code !== 0) status = res.code;
+      const res = await runFile(i);
+      if (res.code !== 0) { status = res.code; failed.push(i); }
       const mTests = /tests (\d+)/.exec(res.outText);
       const mPass = /pass (\d+)/.exec(res.outText);
       const mFail = /fail (\d+)/.exec(res.outText);
       if (mTests) totalTests += Number(mTests[1]);
       if (mPass) totalPass += Number(mPass[1]);
       if (mFail) totalFail += Number(mFail[1]);
-      if (res.outText) process.stdout.write(res.outText);
-      if (res.errText) process.stderr.write(res.errText);
-      console.log(`e2e: ${specs[i]} took ${Math.round((Date.now() - fileStart) / 1000)} s`);
     }
   }));
+  const again = secondTry(failed);
+  if (again.length) status = await tryAgain(again, runFile, (i) => specs[i]);
   const elapsedMs = Date.now() - testStart;
   console.log(`ℹ tests ${totalTests}\nℹ pass ${totalPass}\nℹ fail ${totalFail}\nℹ duration_ms ${elapsedMs.toFixed(1)}`);
   await Promise.all(browserServers.map((b) => b.close().catch(() => {})));

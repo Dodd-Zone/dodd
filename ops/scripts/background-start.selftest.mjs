@@ -698,6 +698,11 @@ async function adapter() {
   }
   r = await run('status', ...at);
   check('status names another program on the port and is not running', r.status === 3 && /used by another program/.test(r.output), r);
+  // `dodd open`, and with it the end of `dodd setup`, says the same and opens nothing.
+  const plain = path.join(tmp, 'plain workspace');
+  write(path.join(plain, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+  r = await dodd(CORE, plain, ['open', ...at], { env: { DODD_NO_BROWSER: '' } });
+  check('open names another program on the port and the way out', r.status === 2 && /used by another program/.test(r.output) && /dodd start --port/.test(r.output) && !/unverified/.test(r.output), r);
   foreign.close();
 }
 

@@ -289,6 +289,8 @@ try {
     ["a loop with 60 commands inside", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 60 }, (_, i) => `echo "$(git log -${i + 1} pr-$n | cat)"`).join("; ")}; done`],
     ["loops inside loops", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 70 }, (_, i) => `$(for m in 1 2 3 4 5 6 7 8;do a${i} $m $n;done)`).join(" ")}; done`],
     ["200 KB of steps", "pass", "cd a; ls b; D=x; cp $D y; ".repeat(8000)],
+    ["a default value of 18 names, not closed", null, `echo "\${OUT:-${"$DIR/".repeat(18)}"`],
+    ["a default value of 18 names", null, `echo "\${OUT:-${"$DIR/".repeat(18)}}"`],
   ]) {
     const from = performance.now();
     const got = AGENTS.claude("Bash", { command }, ws);

@@ -439,7 +439,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 
 ### Set for node jobs by the scheduler
 
-`task-pr-drift` additionally reads `DODD_PR_DRIFT_LOOKUP_TIMEOUT_MS`: an optional
+The GitHub pack's `task-pr-drift` additionally reads `DODD_PR_DRIFT_LOOKUP_TIMEOUT_MS`: an optional
 individual lookup timeout of 1–10000 milliseconds, default 10000. It only shortens
 the timeout; the job's total lookup budget remains four minutes. Missing or
 invalid values use the default. See [tasks-and-mcp.md](tasks-and-mcp.md), "Code

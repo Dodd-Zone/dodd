@@ -28,8 +28,9 @@ dodd_org/            the org folder
     my-pack/         <pack>, optional
 ```
 
-The names are yours to choose. The workspace's relative paths (`DODD_CORE` in
-`start.bat`, the `CLAUDE.md` imports, `moduleRoots`) must match them. An install
+The names are yours to choose. The workspace's relative paths (the `CLAUDE.md`
+imports, `moduleRoots`) must match them, and a core not named `dodd-core` needs the
+`DODD_CORE` environment variable. An install
 in another layout moves into this one with `move-workspace.mjs`
 ([maintenance.md](maintenance.md), "Moving folders").
 
@@ -41,6 +42,9 @@ You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon
 ```bash
 npx @dodd-zone/dodd@latest setup
 ```
+
+Windows PowerShell can refuse `npx` with "running scripts is disabled on this system":
+type `npx.cmd` instead, or use `cmd`.
 
 The CLI (`@dodd-zone/dodd` on npm, from the
 [Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cli) repository):
@@ -88,9 +92,9 @@ starts nothing), then `dodd start --port <free-port>`
 The installed core needs no git and no pnpm, to run or to update. Packs do in this
 release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
 `dodd update` updates packs with git too. Without git it does not see them and leaves
-them as they are, with no warning. pnpm is needed only when a pack that an update
-changes has a `pnpm-lock.yaml` ([maintenance.md](maintenance.md#updating)). setup
-also offers `git init` for the workspace when it finds git.
+them as they are, with no warning. pnpm is needed only for a pack, new or
+updated, that has a `pnpm-lock.yaml` and names `dependencies` in its `package.json`
+([maintenance.md](maintenance.md#updating)). setup also offers `git init` for the workspace when it finds git.
 
 ## From source
 
@@ -103,7 +107,7 @@ and §3 runs setup from the clone. The dashboard then runs in development mode
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only for a pack that runs with npm packages of its own (a `pnpm-lock.yaml`, and `dependencies` in its `package.json`). | `pnpm --version` in the core checkout |
 | Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |
@@ -533,8 +537,8 @@ DODD_HOME=<workspace> pnpm --filter @dodd/control-plane dev
 
 Open <http://localhost:38472> by default, or the selected stock port. The server
 binds 127.0.0.1 only. The manual package command above still defaults to 38472.
-The scheduler starts inside the same process. The launchers (`start.bat`, `start.sh`)
-instead run it as a separate supervised process: a dashboard crash or a supervisor
+With the manual command the scheduler runs inside the same process. The launchers (`start.bat`,
+`start.sh`) run it as a separate supervised process: a dashboard crash or a supervisor
 `restart web` leaves a running job alone, while stopping or restarting Dodd stops the
 scheduler too and cancels a running job, which is recorded as interrupted and not run
 again automatically. `DODD_SUPERVISOR=0` keeps the single process.
