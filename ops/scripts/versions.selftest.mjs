@@ -137,6 +137,12 @@ r = cli('adopt');
 check("adopt refuses while the workspace's settings can't be read", r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known/.test(r.stderr), r.stdout + r.stderr);
 r = spawnSync(process.execPath, [path.join(path.dirname(CLI), 'update-status.mjs'), '--ws', WS, '--json'], { encoding: 'utf8', cwd: tmp });
 check('update-status says so too, in one line', r.status === 1 && r.stdout === '' && /^update-status: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
+for (const [name, text] of [['a path without the dash', 'moduleRoots: ../packages/dodd-acme/modules\n'], ['a number', 'moduleRoots: 3\n'], ['a map', 'moduleRoots:\n  a: ../packages/dodd-acme/modules\n']]) {
+  fs.writeFileSync(settings, text);
+  r = cli('adopt');
+  check(`adopt refuses when moduleRoots is ${name}`, r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known: moduleRoots is not a list/.test(r.stderr), r.stdout + r.stderr);
+}
+fs.writeFileSync(settings, 'moduleRoots: [\n  broken: {');
 fs.mkdirSync(path.join(WS, 'content'), { recursive: true });
 r = spawnSync(process.execPath, [path.join(path.dirname(CLI), '..', '..', 'modules', 'updates', 'jobs', 'release-check', 'check.mjs')], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: WS } });
 check('the release check says so too, and leaves its last answer', r.status === 1 && /^release-check: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);

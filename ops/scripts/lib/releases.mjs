@@ -321,6 +321,7 @@ export function packRepos(ws, yaml) {
   let roots = [];
   try {
     roots = yaml.parse(fs.readFileSync(cfg, 'utf8'))?.moduleRoots ?? [];
+    if (!Array.isArray(roots)) throw new Error('moduleRoots is not a list');
   } catch (e) {
     throw new Error(`${cfg} can't be read, so its packs aren't known: ${e.message.split('\n')[0]}`);
   }
