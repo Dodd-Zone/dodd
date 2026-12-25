@@ -282,7 +282,7 @@ A lock says exactly which bytes of each pack may run. Commit it. Without one, on
 `dodd doctor` shows its state; the updater moves the pins of releases with each update, never an adopted one.
 
 ```sh
-dodd packs status                              # each pack: version, state, pin, verified or not
+dodd packs status                              # each pack: version, state, pin, verified or not; and what of moduleRoots can't be used
 dodd packs lock --preview                      # what a write would do, the blockers and a plan id
 dodd packs lock --write --expected-plan <id>   # the same options as in the preview
 ```

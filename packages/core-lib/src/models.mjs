@@ -54,6 +54,38 @@ export function quoteFlowKeys(s) {
   return out + s.slice(last);
 }
 
+/** The quote that is open after the character `c`, or "". One inside a word (`don't`) opens none; `last` is the character before, without spaces. */
+const quoteAfter = (quote, c, last) => (quote ? (c === quote ? "" : quote) : (c === "'" || c === '"') && "[{,:".includes(last) ? c : "");
+
+/** `[a, 'b c']`, a list whose words need no quotes, or null when something else is nested in it. */
+function plainList(s) {
+  const parts = [""];
+  let quote = "";
+  let last = ",";
+  for (const c of s.slice(1, -1)) {
+    if (!quote && /[[\]{}]/.test(c)) return null;
+    quote = quoteAfter(quote, c, last);
+    if (c.trim()) last = c;
+    if (c === "," && !quote) parts.push("");
+    else parts[parts.length - 1] += c;
+  }
+  if (quote) return null;
+  return parts.map((p) => p.trim()).filter(Boolean).map(parseScalar);
+}
+
+/** How many brackets of a text stay open, those in quotes left out. */
+function openBrackets(s) {
+  let open = 0;
+  let quote = "";
+  let last = ",";
+  for (const c of s) {
+    if (!quote) open += c === "[" || c === "{" ? 1 : c === "]" || c === "}" ? -1 : 0;
+    quote = quoteAfter(quote, c, last);
+    if (c.trim()) last = c;
+  }
+  return open;
+}
+
 function parseScalar(raw) {
   const s = raw.trim();
   if (s === "null" || s === "~") return null;
@@ -67,7 +99,7 @@ function parseScalar(raw) {
     try {
       return JSON.parse(quoteFlowKeys(s));
     } catch {
-      return s;
+      return (s[0] === "[" ? plainList(s) : null) ?? s;
     }
   }
   return s;
@@ -88,6 +120,7 @@ function stripComment(line) {
 /** Minimal indented-YAML parser for the `advisor:` block of dodd.config.yaml. */
 export function parseSimpleYaml(text) {
   const lines = String(text ?? "")
+    .replace(/^\ufeff/, "")
     .split(/\r?\n/)
     .map(stripComment)
     .filter((l) => l.trim().length > 0);
@@ -129,11 +162,23 @@ export function parseSimpleYaml(text) {
         if (container === null) container = {};
         if (Array.isArray(container)) break;
         const key = kv[1].replace(/^["']|["']$/g, "");
-        const val = (kv[2] ?? "").trim();
+        let val = (kv[2] ?? "").trim();
         idx++;
         if (val === "") {
-          container[key] = idx < lines.length && lines[idx].search(/\S/) > indent ? parseBlock(indent + 1) : {};
+          const next = idx < lines.length ? lines[idx].search(/\S/) : -1;
+          // A list may stand right under its key, without an indentation of its own.
+          const list = next === indent && /^-(?:\s|$)/.test(lines[idx].trim());
+          container[key] = next > indent ? parseBlock(indent + 1) : list ? parseBlock(indent) : {};
         } else {
+          // A list or a mapping in brackets may go on in the next lines. One that never ends stands alone,
+          // and a line that is not further in than the key, a closing bracket apart, is no part of it.
+          let open = /^[[{]/.test(val) ? openBrackets(val) : 0;
+          let end = idx;
+          while (open > 0 && end < lines.length && (lines[end].search(/\S/) > indent || /^\s*[\]}]/.test(lines[end]))) open += openBrackets(lines[end++]);
+          if (open === 0 && end > idx) {
+            val = [val, ...lines.slice(idx, end).map((l) => l.trim())].join(" ");
+            idx = end;
+          }
           container[key] = parseScalar(val);
         }
       }

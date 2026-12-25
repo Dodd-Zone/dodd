@@ -50,7 +50,7 @@ import { STATUS_TEXT as PRIVATE_STATE_TEXT } from './state-backup.mjs';
 
 /** MEMORY.md is loaded whole into every session: warn above this many chars. */
 const MEMORY_BUDGET = 6000;
-import { packRepos, releaseTagState, repoState } from './lib/releases.mjs';
+import { packRepos, releaseTagState, repoState, settingsProblem } from './lib/releases.mjs';
 import { pendingNotice, pendingTransaction, stillRun } from './lib/update-transaction.mjs';
 import { isStagingWorkspace, sqliteRowCount } from './lib/staging.mjs';
 import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardPort } from './lib/doctor-dashboard.mjs';
@@ -280,6 +280,7 @@ let cfg = null;
     const doc = yaml?.parseDocument(read(cfgFile));
     if (!doc) skip('YAML', NO_DEPS);
     else if (doc.errors.length) bad('YAML', `${doc.errors[0].message.split('\n')[0]}: every Claude job is off until it parses`);
+    else if (settingsProblem(doc.toJS())) bad('YAML', `${settingsProblem(doc.toJS())}: every Claude job is off until it is right`);
     else {
       cfg = doc.toJS() || {};
       ok('YAML', path.basename(cfgFile));
