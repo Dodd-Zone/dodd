@@ -178,6 +178,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
+      "@dodd/tasks/round-model": ["Round", "RoundDrafts", "awaitsReply", "countsOf", "draftOf", "isReady", "isRoundOpen", "nextOpen"], "@dodd/tasks/round-owner": ["readDrafts"], "@dodd/tasks/rounds": ["readRounds"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES", "TECHNICAL"], "@/lib/feedback-view": ["feedbackView"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],

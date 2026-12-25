@@ -11,14 +11,15 @@ import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const HOLD_MS = 700;
-
 flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go }) => {
   const stamp = `${kind} ${Date.now() % 100000}`;
   let refusal = null; // the next save is refused once this resolves
+  let held = null; // the answer to a save waits for this
+  let posts = 0;
   const refuseNext = () => { let now; refusal = new Promise((r) => { now = r; }); return now; };
   await page.route("**/api/inbox", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
+    posts += 1;
     if (refusal) {
       const due = refusal;
       refusal = null;
@@ -26,7 +27,7 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
       return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "E2E refused." }) });
     }
     const answer = await route.fetch();
-    await new Promise((r) => setTimeout(r, HOLD_MS));
+    await held;
     await route.fulfill({ response: answer }).catch(() => {});
   });
   const posted = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/inbox"));
@@ -48,13 +49,18 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   const closed = () => page.locator("#capture").waitFor({ state: "detached" });
   await open();
   await box.fill(`E2E first ${stamp}`);
+  // The answer waits until the second press is made, so the dialog is still open for it on a slow machine too.
+  let answerNow;
+  held = new Promise((r) => { answerNow = r; });
   const first = posted();
   await box.press("Control+Enter");
   await box.pressSequentially("more");
   assert.equal(await box.inputValue(), `E2E first ${stamp}`, "the box took words while the note was on its way");
   await box.press("Control+Enter"); // and a second press sends nothing
+  answerNow();
   await first;
   await closed();
+  assert.equal(posts, 1, "the second press sent the note again");
   await eventually(async () => assert.equal(await count(`E2E first ${stamp}`), 1, "the note is saved once"));
   await open();
   assert.equal(await box.inputValue(), "", "a saved note leaves the box");

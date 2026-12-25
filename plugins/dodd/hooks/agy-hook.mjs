@@ -199,7 +199,7 @@ function parseWsArg(argv) {
 }
 
 /** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. */
-function toolAnswer(claudeInput, env) {
+function toolAnswer(claudeInput, env, folderKnown) {
   const toolName = claudeInput.tool_name;
   const decisions = [];
 
@@ -207,7 +207,7 @@ function toolAnswer(claudeInput, env) {
     if (env.DODD_GIT_GUARD !== "0") {
       try {
         const home = findVerifyWorkspace(claudeInput.cwd, env);
-        let g = decideGitGuard(claudeInput, { home });
+        let g = decideGitGuard(claudeInput, { home, folderKnown });
         if (!g && home) {
           const stateDir = stateDirOf(home);
           g = holdDecision(claudeInput, {
@@ -287,10 +287,11 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   if (resolvedMode === "pre-tool-use") {
     // A command names its own folder (Cwd). It is checked from there and, as before, from the session's folder.
     const own = rawInput?.toolCall?.args?.Cwd;
-    const folders = [claudeInput.cwd, ...(claudeInput.tool_name === "Bash" && typeof own === "string" && own.trim() ? [path.resolve(claudeInput.cwd, own)] : [])];
+    const named = claudeInput.tool_name === "Bash" && typeof own === "string" && own.trim() !== "";
+    const folders = [claudeInput.cwd, ...(named ? [path.resolve(claudeInput.cwd, own)] : [])];
     const answers = [];
     for (const cwd of new Set(folders)) {
-      const answer = toolAnswer({ ...claudeInput, cwd }, env);
+      const answer = toolAnswer({ ...claudeInput, cwd }, env, named);
       if (answer?.decision === "deny") return answer;
       if (answer) answers.push(answer);
     }

@@ -14,6 +14,7 @@ import { count, expectAccessible, expectWidths, focused, links, openList, rows }
 import { eventually } from "../lib/page.mjs";
 import { heading, openRow, panel, query, settled, watchWrites, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
+import { addRound } from "../fixtures/rounds.mjs";
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-review-list-")));
@@ -1177,4 +1178,22 @@ flow("review.clear", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
   assert.notEqual(await focused(page), "", "the focus isn't lost with the row");
+});
+
+flow("review.round-next", desktop, async ({ page, go }) => {
+  // A round stands between two questions and has no panel: going on passes it, and at the end the bar leads to its page.
+  const [first, second] = [["plum01", 5], ["plum02", 3]].map(([id, hours]) => addQuestion(small, id, `Plum, ${id}?`, { hours })), round = addRound(small, "R-plum0000", { hours: 4, title: "Plum, the round" });
+  await go(`${quiet.base}/review?q=plum`);
+  await openRow(page, "Plum, plum01?");
+  await press(page, "Yes");
+  await opened(page, second, "Plum, plum02?");
+  await press(page, "Yes");
+  const on = bar(page).getByRole("link", { name: "Next: a round of questions" });
+  await on.waitFor();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.equal(query(page).get("item"), second, "a round never opens in the panel");
+  assert.equal(await bar(page).getByText("Queue clear").count(), 0);
+  assert.equal(await on.getAttribute("href"), `/review/round/${round}`);
+  assert.notEqual(first, second);
+  fs.rmSync(fileOf(small, `.dodd/decisions/${round}.json`)); // the next test begins with nothing that waits
 });

@@ -10,6 +10,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { decide, findGitInvocations, isMutating, outwardDecision, outwardTexts, pathFlavor, protectedBranches, protectedCheckouts, pushReleaseTags, pushTargets, repoOfUrl, tokenize } from "./git-guard-lib.mjs";
 import { combinePreToolUse } from "./lessons-hook.mjs";
+import { runAgyHook } from "./agy-hook.mjs";
+import { runCodexHook } from "./codex-hook.mjs";
 import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
 import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 
@@ -361,6 +363,185 @@ for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true]
 }
 gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
 check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
+
+// ---------------------------------------------------------------------------
+// Finished branches: a base clone deletes a branch only when its work is proven merged
+// ---------------------------------------------------------------------------
+{
+  const base = mk("repos", "Finished");
+  mk("repos", "Finished", "src");
+  const second = mk("repos", "Second");
+  const other = mk("wt", "finished");
+  const B = base.replaceAll("\\", "/");
+  // A workspace of its own: the hooks of Codex and Antigravity keep state in it.
+  const home = mk("finished-org", "dodd");
+  mk("finished-org", "dodd", "content");
+  fs.writeFileSync(path.join(home, "dodd.config.yaml"), "{}\n");
+  fs.writeFileSync(path.join(mk("finished-org", "dodd", "profiles"), "FINISHED.yaml"), `repos:\n  - name: finished\n    base: ${JSON.stringify(base)}\n  - name: second\n    base: ${JSON.stringify(second)}\n`);
+  const who = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org", GIT_TERMINAL_PROMPT: "0" };
+  const git = (dir, args, { input, fails = false } = {}) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", input, env: { ...process.env, ...who } });
+    if (r.status !== 0 && !fails) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  git(base, ["init", "-q", "-b", "main"]);
+  const tree = git(base, ["hash-object", "-t", "tree", "-w", "--stdin"], { input: "" });
+  const commit = (text, ...parents) => git(base, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-m", text]);
+  const c0 = commit("0");
+  const c1 = commit("1", c0);
+  const c2 = commit("2", c1);
+  const side1 = commit("side 1", c0);
+  const side2 = commit("side 2", side1);
+  const c3 = commit("merge of the side", c2, side2);
+  const own = commit("1 again, squashed or not merged", c0);
+  const heads = { main: c1, master: c1, stage: c1, trunk: c1, done: c1, "done-2": c3, "feat/Case": c2, busy: c1, gone: c1, stacked: side1, rebasing: side2, applying: c1, bisected: c3, open: own };
+  const refs = { ...Object.fromEntries(Object.entries(heads).map(([k, v]) => [`refs/heads/${k}`, v])), "refs/remotes/origin/main": c3, "refs/remotes/origin/trunk": c3, "refs/remotes/origin/done": c1, "refs/tags/v0": c1 };
+  git(base, ["update-ref", "--stdin"], { input: Object.entries(refs).map(([ref, at]) => `create ${ref} ${at}\n`).join("") });
+  const originHead = (to) => git(base, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${to}`]);
+  originHead("main");
+  for (const name of ["busy", "gone", "rebasing", "bisected"]) git(base, ["worktree", "add", "-q", path.join(other, name), name]);
+  fs.rmSync(path.join(other, "gone"), { recursive: true, force: true });
+  git(path.join(other, "rebasing"), ["rebase", "--keep-empty", "--update-refs", "--exec", "false", c0], { fails: true });
+  git(path.join(other, "bisected"), ["bisect", "start", c3, c0]);
+  fs.mkdirSync(path.join(base, ".git", "rebase-apply"));
+  fs.writeFileSync(path.join(base, ".git", "rebase-apply", "head-name"), "refs/heads/applying\n");
+  const detached = ["rebasing", "bisected"].filter((name) => git(path.join(other, name), ["branch", "--show-current"]) === "");
+  check("branch: the rebase and the bisect of the test are really under way", detached.length === 2, detached.join());
+
+  const ask = (command, { cwd = base, tool = "Bash", ...opts } = {}) => decide({ tool_name: tool, cwd, tool_input: { command } }, { home, ...opts });
+  /** Each command is refused, with a reason that matches. */
+  const refused = (name, why, commands, opts) => {
+    const wrong = commands.map((c) => [c, ask(c, opts)]).filter(([, got]) => got?.decision !== "deny" || !why.test(got.reason)).map(([c, got]) => `${c} -> ${got?.reason ?? "allowed"}`);
+    check(`branch refused: ${name}`, wrong.length === 0, wrong.join(" | "));
+  };
+  const passes = (name, commands, opts) => {
+    const wrong = commands.map((c) => [c, ask(c, opts)]).filter(([, got]) => got !== null).map(([c, got]) => `${c} -> ${got.reason}`);
+    check(`branch allowed: ${name}`, wrong.length === 0, wrong.join(" | "));
+  };
+
+  passes("proven merged, each spelling of the deletion", ["git branch -d done", "git branch -D done", "git branch --delete done", "git branch done -d", "git branch -d done done-2 feat/Case", `git branch -d "done" 'done-2'`, "git.exe branch -D done"]);
+  passes("the folder in front, from another folder", [`git -C ${B} branch -d done`, `git -C "${B}/src" branch -d done`, `cd ${B} && git branch -d done`, `cd "${base}" && git branch -d done`, `cd ${B}/src && git branch -D done done-2`, `cd ${B} && git -C src branch -d done`], { cwd: home });
+  passes("PowerShell, with the folder as Windows writes it", [`git -C ${base} branch -D done`, `cd '${base}' && git branch -d done`], { cwd: home, tool: "PowerShell" });
+  const link = path.join(tmp, "link-to-finished");
+  fs.symlinkSync(base, link, "junction");
+  passes("the clone behind a link", [`git -C ${JSON.stringify(link.replaceAll("\\", "/"))} branch -d done`], { cwd: home });
+  refused("not merged, behind a link", /`open` in .* stays/, [`git -C ${JSON.stringify(link.replaceAll("\\", "/"))} branch -d open`], { cwd: home });
+  const inside = path.join(tmp, "link-to-src");
+  fs.symlinkSync(path.join(base, "src"), inside, "junction");
+  const I = JSON.stringify(inside.replaceAll("\\", "/"));
+  passes("a link to a subfolder of the clone", [`git -C ${I} branch -d done`, `cd ${I} && git branch -d done`], { cwd: home });
+  refused("in use, asked from a link to a subfolder", /a rebase or bisect there needs it/, ["rebasing", "stacked", "bisected", "applying"].flatMap((n) => [`git -C ${I} branch -D ${n}`, `cd ${I} && git branch -D ${n}`]), { cwd: home });
+  refused("in use, with the link as working folder", /a rebase or bisect there needs it/, ["git branch -D rebasing"], { cwd: inside });
+  if (process.platform === "win32") {
+    const spelled = [B.toUpperCase(), B.toLowerCase(), B.replace(/^([A-Z]):/i, (_m, d) => `/${d.toLowerCase()}`)];
+    passes("Windows: capital letters and /c/ in the folder", spelled.map((d) => `git -C ${d} branch -d done`), { cwd: home });
+    refused("Windows: not merged, with the folder in another spelling", /`open` in .* stays/, spelled.map((d) => `git -C ${d} branch -d open`), { cwd: home });
+  }
+
+  refused("not proven to be in the default branch", /`open` in .* stays.*isn't proven to be in origin\/main.*git fetch origin/, ["git branch -d open", "git branch -D open", "git branch --delete open"]);
+  refused("one bad name refuses the whole call and is named", /`open` in .* stays, so nothing in this call/, ["git branch -d done open", "git branch -D open done", "git branch -d done done-2 open feat/Case"]);
+  refused("the default branch and the fixed ones, in any case", /never deleted here/, ["main", "master", "stage", "MAIN", "Stage", "done main"].map((n) => `git branch -D ${n}`));
+  refused("checked out in a worktree, also one whose folder is gone", /a worktree has it checked out.*git worktree prune/, ["busy", "gone"].map((n) => `git branch -D ${n}`));
+  refused("a rebase or a bisect needs it", /a rebase or bisect there needs it/, ["rebasing", "stacked", "applying", "bisected"].map((n) => `git branch -D ${n}`));
+  refused("no local branch: a remote-tracking branch, a tag, a full ref, HEAD, other capital letters, a typo", /exactly one local branch/, ["origin/done", "v0", "refs/heads/done", "HEAD", "Done", "feat/case", "dome"].map((n) => `git branch -D ${n}`));
+  refused("a name that can't be read as it stands", /can't be read as it stands/, ["'feat/*'", "feat/*", "don?", "$B", '"$B"', "${B}", "done{,-2}", "@{-1}", "@done", "%B%", "`cat", "done,done-2", "do\"ne\"", "do\\ne", "#1"].map((n) => `git branch -D done ${n}`));
+  refused("a name the guard never reads: the user has to do it", /only the user can delete/, ["über", "a,b"].map((n) => `git branch -D ${n}`));
+  const alone = /only in a call of its own.*git -C <folder> branch -d/;
+  refused("a deletion inside a longer call", alone, ["git fetch origin && git branch -d done", "git branch -d done && git status", "git branch -d done; git status", "git branch -d done\ngit status", "git branch -d done | cat", "git branch -d done &", "git branch -d done > out.txt", "(git branch -d done)", 'bash -c "git branch -d done"', "git branch -D $(git branch --merged)", `cd ${B} && cd src && git branch -d done`, `cd ${B}; git branch -d done`, `cd ${B} ; git branch -d done`, `cd ${B} || git branch -d done`]);
+  refused("another option, or Git told in another way where to work", alone, ["git branch -d -f done", "git branch -d -r origin/done", "git branch -dr origin/done", "git -c a.b=c branch -d done", "GIT_TRACE=0 git branch -d done", `GIT_DIR=${B}/.git git branch -d done`, `git --git-dir=${B}/.git --work-tree=${B} branch -d done`, "env git branch -d done"]);
+  refused("a folder that isn't written out", alone, ["git -C $FOLDER branch -d done", 'cd "$FOLDER" && git branch -d done', `git -C ${B}/src/.. branch -d done`, "cd - && git branch -d done", `cd ${B}/src/.. && git branch -d done`], { env: { ...process.env, FOLDER: base } });
+  refused("a ~ in quotes, which no shell expands", alone, ['git -C "~" branch -d done'], { homeDir: base });
+  passes("the home folder as ~", ["git -C ~ branch -d done", "cd ~/src && git branch -d done"], { homeDir: base });
+  refused("moving or renaming a branch, as before", /would run in a base clone/, ["git branch -f done HEAD", "git branch -M open done", "git branch -m done x", "git branch -C open done"]);
+  refused("a protected checkout, as before, also when it is a base too", /would run in a protected checkout/, ["git branch -d done"], { env: { ...process.env, DODD_PROTECTED_PATHS: base } });
+  check("branch: a worktree and git update-ref are answered as before", ask("git branch -D open", { cwd: path.join(other, "busy") }) === null && ask("git update-ref -d refs/heads/done") === null);
+
+  // What Git can't say is never "merged".
+  const unsaid = /Git didn't say in time, or not without an error/;
+  const limits = [];
+  refused("Git gives no answer", unsaid, ["git branch -d done"], { gitQuery: (_dir, _args, ms) => (limits.push(ms), null) });
+  check("branch: the calls to Git share one time limit", limits.length === 1 && limits[0] > 0 && limits[0] <= 3000, limits.join());
+  {
+    const late = Date.now;
+    let calls = 0;
+    refused("the time is over before the last answer", unsaid, ["git branch -d done"], { gitQuery: (dir, args) => {
+      if (++calls === 2) { const now = late(); Date.now = () => now + 60_000; }
+      return git(dir, args);
+    } });
+    Date.now = late;
+  }
+  const oldPath = process.env.PATH;
+  process.env.PATH = other;
+  refused("Git is missing", unsaid, ["git branch -d done"]);
+  process.env.PATH = oldPath;
+  const swapped = (file, text, run) => {
+    const at = path.join(base, ".git", file);
+    const before = fs.existsSync(at) ? fs.readFileSync(at) : null;
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    if (text === null) fs.rmSync(at);
+    else fs.writeFileSync(at, text);
+    try { run(); } finally { if (before) fs.writeFileSync(at, before); else fs.rmSync(at); }
+  };
+  const record = "worktrees/busy/HEAD";
+  for (const [how, text] of [["is missing", null], ["is empty", ""], ["is full of zero bytes", "\0".repeat(24)], ["names nothing", "ref:\n"]]) {
+    swapped(record, text, () => refused(`the HEAD of a worktree ${how}`, unsaid, ["git branch -D busy", "git branch -d done"]));
+  }
+  swapped("info/grafts", `${c3} ${c2} ${side2} ${own}\n`, () => refused("hand-made grafts are no proof", unsaid, ["git branch -D open"]));
+  refused("Git names a folder that is no repository", unsaid, ["git branch -d done"], { gitQuery: (dir, args) => (args.includes("--git-common-dir") ? path.join(tmp, "nowhere", ".git") : git(dir, args)) });
+  swapped("HEAD", null, () => refused("a damaged repository", unsaid, ["git branch -d done"]));
+  swapped("refs/remotes/origin/main", `${"1".repeat(40)}\n`, () => refused("the default branch points at a commit that is missing", unsaid, ["git branch -d done"]));
+  swapped("refs/heads/done", "broken\n", () => refused("a damaged branch", /`done` in .* stays/, ["git branch -d done"]));
+  refused("a file about a worktree can't be read", unsaid, ["git branch -d done"], { readFile: (f) => { if (/BISECT_START$/.test(f)) throw Object.assign(new Error("no"), { code: "EACCES" }); return fs.readFileSync(f, "utf8"); } });
+  git(base, ["replace", "--graft", c3, c2, side2, own]);
+  refused("a replaced commit is no proof", /`open` in .* stays/, ["git branch -d open"]);
+  git(base, ["replace", "-d", c3]);
+
+  originHead("trunk");
+  refused("the default branch is what origin/HEAD names", /`trunk` in .* stays.*never deleted here/, ["git branch -D trunk"]);
+  originHead("nowhere");
+  refused("origin/HEAD names a branch that isn't there", /git remote set-head origin --auto/, ["git branch -d done"]);
+  git(base, ["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
+  refused("no origin/HEAD: the reason names the command that sets it", /git remote set-head origin --auto/, ["git branch -d done"]);
+  originHead("main");
+
+  // The same answer in each agent, through its own hook.
+  const agentEnv = selftestEnv(process.env, { DODD_HOME: home, DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_CHECKPOINT: "0" });
+  const AGENTS = {
+    "Claude Code": (command, cwd = base) => run(command, { cwd, env: { DODD_HOME: home } }).out?.hookSpecificOutput,
+    Codex: (command, cwd = base) => JSON.parse(runCodexHook("tool", { session_id: "b", hook_event_name: "PreToolUse", cwd, tool_name: "Bash", tool_input: { command } }, { env: agentEnv, ws: home }) || "{}").hookSpecificOutput,
+    Antigravity: (command, cwd = home, Cwd = base) => {
+      const got = runAgyHook("pre-tool-use", { conversationId: "b", workspacePaths: [cwd], toolCall: { name: "run_command", args: { CommandLine: command, Cwd } } }, agentEnv);
+      return { permissionDecision: got?.decision, permissionDecisionReason: got?.reason };
+    },
+  };
+  for (const [agent, answer] of Object.entries(AGENTS)) {
+    const [good, open, longer] = [`git -C ${B} branch -d done`, `git -C ${B} branch -D open`, "git branch -d done; git status"].map((c) => answer(c) ?? {});
+    check(`branch, ${agent}: merged passes, not merged and a longer call are refused with their reason`,
+      good.permissionDecision !== "deny" && good.permissionDecision !== "ask" && open.permissionDecision === "deny" && /`open` in .* stays/.test(open.permissionDecisionReason) && longer.permissionDecision === "deny" && alone.test(longer.permissionDecisionReason),
+      JSON.stringify([good, open, longer]));
+  }
+
+  // A second clone has a branch of the same name that isn't merged there: what counts is where the command runs.
+  git(second, ["init", "-q", "-b", "main"]);
+  const from = git(second, ["commit-tree", git(second, ["hash-object", "-t", "tree", "-w", "--stdin"], { input: "" }), "-m", "0"]);
+  const more = git(second, ["commit-tree", `${from}^{tree}`, "-p", from, "-m", "own"]);
+  git(second, ["update-ref", "--stdin"], { input: `create refs/heads/main ${from}\ncreate refs/heads/done ${more}\ncreate refs/remotes/origin/main ${from}\n` });
+  git(second, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+  const S = second.replaceAll("\\", "/");
+  const verdicts = (agent, list) => list.map(([want, why, ...call]) => [want, why, call, AGENTS[agent](...call) ?? {}])
+    .filter(([want, why, , got]) => (got.permissionDecision === "deny") !== (want === "deny") || (why && !why.test(got.permissionDecisionReason))).map(([want, , call, got]) => `${call.join(" | ")} should ${want}: ${JSON.stringify(got)}`);
+  const codex = verdicts("Codex", [
+    ["deny", alone, "git branch -D done"], ["deny", alone, "git -C src branch -d done"], ["deny", alone, "cd src && git branch -d done"],
+    ["deny", /`done` in .*Second stays/, `git -C ${S} branch -D done`], ["deny", /`done` in .*Second stays/, `cd ${S} && git branch -D done`],
+    ["pass", null, `git -C ${B} branch -d done`, second], ["pass", null, `cd ${B} && git branch -d done`, second], ["pass", null, `cd ${B} && git -C src branch -d done`, second],
+  ]);
+  check("branch, Codex: only a full folder in the command counts, not the session's folder", codex.length === 0, codex.join(" || "));
+  const agy = verdicts("Antigravity", [
+    ["deny", /`done` in .*Second stays/, "git branch -D done", second, base], ["deny", /`done` in .*Second stays/, "git branch -D done", base, second],
+    ["pass", null, "git branch -D done", home, base], ["deny", alone, "git branch -D done", base, ""],
+  ]);
+  check("branch, Antigravity: both folders count, the reason names the one it speaks of, and without its own folder the command must name one", agy.length === 0, agy.join(" || "));
+}
 
 // ---------------------------------------------------------------------------
 // Part 3: outward text (gh and git commit) to dodd-zone/dodd

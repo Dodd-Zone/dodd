@@ -51,7 +51,7 @@ let left = false;
 /** More cards than this would push the search of a phone out of sight. */
 const MANY_STREAMS = 5;
 /** What can say something of a step here and that the page doesn't name itself. */
-const TIED = ["presence", "review", "question", "candidate", "proposal"];
+const TIED = ["presence", "review", "question", "round", "candidate", "proposal"];
 
 /** A step's task, in the panel of the Tasks page: beside the steps, over them in a narrower window, and the page on a phone. */
 const useTaskPanel = () => useRecordPanel(TASK);
