@@ -18,11 +18,14 @@
     "./counts": "./src/counts.ts",
     "./feedback": "./src/feedback.ts",
     "./feed": "./src/feed.ts",
-    "./excerpt": "./src/excerpt.ts"
+    "./excerpt": "./src/excerpt.ts",
+    "./round-model": "./src/round-model.ts",
+    "./rounds": "./src/rounds.ts",
+    "./round-owner": "./src/round-owner.ts"
   },
   "scripts": {
     "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/list-memory.selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts src/feed.selftest.ts src/counts.selftest.ts src/task-usage.selftest.ts src/settings-text.selftest.ts",
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/list-memory.selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts src/feed.selftest.ts src/counts.selftest.ts src/task-usage.selftest.ts src/settings-text.selftest.ts src/rounds.selftest.ts",
     "brief:busy": "node --import tsx src/brief-busy.ts"
   },
   "dependencies": {
