@@ -946,9 +946,11 @@ function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
   let cut = false;
+  const behind = new Set();
   const innerOf = (text) => {
     const inner = innerCommands(text, { powershell, withoutMessages: emptyMessages });
     cut ||= inner.cut;
+    for (const t of inner.splice(inner.usual)) behind.add(t);
     return inner;
   };
   const filledOf = (text) => {
@@ -958,23 +960,33 @@ function* givenReasons(call, command, filled, textOnly) {
   };
   const inner = [...new Set([command, ...filled].flatMap(innerOf))];
   // More than can be judged in time: the first ones, and the text as it stands.
-  let room = GIVEN_TEXT_MAX;
-  if (cut || inner.length > GIVEN_MAX) yield* cutReasons(command);
+  if (cut || inner.length > GIVEN_MAX || behind.size > GIVEN_MAX) yield* cutReasons(command);
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
-  for (const [texts, inside] of [[filled, false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
-    for (const text of texts) {
-      if (seen.has(text)) continue;
-      seen.add(text);
-      room -= text.length + 200;
-      if (room < 0 || seen.size > 2 * GIVEN_MAX) {
-        yield* cutReasons(command);
-        return;
+  const judged = function* (lists) {
+    let room = GIVEN_TEXT_MAX;
+    const most = seen.size - 1 + 2 * GIVEN_MAX;
+    for (const [texts, inside] of lists) {
+      for (const text of texts) {
+        if (seen.has(text)) continue;
+        seen.add(text);
+        room -= text.length + 200;
+        if (room < 0 || seen.size > most) {
+          yield* cutReasons(command);
+          return;
+        }
+        // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
+        const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
+        yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
       }
-      // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
-      const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
-      yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
     }
-  }
+  };
+  yield* judged([[filled, false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
+  // Last, and with room of its own, what only the reading behind PowerShell's options finds: it takes none from the rest.
+  cut = false;
+  const last = [...behind].slice(0, GIVEN_MAX);
+  const lastFilled = last.flatMap(filledOf);
+  if (cut) yield* cutReasons(command);
+  yield* judged([[last, true], [lastFilled, true]]);
 }
 
 /** How many texts a call may hand on to be judged, and how long they may be together. */

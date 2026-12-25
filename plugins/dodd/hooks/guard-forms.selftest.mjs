@@ -285,6 +285,12 @@ try {
     }
     check("28,000 steps are answered in time in each agent", slow);
   }
+  {
+    const scripts = [Array.from({ length: 199 }, (_, i) => `powershell -ep Bypass -File a${i}.ps1 -x`).join("; "), `powershell -ep Bypass -File a.ps1 ${"-Item src/a.ts ".repeat(18_600)}`];
+    const steps = ["echo 'sed -i s/a/b/ ../dodd-core/x.mjs' | bash", "echo 'cp a.mjs ../dodd-core/x.mjs' | sh"];
+    rows("a step behind many scripts, or behind a long one", "deny", scripts.flatMap((s) => steps.map((step) => `${s}; ${step}`)));
+    rows("the same scripts alone", "pass", scripts);
+  }
   rows("long and harmless", "pass", [SAVED, `${SAVED}ls content`, `${SAVED}node x.mjs && npm test`, STEPS, `python3 - <<'E'\n${BIG}print(x)\nE`]);
 
   // ---------------------------------------------------------------- long calls
