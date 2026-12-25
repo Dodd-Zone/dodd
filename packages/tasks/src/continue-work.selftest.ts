@@ -25,7 +25,7 @@ const fresh = () => {
     writeFileSync(path, `---\ntype: session\nsession_id: ${session}\nharness: codex\ndate: ${date}\nstatus: ${status}\n${next ? `next:\n  date: ${date}\n  action: ${next}\n` : ""}---\n\n# Log\n`);
     utimesSync(path, new Date(at), new Date(at));
   };
-  const nexts = () => withSavedNextActions(presenceNextActions(stateDir, now), contentDir, now).map((x) => x.next);
+  const nexts = () => withSavedNextActions(presenceNextActions(stateDir, now, 50), contentDir, now).map((x) => x.next);
   const found = (session: string) => [...findSessionLogs(contentDir, { session_id: session })].map((m) => [m.path.split("/").at(-1), m.next?.action]);
   return { contentDir, stateDir, log, nexts, found };
 };
@@ -111,7 +111,7 @@ try {
     assert.deepEqual(nexts(), ["Write the tests"]);
   }
 
-  // A closed task doesn't hide the step: its row says so, behind the open ones, until two days after the close.
+  // A closed task doesn't hide the step: its row says so, behind the open ones, until four days after the close.
   {
     const { contentDir, log } = fresh();
     log("2026-12-24-task", "handoff.md", A, "2026-12-24", "Build the export", { at: "2026-12-24T11:00:00Z" });
@@ -122,9 +122,9 @@ try {
     assert.deepEqual([rows(), rows("2026-12-24T12:00:00Z", undefined)], [[plain, port], [plain, port]]);
     assert.deepEqual(rows("2026-12-24T11:02:00Z"), [port, `${plain}; its task T-1 is closed, check first`]);
     assert.deepEqual(rows("2026-12-24T11:02:00Z", "2026-12-20T10:00:00Z"), [port, `${plain}; its tasks are closed, check first`]);
-    assert.equal(rows("2026-12-20T10:00:00Z").length, 2, "closed long before the step was saved: two days from the save");
+    assert.equal(rows("2026-12-20T10:00:00Z").length, 2, "closed long before the step was saved: four days from the save");
     const later = (day: string) => withSavedNextActions([], contentDir, new Date(`${day}T12:00:00Z`), [{ id: "T-1", sessions: [A], done_at: "2026-12-24T18:00:00Z" }]).map((r) => r.next);
-    assert.deepEqual([later("2026-12-26"), later("2026-12-27")], [[port, plain], [port]]);
+    assert.deepEqual([later("2026-12-28"), later("2026-12-29")], [[port, plain], [port]]);
   }
 
   // Saved after midnight under the day the session began: newer than its note of that night.
@@ -135,12 +135,14 @@ try {
     assert.deepEqual(nexts(), ["Build the export"]);
   }
 
-  // The newest five, also when older notes of sessions are many.
+  // The newest first, also when older notes of sessions are many, and the rest is counted.
   {
-    const { stateDir, log, nexts } = fresh();
+    const { contentDir, stateDir, log, nexts } = fresh();
     for (let i = 1; i <= 6; i++) setPresenceNote(stateDir, `dddddddd-0000-4000-8000-00000000000${i}`, { next: `Note ${i}` }, { now: Date.parse(`2026-12-25T0${i}:00:00Z`) });
     log("2026-12-25-now", "handoff.md", A, "2026-12-25", "Build the export", { at: "2026-12-25T09:00:00Z" });
-    assert.deepEqual(nexts(), ["Build the export", "Note 6", "Note 5", "Note 4", "Note 3"]);
+    assert.deepEqual(nexts(), ["Build the export", "Note 6", "Note 5", "Note 4", "Note 3", "Note 2", "Note 1"]);
+    const text = buildBrief({ now, tasks: [], decisions: [], missions: [], jobs: null, paused: null, untracked: null, needsYou: null, nextActions: withSavedNextActions(presenceNextActions(stateDir, now, 50), contentDir, now), source: "test" });
+    assert.match(text, /## Next actions \(7\)\n- Build the export [^]*\n- and 4 more /);
   }
 
   // An answer that came after the session ended is in the brief until someone reads it.
