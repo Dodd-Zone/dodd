@@ -739,7 +739,9 @@ A pack you write yourself is a folder of modules with a contract manifest. It ru
 without a lock. To pin it in a lock you confirm its hash once (adoption); it is never updated
 from anywhere. `ops/scripts/fixtures/two-module-pack/` is a complete example with two modules.
 
-1. **Lay out the folder** anywhere outside the workspace, for example `<org>/packages/my-pack`:
+1. **Lay out the folder** anywhere outside the workspace. Write it in a repository of its own and
+   work in a worktree of that repository. `<org>/packages/my-pack` is the installed copy: once a
+   `dodd.pack.yaml` is there, an agent no longer edits it ([lessons.md](lessons.md), "The guard").
 
    ```
    my-pack/

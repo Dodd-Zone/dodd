@@ -16,7 +16,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { decide as decideGitGuard, holdDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { readStdin } from "./hook-input.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, repoOfOrigin } from "./git-guard-lib.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -27,23 +28,21 @@ import { collectFacts, factsDir } from "../../../packages/lessons/src/facts.mjs"
 import { writeCheckpoint } from "../../../packages/lessons/src/checkpoint.mjs";
 import { findWorkspace } from "../../../packages/lessons/src/store.mjs";
 
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
-}
-
 /** Extract the user's text from an Antigravity prompt (which may wrap it in <USER_REQUEST>). */
 export function cleanAgyPrompt(raw) {
   const s = String(raw ?? "");
   const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(s);
   return (m ? m[1] : s).trim();
+}
+
+/** The new text of an edit of a settings file, which the guard compares (guard-program.mjs), when the call holds it under a name that is known. */
+function newText(args) {
+  if (!/(?:^|[\\/])(?:settings(?:\.local)?|hooks|installed_plugins)\.json$/i.test(String(args.Path ?? args.file_path ?? ""))) return {};
+  const first = (...names) => names.map((n) => args[n]).find((v) => typeof v === "string");
+  const content = first("Content", "content", "CodeContent");
+  const from = first("OldString", "old_string", "TargetContent");
+  const to = first("NewString", "new_string", "ReplacementContent");
+  return { ...(content === undefined ? {} : { content }), ...(from === undefined || to === undefined ? {} : { old_string: from, new_string: to }) };
 }
 
 /** Map an Antigravity toolCall ({ id, name, args }) to Claude Code's { tool_name, tool_input }. */
@@ -59,13 +58,13 @@ export function mapAgyToolCall(toolCall) {
   if (name === "edit_file" || name === "multi_edit_file") {
     return {
       tool_name: "Edit",
-      tool_input: { file_path: String(args.Path ?? args.file_path ?? "") },
+      tool_input: { file_path: String(args.Path ?? args.file_path ?? ""), ...newText(args) },
     };
   }
   if (name === "write_file") {
     return {
       tool_name: "Write",
-      tool_input: { file_path: String(args.Path ?? args.file_path ?? "") },
+      tool_input: { file_path: String(args.Path ?? args.file_path ?? ""), ...newText(args) },
     };
   }
   if (name === "read_file") {
@@ -199,6 +198,48 @@ function parseWsArg(argv) {
   return idx >= 0 && argv[idx + 1] ? path.resolve(argv[idx + 1]) : null;
 }
 
+/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. */
+function toolAnswer(claudeInput, env) {
+  const toolName = claudeInput.tool_name;
+  const decisions = [];
+
+  if (toolName === "Bash" || toolName === "PowerShell" || mergesByTool(toolName)) {
+    if (env.DODD_GIT_GUARD !== "0") {
+      try {
+        const home = findVerifyWorkspace(claudeInput.cwd, env);
+        let g = decideGitGuard(claudeInput, { home });
+        if (!g && home) {
+          const stateDir = stateDirOf(home);
+          g = holdDecision(claudeInput, {
+            holdFor: (repo) => activeHold(stateDir, repo),
+            cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
+          });
+        }
+        if (g?.decision) decisions.push(g);
+      } catch {
+        // fail open
+      }
+    }
+  }
+
+  if (!decisions.some((d) => d.decision === "deny")) {
+    // Antigravity PreToolUse only supports { decision, reason } (no context injection),
+    // so run --guards-only for all tools to avoid marking plain tool lessons as fired.
+    const l = runLessonsHook(["tool", "--guards-only"], claudeInput, env);
+    const perm = l?.hookSpecificOutput?.permissionDecision;
+    const reason = l?.hookSpecificOutput?.permissionDecisionReason;
+    if (perm === "deny" || perm === "ask") {
+      decisions.push({ decision: perm, reason: reason || "Gated by Dodd lesson guard." });
+    }
+  }
+
+  const deny = decisions.find((d) => d.decision === "deny");
+  if (deny) return { decision: "deny", reason: deny.reason };
+  const asks = decisions.filter((d) => d.decision === "ask");
+  if (asks.length) return { decision: "ask", reason: asks.map((a) => a.reason).join("\n\n") };
+  return null;
+}
+
 export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   const wsArg = parseWsArg(process.argv);
   const env = {
@@ -244,44 +285,16 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   }
 
   if (resolvedMode === "pre-tool-use") {
-    const toolName = claudeInput.tool_name;
-    const decisions = [];
-
-    if (toolName === "Bash" || toolName === "PowerShell") {
-      if (env.DODD_GIT_GUARD !== "0") {
-        try {
-          const home = findVerifyWorkspace(claudeInput.cwd, env);
-          let g = decideGitGuard(claudeInput, { home });
-          if (!g && home) {
-            const stateDir = stateDirOf(home);
-            g = holdDecision(claudeInput, {
-              holdFor: (repo) => activeHold(stateDir, repo),
-              cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
-            });
-          }
-          if (g?.decision) decisions.push(g);
-        } catch {
-          // fail open
-        }
-      }
+    // A command names its own folder (Cwd). It is checked from there and, as before, from the session's folder.
+    const own = rawInput?.toolCall?.args?.Cwd;
+    const folders = [claudeInput.cwd, ...(claudeInput.tool_name === "Bash" && typeof own === "string" && own.trim() ? [path.resolve(claudeInput.cwd, own)] : [])];
+    const answers = [];
+    for (const cwd of new Set(folders)) {
+      const answer = toolAnswer({ ...claudeInput, cwd }, env);
+      if (answer?.decision === "deny") return answer;
+      if (answer) answers.push(answer);
     }
-
-    if (!decisions.some((d) => d.decision === "deny")) {
-      // Antigravity PreToolUse only supports { decision, reason } (no context injection),
-      // so run --guards-only for all tools to avoid marking plain tool lessons as fired.
-      const l = runLessonsHook(["tool", "--guards-only"], claudeInput, env);
-      const perm = l?.hookSpecificOutput?.permissionDecision;
-      const reason = l?.hookSpecificOutput?.permissionDecisionReason;
-      if (perm === "deny" || perm === "ask") {
-        decisions.push({ decision: perm, reason: reason || "Gated by Dodd lesson guard." });
-      }
-    }
-
-    const deny = decisions.find((d) => d.decision === "deny");
-    if (deny) return { decision: "deny", reason: deny.reason };
-    const asks = decisions.filter((d) => d.decision === "ask");
-    if (asks.length) return { decision: "ask", reason: asks.map((a) => a.reason).join("\n\n") };
-    return null;
+    return answers.at(-1) ?? null;
   }
 
   if (resolvedMode === "stop") {
