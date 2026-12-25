@@ -387,12 +387,12 @@ export function applyContentMove(ws, plan, { edits = [], backupDir, allowRunning
       // A link made since the plan must not take the move: check before the folder is made and again before the rename.
       const leaves = () => { if (!resolvesInside(content, m.from) || !resolvesInside(content, m.to)) throw new Error(`${m.from} -> ${m.to}: a link or junction leads outside content/`); };
       leaves();
-      fs.mkdirSync(path.dirname(abs(m.to)), { recursive: true });
-      leaves();
       // Recorded first: a move that is cut off here must not leave a folder that its undo doesn't know of.
       manifest.renamed.push({ ...m, id: folderId(abs(m.from)) });
       save();
       try {
+        fs.mkdirSync(path.dirname(abs(m.to)), { recursive: true });
+        leaves();
         fs.renameSync(abs(m.from), abs(m.to));
       } catch (e) {
         manifest.renamed.pop();
@@ -470,10 +470,11 @@ export function rollbackContentMove(manifestFile, { allowRunning = false } = {})
     const busy = runningWriters();
     if (busy) throw new Error(`close the dashboard first (it writes the files this puts back):\n${busy}\nNothing was changed.`);
   }
-  // Is the folder at its old place already, after an undo or a move that was cut off, or by hand? Its number tells: what
-  // stands there can be another one. Without a number only a cut-off explains it.
-  const isBack = (m) => !fs.existsSync(abs(m.to)) && fs.existsSync(abs(m.from))
-    && (m.id ? folderId(abs(m.from)) === m.id : Boolean(manifest.undoing || !manifest.completedAt));
+  // Is the folder at its old place already, after an undo or a move that was cut off, or by hand? Only its number tells: what
+  // stands there can be another one.
+  const isBack = (m) => Boolean(m.id) && !fs.existsSync(abs(m.to)) && folderId(abs(m.from)) === m.id;
+  const find = (id) => fs.readdirSync(content, { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory())
+    .map((e) => path.join(e.parentPath, e.name)).find((dir) => folderId(dir) === id);
   // Where a move's folder is now: a later move of the same call can have taken it along (`b=a/b` with `a=c`).
   const place = (m) => manifest.renamed.slice(manifest.renamed.indexOf(m) + 1).filter((o) => !isBack(o)).reduce((rel, o) => mapPath(rel, [o]) ?? rel, m.to);
   // Looked at before anything changes: a rename that fails halfway would leave the rest undone. The old place of such
@@ -482,10 +483,12 @@ export function rollbackContentMove(manifestFile, { allowRunning = false } = {})
   const away = manifest.renamed.filter((m) => !isBack(m));
   const blocked = away.flatMap((m) => {
     if (!fs.existsSync(abs(place(m)))) return [`content/${place(m)} is gone; put the folder back there first (undo a later move of it)`];
+    // Another number alone can be a copied workspace. That the folder itself stands somewhere else can't.
+    const moved = m.id && folderId(abs(place(m))) !== m.id && find(m.id);
+    if (moved) return [`content/${place(m)} is another folder now; move it somewhere else (the one that this move put there is ${path.relative(ws, moved).split(path.sep).join('/')})`];
     return fs.existsSync(abs(m.from)) && !crosses(m) ? [`content/${m.from} is there again; move it somewhere else`] : [];
   });
   if (blocked.length) throw new Error(`the move cannot be undone:\n- ${blocked.join('\n- ')}\nNothing was changed.`);
-  manifest.undoing = true;
   const ids = away.map((m) => folderId(abs(place(m)))); // an older record has none, and a copied workspace has others
   away.forEach((m, i) => (m.id = ids[i]));
   writeFileAtomic(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);

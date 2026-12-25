@@ -300,6 +300,23 @@ try {
       const diff = differences(before, snapshot(ws));
       check('rollback: another folder at the old place is not taken for the one that moved on', rb.status === 2 && /missions\/b is gone/.test(rb.out) && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
     }
+    {
+      const ws = workspace('new-place');
+      const first = move(ws, tasks, 'missions/b');
+      move(ws, 'missions/b', 'missions/d');
+      move(ws, other, 'missions/b');
+      const before = snapshot(ws);
+      const rb = roll(first);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: another folder at the new place is not taken for the one that moved on', rb.status === 2 && /missions\/b is another folder now.*missions\/d/.test(rb.out) && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+      const copy = path.join(TMP, 'copied');
+      const one = workspace('to-copy');
+      const back = move(one, tasks, 'missions/b');
+      fs.cpSync(one, copy, { recursive: true, preserveTimestamps: true });
+      fs.rmSync(one, { recursive: true });
+      fs.renameSync(copy, one);
+      check('rollback: a workspace that came back from a copy, with other numbers, can be undone', roll(back).status === 0 && fs.existsSync(path.join(one, 'content', ...tasks.split('/'))));
+    }
     // The same after an undo that failed halfway, for one move and for two through each other's folders.
     for (const [name, moves] of [['one move', [[tasks, 'missions/b']]], ['two moves through each other\'s folders', [[tasks, 'projects/work/tasks'], [other, `${tasks}/inside`]]]]) {
       const ws = workspace(`went-on-${moves.length}`);
@@ -333,7 +350,8 @@ try {
     }
     {
       const ws = workspace('long');
-      const long = path.join(ws, 'content', 'missions', `${'ü'.repeat(110)}${'n'.repeat(110)}.md`);
+      // 213 characters, 228 bytes: the file fits on every system (255 of them), its copy's name of 44 more on none.
+      const long = path.join(ws, 'content', 'missions', `${'n'.repeat(195)}${'ü'.repeat(15)}.md`);
       put(long, `${tasks}/README.md\n`);
       const back = move(ws, tasks, 'missions/b');
       fs.appendFileSync(long, 'Written later.\n');
@@ -375,6 +393,35 @@ try {
       const rb = roll(saved.file);
       const diff = differences(before, snapshot(ws));
       check('rollback: a move that was cut off right after a rename is put back whole', rb.status === 0 && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+    }
+    // A move cut off after it made the folder for the next one, where another one stood: its undo is not in its own way.
+    {
+      const ws = workspace('cut-made');
+      const before = snapshot(ws);
+      const { mkdirSync, renameSync } = fs;
+      let file;
+      let text;
+      fs.mkdirSync = (dir, o) => {
+        const r = mkdirSync(dir, o);
+        if (!text && String(dir).endsWith(path.join('2026-01-01-dodd-tasks', 'deep'))) {
+          const all = path.join(ws, '.dodd', 'content-moves');
+          file = path.join(all, fs.readdirSync(all)[0], 'manifest.json');
+          text = read(file);
+        }
+        return r;
+      };
+      try {
+        applyContentMove(ws, planContentMove(ws, [{ from: tasks, to: 'projects/work/tasks' }, { from: other, to: `${tasks}/deep/inside` }]), { allowRunning: true });
+      } finally {
+        fs.mkdirSync = mkdirSync;
+      }
+      // Numbers go with the folders, so the cut state is made again by hand: the second folder at its old place, an empty one made.
+      renameSync(path.join(ws, 'content', ...tasks.split('/'), 'deep', 'inside'), path.join(ws, 'content', ...other.split('/')));
+      for (const f of JSON.parse(text).files) fs.cpSync(f.backup, path.join(ws, ...f.rel.replace(`content/${tasks}`, 'content/projects/work/tasks').split('/')), { preserveTimestamps: true });
+      fs.writeFileSync(file, text);
+      const rb = roll(file);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: a move cut off after it made a folder for the next one is put back whole', rb.status === 0 && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
     }
     // An undo that stops at any of its writes and is started again ends where one that was not stopped does.
     {
