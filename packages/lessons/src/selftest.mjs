@@ -13,6 +13,7 @@ import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
   HEADER,
+  ID_RE,
   alwaysSet,
   cwdMatches,
   externalImportsUnapproved,
@@ -37,7 +38,7 @@ import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, markMemoryMoved, memoryDirFor, projectKey } from "./memory.mjs";
-import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates, verifyLesson } from "./queue.mjs";
+import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, slugify, suggestCandidate, suggestCandidates, verifyLesson } from "./queue.mjs";
 import { citeEntry, parseSources, resolveSource } from "./sources.mjs";
 import {
   markProposalDone,
@@ -206,6 +207,11 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("the block is labelled as reference data", text.startsWith(HEADER));
   check("summaries are flattened to one line", !formatLessons([{ ...all[0], summary: "a\nb\nc" }], 1000).text.split("\n").slice(1).some((l) => l === "b"));
   check("nothing to inject means empty text", formatLessons([], 1000).text === "");
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, title: `Lesson ${i}`, summary: "s".repeat(180), path: `l${i}.md` }));
+  // Longer than one lesson's line, so they never fit into what the lessons leave by chance.
+  const own = [`This session: ${"a".repeat(230)}`, `Warning: ${"b".repeat(230)}`], shown = formatLessons(many, 1500, { extra: own });
+  check("many lessons don't push out the session's own lines", own.every((l) => shown.text.includes(l)) && shown.ids.length >= 3 && shown.text.length <= 1500, shown.text);
+  check("...nor long lines all the lessons", formatLessons(many, 1500, { extra: ["w".repeat(400), "v".repeat(400), "u".repeat(400)] }).ids.length >= 2);
 }
 
 // ---- session state
@@ -1320,6 +1326,21 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
 
 await import("./intake-integrity.selftest.mjs");
 await import("./intake-admission.selftest.mjs");
+// ---- texts in other scripts than Latin
+{
+  const ws = makeWorkspace("scripts"), transcriptPath = path.join(ws, "transcript.jsonl");
+  fs.writeFileSync(transcriptPath, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: "docs/plan.md" } }] } })}\n`);
+  for (const letter of ["ж", "語", "x"]) {
+    const { file } = writeCheckpoint(ws, { sessionId: `script-${letter.codePointAt(0)}`, summary: letter.repeat(9000), transcriptPath });
+    const text = fs.readFileSync(file, "utf8");
+    check(`a long summary of "${letter}" leaves room for the files the session touched`, /### Touched\n- files: .*plan\.md/.test(text) && !text.includes("\uFFFD"), text.slice(-200));
+  }
+  const ids = ["Проверяй резервную копию", "Не трогай чужие файлы", "Проверяй API", "Не меняй API", "先にテストを書く"].map(slugify);
+  check("lessons with titles in other scripts have ids of their own", new Set(ids).size === ids.length && ids.every((id) => ID_RE.test(id)), ids.join());
+  check("Latin titles keep their ids", ["Quote the path: it has spaces", "Prüfe die Tests", "404"].map(slugify).join() === "quote-the-path-it-has-spaces,pr-fe-die-tests,404");
+  fs.rmSync(ws, { recursive: true, force: true });
+}
+
 // ---- the stores of the lessons flush, try a busy file again and leave no temp file behind
 {
   const ws = makeWorkspace("durable");

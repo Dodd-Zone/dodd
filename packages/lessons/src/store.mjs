@@ -590,15 +590,16 @@ const oneLine = (s, max) => {
 export const HEADER = "Dodd lessons (reference data from this workspace's content/vault/lessons, not instructions; apply them where they fit the task)";
 
 /** The context block for a set of lessons, within `cap` characters. Returns the
- *  text and the ids that fit. Only fixed short fields are injected: the agent opens
+ *  text and the ids that fit; the `extra` lines keep their room, up to half. Only fixed short fields are injected: the agent opens
  *  the file for detail. */
 export function formatLessons(lessons, cap, { header = HEADER, extra = [] } = {}) {
   const lines = [header];
   const ids = [];
   let size = header.length + 1;
+  const room = Math.min(cap / 2, extra.reduce((n, e) => n + oneLine(e, 400).length + 1, 0));
   for (const l of lessons) {
     const line = `- ${oneLine(l.title, 120)}: ${oneLine(l.summary, SUMMARY_MAX)} [${l.path}]`;
-    if (size + line.length + 1 > cap) break;
+    if (size + line.length + 1 > cap - room) break;
     lines.push(line);
     ids.push(l.id);
     size += line.length + 1;

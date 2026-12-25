@@ -149,7 +149,9 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const lines = [`## Compaction ${count} (${[trigger, event !== "compaction" ? event : null].filter(Boolean).join(", ") || "unknown"}, ${at.slice(0, 16).replace("T", " ")} UTC)`, ""];
     if (summary && String(summary).trim()) {
       let s = redactForCheckpoint(String(summary).trim());
-      if (s.length > CHECKPOINT_SUMMARY_MAX) s = `${s.slice(0, CHECKPOINT_SUMMARY_MAX - 1)}…`;
+      // In bytes, as the file's own limit: in many scripts a letter takes two or three, and the facts below would be cut off.
+      const bytes = Buffer.from(s, "utf8");
+      if (bytes.length > CHECKPOINT_SUMMARY_MAX) s = `${bytes.subarray(0, CHECKPOINT_SUMMARY_MAX - 3).toString("utf8").replace(/\uFFFD+$/, "")}…`;
       lines.push(s, "");
     } else {
       lines.push("(No compaction summary from this harness: only the facts below.)", "");

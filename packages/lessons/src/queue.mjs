@@ -50,15 +50,19 @@ function saveQueue(ws, q) {
 
 const short = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 10);
 
-/** A lesson id from a title: lower-case words joined by -, at most 6 words. */
+/** A lesson id from a title: lower-case words joined by -, at most 6 words. A title that is mostly in another script than
+ *  Latin gets a short mark of its whole text, or all such lessons would have the same id. */
 export function slugify(title) {
-  return String(title)
+  const text = String(title);
+  const words = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
     .slice(0, 6)
-    .join("-") || "lesson";
+    .join("-");
+  const letters = text.match(/\p{L}/gu) ?? [], latin = letters.filter((l) => /[a-z]/i.test(l));
+  return words && latin.length * 2 >= letters.length ? words : `${words || "lesson"}-${short(text)}`;
 }
 
 const DAY = 86_400_000;
