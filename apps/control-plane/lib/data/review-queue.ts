@@ -380,7 +380,7 @@ export function sessionRef(file: string, id?: string): ReviewAskedBy | null {
   try {
     text = fs.readFileSync(path.join(CONTENT_ROOT, folder.rel, "summary.md"), "utf8");
   } catch { /* the folder's name stands for it */ }
-  const ids = sessionIdsInHead(text.slice(0, 4096)), where = parseFrontmatter(text)?.harness;
+  const ids = sessionIdsInHead(text), where = parseFrontmatter(text)?.harness;
   const ref = id ?? (ids.length === 1 ? ids[0] : undefined);
   return {
     kind: "session", ref: ref ?? folder.name, label: /^# (.+)$/m.exec(text)?.[1].trim() || folder.name,

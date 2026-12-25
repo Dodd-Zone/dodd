@@ -25,6 +25,8 @@ export interface SpawnResult {
   cleanupError?: string;
   cleanupWarning?: string;
   spawnError?: string;
+  /** The log could not be written: a note on the run, not its outcome. */
+  logWarning?: string;
   logPath: string;
 }
 
@@ -108,12 +110,22 @@ export interface SpawnOptions {
   signal?: AbortSignal;
 }
 
-function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): string {
-  if (!logPath) return "";
-  mkdirSync(dirname(logPath), { recursive: true });
+/** Writes a run's log, for its owner only: it holds all that the job printed. Returns what went wrong and never throws: a job that
+ *  did its work must not count as failed, and run again, because the disk is full. */
+export function writeRunLog(logPath: string, text: string): string | undefined {
+  try {
+    mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
+    writeFileSync(logPath, text, { encoding: "utf8", mode: 0o600 });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return `the run's log could not be written${code ? ` (${code})` : ""}`;
+  }
+}
+
+function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): Pick<SpawnResult, "logPath" | "logWarning"> {
+  if (!logPath) return { logPath: "" };
   const cmd = `$ ${bin} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}\n\n`;
-  writeFileSync(logPath, `${cmd}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`, "utf8");
-  return logPath;
+  return { logPath, logWarning: writeRunLog(logPath, `${cmd}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`) };
 }
 
 function signalGroup(pid: number, signal: 0 | "SIGKILL"): boolean {
@@ -165,7 +177,7 @@ export async function spawnCapture(bin: string, args: string[], opts: SpawnOptio
   }
   if (opts.signal?.aborted) {
     return { exitCode: null, stdout: "", stderr: "", durationMs: Date.now() - t0, timedOut: false, cancelled: true,
-      logPath: writeLog(opts.logPath, bin, args, "", "") };
+      ...writeLog(opts.logPath, bin, args, "", "") };
   }
 
   // Unattended jobs need EOF on stdin. Leaving the pipe open makes Claude wait
@@ -322,7 +334,7 @@ function capture(
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;
         resolve({ exitCode: started && child.pid ? exitCode : null, stdout: out, stderr: err, durationMs: Date.now() - t0,
-          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, logPath: writeLog(opts.logPath, bin, args, out, err) });
+          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, ...writeLog(opts.logPath, bin, args, out, err) });
       } catch (error) {
         reject(error);
       } finally {
@@ -402,7 +414,7 @@ export function interpretSpawnResult(res: SpawnResult, harness: "claude-code" | 
     permissionDenials: p.denials,
     sessionId: p.sessionId,
     degraded,
-    warning: [warning, res.cleanupWarning].filter(Boolean).join("\n") || undefined,
+    warning: [warning, res.cleanupWarning, res.logWarning].filter(Boolean).join("\n") || undefined,
     cancelled: res.cancelled === true,
     cleanupError: res.cleanupError,
     error: res.cleanupError ?? res.spawnError ?? (ok

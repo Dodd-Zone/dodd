@@ -11,7 +11,7 @@ import { dashboardEnv, freePort, startDashboard } from "../../../../ops/scripts/
 import { broken, IN_FRAME, IN_PAGE, repair } from "../fixtures/broken.mjs";
 import { readme, writeMissions } from "../fixtures/missions.mjs";
 import { expectAccessible, rows } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, visit } from "../lib/page.mjs";
 import { openRow, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -61,6 +61,16 @@ const same = async (page) => {
     assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, words);
   };
 };
+/**
+ * The scripts of the page that a link leads to are here before the dashboard ends: a second tab has loaded them, so the browser has them in its
+ * cache. A quiet network doesn't say so: "networkidle" comes once for each load, on a slow machine before Next fetches what the links lead to. The
+ * page would then break as in server-away.script, which has the script that is still on its way.
+ */
+const scriptsHere = async (page, at) => {
+  const tab = await page.context().newPage();
+  await visit(tab, url(at));
+  await tab.close();
+};
 /** What answers from now on is another build of Dodd: its health and every page say so, as after an update. */
 const otherBuild = async (page) => {
   const { buildId } = await page.evaluate(() => fetch("/api/health?scope=web").then((r) => r.json()));
@@ -85,8 +95,7 @@ const away = (name, options, body) => flow(name, { server: "empty", ...options }
 away("server-away.link", {}, async ({ page, go, shot }) => {
   await go("/missions");
   await rows(page).first().waitFor();
-  // The scripts of the pages that the links lead to are here, too. One that is on its way when the dashboard ends: server-away.script.
-  await page.waitForLoadState("networkidle");
+  await scriptsHere(page, "/tasks");
   const stays = await same(page);
   await stop();
   await page.locator('.dodd-tabs [data-page="tasks"]').click();
@@ -178,6 +187,7 @@ away("server-away.marked", {}, async ({ page, go }) => {
 
 // A yes to "Discard changes" holds as long as the page is waited for.
 away("server-away.discard", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await scriptsHere(page, "/page-kit-record/T-0017");
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   await panel(page).getByRole("textbox", { name: "Note" }).fill("written before the link");
@@ -413,6 +423,7 @@ const leftAgain = async (page, go, move, { other = false } = {}) => {
 };
 
 away("server-away.back-link", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await scriptsHere(page, "/projects");
   const { isAt, stays } = await leftAgain(page, go, () => page.locator('a[href="/projects"]').first().click());
   await isAt("projects");
   // The page that was left is read anew, and doesn't wait for good.

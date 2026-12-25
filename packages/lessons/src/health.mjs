@@ -143,7 +143,7 @@ const parsedLogs = new Map();
 /** The whole report. `memDir` defaults to Claude Code's memory folder for the workspace. */
 export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws), linkExists = null, staleDays = STALE_DAYS, readText } = {}) {
   // Without the caller's texts, listLogs() reads only the beginning of a log.
-  const headText = readText && ((file) => { try { return readText(file).slice(0, 2000); } catch { return ""; } });
+  const headText = readText && ((file) => { try { return readText(file); } catch { return ""; } });
   readText ??= (file) => fs.readFileSync(file, "utf8");
   const content = path.join(ws, "content");
   const { lessons, problems } = loadLessons(ws);

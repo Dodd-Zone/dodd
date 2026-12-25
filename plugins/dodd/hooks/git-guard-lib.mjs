@@ -426,11 +426,11 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       const at = words.findIndex((w, k) => k > 0 && given.test(w));
       if (!ps && !plain && words.some((w, k) => k > 0 && k !== at && GIVEN_RE.test(w))) twoWays = true;
       const starts = new Set([at + 1]);
-      // PowerShell also runs what stands behind its options, but the arguments of a script are no commands. With a backtick,
-      // which Bash and PowerShell read differently, the words are not known well enough to tell.
+      // PowerShell also runs what stands behind its options, but the arguments of a script are no commands: behind -File, and
+      // for PowerShell 7 behind a script as the first word. Bash and PowerShell read a backtick differently.
       if (ps && !command.includes("`")) {
-        const { start, script } = powershellStart(words.slice(1), head.startsWith("pwsh"));
-        if (!script) starts.add(start + 1);
+        const { start, file } = powershellStart(words.slice(1));
+        if (start >= 0 && !file && !(head.startsWith("pwsh") && /\.ps1$/i.test(words[start + 1] ?? ""))) starts.add(start + 1);
       }
       for (const i of starts) {
         if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {

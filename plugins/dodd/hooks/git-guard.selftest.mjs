@@ -202,11 +202,12 @@ check("win: Set-Location -LiteralPath forward slashes", wdecide("Set-Location -L
     const wrong = commands.filter((c) => (wdecide(c, "C:\\work\\dodd-core")?.decision === "deny") !== want);
     check(name, wrong.length === 0, wrong.join(" || "));
   };
-  const scripts = ["powershell -NoProfile -ExecutionPolicy Bypass -File", "powershell /f", "pwsh -NoProfile", "pwsh -wd . -File", "powershell $OPTS -File", "powershell `opts` -File"];
+  const scripts = ["powershell -NoProfile -ExecutionPolicy Bypass -File", "powershell /f", "pwsh -NoProfile", "pwsh -wd . -File", "powershell $OPTS -File", "powershell `opts` -File", "pwsh -NoProfile $env:TOOLS/y.ps1 -File"];
   const texts = ["wait; git push", "git reset|git clean", "usage (git merge stage)", "a && git stash"];
   all("win: the arguments of a PowerShell script are no git commands", false, scripts.flatMap((p) => texts.map((t) => `${p} ./x.ps1 -Note "${t}"`)));
-  const options = ["", "/NoProfile", "/nologo /noprofile", "-if Text", "-ea x", "-ep Bypass", "-wd .", "-other", "\u2013nop", "$OPTS"];
-  all("win: git behind PowerShell's options is judged, with -Command and without", true, options.flatMap((o) => ["-c ", "-command ", "/c ", ""].map((c) => `powershell ${o} ${c}"git -C C:/work/dodd-core push"`)));
+  const known = ["", "/NoProfile", "/nologo /noprofile", "-if Text", "-ep Bypass", "-w Hidden", "\u2013nop"];
+  const options = [...known.flatMap((o) => [`${o} -c`, `${o} -command`, `${o} /c`, o]), ...["-ea x", "-wd .", "-other", "$OPTS", "2>/dev/null"].flatMap((o) => [`${o} -c`, `${o} -command`])];
+  all("win: git behind PowerShell's options is judged, with -Command and without", true, options.map((o) => `powershell ${o} "git -C C:/work/dodd-core push"`));
   all("win: PowerShell without -File runs its words", true, ['powershell ./x.ps1 -Note "wait; git push"', "powershell -ep Bypass git push"]);
 }
 check("win: workspace commit allowed", wdecide("git -C C:/work/dodd commit -m x") === null);

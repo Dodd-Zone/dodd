@@ -1,10 +1,9 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { findSecrets, parseFrontmatter, SESSION_FILES_WITH_ID } from "@dodd/lessons";
-import { listSessionFolders, sessionIdsInHead } from "@dodd/lessons/session-roots";
+import { listSessionFolders, logHead, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { z } from "zod";
 
-const LOG_HEAD_BYTES = 8192;
 const MAX_PATH = 240;
 const LEGACY_HARNESSES = {
   claude_session: "claude-code",
@@ -89,21 +88,6 @@ export function sessionContinuityError(contentDir: string, data: Record<string, 
   return undefined;
 }
 
-function logHead(file: string): string {
-  if (!isLocalFile(file)) return "";
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, "r");
-    if (!fstatSync(fd).isFile()) return "";
-    const buf = Buffer.alloc(LOG_HEAD_BYTES);
-    return buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
 function savedAt(file: string): number {
   try {
     return lstatSync(file).mtimeMs;
@@ -171,7 +155,7 @@ function* logMatches(contentDir: string, wanted: ReadonlySet<string> | null, sin
     for (const name of SESSION_FILES_WITH_ID) {
       const path = `content/${folder.rel}/${name}`;
       if (path.length > MAX_PATH || !safeLabel(path)) continue;
-      const head = logHead(join(folder.abs, name));
+      const file = join(folder.abs, name), head = isLocalFile(file) ? logHead(file) : "";
       if (!head) continue;
       const ids = sessionIdsInHead(head);
       if (name === "summary.md" && !ids.length) legacySummaryPath = path;
@@ -179,7 +163,7 @@ function* logMatches(contentDir: string, wanted: ReadonlySet<string> | null, sin
         const known = newest.get(session);
         if ((wanted && !wanted.has(session)) || (known && name === "interaction-log.md")) continue;
         const match = matchFromHead(root, legacySummaryPath ?? path, head, ids, session);
-        const written = { day: [match.date ?? "", match.next?.date ?? ""].sort()[1], saved: savedAt(join(folder.abs, name)) };
+        const written = { day: [match.date ?? "", match.next?.date ?? ""].sort()[1], saved: savedAt(file) };
         const log: FolderLog = { session, alone: ids.length === 1, match, agent: agentInHead(head, ids), written, ...(match.next ? { step: { path: match.path, written } } : {}) };
         const [last, before] = !known || later(written, known.written) ? [log, known] : [known, log];
         if (before?.step && before.match.status !== "complete" && last.alone && !last.step && last.match.status !== "complete") {

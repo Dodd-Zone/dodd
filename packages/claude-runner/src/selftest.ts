@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRootFrom } from "@dodd/core-lib";
@@ -177,6 +177,12 @@ check("spawnCapture ran node --version (exit 0)", ver.exitCode === 0, `exit=${ve
 check("spawnCapture captured stdout", ver.stdout.trim().length > 0, ver.stdout.trim().slice(0, 40));
 check("spawnCapture did not time out", ver.timedOut === false);
 check("spawnCapture wrote a log file", ver.logPath.length > 0);
+if (process.platform !== "win32") {
+  await spawnCapture(process.execPath, ["--version"], { logPath: join(smokeDir, "job", "1.log") });
+  const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+  check("a run log and its folder are for their owner only", mode(join(smokeDir, "job", "1.log")) === "600" && mode(join(smokeDir, "job")) === "700",
+    `${mode(join(smokeDir, "job", "1.log"))} in ${mode(join(smokeDir, "job"))}`);
+}
 
 function alive(pid: number): boolean {
   try {

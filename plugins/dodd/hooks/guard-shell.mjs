@@ -417,74 +417,67 @@ export const codeDocs = (text, powershell = false) => (text.includes("<<") ? rea
 
 const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
 const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
-/** PowerShell takes an option with a dash, also a long one, or with a slash; Git Bash makes one slash of two. */
-const POWERSHELL_OPTION_RE = /^(?:[-\u2013-\u2015]|\/{1,2}[\w?]+$)/i;
-const POWERSHELL_COMMAND_RE = /^(?:[-\u2013-\u2015]{1,2}|\/{1,2})c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i;
-const POWERSHELL_FILE_RE = /^(?:[-\u2013-\u2015]{1,2}|\/{1,2})f(?:i(?:le?)?)?$/i;
-/** Its options that take a value, also cut short, and the values that can't be a command. */
-const POWERSHELL_VALUE_RE = /^\W+(?:e[ap]|if|wd|ex\w*|encodeda\w*|inp\w*|o(?:f|u\w*)?|v(?:e\w*)?|w|wi\w*|wo\w*|settings\w*|config\w*|cu\w*|ps\w*|to\w*|utc\w*)$/i;
-const POWERSHELL_VALUES_RE = /^(?:bypass|unrestricted|remotesigned|allsigned|restricted|default|undefined|text|xml|normal|hidden|minimized|maximized|\d+(?:\.\d+)*)$/i;
-const POWERSHELL_SCRIPT_RE = /\.ps1$/i;
-/**
- * Where that which PowerShell runs begins in its words: behind -Command or -File, else behind its options and their
- * values. What comes later belongs to the command itself, as the -C of git does. No word ends the look before that.
- * `sure`: only options and usual values stand before it. `script`: a script and its arguments, behind -File or for
- * PowerShell 7 as the first word; Windows PowerShell runs all its words as one command.
- */
-export function powershellStart(words, pwsh = false) {
-  let sure = true;
-  let i = 0;
-  for (; i < words.length; i++) {
-    const word = words[i];
-    const next = words[i + 1] ?? "";
-    const redirect = /^(?:\d*|[&*])(?:<<<|<<|>>|[<>])&?(.*)$/s.exec(word);
-    if (redirect) i += redirect[1] ? 0 : 1;
-    else if (POWERSHELL_COMMAND_RE.test(word)) return { start: i + 1, sure, script: false };
-    else if (POWERSHELL_FILE_RE.test(word)) return { start: i + 1, sure, script: next !== "-" };
-    else if (POWERSHELL_OPTION_RE.test(word)) {
-      if (POWERSHELL_VALUES_RE.test(next)) i++;
-      else if (POWERSHELL_VALUE_RE.test(word) && next && !POWERSHELL_OPTION_RE.test(next) && !POWERSHELL_SCRIPT_RE.test(next)) {
-        i++;
-        sure = false;
-      }
-    } else if (word && !/^[$`]/.test(word)) break;
-    else sure = false; // `$OPTS`, `$(...)`: only the shell knows it
-  }
-  return { start: i, sure, script: pwsh && POWERSHELL_SCRIPT_RE.test(words[i] ?? "") };
-}
-/** The texts that a simple command gives to a shell to run. `piped`: what the step before it prints into it. */
-function textsForShell(words, piped) {
+/** The text that a simple command gives to a shell to run, or "". `piped`: what the step before it prints into it. */
+function textForShell(words, piped) {
   let [first, ...rest] = words;
   let name = programName(first);
   if (name === "find") {
     const at = rest.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(w));
-    if (at < 0) return [];
+    if (at < 0) return "";
     [first, ...rest] = fromProgram(rest.slice(at + 1));
     name = programName(first);
   }
-  if (name === "eval" || name === "iex" || name === "invoke-expression") return [rest.join(" ")];
-  if (name === "trap") return [rest[0] ?? ""];
+  if (name === "eval" || name === "iex" || name === "invoke-expression") return rest.join(" ");
+  if (name === "trap") return rest[0] ?? "";
   if (name === "wsl") {
     while (/^-/.test(rest[0] ?? "")) rest = rest.slice(/^(?:-d|-u|--distribution|--user|--cd)$/.test(rest[0]) ? 2 : 1);
-    return rest.length ? [[...textsForShell(rest, ""), rest.join(" ")].join("\n")] : [];
+    return rest.length ? `${textForShell(rest, "")}\n${rest.join(" ")}` : "";
   }
   const posix = POSIX_SHELL_RE.test(name);
-  if (!posix && !POWERSHELL_RE.test(name)) return [];
-  const flag = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
-  if (posix && flag >= 0) return [rest[flag + 1] ?? ""];
+  if (!posix && !POWERSHELL_RE.test(name)) return "";
+  const at = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
+  if (at >= 0) return posix ? rest[at + 1] ?? "" : rest.slice(at + 1).join(" ");
   const here = rest.findIndex((w) => w.startsWith("<<<"));
-  const typed = here < 0 ? "" : rest[here].slice(3) || rest[here + 1] || "";
-  if (posix) {
-    if (typed) return [typed];
-    // A shell without a script reads its commands from the pipe.
-    return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? [piped] : [];
+  if (here >= 0) return rest[here].slice(3) || rest[here + 1] || "";
+  // A shell without a script reads its commands from the pipe.
+  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.filter((w) => !/^-/.test(w)).join(" ");
+}
+/** PowerShell takes an option with a dash, also a long one, or with a slash; Git Bash makes one slash of two. */
+const POWERSHELL_OPTION_RE = /^(?:[-\u2013-\u2015]|\/{1,2}[\w?]+$)/i;
+const POWERSHELL_COMMAND_RE = /^(?:[-\u2013-\u2015]{1,2}|\/{1,2})c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i;
+const POWERSHELL_FILE_RE = /^(?:[-\u2013-\u2015]{1,2}|\/{1,2})f(?:i(?:le?)?)?$/i;
+/** Its options that take a value, also cut short, and the usual values. */
+const POWERSHELL_VALUE_RE = /^\W+(?:e[ap]|if|wd|ex\w*|encodeda\w*|inp\w*|o(?:f|u\w*)?|v(?:e\w*)?|w|wi\w*|wo\w*|settings\w*|config\w*|cu\w*|ps\w*|to\w*|utc\w*)$/i;
+const POWERSHELL_VALUES_RE = /^(?:bypass|unrestricted|remotesigned|allsigned|restricted|default|undefined|text|xml|normal|hidden|minimized|maximized|\d+(?:\.\d+)*)$/i;
+/** The path of a script in one piece, not a text that ends with one. */
+const POWERSHELL_PATH_RE = /^[^\s;|&<>(){}@"'`]+\.ps1$/i;
+/**
+ * Where that which PowerShell runs begins in its words, or -1 when that isn't plain: something else than options and their
+ * usual values stands before it, or it doesn't begin like a command. `file`: it stands behind -File.
+ */
+export function powershellStart(words) {
+  let i = 0;
+  for (; POWERSHELL_OPTION_RE.test(words[i] ?? ""); i++) {
+    if (POWERSHELL_COMMAND_RE.test(words[i])) return { start: i + 1, file: false };
+    if (POWERSHELL_FILE_RE.test(words[i])) return { start: i + 1, file: true };
+    if (POWERSHELL_VALUES_RE.test(words[i + 1] ?? "")) i++;
+    else if (POWERSHELL_VALUE_RE.test(words[i])) return { start: -1, file: false };
   }
-  // Behind the first -Command, whatever stands before it, and where PowerShell's command begins. When that isn't sure, all
-  // words without the options count too.
-  const { start, sure } = powershellStart(rest);
-  const from = (i) => (rest[i] === "-" ? typed || piped : rest.slice(i).join(" "));
-  const texts = flag >= 0 ? [from(flag + 1)] : typed ? [typed] : sure ? [] : [rest.filter((w) => !/^-/.test(w)).join(" ")];
-  return [...texts, start < rest.length ? from(start) : flag < 0 ? piped : ""];
+  const plain = i >= words.length || POWERSHELL_PATH_RE.test(words[i]) || /^(?:[a-z]|\.{0,2}[\\/])/i.test(words[i]);
+  return { start: plain ? i : -1, file: false };
+}
+/** What textForShell reads, and for PowerShell also that which stands behind its options, whole. */
+function textsForShell(words, piped) {
+  const text = textForShell(words, piped);
+  const rest = words.slice(1);
+  const { start } = POWERSHELL_RE.test(programName(words[0])) ? powershellStart(rest) : { start: -1 };
+  if (start < 0) return [text];
+  const found = (rest[start] ?? "-") === "-" ? piped : rest.slice(start).join(" ");
+  // The one change to `text`: it takes the "Bypass" of `-ExecutionPolicy Bypass` for the program, and the script behind it for
+  // a file that this program writes. The script's own path is taken out, everything else stays.
+  const plain = rest.filter((w) => !/^-/.test(w));
+  const at = POWERSHELL_PATH_RE.test(rest[start] ?? "") && text === plain.join(" ") ? plain.indexOf(rest[start]) : -1;
+  return [at > 0 ? plain.filter((_, i) => i !== at).join(" ") : text, found];
 }
 /** What echo or printf prints. */
 function printed(words) {
