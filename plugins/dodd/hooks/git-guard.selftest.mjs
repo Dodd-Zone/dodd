@@ -231,6 +231,10 @@ for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:
   const at = (command) => decide({ tool_name: "Bash", cwd: W.home, tool_input: { command } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists: (p) => exists(p) || /worktrees([\\/]fix-a([\\/]\.git)?)?[\\/]?$/.test(p), realpath: () => { throw new Error("no"); }, readDir, homeDir: "C:\\home\\u" })?.decision;
   check("win: a wildcard that stands for a protected checkout", at("cd ../dodd-c* && git merge x") === "deny" && at("cd C:/work/dodd-c*/apps && git merge x") === "deny");
   check("win: a wildcard that stands for a worktree inside one", at("cd C:/work/dodd-core/.claude/worktrees/fix* && git merge x") === undefined);
+  const long = Array.from({ length: 300 }, (_, i) => `${"a".repeat(100)}${i}`);
+  const started = Date.now();
+  const names = decide({ tool_name: "Bash", cwd: W.home, tool_input: { command: "cd C:/work/*a*a*a*b; git -C C:/work/dodd-core merge x" } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists, realpath: () => { throw new Error("no"); }, readDir: () => long, homeDir: "C:\\home\\u" });
+  check("win: a wildcard over many long names is answered at once", names?.decision === "deny" && Date.now() - started < 1000);
 }
 check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);
 

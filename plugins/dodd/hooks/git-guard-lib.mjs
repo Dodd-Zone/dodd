@@ -357,7 +357,10 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
           at = fl.p.join(at, part);
           continue;
         }
-        const re = new RegExp(`^${part.startsWith(".") ? "" : "(?!\\.)"}${part.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("[!", "[^").replace(/\*+/g, ".*").replaceAll("?", ".")}$`, win ? "i" : "");
+        // Each text between two stars is looked for once, from the left: trying every place of each takes seconds for long names.
+        const texts = part.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("[!", "[^").replaceAll("?", ".").split(/\*+/);
+        const body = texts.map((t, i) => (i === 0 ? t : i === texts.length - 1 ? `.*${t}` : `(?=(.*?${t}))\\${i}`)).join("");
+        const re = new RegExp(`^${part.startsWith(".") ? "" : "(?!\\.)"}${body}$`, win ? "i" : "");
         const names = readDir(at).filter((n) => re.test(n));
         if (names.length !== 1) return null;
         at = fl.p.join(at, names[0]);
