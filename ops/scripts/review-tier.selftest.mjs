@@ -52,7 +52,7 @@ for (const p of [
   'ops/scripts/train.mjs', 'ops/scripts/state-backup.mjs', 'ops/scripts/leak-scan.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/activation.mjs',
   'ops/scripts/lib/service-supervisor.mjs', 'ops/scripts/stop-running.mjs', 'ops/scripts/lib/launch-port.mjs', 'ops/scripts/migrate.mjs', 'ops/scripts/lib/migrations.mjs',
   'ops/scripts/claude-sync.mjs', 'ops/scripts/move-content.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/lib/release-flow.mjs',
-  'packages/core-lib/src/state-backup.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/fs-atomic.ts', 'packages/core-lib/src/redact-local.mjs',
+  'packages/core-lib/src/state-backup.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/redact-local.mjs',
   'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/outward-action.mjs', 'packages/tasks/src/write-lock.ts', 'packages/tasks/src/private-store.ts',
   'packages/tasks/src/installed-grants.ts', 'packages/core-lib/src/pack-gate.mjs', 'packages/core-lib/src/windows-process-tree.ts',
   'apps/control-plane/middleware.ts', 'apps/control-plane/lib/csp.ts', 'apps/control-plane/lib/dashboard-request.ts', 'apps/control-plane/lib/project-access.ts',

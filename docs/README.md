@@ -1,45 +1,37 @@
 # Dodd documentation
 
-Dodd is a local operations platform for one person's AI-assisted work. It has
-four parts:
+Each subject has one page. A page says what Dodd does today; what changed is in the [changelog](../CHANGELOG.md).
 
-- a markdown content tier: missions, sessions, vault, projects, the
-  inbox (brain dump) and tasks;
-- a scheduler for recurring jobs, which runs node scripts and `claude -p` runs;
-- a Next.js dashboard to read and drive all of it;
-- a Claude Code plugin and an MCP server, so Claude sessions can use it too.
+## Use Dodd
 
-The core (this repository) is code only. Your content, config, secrets and
-machine state live in a separate workspace folder. Org-specific modules come
-from packs that the workspace loads.
-
-| Document | Read it when |
+| You want to | Page |
 | --- | --- |
-| [setup.md](setup.md) | You are installing Dodd on a machine, creating a workspace, or moving one. |
-| [architecture.md](architecture.md) | You want to know how the pieces fit: processes, data on disk, caches, safety rails. |
-| [configuration.md](configuration.md) | You are editing `dodd.config.yaml`, `content.yaml`, `views.yaml`, `.env` or environment variables. |
-| [dashboard.md](dashboard.md) | You want the pages, shortcuts and HTTP API of the dashboard. Each page has a file in [dashboard/](dashboard/README.md). |
-| [widget.md](widget.md) | You want Dodd's health at a glance: the always-on-top widget and the band above the Claude prompt, how they start, and what they read. |
-| [tasks-and-mcp.md](tasks-and-mcp.md) | You use tasks, the brain dump, decisions, or the Dodd MCP server from Claude. |
-| [state-outcomes.md](state-outcomes.md) | You want to know what a fresh clone of a workspace shows after decisions, knowledge updates and lessons are settled, and what only a private restore brings back. |
-| [lessons.md](lessons.md) | You write lessons, or want to know how the plugin hooks inject them into sessions. |
-| [activation.md](activation.md) | You want to know how workspace skills, Stop-hook checks and project apps are held at the revision you approved. |
-| [jobs.md](jobs.md) | You are writing, scheduling, running or debugging a job. |
-| [modules-and-packs.md](modules-and-packs.md) | You are adding a module, or a pack of org-specific modules and skills. |
-| [maintenance.md](maintenance.md) | Something is broken, you are backing up, cleaning up, or moving folders. |
-| [worktrees.md](worktrees.md) | You change code in a repo: `dodd wt` is the Worktrees pack's command; what the core keeps without it. |
-| [attach.md](attach.md) | You want Dodd (its everywhere text, plugins, skills and environment) in Claude Code and Codex sessions started in any folder, a profile home included, while the full workspace rules stay in the workspace. |
-| [agent-integration.md](agent-integration.md) | You want to know which pack runs `dodd sync` and the sync scripts, and what happens when it is absent or off. |
-| [codex.md](codex.md) | You use Codex in a workspace: `codex-sync` registers the Dodd MCP server and generates `AGENTS.md`; what works under Codex and what does not yet. |
-| [antigravity.md](antigravity.md) | You use Google Antigravity in a workspace: `agy-sync` installs the `dodd` plugin (MCP server, hooks, skills, subagent, content rule) and generates `AGENTS.md`. |
-| [shipping.md](shipping.md) | You change the core: where a change goes, the PR, releasing, upgrading other installs. |
-| [project-hub.md](project-hub.md) | You give a project page widgets, configure feeds and triggers on this machine, or want to know what a granted project view may write. |
-| [project-context.md](project-context.md) | You configure scoped project knowledge, read it through an existing agent, or review/apply a versioned update. |
-| [licences.md](licences.md) | You want the licences of the fonts and libraries in a download, or the rules for contributors. |
+| Install it, connect your agents | [setup.md](setup.md) |
+| Update, back up, move folders, repair | [maintenance.md](maintenance.md) |
+| Know what a page of the dashboard does, the keys, the API | [dashboard.md](dashboard.md) |
+| Work with tasks and questions; know what tools your agents have | [tasks-and-mcp.md](tasks-and-mcp.md) |
+| Teach your agents something for good | [lessons.md](lessons.md) |
+| Tell agents what a project is | [project-context.md](project-context.md) |
+| Give a project its own pages, numbers and app | [project-hub.md](project-hub.md) |
+| Run something on a schedule | [jobs.md](jobs.md) |
+| Change a setting | [configuration.md](configuration.md) |
+| Add, trust or remove a pack | [modules-and-packs.md](modules-and-packs.md) |
+| Use Dodd in every folder | [attach.md](attach.md) |
+| Know what is special in [Codex](codex.md), in [Antigravity](antigravity.md) or about `dodd sync` ([agent-integration.md](agent-integration.md)) | |
+| See Dodd's state at a glance on Windows | [widget.md](widget.md) |
 
-Elsewhere in the repository:
+## Work on Dodd
 
-- `CLAUDE.core.md`: the conventions Claude follows inside a workspace.
-- `CLAUDE.md`: rules for working on the core code itself.
-- `.env.example`: every key a workspace `.env` can hold, and who reads it.
-- `templates/workspace/`: the starting point for a new workspace.
+| You want to | Page |
+| --- | --- |
+| Understand how it is built | [architecture.md](architecture.md) |
+| Get a change in, make a release | [shipping.md](shipping.md) |
+| Run the tests | [maintenance.md](maintenance.md#tests-and-ci), [dashboard/tests.md](dashboard/tests.md) |
+| Write a pack | [modules-and-packs.md](modules-and-packs.md#write-your-own-pack), [pack-batch.md](pack-batch.md) |
+| Change what waits for your approval | [activation.md](activation.md) |
+| Know what Git carries and what only a backup brings back | [state-outcomes.md](state-outcomes.md) |
+| Work in several worktrees | [worktrees.md](worktrees.md) |
+| Read the licences of fonts and libraries | [licences.md](licences.md) |
+
+**Keep it true:** a change to a command, key, route or page corrects its page in the same pull request. Write down decisions, limits and traps that the code does not
+show. Leave out history, reasons for old decisions, and what one can read in the code faster.
