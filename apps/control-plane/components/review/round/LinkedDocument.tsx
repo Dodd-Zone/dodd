@@ -11,7 +11,7 @@ import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { DocumentRecord } from "@/lib/pages/document";
 import { itemHref } from "@/lib/pages/library-fields";
 import type { RecordView } from "@/lib/pages/record-view";
-import { documentId } from "./words";
+import { documentId } from "@dodd/tasks/round-model";
 
 export function LinkedDocument({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
   const [view, setView] = useState<RecordView<DocumentRecord> | { fault: string } | null>(null), [tries, setTries] = useState(0);

@@ -76,6 +76,25 @@ try {
   assert.equal((await call("round_get", { id: "R-unknown00" })).value.code, "missing");
   assert.ok(readdirSync(join(stateDir, "decisions")).every((name) => name.startsWith(id)));
 
+  // An answer that wasn't read yet is in no other tool's result: it would be known without a record of the reading.
+  const two = (await call("round_ask", { title: "Version 3", settles: "What comes next.", asked_by: { kind: "session", ref: "s-3" }, questions: [{ question: "The name?", kind: "text" }, { question: "The day?", kind: "text" }, { question: "The place?", kind: "text" }] })).value.id;
+  owner(two, "1", { text: "Unread words" });
+  for (const said of [await call("round_reply", { id: two, question: "2", text: "Any day." }), await call("round_withdraw", { id: two, question: "3", reason: "Settled" }), await call("round_reply", { id: two, question: "1", text: "Late" })]) assert.doesNotMatch(JSON.stringify(said.value), /Unread words/);
+
+  // What the system says names folders of this computer; the agent gets words without them.
+  const blocked = new McpServer({ name: "selftest", version: "0" }), notAFolder = join(ws, "a-file");
+  writeFileSync(notAFolder, "");
+  registerRoundTools(blocked, notAFolder, { harness: "codex", runAct: (fn) => fn() });
+  const [bc, bs] = InMemoryTransport.createLinkedPair(), other = new Client({ name: "selftest", version: "0" });
+  await blocked.connect(bs);
+  await other.connect(bc);
+  const failed = (await other.callTool({ name: "round_ask", arguments: { title: "Version 4", settles: "Nothing.", asked_by: { kind: "session", ref: "s-4" }, questions: [{ question: "The name?", kind: "text" }] } })) as { isError?: boolean; content: { text: string }[] };
+  assert.equal(failed.isError, true);
+  assert.equal(JSON.parse(failed.content[0]!.text).code, "failed");
+  assert.ok(!/a-file|dodd-mcp-rounds/.test(failed.content[0]!.text), failed.content[0]!.text);
+  await other.close();
+  await blocked.close();
+
   await client.close();
   await server.close();
   console.log("[round tools selftest] OK   ask, read, reply and withdraw; no way to answer");

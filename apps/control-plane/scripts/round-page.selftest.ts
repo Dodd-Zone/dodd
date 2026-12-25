@@ -1,8 +1,8 @@
 // What the page of a round keeps while somebody types (components/review/round/keeper.ts), and its words. No browser, no server.
 import assert from "node:assert/strict";
-import type { Round, RoundDrafts } from "@dodd/tasks/round-model";
+import { documentId, draftOf, type Round, type RoundDrafts } from "@dodd/tasks/round-model";
 import { Keeper, type Answer, type Store } from "../components/review/round/keeper";
-import { atWords, documentId, groupsOf, lookWords, sentWords } from "../components/review/round/words";
+import { atWords, groupsOf, isKept, lookWords, sentWords, statusOf } from "../components/review/round/words";
 import type { RoundState } from "../lib/data/rounds";
 
 const AT = "2026-12-24T10:32:00.000Z", CLOCK = { now: "2026-12-24T12:00:00.000Z", timeZone: "UTC" };
@@ -118,6 +118,44 @@ async function main() {
     k.leave();
     await Promise.resolve();
     assert.match(self.calls.at(-1)!, /Late/);
+  }
+  { // the answer to a press is lost: the round itself says whether it was done
+    const first: RoundState = { round: round(), drafts: { 1: { key: "k1", choices: ["A"] }, 2: { key: "k2", text: "x", discuss: true } }, looks: {}, stamp: "1" };
+    const sent = structuredClone(first), looked = { 1: "a", 2: "b" };
+    Object.assign(sent, { drafts: {}, stamp: "2" });
+    Object.assign(sent.round.questions[0]!, { sent_key: "k1", answer: { choices: ["A"], at: AT, by: "me" } });
+    Object.assign(sent.round.questions[1]!, { sent_key: "k2", talk: [{ by: "me", text: "", at: AT }] });
+    const press = async (answer: Answer, there: RoundState | null, what = "send") => {
+      const k = new Keeper(first, async (path) => (path === "record" ? there && { ok: true, state: there } : answer), { read: () => null, write: () => {} });
+      return { said: await k.act(what, what === "send" ? { looked, confirmed: true } : {}, first), now: k.now().state };
+    };
+    const lost = await press(null, sent);
+    assert.deepEqual([lost.said?.ok, lost.now], [true, sent], "sent, and the page shows it");
+    const half = structuredClone(sent);
+    half.round.questions[1]!.sent_key = "older";
+    const not = await press(null, half);
+    assert.deepEqual([not.said?.ok, not.now], [false, half], "never said to be sent when one of them isn't");
+    assert.match(not.said!.error!, /isn't done yet: try it again/);
+    assert.equal((await press(null, null)).said, null, "nothing can be read: it stays unknown");
+    assert.equal((await press({ ok: false, code: "refused", error: "Changed.", state: sent }, null)).said?.ok, true, "pressed again after it had arrived");
+    assert.equal((await press({ ok: false, code: "refused", error: "Changed.", state: first }, null)).said?.error, "Changed.", "a refusal stays one");
+    assert.equal((await press({ ok: false, error: "An error (502)." }, sent)).said?.ok, true, "an error of the way there");
+    const gone = structuredClone(first);
+    gone.round.withdrawn = { at: AT, reason: "x", by: "me" };
+    assert.deepEqual([(await press(null, gone, "dismiss")).said?.ok, (await press(null, first, "dismiss")).said?.ok], [true, false]);
+    const taken = structuredClone(first);
+    taken.drafts[3] = { key: "k3", choices: ["B"], taken: true };
+    assert.deepEqual([(await press(null, first, "undo")).said?.ok, (await press(null, taken, "undo")).said?.ok], [true, false]);
+    const open = structuredClone(first);
+    open.round.questions[2]!.options![1] = { label: "B", recommended: true };
+    assert.deepEqual([(await press(null, { ...open, drafts: taken.drafts }, "take")).said?.ok, (await press(null, open, "take")).said?.ok], [true, false]);
+  }
+  { // an answer beside a wish to discuss that was sent: kept, and not called answered before the reply
+    const q = round().questions[0]!, drafts: RoundDrafts = { 1: { key: "k1", choices: ["A"], note: "Why?", discuss: true } };
+    Object.assign(q, { sent_key: "k1", talk: [{ by: "me", text: "Why?", at: AT }] });
+    assert.deepEqual([isKept(q, draftOf(q, drafts)), statusOf(q, draftOf(q, drafts), CLOCK).label], [true, "Sent, to discuss"]);
+    q.talk!.push({ by: "agent", text: "So.", at: AT });
+    assert.deepEqual([isKept(q, draftOf(q, drafts)), statusOf(q, draftOf(q, drafts), CLOCK).label], [false, "Answered before the reply"]);
   }
   { // words
     const r = round(), draft = { 1: { key: "a", choices: ["A"], taken: true }, 2: { key: "b", discuss: true, note: "Why?" } };

@@ -23,11 +23,16 @@ export const Agent = (by: { agent?: string }) => agentOf(by).replace(/^the agent
 /** The answer in one line. */
 export const answerWords = (a: DraftInput) => [...(a.choices ?? []).map(clean), ...(a.text?.trim() ? [a.text.trim()] : [])].join(" · ");
 
+/** Its answer stands beside a wish to discuss that was sent, and the reply isn't there yet. */
+export const isKept = (q: RoundQuestion, draft: RoundDraft | null): boolean => Boolean(draft?.beside && awaitsReply(q));
+
 export function statusOf(q: RoundQuestion, draft: RoundDraft | null, clock: Clock): { kind: StatusName; label: string } {
   const state = stateOf(q);
   if (state === "withdrawn") return { kind: "off", label: "Withdrawn" };
   if (state === "read") return { kind: "done", label: `Sent ${atWords(q.answer!.at, clock)}` };
   if (draft?.discuss) return { kind: "waiting", label: "To discuss" };
+  if (isKept(q, draft)) return { kind: "waiting", label: "Sent, to discuss" };
+  if (draft?.beside) return { kind: "waiting", label: "Answered before the reply" };
   if (holdsAnswer(draft)) return state === "sent" ? { kind: "waiting", label: "Changed, not sent" } : { kind: "done", label: draft?.taken ? "Recommendation taken" : "Answered" };
   if (state === "sent") return { kind: "done", label: `Sent ${atWords(q.answer!.at, clock)}` };
   if (awaitsReply(q)) return { kind: "waiting", label: "Sent, to discuss" };
@@ -93,9 +98,4 @@ export const lineFor = (round: Pick<Round, "id">) => `The answers to ${round.id}
 export function refusedWords(error: string | undefined, refused: readonly { question: string; why: string }[] = []): string {
   const WHY: Record<string, string> = { changed: "was changed in another window or by the agent", read: "was read by the agent", withdrawn: "was withdrawn", empty: "has nothing to send" };
   return [error ?? "Nothing was sent.", ...refused.map((r) => `Question ${r.question} ${WHY[r.why] ?? "can't be sent"}.`), refused.length ? "Look through it again." : null].filter(Boolean).join(" ");
-}
-/** The place of its document in the Library, for one under content/; null for any other place. */
-export function documentId(path: string): string | null {
-  const [top, ...rest] = path.split("/");
-  return top === "content" && /^[^\\:]+\.md$/i.test(path) && rest.every((part) => part && part !== "." && part !== "..") ? rest.join("/") : null;
 }

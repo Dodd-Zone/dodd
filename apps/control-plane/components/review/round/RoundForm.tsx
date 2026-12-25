@@ -20,13 +20,17 @@ import { useClock } from "../parts";
 import { Keeper, type Answer, type Send } from "./keeper";
 import { LinkedDocument } from "./LinkedDocument";
 import { Question } from "./Question";
-import { answerWords, atWords, groupFigure, groupsOf, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords } from "./words";
+import { answerWords, atWords, groupFigure, groupsOf, isKept, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords } from "./words";
 
 const AGAIN_MS = 5_000;
 /** `last`: the page goes away, and the request goes on without it. */
 const sendTo: Send = async (path, body, last) => {
   let res: Response;
   try {
+    if (path === "record") {
+      const view = (await (await fetch(`/api/rounds/record?id=round:${body.id}`, { cache: "no-store" })).json()) as Partial<RoundPage>;
+      return view.round ? { ok: true, state: view as RoundPage } : null;
+    }
     res = await fetch(`/api/rounds/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: last });
   } catch {
     return null;
@@ -85,7 +89,7 @@ function LookList({ items, word, onChange }: { items: { q: RoundQuestion; draft:
               {taken ? <span className="qf-quiet" dir="auto">{clean(taken)}</span> : null}
               {draft?.note?.trim() ? <p className="qf-note" dir="auto">{draft.note.trim()}</p> : null}
               {draft?.discuss && !draft.note?.trim() ? <span className="qf-quiet">Without a note. The agent only learns that you want to talk about it.</span> : null}
-              {!draft && awaitsReply(q) ? <span className="qf-quiet">You wait for a reply.</span> : null}
+              {awaitsReply(q) && (!draft || isKept(q, draft)) ? <span className="qf-quiet">You wait for a reply.</span> : null}
               {q.answer && draft ? <span className="qf-meta">In place of what you sent: {answerWords(q.answer)}</span> : null}
             </div>
             <Button variant="quiet" aria-label={`${word}: ${clean(q.question)}`} onClick={() => onChange(q.id)}>{word}</Button>
@@ -183,7 +187,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
   };
   const send = async (shown: RoundState) => {
     const all = Object.fromEntries(partsOf(shown.round, shown.drafts).ready.map(({ q }) => [q.id, shown.looks[q.id]]));
-    const answer = await press("send", () => keeper.act("send", { looked: all, confirmed: true }), "It isn't known whether the answers were sent. This page says it when Dodd answers again.");
+    const answer = await press("send", () => keeper.act("send", { looked: all, confirmed: true }, shown), "It isn't known whether the answers were sent. This page says it when Dodd answers again.");
     if (answer?.ok) look.close();
     else if (answer?.state) setLooked(answer.state);
   };
