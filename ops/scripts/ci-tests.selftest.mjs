@@ -4,6 +4,8 @@
 // The rule behind every check: a doubt makes a test run, it never leaves one out.
 //
 //   node ops/scripts/ci-tests.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +149,19 @@ check('a self-test that is a step of ci.yml is no doubt', nearBy('ops/scripts/mo
 for (const f of ['ops/scripts/nobody-starts-this.selftest.mjs', 'apps/control-plane/scripts/nobody-starts-this.selftest.ts', 'packages/lessons/src/nobody-starts-this.selftest.mjs']) {
   const r = nearBy('apps/control-plane/app/tasks/page.tsx', f);
   check(`a new self-test that nobody starts: every test, and the reason names it: ${f}`, r.skip.length === 0 && r.everything?.endsWith(`starts ${f}`), r.everything);
+}
+{
+  // A pull request is judged by its base's copy of these files, which does not have its new test. The dashboard finds its own by their names.
+  const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-tests-')), added = 'apps/control-plane/scripts/added-here.selftest.ts', gone = 'apps/control-plane/scripts/feed.selftest.ts';
+  fs.mkdirSync(path.join(checkout, path.dirname(added)), { recursive: true });
+  fs.writeFileSync(path.join(checkout, added), '// @selftest react-server\n');
+  const files = [...tracked, added], own = repoGraph({ files, read: readFrom(ROOT) }), list = listTests({ graph: own, suites: await runnerSuites(checkout) });
+  const adds = affectedTests({ graph: own, tests: list, changed: ['apps/control-plane/app/tasks/page.tsx', added], nearest: true });
+  check('a dashboard self-test that the pull request adds is known and runs, and is no reason to run every test', adds.everything === null && adds.run.includes('scripts/added-here.selftest.ts') && adds.skip.length > 100, [adds.everything, adds.skip.length]);
+  const removes = affectedTests({ graph: own, tests: list, changed: [gone], nearest: true });
+  check('nor is one that it takes away', removes.everything === null && removes.skip.length > 100, [removes.everything, removes.skip.length]);
+  check('every other test is listed as before', suites.every((s) => list.some((t) => t.name === s.name && t.entry === s.entry)));
+  fs.rmSync(checkout, { recursive: true, force: true });
 }
 check('near a page are the specs with its name', nearBy('apps/control-plane/app/tasks/page.tsx').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-review-list.spec.mjs').why['e2e/38-review-list.spec.mjs'] !== undefined);

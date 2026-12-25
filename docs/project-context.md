@@ -94,7 +94,8 @@ relationships:
   - { from: BUDGET, to: APP, type: related_to, note: The application exports data for the workbook. }
 ```
 
-Each key under `projects` must be a project that exists, by its manifest or in the task settings. Otherwise no project's knowledge can be read until you correct it. A relationship tells
+Each key under `projects` must be a project that exists, by its manifest or in the task settings. Otherwise no project's knowledge can be read until you correct it; the same goes for a key that Dodd doesn't know. The message
+names the place, and the key when it is a plain word. A relationship tells
 that two projects are related. It gives no access.
 
 ### Sources from `project:` frontmatter

@@ -33,7 +33,7 @@ import {
   type TaskPatch,
   type TaskWorker,
 } from "./schema.ts";
-import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
+import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -110,9 +110,14 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** An item of a list as text. "- Note: see this" is a mapping to YAML and a line of words to whoever wrote it. */
+const itemText = (x: unknown): string =>
+  (typeof x === "object" && x !== null && !Array.isArray(x) ? Object.entries(x).map(([k, v]) => (v === null ? `${k}:` : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)).join(", ") : String(x)).trim();
+
+/** One value written by hand without a list ("labels: urgent") is a list of one. */
 function asStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
-  const out = v.map((x) => String(x).trim()).filter(Boolean);
+  if (!Array.isArray(v) && typeof v !== "string" && typeof v !== "number") return undefined;
+  const out = [v].flat().map(itemText).filter(Boolean);
   return out.length ? out : undefined;
 }
 
@@ -608,8 +613,9 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
+    let raw: string;
     try {
-      readToWrite(join(dir, file), `content/${cur.path}`);
+      raw = readToWrite(join(dir, file), `content/${cur.path}`);
     } catch (e) {
       throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
     }
@@ -651,7 +657,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(next), next.body));
+    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;

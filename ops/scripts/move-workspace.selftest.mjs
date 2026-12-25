@@ -137,6 +137,23 @@ try {
     check('colliding session folders stop apply before the workspace moves', clash.status !== 0 && /already exists and shares shared/.test(clash.stderr) &&
       fs.existsSync(src) && !fs.existsSync(path.join(T, 'clash-dest')) && fs.existsSync(path.join(from, 'shared', 'a.jsonl')) && !fs.existsSync(path.join(T, 'clash-backup')), clash.stdout + clash.stderr);
   }
+  {
+    // A record that is no valid JSON stops the move before the folder moves; one with a byte order mark is carried along.
+    const base = path.join(T, 'records');
+    const from = path.join(base, 'old');
+    const to = path.join(base, 'new');
+    const settings = path.join(base, 'home', '.claude', 'settings.json');
+    fs.mkdirSync(from, { recursive: true });
+    const go = () => spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/move-workspace.mjs'), '--move', `${from}=${to}`, '--home', path.join(base, 'home'), '--allow-running', '--apply', '--backup', path.join(base, 'backup')], { encoding: 'utf8', cwd: T });
+    put(settings, `{ "env": { "DODD_HOME": ${JSON.stringify(from)}, "KEY": "not-a-real-key" }, }`);
+    const broken = go();
+    check('settings that are no valid JSON stop apply before the folder moves, and are named, not quoted', broken.status === 2 && broken.stderr.includes(settings) && !broken.stderr.includes('not-a-real-key') &&
+      fs.existsSync(from) && !fs.existsSync(to) && !fs.existsSync(path.join(base, 'backup')), broken.stdout + broken.stderr);
+    const text = (at) => `\uFEFF${JSON.stringify({ env: { DODD_HOME: at } }, null, 2)}\n`;
+    put(settings, text(from));
+    const marked = go();
+    check('settings with a byte order mark follow the move and keep it', marked.status === 0 && fs.existsSync(to) && read(settings) === text(to), marked.stdout + marked.stderr);
+  }
   check('dry run changes nothing and reports both desktop layouts', dry.status === 0 && fs.existsSync(oldWs) && /Claude desktop app records\s+4/.test(dry.stdout) && /shadow-git links\s+4/.test(dry.stdout), dry.stdout + dry.stderr);
 
   const run = mv('--apply');

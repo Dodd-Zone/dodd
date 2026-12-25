@@ -74,7 +74,10 @@ git -C <dev clone> worktree add --no-track -b feat/<slug> <wtRoot>/<repo>/<slug>
 - Never make a core or pack change in a Desktop worktree of the workspace. The session stays in the workspace with the Desktop Worktree toggle off, and works in the `.wt` worktree through absolute paths (`git -C <worktree>`, file tools on `<worktree>/...`).
 - Worktrees do not share `node_modules`: run `pnpm install` in the worktree before its checks.
 - `--no-track` keeps the branch from tracking `origin/stage`; the first push is `git push -u origin feat/<slug>`.
-- Remove the worktree only after its PR is merged (`docs/worktrees.md`).
+- Remove the worktree only after its PR is merged, with `dodd wt cleanup --yes` (`docs/worktrees.md`). It takes every finished worktree that
+  `dodd wt create` made and that is old enough, and keeps unsaved work. One made with plain `git worktree add` it only lists: remove that
+  one, or any without the pack, with `git worktree remove <path>`. That command deletes ignored files without asking, and on Windows it
+  empties the folder that a link in the worktree points to: look for both first.
 
 **Trying a worktree branch on staging.** Staging serves a worktree directly; the dev clone is never switched or detached for it. Run `staging.mjs` from the worktree: it finds the org folder from the dev clone the worktree belongs to (its `git-common-dir`), not from the worktree's own location, and `start` serves the checkout it runs from. `--core <checkout>` names another worktree of the dev clone (or the dev clone itself), `--pack <checkout>` points the staging copy's `moduleRoots` at a pack worktree (a later `start` without it puts them back on `<org>/dev/packages/<pack>`), and `--org <org>` overrides the org folder. `start` installs the checkout's dependencies when it has no `node_modules`.
 
@@ -137,9 +140,17 @@ the owner's authorization and the host's PR-linking rules.
 
 ```bash
 gh pr create --repo <target repo> --base stage --assignee <user> --body-file <file>
+gh pr merge <n> --repo <target repo> --auto --merge   # with the user's yes
 ```
 
-The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. Once the user has agreed, a core PR into `stage` goes to the merge queue: `gh pr merge <n> --repo <owner>/<name> --auto --merge` turns on auto-merge, and GitHub lands it when the required checks pass (CI, the council and `dodd/queue-authorization`, which an app outside the repository posts). Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
+**Ask once, when the pull request is opened:** "May it merge by itself when the checks and the review are green?" With a yes run the second command at once: GitHub then merges without a second question. Without a yes leave it off and go on; the pull request waits for the user.
+
+- **What the yes covers:** this pull request as you described it. A yes given before for the whole piece of work counts. When a later push makes it do something else, turn it off (`gh pr merge <n> --repo <target repo> --disable-auto`) and ask again.
+- **Only where the base branch requires the checks and a review** (an approval, or a status like `dodd/council`): `gh api repos/<owner>/<name>/rules/branches/<base>` lists both. Without a required check GitHub merges at once, untested, and without a required review before anybody has read it: there ask when it is green.
+- **It has to wait** for something else that goes in first: open it with `--draft`. A draft never merges. Turn auto-merge on after `gh pr ready`.
+- **Don't merge the base branch in because it moved.** That costs a full test run and often a new review. Do it for a conflict, once, when nothing that conflicts with it is still ahead.
+
+The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. A core PR with auto-merge goes into the merge queue by itself when the required checks pass (CI, the council and `dodd/queue-authorization`, which an app outside the repository posts). Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
 
 ## 7. Release
 

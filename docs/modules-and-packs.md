@@ -282,7 +282,7 @@ A lock says exactly which bytes of each pack may run. Commit it. Without one, on
 `dodd doctor` shows its state; the updater moves the pins of releases with each update, never an adopted one.
 
 ```sh
-dodd packs status                              # each pack: version, state, pin, verified or not
+dodd packs status                              # each pack: version, state, pin, verified or not; and what of moduleRoots can't be used
 dodd packs lock --preview                      # what a write would do, the blockers and a plan id
 dodd packs lock --write --expected-plan <id>   # the same options as in the preview
 ```
@@ -300,6 +300,22 @@ else is **adopted**: you confirm its hash. In the preview:
 
 A failed check has a code: `not-a-checkout`, `no-origin`, `untrusted-origin`, `tag-missing`, `tag-not-on-main`, `head-not-at-tag`, `tree-dirty` (a changed, extra
 or ignored file, or Windows line ends) or `manifest-mismatch`.
+
+**A pack from `Dodd-Zone` says `tree-dirty` on Windows, and you changed nothing:** earlier versions of Dodd wrote its files with Windows line endings.
+The pack's next update repairs that. Only if you have already confirmed its hash with `--adopt` do updates leave it alone. Then write its files
+again: `git status` in the pack's folder must show no changed file, because the second command deletes your own changes.
+
+```sh
+git -c core.autocrlf=false rm --cached -r -q .
+git -c core.autocrlf=false -c core.eol=lf reset --hard -q
+```
+
+After that, `dodd packs lock` pins it as a release, and updates move it again.
+
+If the update itself says `tree-dirty`, an earlier one that failed left its folder behind. `node <core>/ops/scripts/versions.mjs gc --ws <workspace> --yes`
+removes the release folders nothing uses, with any change made in them; then update again.
+
+**For pack authors:** a file that must keep Windows line endings (`*.bat`) gets `-text` in `.gitattributes`. With `eol=crlf` the pack never counts as its release.
 
 ### Lock schema `dodd.packs.lock/2`
 

@@ -50,6 +50,7 @@ export const SELF_PROTECTED = [
   'apps/control-plane/e2e/part.mjs',
   'apps/control-plane/e2e/lib/chosen.mjs',
   'apps/control-plane/e2e/lib/shard.mjs',
+  'apps/control-plane/e2e/lib/pieces.mjs',
   'ops/scripts/lib/ci-commands.mjs',
   'ops/scripts/lib/path-map-lint.mjs',
   'ops/scripts/lib/workflow-lint.mjs',

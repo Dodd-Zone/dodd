@@ -102,7 +102,7 @@ function whyRelated({ from, type, note }: ProjectRelationship, key: string): str
 /** The knowledge service has one code for several files, and which one it means stands only in its words. These are the ones that don't name the
  *  file; the others pass as they are, because a guess would send the reader to a file that is fine. */
 const FILES: [says: RegExp, file: string][] = [
-  [/^(project-context\.yaml must|Project metadata must|An alias may not|Source IDs must|exceptProjects applies|A primary source must|Relationships must)/, "project-context.yaml can't be opened, is damaged, or names a project that doesn't exist."],
+  [/^(project-context\.yaml must|An alias may not|Source IDs must|exceptProjects applies|A primary source must|Relationships must)/, "project-context.yaml can't be opened, is damaged, or names a project that doesn't exist."],
   [/^The private machine registry/, ".dodd/machine.yaml can't be opened or is damaged."],
   [/^The workspace content visibility policy/, "dodd.config.yaml can't be opened or is damaged."],
   [/^Task project settings/, "content/tasks/settings.yaml can't be opened or is damaged."],

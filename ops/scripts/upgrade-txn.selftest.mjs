@@ -62,6 +62,8 @@ if (!partArg) {
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
 }
 const want = (p) => partArg === 'all' || partArg === p;
+// Part 2 pins packs as releases, which needs their exact bytes: it runs with the default of Git for Windows on every system.
+if (partArg === '2') Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' });
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `dodd-upgrade-txn-${partArg}-`)));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -147,6 +149,8 @@ try {
   initRepo(coreSrc);
   release(coreSrc, initCore);
   put(packSrc, 'modules/pm/dodd.module.yaml', 'name: pm\n');
+  const namedFile = 'modules/pm/\u0576\u0577\u0578\u0582\u0574 1.md'; // Armenian, with a space
+  put(packSrc, namedFile, 'note\n');
   initRepo(packSrc);
   release(packSrc, initPack, { 'dodd.pack.yaml': manifest(initPack) });
   const repos = {};
@@ -332,6 +336,20 @@ try {
   });
   const pl = plan();
   check('the plan lists the pin that follows its pack', pl.lock?.changes?.[0]?.id === 'fixture-pack' && pl.lock.changes[0].from === '0.4.0' && pl.lock.changes[0].to === '0.5.0', JSON.stringify(pl.lock ?? pl));
+  const ownFile = path.join(repos.p.link, 'modules', 'pm', 'dodd.module.yaml');
+  const released = fs.readFileSync(ownFile);
+  fs.appendFileSync(ownFile, '# my own line\n');
+  fs.appendFileSync(path.join(repos.p.link, namedFile), 'my own line\n');
+  const ownPlan = plan();
+  fs.writeFileSync(path.join(repos.p.link, namedFile), 'note\n');
+  // Checked out with CRLF by an earlier version, and Git no longer converts: every file looks changed, none is.
+  fs.writeFileSync(ownFile, released.toString().replaceAll('\n', '\r\n'));
+  const crlfPlan = JSON.parse(up(['--check', '--json'], { GIT_CONFIG_VALUE_0: 'false' }).stdout);
+  const looksChanged = git(repos.p.link, '-c', 'core.autocrlf=false', 'status', '--porcelain', '--untracked-files=no');
+  fs.writeFileSync(ownFile, released);
+  check('a pack folder that differs only in its line endings is not called changed', looksChanged.includes('dodd.module.yaml') && crlfPlan.packs?.length > 0 && crlfPlan.warnings?.length === 0, JSON.stringify([looksChanged, crlfPlan.warnings]));
+  check('the plan names the changed files of a pack as they are called and says to copy them out, and says nothing when none is changed',
+    ownPlan.warnings?.some((w) => w.startsWith(`you changed files of pack p (modules/pm/dodd.module.yaml, ${namedFile}): your changes are not in 0.5.0. Copy them out of `) && w.endsWith('p@0.4.0: a later update removes that folder')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
   const cfgFile = path.join(ws, 'dodd.config.yaml');
   const cfgBefore = fs.readFileSync(cfgFile, 'utf8');
   fs.writeFileSync(cfgFile, `launch:\n  strategy: pl\n${cfgBefore}`);

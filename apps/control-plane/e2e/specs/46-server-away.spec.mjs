@@ -77,8 +77,9 @@ const otherBuild = async (page) => {
   assert.ok(buildId, "the build has a name");
   await page.route((at) => at.pathname === "/api/health" || at.searchParams.has("_rsc"), async (r) => {
     const answer = await r.fetch().catch(() => null);
-    if (!answer) return r.abort();
-    await r.fulfill({ response: answer, body: (await answer.text()).replaceAll(buildId, "another-build") }).catch(() => {});
+    const body = await answer?.text().catch(() => null);
+    if (body == null) return r.abort().catch(() => {}); // the server is away, or the page is gone
+    await r.fulfill({ response: answer, body: body.replaceAll(buildId, "another-build") }).catch(() => {});
   });
 };
 /** The pages that the browser itself has loaded since. */

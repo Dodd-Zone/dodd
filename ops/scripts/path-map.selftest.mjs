@@ -43,7 +43,7 @@ for (const [file, want] of Object.entries({
   'docs-extra/x.md': everyGroup, 'packages.json': everyGroup, 'apps/other/README.md': everyGroup, // no rule names them
 })) check(`${file} selects: ${want || 'nothing'}`, selectGroups([file]).groups.join(' ') === want, selectGroups([file]));
 // The files of the dashboard that decide which tests run select every group: a mistake in them would leave tests out unseen.
-const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs'];
+const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
 check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === everyGroup));
 
 // --- the loader fails closed
@@ -167,7 +167,7 @@ check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary
 const ALL = CI_GROUPS.join(' ');
 // One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
-  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/lib/ci-tests.mjs', 'ops/scripts/lib/ci-skip.mjs', 'apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
+  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/lib/ci-tests.mjs', 'ops/scripts/lib/ci-skip.mjs', 'apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
   'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/council-scan.mjs', 'ops/scripts/lib/review-gate.mjs', 'ops/scripts/lib/pr-objects.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });

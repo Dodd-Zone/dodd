@@ -36,7 +36,7 @@ async function testsToLeaveOut(changed) {
     const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
     // A deleted file still has users: it stays in the graph, without a text.
     const graph = repoGraph({ files: [...new Set([...tracked, ...changed])], read: readFrom(cwd) });
-    const tests = listTests({ graph, suites: await runnerSuites() });
+    const tests = listTests({ graph, suites: await runnerSuites(cwd) });
     const r = affectedTests({ graph, tests, changed, nearest: process.env.TARGET !== 'main' }); // a pull request into main is a release
     console.log(r.everything ? `ci-select: every test, because ${r.everything}` : `ci-select: ${r.run.length} of ${r.run.length + r.skip.length} tests can be affected and are near${r.far.length ? `, ${r.far.length} more only in the merge queue` : ''} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
     for (const [name, file] of Object.entries(r.why)) console.log(`  ${name}  <-  ${file}`);

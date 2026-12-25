@@ -42,7 +42,7 @@ Each handler runs `node <core>/plugins/dodd/hooks/codex-hook.mjs <mode> --ws <wo
 
 | Event | Mode | Limit | What it does |
 | --- | --- | --- | --- |
-| SessionStart | `session-start` | 10 s | Lessons that always apply, the session's id, other live sessions in the repository; after a compaction, the name of the checkpoint |
+| SessionStart | `session-start` | 10 s | Lessons that always apply, the session's id, other live sessions in the repository, that Dodd is off when it is; after a compaction, the name of the checkpoint |
 | UserPromptSubmit | `prompt` | 10 s | Lessons for the prompt, notices, model advice |
 | PreToolUse | `tool` | 15 s | Shell, `apply_patch` and MCP tools: the git guard, then lessons and guards |
 | PreCompact | `precompact` | 10 s | Session facts |

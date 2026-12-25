@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { MACHINE_FILE, ProjectRegistryError, readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
+import { MACHINE_FILE, ProjectRegistryError, readMachineRegistry, readProjectDocuments, writeMachineRegistry, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
+import { readConversionInputs } from "./conversion-inputs.ts";
 import { createProjectContextService } from "./index.ts";
 
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -41,8 +42,8 @@ try {
   assert.deepEqual(snap.unknownKeys, ["futureSection"], "the unknown top-level key is reported");
   assert.deepEqual(snap.registry.packOverrides, { acme: { enabled: false } }, "known keys are read as before");
   assert.deepEqual(snap.registry.futureSection, { mode: "strict", list: [1, 2] }, "and the unknown key is carried, unchanged");
-  assert.equal(logged.length, 1, `one log line per key per process: ${logged.join(" | ")}`);
-  assert.match(logged[0], /ignoring unknown top-level key 'futureSection'/);
+  assert.equal(logged.length, 1, `one log line per process: ${logged.join(" | ")}`);
+  assert.match(logged[0], /ignoring 1 unknown top-level key /);
 
   // A write (the pack switch's: read, change one known key, write) keeps it.
   const next = structuredClone(snap.registry);
@@ -80,6 +81,51 @@ try {
   put("version: 1\n__proto__: { polluted: true }\n");
   readMachineRegistry(root);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
+
+  // Clear messages for odd files, from the readers and the edit. In a process of its own, so that all output is seen.
+  const project = path.join(root, "content", "projects", "sample", "project.yaml");
+  fs.mkdirSync(path.dirname(project), { recursive: true });
+  fs.writeFileSync(project, "version: 1\nkey: APP\nname: Sample\ncustom:\n  ? [made-up-value]\n  : 1\n  a: !made-up made-up-value\n");
+  put("version: 1\n? [made-up-value]\n: 1\nmade-up-value and more: 1\nfutureSection: 1\n");
+  const url = (target: string) => JSON.stringify(new URL(target, import.meta.url).href);
+  const reader = path.join(root, "read.mjs");
+  fs.writeFileSync(reader, `import { readMachineRegistry, readProjectDocuments, updateProjectMetadata, writeMachineRegistry } from ${url("../../core-lib/src/project-identity.ts")};
+import { readConversionInputs } from ${url("./conversion-inputs.ts")};
+const root = ${JSON.stringify(root)};
+const { canonical } = readProjectDocuments(root);
+updateProjectMetadata(root, "APP", { name: "Other" }, canonical[0].revision);
+const machine = readMachineRegistry(root);
+writeMachineRegistry(root, { version: 1, packOverrides: { acme: { enabled: false } } }, machine.revision);
+readConversionInputs(root);
+console.log("all read");
+`);
+  const quiet = spawnSync(process.execPath, ["--import", "tsx", reader], { cwd: path.join(core, "packages", "project-context"), encoding: "utf8", timeout: 120_000 });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.match(quiet.stdout, /all read/);
+  assert.doesNotMatch(quiet.stdout + quiet.stderr, /made-up-value/);
+  assert.match(quiet.stderr, /ignoring 3 unknown top-level keys /);
+  assert.deepEqual([...createProjectContextService({ workspaceRoot: root }).validate().machineUnknownKeys].sort(),
+    ["a name that isn't plain", "a name that isn't plain", "futureSection"]);
+  fs.rmSync(path.join(root, "content", "projects"), { recursive: true });
+
+  // Validate and the conversion preview follow the one rule for names.
+  const long = "abc_" + "Ab1".repeat(12), run = "abcdefMADEUP1234567890abcdef";
+  put(`version: 1\n${long}: 1\n${run}: 1\nfutureSection: 1\n`);
+  assert.deepEqual(createProjectContextService({ workspaceRoot: root }).validate().machineUnknownKeys.filter((key) => key !== "a name that isn't plain"), ["futureSection"]);
+  const preview = JSON.stringify(readConversionInputs(root).retained);
+  assert.ok(preview.includes("futureSection") && !preview.includes(long) && !preview.includes(run), preview);
+
+  // A damaged file is named with the line of the mistake.
+  put("version: 1\nprojects: [\n");
+  assert.throws(() => createProjectContextService({ workspaceRoot: root }).validate(), /private machine registry \(\.dodd\/machine\.yaml, line \d+\)/);
+  put("version: 1\n");
+  fs.mkdirSync(path.dirname(project), { recursive: true });
+  fs.writeFileSync(project, "version: 1\nkey: APP\nkey: APP\n");
+  assert.throws(() => readProjectDocuments(root), /^ProjectRegistryError: Project manifest content\/projects\/sample\/project\.yaml is invalid \(line 3\)\.$/);
+  const found: InvalidProjectManifest[] = [];
+  readProjectDocuments(root, (m) => found.push(m));
+  assert.equal(found[0]?.line, 3);
+  fs.rmSync(path.join(root, "content", "projects"), { recursive: true });
 
   // The validate command (doctor's source) reports the unknown keys, by name only, and still passes.
   put("version: 1\nfutureSection: 1\nanotherNewKey: 2\n");

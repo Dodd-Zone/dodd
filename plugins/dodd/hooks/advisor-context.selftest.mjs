@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { authorPattern, catalogProblems, defaultCatalog, mergeCatalog } from "../../../packages/core-lib/src/models.mjs";
-import { familyOfAuthor, globToRegExp, parseTaskFrontmatter, reviewAuthor, riskContext } from "./advisor-context.mjs";
+import { familyOfAuthor, globToRegExp, parseTaskFrontmatter, reviewAuthor, riskContext, taskContext } from "./advisor-context.mjs";
 import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-advisor-ctx-")));
@@ -28,6 +28,11 @@ try {
   fs.mkdirSync(projectDir, { recursive: true });
   fs.writeFileSync(path.join(projectDir, "project.yaml"), "project: SAMPLE\nrepos:\n  - name: app\n    review:\n      high-risk:\n        - \"sensitive/**\"\n");
   check("riskContext reads high-risk globs from project configuration", riskContext(ws, "edit sensitive/config.ts")?.tier === "T4");
+
+  fs.mkdirSync(path.join(ws, "content", "tasks"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "content", "tasks", "T-0002-one-label.md"), "---\nid: T-0002\nlabels: Urgent\n---\nx\n");
+  const labels = taskContext(ws, "do T-0002")?.labels;
+  check("taskContext: one label without a list is a list of one", labels?.length === 1 && labels[0] === "urgent", labels);
 
   // 3. reviewAuthor when a presence file is corrupt
   const presDir = path.join(ws, ".dodd", "presence");

@@ -817,7 +817,9 @@ flow("versions.switch-elsewhere", desktop, async ({ page, go }) => {
     await mark(page);
     writeOff(ws, "notes");
     await page.waitForTimeout(1100); // the clock of an answer counts whole seconds
-    await press(button(page, "Check for releases")); // reads the page again
+    // Reads the page again, and that before the check is started. The start must have its answer from here before this window closes: one
+    // that is still held then can reach the dashboard, and a real check writes over the file of the next test.
+    await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/jobs/release-check/trigger")), press(button(page, "Check for releases"))]);
     await eventually(async () => assert.equal(await it.isChecked(), true), { timeout: 20_000 });
     assert.doesNotMatch(await said(page, "worktrees"), /Turned off|Off/);
     assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");
