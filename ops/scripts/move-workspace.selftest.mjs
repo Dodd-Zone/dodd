@@ -88,7 +88,7 @@ try {
   const th = path.join(codex, 'thread_history_1.sqlite');
   fs.mkdirSync(codex, { recursive: true });
   {
-    const db = await openSqlite(th, { core: CORE });
+    const db = await openSqlite(th);
     db.run('create table thread_history_projection_state (thread_id text primary key, next_rollout_byte_offset integer not null, next_rollout_ordinal integer not null)');
     db.run('create table thread_items (thread_id text not null, turn_id text not null, item_id text not null, rollout_ordinal integer not null, created_at_ms integer not null, item_json text not null)');
     db.run('insert into thread_history_projection_state values (?, ?, 3)', id1, size1);
@@ -158,7 +158,7 @@ try {
   check('Codex: the session file keeps its byte length (thread history offsets stay valid)', bytes(r1) === size1, `${bytes(r1)} vs ${size1}`);
   check('Codex: a file an earlier move shortened gets its bytes back', bytes(r2) === size2 + 2 && JSON.parse(read(r2).split('\n')[0]).payload.cwd === newWs, `${bytes(r2)} vs ${size2 + 2}`);
   {
-    const db = await openSqlite(th, { readonly: true, core: CORE });
+    const db = await openSqlite(th, { readonly: true });
     const item = JSON.parse(db.get('select item_json v from thread_items').v);
     db.close();
     check('Codex thread history: cwd and changed-file paths follow, the text does not', item.cwd === newWs && item.changes[0].path === `${newWs}\\CLAUDE.md` && item.text.includes(oldWs), JSON.stringify(item));

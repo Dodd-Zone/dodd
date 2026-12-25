@@ -157,20 +157,6 @@ export function linkTarget(link) {
 
 // ------------------------------------------------------------------ leases
 
-/**
- * Record that this process runs from a version folder (the Dodd MCP server does, at start).
- * GC keeps a version folder while a live process has a lease on it. Returns a remover.
- */
-export function writeLease(codeRoot, { kind = 'process', pid = process.pid } = {}) {
-  const root = rootOf(codeRoot);
-  if (!root) return () => {};
-  const dir = path.join(root, LEASES);
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${pid}.json`);
-  fs.writeFileSync(file, JSON.stringify({ pid, kind, dir: real(codeRoot), startedAt: new Date().toISOString() }) + '\n');
-  return () => fs.rmSync(file, { force: true });
-}
-
 const alive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -449,10 +435,6 @@ export function inspectArtifactFolder(dir, { sha256 = null, manifestSha256 = nul
   try { manifest = readManifest(dir); } catch { return { problems: [`${MANIFEST_FILE} unreadable`] }; }
   if (revision && manifest?.commit !== revision) return { problems: ['its manifest names another revision than the one recorded'] };
   return inspectInstalled(dir, manifest, rc.manifestSha256, rc);
-}
-
-export function artifactFolderProblems(dir, pins) {
-  return inspectArtifactFolder(dir, pins).problems;
 }
 
 /** Changed release folders --reextract set aside and could not remove or put back: versions/.<name>@<version>.changed-*. */
