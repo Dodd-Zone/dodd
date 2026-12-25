@@ -5,13 +5,8 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { decisionExamples } from './examples/decisions.tsx';
 import { AppliedConfirmation, DecisionBar, DECISION_STATES, NOTHING_TYPED, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
 import { textInMarkup } from './markup-text.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, [], ' '] as never[];
 
 test('examples: each one renders, and no name is used twice', () => {
@@ -116,5 +111,3 @@ test('Applied confirmation: its place for words is there before the words; a que
   assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, action: 'Back' })), 'SavedNext · 2 waiting');
   assert.equal(textInMarkup(applied({ already: true, waiting: 2, onNext: () => {}, action: 'See it' })), 'SavedNext · 2 waitingSee it');
 });
-
-console.log(`${passed} tests passed`);
