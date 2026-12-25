@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRootFrom } from "@dodd/core-lib";
@@ -133,6 +133,29 @@ writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo
 check("a job with a longer limit still holds the lock after 61 minutes", isHeld(lockPath) && acquireLock(lockPath, "second") === false && clearStaleLock(lockPath) === null && readLock(lockPath)?.label === "long");
 writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo(101), label: "long", limitMs: 100 * 60_000 }), "utf8");
 check("...and loses it once its own limit is over", acquireLock(lockPath, "second") === true && readLock(lockPath)?.label === "second");
+releaseLock(lockPath);
+// Two processes at one lock: the file is there an instant before its content, and two who see the same dead lock must not both get it.
+const aged = (path: string, ms: number) => utimesSync(path, new Date(Date.now() - ms), new Date(Date.now() - ms));
+writeFileSync(lockPath, "");
+check("a lock whose holder is just writing it stays", acquireLock(lockPath, "second") === false && readFileSync(lockPath, "utf8") === "");
+aged(lockPath, 60_000);
+check("one that was never written, on a full disk, is given up after a while", acquireLock(lockPath, "second") === true && readLock(lockPath)?.label === "second");
+releaseLock(lockPath);
+const ghost = JSON.stringify({ pid: 999999, startedAt: minutesAgo(1), label: "ghost" });
+writeFileSync(lockPath, ghost);
+writeFileSync(`${lockPath}.takeover.lock`, "");
+check("while another process takes a dead lock over, nobody else does", acquireLock(lockPath, "second") === false && clearStaleLock(lockPath) === null && readFileSync(lockPath, "utf8") === ghost);
+aged(`${lockPath}.takeover.lock`, 5 * 60_000);
+check("a takeover that was killed doesn't block the lock for good", acquireLock(lockPath, "second") === true && !existsSync(`${lockPath}.takeover.lock`));
+releaseLock(lockPath);
+writeFileSync(lockPath, ghost);
+writeFileSync(`${lockPath}.takeover.lock`, "");
+aged(`${lockPath}.takeover.lock`, -86_400_000);
+check("...nor one from before the clock was put back", acquireLock(lockPath, "second") === true);
+releaseLock(lockPath);
+writeFileSync(lockPath, "");
+aged(lockPath, -86_400_000);
+check("...nor an empty lock from then", acquireLock(lockPath, "second") === true);
 releaseLock(lockPath);
 rmSync(lockDir, { recursive: true, force: true });
 
@@ -275,6 +298,38 @@ for (const reason of ["timeout", "abort"] as const) await checkDescendant(reason
   if (process.platform !== "win32") check("the run says that it timed out and that a process may still be running", /^timed out.*may still run/.test(interpretSpawnResult(left).error ?? ""), interpretSpawnResult(left).error);
   const helper = Number(left.stdout);
   if (helper > 0 && alive(helper)) process.kill(helper, "SIGKILL");
+}
+
+// A killed scheduler can't end its job any more: whoever takes its lock over does. On Windows the job ends with the scheduler.
+if (process.platform !== "win32") {
+  const lock = join(smokeDir, "killed", "jobs.lock");
+  const scheduler = join(smokeDir, "scheduler.mjs");
+  writeFileSync(scheduler, `
+    const { acquireLock, noteChild } = await import(${JSON.stringify(new URL("./lock.ts", import.meta.url).href)});
+    const { spawnCapture } = await import(${JSON.stringify(new URL("./run.ts", import.meta.url).href)});
+    acquireLock(process.argv[2], "long");
+    await spawnCapture(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { onSpawn: (pid) => noteChild(process.argv[2], pid) });`);
+  const killScheduler = async () => {
+    const run = childProcess.spawn(process.execPath, ["--import", "tsx", scheduler, lock], { stdio: "ignore" });
+    const gone = new Promise((resolve) => run.once("exit", resolve));
+    for (let i = 0; i < 400 && !readLock(lock)?.child; i++) await delay(25);
+    run.kill("SIGKILL");
+    await gone;
+    return readLock(lock)?.child ?? { pid: 0, startMs: 0 };
+  };
+  const ended = async (pid: number) => { for (let i = 0; i < 80 && alive(pid); i++) await delay(25); return !alive(pid); };
+  const left = await killScheduler();
+  check("a job outlives its killed scheduler", left.pid > 0 && alive(left.pid));
+  check("the next start ends it", clearStaleLock(lock)?.label === "long" && await ended(left.pid));
+  const other = await killScheduler();
+  writeFileSync(lock, JSON.stringify({ ...readLock(lock), child: { ...other, startMs: other.startMs - 60_000 } }));
+  check("a process that only has the same number is left alone", acquireLock(lock, "next") && !(await ended(other.pid)));
+  process.kill(other.pid, "SIGKILL");
+  releaseLock(lock);
+  const working = await killScheduler();
+  writeFileSync(lock, JSON.stringify({ ...readLock(lock), pid: process.pid, startedAt: minutesAgo(24 * 60) }));
+  check("the job of a holder whose number is alive isn't ended", working.pid > 0 && clearStaleLock(lock, undefined, { verifyHolder: true }) !== null && !(await ended(working.pid)));
+  if (working.pid > 0 && alive(working.pid)) process.kill(working.pid, "SIGKILL");
 }
 
 // A job that prints without end: what is kept has a limit, or the text outgrows what one string can hold and ends the scheduler.

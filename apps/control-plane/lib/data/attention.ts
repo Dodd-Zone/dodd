@@ -173,7 +173,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     // will run it again, so it is not something that needs you today.
     if (job.managedBy !== "jobs" || !job.enabled) continue;
     // Late: past its fire plus the job's grace with no run started (the
-    // scheduler's 15-minute sweep normally recovers a missed fire well inside
+    // scheduler's sweep each minute normally recovers a missed fire well inside
     // the grace, so reaching this means the recovery did not happen either).
     if (jobIsLate(job, !schedulerOff && !input.jobsPaused)) {
       items.push({

@@ -51,7 +51,7 @@ const here = (() => {
 
 /**
  * Takes away the lock of a writer that was killed. True when it is gone. Never by its age: a living writer may be slow. Two
- * who see the same dead lock could otherwise take away the new one of a third, so only the holder of `.takeover` removes it,
+ * who see the same dead lock could otherwise take away the new one of a third, so only the holder of `.takeover.lock` removes it,
  * and looks once more first: nobody else touches a dead writer's lock.
  */
 function dropDeadLock(lock) {
@@ -60,7 +60,7 @@ function dropDeadLock(lock) {
     if (!here || on !== here || !Number.isInteger(pid) || pid <= 0) return false;
     try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; }
   };
-  const turn = `${lock}.takeover`;
+  const turn = `${lock}.takeover.lock`;
   let fd;
   try {
     if (!dead()) return false;
@@ -87,7 +87,7 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
       // ("delete pending"), not EEXIST: that is also "someone holds it", so wait.
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
       if (dropDeadLock(lock)) continue;
-      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock, and a ${path.basename(lock)}.takeover beside it`), { code: "QUEUE_LOCKED" });
+      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock, and a ${path.basename(lock)}.takeover.lock beside it`), { code: "QUEUE_LOCKED" });
       Atomics.wait(sleeper, 0, 0, 25);
       continue;
     }

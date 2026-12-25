@@ -12,4 +12,4 @@ summary: "One stuck or killed run no longer stops all scheduled jobs."
   a heartbeat that couldn't be written leaves no temporary file in `.dodd/run`.
 - `lessons-intake` and `proposals-intake` failed every night after one was killed, until somebody deleted `queue.json.lock`.
   The next run takes the lock of a dead process away. A lock that an older version left, or whose process number now belongs to another
-  program, still has to be deleted by hand, and so has a `queue.json.lock.takeover` beside it.
+  program, still has to be deleted by hand, and so has a `queue.json.lock.takeover.lock` beside it.
