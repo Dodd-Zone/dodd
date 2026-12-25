@@ -79,6 +79,7 @@ test("a spec that runs in pieces has no test beside them (it would run in every 
     const taken = [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"node:test"/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean));
     assert.deepEqual(taken.filter((s) => !["after", "before"].includes(s)), [], `${name}: take describe and test from ../lib/pieces.mjs`);
     assert.doesNotMatch(text, /server: "rw"/, `${name}: two pieces would write on the shared dashboard at the same time`);
+    if (!text.includes("startDashboard(")) assert.doesNotMatch(text, /["'`]\/page-kit-record/, `${name}: the server keeps what is changed in these records, so two pieces would count the changes of each other`);
     assert.doesNotMatch(text, /lib\/examples\.mjs/, `${name}: check() of examples.mjs is a test of node:test`);
   }
 });

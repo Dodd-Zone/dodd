@@ -10,7 +10,7 @@
  * Several figures: the file runs in that many pieces (pieces.mjs), and these are their seconds. No part of the suite can end before its
  * longest file, so scripts/e2e-shard.selftest.mjs asks for pieces, about 50 s each, where a file takes more than 90 s. To cut one, write
  * its seconds divided by the pieces, as many times as there are pieces. Each step must then do without the ones before it, and a file that
- * writes on the shared dashboard (server "rw") stays whole.
+ * writes on a shared dashboard stays whole: server "rw", and the example of the page kit, whose records live in the memory of "ro".
  */
 export const SECONDS = {
   "38-review-list": [71, 36, 43, 31, 70, 34, 43],
@@ -28,7 +28,7 @@ export const SECONDS = {
   "30-tasks-list": [34, 68],
   "38-review-round": [62, 33],
   "37-library-list": [56, 34],
-  "31-page-kit-record": [58, 28],
+  "31-page-kit-record": 83,
   "32-inbox-list": [46, 40],
   "12-inbound": 78,
   "34-lessons-list": [33, 43],
