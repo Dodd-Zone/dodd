@@ -30,7 +30,8 @@ export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Prom
     try {
       return await save(before && before.updated > shown.updated ? before : shown);
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409 && err.current)) throw err;
+      // A file that can't be read gives a stand-in (`broken`): it is no version of the task, and nothing is saved over it or from it.
+      if (!(err instanceof ApiError && err.status === 409 && err.current) || err.current.broken) throw err;
       newest.set(shown.id, err.current);
       return await save(err.current);
     }

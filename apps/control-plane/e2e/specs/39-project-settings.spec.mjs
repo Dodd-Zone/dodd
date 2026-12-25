@@ -240,6 +240,8 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   // Only once the save is sent: a reading of the page would say it before the press.
   await page.route("**/api/projects/ORBIT/settings", (route) => { put(ORBIT, read(ORBIT).replace("My words", "Words of an agent")); return route.continue(); }, { times: 1 });
   await press(page, "Save changes");
+  // The line can say it while the save is still on its way: the page's next reading may arrive before the save is done, and only then are the two buttons there.
+  await eventually(async () => assert.equal(await button(page, "Discard mine").count(), 1, "the save is done, and the bar asks"));
   await says(bar(page), /The description is now “Words of an agent”/);
   assert.match(read(ORBIT), /Words of an agent/);
   const theirs = form(page).locator("pre").getByText("Words of an agent");
