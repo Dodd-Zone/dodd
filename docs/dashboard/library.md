@@ -4,7 +4,7 @@ The Library lists every document of the workspace on the page kit, **what change
 its type, title, project and how long ago its file changed. A session without a project of its own shows that of its
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
-when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
+when a document or a name in the task settings changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
 destination's tabs (Library, Lessons, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the

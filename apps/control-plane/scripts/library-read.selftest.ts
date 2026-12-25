@@ -163,6 +163,11 @@ test("the event stream says that a document changed", async () => {
   fs.writeFileSync(at("inbox/other.txt"), "not a document");
   put("inbox/2026-12-06-new.md", "type: inbox\ntitle: New");
   assert.match(await next(), /^data: \d+\n\n$/);
+  // The task settings say how a status is called.
+  const settings = fs.readFileSync(at("tasks/settings.yaml"), "utf8");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  fs.writeFileSync(at("tasks/settings.yaml"), settings.replace("In my hands", "In work"));
+  assert.match(await next(), /^data: \d+\n\n$/);
   stop.abort();
   assert.equal((await reader.read()).done, true);
 });

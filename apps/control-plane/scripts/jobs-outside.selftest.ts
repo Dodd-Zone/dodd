@@ -31,6 +31,7 @@ test("the rows of the tools", () => {
   assert.deepEqual(outside.map((r) => [r.tool, r.id, r.name]), [["claude-code", "claude-code:brief", "brief"], ["codex", "codex:nightly", "Nightly triage"], ["codex", "codex:blank", "blank"]], "in the order of the groups");
   assert.deepEqual(unread, [{ tool: "codex", reason: "A schedule of Codex isn't in a form Dodd knows." }]);
   assert.deepEqual(outsideRows({ tools: [tool("t3", "unreadable", [], " "), tool("codex", "unreadable")] }).unread.map((u) => u.reason), ["The reason is not known.", "The reason is not known."]);
+  assert.deepEqual(outsideRows({ tools: [{ ...tool("codex", "unreadable", [], "A prompt."), whole: true }] }).unread, [{ tool: "codex", reason: "A prompt.", whole: true }]);
   assert.deepEqual(outsideRows({ tools: [] }), { outside: [], unread: [] });
   assert.deepEqual(allUnread("No.").unread.map((u) => u.tool), ["claude-code", "codex", "t3"]);
   assert.deepEqual([outside[0]!, { name: "a job of Dodd" }].map(isOutside), [true, false]);
@@ -40,6 +41,7 @@ test("the rows of the tools", () => {
 test("a number is never 0 where a tool can't be read", () => {
   assert.deepEqual([groupCount(2, false), groupCount(2, true), groupCount(0, true)], [{ count: 2, atLeast: false }, { count: 2, atLeast: true }, { count: null, atLeast: true }]);
   assert.equal(unreadWords({ tool: "t3", reason: "It is locked." }), "More may be scheduled in T3 Code than is shown here. It is locked.");
+  assert.equal(unreadWords({ tool: "codex", reason: "A prompt of Codex can't be read.", whole: true }), "A prompt of Codex can't be read. All that is scheduled in Codex is shown here.");
 });
 
 test("when it runs, in words", () => {
@@ -48,6 +50,7 @@ test("when it runs, in words", () => {
   assert.deepEqual([when({ zone: "Asia/Yerevan" }), when({ zone: "Asia/Dubai" }), when({ zone: "Europe/Paris" }), when({ zone: "Mars/Base" })], ["Daily at 07:00", "Daily at 07:00", "Daily at 07:00 (Europe/Paris)", "Daily at 07:00 (Mars/Base)"], "a zone is named where its clock differs");
   assert.equal(when({ words: "Every 30 minutes", zone: "Europe/Paris" }), "Every 30 minutes", "no time of the day");
   assert.deepEqual(["Europe/Paris", "Asia/Kolkata", "Asia/Kathmandu", "Mars/Base"].map((zone) => when({ words: "Every hour at :05", zone })), ["Every hour at :05", "Every hour at :05 (Asia/Kolkata)", "Every hour at :05 (Asia/Kathmandu)", "Every hour at :05 (Mars/Base)"], "the same minute, but not half an hour off");
+  assert.deepEqual(["Asia/Dubai", "Europe/Paris"].map((zone) => when({ words: "Every hour at :05 on Mon, Fri", zone })), ["Every hour at :05 on Mon, Fri", "Every hour at :05 on Mon, Fri (Europe/Paris)"], "its days begin at another hour");
   assert.deepEqual([when({ words: "Once on 5 Jan", on: false }), when({ words: "Custom schedule", on: false })], ["Once on 5 Jan", "Custom schedule"]);
   const next = (nextRun: string | null, on = true) => outsideNext({ on, nextRun }, NOW);
   assert.deepEqual([next("2026-12-25T03:00:00Z"), next("2026-12-24T09:00:00Z"), next(null), next("soon"), next("2026-12-25T03:00:00Z", false)], [Date.parse("2026-12-25T03:00:00Z"), "due now", "none known", "none known", null]);
@@ -97,6 +100,9 @@ test("a tool that can't be read says so in its own group", async () => {
   assert.deepEqual([locked.heads.slice(-3), locked.rows, locked.count], [["Scheduled in Claude Code · 2", "Scheduled in Codex · 1+", "Scheduled in T3 Code · –"], 5, "5 of 5+"]);
   assert.match(locked.text, /Scheduled in Codex · 1\+.*More may be scheduled in Codex than is shown here\. One is damaged\..*nightly.*Scheduled in T3 Code · –.*More may be scheduled in T3 Code than is shown here\. It is locked\./s);
   assert.doesNotMatch(locked.text, /Scheduled in [\w ]+ · 0/);
+  const prompt = await draw([ALL[0]!, { ...tool("codex", "unreadable", [schedule("codex:nightly")], "A prompt of Codex can't be read."), whole: true }, tool("t3", "none")]);
+  assert.deepEqual([prompt.heads.slice(-1), prompt.count], [["Scheduled in Codex · 1"], "5 of 5"], "all of them are here");
+  assert.match(prompt.text, /A prompt of Codex can't be read\. All that is scheduled in Codex is shown here\./);
   const bare = await draw([tool("claude-code", "none"), tool("codex", "none"), tool("t3", "unreadable", [], "It is locked.")], "", []);
   assert.match(bare.text, /It is locked/, "also where nothing else is there");
   assert.doesNotMatch(bare.text, /No jobs yet/);
