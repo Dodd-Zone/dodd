@@ -64,7 +64,7 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const quoted = (name: string, text: string) => `“${short(say(name, text))}”`;
   /** Also while something else is asked about: Save will replace these, too. */
   const replaces = over.filter((name) => !moved.includes(name)).map((name) => `Saving replaces the ${names[name]} ${quoted(name, typed[name]!.over!)}`);
-  useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param);
+  useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param, JSON.stringify(changed.map((name) => typed[name]!.now)));
   useKeptText(changed.length > 0 && keep !== undefined);
 
   // Somebody else may have stored the very words that are typed here. Then nothing is unsaved, and a later change is no conflict with a draft

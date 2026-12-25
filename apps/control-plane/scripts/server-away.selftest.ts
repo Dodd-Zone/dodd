@@ -36,9 +36,9 @@ void (async () => {
   const host = path.resolve(import.meta.dirname, "../components/shell/ToastHost.tsx");
   const toast = (text: string) => { const one = { text }; shown.add(one); return () => { shown.delete(one); }; };
   createRequire(import.meta.url).cache[host] = { id: host, filename: host, loaded: true, exports: { toast }, children: [], paths: [] } as unknown as NodeJS.Module;
-  const { guards } = await import("../components/shell/not-saved");
-  const { setWorking, workLeft, notAnswering } = await import("../components/page/away");
-  const { holdPages, pagePressed, untilBack } = await import("../components/page/page-asks");
+  const { guards, kept } = await import("../components/shell/not-saved");
+  const { setWorking, workLeft, notAnswering, isAway } = await import("../components/page/away");
+  const { askDashboard, holdPages, pagePressed, untilBack } = await import("../components/page/page-asks");
   let anew = 0;
   holdPages(async () => { anew++; });
 
@@ -209,6 +209,39 @@ void (async () => {
     }
   });
 
+  await test("a page that a link asked for is given up once another link or Back has led on; nobody else's read is", async () => {
+    const ROADMAPS = new URL("http://127.0.0.1:4000/roadmaps");
+    // `at`: Next asks for a page before its address is there, or after it, where the loading screen of the page stands already.
+    for (const at of ["before its address", "after it"]) for (const next of ["another link", "Back", "the same link", "a filter", "nothing"]) for (const how of ["after a wait", "after one that failed", "at once"]) {
+      const waits = how === "after a wait", other = answer(200, { buildId: "another", roles: { web: { dev: false } } });
+      fresh();
+      anew = 0;
+      let came = 0;
+      const to = at === "after it" ? new URL(location.href) : ROADMAPS;
+      pagePressed(to);
+      void (window.fetch(`${to.pathname}${to.search || "?a=1"}&_rsc=a`.replace("a=1&", ""), { headers: PAGE }) as Promise<unknown>).then(() => { came++; });
+      if (waits) {
+        await end(to.pathname, gone);
+        await end("/api/health", gone);
+      }
+      if (how === "after one that failed") {
+        await end(to.pathname, gone);
+        await end("/api/health", other);
+      }
+      if (next === "another link") pagePressed(TASKS);
+      if (next === "the same link") pagePressed(to);
+      if (next === "a filter" || next === "Back") elsewhere();
+      if (next === "Back") page.dispatchEvent(new Event("popstate"));
+      if (waits) {
+        await later();
+        await end("/api/health", other);
+      }
+      await end(to.pathname, answer());
+      const left = how !== "at once" && (next === "another link" || next === "Back");
+      assert.deepEqual([came, anew], left ? [0, 1] : [1, 0], `${at}: ${next}, ${how}`);
+    }
+  });
+
   await test("a read that is answered at once is Next's, whatever is written", async () => {
     fresh();
     const saved = write();
@@ -217,6 +250,147 @@ void (async () => {
     assert.ok(seen.answer);
     assert.deepEqual(stays, []);
     saved();
+  });
+
+  await test("what was given up, or is kept by its record, before the press holds nothing back; what is begun after it does", async () => {
+    for (const headers of [PAGE, AHEAD]) for (const begun of [false, true]) for (const what of ["given up", "kept"]) {
+      const name = `${what}, ${begun ? "and then something new" : "and nothing more"}, ${headers === AHEAD ? "read ahead" : "read at the press"}`;
+      fresh();
+      // The yes to "Discard changes" is over long before the dashboard is back.
+      const mine = { what: "a note", stays: () => false, freeUntil: Infinity };
+      const form = {};
+      if (what === "kept") kept.add(form);
+      else guards.add(mine);
+      const seen = read(headers);
+      pagePressed(TASKS);
+      await end("/tasks", gone);
+      await end("/api/health", gone);
+      mine.freeUntil = 0;
+      assert.deepEqual(messages(), [what === "kept" ? AWAY.replace(". If", ". What you typed is still here. If") : AWAY], name);
+      const more = {};
+      if (begun) kept.add(more);
+      await later();
+      await end("/api/health", HEALTH);
+      if (!begun || headers === AHEAD) await end("/tasks", answer());
+      assert.deepEqual(stays, begun ? [location.href] : [], name);
+      assert.equal(Boolean(seen.answer), !begun || headers === AHEAD, name);
+      for (const one of [form, more]) kept.delete(one);
+      guards.delete(mine);
+    }
+  });
+
+  await test("a yes is for the page that it was given for, until that has come; the next question takes it back", async () => {
+    const OTHER = new URL("http://127.0.0.1:4000/roadmaps");
+    type Mine = { what: string; stays: () => boolean; freeUntil: number; gone?: string };
+    const ask = (mine: Mine) => { mine.gone = undefined; };
+    const yes = (mine: Mine) => { ask(mine); mine.freeUntil = Infinity; };
+    for (const then of ["nothing", "Keep editing", "a yes to another link", "another link at once"]) {
+      fresh();
+      const mine: Mine = { what: "a note", stays: () => false, freeUntil: 0 };
+      guards.add(mine);
+      yes(mine);
+      const seen = read(AHEAD);
+      pagePressed(TASKS);
+      await end("/tasks", gone);
+      await end("/api/health", gone);
+      if (then === "another link at once") pagePressed(OTHER);
+      mine.freeUntil = 0;
+      if (then === "Keep editing") ask(mine);
+      if (then === "a yes to another link") { yes(mine); pagePressed(OTHER); mine.freeUntil = 0; }
+      await later();
+      await end("/api/health", HEALTH);
+      await end("/tasks", answer());
+      assert.ok(seen.answer);
+      assert.deepEqual(stays, then === "Keep editing" ? [location.href] : [], then);
+      if (then === "nothing") {
+        assert.ok(mine.freeUntil > performance.now(), "the browser doesn't ask when it loads the page");
+        // The read of the page itself begins only now, and fails once.
+        mine.freeUntil = 0;
+        const own = read(PAGE);
+        await end("/tasks", gone);
+        await end("/api/health", HEALTH);
+        await end("/tasks", answer());
+        assert.ok(own.answer, "the yes is for that one, too");
+        assert.deepEqual(stays, []);
+      } else assert.equal(mine.freeUntil, 0, `${then}: it is asked about again`);
+      guards.delete(mine);
+    }
+  });
+
+  await test("a new form on the page of before does not hold back a filter of that page", async () => {
+    fresh();
+    const seen: { answer?: unknown } = {};
+    void (window.fetch("/missions?status=done&_rsc=a", { headers: PAGE }) as Promise<unknown>).then((a) => { seen.answer = a; });
+    await end("/missions", gone);
+    await end("/api/health", gone);
+    const form = {};
+    kept.add(form);
+    await later();
+    await end("/api/health", HEALTH);
+    await end("/missions", answer());
+    assert.ok(seen.answer);
+    kept.delete(form);
+  });
+
+  await test("a read that failed before a wait has its second try after it, too", async () => {
+    fresh();
+    const seen = read(PAGE);
+    await end("/tasks", gone);
+    await end("/api/health", HEALTH);
+    await end("/tasks", gone);
+    await end("/api/health", gone);
+    await later();
+    await end("/api/health", HEALTH);
+    await end("/tasks", gone);
+    await end("/api/health", HEALTH);
+    await end("/tasks", answer());
+    assert.ok(seen.answer);
+  });
+
+  await test("a dashboard that is only slow is called that, for a minute", async () => {
+    const late = new DOMException("The operation timed out.", "TimeoutError");
+    const SLOW = "Dodd is slow to answer.";
+    fresh();
+    read(PAGE);
+    await end("/tasks", gone);
+    await end("/api/health", late);
+    assert.deepEqual(messages(), [SLOW]);
+    assert.ok(isAway(messages()[0]!));
+    await later();
+    await end("/api/health", gone);
+    assert.deepEqual(messages(), [AWAY], "now nobody is there");
+    await later();
+    await end("/api/health", late);
+    assert.deepEqual(messages(), [SLOW]);
+    for (let n = 0; n < 20; n++) {
+      await later();
+      await end("/api/health", late);
+    }
+    assert.deepEqual(messages(), [AWAY], "it hangs");
+    await later();
+    await end("/api/health", HEALTH);
+    await end("/tasks", answer());
+    assert.deepEqual(messages(), []);
+  });
+
+  await test("an answer that is an error is one, unless something in front of the dashboard gives it", async () => {
+    for (const [status, is] of [[500, "other"], [403, "other"], [502, "away"], [530, "away"]] as const) {
+      const asked = askDashboard();
+      await end("/api/health", answer(status));
+      assert.equal(await asked, is, String(status));
+    }
+  });
+
+  await test("a restart that nobody follows is over soon, also without an answer; an update can take its time", async () => {
+    for (const [words, then] of [["The dashboard is restarting.", AWAY], ["An update is running.", "An update is running."]] as const) {
+      setWorking(words, 3_600_000);
+      workLeft();
+      mock.timers.tick(119_000);
+      assert.equal(notAnswering(false), words);
+      mock.timers.tick(1_000);
+      assert.equal(notAnswering(false), then);
+      setWorking(null);
+    }
   });
 
   await test("an answer in between does not end an update", async () => {

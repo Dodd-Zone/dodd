@@ -51,12 +51,13 @@ function Due({ task, today, words }: { task: Task; today: string; words: (day: s
   const shown = next ?? now;
   /** The date that stood in the field when somebody began to type over it, for as long as the text is no date of the task. Leaving asks first then. */
   const [over, setOver] = useState<string | null>(null);
-  useLeaveGuard(over !== null ? "due date" : null, "task");
+  const [typed, setTyped] = useState(0);
+  useLeaveGuard(over !== null ? "due date" : null, "task", typed);
   const settle = () => { if (field.current?.validity.valid !== false) setOver(null); };
   const other = over !== null && over !== shown;
   const said = useSavedWords(busy ? "saving" : problem ? "failed" : "idle", next === undefined ? null : `Due: ${words(next)}`, task.id);
   return (
-    <span className="dodd-task-due" onInput={() => setOver((was) => was ?? shown)} onBlur={() => setTimeout(settle)} onKeyUp={(e) => { if (e.key === "Enter" || e.key === "Escape") settle(); }}>
+    <span className="dodd-task-due" onInput={() => { setOver((was) => was ?? shown); setTyped((n) => n + 1); }} onBlur={() => setTimeout(settle)} onKeyUp={(e) => { if (e.key === "Enter" || e.key === "Escape") settle(); }}>
       <DatePicker ref={field} label="Due" value={over ?? shown} today={today} overdue={!busy && !other && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setOver(null); choose(to, now, ...(next === undefined ? [] : [next])); }} />
       {problem ? <InlineAlert tone={problem.moved ? "warning" : "error"} text={problem.moved ? "Changed elsewhere: this is the date now" : problem.text} onRetry={problem.moved ? undefined : problem.retry} focusAfter={field} /> : other ? <InlineAlert tone="warning" text={`Changed elsewhere: the date is now ${words(shown)}. Yours takes its place.`} /> : null}
       <span className="sr-only" role="status">{said}</span>
