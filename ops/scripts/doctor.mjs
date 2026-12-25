@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
+import { gitStatusFailure } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
@@ -196,8 +197,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-    const dirty = git('status', '--porcelain');
-    if (dirty === null) bad('checkout', 'not a git checkout');
+    const dirty = git('--no-optional-locks', 'status', '--porcelain');
+    if (dirty === null) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${gitStatusFailure(CORE) ?? 'no reason given'})`);
     else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
     else ok('uncommitted changes', 'none');
     const remotes = (git('remote') || '').split('\n').filter(Boolean);
@@ -224,7 +225,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const role = ROLE;
     if (role === 'prod' && latest) {
       const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
-      if (at && !dirty) ok('pinned to a release', `v${at}`);
+      if (dirty === null) warn('pinned to a release', `not known: ${at ? `at v${at}, but ` : ''}git status failed (see checkout)`);
+      else if (at && !dirty) ok('pinned to a release', `v${at}`);
       else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
     } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
   }
@@ -882,7 +884,9 @@ section = 'Packs';
   for (const p of yaml ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
-    if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
+    const unknown = gitStatusFailure(p.dir);
+    if (unknown) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${unknown})`);
+    else if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
     else if (st.newer.length) warn(label, `${st.latest} is out (this is ${st.current}): node ops/scripts/upgrade.mjs --check`);
     else if (prodRole && (!st.atTag || st.dirty.length)) warn(label, `${st.current} but ${st.atTag ? 'with uncommitted changes' : `not at a release tag (${st.head})`}: prod takes only releases; change the pack in <org>/dev/packages/${p.name}`);
     else ok(label, `${st.current}${st.atTag ? ` (v${st.atTag})` : ''}`);
@@ -981,8 +985,11 @@ section = 'Dashboard';
     ({ ok, info, warn, skip })[h.result]('scheduler', h.detail);
   }
   if (ROLE !== 'staging') {
+    const bound = process.env.DODD_MCP_PORT_FOR?.trim();
     if (mcpInvalid) {
       bad('MCP HTTP', `invalid DODD_MCP_PORT (${rawMcp}): a decimal port from 1024 to 65535`);
+    } else if (rawMcp && parseMcpPort(rawMcp) === dashPort && (!bound || bound === String(dashPort))) {
+      bad('MCP HTTP', `two services on one port: DODD_MCP_PORT is ${dashPort}, the dashboard's own port, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
     } else if (mcpPort === null) {
       skip('MCP HTTP', `none: no MCP server runs with dashboard port ${dashPort} (DODD_MCP_PORT unset, on 38472-38475, or its own port)`);
     } else if (isManagedMcpPort(mcpPort)) {

@@ -7,8 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 import { RECEIPT_FILE, assembleArtifact, sha256File } from './lib/release-artifact.mjs';
-import { gitIn, prodBlockers } from './lib/release-flow.mjs';
+import { gitIn, installedFolder, prodBlockers } from './lib/release-flow.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
+import { releaseTagState, repoState, upgradeProblems } from './lib/releases.mjs';
 import { INSTALL_RECEIPT_SCHEMA, writeState } from './lib/versions.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-packs-'));
@@ -303,6 +304,48 @@ try {
     use('cut-pack');
     rowIs(await inspect(), 'unchecked', /pack 1: not checked \(git cannot read its \.git\)/);
   });
+  await check('the updater does not read a failed git status as no changes', () => {
+    const state = repoState(cutCore);
+    assert.match(upgradeProblems(state, '1.0.0').join(), /cut-core has uncommitted changes is not known: git status failed/);
+  });
+  await check('a git pack with a newer release and a cut index is not checked', async () => {
+    const dir = path.join(root, 'behind-pack');
+    checkout(dir, packFiles('behind', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    put(dir, 'dodd.pack.yaml', manifest('behind', '1.1.0', '>=1.0.0'));
+    commit(dir, '1.1.0');
+    git(dir, 'tag', 'v1.1.0');
+    git(dir, 'checkout', '-q', '--detach', 'v1.0.0');
+    fs.truncateSync(path.join(dir, '.git', 'index'), 10);
+    use('behind-pack');
+    rowIs(await inspect(), 'failed', /not checked: git cannot read its \.git\), installed 1\.0\.0, selected 1\.1\.0/);
+  });
+  await check('a pack with a newer release and an empty module folder is listed once', async () => {
+    const dir = path.join(root, 'hollow-behind');
+    checkout(dir, packFiles('hollow-behind', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    put(dir, 'dodd.pack.yaml', manifest('hollow-behind', '1.1.0', '>=1.0.0'));
+    commit(dir, '1.1.0');
+    git(dir, 'tag', 'v1.1.0');
+    git(dir, 'checkout', '-q', '--detach', 'v1.0.0');
+    fs.rmSync(path.join(dir, 'modules', 'access'), { recursive: true });
+    use('hollow-behind');
+    const { detail } = await inspect();
+    assert.match(detail, /pack 1:/);
+    assert.doesNotMatch(detail, /pack 2:/);
+  });
+  await check('a pack that has only a naming file and is turned off by its id is left out', async () => {
+    const dir = path.join(root, 'named-folder');
+    put(dir, 'dodd.pack.yaml', { id: 'named-off', label: 'Named' });
+    fs.mkdirSync(path.join(dir, 'modules'), { recursive: true });
+    put(ws, '.dodd/machine.yaml', { packOverrides: { optional: { enabled: false }, 'named-off': { enabled: false } } });
+    use('named-folder');
+    try {
+      assert.doesNotMatch((await inspect()).detail, /no module/);
+    } finally {
+      put(ws, '.dodd/machine.yaml', { packOverrides: { optional: { enabled: false } } });
+    }
+  });
 
   // ---------- A1: a module folder that gives no module
   /** A downloaded pack in <root>/<name>. */
@@ -359,7 +402,35 @@ try {
     const files = Object.fromEntries(Object.entries(packFiles('nested', '1.0.0', '>=1.0.0')).map(([f, d]) => [`nested/${f}`, d]));
     checkout(path.join(root, 'mono'), files);
     use('mono/nested');
+    // A file with another time than the index has: a plain `git status` writes the index anew.
+    fs.utimesSync(path.join(root, 'mono', 'nested', 'package.json'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    const index = () => fs.readFileSync(path.join(root, 'mono', '.git', 'index'));
+    const before = index();
     rowIs(await inspect(), 'ok', /pack 1: ready/);
+    assert.ok(index().equals(before), 'the check wrote the index of the pack');
+  });
+  await check('a pack that is a checkout of its own keeps its index as it was', async () => {
+    const dir = path.join(root, 'own-git');
+    checkout(dir, packFiles('own-git', '1.0.0', '>=1.0.0'));
+    use('own-git');
+    fs.utimesSync(path.join(dir, 'package.json'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    const before = fs.readFileSync(path.join(dir, '.git', 'index'));
+    rowIs(await inspect(), 'ok', /pack 1: ready/);
+    assert.ok(fs.readFileSync(path.join(dir, '.git', 'index')).equals(before), 'the check wrote the index of the pack');
+  });
+  await check('tags that git cannot list are not tags that are off main', () => {
+    const dir = path.join(root, 'unlisted');
+    checkout(dir, packFiles('unlisted', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    assert.equal(releaseTagState(dir).unread, undefined);
+    // A sort key that git does not know: `git tag` fails, and no other command does.
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'tag.sort', GIT_CONFIG_VALUE_0: 'nonsense' });
+    try {
+      assert.equal(releaseTagState(dir).unread, true);
+      assert.equal(repoState(dir).tagsUnread, true);
+    } finally {
+      for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) delete process.env[name];
+    }
   });
   await check('a receipt without its manifest digest is not accepted', async () => {
     use('healthy');
@@ -396,6 +467,31 @@ try {
       { cwd: dev, env, encoding: 'utf8', timeout: 60000 });
     assert.match(out, /NOT everything was checked: pack compatibility/);
   }));
+  await check('a link into a folder that may not be read is not called a dead link, and a status leaves the index alone', () => {
+    const shut = path.join(root, 'shut');
+    fs.mkdirSync(path.join(shut, 'target'), { recursive: true });
+    const link = path.join(root, 'link-into-shut');
+    fs.symlinkSync(path.join(shut, 'target'), link, process.platform === 'win32' ? 'junction' : 'dir');
+    const canShut = process.platform !== 'win32' && process.getuid() !== 0;
+    if (canShut) fs.chmodSync(shut, 0o000);
+    try {
+      if (canShut) assert.match(installedFolder(link).why, /may not be read \(EACCES\)/);
+    } finally {
+      if (canShut) fs.chmodSync(shut, 0o700);
+    }
+    const repo = path.join(root, 'status-repo');
+    fs.mkdirSync(repo);
+    const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'pipe' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a'), 'a');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    // A new time on a file makes a plain status refresh the index.
+    fs.utimesSync(path.join(repo, 'a'), new Date(0), new Date(0));
+    const before = fs.readFileSync(path.join(repo, '.git', 'index'));
+    assert.equal(installedFolder(repo).kind, 'git');
+    assert.ok(fs.readFileSync(path.join(repo, '.git', 'index')).equals(before), 'git status wrote the index');
+  });
   fs.unlinkSync(prodCore);
   assert.deepEqual(failures, [], 'downloaded release cases');
   log('Release pack preflight passed');

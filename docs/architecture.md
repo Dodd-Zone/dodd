@@ -207,8 +207,9 @@ proven by the stale record's token and the creation time (on Windows an orphan i
 by its recorded parent pid), before it starts a new one. A service still running from an
 earlier unsupervised start is left alone and gets no role. While a supervisor owns the workspace, `pack-services.mjs
 start` (used by `dodd update`) starts nothing and reports each service as
-`supervised`; `prepare` and `stop` are unchanged. Known limits: `start` reports `supervised` even for a
-service the supervisor has no role for (one refused or failed), and `list` shows a supervised
+`supervised` when the supervisor has a role for it that is starting, ready or waiting to restart, as
+`not-started-yet` while the role waits its turn, and else as `not-running` with what to do; `prepare` and `stop`
+are unchanged. Known limits: `list` shows a supervised
 service as `stopped` (it reads only the detached services' records); roles start one after
 another, so a slow `prepare` delays the services after it.
 

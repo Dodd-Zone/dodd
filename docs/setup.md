@@ -316,6 +316,20 @@ a git repository, add this `.gitignore` before the first commit:
 
 ## 4. Optional: a pack
 
+A catalog pack has an installer. It needs git and the
+[versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout), which every
+installed release has:
+
+```bash
+dodd packs install <id>     # for example: github
+```
+
+It installs the pack's release and adds its modules folder to `moduleRoots`; then do steps 4 and 5
+below. A release checkout you already have is registered with `dodd packs add <path>`. A pack from
+another repository is looked at and trusted first ([modules-and-packs.md](modules-and-packs.md)).
+
+By hand (a source install outside that layout, or a pack you are writing):
+
 1. Clone or copy the pack into the org folder's `packages/`.
 2. Run `pnpm install` inside it if it has a `package.json`.
 3. Add its modules folder to `dodd.config.yaml`:

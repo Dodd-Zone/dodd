@@ -225,7 +225,7 @@ function firstListenerPidWin(port) {
 const psQuote = (s) => `'${s.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
 
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, parent, name, cmd, mcp }]. */
-function holders(dirs) {
+function holders(dirs, marks = dirs) {
   if (!win) return [];
   const listenerPid = firstListenerPidWin(PORT);
   const ps = [
@@ -236,7 +236,7 @@ function holders(dirs) {
     // The dashboard: the listener on the port and its launcher. The climb goes up through node/pnpm/cmd, but those
     // are also what an agent or a terminal that started the launcher looks like: what is excused is the tree under
     // the highest of them whose command line names a checkout, the workspace or start.bat (else the listener's).
-    `$marks = @($dirs) + ${psQuote(WS)}`,
+    `$marks = @(${marks.map(psQuote).join(', ')}) + ${psQuote(WS)}`,
     "function Test-Launcher($p) { $c = ([string]$p.CommandLine).Replace('/', '\\'); $c -match '(^|[\\\\ \"])start\\.bat' -or @($marks | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 }",
     listenerPid !== null
       ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
@@ -418,6 +418,7 @@ function outcome(r) {
   const now = real(CORE);
   if (r.state === 'updated') out.push(`  core folder: ${now}${now !== FROM ? ` (was ${FROM})` : ''}`);
   if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
+  if (r.state === 'updated' && r.codex) out.push('  Codex\'s settings no longer fit this version:', ...r.codex.map((row) => `  - ${row}`));
   out.push(`  log: ${logFile}`);
   if (restartLog) out.push(`  dashboard output: ${restartLog}`);
   if (r.state === 'updated') {
@@ -447,7 +448,10 @@ try {
 const dirs = [CORE, ...(p.packs ?? []).map((x) => x.dir)];
 // The versions layout installs beside running code: Dodd MCP servers are not holders there.
 const sideBySide = p.layout === 'versions';
-const holdersNow = () => holders(dirs).filter((h) => !(sideBySide && h.mcp));
+// One pack alone replaces its folder and nothing else, so only a program in that folder is in the way. The core and
+// the other packs still say which processes are the dashboard's own.
+const replaced = flag('--only') ? (p.packs ?? []).filter((x) => x.target).map((x) => x.dir) : dirs;
+const holdersNow = () => holders(replaced, dirs).filter((h) => !(sideBySide && h.mcp));
 let waited = null;
 /** Is this a short hook job, or a program one of them started (tsx starts an esbuild service from the core)? */
 function ofHookJob(h, list) {
@@ -561,7 +565,12 @@ try {
     // The switch, the migrations (V3) and the new core's check (V2); a failure has rolled back when it exits.
     const up = phase(['--phase', 'commit', '--txn', txn, '--yes', ...(flag('--stop-mcp') ? ['--stop-mcp'] : [])]);
     log(up.output.trim());
-    if (up.status === 0) committed = true;
+    if (up.status === 0) {
+      committed = true;
+      // The log alone would have them: they go with the result, to the closing lines and to the dashboard.
+      const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
+      if (said?.length) result = { ...result, codex: said };
+    }
     else result = { state: failedState(up.output), what, error: upgradeError(up.output) };
   }
 } catch (e) {

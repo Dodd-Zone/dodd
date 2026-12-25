@@ -183,6 +183,8 @@ It probes the dashboard on 38472 (a staging copy: its own port); for an install
 started on another port (`dodd start --port`), pass `--port <n>` or set
 `DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you. The MCP server is
 probed on `DODD_MCP_PORT`, else on that port plus 2, where `dodd start --port` runs it.
+A `DODD_MCP_PORT` that is the dashboard's own port is a `FAIL` (two services on one
+port), and a `git status` that fails is reported as "not known", never as a clean checkout.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
 - the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when
@@ -424,7 +426,8 @@ node ops/scripts/state-backup.mjs abandon-restore --ws <workspace>   # give up a
   mistyped path creates nothing.
 - **Stop writers first.** Stop the dashboard, the supervisor and scheduled jobs
   before a backup or a restore. Other files are copied one at a time, and the
-  command does not detect running writers.
+  command warns when it sees that Dodd runs for the workspace, and goes on all
+  the same: it can't see every writer, so stopping first stays the advice.
 - **What a backup carries:** every file whose layout rule is `required` or
   `optional` (`--required-only` drops the optional logs and before-images), every
   `packs/<id>/` folder, and every path the map does not know, listed as unknown so

@@ -27,6 +27,8 @@ const check = (name, cond, detail = '') => {
   else failed += 1;
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 1500)})` : ''}`);
 };
+// The caller's DODD_* switches are not part of what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
 if (!partArg) {
   const self = fileURLToPath(import.meta.url);
@@ -534,6 +536,24 @@ try {
   if (!win) fs.chmodSync(path.join(ws, 'start.sh'), 0o755);
   const stopFake = async () => { try { process.kill(Number(fs.readFileSync(path.join(TMP, 'pid'), 'utf8'))); } catch { /* none */ } await new Promise((r) => setTimeout(r, 700)); };
   const update = (args) => spawnSync(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'update.mjs'), '--ws', ws, '--core', repos['dodd-core'].link, '--port', port, ...args], { encoding: 'utf8', env: { ...env, DODD_UPDATE_START_WAIT_MS: '6000' } });
+  if (win) {
+    // A program that runs from the other pack's folder is in nobody's way when that pack stays. Windows only, as the look for one is.
+    const busy = path.join(fs.realpathSync.native(repos.q.link), 'busy.mjs');
+    fs.writeFileSync(busy, 'setTimeout(() => {}, 60000);\n');
+    const other = spawn(process.execPath, [busy], { stdio: 'ignore', windowsHide: true });
+    try {
+      await new Promise((r) => setTimeout(r, 700));
+      const seen = (args) => { const r = update(['--check', ...args]); try { return JSON.parse(r.stdout).blockers.join('\n'); } catch { return `no answer: ${r.stderr}`; } };
+      const [alone, all] = [seen(['--only', 'fixture-pack']), seen(['--only', 'fixture-two'])];
+      check('update.mjs --only is not blocked by a program in another pack; the update of that pack is',
+        !alone.includes(`pid ${other.pid}`) && !alone.startsWith('no answer') && all.includes(`pid ${other.pid}`), `${alone} | ${all}`);
+    } finally {
+      other.kill();
+      await new Promise((r) => setTimeout(r, 700));
+      fs.rmSync(busy, { force: true });
+    }
+  }
+
   const button = update(['--only', 'fixture-pack']);
   check('update.mjs --only moves that pack alone, and the dashboard starts again',
     button.status === 0 && await isListening(port) && at('p', '0.6.0') && at('q', '0.1.0') && at('dodd-core', '1.3.0') && JSON.stringify(pins()['fixture-two']) === twoPin, tail(button));

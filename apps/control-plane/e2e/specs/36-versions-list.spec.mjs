@@ -350,11 +350,13 @@ flow("versions.states", desktop, async ({ page, go }) => {
     writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } });
     await go(url());
     await alert(page, "The last release check could not reach every release.").waitFor();
-    assert.match(await said(page, "worktrees"), /Check failed/);
+    assert.match(await said(page, "worktrees"), /Check failed.*Not known/);
+    await alert(page, "could not reach every release").getByRole("button", { name: "Check now" }).waitFor();
     fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
     await go(url());
     await page.locator(".topbar").getByText("Releases not checked yet").waitFor();
-    assert.match(await said(page, "worktrees"), /2\.1\.0.*newest release not known.*\bOn\b/, "installed, and nothing to compare it with");
+    assert.match(await said(page, "worktrees"), /2\.1\.0.*newest release not known.*Not known/, "installed, and nothing to compare it with");
+    await alert(page, "Releases have not been checked yet").getByRole("button", { name: "Check now" }).waitFor();
     assert.equal(await page.locator("main").getByText("Not checked yet").count(), 0, "said once, under the title of the page");
     assert.equal(await page.getByRole("heading", { name: "Waiting for a release" }).count(), 0);
     await attempt(page, "No release check yet").waitFor();

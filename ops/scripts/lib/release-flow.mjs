@@ -277,7 +277,10 @@ export function installedFolder(dir) {
   const unreadable = (why) => ({ kind: 'unreadable', why });
   try {
     if (!fs.existsSync(dir)) {
-      return fs.lstatSync(dir, { throwIfNoEntry: false }) ? unreadable('it is a link that leads nowhere') : { kind: 'absent' };
+      if (!fs.lstatSync(dir, { throwIfNoEntry: false })) return { kind: 'absent' };
+      // A link into a folder that may not be read leads somewhere.
+      try { fs.statSync(dir); } catch (e) { if (e.code !== 'ENOENT') return unreadable(`it may not be read (${e.code})`); }
+      return unreadable('it is a link that leads nowhere');
     }
     if (fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) {
       const g = gitIn(dir);
@@ -285,7 +288,8 @@ export function installedFolder(dir) {
       const top = g.try('rev-parse', '--show-toplevel');
       const ok = top && samePath(top, dir) && g.try('rev-parse', '--verify', '--quiet', 'HEAD');
       // A cut or forbidden index fails only here: that is no list of changes, not an empty one.
-      const status = ok ? g.try('status', '--porcelain') : null;
+      // --no-optional-locks: a plain status writes the index, and this is read-only.
+      const status = ok ? g.try('--no-optional-locks', 'status', '--porcelain') : null;
       return status === null ? unreadable('git cannot read its .git') : { kind: 'git', dirty: status.split('\n').filter(Boolean) };
     }
     let kind;

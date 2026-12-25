@@ -7,6 +7,7 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
+import { triggerJobRun } from "@/lib/api-client";
 import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
@@ -21,12 +22,25 @@ const ASK_EVERY = 3000;
 const QUIET = 10 * 60_000;
 
 interface Plan {
-  plan?: { upToDate?: boolean; error?: string; blockers?: string[]; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] };
+  plan?: { only?: string; upToDate?: boolean; error?: string; blockers?: string[]; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] };
   blockers?: string[];
   mcpOnly?: boolean;
   error?: string;
   status?: UpdateStatus | null;
 }
+/** Whether the answer to a question about one pack is about something else: a core that does not know of one pack alone plans everything. */
+export const notThatPack = (plan: Plan["plan"], asked?: string): boolean => Boolean(asked) && plan?.only !== asked;
+/** What the owner is asked. An update of one pack runs no migration. */
+export const updateQuestion = (what: string, one: boolean): string =>
+  `This updates ${what}.${one ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. ${one ? "" : "A migration that needs your yes waits on this page. "}Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`;
+
+/** After an update the last release check is older than what is installed: a new one is asked for before the page is read again.
+ *  It is not waited for, and a check that does not start leaves the page saying "Not known" with "Check now". */
+export async function checkAgain(status: Plan["status"], ask: () => Promise<unknown>, wait = 3000): Promise<void> {
+  if (status?.state !== "updated") return;
+  await Promise.race([ask().catch(() => {}), new Promise((r) => setTimeout(r, wait))]);
+}
+
 export type UpdateStep = "idle" | "asking" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
 const lines = (all: string[]) => all.map((one) => `- ${one}`).join("\n");
@@ -79,10 +93,11 @@ async function comeBack(show: (work: AtWork) => void, quiet: () => void, stop: A
     await new Promise((r) => setTimeout(r, ASK_EVERY));
     if (stop.aborted) break;
     try {
-      const { work } = await ask(stop);
+      const { work, status } = await ask(stop);
       if (work !== undefined) heard = Date.now();
       if (work) show(work);
       if (work === null) {
+        await checkAgain(status, () => triggerJobRun("release-check"));
         location.reload();
         return true;
       }
@@ -154,6 +169,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     if (pre.work) return follow(pre.work, true);
     const wrong = pre.error || pre.plan?.error;
     if (wrong) return showNotice(wrong, { title: "Cannot check the update" });
+    if (notThatPack(pre.plan, pack?.id)) return showNotice(`The answer is not a plan for ${pack!.name} alone, so nothing was started. Load this page again.`, { title: "Cannot check the update" });
     if (pre.plan?.upToDate) return showNotice(pack ? `No newer release of ${pack.name} can be installed.` : "Everything is on its newest release.", { title: "Up to date" });
     if (pre.plan?.blockers?.length) return showNotice(lines(pre.plan.blockers), { title: "The update can't start yet" });
     const stopMcp = Boolean(pre.blockers?.length && pre.mcpOnly);
@@ -169,7 +185,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     const { core, packs = [] } = pre.plan ?? {};
     const what = [...(core?.target ? [`the core from ${core.current} to ${core.target}`] : []), ...packs.filter((p) => p.target).map((p) => `${names[p.name] ?? p.name} from ${p.current} to ${p.target}`)].join(", ");
     const ok = await askConfirm(
-      `This updates ${what}.${pack ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. A migration that needs your yes waits on this page. Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`,
+      updateQuestion(what, Boolean(pack)),
       { title: "Update now?", confirmLabel: "Update" },
     );
     if (!ok) return;

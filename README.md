@@ -369,6 +369,7 @@ Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd/issues).
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Dodd contributors.
+The fonts and libraries a download contains keep their own licences: [docs/licences.md](docs/licences.md).
 
 <div align="center">
 <br>
