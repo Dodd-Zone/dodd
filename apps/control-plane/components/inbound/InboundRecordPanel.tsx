@@ -11,7 +11,7 @@ import { useContext, useEffect, useRef } from "react";
 import { Button, InlineAlert, PanelSection, TextLink, type StatusName } from "@dodd/ui";
 import { notKnown } from "@/components/page/away";
 import { RecordFooter } from "@/components/page/DraftBar";
-import { ListContext, reasonOf, useChange } from "@/components/page/record-context";
+import { ListContext, reasonOf, RecordContext, useChange } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { toast } from "@/components/shell/ToastHost";
 import type { InboundRecord, ListedRecord } from "@/lib/pages/inbound";
@@ -73,13 +73,25 @@ function useMakeTask(record: InboundRecord) {
   return { make, busy, error };
 }
 
+/** What can be done with a record. One that no source sends any more is not there to archive or to copy; its entry in the archive is still there. */
+export const offers = (record: Pick<InboundRecord, "state" | "archivable" | "task">, gone: boolean) => ({
+  // The route names a record by the key its source gave, as the archive does.
+  task: !gone && !record.task && record.archivable,
+  archive: record.archivable && (!gone || record.state === "archived"),
+});
+
 function Actions({ record }: { record: InboundRecord }) {
   const { change, busy, error } = useChange();
   const task = useMakeTask(record);
   const { changed } = useContext(ListContext);
+  const gone = Boolean(useContext(RecordContext)?.gone);
   const archived = record.state === "archived";
-  // The route names a record by the key its source gave, as the archive does.
-  const free = !record.task && record.archivable;
+  const { task: free, archive: archivable } = offers(record, gone);
+  // A button that goes away with the focus gives it to what is left of the record. No blur comes from an element that is removed.
+  const held = useRef(false);
+  useEffect(() => {
+    if (gone && held.current && document.activeElement === document.body) document.querySelector<HTMLElement>("[data-part='sections'][tabindex='-1']")?.focus({ preventScroll: true });
+  }, [gone]);
   const going = useRef(false);
   const toggle = async () => {
     // One press at a time, also of the key: a second one would archive what is archived already.
@@ -99,7 +111,7 @@ function Actions({ record }: { record: InboundRecord }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!pageKeyAllowed(e) || e.repeat) return;
-      if (e.key === "e" && record.archivable) {
+      if (e.key === "e" && archivable) {
         e.preventDefault();
         void act.current();
       } else if (e.key === "o" && record.url) {
@@ -109,22 +121,24 @@ function Actions({ record }: { record: InboundRecord }) {
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [record]);
+  }, [record, archivable]);
+  // Why the last press did nothing stays, also where the record went with it.
+  if (gone && !archivable && !task.error && !error) return null;
   const review = record.decision ? " and in Review" : "";
   return (
     <RecordFooter>
-      <div className="inbound-foot">
+      <div className="inbound-foot" onFocus={() => { held.current = true; }} onBlur={() => { held.current = false; }}>
         {task.error && !record.task ? <InlineAlert tone="error" text={task.error} /> : null}
         {error ? <InlineAlert tone="error" text={`Not ${archived ? "restored" : "archived"}: ${error}`} /> : null}
-        {free && record.tasksUnread ? <InlineAlert tone="warning" text="This record may have a task already: not all tasks can be read. Repair what Details names before you make another one." sources={[{ name: "Tasks", reason: record.tasksUnread }]} /> : null}
+        {free && record.tasksUnread ? <InlineAlert tone="warning" text="This record may have a task already: not all tasks can be read. Repair that first, then make a task." sources={[{ name: "Tasks", reason: record.tasksUnread }]} /> : null}
         {free ? <Button variant="primary" busy={task.busy} busyLabel="Making the task…" onClick={() => void task.make()}>Make a task</Button> : null}
-        {record.archivable ? <Button variant={free ? "secondary" : "primary"} busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
-        <p className="dodd-none">
+        {archivable ? <Button variant={free ? "secondary" : "primary"} busy={busy} onClick={() => void toggle()}>{archived ? "Restore" : "Archive in Dodd"}</Button> : null}
+        {gone && !archivable ? null : <p className="dodd-none">
           {!record.archivable ? "This record has no usable key, so it can't be archived or made a task."
             : `${free ? `A task gets a copy of its text${record.url ? " and a link back" : ""}. ` : ""}${archived
               ? `Restoring puts it back in the list${review}.`
               : `Archiving hides it here${review} until it shows new activity. Nothing changes at the source.`}`}
-        </p>
+        </p>}
       </div>
     </RecordFooter>
   );

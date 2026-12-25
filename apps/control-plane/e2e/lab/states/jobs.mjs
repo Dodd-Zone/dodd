@@ -69,7 +69,7 @@ export const P27 = {
     many: "waits for the workspace of a real size (RD-12)",
     "change-fails": {
       act: async ({ page }) => {
-        await page.route("**/api/jobs/pause", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+        await page.route("**/api/jobs/pause", (route) => route.fulfill({ status: 500, json: { error: "The settings of this workspace can't be written: another program uses the file. Try again in a moment." } }));
         await page.getByRole("button", { name: "Pause all jobs", exact: true }).press("Enter");
         await page.getByRole("button", { name: "Pause all", exact: true }).press("Enter");
       },

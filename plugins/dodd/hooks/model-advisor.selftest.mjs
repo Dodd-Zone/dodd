@@ -118,14 +118,14 @@ try {
   const sonnetMed = () => ({ model: "claude-sonnet-5-5", family: "sonnet", effort: "medium", toolCalls: 0 });
   {
     const s = { prompts: 0 };
-    const out = decide(s, "what's the status of T-0061?", opusHigh);
-    check("decide: first prompt, clear lookup on Opus high -> suggestion", typeof out === "string" && out.includes("/model sonnet") && out.includes("/effort low"), out);
+    const out = decide(s, "investigate why the migration fails", sonnetMed, undefined, { desktop: true });
+    check("decide: first prompt, clear investigation on Sonnet medium -> suggestion", typeof out === "string" && out.includes("/model opus") && out.includes("/effort high"), out);
     check("decide: the first suggestion carries the cost note and the opt-out", out.includes("re-reads the context once") && out.includes("keep this model"));
-    check("decide: names the current model id from the transcript", out.includes("claude-opus-5-5 at high effort"));
+    check("decide: names the current model id from the transcript", out.includes("claude-sonnet-5-5 at medium effort"));
     check("decide: asks first, before any work", out.includes("Ask first") && out.includes("before any work") && out.includes('"Continue as is"') && out.includes('"Switch first"'), out);
     check("decide: never tells the agent to carry on unasked", !/mention it to the user in one sentence, then carry on/.test(out));
-    check("decide: names the picker choice", out.includes("picker under the prompt") && out.includes("choose **Sonnet** and effort **Low**"), out);
-    check("decide: gives each command to paste in its own code block", out.includes("each in its own code block") && out.includes("`/model sonnet`, then `/effort low`"), out);
+    check("decide: names the picker choice", out.includes("picker under the prompt") && out.includes("choose **Opus** and effort **High**"), out);
+    check("decide: gives each command to paste in its own code block", out.includes("each in its own code block") && out.includes("`/model opus`, then `/effort high`"), out);
     check("decide: on Switch first the request stands without a repeat", out.includes('"go"') && out.includes("never ask them to repeat it"), out);
   }
   check("pickerChoice / switchCommands: model and effort", pickerChoice({ family: "opus", effort: "high" }) === "**Opus** and effort **High**" && JSON.stringify(switchCommands({ family: "opus", effort: "high" })) === '["/model opus","/effort high"]');
@@ -133,7 +133,8 @@ try {
   {
     const s = { prompts: RECHECK_EVERY, suggestions: [], events: [] };
     const out = decide(s, "investigate why the migration fails", () => ({ model: "claude-opus-5-5", family: "opus", effort: "low", toolCalls: 0 }));
-    check("decide: one command -> 'this command in its own code block'", typeof out === "string" && out.includes("this command in its own code block: `/effort high`") && out.includes("choose effort **High**"), String(out));
+    check("decide: one command -> 'this command in its own code block'", typeof out === "string" && out.includes("this command in its own code block: `/effort high`"), String(out));
+    check("decide: in a terminal no desktop picker is named", !/Desktop|picker/.test(out ?? ""), String(out));
   }
   {
     // Ask first, then the user switches in the picker and says "go".
@@ -190,7 +191,7 @@ try {
   {
     // Change detection: acknowledge once, then silent for the session.
     const s = { prompts: 0 };
-    decide(s, "what's the status of T-0061?", opusHigh);
+    decide(s, "investigate why the migration fails", sonnetMed);
     const ack = decide(s, "and the other one?", () => ({ model: "claude-sonnet-5-5", family: "sonnet", effort: "low", toolCalls: 0 }));
     check("decide: a switch after a suggestion is acknowledged once", typeof ack === "string" && ack.includes("claude-sonnet-5-5 at low effort") && s.stopped?.reason === "changed", String(ack));
     check("decide: silent after the switch", decide(s, "investigate everything across the repos", sonnetMed) === null && decide(s, "x", sonnetMed) === null);
@@ -206,17 +207,17 @@ try {
   {
     // Decline: confirmed once, then silent.
     const s = { prompts: 0 };
-    decide(s, "what's the status of T-0061?", opusHigh);
-    const ack = decide(s, "keep this model", opusHigh);
+    decide(s, "investigate why the migration fails", sonnetMed);
+    const ack = decide(s, "keep this model", sonnetMed);
     check("decide: a decline is confirmed once and resumes a paused request", typeof ack === "string" && ack.includes("off for this session") && ack.includes("carry on with any request") && s.stopped?.reason === "declined");
     check("decide: silent after a decline", decide(s, "what's the status?", opusHigh) === null);
   }
   {
     // No repeats, and a cap per session.
     const s = { prompts: 0 };
-    decide(s, "what's the status of T-0061?", opusHigh);
-    for (let i = 0; i < RECHECK_EVERY * 2 - 1; i++) decide(s, "go on", opusHigh);
-    const again = decide(s, "what's the status of T-0062?", opusHigh);
+    decide(s, "investigate why the migration fails", sonnetMed);
+    for (let i = 0; i < RECHECK_EVERY * 2 - 1; i++) decide(s, "go on", sonnetMed);
+    const again = decide(s, "investigate why the sync fails", sonnetMed);
     check("decide: the same recommendation is never repeated", again === null && s.events.at(-1).why === "repeat", JSON.stringify(s.events.at(-1)));
     const s2 = { prompts: 0, suggestions: Array.from({ length: MAX_SUGGESTIONS }, (_, i) => ({ prompt: 0, key: `k${i}`, settled: "ignored" })) };
     check("decide: at most MAX_SUGGESTIONS a session", decide(s2, "investigate why it fails", sonnetMed) === null && s2.events.at(-1).why === "cap");
@@ -224,6 +225,23 @@ try {
   {
     const s = { prompts: 0 };
     check("decide: a slash command is not analysed", decide(s, "/model sonnet", opusHigh) === null && !s.suggestions.length);
+  }
+
+  // ---- small requests are never stopped
+  {
+    const fable = () => ({ model: "claude-fable-5-2", family: "fable", effort: "xhigh", toolCalls: 0 });
+    for (const p of ["what's the status of T-0061?", "rename the flag to DODD_X", "A ufo fix is done only when pnpm build passes too. Propose it as a lesson.", "Make a roadmap of three steps for sending the two ufo fixes, and ask me one question in Review.", "propose it as a lesson"]) {
+      for (const now of [sonnetMed, opusHigh]) {
+        const s = { prompts: 0 };
+        const out = decide(s, p, now);
+        check(`small request, ${now().family}: "${p.slice(0, 40)}" asks nothing`, out === null && !s.suggestions?.length, String(out));
+      }
+    }
+    const asked = decide({ prompts: 0 }, "rename the flag to DODD_X", fable);
+    check("small request on a credits model: only the cheaper model is offered", !!asked && asked.includes("/model sonnet") && asked.includes("usage credits"), String(asked));
+    for (const p of ["Investigate why the build fails and propose it as a lesson", "Implement the quota reader, then save a handoff", "design a roadmap for the storage migration", "Design the storage layer and write a roadmap", "Can you fix the race in the scheduler and add a task for the rest", "Find the root cause of the outage and save a lesson", "add a task scheduler with retries and a database to the dashboard", "make a task board with drag and drop across the services"]) {
+      check(`not small: "${p}"`, classify(p).archetype !== "small-edit", classify(p).archetype);
+    }
   }
 
   // ---- v2: S-23, the /model entry is trusted only as Claude Code's own output
@@ -406,11 +424,11 @@ try {
   const ws = path.join(tmp, "ws");
   fs.mkdirSync(path.join(ws, "content"), { recursive: true });
   fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
-  const tRun = transcript("run", [user("hi"), assistant("claude-opus-5-5", "high")]);
+  const tRun = transcript("run", [user("hi"), assistant("claude-sonnet-5-5", "medium")]);
   const claudeDir = path.join(tmp, "claude-home");
   fs.mkdirSync(claudeDir, { recursive: true });
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: path.join(tmp, "codex-home"), AGY_HOME: path.join(tmp, "agy-home") };
-  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_MODEL_ADVICE", "CLAUDE_EFFORT", "DODD_HARNESS", "ANTHROPIC_MODEL"]) delete env[k];
+  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_MODEL_ADVICE", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "DODD_HARNESS", "ANTHROPIC_MODEL"]) delete env[k];
   const runHook = (payload, extra = {}) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), env: { ...env, ...extra }, encoding: "utf8", windowsHide: true });
     let out = null;
@@ -423,17 +441,18 @@ try {
   };
   const payload = (sid, prompt, cwd = ws) => ({ session_id: sid, hook_event_name: "UserPromptSubmit", cwd, prompt, transcript_path: tRun });
 
-  const r1 = runHook(payload("p1", "what's the status of T-0061?"));
-  check("hook: prints UserPromptSubmit additionalContext", r1.status === 0 && r1.out?.hookSpecificOutput?.hookEventName === "UserPromptSubmit" && /\/model sonnet/.test(r1.out.hookSpecificOutput.additionalContext ?? ""), JSON.stringify(r1));
+  const HEAVY_PROMPT = "investigate why the migration fails";
+  const r1 = runHook(payload("p1", HEAVY_PROMPT));
+  check("hook: prints UserPromptSubmit additionalContext", r1.status === 0 && r1.out?.hookSpecificOutput?.hookEventName === "UserPromptSubmit" && /\/model opus/.test(r1.out.hookSpecificOutput.additionalContext ?? ""), JSON.stringify(r1));
   const st = JSON.parse(fs.readFileSync(statePath(ws, "p1"), "utf8"));
   check("hook: state written under .dodd/advisor/<session>.json", st.prompts === 1 && st.suggestions.length === 1);
   check("hook: second prompt is a silent no-op", runHook(payload("p1", "thanks")).out === null);
-  check("hook: DODD_MODEL_ADVICE=0 is silent and writes nothing", runHook(payload("off", "what's the status?"), { DODD_MODEL_ADVICE: "0" }).out === null && !fs.existsSync(statePath(ws, "off")));
+  check("hook: DODD_MODEL_ADVICE=0 is silent and writes nothing", runHook(payload("off", HEAVY_PROMPT), { DODD_MODEL_ADVICE: "0" }).out === null && !fs.existsSync(statePath(ws, "off")));
   const outside = path.join(tmp, "elsewhere");
   fs.mkdirSync(outside, { recursive: true });
-  check("hook: no workspace -> silent", runHook(payload("nows", "what's the status?", outside)).out === null);
-  check("hook: DODD_HOME finds the workspace from anywhere", runHook(payload("home", "what's the status?", outside), { DODD_HOME: ws }).out !== null);
-  check("hook: a subagent prompt is ignored", runHook({ ...payload("sub", "what's the status?"), agent_id: "a1" }).out === null);
+  check("hook: no workspace -> silent", runHook(payload("nows", HEAVY_PROMPT, outside)).out === null);
+  check("hook: DODD_HOME finds the workspace from anywhere", runHook(payload("home", HEAVY_PROMPT, outside), { DODD_HOME: ws }).out !== null);
+  check("hook: a subagent prompt is ignored", runHook({ ...payload("sub", HEAVY_PROMPT), agent_id: "a1" }).out === null);
   const delegated = '[T3 Code: the agent in T3 thread "00000000-0000-4000-8000-000000000001" sent this message, not the user.]\n\n';
   const t3 = { T3CODE_THREAD_ID: "child" };
   runHook(payload("delegated", delegated + "Investigate why the tests fail"), t3);
@@ -464,15 +483,15 @@ try {
   check("hook: the not-due path takes under 50 ms in-process", typeof ms === "number" && ms < 50, String(ms));
 
   // Prompt #1 of a fresh Claude session: no assistant entry, so settings.json gives the model.
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({ model: "opus", effortLevel: "high" }));
-  const tNew = transcript("new", [line({ type: "custom-title", title: "x" }), user("what's the status of T-0061?")]);
-  const rNew = runHook({ session_id: "fresh", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "what's the status of T-0061?", transcript_path: tNew });
+  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({ model: "sonnet", effortLevel: "high" }));
+  const tNew = transcript("new", [line({ type: "custom-title", title: "x" }), user("investigate why the migration fails")]);
+  const rNew = runHook({ session_id: "fresh", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: HEAVY_PROMPT, transcript_path: tNew });
   const ctxNew = rNew.out?.hookSpecificOutput?.additionalContext ?? "";
-  check("hook: prompt #1 uses the settings default model (no deferral)", ctxNew.includes("/model sonnet") && ctxNew.includes("configured default"), JSON.stringify(rNew));
+  check("hook: prompt #1 uses the settings default model (no deferral)", ctxNew.includes("/model opus") && ctxNew.includes("configured default"), JSON.stringify(rNew));
   // The statusline file names this session's model: it beats settings.
   fs.mkdirSync(path.join(claudeDir, "state"), { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "state", "rate-limits.json"), JSON.stringify({ session_id: "fresh2", model: { id: "claude-sonnet-5-5" }, rate_limits: { five_hour: { used_percentage: 5 }, seven_day: { used_percentage: 5 } } }));
-  const rNew2 = runHook({ session_id: "fresh2", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "what's the status of T-0061?", transcript_path: tNew });
+  fs.writeFileSync(path.join(claudeDir, "state", "rate-limits.json"), JSON.stringify({ session_id: "fresh2", model: { id: "claude-opus-5-5" }, rate_limits: { five_hour: { used_percentage: 5 }, seven_day: { used_percentage: 5 } } }));
+  const rNew2 = runHook({ session_id: "fresh2", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: HEAVY_PROMPT, transcript_path: tNew });
   check("hook: prompt #1 with this session's statusline model -> silent when it fits", rNew2.out === null, JSON.stringify(rNew2));
   // The due path, including the quota and context reads.
   const msDue = inProcessMs("due", (sid) => runHook({ session_id: sid, hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "investigate the root cause of the race in plugins/dodd/hooks/x.mjs", transcript_path: tRun }, { DODD_MODEL_ADVICE_TIMING: "1" }));

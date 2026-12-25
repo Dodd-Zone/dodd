@@ -75,6 +75,10 @@ test("the rows and the ready-made filters", () => {
   const none = draw("type=mission&status=active", { rows: ROWS.filter((d) => d.status !== "active"), counts: { unread: 1, active: 0 } });
   assert.deepEqual([links(none.html)[1]![1], none.found], ["0", []], "Active missions 0 shows none");
   assert.match(none.html, /aria-label="Status: Active, remove this filter"/);
+  const task = doc("tasks/T-0001-a.md", "task", "A task", 1, { status: "active", state: { kind: "running", label: "In my hands" } });
+  assert.match(draw("status=active", { rows: [task, ...ROWS] }).html, /aria-label="Status: Active or In my hands, remove this filter"/, "one word of the files, two names");
+  const unread = (...places: string[]) => places.map((place) => ({ name: "notes", reason: `${place}: The file can't be read`, item: true }));
+  assert.match(draw("", { partial: unread("content/vault/a/notes.md", "content/vault/b/notes.md") }).html, /2 documents can&#x27;t be read: notes \(2\)/);
   for (const gone of ["project=GONE", "tag=gone", "job=gone", "status=gone", "type=gone"]) assert.deepEqual(draw(gone).found, [], gone);
   // Mark all read is only there where it can mark something.
   const learnings = Array.from({ length: 50 }, (_, i) => doc(`vault/learnings/${i}/README.md`, "learning", `Learning ${i}`, 1));

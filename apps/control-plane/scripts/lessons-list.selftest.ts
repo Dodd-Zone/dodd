@@ -108,6 +108,7 @@ test("the Lessons list and its panel", async () => {
   }
   const advice = "Correct the file, the first one under Sources, or ask an agent to.";
   assert.ok(opened("broken").text.startsWith(`Warning: Its file has a problem: title: missing. ${advice}`));
+  assert.ok(opened("works", { writable: false, problem: "Its file can't be read: the system says EACCES" }).text.startsWith("Warning: Its file can't be read: the system says EACCES. Check the file, the first one under Sources, or ask an agent to."));
   const gone = opened("broken", { problem: "Its file has a problem: README.md is missing", waits: "removal", sources: [{ label: "missions/a/README.md", href: "/library?item=a", copy: "content/missions/a/README.md" }] }).text;
   assert.ok(gone.startsWith("Warning: Its file has a problem: README.md is missing") && !gone.includes(advice), "a file that is gone can't be corrected, and the first source is another one");
   const unknown = opened("not-known").text;

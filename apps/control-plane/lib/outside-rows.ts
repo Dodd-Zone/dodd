@@ -15,10 +15,11 @@ export interface OutsideRow extends Omit<OutsideSchedule, "title"> {
   tool: OutsideTool;
   name: string;
 }
-/** A tool of which something could not be read, so it may hold more schedules than there are rows. */
+/** A tool of which something could not be read, so it may hold more schedules than there are rows. `whole`: only a prompt, so it holds no more. */
 export interface UnreadTool {
   tool: OutsideTool;
   reason: string;
+  whole?: true;
 }
 export interface OutsideRows {
   outside: OutsideRow[];
@@ -35,7 +36,7 @@ export function outsideRows({ tools }: OutsideSchedules): OutsideRows {
   return {
     // One without a title is called by the id that its tool gave it.
     outside: inOrder.flatMap(({ tool, schedules }) => schedules.map(({ title, ...s }) => ({ ...s, tool, name: title.trim() || s.id.slice(tool.length + 1) }))),
-    unread: inOrder.flatMap(({ tool, state, reason }) => (state === "unreadable" ? [{ tool, reason: reason?.trim() || "The reason is not known." }] : [])),
+    unread: inOrder.flatMap(({ tool, state, whole, reason }) => (state === "unreadable" ? [{ tool, reason: reason?.trim() || "The reason is not known.", ...(whole ? { whole } : {}) }] : [])),
   };
 }
 
@@ -46,11 +47,14 @@ export const allUnread = (reason: string): OutsideRows => ({ outside: [], unread
 export const groupOfTool = (tool: OutsideTool): string => `outside:${tool}`;
 export const groupLabel = (tool: OutsideTool): string => `Scheduled in ${TOOL_NAMES[tool]}`;
 
+/** Whether there may be more than was found. */
+export const mayBeMore = (unread: UnreadTool | undefined): boolean => Boolean(unread && !unread.whole);
+
 /** The count of a tool's group: "2+" where some could not be read, and never 0 then, but "–". */
 export const groupCount = (found: number, unread: boolean): { count: number | null; atLeast: boolean } => ({ count: unread && !found ? null : found, atLeast: unread });
 
 /** Above the rows of a tool that could not be read as a whole. */
-export const unreadWords = ({ tool, reason }: UnreadTool): string => `More may be scheduled in ${TOOL_NAMES[tool]} than is shown here. ${reason}`;
+export const unreadWords = ({ tool, reason, whole }: UnreadTool): string => whole ? `${reason} All that is scheduled in ${TOOL_NAMES[tool]} is shown here.` : `More may be scheduled in ${TOOL_NAMES[tool]} than is shown here. ${reason}`;
 
 /** What the filters of the list find a row by. Each of these tools runs an agent. */
 export const outsideAnswers = (row: Pick<OutsideRow, "tool" | "on">) => ({ status: row.on ? "on" : "off", source: row.tool, runner: "agent" }) as const;
@@ -71,8 +75,8 @@ export function outsideWhen({ words, zone, on, nextRun }: Pick<OutsideRow, "word
   const due = Date.parse(nextRun ?? "");
   const at = new Date(due > clock.now ? due : clock.now);
   const apart = own ? zoneOffsetMinutes(at, own) - zoneOffsetMinutes(at, clock.timeZone) : NaN;
-  // "Every hour at :05" is the same minute everywhere but in the zones that are half an hour or a quarter off.
-  const elsewhere = zone !== null && (/\d:\d\d|^Cron /.test(words) ? apart !== 0 : / at :\d\d/.test(words) && apart % 60 !== 0);
+  // "Every hour at :05" is the same minute everywhere but in the zones that are half an hour or a quarter off. On some days only, those begin at another hour.
+  const elsewhere = zone !== null && (/\d:\d\d|^Cron | on /.test(words) ? apart !== 0 : / at :\d\d/.test(words) && apart % 60 !== 0);
   const said = elsewhere ? `${words} (${zone})` : words;
   // The others, such as "Once on …" or "Custom schedule", are no words to go on with.
   return on || /^(Once|Only|When|Custom|Cron)\b/.test(words) ? said : wouldRun(said);

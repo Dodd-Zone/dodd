@@ -9,7 +9,7 @@ in suppression files, and no rule's total may go up. `scripts/gates.selftest.mjs
 | Stylelint (`stylelint.gates.mjs`) | every `.css` in `apps/control-plane` and `packages/ui` | hex, named and functional colours outside the two `tokens.css`; unknown custom properties; legacy class families |
 | ESLint (`eslint.gates.mjs`) | the dashboard's JS and TS, without tests and scripts | raw `button`, `input`, `select`, `textarea` outside `components/ui`; the old `ui/Inspector`; legacy classes in `className`; colour literals in `style`, `fill`, `stroke`, `color`, and common colour names in `style`, `fill`, `stroke` |
 
-A third gate, `edges.mjs`, counts coloured left edges (P1): a left border, a left inset shadow, or a narrow
+A third gate, `edges.mjs`, counts coloured left edges (P1): a left border, a shadow or a gradient that is a narrow strip at the left, or a narrow
 bar down the left edge drawn with `::before` or `::after`, in any colour but the separator ones. None is
 allowed, also not on the selected row (D66). It reads every stylesheet Stylelint reads, whatever its class
 names. `edges-suppressions.json` is empty and stays so: the self-test refuses any file there.

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Combobox } from '../combobox/Combobox.tsx';
 import { DAY_NAMES } from '../date-picker/calendar.ts';
@@ -86,7 +86,7 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
   const dirty = open && (inZone !== (changed.zoneBefore ?? zone) || (changed.draft !== undefined && (problemOf(draft) !== undefined || cronOf(draft) !== cronOf(first))));
   const tell = useRef(onDirtyChange);
   useLayoutEffect(() => { tell.current = onDirtyChange; });
-  useEffect(() => tell.current?.(dirty), [dirty]);
+  useLayoutEffect(() => tell.current?.(dirty), [dirty]); // at once: whoever leaves right after a key is asked
 
   /** What was sent last: when it comes back as the saved one, that is no news. */
   const [sent, setSent] = useState<string | null>(null);

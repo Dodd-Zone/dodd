@@ -81,7 +81,11 @@ export interface TiesInput {
 
 /** By the key of a task project, the mission it is about: the mission of its tasks that name none themselves. */
 export const missionHomes = (projects: readonly { key: string; link?: string }[]): ReadonlyMap<string, string> =>
-  new Map(projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
+  new Map(projects.flatMap((p) => { const slug = /^\/?missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
+
+/** The other way round, for a mission whose file names no project: the project it belongs to. Two projects can have the same mission as their
+ *  `link`; it is then the last one's, in every list and every number. */
+export const projectsOfHomes = (homes: ReturnType<typeof missionHomes>): ReadonlyMap<string, string> => new Map([...homes].map(([key, slug]) => [slug, key]));
 
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
 

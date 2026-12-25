@@ -269,7 +269,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: "lessons:paused",
         severity: "attention",
         title: pausedWords("lesson", n < 0).title,
-        reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `approve the current ${n} lesson${n === 1 ? "" : "s"} once; agents get none before that`,
+        reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `${n} lesson${n === 1 ? "" : "s"} held back: approve the current set in Review, then each one that isn't committed yet; agents get none before that`,
         href: "/review?kind=lesson",
         source: "lessons",
       });
