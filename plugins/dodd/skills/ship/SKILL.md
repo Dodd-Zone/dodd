@@ -137,9 +137,16 @@ the owner's authorization and the host's PR-linking rules.
 
 ```bash
 gh pr create --repo <target repo> --base stage --assignee <user> --body-file <file>
+gh pr merge <n> --repo <target repo> --auto --merge
 ```
 
-The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. Once the user has agreed, a core PR into `stage` goes to the merge queue: `gh pr merge <n> --repo <owner>/<name> --auto --merge` turns on auto-merge, and GitHub lands it when the required checks pass (CI, the council and `dodd/queue-authorization`, which an app outside the repository posts). Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
+The second command goes with the first, not after the review: it turns on auto-merge, and GitHub merges once the required checks and the review are there.
+
+- **Only where the base branch requires the checks and a review** (an approval, or a status like `dodd/council`): `gh api repos/<owner>/<name>/rules/branches/<base>` lists both. Without a required check GitHub merges at once, untested. Without a required review nobody has agreed: ask the user before you merge.
+- **It has to wait** (the user wants to decide, or something else goes in first): open it with `--draft`. A draft never merges. Turn auto-merge on after `gh pr ready`.
+- **Don't merge the base branch in because it moved.** That costs a full test run and often a new review. Do it for a conflict, once, when nothing that conflicts with it is still ahead.
+
+The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`). CI runs the leak scan with the private denylist, the changelog check, the typecheck and every self-test; a PR into `main` fails CI unless it is the release PR. Read the PR's comments as well as its checks. A core PR with auto-merge goes into the merge queue by itself when the required checks pass (CI, the council and `dodd/queue-authorization`, which an app outside the repository posts). Nobody merges into `stage` by hand (`docs/shipping.md`, "Landing: merge queue"). A pack or repo without a queue: a merge commit, by its own process.
 
 ## 7. Release
 
