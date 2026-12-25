@@ -225,8 +225,63 @@ try {
     check('the lesson intake reads nothing again and adds nothing', li.logsRead === 0 && lessonsAfter.items.length === 1 && lessonsAfter.items[0].source.path.startsWith('projects/work/'), JSON.stringify({ li, items: lessonsAfter.items }));
     check('the proposals intake adds no item or mention', pi.read === 0 && proposalsAfter.items.length === 1 && proposalsAfter.items[0].mentions.length === 0, JSON.stringify({ pi, items: proposalsAfter.items }));
     const back = /--rollback "([^"]+)"/.exec(run.out)?.[1];
-    const rb = script(['--rollback', back]);
+    const rb = script(['--rollback', back, '--allow-running']);
     check('--rollback puts the folder back', rb.status === 0 && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && !fs.existsSync(c('projects')), rb.out);
+  }
+
+  // ---- going back after work went on: what was written since the move is kept
+  {
+    const ws = workspace('later');
+    const c = (...p) => path.join(ws, 'content', ...p);
+    const other = c('missions', '2026-02-02-other', 'README.md');
+    const inside = c('projects', 'work', '2026-01-01-dodd-tasks', 'README.md');
+    const move = () => /--rollback "([^"]+)"/.exec(script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=projects/work/2026-01-01-dodd-tasks', '--apply', '--allow-running']).out)?.[1];
+    const copies = () => fs.readdirSync(ws, { recursive: true }).map(String).filter((f) => f.includes('.changed-since-move-'));
+    const before = read(other);
+    let back = move();
+    fs.appendFileSync(other, 'Written later.\n');
+    fs.appendFileSync(inside, 'Written later, inside.\n');
+    fs.mkdirSync(c('missions', '2026-01-01-dodd-tasks'));
+    const taken = script(['--rollback', back, '--allow-running']);
+    check('rollback: a folder at the old place is refused before anything changes', taken.status === 2 && /is there again/.test(taken.out) && read(other).endsWith('Written later.\n') && fs.existsSync(inside), taken.out);
+    fs.rmdirSync(c('missions', '2026-01-01-dodd-tasks'));
+    const rb = script(['--rollback', back, '--allow-running']);
+    const kept = copies();
+    check('rollback: the old text is back, and each later one is kept and named', rb.status === 0 && read(other) === before && kept.length === 2 && kept.every((f) => read(path.join(ws, f)).includes('Written later') && rb.out.includes(path.basename(f))), `${rb.out}\n${kept.join('\n')}`);
+    const again = script(['--rollback', back, '--allow-running']);
+    check('rollback: a second one changes nothing and says so', again.status === 2 && /rolled back already/.test(again.out) && read(other) === before, again.out);
+    for (const f of kept) fs.rmSync(path.join(ws, f));
+
+    // Cut off halfway, as by a file that a program holds open: the next try ends it.
+    back = move();
+    fs.appendFileSync(other, 'Written later.\n');
+    const saved = JSON.parse(read(back)).files.at(-1).backup;
+    fs.renameSync(saved, `${saved}.away`);
+    const cut = script(['--rollback', back, '--allow-running']);
+    fs.renameSync(`${saved}.away`, saved);
+    const next = script(['--rollback', back, '--allow-running']);
+    check('rollback: one that was cut off can be ended by the next', cut.status === 2 && next.status === 0 && read(other) === before && !fs.existsSync(c('projects')) && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && copies().length === 1, `${cut.out}\n${next.out}\n${copies().join('\n')}`);
+    for (const f of copies()) fs.rmSync(path.join(ws, f));
+
+    // One move into a folder that another move of the same call takes away.
+    const list = () => fs.readdirSync(c(), { recursive: true }).map(String).sort().join('\n');
+    const whole = list();
+    const cross = (inner, outer) => script(['--ws', ws, '--move', `${inner}=${outer}/inside`, '--move', `${outer}=projects/work`, '--apply', '--allow-running']);
+    const failed = cross('missions/2026-01-01-dodd-tasks', 'missions/2026-02-02-other');
+    check('moves through each other\'s folders that fail halfway are put back', failed.status === 2 && /was put back/.test(failed.out) && list() === whole && read(other) === before, `${failed.out}\n${list()}`);
+    const both = cross('missions/2026-02-02-other', 'missions/2026-01-01-dodd-tasks');
+    const apart = list();
+    const joined = script(['--rollback', /--rollback "([^"]+)"/.exec(both.out)?.[1], '--allow-running']);
+    check('rollback: moves through each other\'s folders come back', both.status === 0 && apart !== whole && joined.status === 0 && list() === whole && read(other) === before, `${both.out.slice(-300)}\n${joined.out}\n${list()}`);
+
+    // A manifest of an older core has no hashes: the time of the content tells.
+    back = move();
+    const manifest = JSON.parse(read(back));
+    for (const f of manifest.files) delete f.after;
+    put(back, JSON.stringify(manifest));
+    fs.appendFileSync(other, 'Written later.\n');
+    const old = script(['--rollback', back, '--allow-running']);
+    check('rollback: also with a manifest of an older core', old.status === 0 && read(other) === before && copies().some((f) => f.includes('2026-02-02-other')), `${old.out}\n${copies().join('\n')}`);
   }
 
   // ---- refusals and a failure part-way
