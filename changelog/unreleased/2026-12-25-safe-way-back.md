@@ -1,11 +1,11 @@
 ---
 type: Fixed
-summary: "A workspace move rollback keeps what was written since the move, and two maintenance checks cover more files and folders."
+summary: "The leak scan names what it could not read instead of calling it clean, and the upgrade sees running processes in any folder."
 ---
 
 ## What changed
 
-- `move-workspace.mjs --rollback` keeps a copy of every file that changed since the move, beside it, and names it
-  before anything is replaced. It refuses while Dodd or an app that writes these files runs.
-- The leak scan names a listed file that it could not read, and does not call the result clean.
+- The leak scan names a listed file, a file version in the history or a new folder that it could not read, and does
+  not call the result clean. A file that is gone from the folder is searched in Git's index; a listed link is
+  searched by the path it names.
 - `upgrade.mjs` sees running processes also in folders whose names have other letters than Latin ones.

@@ -82,6 +82,34 @@ try {
     check('a file that cannot be read is named, and the scan is not clean', locked.status !== 0 && /locked\.txt\s+unreadable/.test(locked.stdout) && !/gone\.txt/.test(locked.stdout), locked.stdout + locked.stderr);
   }
 
+  // --history: an object that cannot be read is a finding
+  {
+    const repo = path.join(TMP, 'history-unread');
+    fs.mkdirSync(repo);
+    git(repo, 'init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'nothing here, but in an object of its own\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'init');
+    const id = git(repo, 'rev-parse', 'HEAD:a.txt').trim();
+    const object = path.join(repo, '.git', 'objects', id.slice(0, 2), id.slice(2));
+    fs.chmodSync(object, 0o644);
+    fs.writeFileSync(object, '');
+    const r = spawnSync(process.execPath, [SCRIPT, '--history', '--root', repo], { env: ENV, encoding: 'utf8' });
+    check('--history does not end clean over an object that cannot be read', r.status !== 0 && !/\[leak-scan\] clean/.test(r.stdout), r.stdout + r.stderr);
+  }
+
+  // --untracked: a new folder that cannot be opened (rights that Windows and root do not know)
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const repo = path.join(TMP, 'unopened');
+    fs.mkdirSync(path.join(repo, 'new'), { recursive: true });
+    git(repo, 'init', '-q');
+    fs.writeFileSync(path.join(repo, 'new', 'a.txt'), 'nothing here\n');
+    fs.chmodSync(path.join(repo, 'new'), 0o000);
+    const r = spawnSync(process.execPath, [SCRIPT, '--untracked', '--root', repo], { env: ENV, encoding: 'utf8' });
+    fs.chmodSync(path.join(repo, 'new'), 0o755);
+    check('--untracked names a new folder that cannot be opened', r.status === 1 && /new\/\s+unreadable/.test(r.stdout), r.stdout + r.stderr);
+  }
+
   // mainCheckoutOf
   const m = mainCheckoutOf(wt);
   check('mainCheckoutOf: a linked worktree resolves to the main checkout', m && same(m, main), m);
@@ -242,7 +270,7 @@ try {
   const object = path.join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
   fs.renameSync(object, path.join(TMP, 'object'));
   p = push();
-  check('--push with an object that is missing: not checked', unread(p, /could not read the commits/), p);
+  check('--push with an object that is missing: not checked, and the file is named', unread(p, /could not read the commits completely \(docs\/a\.md\)/), p);
   fs.renameSync(path.join(TMP, 'object'), object);
   start('feat/names');
   const named = commit({ 'a.md': 'a\n', 'docs/zorblaxcorp-plan.md': 'x\n' });

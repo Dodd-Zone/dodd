@@ -590,9 +590,6 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
 3. **Reopen:** open the desktop app's Code tab on the new folder with its folder
    picker, not from the recent list.
 
-`--rollback` refuses while Dodd or one of these apps runs. A file that changed since the move is kept beside it,
-as `<name>.changed-since-move-<time>`, and named before anything is replaced.
-
 **Into the org layout** ([setup.md](setup.md)): an install with the workspace
 beside an org folder that holds the core (and a pack) moves in one run. For
 `Lab\dodd` (workspace) and `Lab\dodd_org\dodd` (core), with `Lab\dodd_org\dodd-acme`
