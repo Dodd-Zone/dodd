@@ -19,7 +19,7 @@ const Input = z.discriminatedUnion("action", [
 ]);
 /** The owner's own decisions: only a click on the dashboard's page makes them. */
 const BROWSER_ONLY: Record<string, string> = {
-  apply: "Applying a knowledge update needs the user's click on the dashboard review page (/review). Agents propose; the user applies.",
+  apply: "Applying a knowledge update needs the user's click on the dashboard review page (/review). An agent applies only its own correction, as it proposes it.",
   decline: "Declining a knowledge update needs the user's click on the dashboard review page. Agents propose; the user decides.",
 };
 /**

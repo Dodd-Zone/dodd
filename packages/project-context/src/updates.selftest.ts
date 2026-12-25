@@ -811,13 +811,13 @@ try {
     assert.equal(set.service.applyUpdate({ project: "AA", proposalId: same.id, reviewedDigest: same.revisionSetDigest, confirmed: true }).status, "applied");
   });
   test("a file with rules for agents waits for the owner, alone and in a set", () => {
-    for (const [i, rel] of ["projects/atlas/AGENTS.md", "projects/atlas/claude.local.md", "projects/atlas/GEMINI.md", "projects/atlas/tool/SKILL.md", "vault/lessons/verify/README.md", "projects/atlas/rules/style.md"].entries()) {
+    for (const [i, rel] of ["projects/atlas/AGENTS.md", "projects/atlas/claude.local.md", "projects/atlas/GEMINI.md", "projects/atlas/tool/SKILL.md", "vault/lessons/verify/README.md", "projects/atlas/rules/style.md", "vault/skills/ship/notes.md", "projects/atlas/agents/reviewer.md", "projects/atlas/commands/go.md", "projects/atlas/prompts/nightly.md"].entries()) {
       const f = fixture(), file = f.put(`content/${rel}`, "Old rule.\n");
       f.registry.sources.push({ id: `rule-${i}`, path: rel, owner: "AA" }); f.save();
       const change = { sourceId: `rule-${i}`, expectedDigest: hash("Old rule.\n"), text: "New rule.\n" };
       const p = f.service.proposeUpdate({ project: "AA", ...change, reason: "The rule changed." }), scope = { project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true };
       fails(() => f.service.applyUpdate({ ...scope, decidedBy: "agent" }), "update_unavailable");
-      const set = f.service.proposeRelatedUpdate({ project: "AA", files: [change, { sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "New notes.\n" }], reason: "Both." });
+      const set = f.service.proposeRelatedUpdate({ project: "AA", files: [{ sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text: "New notes.\n" }, change], reason: "Both." });
       for (const apply of [f.service.applyUpdate, f.service.applyRelatedUpdate]) fails(() => apply({ project: "AA", proposalId: set.id, reviewedDigest: set.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_unavailable");
       assert.deepEqual([fs.readFileSync(file, "utf8"), f.service.getUpdate(scope).status], ["Old rule.\n", "proposed"], rel);
       assert.equal(f.service.applyUpdate(scope).status, "applied", "the owner's click");
@@ -826,6 +826,38 @@ try {
     f.registry.sources.push({ id: "overview", path: "projects/atlas/agents-overview.md", owner: "AA" }); f.save();
     const p = f.service.proposeUpdate({ project: "AA", sourceId: "overview", expectedDigest: hash("Old.\n"), text: "New.\n", reason: "A document about agents is no rule." });
     assert.equal(f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, decidedBy: "agent" }).status, "applied");
+  });
+  test("an agent leaves a global file of another project and a text the user said no to for the user", () => {
+    const f = fixture(), before = "Limit is 5.\nSecond line.\n";
+    const add = (id: string, rel: string, more: Record<string, unknown> = {}) => { f.put(`content/${rel}`, before); f.registry.sources.push({ id, path: rel, owner: "AA", ...more } as never); f.save(); };
+    const change = (id: string, rel: string, text: string) => ({ sourceId: id, expectedDigest: hash(fs.readFileSync(path.join(f.root, "content", rel), "utf8")), text });
+    const make = (project: string, id: string, rel: string, text: string) => f.service.proposeUpdate({ project, ...change(id, rel, text), reason: "A correction." });
+    const apply = (project: string, p: { id: string; nextDigest: string }) => f.service.applyUpdate({ project, proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, decidedBy: "agent" });
+    add("me", "projects/atlas/me.md", { availability: "global" });
+    fails(() => apply("BB", make("BB", "me", "projects/atlas/me.md", "Rewritten.\n")), "update_unavailable");
+    const rel = "projects/atlas/limits.md", text = "Limit is 500.\nSecond line.\n";
+    add("limits", rel, { sharedWith: ["BB"] });
+    add("other", "projects/atlas/other.md");
+    const no = make("AA", "limits", rel, text);
+    f.service.declineUpdate({ project: "AA", proposalId: no.id, expected: no.nextDigest, decidedBy: "me" });
+    fails(() => apply("BB", make("BB", "limits", rel, text)), "update_conflict");
+    fails(() => apply("AA", make("AA", "limits", rel, "Limit is 500. \nSecond line.\n\n")), "update_conflict");
+    const set = f.service.proposeRelatedUpdate({ project: "AA", reason: "In a set.", files: [change("limits", rel, text), change("other", "projects/atlas/other.md", "Changed.\n")] });
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: set.id, reviewedDigest: set.revisionSetDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
+    f.put(`content/${rel}`, "Limit is 5.\nAn edited second line.\n");
+    fails(() => apply("AA", make("AA", "limits", rel, "Limit is 500.\nAn edited second line.\n")), "update_conflict");
+    const asked = make("AA", "limits", rel, "Limit is 50.\nAn edited second line.\n");
+    f.service.askUpdateChanges({ project: "AA", proposalId: asked.id, expected: asked.nextDigest, note: "Not 50." });
+    fails(() => apply("AA", make("AA", "limits", rel, "Limit is 50.\nAn edited second line.\n")), "update_conflict");
+    assert.equal(apply("AA", make("AA", "limits", rel, "Limit is 6.\nAn edited second line.\n")).status, "applied");
+  });
+  test("a rule file listed by its short Windows name waits too", () => {
+    const f = fixture(), file = f.put("content/projects/atlas/claude.local.md", "Old rule.\n"), short = "projects/atlas/CLAUDE~1.MD";
+    if (!fs.existsSync(path.join(f.root, "content", short))) return; // only where the disk gives short names
+    f.registry.sources.push({ id: "short", path: short, owner: "AA" }); f.save();
+    const p = f.service.proposeUpdate({ project: "AA", sourceId: "short", expectedDigest: hash("Old rule.\n"), text: "New rule.\n", reason: "By another name." });
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, decidedBy: "agent" }), "update_unavailable");
+    assert.equal(fs.readFileSync(file, "utf8"), "Old rule.\n");
   });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

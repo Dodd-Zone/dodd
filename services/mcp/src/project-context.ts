@@ -23,15 +23,18 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
     }
   };
 
-  const apply = z.boolean().optional().describe("true: apply this correction at once, with the same checks. The old text stays in the update and can be proposed again. Leave it out for what the user should decide, and when they asked to see it first.");
-  /** The proposal, and with `apply` what became of applying it: where that is refused, it waits in Review and the answer says why. */
-  const proposed = <P extends { id: string }, A extends { project: string; apply?: boolean }>(args: A, proposal: P, reviewedDigest: string) => {
+  const apply = z.boolean().optional().describe("true: apply this correction at once, with the same checks. The old text stays in the update and can be proposed again. Leave it out for what the user should decide (how agents or the workspace work, what needs their approval), and when they asked to see it first.");
+  /** The proposal, and with `apply` what became of applying it: where that fails, the answer says why and what became of it (`status`). */
+  const proposed = <P extends { id: string; project: string; status: string }, A extends { project: string; apply?: boolean }>(args: A, proposal: P, reviewedDigest: string) => {
     if (args.apply !== true) return proposal;
     try {
       return { ...proposal, ...service.applyUpdate({ ...args, proposalId: proposal.id, reviewedDigest, confirmed: true, decidedBy: "agent" }), applied: true };
     } catch (error) {
-      if (!(error instanceof ProjectContextError)) throw error;
-      return { ...proposal, applied: false, code: error.code, error: error.message };
+      // Whatever stopped it, the caller keeps the id and learns what became of it: part of a set can be written by then.
+      const known = error instanceof ProjectContextError;
+      let status = proposal.status;
+      try { status = service.getUpdate({ project: proposal.project, proposalId: proposal.id }).status; } catch { /* as proposed */ }
+      return { ...proposal, status, applied: false, code: known ? error.code : "internal_error", error: known ? error.message : "Applying it failed. Read the update before doing anything else." };
     }
   };
 
@@ -68,7 +71,7 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
 
   server.registerTool("knowledge_propose_update", {
     title: "Propose a project knowledge update",
-    description: "Persist a proposal with a before image; the source itself changes only with `apply: true`. Use the current source digest from knowledge_read. Works on sources the project owns or that are shared with it; a shared source's proposal lists every project the change reaches (projects). The reason should cite relevant evidence. With `apply: true` a correction is applied at once; `applied` in the answer says whether it was (files with rules for agents always wait). Without it, or when it is refused, the update waits for the user's click on the dashboard review page: tell them the page, /review/updates?project=<key>&proposalId=<id> on their Dodd dashboard, and never open it in their browser.",
+    description: "Persist a proposal with a before image; the source itself changes only with `apply: true`. Use the current source digest from knowledge_read. Works on sources the project owns or that are shared with it; a shared source's proposal lists every project the change reaches (projects). The reason should cite relevant evidence. With `apply: true` a correction is applied at once; `applied` in the answer says whether it was (files with rules for agents always wait). When it wasn't, `status` says what became of it (`interrupted`: part of it may be written). Without it, or when it is refused, the update waits for the user's click on the dashboard review page: tell them the page, /review/updates?project=<key>&proposalId=<id> on their Dodd dashboard, and never open it in their browser.",
     inputSchema: { project, ...projectWriteSignals, sourceId: z.string().min(1).max(80), expectedDigest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1_048_576), reason: z.string().trim().min(1).max(2000), apply },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => result(() => { const made = service.proposeUpdate(args); return proposed(args, made, made.nextDigest); }));

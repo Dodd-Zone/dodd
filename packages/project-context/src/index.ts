@@ -1537,18 +1537,44 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       }
     } catch { /* the receipt stands */ }
   }
-  /** The owner declined exactly this text for these files, so an agent doesn't apply it under another proposal. */
-  function declinedBefore(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
-    const files = JSON.stringify(pathsOf(record));
-    return fs.readdirSync(stateDirectory()).some((name) => {
-      const id = /^([0-9a-f-]{36})\.receipt\.json$/i.exec(name)?.[1];
-      try { return !!id && !!declineOf(id, shownAs(record)) && JSON.stringify(pathsOf(storedRecord({ key: record.project }, id))) === files; } catch { return false; } // another text
-    });
-  }
-  /** What an agent leaves to the owner, also in its own proposal: files with rules for agents, and a text that was declined. */
+  /** What an agent leaves to the owner, also in its own proposal: files with rules for agents, a file the project only sees,
+   *  and a text the owner refused before. The owner's own click never asks this. */
   function refuseAgent(record: z.infer<typeof Proposal> | RelatedRecord): void {
-    if (pathsOf(record).some((file) => RULE_FILE.test(file))) throw new ProjectContextError("update_unavailable", "This file holds rules for agents, so only the user applies a change of it. It waits in Review.");
-    if (declinedBefore(record)) throw new ProjectContextError("update_conflict", "The user declined exactly this text before, so an agent can't apply it. It waits in Review.");
+    const s = snapshot(false), p = resolveIn(s, record.project), content = fs.realpathSync.native(path.join(root, "content"));
+    for (const file of pathsOf(record)) {
+      // The name it is listed by and the one the disk has: a short name (CLAUDE~1.MD) is the same file.
+      const onDisk = path.relative(content, fs.realpathSync.native(path.join(content, file)));
+      if (RULE_FILE.test(file) || RULE_FILE.test(onDisk)) throw new ProjectContextError("update_unavailable", "This file holds rules for agents, so only the user applies a change of it. It waits in Review.");
+      // A global source that is another project's, or nobody's, reaches every project: seeing it is not owning it.
+      if (s.sources.some((item) => pathKey(item.path) === pathKey(file) && !granted(p, item))) throw new ProjectContextError("update_unavailable", "This project neither owns nor shares the file, it only sees it as a global source, so only the user applies a change of it. It waits in Review.");
+    }
+    const no = saidNoTo(record);
+    if (no) throw new ProjectContextError("update_conflict", `The user ${no} before, so an agent can't apply it. It waits in Review.`);
+  }
+  /** What the owner declined, or asked to have changed: the same text of a file, or the same change of it, whatever the
+   *  blanks, the other files of the proposal or the project it was made from. */
+  function saidNoTo(record: z.infer<typeof Proposal> | RelatedRecord): string | undefined {
+    const tight = (text: string) => text.replace(/\s+/g, "");
+    const keys = (r: z.infer<typeof Proposal> | RelatedRecord) => ("files" in r ? r.files : [r]).flatMap((f) => {
+      const d = diffOf(f.before, f.after);
+      return [JSON.stringify([pathKey(f.path), tight(f.after)]), JSON.stringify([pathKey(f.path), tight(d.removed), tight(d.added)])];
+    });
+    const mine = new Set(keys(record));
+    for (const name of fs.readdirSync(stateDirectory())) {
+      const id = /^([0-9a-f-]{36})\.json$/i.exec(name)?.[1];
+      if (!id || id === record.id) continue;
+      try {
+        const decided = fs.existsSync(stateFile(id, ".receipt.json"));
+        // Only a decline or a note says no: the other records aren't read.
+        if (decided ? !textOf(readBounded(stateFile(id, ".receipt.json"), 128 * 1024).bytes).includes('"declined"') : !fs.existsSync(stateFile(id, ".changes-asked.jsonl"))) continue;
+        const raw = JSON.parse(textOf(readBounded(stateFile(id, ".json"), RELATED_RECORD_BYTES).bytes)) as { project?: unknown };
+        const other = storedRecord({ key: String(raw.project) }, id);
+        if (!keys(other).some((k) => mine.has(k))) continue;
+        if (declineOf(id, shownAs(other))) return "declined this text";
+        if (!decided && lastNote(notesOf(id), shownAs(other))) return "asked for changes to this text";
+      } catch { /* a record that can't be read says nothing */ }
+    }
+    return undefined;
   }
   /** `decidedBy`: "agent" when an agent applies its own proposal (services/mcp), never set for the owner's click. */
   function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">) {

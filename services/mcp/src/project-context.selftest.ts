@@ -1,5 +1,6 @@
 // MCP/HTTP parity against a throwaway workspace. No model calls or live jobs.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -194,11 +195,25 @@ A correction from APP.
   const no = unpack(await correct({ text: "# Workbook guide\nDeclined text.\n" }));
   check("the user declines it", knowledgeUpdateResponse({ action: "decline", project: "BUDGET", id: no.id, expected: no.nextDigest }, workspace, owner).status === 200);
   const again = await correct({ apply: true, text: "# Workbook guide\nDeclined text.\n" }), asked = unpack(again);
-  check("a declined text isn't applied: the update waits, and the answer says why", !again.isError && asked.applied === false && /declined exactly this text/.test(asked.error) && asked.status === "proposed" && readFileSync(guide, "utf8") === early);
+  check("a declined text isn't applied: the update waits, and the answer says why", !again.isError && asked.applied === false && /declined this text/.test(asked.error) && asked.status === "proposed" && readFileSync(guide, "utf8") === early);
   const set = unpack(await call("knowledge_propose_related_update", { project: "BUDGET", reason: "Both say it.", apply: true, files: [
     { sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "# Workbook guide\nBoth.\n" },
     { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nBoth.\n" }] }));
   check("a set is applied together", set.applied === true && set.status === "applied" && [guide, shared].every((file) => readFileSync(file, "utf8").endsWith("\nBoth.\n")) && receiptOf(set.id).decidedBy === "agent");
+  // A write that fails half way: the second file can't be replaced.
+  const rename = fs.renameSync, stuck = fs.realpathSync(shared);
+  const half = async (tool: string, args: Record<string, unknown>) => {
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (String(to) === stuck) throw Object.assign(new Error("locked"), { code: "EPERM" }); rename(from, to); }) as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try { return unpack(await call(tool, { project: "BUDGET", reason: "Both again.", apply: true, ...args })); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+  };
+  const partly = await half("knowledge_propose_related_update", { files: [
+    { sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "# Workbook guide\nAgain.\n" },
+    { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nAgain.\n" }] });
+  check("a set that stops half way is answered as interrupted, not as waiting", partly.applied === false && partly.status === "interrupted" && readFileSync(guide, "utf8").endsWith("\nAgain.\n"));
+  const failed = await half("knowledge_propose_update", { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nAlone.\n" });
+  check("a write that fails keeps the id of the proposal", failed.applied === false && failed.status === "interrupted" && typeof failed.id === "string");
+
   check("the page's route takes no apply with a proposal", knowledgeUpdateResponse({ action: "propose", project: "BUDGET", sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "x", reason: "y", apply: true }, workspace).status === 400);
 
   // A real process/stdio connection exercises host wiring without calling a model.

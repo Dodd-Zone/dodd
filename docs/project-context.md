@@ -160,7 +160,8 @@ An agent reads a source with its digest and proposes a new text with a reason. T
 
 - It may change only sources that the project owns or shares, up to 16,000 characters removed and added per file.
 - If the file changed since, the update isn't applied; the agent proposes again.
-- An agent applies only what it proposes in the same call. It doesn't apply an update that waits for you, a restore, or a text that you declined.
+- An agent applies only what it proposes in the same call. It has no way to apply an update that waits for you, and no tool applies a restore.
+- A text that you declined, or asked to have changed, waits for you, and so does a global source that the project neither owns nor shares.
 - **Rules stay yours:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md` and everything in a folder `lessons`, `skills`, `rules`, `agents`, `commands` or
   `prompts` wait in Review, also in a set.
 - **Ask for changes** leaves a note for the agent and decides nothing. **Decline** closes the proposal for good.
