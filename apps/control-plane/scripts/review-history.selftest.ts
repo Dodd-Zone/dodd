@@ -421,8 +421,13 @@ async function main() {
     const { roundRow } = await import("../lib/review-history");
     const by2 = (...questions: object[]) => roundRow({ schema: 1, id: "R-by0000", title: "T", settles: "S", agent: "codex", asked_by: by, created: DAY(1), questions } as never, null)!.decidedBy;
     assert.deepEqual([by2(q("1", answer(4)), q("2", { withdrawn: taken(6, "me", "No") })), by2(q("1", answer(7)), q("2", { withdrawn: taken(6, "agent", "No") })), by2(q("1", answer(4)), q("2", { withdrawn: taken(6, "agent", "No") }))], ["me", "me", null]);
-    const { loadRecentDecisions } = await import("../lib/pages/review-history"), last = (await loadRecentDecisions()).rows.map((r) => r.id);
-    assert.deepEqual([last.includes("round:R-part00"), last.includes("round:R-dropped"), last.length], [false, true, 5], `one that still waits is told once, among what waits: ${last}`);
+    // Under what waits stand the last decisions: a round that still waits is told once, there.
+    const soon = { answer: { choices: ["Left"], at: new Date(Date.now() + 60_000).toISOString(), by: "me" } }, { loadRecentDecisions } = await import("../lib/pages/review-history");
+    round("R-half00", [q("1", soon), q("2")]);
+    round("R-whole0", [q("1", soon)]);
+    const all = (await loadReviewHistory({ kind: ["round"] })).rows.map((r) => r.id), last = (await loadRecentDecisions()).rows.map((r) => r.id);
+    assert.deepEqual([all.includes("round:R-half00"), last.includes("round:R-half00"), last[0], last.length], [true, false, "round:R-whole0", 5]);
+    for (const id of ["R-half00", "R-whole0"]) fs.rmSync(path.join(ws, `.dodd/decisions/${id}.json`));
     const part = (await loadReviewHistoryItem("round:R-part00"))!;
     assert.deepEqual([part.summary, part.gone, part.askedBy?.kind], ["Which **way** it goes.", null, "session"]);
     assert.deepEqual(part.texts.map((t) => [t.label, t.value]), [
