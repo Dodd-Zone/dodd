@@ -349,6 +349,13 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("no reminder once a session log was written", runHook("stop", { session_id: "st5", cwd: g, transcript_path: transcript }).out === null);
   const past = new Date(Date.now() - 3600_000);
   fs.utimesSync(path.join(sdir, "summary.md"), past, past);
+  const tags = `tags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\n`;
+  for (const [i, header] of ["---\n" + tags, "\uFEFF---\n"].entries()) {
+    const id = `eeee111${i}-0000-4000-8000-000000000001`, own = path.join(g, "content", "missions", "m", "sessions", `2026-10-22-${i}`);
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, "handoff.md"), `${header}type: session\nsession_id: ${id}\n---\n\n# Saved\n`);
+    check(`no reminder for a log with ${i ? "a byte-order mark" : "a long header"}`, runHook("stop", { session_id: id, cwd: g, transcript_path: transcript }).out === null);
+  }
   runHook("session-start", { session_id: "st8", cwd: g, source: "startup" });
   check("an older log does not count for a new session", runHook("stop", { session_id: "st8", cwd: g, transcript_path: transcript }).out?.decision === "block");
   const mdir = path.join(g, "content", "missions", "general", "sessions", "2026-10-23-y");
@@ -551,10 +558,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(path.join(sess("2026-11-19-lean"), "summary.md"), v3sum("friction-signals:\n  - type: retry\n    what: ran it twice\n    recurrence-of: heredoc"));
   fs.writeFileSync(path.join(sess("2026-11-18-full"), "summary.md"), v3sum());
   fs.writeFileSync(path.join(sess("2026-11-18-full"), "interaction-log.md"), v2log(sig({ type: "retry", severity: "low", what: "w", "root-cause": "r", improvement: "i" })));
+  fs.writeFileSync(path.join(sess("2026-11-16-long"), "summary.md"), v3sum().replace("---\n", `---\ntags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\n`));
   fs.writeFileSync(path.join(sess("2026-11-17-plain"), "summary.md"), "---\ntype: session\nsession_id: bbbb1111-2222-3333-4444-555566667777\n---\n# Plain\n");
   const logs3 = listLogs(w3).map((l) => l.rel);
   check("listLogs: a lean summary is a log, interaction-log.md wins, a plain summary is not",
-    JSON.stringify(logs3) === JSON.stringify(["missions/general/sessions/2026-11-19-lean/summary.md", "missions/general/sessions/2026-11-18-full/interaction-log.md"]), JSON.stringify(logs3));
+    JSON.stringify(logs3) === JSON.stringify(["missions/general/sessions/2026-11-19-lean/summary.md", "missions/general/sessions/2026-11-18-full/interaction-log.md", "missions/general/sessions/2026-11-16-long/summary.md"]), JSON.stringify(logs3));
   check("isSchema3Summary reads only the frontmatter", isSchema3Summary("---\nschema: 3\n---\n") && !isSchema3Summary("# x\nschema: 3\n"));
   runIntake(w3, { memDir: null });
   const rec = readQueue(w3).recurrences.heredoc ?? [];
@@ -1304,6 +1312,9 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     const cased = resolveSessionHome(ws, { sessionId: sid, home: "missions/Remote" });
     check("session home: another letter case takes the mission's name on disk and finds its folder", cased.home === "missions/remote" && cased.folder?.rel === "missions/remote/sessions/real" && !cased.elsewhere, JSON.stringify(cased));
   }
+  fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
+  fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
+  check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
   fs.rmSync(ws, { recursive: true, force: true });
 }
 

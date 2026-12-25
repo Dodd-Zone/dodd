@@ -316,6 +316,9 @@ try {
   gh.council = {};
   saveGh();
 
+  r = train('land', '1', '--no-such-option', '--dry-run');
+  check('an unknown option: usage error, nothing lands', r.status === 2 && /unknown option/.test(r.out) && ref('stage') === stage1, r);
+
   // --- land
   // A post-merge hook that changes the landing commit: the final tree check refuses it.
   const hook = path.join(dir, '.git', 'hooks', 'post-merge');

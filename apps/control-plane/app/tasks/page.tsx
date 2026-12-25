@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { RecordTitle } from "@/components/shell/RecordTitle";
 import { TasksList } from "@/components/tasks/TasksList";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { loadTasksPage, tasksAddress } from "@/lib/pages/tasks";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
@@ -34,7 +34,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Query 
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Tasks" sub={<Suspense fallback={"\u00a0"}><Due /></Suspense>} />
+      <PageTitle title="Tasks" sub={<Suspense fallback={"\u00a0"}><Due /></Suspense>} />
       <TasksList view={loadTasksPage()} />
     </>
   );

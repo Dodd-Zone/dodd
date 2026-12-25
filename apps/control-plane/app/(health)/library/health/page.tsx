@@ -5,7 +5,7 @@
 import { redirect } from "next/navigation";
 import { HealthList } from "@/components/health/HealthList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { healthTabRedirect } from "@/lib/old-addresses";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 import { loadHealthPage } from "@/lib/pages/health";
@@ -22,7 +22,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Health" />
+      <PageTitle title="Health" />
       <HealthList view={loadHealthPage()} />
     </>
   );

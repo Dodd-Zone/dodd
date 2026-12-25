@@ -27,6 +27,13 @@ const rows = [
   [` session_id: ${id}`, []],
   ["session_id: short", []],
   [`session_id: ${"x".repeat(81)}`, []],
+  ["session_id: ZZZZ_zzzz_9999", ["ZZZZ_zzzz_9999"]],
+  ["session_id: 12345678", ["12345678"]],
+  ["session_id: 1234567", []],
+  [`session_id: ${"x".repeat(80)}`, ["x".repeat(80)]],
+  [`session_id: ${id}\ntitle: t\ncodex_session: ${other}`, [id, other]],
+  [`session_id: ${id}\nsession_ids: [${id}, ${other}]`, [id, other]],
+  [`session_ids:\n- ${id}`, []],
 ];
 for (const [row, want] of rows) assert.deepEqual(sessionIdsInHead(`---\n${row}\n---\n`), want, JSON.stringify(row.slice(0, 80)));
 assert.deepEqual(sessionIdsInHead(`---\r\nsession_id: ${id}\r\n---\r\n`), [id]);
