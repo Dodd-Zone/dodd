@@ -168,6 +168,7 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 - **It refuses** a text that holds a secret, that leaves out a session named in the file there, that doesn't pass its schema, or that is over 64 KB.
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.
+- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again.
 - Nothing is committed. The answer names the folder for `commit-content.mjs --paths`.
 
 ### Saving a structured next action

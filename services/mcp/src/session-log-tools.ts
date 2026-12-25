@@ -15,7 +15,7 @@ import { HEADER_TOO_LARGE, isHeaderTooLarge } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { localDate } from "@dodd/core-lib/local-date";
 import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
-import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
+import { findSessionLogs, isLockFault, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, stateDirOf, StoreBusyError, withStoreWrite, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
 export const LOG_KINDS = {
@@ -135,8 +135,20 @@ export interface SessionLogArgs {
   dry_run?: boolean;
 }
 
-/** The tool's work, without the MCP wrapper (the selftest calls it directly). */
+/** The tool's work, without the MCP wrapper (the selftest calls it directly). One save at a time: from choosing the folder
+ *  until the log is in it no other one looks, or it would find a folder that doesn't say yet whose it is. */
 export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, now = new Date()): CallToolResult {
+  if (given.dry_run) return saveLog(workspaceRoot, given, now);
+  try {
+    return withStoreWrite(stateDirOf(join(workspaceRoot, "content")), "session log", () => saveLog(workspaceRoot, given, now));
+  } catch (e) {
+    if (e instanceof StoreBusyError) return fail(`${e.message} Nothing was written.`);
+    if (isLockFault(e)) return saveLog(workspaceRoot, given, now); // a log is worth more than its turn
+    throw e;
+  }
+}
+
+function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallToolResult {
   const a = { ...given, content: (given.content ?? "").replace(/^\uFEFF/, "") };
   if (!isSessionId(a.session_id)) return fail("session_id is not a session id (CLAUDE_CODE_SESSION_ID, the Codex thread id or the Antigravity conversation id)");
   const kind = LOG_KINDS[a.kind];
@@ -220,7 +232,7 @@ export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, no
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));
   /** Another session took the folder's name since it was chosen: its log stays, this one gets the next free name. */
-  const again = () => writeSessionLog(workspaceRoot, a, now);
+  const again = () => saveLog(workspaceRoot, a, now);
   if (!home.folder && existsSync(folderAbs)) return again();
   const fileAbs = join(folderAbs, kind.file);
   const fileRel = `${folderRel}/${kind.file}`;

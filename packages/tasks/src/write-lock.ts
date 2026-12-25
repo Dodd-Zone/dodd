@@ -2,10 +2,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
+type Scope = "decision" | "task" | "feedback" | "session log";
+
 /** Only lock acquisition contention is retryable, not arbitrary write errors. */
 export class StoreBusyError extends Error {
   readonly errcode = 5;
-  constructor(scope: "decision" | "task" | "feedback") {
+  constructor(scope: Scope) {
     super(`Another ${scope} write is in progress; try again.`);
   }
 }
@@ -24,13 +26,13 @@ const turn = <T>(take: () => T): T => {
 
 /** The OS releases the lock on exit. Keep the backing file in place so all
  *  compatible writers lock the same file; content still lives in JSON/Markdown. */
-export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task" | "feedback", operation: () => T): T {
+export function withStoreWrite<T>(stateDir: string, scope: Scope, operation: () => T): T {
   const runDir = join(stateDir, "run");
   const lock = turn(() => {
     const sqlite = loadSqlite();
     if (!sqlite) throw new Error("Store updates require a Node runtime with built-in SQLite.");
     mkdirSync(runDir, { recursive: true });
-    return new sqlite.DatabaseSync(join(runDir, `${scope}-writes.sqlite`));
+    return new sqlite.DatabaseSync(join(runDir, `${scope.replace(" ", "-")}-writes.sqlite`));
   });
   try {
     try {

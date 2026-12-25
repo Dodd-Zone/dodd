@@ -64,21 +64,20 @@ function behindLink(contentDir, s) {
 
 /** The session folder whose log files record this id, or null: { rel, abs, name, parent }.
  *  With `home` (missions/<m>), only a folder of that home. A folder not behind a link wins;
- *  one behind a link is returned only when there is no other, and never with `noLinks`. */
+ *  one behind a link is returned only when there is no other, and never with `noLinks`. A folder that has only the
+ *  session's learnings.md counts when no other log names it. */
 export function findSessionFolder(contentDir, sessionId, { home = null, noLinks = false } = {}) {
   if (!ID_RE.test(String(sessionId ?? ""))) return null;
-  let linked = null;
+  let linked = null, learned = null;
   for (const s of listSessionFolders(contentDir)) {
     if (home && s.parent.home !== home) continue;
-    for (const f of SESSION_FILES_WITH_ID) {
-      const h = logHead(path.join(s.abs, f));
-      if (!h || !sessionIdsInHead(h).includes(sessionId)) continue;
+    const named = (f) => sessionIdsInHead(logHead(path.join(s.abs, f))).includes(sessionId);
+    if (SESSION_FILES_WITH_ID.some(named)) {
       if (!behindLink(contentDir, s)) return s;
       linked ??= s;
-      break;
-    }
+    } else if (!learned && named("learnings.md") && !behindLink(contentDir, s)) learned = s;
   }
-  return noLinks ? null : linked;
+  return (noLinks ? null : linked) ?? learned;
 }
 
 /** A home as the caller may name it: "missions/<m>". */

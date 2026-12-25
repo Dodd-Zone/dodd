@@ -24,7 +24,7 @@ import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
 import { writeSessionLog } from "./session-log-tools.ts";
-import { findSessionLogs, missionsBySession } from "@dodd/tasks";
+import { findSessionLogs, missionsBySession, withStoreWrite } from "@dodd/tasks";
 
 let pass = 0;
 let total = 0;
@@ -671,6 +671,28 @@ try {
   const topic = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-same-topic");
   check("two sessions that take the same new folder at once both keep their log", !r.err && r.v.created === true && r.v.folder.endsWith("same-topic-2") &&
     readFileSync(join(topic, "handoff.md"), "utf8").includes("The other session's.") && readFileSync(join(`${topic}-2`, "handoff.md"), "utf8").includes("# Mine"), JSON.stringify(r.v));
+
+  // The learnings first, then the handoff: one session, one folder. A folder with a real log of the session goes before one with learnings.
+  const order = { session_id: "adad4444-0000-1111-2222-333344445555", content: "# Text\n", home: "missions/2026-11-16-review-x", slug: "order", date: "2026-11-19" };
+  const learned = res(writeSessionLog(lw, { ...order, kind: "learnings" }));
+  r = res(writeSessionLog(lw, { ...order, kind: "handoff" }));
+  check("a session's second log goes into the folder of its learnings", !learned.err && !r.err && r.v.folder === learned.v.folder, JSON.stringify([learned.v, r.v]));
+  const parted = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-order-2");
+  mkdirSync(parted);
+  fs.renameSync(join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-order", "handoff.md"), join(parted, "handoff.md"));
+  r = res(writeSessionLog(lw, { ...order, kind: "handoff" }));
+  check("...and a folder that has its handoff goes before that", !r.err && r.v.folder.endsWith("2026-11-19-order-2") && r.v.replaced === true, JSON.stringify(r.v));
+
+  // One save at a time. While another program holds the turn nothing is written; a broken lock doesn't keep a log out.
+  const turnId = "acac4444-0000-1111-2222-333344445555", turn = { session_id: turnId, kind: "handoff" as const, content: "# Turn\n", home: "missions/2026-11-16-review-x", slug: "turn", date: "2026-11-19" };
+  const turned = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-turn");
+  r = res(withStoreWrite(join(lw, ".dodd"), "session log", () => writeSessionLog(lw, turn)));
+  check("a save waits for its turn, and says so when it doesn't come", r.err && /in progress; try again/.test(r.v.error) && !existsSync(turned), JSON.stringify(r.v));
+  const lockFile = join(lw, ".dodd", "run", "session-log-writes.sqlite");
+  writeFileSync(lockFile, "This is no database. ".repeat(500));
+  r = res(writeSessionLog(lw, turn));
+  check("a damaged lock file doesn't keep a log from being saved", !r.err && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
+  rmSync(lockFile);
 
   // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
   for (const [what, id, text] of [
