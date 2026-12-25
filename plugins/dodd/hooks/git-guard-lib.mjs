@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
-import { innerCommands, namesSet, readable, withVariables } from "./guard-shell.mjs";
+import { innerCommands, namesSet, powershellStart, readable, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -400,9 +400,10 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
     }
     if (SHELLS.has(head) || POWERSHELLS.has(head)) {
       // bash -c "...", powershell -Command "...": parse the inner command too.
-      const i = words.findIndex((w, k) => k > 0 && /^(-c|-command|-Command|--command)$/i.test(w));
-      if (i > 0 && words[i + 1] !== undefined && depth < 3 && dir !== null) {
-        found.push(...findGitInvocations(words.slice(i + 1).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
+      // PowerShell also runs what stands behind its options: `powershell -ep Bypass git ...`.
+      const i = POWERSHELLS.has(head) ? powershellStart(words.slice(1)) + 1 : words.findIndex((w, k) => k > 0 && /^(-c|-command|--command)$/i.test(w)) + 1;
+      if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
+        found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
       }
       continue;
     }

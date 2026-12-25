@@ -326,7 +326,18 @@ export const codeDocs = (text, powershell = false) => (text.includes("<<") ? rea
 const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
 const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
 /** Its options that take a value, also cut short. */
-const POWERSHELL_VALUE_RE = /^-(?:ep|ex\w*|v\w*|inp\w*|o\w*|w\w*|settings\w*|config\w*)$/i;
+const POWERSHELL_VALUE_RE = /^-(?:ep|ex\w*|v\w*|inp\w*|o\w*|w\w*|settings\w*|config\w*|ps\w*|cu\w*)$/i;
+const POWERSHELL_COMMAND_RE = /^--?c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i;
+/** Where that which PowerShell runs begins in its words: behind -Command, else behind its options and their values. What
+ *  comes later belongs to the command itself, as the -C of git does. */
+export function powershellStart(words) {
+  let i = 0;
+  while (/^-/.test(words[i] ?? "")) {
+    if (POWERSHELL_COMMAND_RE.test(words[i])) return i + 1;
+    i += POWERSHELL_VALUE_RE.test(words[i]) ? 2 : 1;
+  }
+  return i;
+}
 /** The text that a simple command gives to a shell to run, or "". `piped`: what the step before it prints into it. */
 function textForShell(words, piped) {
   let [first, ...rest] = words;
@@ -345,14 +356,18 @@ function textForShell(words, piped) {
   }
   const posix = POSIX_SHELL_RE.test(name);
   if (!posix && !POWERSHELL_RE.test(name)) return "";
-  const at = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
-  if (at >= 0) return posix ? rest[at + 1] ?? "" : rest.slice(at + 1).join(" ");
-  // What runs begins behind PowerShell's own options and their values: `-ExecutionPolicy Bypass -File x.ps1`.
-  while (!posix && /^-/.test(rest[0] ?? "")) rest = rest.slice(POWERSHELL_VALUE_RE.test(rest[0]) ? 2 : 1);
+  if (posix) {
+    const at = rest.findIndex((w) => /^-[A-Za-z]*c$/.test(w));
+    if (at >= 0) return rest[at + 1] ?? "";
+  } else {
+    const from = powershellStart(rest);
+    if (POWERSHELL_COMMAND_RE.test(rest[from - 1] ?? "")) return rest[from] === "-" ? piped : rest.slice(from).join(" ");
+    rest = rest.slice(from); // `-ExecutionPolicy Bypass -File x.ps1`
+  }
   const here = rest.findIndex((w) => w.startsWith("<<<"));
   if (here >= 0) return rest[here].slice(3) || rest[here + 1] || "";
   // A shell without a script reads its commands from the pipe.
-  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.filter((w) => !/^-/.test(w)).join(" ");
+  return piped && !rest.some((w, i) => /^[^-<>]/.test(w) && !/^-[oO]$/.test(rest[i - 1] ?? "")) ? piped : posix ? "" : rest.join(" ");
 }
 /** What echo or printf prints. */
 function printed(words) {
