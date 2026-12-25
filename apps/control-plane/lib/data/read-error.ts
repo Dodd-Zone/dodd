@@ -20,20 +20,23 @@ export function why(err: unknown): string {
 }
 
 /** The same for a reason that a package gives as text: "EACCES: permission denied, open 'C:\\…'". */
-export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+): .*/s, "the system says $1");
+export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+|UNKNOWN): .*/s, "the system says $1");
 
 /** What the roadmap store words itself (packages/roadmaps/src/store.ts). Every other reason is a parser's. */
-const STORE = /^(?:File not found|File can't be read|Its file can't be read|Stream file must be a mapping|Stream path escapes roadmap folder|roadmap\.(?:yaml|json) must be a mapping)$/;
+const STORE = /^(?:File not found|File can't be read|Its file can't be read|Stream file must be a mapping|Stream path escapes roadmap folder|roadmap\.(?:ya?ml|json) must be a mapping)$/;
 
 /** Why the roadmap store couldn't read a file: what to do about it, and a plain sentence with the line. */
 export function unreadWords(raw: string): { advice: "Check" | "Correct"; reason: string } {
-  const first = raw.split("\n")[0]!.replace(/[:.]$/, "");
+  // The path behind "escapes roadmap folder" is the file's own word, not the reason.
+  const first = raw.split("\n")[0]!.replace(/[:.]$/, "").replace(/( path escapes roadmap folder):.*$/, "$1");
   const [, file, said = first] = /^Could not parse ([^:]+): (.*)$/.exec(first) ?? [];
-  const code = /^(?:The folder|File) can't be read \((E[A-Z_]+)\)$/.exec(said)?.[1] ?? /^(E[A-Z]+): /.exec(said)?.[1];
+  const code = /^(?:The folder|File) can't be read \((E[A-Z_]+|UNKNOWN)\)$/.exec(said)?.[1] ?? /^(E[A-Z]+|UNKNOWN): /.exec(said)?.[1];
   if (code) return { advice: "Check", reason: `${file ?? "The file"} can't be read (${code}).` };
   if (STORE.test(said)) return { advice: said === "File not found" ? "Check" : "Correct", reason: `${said}.` };
   // A parser's reason is said as the kind of the file and the place.
-  const wrong = /\bJSON\b/.test(said) || file?.endsWith(".json") ? NO_JSON : invalidInWords(said) ?? "It is not valid YAML.";
+  // The store reads a .json file with its YAML parser, which says the place.
+  const json = `${NO_JSON.slice(0, -1)}${/ at line \d+, column \d+/.exec(said)?.[0] ?? ""}.`;
+  const wrong = /\bJSON\b/.test(said) || file?.endsWith(".json") ? json : invalidInWords(said) ?? "It is not valid YAML.";
   return { advice: "Correct", reason: file ? wrong.replace(/^It\b/, file) : wrong };
 }
 

@@ -71,6 +71,9 @@
 .mp-road-room { visibility: hidden; }
 .mp-road { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-row-min); }
 .mp-open { display: inline-flex; color: var(--dodd-color-text-muted); }
+/* The arrow ends its row. A panel's list keeps the room of a task's due date in the second cell (dodd-record.css), which would leave the
+   arrow 70px inside the card. */
+.dodd-panel-section .mp-stream .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:has(> .mp-open) { min-width: 0; }
 /* What is done is quieter, so that what is open is found. */
 .dodd-stream .dodd-row:has([data-part='lead'] > .dodd-status[data-kind='done']) [data-part='title'] { color: var(--dodd-color-text-muted); }
 
