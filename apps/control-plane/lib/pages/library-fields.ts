@@ -15,6 +15,8 @@ export const typeOf = (kind: string) => (kind === "inbox-item" ? "note" : kind);
 export const typeLabel = (kind: string) => (kind === "inbox-item" ? "Note" : kindLabel(kind));
 /** Folders of the workspace's content stand under content/, those of its modules and packs do not. */
 export const placeOf = (id: string) => (/^(modules|packs)\//.test(id) ? id : `content/${id}`);
+/** What a folder of content/ is called in a sentence. */
+export const FOLDERS: Record<string, string> = { missions: "Missions", vault: "Vault", "ops-runs": "Reports", inbox: "Brain dump", tasks: "Tasks", projects: "Projects", roadmaps: "Roadmaps" };
 /** What a file or a folder is called where its title isn't known: a README by its folder. */
 export const shortName = (id: string) => id.replace(/\/(README|summary|SKILL)\.md$/, "").split("/").pop()!.replace(/\.md$/, "");
 /** Its address beside the list, and that of its own page. */
@@ -36,6 +38,8 @@ export const isUnread = (d: ListedDocument) => d.kind === "report" && !d.reviewe
 
 /** `word`: the name of the status, where the label says more than that ("Overdue"). */
 export interface DocumentState { kind: StatusName; label: string; word?: string }
+/** A task whose file can't be read, in the words of the page Tasks: a status that still stands in it says nothing. */
+export const UNREADABLE: DocumentState = { kind: "unknown", label: "File can't be read" };
 /** Words of the files that the status set doesn't know by themselves. */
 const SAID: Record<string, StatusName> = { accepted: "done", "in progress": "running", "on hold": "off", archived: "off", superseded: "skipped", retired: "skipped" };
 /** The state of a document in the words of the page it is worked with on; for every other kind the word of its file as a label: "in-progress" is "In progress". */
@@ -63,9 +67,10 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
   const kinds = each(rows.map((d) => d.kind));
   const now = Date.parse(view?.asOf ?? "");
   const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
-  // A status is chosen by the word of the files and read as the open document says it.
-  const statuses = Object.fromEntries(rows.filter((d) => d.status).map((d) => [d.status!, d.state?.word ?? stateOfDocument(d)!.label]));
-  if (view?.active) statuses[view.active] = statusMark(view.active).label; // what "Active missions" sets
+  // A status is chosen by the word of the files and read as the open document says it. A task and a mission may call the same word by two names.
+  const names = new Map<string, Set<string>>(view?.active ? [[view.active, new Set([statusMark(view.active).label])]] : []); // what "Active missions" sets
+  for (const d of rows) if (d.status) names.set(d.status, (names.get(d.status) ?? new Set()).add(d.state?.word ?? stateOfDocument(d)!.label));
+  const statuses = Object.fromEntries([...names].map(([status, labels]) => [status, each(labels).join(" or ")]));
   const known = (d: ListedDocument) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? [])];
   return {
     // What stands in the title first, then what else the row says, then what the server finds in the texts a moment later: under the rest.

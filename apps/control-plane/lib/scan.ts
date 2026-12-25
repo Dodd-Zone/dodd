@@ -15,6 +15,7 @@ import {
   walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
+import { taskFileData } from "@dodd/tasks";
 import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
@@ -496,6 +497,18 @@ export function extractSnippet(text: string, needle: string): Snippet | null {
   return { snippet, matchCount, firstIndex: idx };
 }
 
+/** Whether the page Tasks says that this file can't be read: then it has no status, whatever still stands in it. */
+function isDamagedTask({ id, kind }: Item): boolean {
+  if (kind !== "task") return false;
+  const file = safeResolveItem(id);
+  try {
+    taskFileData((file && readDoc(file)?.raw) ?? "");
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function searchItems(rawQuery: string | null | undefined): SearchResult[] {
   const { filters, needle } = parseQuery(rawQuery);
   const items = itemsList();
@@ -503,7 +516,7 @@ export function searchItems(rawQuery: string | null | undefined): SearchResult[]
 
   for (const it of items) {
     if (filters.kinds.length && !filters.kinds.includes(it.kind)) continue;
-    if (filters.statuses.length && !filters.statuses.includes((it.status || "").toLowerCase())) continue;
+    if (filters.statuses.length && (!filters.statuses.includes((it.status || "").toLowerCase()) || isDamagedTask(it))) continue;
     if (filters.jobs.length && !filters.jobs.includes((it.job || "").toLowerCase())) continue;
     if (filters.tags.length) {
       const itemTags = (it.tags || []).map((t) => String(t).toLowerCase());

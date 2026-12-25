@@ -68,7 +68,7 @@ export function startRedirect({ task, question }: Params): string | null {
   return q ? `/review?item=question:${encodeURIComponent(q)}` : null;
 }
 
-const HEALTH_TABS: Record<string, string> = { next: "/tasks", knowledge: "/library/health", install: "/system?tab=versions" };
+const HEALTH_TABS: Record<string, string> = { next: "/tasks", knowledge: "/library/health#health-knowledge", install: "/system?tab=versions" };
 
 /** Where an old Library Health tab lives now, or null when `tab` is not one of them (the page stays on Health). */
 export function healthTabRedirect(tab: string | string[] | undefined): string | null {

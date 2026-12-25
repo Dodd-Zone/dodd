@@ -346,7 +346,9 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
 async function fileLinks(texts: Texts | undefined, gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
   const { broken, unread } = await checkFileLinks({ texts });
   for (const u of unread) {
-    gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) ? path.posix.dirname(u.file) : u.file,
+    const folder = path.posix.dirname(u.file);
+    // "../README.md" lies in the workspace itself: its folder has no name.
+    gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) && path.posix.basename(folder) !== ".." ? folder : u.file,
       u.why === "too-large" ? "This file is over 2 MB and was not checked." : u.file.endsWith(".md") ? "This file can't be read." : "This folder can't be read.");
   }
   return broken.map((b) =>

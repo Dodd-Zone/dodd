@@ -17,7 +17,7 @@ minutes. A job's run is called by its job, and says "Failed" when it did. The pr
 (`<where>:<id>`; the id alone decides, so an older link still finds a session). A value that a filter doesn't have finds nothing, and the
 page says which one it is. The search reads what was said, by you, the agent and its subagents, and shows the newest place under the title. Its index
 is built by itself in `.dodd/cache/sessions-index/` when somebody first looks; until it is whole, a line says "Searched 120 of 200
-sessions". When it stopped before that, the line says why and has Retry, and while it is tried again it says that, too; a stopped index is tried again at most once a minute. Secret-looking values are masked in it.
+sessions". When it stopped before that, the line says why and has Retry (not where a press can't help: another version of Node, or a letter to search for), and while it is tried again it says that, too; a stopped index is tried again at most once a minute. Secret-looking values are masked in it.
 
 No event says that a session began or went on, so the page reads the list again every minute while it is in view.
 

@@ -10,6 +10,13 @@ export function firstNames(names: readonly string[], most = 3): string {
   return more > 0 ? `${names.slice(0, most).join(", ")} and ${more} more` : names.join(", ");
 }
 
+/** What can't be read, for a sentence. Several records of one name are counted, "notes (2)": each has a line of its own in the fold. */
+export function namesOf(errors: readonly PageError[]): string {
+  const times = new Map<string, number>();
+  for (const { name, said, item } of errors) times.set(said ?? name, item ? (times.get(said ?? name) ?? 0) + 1 : 1);
+  return firstNames([...times].map(([name, n]) => (n > 1 ? `${name} (${n})` : name)));
+}
+
 const MEANS: Record<string, string> = {
   ENOSPC: "the disk is full", EDQUOT: "the disk is full", EROFS: "the disk can only be read", EBUSY: "another program holds the file",
   EACCES: "the system does not allow it", EPERM: "the system does not allow it", ENOENT: "a file or folder is missing", ENOTDIR: "a file stands where a folder should be", EISDIR: "a folder stands where a file should be",

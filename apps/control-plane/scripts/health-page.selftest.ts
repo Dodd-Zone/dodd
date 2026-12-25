@@ -207,7 +207,7 @@ async function main() {
     await heard();
     try {
       const { partial } = await load();
-      assert.deepEqual(partial.map((p) => p.name), ["1 session log"]);
+      assert.deepEqual(partial.map((p) => [p.name, p.said]), [["2026-01-05-search-index", "1 session log"]]);
       assert.match(partial[0]!.reason, /^content\/missions\/nova-search\/sessions\/2026-01-05-search-index: The front matter of this file is damaged\./);
       assert.ok((await loadHealthProblem("wiki-links")).items.some((i) => i.title === "2026-01-05-search-index"));
     } finally {
@@ -222,8 +222,8 @@ async function main() {
     for (const rel of logs) put(ws, rel, "---\ntitle: [\n---\nText.\n");
     await heard();
     const { partial } = await load();
-    assert.deepEqual(partial.map((p) => p.name), ["2 session logs"]);
-    for (const rel of logs) assert.ok(partial[0]!.reason.includes(`${path.posix.dirname(rel)}: The front matter`), partial[0]!.reason);
+    assert.deepEqual([...new Set(partial.map((p) => p.said))], ["2 session logs"]);
+    assert.deepEqual(partial.map((p) => p.reason.split(" front matter")[0]), logs.map((rel) => `${path.posix.dirname(rel)}: The`), "each has a line of its own in the fold");
     // The same length and the same date.
     const log = at(logs[0]!), lean = (title: string) => `---\nschema: 3\ntitle: ${title}\n---\n`;
     const wrong = async () => (await loadHealthProblem("session-logs")).items.map((i) => i.detail).join();
@@ -242,6 +242,22 @@ async function main() {
     await heard();
     assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["Skills of .agents", ".agents/skills: This folder can't be read"]]);
     fs.rmSync(at(".agents"), { recursive: true });
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
+  if (RIGHTS) await check("the README.md of the workspace has a name", async () => {
+    const rel = "content/missions/nova-search/beside.md";
+    put(ws, rel, "[How it began](../../../README.md#start)\n");
+    put(ws, "README.md", "# The workspace\n");
+    fs.chmodSync(at("README.md"), 0);
+    await heard();
+    try {
+      assert.deepEqual((await load()).partial.map((p) => [p.name, p.reason.split(". ")[0]]), [["README", "README.md: This file can't be read"]]);
+    } finally {
+      fs.rmSync(at("README.md"));
+      fs.rmSync(at(rel));
+    }
     await heard();
     assert.deepEqual(said(await load()), sound);
   });

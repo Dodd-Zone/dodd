@@ -37,10 +37,11 @@ const FILES: Record<string, string> = { Read: "read", Edit: "changed", MultiEdit
 const DOES: Record<string, string> = { Bash: "ran", PowerShell: "ran", exec_command: "ran", shell: "ran", shell_command: "ran", Grep: "searched", Glob: "searched", apply_patch: "changed files" };
 /** "Ran 5 tools: read 2 files, ran 2 commands, searched". It ends in a word, because "1 failed" stands after it. It says only what was done: no call
  *  that was refused, and of those that failed only commands, which have run. A number stands there only where every call is listed: what is not
- *  listed did not fail. One call says itself what it was. */
+ *  listed did not fail. One call says itself what it was, and where each was refused nothing ran. */
 function whatTools(calls: Record<string, number>, list: readonly SessionToolCall[]): string | undefined {
   const all = Object.values(calls).reduce((n, more) => n + more, 0);
   if (all < 2) return undefined;
+  if (list.length === all && list.every((c) => c.blocked)) return `Tried ${all} tools`;
   const did = new Map<string, { count: number; files?: Set<string> }>();
   for (const [name, count] of Object.entries(calls)) {
     const what = Object.hasOwn(FILES, name) ? `${FILES[name]} files` : Object.hasOwn(DOES, name) ? DOES[name]! : `used ${toolName(name)}`;
