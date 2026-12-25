@@ -218,9 +218,7 @@ would keep the last). In git mode the map is the classifier's own checkout's: a 
 is another repository with a map of its own is refused. In `--pr` mode the classifier is this checkout's (the installed
 core's) and the map is the one **committed at the PR's base commit**, read through the API (`source.map` says `base`): the
 head's map is never read, so a PR cannot lighten its own tier by editing the map. A base with no map, a map that is not a regular
-file, or a schema this code does not know is exit 2. The map sits under `.github/**`, so a change to it selects every CI group. `review-tier.selftest.mjs` pins the map to the code it replaced
-(`fixtures/review-tier-legacy.mjs`) on every tracked path, and `fixtures/path-map-p004-run.mjs` is
-the read-only run over the merged pull requests.
+file, or a schema this code does not know is exit 2. The map sits under `.github/**`, so a change to it selects every CI group.
 
 Code is never T3. Instruction paths are checked before any test or docs marker, and a
 test counts only when its name says so or it is fixture data; a file in a test folder
