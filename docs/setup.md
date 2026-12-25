@@ -593,6 +593,10 @@ node <core>/ops/scripts/claude-sync.mjs --only mcp --stdio --ws <workspace>
 claude mcp add --scope user dodd -e DODD_HOME=<workspace> -- node <core>/services/mcp/bin/dodd-mcp.mjs
 ```
 
+A settings file of the harness that is there but can't be read, or is not a JSON object (an empty file,
+a missing bracket), is left as it is: the sync names it, writes the others and exits 1. Repair the file
+and run the sync again. The same holds for `codex-sync` and attach.
+
 The server refuses to start in three cases:
 
 - `DODD_HOME` is unset;

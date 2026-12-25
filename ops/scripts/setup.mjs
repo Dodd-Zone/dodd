@@ -435,6 +435,7 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
   const env = io.env ?? process.env;
   const detected = Object.keys(HARNESSES).filter((h) => HARNESSES[h].homes(env, home).some((d) => d && fs.existsSync(d)));
   const chosen = o.sync ?? detected;
+  const unfinished = [];
   for (const h of chosen) {
     const { script, apply } = HARNESSES[h];
     const file = path.join(core, 'ops', 'scripts', `${script}.mjs`);
@@ -444,11 +445,14 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
     if (o.yes && !o.sync) { out(`${h}: not changed (--yes without --sync). Preview with: node ${file} --dry-run --ws ${L.ws}`); continue; }
     out(`${h}: the changes ${script} would make:`);
     const preview = run(file, [...base, '--dry-run'], { env: childEnv });
-    if (preview.status !== 0) { out(`${h}: the preview failed (exit ${preview.status}); nothing changed.`); continue; }
+    // One file that must be left alone doesn't hold back the others: the sync names it and writes the rest.
+    if (preview.status !== 0) out(`${h}: the preview reports a problem (exit ${preview.status}), see above. What it could read can still be applied.`);
     if (!(await confirm(o, io, `Apply these ${h} changes?`, true))) { out(`${h}: not changed.`); continue; }
     const r = run(file, [...base, ...apply], { env: childEnv });
     out(r.status === 0 ? `${h}: done.` : `${h}: ${script} failed (exit ${r.status}).`);
+    if (r.status !== 0) unfinished.push(h);
   }
+  if (unfinished.length) out(`Not finished: ${unfinished.join(', ')}. See the messages above, then run ${unfinished.length === 1 ? 'its sync' : 'their syncs'} again.`);
 }
 /** A question; --yes takes its default. */
 const confirm = async (o, io, q, def) => (o.yes ? def : io.ask(q, def));
