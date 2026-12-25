@@ -128,6 +128,8 @@ interface Caps {
   groups: [number, number, number, number, number];
   title: number;
   decisions: number;
+  /** Rounds of questions with a line of their own; the others share one short line, so that every round is named at every size. */
+  rounds: number;
   /** Rows under "Next actions"; 0 shows the count only. */
   nextRows: number;
   /** Projects named in the "Open by project" line; 0 leaves the line out. */
@@ -139,11 +141,11 @@ interface Caps {
 }
 
 const LEVELS: Caps[] = [
-  { groups: [4, 4, 4, 3, 3], title: 70, decisions: 3, nextRows: 3, projects: 5, others: 5, jobs: 6, labels: 3, missions: 5 },
-  { groups: [3, 3, 3, 2, 2], title: 60, decisions: 2, nextRows: 2, projects: 4, others: 3, jobs: 4, labels: 3, missions: 4 },
-  { groups: [2, 2, 2, 1, 1], title: 50, decisions: 1, nextRows: 1, projects: 3, others: 2, jobs: 3, labels: 2, missions: 3 },
-  { groups: [1, 1, 1, 0, 0], title: 40, decisions: 1, nextRows: 1, projects: 0, others: 1, jobs: 2, labels: 1, missions: 2 },
-  { groups: [0, 0, 0, 0, 0], title: 30, decisions: 0, nextRows: 0, projects: 0, others: 0, jobs: 0, labels: 0, missions: 0 },
+  { groups: [4, 4, 4, 3, 3], title: 70, decisions: 3, rounds: 3, nextRows: 3, projects: 5, others: 5, jobs: 6, labels: 3, missions: 5 },
+  { groups: [3, 3, 3, 2, 2], title: 60, decisions: 2, rounds: 2, nextRows: 2, projects: 4, others: 3, jobs: 4, labels: 3, missions: 4 },
+  { groups: [2, 2, 2, 1, 1], title: 50, decisions: 1, rounds: 1, nextRows: 1, projects: 3, others: 2, jobs: 3, labels: 2, missions: 3 },
+  { groups: [1, 1, 1, 0, 0], title: 40, decisions: 1, rounds: 1, nextRows: 1, projects: 0, others: 1, jobs: 2, labels: 1, missions: 2 },
+  { groups: [0, 0, 0, 0, 0], title: 30, decisions: 0, rounds: 0, nextRows: 0, projects: 0, others: 0, jobs: 0, labels: 0, missions: 0 },
 ];
 
 function renderBody(input: BriefInput, c: Caps): string {
@@ -237,7 +239,9 @@ function renderBody(input: BriefInput, c: Caps): string {
   if (roundsShort && !rounds.length) L.push("Rounds of questions: unknown (they could not be read).");
   else if (rounds.length) {
     L.push(`Rounds of questions: ${roundsShort ? `at least ${rounds.length} (not all could be read)` : rounds.length}`);
-    for (const r of rounds.slice(0, c.decisions)) L.push(`- ${r.id} ${clip(r.title, c.title)} (${r.answered} of ${r.total} answered)`);
+    for (const r of rounds.slice(0, c.rounds)) L.push(`- ${r.id} ${clip(r.title, c.title)} (${r.answered} of ${r.total} answered)`);
+    const others = rounds.slice(c.rounds).map((r) => `${r.id} (${r.answered} of ${r.total})`).join(", ");
+    if (others) L.push(`- ${c.rounds ? "also: " : ""}${others}`);
   }
   if (input.needsYou === null) L.push("Other items: unknown (only the dashboard computes them).");
   else {

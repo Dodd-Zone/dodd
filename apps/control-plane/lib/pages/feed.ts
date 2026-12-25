@@ -108,6 +108,7 @@ function recordsOf() {
         // "/" leads a question that waits to its page (lib/old-addresses.ts).
         return d.withdrawn || d.answer ? `/review?tab=history&item=${encodeURIComponent(`question:${ref}`)}` : `/?question=${id}`;
       }
+      case "round": return isIn(path.join(STATE_ROOT, "decisions"), `${ref}.json`) ? `/review/round/${id}` : null; // its page says when it can't be read
       case "feedback": return known && isIn(path.join(STATE_ROOT, "feedback"), ref, "report.json") ? `/review?tab=history&item=${encodeURIComponent(`feedback:${ref}`)}` : null;
       case "review": return known ? `/review?tab=history&item=${id}` : null;
       case "job": return getJobsService().jobs.some((j) => j.name === ref) ? (known && /[?&]run=/.test(href ?? "") ? href : `/system?job=${id}`) : null;
@@ -145,7 +146,7 @@ function packNames(): Record<string, string> {
   return Object.fromEntries(dirs.flatMap((dir) => attempt(() => [[repoName(dir), identityOf(dir).label]]) ?? []));
 }
 /** What a row's event is about, as the feed's data names its source, for a look that was refused. */
-const STORES: Record<string, string> = { task: "tasks", mission: "missions", roadmap: "roadmaps", decision: "questions", feedback: "feedback", session: "sessions", job: "jobs" };
+const STORES: Record<string, string> = { task: "tasks", mission: "missions", roadmap: "roadmaps", decision: "questions", round: "rounds of questions", feedback: "feedback", session: "sessions", job: "jobs" };
 
 /** `address`: the query of the page. */
 export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read: "", more: false } as FeedPage, async (address: string) => {

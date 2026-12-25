@@ -87,8 +87,8 @@ function Decision({ item, level }: { item: DecidedItem; level: 2 | 3 }) {
 }
 
 function Summary({ item: { row, text, facts, texts, files, gone, sent }, level }: { item: DecidedItem; level: 2 | 3 }) {
-  // What the row says beside its title is in the texts or the files already, where there are any, and the address of a sent idea is in the link under it.
-  const line = texts.length || files.length || (row.kind === "proposal" && row.target && row.detail?.endsWith(row.target.href)) ? null : row.detail;
+  // What the row says beside its title is in the texts or the files already, where there are any (a round's number isn't), and the address of a sent idea is in the link under it.
+  const line = (texts.length && row.kind !== "round") || files.length || (row.kind === "proposal" && row.target && row.detail?.endsWith(row.target.href)) ? null : row.detail;
   return (
     <>
       {text !== null ? <Words kind={row.kind} text={text} asked="What was asked" level={level} /> : null}
@@ -171,7 +171,7 @@ export const DECIDED_LAYOUT: RowListProps["layout"] = { lead: 272, cells: [0, 48
 export function DecidedRow({ row: r, clock, ...link }: { row: HistoryRow; clock: RowClock } & Pick<RowProps, "as" | "href" | "selected" | "linkProps">) {
   return (
     <Row
-      {...link} title={r.title}
+      {...link} title={r.title} note={r.kind === "round" ? r.detail : undefined}
       lead={<span className="rq-outcome"><Status {...OUTCOME[r.outcome]} /><Tag kind="kind" label={KIND_NAMES[r.kind][0]} /></span>}
       meta={[
         r.posted ? <RiskMark key="risk" risk="posted" /> : null,

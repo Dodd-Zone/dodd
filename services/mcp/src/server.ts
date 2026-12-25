@@ -631,7 +631,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "Dodd snapshot brief",
       description:
-        "Where things stand, in about 600 tokens: today's tasks (overdue, due, in progress, ready for an agent), questions waiting, Needs you, job health, untracked sessions, active missions and the next actions sessions left behind. Read it first in a session about the user's work instead of scanning the workspace. Delivers any saved task answer that has not reached its task yet.",
+        "Where things stand, in about 600 tokens: today's tasks (overdue, due, in progress, ready for an agent), questions and rounds of questions waiting, Needs you, job health, untracked sessions, active missions and the next actions sessions left behind. Read it first in a session about the user's work instead of scanning the workspace. Delivers any saved task answer that has not reached its task yet.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -706,7 +706,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "What happened in Dodd",
       description:
-        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
+        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, rounds of questions asked, answered and withdrawn (area decision), sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
       inputSchema: {
         days: z.number().int().min(1).max(90).optional().describe("How far back, default 7."),
         area: z.enum(["task", "inbox", "decision", "session", "job", "mission"]).optional(),

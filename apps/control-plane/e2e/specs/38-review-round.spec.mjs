@@ -250,15 +250,23 @@ flow("review.round.row", both, async ({ page, go }) => {
   await go(`${dashboard.base}/review?item=round:${id}`);
   await page.waitForURL(url);
   await go(`${dashboard.base}/review`);
-  assert.equal(await page.locator(".dodd-row").filter({ hasText: title }).count(), 0);
+  // It waits no more, and stands once, among the last decisions.
+  await page.getByText("Nothing waits for you").waitFor();
+  const decided = page.getByRole("region", { name: "Recently decided" }).locator(".dodd-row").filter({ hasText: title });
+  await decided.waitFor();
+  assert.match(await decided.innerText(), /Withdrawn/);
+  assert.equal(await page.locator(".dodd-row").filter({ hasText: title }).count(), 1);
 });
 
 flow("review.round.history", both, async ({ page, go }) => {
   const { id, url } = round();
   editRound(ws, answer(1, "In the browser"), id);
   const panel = page.locator(".dodd-panel");
+  await go(`${dashboard.base}/review?tab=history`);
+  await page.locator(".dodd-row").filter({ hasText: "Reading list app: how version 2 starts" }).filter({ hasText: "1 of 8 answered, 7 still open" }).first().waitFor();
   await go(`${dashboard.base}/review?tab=history&item=${encodeURIComponent(`round:${id}`)}`);
   await panel.getByText("In the browser").first().waitFor();
+  await panel.getByText("1 of 8 answered, 7 still open").first().waitFor();
   await panel.getByText("No agent has read this answer yet.").first().waitFor();
   await panel.getByText("Not answered yet.").first().waitFor();
   assert.match(page.url(), /tab=history/, "it opens in the history and not on its page");

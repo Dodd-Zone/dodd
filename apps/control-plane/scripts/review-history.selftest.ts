@@ -310,8 +310,8 @@ async function main() {
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "shownDigest", "lessonFromCandidate", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
-      "@dodd/tasks/round-model": ["Round", "RoundQuestion", "isUndecided", "lastDecided", "stateOf"], "@dodd/tasks/rounds": ["getRound", "readRounds", "RoundError", "roundFile"],
-      "@dodd/tasks/feedback": ["FeedbackReport","dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
+      "@dodd/tasks/round-model": ["ROUND_LIMITS", "Round", "RoundQuestion", "isUndecided", "lastDecided", "stateOf"], "@dodd/tasks/rounds": ["getRound", "readRounds", "RoundError", "roundFile"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
       "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/data/review-queue": ["askerOf", "jobNames", "sourceOf", "taskOf"],"@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem", "receiptKey", "rowWith"],
       "@/lib/data/review-asked": ["candidateAsked", "commandLines", "ideaAsked"],
     };
@@ -414,9 +414,15 @@ async function main() {
     assert.deepEqual(rows.map((r) => [r.id, r.title, r.outcome, r.detail, r.decidedBy, r.decidedAt, r.project, r.target]), [
       ["round:R-byagent", "About R-byagent", "withdrawn", "Last", "agent", DAY(9), null, page("R-byagent")],
       ["round:R-dropped", "About R-dropped", "withdrawn", "No longer needed", "me", DAY(8), null, page("R-dropped")],
-      ["round:R-part00", "About R-part00", "answered", "1 of 4 answered, 1 withdrawn, 2 still open", "me", DAY(6), "BB", page("R-part00")],
+      ["round:R-part00", "About R-part00", "answered", "1 of 4 answered, 1 withdrawn, 2 still open", null, DAY(6), "BB", page("R-part00")],
       ["round:R-task00", "About R-task00", "answered", "1 of 1 answered", "me", DAY(3), "AA", page("R-task00")],
     ], "one that only waits, with a note or a question taken back, isn't decided");
+    // The owner's own later answer or withdrawal names the owner; an agent's withdrawal after an answer names nobody.
+    const { roundRow } = await import("../lib/review-history");
+    const by2 = (...questions: object[]) => roundRow({ schema: 1, id: "R-by0000", title: "T", settles: "S", agent: "codex", asked_by: by, created: DAY(1), questions } as never, null)!.decidedBy;
+    assert.deepEqual([by2(q("1", answer(4)), q("2", { withdrawn: taken(6, "me", "No") })), by2(q("1", answer(7)), q("2", { withdrawn: taken(6, "agent", "No") })), by2(q("1", answer(4)), q("2", { withdrawn: taken(6, "agent", "No") }))], ["me", "me", null]);
+    const { loadRecentDecisions } = await import("../lib/pages/review-history"), last = (await loadRecentDecisions()).rows.map((r) => r.id);
+    assert.deepEqual([last.includes("round:R-part00"), last.includes("round:R-dropped"), last.length], [false, true, 5], `one that still waits is told once, among what waits: ${last}`);
     const part = (await loadReviewHistoryItem("round:R-part00"))!;
     assert.deepEqual([part.summary, part.gone, part.askedBy?.kind], ["Which **way** it goes.", null, "session"]);
     assert.deepEqual(part.texts.map((t) => [t.label, t.value]), [

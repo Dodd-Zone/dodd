@@ -1,6 +1,7 @@
 // The loaders of Review's History tab: everything that was decided, newest first, the last of it, and one decision in full. They only read
 // (lib/data/review-history.ts). Pinned by scripts/review-history.selftest.ts and e2e/specs/38-review-history.spec.mjs.
 
+import { ROUND_LIMITS } from "@dodd/tasks/round-model";
 import type { CleanHtml } from "@dodd/ui/document/html";
 import { loadReviewHistory, loadReviewHistoryItem, receiptKey, rowWith } from "@/lib/data/review-history";
 import { renderMarkdown } from "@/lib/markdown";
@@ -29,10 +30,11 @@ export const loadHistoryPage = pageLoader("History", { rows: [], of: null } as H
 });
 
 export type RecentDecisions = Pick<HistoryPage, "rows">;
-/** The last few, under what waits. */
+const LAST = 5;
+/** The last few, under what waits. A round that is answered in part stands there already, so it isn't told twice. */
 export const loadRecentDecisions = pageLoader("The last decisions", { rows: [] } as RecentDecisions, async () => {
-  const { rows, partial } = await newest(5);
-  return { rows, partial };
+  const { rows, partial } = await newest(LAST + ROUND_LIMITS.waiting);
+  return { rows: rows.filter((r) => !r.waits).slice(0, LAST), partial };
 });
 
 export interface DecidedItem extends Omit<ReviewHistoryItem, "summary" | "files"> {

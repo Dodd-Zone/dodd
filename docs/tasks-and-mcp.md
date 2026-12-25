@@ -365,7 +365,8 @@ approvals), so only their numbers are partial.
 
 **Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
 known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
-name the project: answered questions, and lesson and knowledge update decisions.
+name the project: answered questions, rounds of questions in which at least one was answered (one round is one decision, once nothing of it is open),
+and lesson and knowledge update decisions.
 
 **Besides the history**, `detail.perDay` has two lines of their own: `due`, the tasks due on each day, finished ones
 included, and `failedRuns`, the runs that ended failed on each day. `due` leaves out only the status `dropped`: the
@@ -667,7 +668,7 @@ An agent asks with `round_ask`. You find the round as one row in Review and answ
 - "Take all recommendations" fills only questions that have no answer, no draft of one and nothing to discuss.
 - Only you answer. The tools can ask, read, reply and withdraw; none of them can answer, send or see a draft.
 - At most 20 rounds wait at a time. Nothing wakes an agent when you send: it reads the answers when its session goes on.
-- `dodd_brief` names each round that waits, with how many of its questions are answered. What you typed and haven't sent isn't
+- `dodd_brief` names each round that waits, with how many of its questions are answered: the first few with their title, the others by id on one line. What you typed and haven't sent isn't
   counted there, because an agent reads the brief. A round that can't be read makes the number "at least".
 - `activity_list` and the Feed say that a round was asked, sent, replied to or withdrawn: its title and a number, never an answer or a note.
 

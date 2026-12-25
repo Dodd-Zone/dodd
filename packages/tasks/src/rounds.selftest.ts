@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRIEF_MAX_CHARS, briefRounds, buildBrief } from "./brief.ts";
+import { busyBriefInput, seedBusyWorkspace } from "./brief-fixture.ts";
 import { readDecisions } from "./decisions.ts";
 import { feedLogRows } from "./feed.ts";
 import { closedSince, countsOf, draftOf, holdsAnswer, isRoundOpen, lastDecided, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
@@ -391,8 +392,24 @@ try {
     assert.match(brief({ unread: ["rounds"] }), /^Rounds of questions: unknown \(they could not be read\)\.$/m);
     assert.doesNotMatch(brief({ unread: ["rounds"] }), /^Nothing\.$/m);
     assert.match(brief({}), /^Nothing\.$/m);
-    const many = Array.from({ length: 20 }, (_, i) => ({ id: `R-made${i}00000000000000`.slice(0, 22), title: "Long title ".repeat(14), answered: 0, total: 30 }));
-    assert.ok(brief({ rounds: many }).length <= BRIEF_MAX_CHARS);
+    // Every round is named with its number, however many wait and however full the day is.
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `R-made${String(i).padStart(2, "0")}00000000000000`, title: "Long title ".repeat(14), answered: i, total: 30 }));
+    const named = (text: string, rounds: typeof many) => {
+      assert.ok(text.length <= BRIEF_MAX_CHARS, String(text.length));
+      for (const x of rounds) assert.ok(new RegExp(`${x.id} [^\n]*?\\(${x.answered} of 30\\b`).test(text), `${x.id} is missing:\n${text}`);
+    };
+    const busy = mkdtempSync(join(tmpdir(), "dodd-rounds-busy-"));
+    seedBusyWorkspace(join(busy, "content"), join(busy, ".dodd"));
+    for (const count of [1, 3, 4, 5, 20]) {
+      const rounds = many.slice(0, count);
+      named(brief({ rounds }), rounds);
+      for (const mode of ["dashboard", "files"] as const) named(buildBrief({ ...busyBriefInput(join(busy, "content"), join(busy, ".dodd"), mode), rounds }), rounds);
+    }
+    assert.match(brief({ rounds: many.slice(0, 5) }), /^- also: R-made03\w+ \(3 of 30\), R-made04\w+ \(4 of 30\)$/m, "the first few have their title, the others one line");
+    const smallest = brief({ rounds: many, tasks: [], maxChars: 1000 });
+    assert.match(smallest, /^- R-made00\w+ \(0 of 30\), R-made01/m, "also at the smallest size");
+    named(smallest, many);
+    rmSync(busy, { recursive: true, force: true });
 
     const log = readdirSync(join(s, "activity")).map((f) => readFileSync(join(s, "activity", f), "utf8")).join("\n");
     const rows = feedLogRows(log).filter((x) => x.ref === r.id);

@@ -126,6 +126,15 @@ test("what the Feed page says", async (t) => {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
 
+    // A round's rows lead to its page, for as long as it is there.
+    const { askRound, withdrawFromRound } = await import("@dodd/tasks/rounds");
+    const round = askRound(at.stateDir, { title: "How version 2 starts", settles: "The start.", asked_by: { kind: "session", ref: "someone" }, questions: [{ question: "Ship it?", kind: "text" }, { question: "When?", kind: "text" }] });
+    await next(); withdrawFromRound(at.stateDir, round.id, { question: "2", reason: "Doubled", by: "agent" });
+    const ofRound = async () => (await says("type=review")).filter((s) => s.includes("How version 2 starts"));
+    assert.deepEqual(await ofRound(), [`Asked 2 questions: "How version 2 starts" | /review/round/${round.id}`, `Withdrew question 2 of "How version 2 starts" | /review/round/${round.id}`]);
+    fs.rmSync(path.join(at.stateDir, "decisions", `${round.id}.json`));
+    assert.ok((await ofRound()).every((s) => s.endsWith("| -")), "one that is gone leads nowhere");
+
     // A kept report's row opens it for as long as it is there. A rejected one's says that and no more, and two are two.
     const feedback = await import("@dodd/tasks/feedback");
     const kept = feedback.addFeedback(at.stateDir, feedback.parseNewFeedback({ kind: "idea", happened: "Made up" }), { who: "agent", label: null, session: null });
