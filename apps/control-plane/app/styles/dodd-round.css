@@ -62,8 +62,12 @@
   main:has(.qf-columns[data-document]) { container-type: size; }
   .qf-columns[data-document] { grid-template-columns: minmax(0, 800px) clamp(480px, 42%, 760px); }
   .qf-columns[data-document] > .qf-document { align-self: stretch; }
-  .qf-document > .dodd-panel-section { position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100cqb - var(--toast-bottom)); margin-inline-start: 0; padding-inline-start: 0; }
+  .qf-document > .dodd-panel-section { position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100cqb - var(--toast-bottom, var(--dodd-space-lg))); margin-inline-start: 0; padding-inline-start: 0; }
   .qf-document .dodd-document { min-height: 0; overflow-y: auto; }
+}
+/* A window this low has the bar after the last question, not at its edge: room for it, or the title and the cross leave the window at the end. */
+@media (min-width: 1241px) and (height <= 500px) {
+  .qf-document > .dodd-panel-section { max-height: calc(100cqb - 61px - var(--dodd-space-xxl)); }
 }
 .dodd-dialog.qf-over { --dialog-width: 760px; }
 

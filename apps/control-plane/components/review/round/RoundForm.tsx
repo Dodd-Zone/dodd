@@ -118,13 +118,12 @@ export function RoundForm({ record }: { record: RoundPage }) {
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   /** What the look shows. It stands still while it is read: something newer is said when it is sent. */
   const [looked, setLooked] = useState<RoundState | null>(null);
-  const top = useRef<HTMLDivElement>(null), next = useRef<string | null>(null), left = useRef<string | null>(null), form = usePanelForm();
+  const top = useRef<HTMLDivElement>(null), next = useRef<string | null>(null), shown = useRef<string | null>(null), form = usePanelForm();
   const looking = look.value !== null, open = isRoundOpen(round);
   // The open document: the round's own, or that of a question.
   const documented = looking ? undefined : doc.value === "round" ? round.document : round.questions.find((q) => q.id === doc.value)?.document;
-  const closeDocument = () => { left.current = doc.value; doc.close(); };
   const href = (param: string) => withoutParam(`${path}?${query}`, param);
-  usePhoneBack(looking ? href("look") : documented ? href("document") : null, () => (looking ? look.close() : closeDocument()));
+  usePhoneBack(looking ? href("look") : documented ? href("document") : null, () => (looking ? look : doc).close());
 
   useEffect(() => { if (looking && !looked) setLooked(state); if (!looking && looked) setLooked(null); }, [looking, looked, state]);
   // The other view begins at its top, or at the question that was asked for.
@@ -138,11 +137,11 @@ export function RoundForm({ record }: { record: RoundPage }) {
     window.scrollTo(0, 0);
     top.current?.focus({ preventScroll: true });
   }, [looking, doc.value]);
-  // A closed document gives the focus back to its link. The page stays where the reader is; only on a phone, where the document stood in its place, does it go to the link.
+  // A closed document, also by the browser's Back, gives the focus back to its link. The page stays where the reader is; only on a phone, where the document stood in its place, does it go to the link.
   useLayoutEffect(() => {
-    const id = left.current;
-    left.current = null;
-    if (!id || form === "sheet") return; // a pop-up gives it back by itself
+    const id = shown.current;
+    shown.current = doc.value;
+    if (!id || doc.value || form === "sheet") return; // a pop-up gives it back by itself
     const link = top.current?.querySelector<HTMLElement>(`a[href="?document=${CSS.escape(id)}"]`);
     if (form === "page") link?.scrollIntoView({ block: "center" });
     link?.focus({ preventScroll: true });
@@ -263,7 +262,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
           </div>
         ) : null}
       </div>
-      {documented ? <LinkedDocument key={doc.value} title={clean(documented.title)} path={documented.path} onClose={closeDocument} /> : null}
+      {documented ? <LinkedDocument key={doc.value} title={clean(documented.title)} path={documented.path} onClose={doc.close} /> : null}
       {!open && !ready ? null : (
         <Bar small first={ready ? `${ready} ready to send` : "Nothing new to send"} second={Object.values(typed).some((t) => t.problem === "away") ? notAnswering(true) : "Saved while you type. Nothing goes out by itself."}>
           {following ? <Button onClick={() => goTo(following.id)}>Next open question</Button> : null}

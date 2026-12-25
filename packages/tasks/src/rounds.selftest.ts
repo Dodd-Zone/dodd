@@ -329,6 +329,9 @@ try {
     const about = (path: string) => askRound(s, { ...ASK, document: { path, title: "The plan" } });
     refuses("invalid", null, () => about("content/../.env.md"));
     assert.deepEqual(getRound(s, about("content/missions/reading list/plan.md").id).document, { path: "content/missions/reading list/plan.md", title: "The plan" });
+    const spoiled = about("content/plan.md").id;
+    fs.writeFileSync(roundFile(s, spoiled), JSON.stringify({ ...getRound(s, spoiled), document: "content/plan.md" }));
+    refuses("damaged", null, () => getRound(s, spoiled));
   }
 
   { // A file the system keeps back isn't called damaged

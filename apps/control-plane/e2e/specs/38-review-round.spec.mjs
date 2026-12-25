@@ -271,6 +271,12 @@ flow("review.round.document", both, async ({ page, phone, go }) => {
   else await document.getByRole("button", { name: "Close the document" }).click();
   await document.waitFor({ state: "detached" });
   await expectInView(q(page, 3).locator("a[aria-expanded]"), "back at the link");
+  // The browser's own Back does the same.
+  await q(page, 3).locator("a[aria-expanded]").click();
+  await document.getByText("0.1 seconds").waitFor();
+  await page.goBack();
+  await document.waitFor({ state: "detached" });
+  await expectInView(q(page, 3).locator("a[aria-expanded]"), "back at the link with the browser's Back");
   // The one of the whole round stands above the questions, not in one of them.
   const plan = page.getByRole("link", { name: "The plan for version 2" });
   assert.equal(await page.locator(".qf-question").filter({ has: plan }).count(), 0);
@@ -314,6 +320,14 @@ flow("review.round.document-place", desktop, async ({ page, go, shot }) => {
     await document.waitFor({ state: "detached" });
     await settled(page);
     assert.ok(Math.abs((await top(q(page, 5))) - place) <= 2, `${width}: the page stays`);
+  }
+  // In a low window the bar isn't at the edge but after the last question: the title and the cross stay there, too.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await go(`${url}?document=3`);
+  await document.getByText("Line 1 of the comparison.").waitFor();
+  for (const end of [false, true]) {
+    await page.locator(".page-container").evaluate((e, end) => { e.scrollTop = end ? e.scrollHeight : 0; }, end);
+    await expectInView(close, `the cross in a low window, ${end ? "end" : "top"} of the page`);
   }
   // Where they don't have the room it is a pop-up, and the questions behind it stay as they are.
   for (const width of [800, 1024, 1240]) {
