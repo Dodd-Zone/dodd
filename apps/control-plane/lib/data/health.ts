@@ -100,8 +100,8 @@ let known = "";
 function noticeFolders(): void {
   const now = ["", ...Object.keys(FOLDERS), ...closed].map((folder) => {
     try {
-      const { ino, ctimeMs } = fs.statSync(path.join(CONTENT_ROOT, folder));
-      return `${ino} ${process.platform === "win32" ? "" : ctimeMs}`; // there a read may move it
+      const { ino, ctimeNs } = fs.statSync(path.join(CONTENT_ROOT, folder), { bigint: true });
+      return `${ino} ${process.platform === "win32" ? "" : ctimeNs}`; // there a read may move it
     } catch {
       return "";
     }

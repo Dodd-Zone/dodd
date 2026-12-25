@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
-import {
+import fs, {
   chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
   rmdirSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -195,6 +196,33 @@ async function main() {
     inaccessible();
     rmSync(linkedFile);
     assert.equal(handle.invoke(request).value.id, task.id);
+
+    // Another file takes its place while it is opened, on a drive whose file numbers need all 64 bits.
+    const other = join(tmp, "other grants");
+    writeFileSync(other, bytes, { mode: 0o600 });
+    type Stat = (target: unknown, o?: { bigint?: boolean }) => { ino: bigint | number };
+    const disk = fs as unknown as { lstatSync: Stat; fstatSync: Stat; openSync: (file: unknown, ...rest: unknown[]) => number };
+    const real = { lstatSync: disk.lstatSync, fstatSync: disk.fstatSync, openSync: disk.openSync }, numbers = new Map<unknown, bigint>();
+    for (const name of ["lstatSync", "fstatSync"] as const) {
+      disk[name] = (target, o) => {
+        const stat = real[name](target, o), { ino } = real[name](target, { bigint: true });
+        if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
+        return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+      };
+    }
+    disk.openSync = (file, ...rest) => {
+      if (file === grantFile && existsSync(other)) renameSync(other, grantFile);
+      return real.openSync(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => store.snapshot(), code("invalid"));
+      assert.equal(existsSync(other), false);
+      assert.equal(store.snapshot().grants.length, 1, "nothing changes while it is opened");
+    } finally {
+      Object.assign(disk, real);
+      syncBuiltinESMExports();
+    }
 
     const twin = join(tmp, "different workspace");
     mkdirSync(join(twin, "content"), { recursive: true });
