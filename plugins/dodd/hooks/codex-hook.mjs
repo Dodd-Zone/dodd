@@ -191,7 +191,7 @@ export function patchEdits(patch, file, cwd = process.cwd()) {
 function gitGuardVerdict(input, env, ws) {
   if (env.DODD_GIT_GUARD === "0") return null;
   try {
-    let v = decideGitGuard(input, { home: ws });
+    let v = decideGitGuard(input, { home: ws, folderKnown: false }); // cwd is the session's folder; the command's own isn't in the call.
     if (!v && ws) {
       const stateDir = stateDirOf(ws);
       v = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(input.cwd, repoOfOrigin).repo });
