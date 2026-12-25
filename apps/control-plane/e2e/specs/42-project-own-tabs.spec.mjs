@@ -1029,3 +1029,25 @@ flow("own.links-presses", desktop, async ({ page, go }) => {
   await inside(page).locator("#mission").click();
   await page.waitForURL("**/missions");
 });
+
+// The page reads by itself after a change. A press on Reload in that time is a press: the reader gets the new frame.
+flow("own.reload-while-reading", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  let arrived, release;
+  const asked = new Promise((r) => { arrived = r; }), held = new Promise((r) => { release = r; });
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) {
+      arrived();
+      await held;
+    }
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await asked;
+  await page.waitForTimeout(500); // the reading is on its way
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  release();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
+});
