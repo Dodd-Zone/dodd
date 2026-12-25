@@ -38,7 +38,15 @@ function onBranch(dir, latest) {
   return u ? { unreleased: { ...u, url: compareUrl(dir, u.base, u.branch) }, unreleasedError: null } : { unreleased: null, unreleasedError: `${b.branch} was fetched but cannot be read` };
 }
 
-const repos = [{ kind: "core", name: "dodd-core", dir: CORE }, ...packRepos(WS, yamlLib(CORE)).map((p) => ({ kind: "pack", ...p }))];
+let packs;
+try {
+  packs = packRepos(WS, yamlLib(CORE));
+} catch (e) {
+  // The last check's answer stays: one without the packs would read as "no packs".
+  console.error(`release-check: ${e.message}`);
+  process.exit(1);
+}
+const repos = [{ kind: "core", name: "dodd-core", dir: CORE }, ...packs.map((p) => ({ kind: "pack", ...p }))];
 const results = [];
 for (const r of repos) {
   // A core installed from a release artifact has no tags or branch to fetch: its releases are the

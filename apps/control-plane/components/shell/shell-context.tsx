@@ -1,11 +1,9 @@
 "use client";
 
 // Shell-level UI context. The persistent modals (Ctrl-K palette, capture,
-// feedback) live in the shell so every page can trigger them, and the
-// Library list can re-fetch after a capture. Pages register
-// a refresh callback; the modals call it on success.
+// feedback) live in the shell so every page can trigger them.
 
-import { createContext, useContext, useCallback, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useState, type ReactNode } from "react";
 
 interface ShellUI {
   // palette
@@ -24,9 +22,6 @@ interface ShellUI {
   shortcutsOpen: boolean;
   openShortcuts: () => void;
   closeShortcuts: () => void;
-  // refresh hook — pages register their reload fn; modals fire it after a write
-  registerRefresh: (fn: () => void) => void;
-  fireRefresh: () => void;
 }
 
 const Ctx = createContext<ShellUI | null>(null);
@@ -43,8 +38,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-  const refreshRef = useRef<(() => void) | null>(null);
-
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
@@ -56,13 +49,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
 
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
-
-  const registerRefresh = useCallback((fn: () => void) => {
-    refreshRef.current = fn;
-  }, []);
-  const fireRefresh = useCallback(() => {
-    refreshRef.current?.();
-  }, []);
 
   const value: ShellUI = {
     paletteOpen,
@@ -77,8 +63,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     shortcutsOpen,
     openShortcuts,
     closeShortcuts,
-    registerRefresh,
-    fireRefresh,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

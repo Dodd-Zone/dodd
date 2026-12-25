@@ -28,9 +28,8 @@
 // active, and a damaged state serves no lessons, guards included (session start says so).
 //
 // Fail open, always: any error, a missing workspace or an empty store exits 0 silently.
-//   DODD_LESSONS=0            lessons off (the git guard has its own switch)
-//   DODD_LESSONS_TOOL=0       the tool part off, --guards-only included (each call costs one Node
-//                             start, ~0.3 s on Windows)
+//   DODD_LESSONS=0            lessons off, with presence, notices and the Stop reminder (the git guard has its own switch)
+//   DODD_LESSONS_TOOL=0       the lessons at tool calls off, guard lessons included, with presence and notices there
 //   DODD_LESSONS_STOP=0       the Stop reminder off (scheduled Claude jobs set this)
 //   DODD_LESSONS_SELFCHECK=1  the Stop self-check of completion claims on
 //   DODD_PRESENCE=0           the presence feed off (each entry point records the session in
@@ -164,12 +163,14 @@ export function combinePreToolUse(gitVerdict, lessonsOut) {
  * object or null (never writes to stdout). Used by main(), codex-hook.mjs and agy-hook.mjs.
  */
 export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS } = {}) {
-  if (!EVENT[mode] || env.DODD_LESSONS === "0") return null;
-  if (mode === "tool" && env.DODD_LESSONS_TOOL === "0") return null;
+  const lessonsOff = env.DODD_LESSONS === "0" || (mode === "tool" && env.DODD_LESSONS_TOOL === "0");
+  if (!EVENT[mode] || (lessonsOff && mode !== "tool")) return null;
   const payload = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const cwd = payload.cwd || process.cwd();
   const ws = findWorkspace(cwd, env);
   if (!ws) return null;
+  // The switches are for the lessons; the built-in answer comes from here.
+  if (lessonsOff) return guardsOnly(ws, cwd, payload, env, []);
   const sessionId = payload.session_id;
   const agentId = payload.agent_id;
   const pres = presence(mode, ws, cwd, payload, env);
@@ -268,11 +269,10 @@ async function main() {
   const env = process.env;
   const lessonsOff = env.DODD_LESSONS === "0" || (mode === "tool" && env.DODD_LESSONS_TOOL === "0");
   const checkGit = mode === "tool" && !guardsOnlyFlag && env.DODD_GIT_GUARD !== "0";
-  if (lessonsOff && !checkGit) return;
+  if (lessonsOff && mode !== "tool") return;
 
   const raw = await readStdin();
   const gitGuardOn = checkGit && needsGitGuard(raw);
-  if (lessonsOff && !gitGuardOn) return;
   let input;
   try {
     input = JSON.parse(raw || "{}");
@@ -289,8 +289,8 @@ async function main() {
 /** PreToolUse for file edits: guard lessons only. Plain lessons stay out (an edit
  *  is too frequent for context injection), and when no guard matches the call the
  *  hook returns before any session state, formatting or logging. */
-function guardsOnly(ws, cwd, input, env = process.env) {
-  const { matched, builtin } = checkCall(input, ws, cwd, env, loadLessons(ws).lessons.filter((l) => l.guard));
+function guardsOnly(ws, cwd, input, env = process.env, lessons = loadLessons(ws).lessons.filter((l) => l.guard)) {
+  const { matched, builtin } = checkCall(input, ws, cwd, env, lessons);
   const gate = gateOf(matched, builtin, input, cwd);
   if (!gate) return null;
   if (gate.ids.length) logFired(ws, { session: input.session_id ?? null, agent: input.agent_id ?? null, event: `PreToolUse:guard-${gate.decision}`, tool: input.tool_name ?? null, cwd }, gate.ids);
