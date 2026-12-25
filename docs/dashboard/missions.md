@@ -1,6 +1,6 @@
 # Missions `/missions`, `/missions/<slug>`
 
-The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
+The list of missions, built with the page kit (`components/missions/MissionsList.tsx`). An old
 `/missions?view=map` link shows the same list.
 
 **List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), its last activity, whether an
@@ -26,7 +26,7 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
 - **Open tasks**, the eight most urgent with a link to the rest, and **Linked records**: the project, the roadmaps and the README, which leads
   to the mission's own page. So does **Open full page**.
 
-**The mission's own page** (`/missions/<slug>`, frame `0054`, `components/missions/MissionPage.tsx`):
+**The mission's own page** (`/missions/<slug>`, `components/missions/MissionPage.tsx`):
 - Under the title when it started, its last activity and an agent that works on it now. Three numbers lead to their sections:
   checkpoints done, open tasks (yours and the agents') and what waits on you.
 - **Waiting on me**, **Checkpoints** by stream (a stream with work left is open, its roadmap is a link in its header; a step says
@@ -44,4 +44,4 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
   shows on the one its task project's `link` is about, when that is a mission.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
-- What waits on you is at the mission, as [Ties](review.md#ties) says. What belongs to no mission is on Review and Tasks.
+- What waits on you is at the mission, as [Ties](review.md#as-data) says. What belongs to no mission is on Review and Tasks.

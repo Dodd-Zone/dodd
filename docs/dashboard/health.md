@@ -24,7 +24,7 @@ is to be done is a task, and an agent repairs a link when you ask.
 
 The monthly `maintenance-review` report covers the checks of sessions and lessons too: session logs, vault sources,
 lesson problems, lessons not verified, known issues and what loads into every session ([lessons.md](../lessons.md),
-"Knowledge health"). The other checks are only here.
+"The monthly maintenance review"). The other checks are only here.
 
 `GET /api/health/problem?id=` answers with one check for the panel. `GET /api/health/content` lists all of them as Needs
 you, Agents can fix, For information or Passing, with each one's items and their addresses. Relative links between

@@ -1,6 +1,6 @@
 # Roadmaps `/roadmaps`, `/roadmaps/<slug>`
 
-The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with the page kit
+The list (`components/roadmaps/RoadmapsList.tsx`) is built with the page kit
 (`components/page/`). Its search, status (Active first) and project are in the address (`q`,
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
@@ -16,7 +16,7 @@ decision for you") and the brief; a question belongs to the first stream whose s
 task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);
 its own page still shows them.
 
-A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
+A roadmap's own page (`components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
 and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
 their tasks (press it to go to the step, one after the other) and, with more than one stream, a card per stream that opens it (on a phone, with more than five streams, the cards are folded). The toolbar searches
 steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
