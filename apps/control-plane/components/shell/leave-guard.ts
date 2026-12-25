@@ -4,7 +4,7 @@
 // A form says what is not saved with useLeaveGuard(); whoever navigates in code does it through leave(). Links and Back are seen here.
 // Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
-import { useContext, useLayoutEffect } from "react";
+import { useContext, useEffect } from "react";
 import { RecordContext } from "@/components/page/record-context";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
@@ -71,7 +71,7 @@ function onUnload(e: BeforeUnloadEvent) {
 
 /** While `typed`, a text stands in the page that its record keeps (useTyped): leaving asks nothing, but no other build is loaded under somebody's hands. */
 export function useKeptText(typed: boolean) {
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!typed) return;
     const form = {};
     kept.add(form);
@@ -82,8 +82,7 @@ export function useKeptText(typed: boolean) {
 /** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
 export function useLeaveGuard(what: string | null, param: string | readonly string[] = []) {
   const names = [param].flat().join("&"), title = useContext(RecordContext)?.title;
-  // With the drawing, not some time after it: whoever leaves right after a key is asked.
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!what) return;
     const from = new URL(window.location.href);
     const guard: Guard = { what, of: title, freeUntil: 0, stays: (to) => to.pathname === from.pathname && names.split("&").every((name) => to.searchParams.get(name) === from.searchParams.get(name)) };
