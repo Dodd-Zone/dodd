@@ -27,6 +27,8 @@ const check = (name, cond, detail = '') => {
   else failed += 1;
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${String(detail).slice(0, 1500)})` : ''}`);
 };
+// The caller's DODD_* switches are not part of what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
 if (!partArg) {
   const self = fileURLToPath(import.meta.url);

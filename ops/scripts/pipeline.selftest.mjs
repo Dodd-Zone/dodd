@@ -1718,7 +1718,7 @@ try {
       put(dp, 'dodd.pack.yaml', JSON.stringify({ schema: 'dodd.pack/1', id: 'dp', version: '1.0.0', packApi: 1, host: { core: '>=2.0.0' }, contributions: [] }));
       const held = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', allowStopped: ['dp'] });
       check('a required dependency the plan stops is a dependency-version problem for its dependent',
-        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /keeps held \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
+        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /stays held in this update \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
     }
     put(rWs, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  mp: { enabled: false }\n');
     check('a damaged planned pack the owner turned off does not block', blockersNow().blockers?.length === 0, JSON.stringify(blockersNow()));
