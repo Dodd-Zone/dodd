@@ -7,6 +7,7 @@ import { installPath } from './lib/versions.mjs';
 import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
 import { configFileOf } from './lib/legacy-names.mjs';
 import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { available, hostTools, listening, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
 import { adapterAction, adapterStatus } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
@@ -60,7 +61,12 @@ const sentences = {
   'missing-prerequisite': (ws, report) => `Missing: ${report.prerequisites.filter((p) => !p.available).map((p) => p.name).join(', ')}. Install it, then run this again. Nothing was changed.`,
 };
 /** A pack's adapter starts and stops this workspace, with options of its own. */
-const hasAdapter = (ws) => { try { return /^\uFEFF?launch\s*:/m.test(fs.readFileSync(configFileOf(ws), 'utf8')); } catch { return false; } };
+function hasAdapter(ws) {
+  let text;
+  try { text = fs.readFileSync(configFileOf(ws), 'utf8'); } catch { return false; }
+  // Read as launchStrategy reads it; a config with a typo is only searched for the line.
+  try { return yamlLib(self).parse(text)?.launch !== undefined; } catch { return /^\uFEFF?launch\s*:/m.test(text); }
+}
 /** What is wrong with what was typed, or null; asked before anything else is read or started. */
 function typedWrong(name, argv) {
   const problem = usageProblem(name, argv);

@@ -122,8 +122,10 @@ assert.equal(usageProblem('update', ['--port=4000', '--yes']), null);
 assert.equal(usageProblem('sync codex', ['codex', '--raise-cap', '--check']), null);
 
 // A pack's launch adapter has options of its own; the Worktrees pack's command checks its own words.
-write(path.join(ws, 'dodd.config.yaml'), 'launch:\n  strategy: fixture\n');
-assert.doesNotMatch((await run('start', ...at, '--own-option')).err, /unknown option/);
+for (const config of ['launch:\n  strategy: fixture\n', '"launch":\n  strategy: fixture\n', '{ launch: { strategy: fixture } }\n', 'launch:\n  strategy: fixture\n bad: [\n']) {
+  write(path.join(ws, 'dodd.config.yaml'), config);
+  assert.doesNotMatch((await run('start', ...at, '--own-option')).err, /unknown option/, config);
+}
 assert.equal(usageProblem('wt', ['create', '--anything']), null);
 
 // Every option that a script reads is in the table, or is refused on purpose.
