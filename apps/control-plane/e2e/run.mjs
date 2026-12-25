@@ -140,6 +140,17 @@ const generate = (kind, name) => new Promise((resolve, reject) => {
   });
 });
 
+// What the time before the first spec goes into: printed in one line, "e2e: ready after 78 s (first workspace 5 s, …)".
+const started = Date.now();
+const spent = [];
+const seconds = (from) => `${Math.round((Date.now() - from) / 1000)} s`;
+const timed = async (name, work) => {
+  const from = Date.now();
+  const result = await work;
+  spent.push(`${name} ${seconds(from)}`);
+  return result;
+};
+
 try {
   if (values["skip-build"] && !fs.existsSync(path.join(APP, DIST, "BUILD_ID"))) throw new Error(`--skip-build needs an earlier build: ${DIST} has none`);
   console.log("e2e: generating workspaces");
@@ -157,13 +168,11 @@ try {
     }
   } else if (!values["skip-build"]) {
     // Generate the empty workspace first (fast), then build against it while ro, rw (and rw2) generate in parallel.
-    const emptyWs = await generate("empty", "empty");
+    const emptyWs = await timed("first workspace", generate("empty", "empty"));
     console.log(`e2e: building into ${DIST}`);
-    const [roWs, rwWs, rw2Ws] = await Promise.all([
-      generate("full", "ro"),
-      generate("full", "rw"),
-      usePools ? generate("full", "rw2") : Promise.resolve(null),
-      buildDashboardAsync({ app: APP, env: dashboardEnv({ home: emptyWs.ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) }),
+    const [[roWs, rwWs, rw2Ws]] = await Promise.all([
+      timed("other workspaces", Promise.all([generate("full", "ro"), generate("full", "rw"), usePools ? generate("full", "rw2") : null])),
+      timed("build", buildDashboardAsync({ app: APP, env: dashboardEnv({ home: emptyWs.ws, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) })),
     ]);
     made.push(roWs, rwWs, emptyWs);
     rw2 = rw2Ws;
@@ -192,7 +201,8 @@ try {
   }));
   const browserCount = values["serve-only"] ? 0 : (usePools && Number(values.concurrency) >= 6 ? 3 : usePools && Number(values.concurrency) >= 4 ? 2 : 1);
   const bootBrowsers = Promise.all(Array.from({ length: browserCount }, () => launchBrowserServer(playwright, values.browser)));
-  [, browserServers] = await Promise.all([bootServers, bootBrowsers]);
+  [, browserServers] = await timed("servers and browsers", Promise.all([bootServers, bootBrowsers]));
+  console.log(`e2e: ready after ${seconds(started)} (${spent.join(", ")})`);
   console.log(`e2e: serving ro ${bases.ro}, rw ${bases.rw}, empty ${bases.empty}`);
   if (values["serve-only"]) {
     console.log("e2e: workspaces " + JSON.stringify(Object.fromEntries(defs.map(([, name], i) => [name, made[i].ws]))));

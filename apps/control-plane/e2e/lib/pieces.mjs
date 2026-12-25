@@ -1,6 +1,6 @@
 // A long spec file in pieces: run.mjs starts the file once for each piece (E2E_PIECE="2/4"), and each time only every fourth of its steps is there,
-// from the second on. Every step is in exactly one piece. So a step must not need one before it: each piece has a dashboard of its own, or shares one
-// on which every step uses records of its own. How many pieces a file has: lib/shard.mjs.
+// from the second on. Every step is in exactly one piece. So a step must not need one before it, and the file must not write on
+// the shared dashboard: its pieces run at the same time. How many pieces a file has: lib/shard.mjs.
 //
 // flow() (lib/spec.mjs) takes part by itself. A file with plain tests takes `describe` and `test` from here instead of node:test.
 import { describe as nodeDescribe, test as nodeTest } from "node:test";

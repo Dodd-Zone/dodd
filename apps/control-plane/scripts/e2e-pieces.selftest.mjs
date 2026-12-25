@@ -73,11 +73,12 @@ test("a piece without a step is red, and so is a wrong E2E_PIECE", () => {
   }
 });
 
-test("a spec that runs in pieces has no test beside them: it would run in every piece", () => {
+test("a spec that runs in pieces has no test beside them (it would run in every piece) and does not write on the shared dashboard", () => {
   for (const name of Object.keys(SECONDS).filter((n) => Array.isArray(SECONDS[n]))) {
     const text = fs.readFileSync(path.join(E2E, "specs", `${name}.spec.mjs`), "utf8");
     const taken = [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"node:test"/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean));
     assert.deepEqual(taken.filter((s) => !["after", "before"].includes(s)), [], `${name}: take describe and test from ../lib/pieces.mjs`);
+    assert.doesNotMatch(text, /server: "rw"/, `${name}: two pieces would write on the shared dashboard at the same time`);
     assert.doesNotMatch(text, /lib\/examples\.mjs/, `${name}: check() of examples.mjs is a test of node:test`);
   }
 });
