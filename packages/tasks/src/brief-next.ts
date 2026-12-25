@@ -50,13 +50,13 @@ export function presenceNextActions(stateDir: string, now: Date = new Date(), li
   return out;
 }
 
-/** How long a step stays in the brief once every task of its session is closed. */
-const CLOSED_DAYS = 2;
+/** How long a step stays in the brief once every task of its session is closed: from Friday evening over the weekend. */
+const CLOSED_DAYS = 4;
 
-/** `live` (presenceNextActions) and what the saved logs leave open, newest first, at most `limit`. Of two next steps of
+/** `live` (presenceNextActions) and what the saved logs leave open, newest first. All of them: the brief shows a few and counts the rest. Of two next steps of
  *  one session the one written later counts, and a log that says `complete` ends the note before it. Whether a closed
  *  task means that the step is done, no record says. So the row names it, behind the others and for CLOSED_DAYS. */
-export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly Pick<Task, "id" | "sessions" | "done_at">[] = [], limit = 5): BriefNextAction[] {
+export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly Pick<Task, "id" | "sessions" | "done_at">[] = []): BriefNextAction[] {
   const { open, finished } = savedNextActions(contentDir, now);
   const saved = open.map((s): BriefNextAction => {
     const linked = tasks.filter((t) => t.sessions?.includes(s.session));
@@ -77,7 +77,7 @@ export function withSavedNextActions(live: BriefNextAction[], contentDir: string
   return [
     ...live.filter((l) => !saved.some((s) => beats(s, l)) && !((finished.get(l.id ?? "") ?? 0) > (l.at ?? 0))),
     ...saved.filter((s) => !(now.getTime() - (s.closed ?? Infinity) > CLOSED_DAYS * 86_400_000) && !live.some((l) => l.id === s.id && !beats(s, l))),
-  ].sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || (b.at ?? 0) - (a.at ?? 0)).slice(0, limit);
+  ].sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || (b.at ?? 0) - (a.at ?? 0));
 }
 
 /** How long an answer that no session has read stays in the brief. */
