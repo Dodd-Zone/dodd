@@ -93,8 +93,22 @@ check("a round of questions is one item with a page of its own: how many have an
   assert.deepEqual([round(), round({}, typed), round({}, both), round({}, null)].map(shown), [
     ["0 of 2 answered", "info", "2 questions. The next open one: Where does it run?"],
     ["1 of 2 answered", "active", "2 questions. The next open one: What is its name?"],
-    ["2 of 2 answered", "active", "2 questions. All of them have an answer. Look and send."],
+    ["2 of 2 answered", "active", "2 questions. Everything is filled in. Look and send."],
     ["Typed answers unreadable", "warn", "2 questions. The next open one: Where does it run?"],
+  ]);
+  // The line agrees with the number beside it, also where something is to be discussed.
+  const Q = { question: "Which one?", kind: "text" }, asked = { talk: [{ by: "me", text: "Why?", at: DAY(4) }] };
+  const wish = { discuss: true, key: "w" }, one = { text: "Shelf", key: "k" };
+  assert.deepEqual([
+    round({ questions: [{ id: "1", ...Q }, { id: "2", ...Q }] }, { 1: wish, 2: { ...wish, key: "x" } }),
+    round({ questions: [{ id: "1", ...Q, answer: { text: "A", at: DAY(4), by: "me" } }, { id: "2", ...Q }, { id: "3", ...Q }] }, { 2: one, 3: wish }),
+    round({ questions: [{ id: "1", ...Q, ...asked }, { id: "2", ...Q }] }, { 2: one }),
+    round({ questions: [{ id: "1", ...Q, ...asked }, { id: "2", ...Q, answer: { text: "A", at: DAY(4), by: "me" } }] }),
+  ].map(shown), [
+    ["0 of 2 answered", "info", "2 questions. Everything is filled in. Look and send."],
+    ["2 of 3 answered", "active", "3 questions. Everything is filled in. Look and send."],
+    ["1 of 2 answered", "active", "2 questions. 1 can be sent. What you want to discuss waits for a reply."],
+    ["1 of 2 answered", "active", "2 questions. What you want to discuss waits for a reply."],
   ]);
   const i = reviewItem(round());
   assert.deepEqual([i.id, i.page, i.actions, isCounted(i)], ["round:R-abc123def", "/review/round/R-abc123def", [], true]);

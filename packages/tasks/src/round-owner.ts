@@ -125,12 +125,11 @@ export function sendAnswers(stateDir: string, id: string, looked: Readonly<Recor
       const q = r.questions.find((x) => x.id === qid);
       if (!q) throw new RoundError("invalid", "This round has no such question.");
       const draft = draftOf(q, file.drafts);
+      nobody ||= Boolean(draft?.discuss && r.withdrawn);
       if (q.withdrawn) refused.push({ question: qid, why: "withdrawn", at: q.withdrawn.at });
       else if (q.answer?.read) refused.push({ question: qid, why: "read", at: q.answer.read.at });
-      else if (draft?.discuss && r.withdrawn) {
-        nobody = true;
-        refused.push({ question: qid, why: "withdrawn", at: r.withdrawn.at });
-      } else if (lookDigest(q, draft) !== digest) refused.push({ question: qid, why: "changed" });
+      else if (draft?.discuss && r.withdrawn) refused.push({ question: qid, why: "withdrawn", at: r.withdrawn.at });
+      else if (lookDigest(q, draft) !== digest) refused.push({ question: qid, why: "changed" });
       else if (!isReady(q, draft)) refused.push({ question: qid, why: "empty" });
       else {
         const note = draft!.note?.trim();

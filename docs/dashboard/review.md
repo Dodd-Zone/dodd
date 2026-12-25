@@ -102,7 +102,8 @@ question. It counts as one. The row opens a page of its own, `/review/round/<id>
   you gave beside the note stays on the page. It counts again once the reply is there.
 - **Changing a sent answer** works until the agent has read it. The page says when it did.
 - Dodd can't wake an agent. It reads the answers when its session goes on. **Copy a line for the agent** copies a sentence to paste there.
-- A linked document opens beside its question, on a phone in its place (`?document=<question>`). Only Markdown under `content/` opens.
+- A linked document opens beside its question, on a phone in its place (`?document=<question>`). Only Markdown under `content/` opens, and no
+  link there that leads out of that folder.
 - **Dismiss this round** closes the open questions without an answer, such as when the agent is gone. What you sent stays.
 
 Text of the agent is shown as text. Every write goes to `/api/rounds/` (`draft`, `take`, `undo`, `send`, `dismiss`) and is a press on the

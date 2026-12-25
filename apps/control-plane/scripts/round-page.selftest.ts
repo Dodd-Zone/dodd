@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { documentId, draftOf, type Round, type RoundDrafts } from "@dodd/tasks/round-model";
 import { Keeper, type Answer, type Store } from "../components/review/round/keeper";
-import { atWords, groupsOf, isKept, lookWords, sentWords, statusOf } from "../components/review/round/words";
+import { atWords, changedWords, dismissWords, groupsOf, isKept, lookWords, sentWords, statusOf, wholeWords } from "../components/review/round/words";
 import type { RoundState } from "../lib/data/rounds";
 
 const AT = "2026-12-24T10:32:00.000Z", CLOCK = { now: "2026-12-24T12:00:00.000Z", timeZone: "UTC" };
@@ -156,6 +156,22 @@ async function main() {
     assert.deepEqual([isKept(q, draftOf(q, drafts)), statusOf(q, draftOf(q, drafts), CLOCK).label], [true, "Sent, to discuss"]);
     q.talk!.push({ by: "agent", text: "So.", at: AT });
     assert.deepEqual([isKept(q, draftOf(q, drafts)), statusOf(q, draftOf(q, drafts), CLOCK).label], [false, "Answered before the reply"]);
+  }
+  { // what somebody gives up or looks up is shown whole
+    const plain = { choices: ["A"] }, noted = { choices: ["A"], note: "not before May" };
+    assert.equal(changedWords(plain, noted, undefined), "Another window changed this answer. Yours: “A”. The other: “A”, with the note “not before May”.");
+    assert.match(changedWords(plain, { choices: ["B"], discuss: true, note: "Why?" }, undefined), /The other: “B”, with the note “Why\?”, to discuss before deciding\.$/);
+    assert.match(changedWords(noted, null, { choices: ["B"], note: "Now" }), /Yours: “A”, with the note “not before May”\. The other: “B”, with the note “Now”, already sent\.$/);
+    assert.match(changedWords({}, null, undefined), /Yours: empty\. The other: empty\.$/);
+    assert.deepEqual([wholeWords(noted), wholeWords({ note: "Only this" }), wholeWords(null)], ["“A”, with the note “not before May”", "the note “Only this”", ""]);
+  }
+  { // before a round is dismissed: what is filled in and doesn't go out any more
+    const r = round();
+    r.questions[0]!.answer = { choices: ["A"], at: AT, by: "me" };
+    const change = { 1: { key: "a", choices: ["B"] } };
+    assert.equal(dismissWords(r, change), "Dismiss this round? The open questions close without an answer. What you sent stays.", "a changed answer can still be sent");
+    assert.match(dismissWords(r, { ...change, 2: { key: "b", text: "x" } }), /answer\. 1 of them is filled in but not sent, and won't go out\. What/);
+    assert.match(dismissWords(r, { 2: { key: "b", text: "x" }, 3: { key: "c", discuss: true } }), /2 of them are filled in/);
   }
   { // words
     const r = round(), draft = { 1: { key: "a", choices: ["A"], taken: true }, 2: { key: "b", discuss: true, note: "Why?" } };

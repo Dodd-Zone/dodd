@@ -195,10 +195,11 @@ try {
     typed(s, id, "1", { choices: ["A"] });
     sendAnswers(s, id, looked(s, id, "1"));
     typed(s, id, "1", { discuss: true, note: "Wait" });
-    const early = looked(s, id, "1");
+    typed(s, id, "4", { discuss: true });
+    const early = looked(s, id, "1"), open = looked(s, id, "4");
     withdrawFromRound(s, id, { reason: "Plan changed", by: "agent" });
     refuses("refused", "withdrawn", () => sendAnswers(s, id, early));
-    assert.throws(() => sendAnswers(s, id, early), /The round was withdrawn, so nothing can be discussed any more, and nothing was sent\./);
+    for (const look of [early, open]) assert.throws(() => sendAnswers(s, id, look), /The round was withdrawn, so nothing can be discussed any more, and nothing was sent\./);
     refuses("refused", "withdrawn", () => typed(s, id, "1", { discuss: true }));
     assert.deepEqual(q(getRound(s, id), "1").answer!.choices, ["A"]);
     typed(s, id, "1", { choices: ["B"] });

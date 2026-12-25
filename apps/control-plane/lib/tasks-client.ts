@@ -126,8 +126,8 @@ export function addTaskComment(id: string, text: string): Promise<TaskComment> {
   return send(`/api/tasks/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) });
 }
 
-export function captureToInbox(text: string, source?: string, project?: string): Promise<{ id: string; title: string }> {
-  return send("/api/inbox", { method: "POST", body: JSON.stringify({ text, source, project }) });
+export function captureToInbox(text: string, source: string, signal: AbortSignal): Promise<{ id: string; title: string }> {
+  return send("/api/inbox", { method: "POST", body: JSON.stringify({ text, source }), signal });
 }
 
 // ---------- dates ----------

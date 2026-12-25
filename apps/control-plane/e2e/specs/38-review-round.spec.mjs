@@ -82,7 +82,7 @@ flow("review.round.answer", both, async ({ page, phone, go }) => {
   await q(page, 1).getByRole("radio", { name: /As an app on the phone/ }).check();
   await eventually(async () => assert.equal(await status(page, 1), "Changed, not sent"));
   await press(page, "Look and send");
-  await page.getByText("In place of what you sent: In the browser").waitFor();
+  await page.getByText("In place of what you sent: “In the browser”").waitFor();
   await press(page, "Send 1 of 8");
   await eventually(() => assert.deepEqual([readRound(ws, id).questions[0].answer.choices, readRound(ws, id).questions[0].answer.changed], [["As an app on the phone"], true]));
   editRound(ws, (r) => {
@@ -113,7 +113,7 @@ flow("review.round.windows", desktop, async ({ page, ctx, go }) => {
   await mine.fill("Shelves");
   await eventually(() => assert.equal(readDrafts(ws, id)[4]?.text, "Shelves"));
   go2();
-  await second.getByText("Another window changed this answer. There it is now: “Shelves”.").waitFor();
+  await second.getByText("Another window changed this answer. Yours: “Pages”. The other: “Shelves”.").waitFor();
   assert.equal(await other.inputValue(), "Pages");
   await button(second, "Keep mine").click();
   await eventually(async () => assert.equal(await mine.inputValue(), "Pages"));
@@ -128,21 +128,50 @@ flow("review.round.windows", desktop, async ({ page, ctx, go }) => {
   await page.locator(".qf-answer", { hasText: "Later" }).waitFor();
 });
 
-flow("review.round.kept", both, async ({ page, go }) => {
+flow("review.round.kept", both, async ({ page, phone, go }) => {
   const { id, url } = round({ 1: { choices: ["In the browser"], discuss: true, note: "Why?" } });
   await go(url);
   // It arrives, and the dashboard's answer is lost on the way back: the page reads the round again.
-  await page.route("**/api/rounds/send", async (route) => { await route.fetch(); await route.abort(); });
+  // In the page itself: a request that the test sends in its place isn't the owner's press, and the dashboard refuses it.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (...args) => { const res = await real(...args); if (String(args[0]).endsWith("/api/rounds/send")) throw new TypeError("Failed to fetch"); return res; };
+  });
   await press(page, "Look and send");
   await press(page, "Send 1 of 8");
   await q(page, 1).getByText("Your answer waits here and isn't sent: “In the browser”").waitFor();
   assert.deepEqual([readRound(ws, id).questions[0].talk[0].text, readRound(ws, id).questions[0].answer], ["Why?", undefined]);
   assert.equal(await status(page, 1), "Sent, to discuss");
   assert.equal(await figure(page), "0 of 8 answered, 1 to discuss");
+  if (!phone) {
+    // Decided before the reply: the answer that waited is the answer, without choosing it again.
+    await q(page, 1).getByRole("button", { name: /^Decide it now/ }).click();
+    await eventually(async () => assert.equal(await status(page, 1), "Answered"));
+    await eventually(() => assert.deepEqual([readDrafts(ws, id)[1]?.choices, readDrafts(ws, id)[1]?.beside], [["In the browser"], undefined]));
+    return;
+  }
   await expectNotClipped(page);
   editRound(ws, (r) => { r.questions[0].talk.push({ by: "agent", name: "claude-code", text: "It works everywhere.", at: new Date().toISOString() }); }, id);
   await eventually(async () => assert.equal(await status(page, 1), "Answered before the reply"));
   assert.equal(await q(page, 1).getByRole("radio", { name: /In the browser/ }).isChecked(), true);
+});
+
+flow("review.round.closed", both, async ({ page, go }) => {
+  const { id, url } = round({ 4: { text: "Shelf", note: "Or shorter" } });
+  editRound(ws, answer(1, "In the browser"), id);
+  await go(url);
+  await press(page, "Dismiss this round");
+  await settled(page);
+  await button(page, "Dismiss").click();
+  await page.getByText(/^You dismissed this round at/).waitFor();
+  await q(page, 4).getByText("You had typed this, and it was not sent: “Shelf”, with the note “Or shorter”").waitFor();
+  // What was sent and not read can still be changed, but not discussed.
+  await q(page, 1).getByRole("button", { name: /^Change the answer/ }).click();
+  await q(page, 1).getByRole("radio", { name: /As an app on the phone/ }).check();
+  assert.equal(await q(page, 1).getByRole("checkbox", { name: "Discuss before deciding" }).count(), 0);
+  await press(page, "Look and send");
+  await press(page, "Send 1 of 1");
+  await eventually(() => assert.deepEqual(readRound(ws, id).questions[0].answer.choices, ["As an app on the phone"]));
 });
 
 flow("review.round.reload", both, async ({ page, go }) => {

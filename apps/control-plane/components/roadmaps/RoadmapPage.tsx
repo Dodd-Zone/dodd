@@ -34,7 +34,7 @@ import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
-  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, stepsOf, STEP_FILTERS, totalWords,
+  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, sectionAfterClose, stepsOf, STEP_FILTERS, totalWords,
   type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";
@@ -51,7 +51,7 @@ let left = false;
 /** More cards than this would push the search of a phone out of sight. */
 const MANY_STREAMS = 5;
 /** What can say something of a step here and that the page doesn't name itself. */
-const TIED = ["presence", "review", "question", "candidate", "proposal"];
+const TIED = ["presence", "review", "question", "round", "candidate", "proposal"];
 
 /** A step's task, in the panel of the Tasks page: beside the steps, over them in a narrower window, and the page on a phone. */
 const useTaskPanel = () => useRecordPanel(TASK);
@@ -299,7 +299,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a");
     if (!a?.closest("[data-part='panel']") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
+    asked.current = sectionAfterClose(a.href, window.location.pathname) ?? asked.current;
   };
   useEffect(() => {
     if (panel.record.id || !asked.current) return;
@@ -340,6 +340,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           status={ROADMAP_STATUS[view.status] ?? view.status}
           facts={[
             unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
+            unread || !view.stalledSince ? null : <span key="stalled">No change since <Time {...clock} value={view.stalledSince} format="date" /></span>,
             view.drift ? (
               <Tooltip key="drift" text={driftTip(view.drift)}>
                 <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`} onClick={seek}>

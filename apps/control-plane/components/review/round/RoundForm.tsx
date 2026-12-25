@@ -20,7 +20,7 @@ import { useClock } from "../parts";
 import { Keeper, type Answer, type Send } from "./keeper";
 import { LinkedDocument } from "./LinkedDocument";
 import { Question } from "./Question";
-import { answerWords, atWords, groupFigure, groupsOf, isKept, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords } from "./words";
+import { answerWords, atWords, dismissWords, groupFigure, groupsOf, isKept, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords, wholeWords } from "./words";
 
 const AGAIN_MS = 5_000;
 /** `last`: the page goes away, and the request goes on without it. */
@@ -62,7 +62,7 @@ function useKeeper(record: RoundPage) {
     const again = setInterval(() => void keeper.settle(), AGAIN_MS);
     return () => clearInterval(again);
   }, [keeper, away]);
-  useLeaveGuard(Object.values(kept.typed).some((t) => t.problem) ? "answers" : null);
+  useLeaveGuard(Object.values(kept.typed).some((t) => t.problem) ? "answers" : null, undefined, JSON.stringify(Object.entries(kept.typed).map(([id, t]) => [id, t.input])));
   return { keeper, ...kept, drafts: keeper.drafts() };
 }
 
@@ -90,7 +90,7 @@ function LookList({ items, word, onChange }: { items: { q: RoundQuestion; draft:
               {draft?.note?.trim() ? <p className="qf-note" dir="auto">{draft.note.trim()}</p> : null}
               {draft?.discuss && !draft.note?.trim() ? <span className="qf-quiet">Without a note. The agent only learns that you want to talk about it.</span> : null}
               {awaitsReply(q) && (!draft || isKept(q, draft)) ? <span className="qf-quiet">You wait for a reply.</span> : null}
-              {q.answer && draft ? <span className="qf-meta">In place of what you sent: {answerWords(q.answer)}</span> : null}
+              {q.answer && draft ? <span className="qf-meta">In place of what you sent: {wholeWords(q.answer)}</span> : null}
             </div>
             <Button variant="quiet" aria-label={`${word}: ${clean(q.question)}`} onClick={() => onChange(q.id)}>{word}</Button>
           </li>
@@ -223,7 +223,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
       document={{
         open: documented === q,
         press: (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: its place in the Library
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab
           e.preventDefault();
           if (documented === q) doc.close(); else doc.open(q.id);
         },
@@ -255,7 +255,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
         {open ? (
           <div className="dodd-panel-section qf-dismiss">
             <InlineConfirm
-              question="Dismiss this round? The open questions close without an answer. What you sent stays." confirmLabel="Dismiss" tone="destructive" busy={busy === "dismiss"} record={round.id}
+              question={dismissWords(round, drafts)} confirmLabel="Dismiss" tone="destructive" busy={busy === "dismiss"} record={round.id}
               trigger={<Button variant="quiet">Dismiss this round</Button>}
               onConfirm={() => void press("dismiss", () => keeper.act("dismiss", { confirmed: true }), "It isn't known whether the round was dismissed.")}
             />
@@ -264,7 +264,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
         ) : null}
       </div>
       {documented ? <LinkedDocument key={documented.id} title={clean(documented.document!.title)} path={documented.document!.path} onClose={() => { next.current = documented.id; doc.close(); }} /> : null}
-      {round.withdrawn || (!open && !ready) ? null : (
+      {!open && !ready ? null : (
         <Bar small first={ready ? `${ready} ready to send` : "Nothing new to send"} second={Object.values(typed).some((t) => t.problem === "away") ? notAnswering(true) : "Saved while you type. Nothing goes out by itself."}>
           {following ? <Button onClick={() => goTo(following.id)}>Next open question</Button> : null}
           {ready ? <Button variant="primary" busy={busy === "look"} onClick={(e) => void toLook(e)}>Look and send</Button> : null}

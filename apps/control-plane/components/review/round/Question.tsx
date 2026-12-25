@@ -7,10 +7,9 @@ import { Button, Checkbox, CheckboxGroup, Icon, InlineAlert, RadioGroup, Status,
 import { awaitsReply, documentId, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
 import { clean } from "@/lib/review-queue";
 import { notAnswering } from "@/components/page/away";
-import { itemHref } from "@/lib/pages/library-fields";
 import { notDone } from "@/lib/pages/words";
 import type { Typed } from "./keeper";
-import { Agent, answerWords, atWords, isKept, lines, statusOf, type Clock } from "./words";
+import { Agent, answerWords, atWords, changedWords, isKept, lines, statusOf, wholeWords, type Clock } from "./words";
 
 /** After the last letter; a choice is saved at once. */
 const TYPING_MS = 500;
@@ -61,15 +60,17 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
   const title = useId(), state = stateOf(q);
   const [editing, setEditing] = useState(false), [noting, setNoting] = useState(false);
   const input: DraftInput = { choices: draft?.choices, text: draft?.text, note: draft?.note, discuss: draft?.discuss };
-  const put = (change: DraftInput, wait?: number) => onEdit({ ...input, ...change }, wait);
-  const fixed = closed || state === "withdrawn" || state === "read";
+  // In a round that was withdrawn nobody is left to discuss with, so any change drops that wish.
+  const put = (change: DraftInput, wait?: number) => onEdit({ ...input, ...change, ...(closed ? { discuss: undefined } : {}) }, wait);
+  const fixed = state === "withdrawn" || state === "read" || (closed && state !== "sent");
   const form = !fixed && (editing || (draft !== null && !isKept(q, draft)) || (state !== "sent" && !awaitsReply(q)));
-  /** The sent answer comes into the fields, to be changed there. */
+  /** The sent answer comes into the fields, to be changed there; one that waited beside a wish to discuss is the owner's answer from here on. */
   const change = () => {
     setEditing(true);
-    if (q.answer) onEdit({ choices: q.answer.choices, text: q.answer.text, note: q.answer.note });
+    const from = q.answer ?? (isKept(q, draft) ? draft : null);
+    if (from) onEdit({ choices: from.choices, text: from.text, note: from.note });
   };
-  const rest = fixed ? answerWords({ ...draft, ...typed?.input }) || typed?.input.note || draft?.note : "";
+  const rest = fixed ? wholeWords(draft) : "";
   const labels = q.options?.map((o) => o.label) ?? [];
   const names = { "aria-labelledby": title };
 
@@ -83,7 +84,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
       <div className="qf-inside">
         {form ? <p className="qf-quiet" dir="auto">{q.help ? lines(q.help) : q.kind === "many" ? "Choose as many as you like." : null}</p> : null}
         {q.document ? (
-          <p>{documentId(q.document.path) ? <TextLink href={itemHref(documentId(q.document.path)!)} aria-expanded={document.open} onClick={document.press} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
+          <p>{documentId(q.document.path) ? <TextLink href={`?document=${q.id}`} aria-expanded={document.open} onClick={document.press} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
         ) : null}
         <Talk q={q} clock={clock} />
         {state === "withdrawn" ? <p className="qf-quiet" dir="auto">{q.withdrawn!.by === "me" ? "You closed it" : `${Agent({ agent: q.withdrawn!.name })} took it back`} at {atWords(q.withdrawn!.at, clock)}: {clean(q.withdrawn!.reason)}</p> : null}
@@ -94,7 +95,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
             {state === "read" ? <p className="qf-meta">{Agent({ agent: q.answer.read!.by })} read it at {atWords(q.answer.read!.at, clock)}, so it can&apos;t be changed any more.</p> : null}
           </>
         ) : null}
-        {rest ? <InlineAlert tone="info" text={`You had typed this, and it was not sent: “${rest}”`} action={typed ? <Button variant="quiet" onClick={onTakeOther}>Discard it</Button> : undefined} /> : null}
+        {rest ? <InlineAlert tone="info" text={`You had typed this, and it was not sent: ${rest}`} action={typed ? <Button variant="quiet" onClick={onTakeOther}>Discard it</Button> : undefined} /> : null}
         {!form && !fixed && isKept(q, draft) ? <p className="qf-meta" dir="auto">Your answer waits here and isn&apos;t sent: “{answerWords(draft!)}”</p> : null}
         {!form && !fixed ? (
           <div className="qf-more">
@@ -131,14 +132,14 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
               {input.note !== undefined || noting || input.discuss ? <span className="qf-meta">{input.discuss ? "Your note is what you want to discuss." : "Your note goes with the answer."}</span> : <Button variant="quiet" icon="plus" onClick={() => setNoting(true)} aria-label={`Add a note: ${clean(q.question)}`}>Add a note</Button>}
               {q.kind === "one" && input.choices?.length ? <Button variant="quiet" onClick={() => put({ choices: [] })} aria-label={`Clear the answer: ${clean(q.question)}`}>Clear the answer</Button> : null}
               {q.answer ? <Button variant="quiet" onClick={() => { setEditing(false); onEdit({}); }}>Keep what was sent</Button> : null}
-              <Checkbox label="Discuss before deciding" checked={input.discuss ?? false} onChange={(e) => put({ discuss: e.target.checked })} />
+              {closed && !input.discuss ? null : <Checkbox label="Discuss before deciding" checked={input.discuss ?? false} onChange={(e) => put({ discuss: e.target.checked })} />}
             </div>
             {input.discuss && holdsAnswer(input) ? <p className="qf-meta">Only your note is sent, not the answer. You decide after the reply.</p> : null}
           </>
         ) : null}
         {typed?.problem === "changed" ? (
           <InlineAlert
-            tone="warning" text={`Another window changed this answer. There it is now: ${stored ? `“${answerWords(stored) || stored.note || "to discuss"}”` : "empty"}.`}
+            tone="warning" text={changedWords(typed.input, stored, q.answer)}
             action={<span className="qf-both"><Button onClick={onKeepMine}>Keep mine</Button><Button variant="quiet" onClick={onTakeOther}>Take the other</Button></span>}
           />
         ) : typed?.problem === "away" ? <InlineAlert tone="warning" text={`Not saved yet. ${notAnswering(true)}`} />

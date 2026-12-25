@@ -201,8 +201,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   // After one that can only be closed comes the next of these, and else the next that waits.
   const mine: ReviewGroup = item.leftover ? "leftover" : "waiting";
-  const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf)).map((r) => r.id);
-  const same = besides(found, [mine]), left = same.length ? same : besides(found, ["waiting"]);
+  const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf));
+  // A round of questions has a page of its own and can't be answered here: going on passes it, and with nothing else left the bar leads to it.
+  const inPanel = (groups: readonly ReviewGroup[]) => besides(found, groups).filter((r) => !r.item?.page).map((r) => r.id);
+  const same = inPanel([mine]), left = same.length ? same : inPanel(["waiting"]);
+  const paged = left.length ? undefined : besides(found, ["waiting"]).find((r) => r.item?.page)?.item?.page;
   const next = () => decisions.go(order.current.slice(order.current.indexOf(id) + 1).find((r) => left.includes(r)) ?? left[0] ?? null);
   // By itself it goes on only after a press here, and not past something that somebody has to read. With nothing left the last words stay;
   // an item that waits further, because only changes were asked for, is offered again once that is read.
@@ -268,7 +271,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   const applied = shown?.state === "applied" || shown?.state === "already";
   const others = applied ? besides(rows, [mine, ...COUNTED]).length : 0;
-  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : null;
+  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : paged ? <LinkButton as={Link} href={paged} label="Next: a round of questions" /> : null;
   // What is on the page from before can't be decided on: the server would refuse it, or it is not known.
   const choices = current || opened.decided ? bar.choices : bar.choices.map((c) => ({ ...c, blocked: "What you see is from before" }));
   return (

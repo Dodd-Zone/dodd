@@ -26,6 +26,18 @@ export const answerWords = (a: DraftInput) => [...(a.choices ?? []).map(clean), 
 /** Its answer stands beside a wish to discuss that was sent, and the reply isn't there yet. */
 export const isKept = (q: RoundQuestion, draft: RoundDraft | null): boolean => Boolean(draft?.beside && awaitsReply(q));
 
+/** All of an answer: what was chosen or written, the note, and whether it is to be discussed. "" when there is nothing. */
+export function wholeWords(d: DraftInput | null | undefined): string {
+  if (!d) return "";
+  const answer = answerWords(d), note = d.note?.trim();
+  return [answer && `“${answer}”`, note && `${answer ? "with " : ""}the note “${note}”`, d.discuss && "to discuss before deciding"].filter(Boolean).join(", ");
+}
+/** Both versions whole, before one of them is given up. */
+export function changedWords(mine: DraftInput, stored: DraftInput | null, sent: DraftInput | undefined): string {
+  const other = wholeWords(stored) || (sent ? `${wholeWords(sent)}, already sent` : "empty");
+  return `Another window changed this answer. Yours: ${wholeWords(mine) || "empty"}. The other: ${other}.`;
+}
+
 export function statusOf(q: RoundQuestion, draft: RoundDraft | null, clock: Clock): { kind: StatusName; label: string } {
   const state = stateOf(q);
   if (state === "withdrawn") return { kind: "off", label: "Withdrawn" };
@@ -90,6 +102,11 @@ export function sentWords(round: Round, clock: Clock): string | null {
     unread ? `${Agent(round)} reads ${sent.length === 1 ? "it" : "them"} when its session goes on; Dodd can't wake it.` : `${Agent(round)} read ${sent.length === 1 ? "it" : "them"} at ${atWords(lastRead!, clock)}.`,
     left ? (left === 1 ? "The other one stays here for you." : `The other ${left} stay here for you.`) : null,
   ].filter(Boolean).join(" ");
+}
+/** The question before a round is dismissed. A change of an answer that was sent can still go afterwards. */
+export function dismissWords(round: Round, drafts: RoundDrafts): string {
+  const lost = partsOf(round, drafts).ready.filter(({ q }) => isUndecided(q)).length;
+  return `Dismiss this round? The open questions close without an answer.${lost ? ` ${lost} of them ${lost === 1 ? "is" : "are"} filled in but not sent, and won't go out.` : ""} What you sent stays.`;
 }
 /** What the owner puts into the agent's own thread, as Dodd can't wake it. */
 export const lineFor = (round: Pick<Round, "id">) => `The answers to ${round.id} are in Dodd: read them with round_get.`;

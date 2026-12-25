@@ -47,6 +47,8 @@
 
 /* A list of many fields must not cover the form: after three lines it is cut, and all of it is there for assistive technology. A consequence is never cut. */
 .dodd-save-bar [data-part='change']:not([data-tone]) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* In a conflict the line also says what Save replaces, at its end: two long values need more than three lines on a phone. */
+.dodd-save-bar[data-state='conflict'] [data-part='change']:not([data-tone]) { -webkit-line-clamp: 6; }
 .dodd-save-bar [data-part='change'][data-tone='attention'] { color: var(--dodd-color-amber); }
 
 .dodd-save-bar > [data-part='time'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
