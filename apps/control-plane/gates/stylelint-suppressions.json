@@ -16,11 +16,8 @@
     "color-no-hex": {
       "count": 2
     },
-    "function-disallowed-list": {
-      "count": 1
-    },
     "selector-disallowed-list": {
-      "count": 5
+      "count": 3
     }
   },
   "apps/control-plane/app/styles/controls.css": {
@@ -29,11 +26,6 @@
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {
-    "selector-disallowed-list": {
-      "count": 6
-    }
-  },
-  "apps/control-plane/app/styles/primitives.css": {
     "selector-disallowed-list": {
       "count": 1
     }

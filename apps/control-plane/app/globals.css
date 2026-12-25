@@ -77,7 +77,6 @@
 @import "@dodd/ui/value-widget.css";
 @import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
-@import "./styles/primitives.css";
 @import "./styles/text.css";
 @import "./styles/surfaces.css";
 @import "./styles/shell.css";

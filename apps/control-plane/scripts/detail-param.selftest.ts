@@ -1,6 +1,5 @@
 // Self-test: the address of a page. Records (lib/use-detail-param.ts), filters
-// (lib/filter-params.ts), the old Tasks addresses (lib/tasks-redirects.ts) and
-// the Inspector's overlay form (the v0.52 phone bug hunt, B01 to B03).
+// (lib/filter-params.ts) and the old Tasks addresses (lib/tasks-redirects.ts).
 //   - withoutParam drops the record's parameter(s) and keeps the rest of the query;
 //   - close goes Back to the entry before when it is another page of this app (a
 //     task opened from a mission closes onto the mission, D17), or this page's
@@ -10,10 +9,7 @@
 //   - opening from the list pushes one entry, moving between records replaces it, with the steps inside the record before;
 //   - filters: comma lists, `none`, defaults left out, unknown values dropped,
 //     written with replaceState, the open record kept;
-//   - every old Tasks address has its new one;
-//   - an overlay Inspector is a modal dialog at every width (a roadmap and
-//     System's not-found sheet have no register column), and an ordinary one is
-//     still the panel beside the list until the width says otherwise.
+//   - every old Tasks address has its new one.
 // Run: node --import tsx scripts/detail-param.selftest.ts
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -26,7 +22,6 @@ import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/old-addresses";
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { closeDetail, useDetailParam, withoutParam } = await import("../lib/use-detail-param");
-const { Inspector } = await import("../components/ui/Inspector");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 
@@ -391,22 +386,6 @@ check("old Tasks addresses have their new ones, once, and the new page reads the
 });
 
 delete (globalThis as { window?: unknown }).window;
-
-check("an overlay Inspector is a modal dialog at every width", () => {
-  const m = renderToStaticMarkup(h(Inspector, { title: "Lessons Intake", meta: "lessons-intake", open: true, overlay: true, onClose: () => {}, children: "detail" }));
-  // The scrim comes first (a tap on it closes the sheet), then the sheet itself.
-  assert.match(m, /^<div class="c-scrim" aria-hidden="true"><\/div><div[^>]*class="c-inspector"/);
-  assert.match(m, /role="dialog"/);
-  assert.match(m, /aria-modal="true"/);
-  assert.match(m, /data-overlay="true"/);
-});
-
-check("without overlay the Inspector is still the panel beside the list (until the width says otherwise)", () => {
-  const m = renderToStaticMarkup(h(Inspector, { title: "T-0003", open: true, onClose: () => {}, children: "detail" }));
-  // The same element as the sheet: with another one the open record is drawn anew at 1240px, and typed text is gone.
-  assert.match(m, /^<div[^>]*class="c-inspector"[^>]*role="complementary"/);
-  assert.doesNotMatch(m, /data-overlay|aria-modal/);
-});
 
 console.log(`\n${passed} passed, ${failed.length} failed`);
 if (failed.length) process.exit(1);

@@ -9,18 +9,12 @@
 //                   (?tab=history): links in a <nav>, the current one marked
 //                   aria-current. Changing one replaces the history entry, so Back
 //                   leaves the page.
-//   RegisterLayout  layout L1, register + inspector (frames 0097, 0113, 0136):
-//                   the list, and beside it the Inspector. The Inspector
-//                   itself becomes a sheet at 1240px and a full page with Back
-//                   at 760px; this sets the two-column grid only while it sits
-//                   beside the list, and reads whether it is open from the
-//                   Inspector element's own `open` prop.
 //
 // Server-safe: no hooks here (PageTitle is a client component). Role variables only; no fixed heights (rule 1).
 // Styles: app/styles/page-frame.css. Pinned by scripts/page-frame.selftest.ts.
 
 import Link from "next/link";
-import { isValidElement, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { PageTitle } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import { TabStrip } from "@/components/ui/TabStrip";
@@ -60,29 +54,5 @@ export function PageTabs({ label, tabs, current }: { label: string; tabs: PageTa
         </Link>
       ))}
     </TabStrip>
-  );
-}
-
-/** An inspector element is open when its `open` prop is true: the layout reads it from the element, so the two cannot disagree. */
-const isOpen = (el: ReactNode) => isValidElement(el) && (el.props as { open?: unknown }).open === true;
-
-export function RegisterLayout({
-  label,
-  list,
-  inspector,
-}: {
-  /** Names the list region. */
-  label: string;
-  list: ReactNode;
-  /** An <Inspector>. On a phone give it closeLabel="Back". */
-  inspector?: ReactNode;
-}) {
-  return (
-    <div className="pf-register" data-inspector={isOpen(inspector) ? "" : undefined}>
-      <section className="pf-register-list" role="region" aria-label={label} tabIndex={0}>
-        {list}
-      </section>
-      {inspector}
-    </div>
   );
 }

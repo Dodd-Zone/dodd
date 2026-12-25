@@ -5,10 +5,8 @@
 //     shell (server render) the heading stays in the page, visually hidden;
 //   - PageTabs: a labelled <nav> of links, query kept, exactly the current tab
 //     marked aria-current (a link list, not role=tab: they are addresses);
-//   - RegisterLayout: a labelled list region; the grid makes room for the
-//     inspector only while it is open; an open Inspector sits beside the list;
-//   - page-frame.css: role variables only, no fixed heights, the 760px and
-//     1240px boundaries, 44px phone targets.
+//   - page-frame.css: role variables only, no fixed heights, the 760px
+//     boundary, 44px phone targets.
 // Run: node --import tsx scripts/page-frame.selftest.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,8 +15,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
-  const { Inspector } = await import("../components/ui/Inspector");
+  const { PageHeading, PageTabs } = await import("../components/ui/PageFrame");
   const { PageTitle } = await import("../components/shell/TopBar");
   const { pageBefore } = await import("../lib/page-back");
 
@@ -119,19 +116,6 @@ void (async () => {
     assert.doesNotMatch(m, /aria-current/);
   });
 
-  check("RegisterLayout: a labelled list; the grid makes room only for an open inspector", () => {
-    const closed = html(h(RegisterLayout, { label: "Tasks", list: "rows" }));
-    assert.match(closed, /<section class="pf-register-list" role="region" aria-label="Tasks" tabindex="0">rows<\/section>/);
-    assert.doesNotMatch(closed, /data-inspector/);
-    const insp = (open: boolean) => h(Inspector, { title: "T-0161", open, onClose: () => {}, children: "detail" });
-    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(false) })), /data-inspector/);
-    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: "not an element" })), /data-inspector/);
-    const open = html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(true) }));
-    assert.match(open, /<div class="pf-register" data-inspector="">/);
-    assert.ok(open.indexOf("pf-register-list") < open.indexOf("c-inspector"), "the list first, the inspector beside it");
-    assert.equal(count(open, /role="complementary"/g), 1);
-  });
-
   const css = readFileSync(new URL("../app/styles/page-frame.css", import.meta.url), "utf8");
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -157,16 +141,13 @@ void (async () => {
 
   const bar = readFileSync(new URL("../app/styles/dodd-topbar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-  check("the title and the line beside it stay on one line, the title wraps on phones, and wide lists scroll separately", () => {
+  check("the title and the line beside it stay on one line, and the title wraps on phones", () => {
     assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
     assert.match(bar, /\.topbar p a \{ display: inline;/, "a link in the line does not cut it early");
     assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
-    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
-    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
   });
 
-  check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
-    assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
+  check("page-frame.css: the 760px boundary; 44px phone targets", () => {
     assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
     const [wide, narrow] = phone.split("@media (max-width: 760px)");
     assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");

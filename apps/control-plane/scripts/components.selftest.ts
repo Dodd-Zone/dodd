@@ -3,8 +3,6 @@
 // promises:
 //   - Button: role classes; a disabled button with a reason shows the reason
 //     as text and points to it with aria-describedby; no reason when enabled;
-//   - Inspector: closed renders nothing; open is a labelled region with its
-//     action surface;
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
@@ -25,7 +23,6 @@ import { resolveNav } from "../lib/nav";
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { Button } = await import("../components/ui/Button");
-const { Inspector } = await import("../components/ui/Inspector");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
@@ -67,17 +64,6 @@ check("Button: a disabled reason is visible text the button points to", () => {
 check("Button: no reason shown while enabled", () => {
   const m = html(h(Button, { reason: "never shown" }, "Save"));
   assert.doesNotMatch(m, /never shown/);
-});
-
-check("Inspector: closed renders nothing; open is a labelled region with actions", () => {
-  assert.equal(html(h(Inspector, { title: "ATL-138", open: false, onClose: () => {}, children: "x" })), "");
-  const m = html(h(Inspector, { title: "ATL-138", meta: "Atlas · open", open: true, onClose: () => {}, actions: h("button", null, "Save"), children: "detail" }));
-  const labelled = attr(m, /aria-labelledby="([^"]+)"/);
-  // The title can take the focus: Enter on a row of a list leads there.
-  assert.match(m, new RegExp(`<h2 id="${labelled}" tabindex="-1" class="dodd-focus">ATL-138</h2>`));
-  assert.match(m, /role="complementary"/, "beside the list on first render (no modal before the width is known)");
-  assert.match(m, /aria-label="Close"/);
-  assert.match(m, /class="c-inspector-actions"><button>Save<\/button>/);
 });
 
 check("PhoneTabs: five tabs, current destination marked, More opens a dialog", () => {

@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/primitives/text.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -44,7 +39,7 @@
   },
   "apps/control-plane/components/ui/PageFrame.tsx": {
     "dodd/legacy-class": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/control-plane/components/ui/SafeMarkdown.tsx": {
