@@ -35,12 +35,12 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_MCP_PORT, isLocalDoddMcpUrl, mcpEndpointUrl } from "./lib/mcp-config.mjs";
 import { installPath } from "./lib/versions.mjs";
-import { resolveWriteTarget } from "./lib/codex-toml.mjs";
+import { writeFileAtomic } from "./lib/codex-toml.mjs";
 import { applyAttach, attachPieceResult, isAttached, planAttach } from "./lib/attach.mjs";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
 import { quoteCommandArg } from "../../packages/core-lib/src/command-quote.mjs";
 import { delegateToPack } from "./lib/agent-integration-shim.mjs";
-import { assertUnchanged, isObject, readUserJson } from "./lib/user-file.mjs";
+import { assertUnchanged, isObject, readUserJson, userFileTrouble } from "./lib/user-file.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CORE = installPath(path.resolve(HERE, "..", ".."));
@@ -87,23 +87,8 @@ function readJson(file) {
   }
 }
 
-/** Write JSON atomically; a symbolic link is followed, so it stays a link (resolveWriteTarget). */
-function writeAtomic(linkOrFile, data) {
-  const file = resolveWriteTarget(linkOrFile);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
-  try {
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {
-      // ignore
-    }
-    throw e;
-  }
-}
+/** Write JSON; links and rights as writeFileAtomic keeps them. */
+const writeAtomic = (file, data) => writeFileAtomic(file, JSON.stringify(data, null, 2) + "\n");
 
 export function checkStatusline({ claudeDir, coreDir = DEFAULT_CORE, platform = process.platform } = {}) {
   const settingsPath = path.join(claudeDir, "settings.json");
@@ -123,9 +108,11 @@ export function checkStatusline({ claudeDir, coreDir = DEFAULT_CORE, platform = 
   } catch {
     rlAgeMs = null;
   }
+  const problem = userFileTrouble(settingsPath);
   return {
     settingsPath,
-    configured,
+    problem,
+    configured: configured && !problem,
     current,
     expectedCommand: expectedCmd,
     rateLimitsFile: rlFile,
@@ -265,10 +252,12 @@ export function checkClaudeMcp({
   const cfg = readJson(jsonPath);
   const current = cfg?.mcpServers?.dodd ?? null;
   const desired = desiredClaudeMcp({ transport, ws, coreDir, port, env });
-  const configured = mcpEntriesMatch(current, desired);
+  const problem = userFileTrouble(jsonPath);
+  const configured = !problem && mcpEntriesMatch(current, desired);
   const legacyStdio = Boolean(current && typeof current === "object" && !isLocalDoddMcpUrl(current.url) && (current.command || current.env?.DODD_HOME));
   return {
     claudeJsonPath: jsonPath,
+    problem,
     exists: cfg !== null,
     configured,
     transport: transport === "stdio" ? "stdio" : "http",
@@ -441,8 +430,10 @@ async function main() {
       const out = only === "statusline" ? sl : only === "mcp" ? mcp : only === "attach" ? at : { ok: okAll, statusline: sl, mcp, attach: at };
       process.stdout.write(JSON.stringify(out, null, 2) + "\n");
     } else {
-      if (sl) console.log(sl.configured ? `ok: statusLine configured (${sl.current.command})` : `missing: statusLine (run node ${path.join(coreDir, "ops", "scripts", "claude-sync.mjs")} --only statusline)`);
-      if (mcp) console.log(mcp.configured ? `ok: dodd MCP configured (${mcp.desired.url || mcp.desired.command})` : `drift: dodd MCP in ${mcp.claudeJsonPath} (run node ${path.join(coreDir, "ops", "scripts", "claude-sync.mjs")} --only mcp)`);
+      if (sl?.problem) console.log(sl.problem);
+      else if (sl) console.log(sl.configured ? `ok: statusLine configured (${sl.current.command})` : `missing: statusLine (run node ${path.join(coreDir, "ops", "scripts", "claude-sync.mjs")} --only statusline)`);
+      if (mcp?.problem) console.log(mcp.problem);
+      else if (mcp) console.log(mcp.configured ? `ok: dodd MCP configured (${mcp.desired.url || mcp.desired.command})` : `drift: dodd MCP in ${mcp.claudeJsonPath} (run node ${path.join(coreDir, "ops", "scripts", "claude-sync.mjs")} --only mcp)`);
       if (at) {
         console.log(`${at.state === "ok" ? "ok" : at.state}: attach: ${at.detail}`);
         for (const n of at.notes || []) console.log(`  note: ${n}`);
@@ -469,7 +460,11 @@ async function main() {
   };
   const slPlan = doStatusline ? attempt(() => planStatuslineChange({ claudeDir, coreDir, undo })) : null;
   const mcpPlan = doMcp ? attempt(() => planClaudeMcpChange({ claudeJson, claudeDir, coreDir, ws, transport, port, undo })) : null;
-  if (attachPlan?.fail) left.push(`attach: ${attachPlan.fail}`);
+  // Only a damaged file lets the others go on: any other refusal of attach stops the run before a write.
+  if (attachPlan?.fail) {
+    if (attachPlan.kind !== "file") throw new Error(attachPlan.fail);
+    left.push(`attach: ${attachPlan.fail}`);
+  }
   // An undo is one step back: with one file it can't read, it writes none.
   if (undo && left.length) throw new Error(left.join("\n"));
   const attachChanges = attachPlan ? attachPlan.steps.filter((s) => s.state === "change") : [];

@@ -207,13 +207,14 @@ function planClaudeSettings(home, desired, recorded, detach) {
   try {
     was = readUserJson(file);
   } catch (e) {
-    return { fail: e.message };
+    return { fail: e.message, kind: 'file' };
   }
   const cur = was.value ?? {};
   const next = JSON.parse(JSON.stringify(cur));
   const changes = [];
   const record = {};
   for (const group of ['env', 'enabledPlugins', 'extraKnownMarketplaces']) {
+    if (cur[group] !== undefined && !isObj(cur[group])) return { fail: `"${group}" in ${file} is no object, so nothing was changed in it. Repair it, then run this again`, kind: 'file' };
     const want = detach ? {} : desired[group];
     const had = isObj(recorded?.[group]) ? recorded[group] : {};
     if (!isObj(next[group])) next[group] = {};
@@ -249,7 +250,7 @@ function planCodexEnv(home, desired, recorded, detach) {
   try {
     was = readUserText(file);
   } catch (e) {
-    return { fail: e.message };
+    return { fail: e.message, kind: 'file' };
   }
   const text = was.text ?? '';
   if (text && definedInline(text, ['shell_environment_policy'], 'set') && !tableRange(splitLines(text), ENV_TABLE)) {
@@ -464,7 +465,7 @@ export function planAttach(opts) {
   try {
     own = readUserText(instr);
   } catch (e) {
-    return { ...base, fail: e.message };
+    return { ...base, fail: e.message, kind: 'file' };
   }
   const current = own.text ?? '';
   let block;
@@ -497,7 +498,7 @@ export function planAttach(opts) {
   } catch (e) {
     return { ...base, fail: e.message };
   }
-  if (settings.fail) return { ...base, fail: settings.fail };
+  if (settings.fail) return { ...base, fail: settings.fail, kind: settings.kind };
   const sname = path.basename(settings.file);
   if (!settings.changes.length) base.steps.push({ what: sname, state: 'ok', detail: `managed keys current in ${settings.file}` });
   else base.steps.push({ what: sname, state: 'change', detail: `${settings.changes.length} managed key(s) in ${settings.file}`, diff: settings.changes.map((c) => `~ ${c}`), apply: () => { assertUnchanged(settings.file, settings.raw); writeFileAtomic(settings.file, settings.write); } });
