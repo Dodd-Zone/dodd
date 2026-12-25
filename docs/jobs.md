@@ -112,7 +112,8 @@ run **degraded**, even when it ended well. `DODD_CLAUDE_BIN` names another progr
 **Node:** the script gets `DODD_WORKSPACE_ROOT`, `DODD_CORE_ROOT`, `DODD_JOB_NAME`, `DODD_JOB_DIR`, `DODD_MODULE` and `DODD_MODULE_CONFIG` (JSON). It must read `.env`
 itself. Exit code 0 is success.
 
-One job runs at a time. At its time limit, the job and what it started are ended.
+One job runs at a time (`.dodd/jobs/jobs.lock`). The lock of a process that is gone is free at once; one that still runs keeps it for an hour, or for its
+`timeoutMin` and ten minutes when that is longer. At its time limit, the job and what it started are ended.
 
 ## The scheduler
 

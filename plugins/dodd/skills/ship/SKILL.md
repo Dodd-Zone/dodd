@@ -164,7 +164,7 @@ The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`
    node ops/scripts/release.mjs <version> --finish   # --bundle <dir> for a PC without the remote
    ```
 
-   It refuses unless `main` is that merge with green CI, then tags it `v<version>` (the full changelog section), makes the GitHub release (the short release notes built from the section and the PRs merged since the last tag; `--prepare` previews them in the release PR, and `--finish --dry-run` prints them) and fast-forwards `stage` to `main`.
+   It refuses unless `main` is that merge and CI passed: on the merge, or on the release commit and its PR while the first run on the merge still goes. A failed run on the merge always stops it. When the run it did not wait for turns red after the tag, the repair goes into the next patch version. Then it tags the merge `v<version>` (the full changelog section), makes the GitHub release (the short release notes built from the section and the PRs merged since the last tag; `--prepare` previews them in the release PR, and `--finish --dry-run` prints them) and fast-forwards `stage` to `main`.
 
 Patch for fixes, minor for features, config keys and migrations. The one-shot `release.mjs <version>` on `main` is retired; it prints these steps.
 

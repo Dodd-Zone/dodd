@@ -3,18 +3,22 @@
 // numbers, ties and missions, the parts of its Overview, never those of another project, and each source missing, damaged and not allowed: only "missing" may look
 // empty. Every answer is a read in a child process of this file; "not allowed" is ops/scripts/lib/fault-preload.mjs.
 // What is drawn of it: e2e/specs/38-project-page.spec.mjs.
+// A read starts a process, so a few copies of this file share the checks out, each with a workspace of its own: a copy takes
+// the next check that no other one has taken.
 //
 //   node --conditions=react-server --import tsx scripts/project-page.selftest.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** The child's part: the project it is asked for. */
 const ASKED = process.env.PROJECT_PAGE_ASK;
+/** A copy's part: the folder where the copies mark the checks they take. */
+const CLAIMS = process.env.PROJECT_PAGE_CLAIMS;
 const workspace = ASKED ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(tmpdir(), "dodd-project-page-"));
 Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
 for (const key of ["DODD_WORKSPACE", "DODD_STAGING", "DODD_GH_ACCOUNTS"]) delete process.env[key];
@@ -28,8 +32,15 @@ const put = (rel: string, text: string | object) => {
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
-let passed = 0, failed = 0;
+let passed = 0, failed = 0, checks = 0;
 const check = async (name: string, fn: () => unknown) => {
+  const mine = checks++;
+  try {
+    if (CLAIMS) fs.writeFileSync(path.join(CLAIMS, String(mine)), "", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+    throw error;
+  }
   try {
     await fn();
     passed += 1;
@@ -377,13 +388,39 @@ async function main() {
     const { now, before } = doneThisWeek(flow)!;
     assert.deepEqual([now, before, doneThisWeek(null)], [14, 7, null]);
   });
-  console.log(`project page: ${passed} checks passed${failed ? `, ${failed} FAILED` : ""}`);
+  console.log(`RAN ${passed} ${failed} ${checks}`);
+}
+
+/** Starts the copies and adds up what they ran: a copy that ends early, or a check that none ran, fails the file. */
+async function shareOut() {
+  const count = Math.max(1, Math.min(4, availableParallelism())), claims = `${workspace}-claims`;
+  fs.mkdirSync(claims);
+  const runs = await Promise.all(Array.from({ length: count }, () => new Promise<{ error: Error | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(process.execPath, [...process.execArgv, process.argv[1]!], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PROJECT_PAGE_CLAIMS: claims } },
+      (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+  })));
+  fs.rmSync(claims, { recursive: true, force: true });
+  let ran = 0, lost = 0, all = 0;
+  for (const { error, stdout, stderr } of runs) {
+    const sum = /^RAN (\d+) (\d+) (\d+)$/m.exec(stdout);
+    process.stdout.write(stdout.replace(/^RAN .*\n/m, ""));
+    if (error || !sum) {
+      process.exitCode = 1;
+      console.error(stderr || error);
+    }
+    if (!sum) continue;
+    ran += Number(sum[1]);
+    lost += Number(sum[2]);
+    all = Number(sum[3]);
+  }
+  if (!all || ran + lost !== all) process.exitCode = 1;
+  console.log(`project page: ${ran} checks passed${lost ? `, ${lost} FAILED` : ""}${ran + lost === all ? "" : `, ${all - ran - lost} NOT RUN`}`);
 }
 
 if (ASKED) {
   read(ASKED).then((answer) => process.stdout.write(`\n${JSON.stringify(answer)}\n`, () => process.exit(0)), (err) => { console.error(err); process.exit(1); });
 } else {
-  main().catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
+  (CLAIMS ? main() : shareOut()).catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
     fs.rmSync(workspace, { recursive: true, force: true });
     process.exit();
   });

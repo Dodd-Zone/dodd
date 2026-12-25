@@ -539,6 +539,16 @@ const lockFree = acquireLock(lockPath, "held-by-test");
 releaseLock(lockPath);
 check("...and the run lock is free again", lockFree === true);
 
+// a job that may run longer than the lock's usual hour says so in the lock, so no second job starts beside it
+let beside: boolean | null = null;
+await executeJob({ ...daily, timeoutMin: 90 }, "manual", { store, repoRoot, logDir, lockPath, runner: async (...args) => {
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  writeFileSync(lockPath, JSON.stringify({ ...lock, startedAt: new Date(Date.now() - 61 * 60_000).toISOString() }));
+  beside = (await executeJob(daily, "manual", { store, repoRoot, logDir, lockPath, runner: fakeOk })) !== null;
+  return fakeOk(...args);
+} });
+check("61 minutes into a job with a limit of 90, a second job is refused", beside === false, String(beside));
+
 // lock busy -> executeJob returns null and nothing runs; the refusal leaves one distinct record
 const runsBefore = store.recentRuns("daily-briefing", 100).length;
 const lastBefore = store.getLastRun("daily-briefing")?.id;

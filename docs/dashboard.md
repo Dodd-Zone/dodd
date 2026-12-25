@@ -73,6 +73,7 @@ The brief (`dodd_brief`, `GET /api/brief`) tells an agent at the start of a sess
 
 Under `/api`. Everything except GET, HEAD and OPTIONS is a write. An id is a path below `content/`, for example `missions/2026-10-01-x/README.md`. A write that
 carries an old version gets 409. Routes named `…/record` and `…/events` serve the dashboard's own panels.
+A page listens for changes only while you see it, and is read again when you come back to it.
 
 | Route | Does |
 | --- | --- |

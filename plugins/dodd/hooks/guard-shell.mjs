@@ -404,7 +404,8 @@ const REF = String.raw`\$(?:\{[^{}\s]*\}|\((?:mktemp|pwd)\b[^()\n]*\)|(?![({]))`
 const VALUE = String.raw`(?:"(?:[^"$${"`"}]|${REF})*"|'[^']*'|[^\s"'${"`"}$;&|()<>]|${REF})+`;
 const SET_RE = new RegExp(String.raw`(?<=^|[\n;&|({]|\b(?:export|declare|local|readonly|set|then|do)\s)[ \t]*(?:\$(?:env:)?)?([A-Za-z_]\w*)[ \t]*=[ \t]*(${VALUE})(?=[\s;&|)}]|$)`, "g");
 const LOOP_RE = /\bfor(?:each)?[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^\n;`()]+)(?=[;\n])/g;
-const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]((?:[^{}$]|\$\w+|\$\{\w+\})*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
+// `\$(?=\w)`: only the sign, its name is read as text. `\$\w+` would have several ways to read each name, and try them all.
+const NAME_RE = /\$(?:\{(?:env:)?(\w+)(?::?[-=]((?:[^{}$]|\$(?=\w)|\$\{\w+\})*))?\}|(?:env:)?(\w+))(?![ \t]*=[^=])/g;
 const TEMP_RE = /^(?:TMPDIR|TEMP|TMP|RUNNER_TEMP)$/;
 /** How much text the filled in commands of one call may have together, and how many they may be. */
 const FILL_TEXT_MAX = 200_000;
