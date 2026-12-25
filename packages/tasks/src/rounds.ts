@@ -13,10 +13,13 @@ import { recordActivity } from "./activity.ts";
 import { isRoundOpen, isUndecided, ROUND_ID, ROUND_LIMITS, ROUND_SCHEMA, RoundInputSchema, RoundSchema, type Round, type RoundQuestion } from "./round-model.ts";
 import { withStoreWrite } from "./write-lock.ts";
 
-/** Above anything the limits allow; a larger file isn't one of ours. */
-const MAX_BYTES = 8 * 1024 * 1024;
+const MB = 1024 * 1024;
+/** A larger file isn't one of ours. Agents may fill less of it, and sending more than they may, so that what they write never keeps the
+ *  owner from answering, and the short marks of a reading or a withdrawal always have room. */
+const MOST = { read: 8, agent: 5, send: 7 } as const;
 
-export type RoundProblem = "missing" | "damaged" | "newer" | "invalid" | "closed" | "full" | "refused";
+/** `unreadable`: the system keeps the file back, so nobody knows whether it is damaged. */
+export type RoundProblem = "missing" | "unreadable" | "damaged" | "newer" | "invalid" | "closed" | "full" | "refused";
 export class RoundError extends Error {
   /** `refused`: which questions stopped a send, and why. */
   constructor(readonly code: RoundProblem, message: string, readonly refused: { question: string; why: "changed" | "read" | "withdrawn" | "empty"; at?: string }[] = []) {
@@ -35,12 +38,12 @@ export function readStored<S extends z.ZodType>(stateDir: string, id: string, ki
   let text: string;
   try {
     const file = roundFile(stateDir, id, kind), info = lstatSync(file);
-    if (!info.isFile() || info.size > MAX_BYTES) throw new RoundError("damaged", `${name} isn't a file of Dodd.`);
+    if (!info.isFile() || info.size > MOST.read * MB) throw new RoundError("damaged", `${name} isn't a file of Dodd.`);
     text = readFileSync(file, "utf8");
   } catch (error) {
     if (error instanceof RoundError) throw error;
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new RoundError("missing", `There is no ${name}.`);
-    throw new RoundError("damaged", `${name} can't be read.`);
+    throw new RoundError("unreadable", `${name} can't be read. Check who may open it.`);
   }
   let raw: unknown;
   try {
@@ -87,16 +90,19 @@ export function readRounds(stateDir: string): { rounds: Round[]; unread: { id: s
   return { rounds: rounds.sort((a, b) => b.created.localeCompare(a.created) || b.id.localeCompare(a.id)), unread };
 }
 
-export function writeRound(stateDir: string, round: Round): void {
-  writeFileAtomic(roundFile(stateDir, round.id), `${JSON.stringify(round, null, 2)}\n`);
+/** Writes one file of ours, unless it would be larger than `most` MB: it could then not be opened, or not be answered, any more. */
+export function writeStored(stateDir: string, id: string, kind: "" | ".draft", value: object, most: number = MOST.read): void {
+  const text = `${JSON.stringify(value, null, 2)}\n`;
+  if (Buffer.byteLength(text) > most * MB) throw new RoundError("full", `This round would be larger than ${most} MB, so nothing was written. ${most === MOST.agent ? "Ask or say it in fewer words." : "Shorten your notes and answers, or send fewer at a time."}`);
+  writeFileAtomic(roundFile(stateDir, id, kind), text);
 }
 
-/** Reads the round under the lock, lets `change` alter a copy and writes that once. */
-export function changeRound<T>(stateDir: string, id: string, change: (round: Round) => T): { round: Round; result: T } {
+/** Reads the round under the lock, lets `change` alter a copy and writes that once. `who`: whose limit counts. */
+export function changeRound<T>(stateDir: string, id: string, change: (round: Round) => T, who: keyof typeof MOST = "read"): { round: Round; result: T } {
   return withStoreWrite(stateDir, "decision", () => {
     const round = getRound(stateDir, id), before = JSON.stringify(round);
     const result = change(round);
-    if (JSON.stringify(round) !== before) writeRound(stateDir, round);
+    if (JSON.stringify(round) !== before) writeStored(stateDir, id, "", round, MOST[who]);
     return { round, result };
   });
 }
@@ -112,7 +118,7 @@ export function askRound(stateDir: string, input: unknown, agent?: string): Roun
   };
   withStoreWrite(stateDir, "decision", () => {
     if (readRounds(stateDir).rounds.filter(isRoundOpen).length >= ROUND_LIMITS.waiting) throw new RoundError("full", `${ROUND_LIMITS.waiting} rounds already wait for the user. Withdraw one that isn't needed any more, or ask later.`);
-    writeRound(stateDir, round);
+    writeStored(stateDir, round.id, "", round, MOST.agent);
   });
   recordActivity(stateDir, { kind: "round.asked", ref: round.id, title: round.title, detail: `${questions.length}`, href: addressOf(round.id) });
   return round;
@@ -124,16 +130,16 @@ const questionOf = (round: Round, id: string): RoundQuestion => {
   return q;
 };
 
-/** An answer of the agent under a question that the owner wants to discuss. It decides nothing. */
+/** An answer of the agent under a question that the owner wants to discuss. It decides nothing, and opens no discussion of its own. */
 export function replyInRound(stateDir: string, id: string, question: string, text: string, name: string): Round {
   const said = text.trim();
   if (!said || said.length > ROUND_LIMITS.reply) throw new RoundError("invalid", `A reply has 1 to ${ROUND_LIMITS.reply} characters.`);
   const { round } = changeRound(stateDir, id, (r) => {
     const q = questionOf(r, question);
     if (r.withdrawn || !isUndecided(q)) throw new RoundError("closed", `Question ${question} is ${q.answer ? "answered" : "withdrawn"} already, so nothing can be added.`);
-    if ((q.talk?.length ?? 0) >= ROUND_LIMITS.talk) throw new RoundError("full", "This question has as many messages as it can hold.");
+    if ((q.talk?.length ?? 0) >= ROUND_LIMITS.talk) throw new RoundError("full", `Question ${question} has ${ROUND_LIMITS.talk} messages, as many as it can hold.`);
     q.talk = [...(q.talk ?? []), { by: "agent", name, text: said, at: new Date().toISOString() }];
-  });
+  }, "agent");
   recordActivity(stateDir, { kind: "round.replied", ref: id, title: round.title, detail: question, href: addressOf(id) });
   return round;
 }

@@ -11,6 +11,12 @@ export const ROUND_LIMITS = { title: 160, settles: 1000, questions: 30, options:
 const L = ROUND_LIMITS;
 const time = z.string().refine((t) => Number.isFinite(Date.parse(t)), "not a time");
 
+/** The path under content/ of a document beside a question; null for anything but a Markdown file there. */
+export function documentId(path: string): string | null {
+  const [top, ...rest] = path.split("/");
+  return top === "content" && /^[^\\:\p{Cc}]+\.md$/iu.test(path) && rest.every((part) => part && part !== "." && part !== "..") ? rest.join("/") : null;
+}
+
 // ---- what an agent sends
 
 const OptionInput = z.strictObject({
@@ -27,7 +33,7 @@ const QuestionInput = z.strictObject({
   help: z.string().trim().min(1).max(L.settles).optional().describe("What the user needs to know to answer."),
   options: z.array(OptionInput).min(2).max(L.options).optional().describe("The answers on offer. Not for kind text."),
   recommended: z.string().trim().min(1).max(L.settles).optional().describe("Only for kind text: the text you recommend."),
-  document: z.strictObject({ path: z.string().trim().min(1).max(L.line), title: z.string().trim().min(1).max(L.label) }).optional()
+  document: z.strictObject({ path: z.string().trim().min(1).max(L.line).refine((p) => documentId(p) !== null, "a Markdown file under content/, without . or .. in its path"), title: z.string().trim().min(1).max(L.label) }).optional()
     .describe("A Markdown file under content/ that is shown beside the question, e.g. content/missions/x/evidence/costs.md."),
 });
 export const RoundInputShape = {
@@ -112,34 +118,52 @@ const Draft = z.looseObject({
   discuss: z.boolean().optional(),
   /** It came with "Take all recommendations" and is still that. */
   taken: z.boolean().optional(),
+  /** The answer that stood beside a wish to discuss: only the note was sent, and this stays for the decision. */
+  beside: z.boolean().optional(),
 });
 export const DraftsSchema = z.looseObject({ schema: z.literal(ROUND_SCHEMA), id: z.string().regex(ROUND_ID), drafts: z.record(z.string(), Draft) });
 export type RoundDraft = z.infer<typeof Draft>;
 export type RoundDrafts = Record<string, RoundDraft>;
-export type DraftInput = Pick<RoundDraft, "choices" | "text" | "note" | "discuss">;
+/** What the owner's page sends for one question. */
+export const DraftInputSchema = z.strictObject({ choices: z.array(z.string()).optional(), text: z.string().optional(), note: z.string().optional(), discuss: z.boolean().optional() });
+export type DraftInput = z.infer<typeof DraftInputSchema>;
 
 // ---- what can be said about it
 
+/** The owner wanted to talk about it. A message that an agent put there unasked doesn't make it a discussion. */
+const isDiscussed = (q: RoundQuestion) => q.talk?.some((said) => said.by === "me") ?? false;
 /** withdrawn; read: its answer can't be changed any more; sent: it can; discussing: talked about and not decided; open. */
 export type QuestionState = "withdrawn" | "read" | "sent" | "discussing" | "open";
 export function stateOf(q: RoundQuestion): QuestionState {
   if (q.withdrawn) return "withdrawn";
   if (q.answer) return q.answer.read ? "read" : "sent";
-  return q.talk?.length ? "discussing" : "open";
+  return isDiscussed(q) ? "discussing" : "open";
 }
 /** It still waits for the owner's decision. */
 export const isUndecided = (q: RoundQuestion) => !q.withdrawn && !q.answer;
 /** The round waits for the owner. */
 export const isRoundOpen = (r: Round) => !r.withdrawn && r.questions.some(isUndecided);
 
-/** What is typed for a question and not sent yet. */
+/** The owner wants to talk about it, and the agent has not replied yet. */
+export const awaitsReply = (q: RoundQuestion) => isUndecided(q) && q.talk?.at(-1)?.by === "me";
+
+/** What is typed for a question and not sent yet. Of one that was sent to discuss, the answer beside it is left, under a key of its own.
+ *  That is worked out from the draft itself, so it holds also when the file could not be tidied after sending. */
 export const draftOf = (q: RoundQuestion, drafts: RoundDrafts): RoundDraft | null => {
   const d = Object.hasOwn(drafts, q.id) ? drafts[q.id]! : null;
-  return d && d.key !== q.sent_key ? d : null;
+  if (!d) return null;
+  const key = `${d.key}+`;
+  if (d.discuss && q.sent_key === key) return null; // what was left of it is sent as well
+  if (d.key !== q.sent_key) return d;
+  if (!d.discuss || !(d.choices?.length || d.text)) return null;
+  const { note: _sent, discuss: _done, taken: _taken, ...left } = d;
+  return { ...left, key, beside: true };
 };
 export const holdsAnswer = (d: DraftInput | null) => Boolean(d && (d.choices?.length || d.text?.trim()));
+/** An answer that waits for the agent's reply: until then it isn't one. */
+const isHeld = (q: RoundQuestion, d: RoundDraft | null) => Boolean(d?.beside && awaitsReply(q));
 /** What "Look and send" takes along: an answer, or a wish to talk about it. */
-export const isReady = (q: RoundQuestion, d: RoundDraft | null) => Boolean(d && !q.withdrawn && !q.answer?.read && (d.discuss || holdsAnswer(d)));
+export const isReady = (q: RoundQuestion, d: RoundDraft | null) => Boolean(d && !q.withdrawn && !q.answer?.read && (d.discuss || holdsAnswer(d)) && !isHeld(q, d));
 export function recommendationOf(q: RoundQuestion): DraftInput | null {
   if (q.kind === "text") return q.recommended ? { text: q.recommended } : null;
   const choices = (q.options ?? []).filter((o) => o.recommended).map((o) => o.label);
@@ -159,10 +183,13 @@ export function countsOf(questions: readonly RoundQuestion[], drafts: RoundDraft
     if (q.answer) c.sent++;
     if (isReady(q, d)) c.ready++;
     if (d?.discuss && !q.answer?.read) c.discuss++;
-    else if (q.answer || holdsAnswer(d)) c.answered++;
-    else if (q.talk?.length) c.discuss++;
+    else if (q.answer || (holdsAnswer(d) && !isHeld(q, d))) c.answered++;
+    else if (isDiscussed(q)) c.discuss++;
   }
   return c;
 }
-/** The first question that nothing was chosen for yet. */
-export const nextOpen = (r: Round, drafts: RoundDrafts) => r.questions.find((q) => stateOf(q) === "open" && !isReady(q, draftOf(q, drafts))) ?? null;
+/** The first question that waits for the owner and has nothing chosen yet; one that the agent has replied to counts again. */
+export const nextOpen = (r: Round, drafts: RoundDrafts) => r.questions.find((q) => {
+  const d = draftOf(q, drafts);
+  return isUndecided(q) && !awaitsReply(q) && (!isReady(q, d) || d?.beside);
+}) ?? null;

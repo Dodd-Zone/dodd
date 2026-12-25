@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -141,6 +142,89 @@ try {
     refuses("closed", null, () => replyInRound(s, id, "4", "Too late", "codex"));
   }
 
+  { // Discuss with an answer beside it: only the note goes, and the answer stays for the decision, also when the file could not be tidied
+    const s = fresh(), { id } = askRound(s, ASK), file = roundFile(s, id, ".draft"), text = "My own long words";
+    typed(s, id, "3", { discuss: true, text, note: "Is it taken?" });
+    typed(s, id, "2", { discuss: true, choices: ["C"] });
+    typed(s, id, "1", { choices: ["B"] });
+    sendAnswers(s, id, looked(s, id, "1"));
+    typed(s, id, "1", { discuss: true, note: "Not sure any more" });
+    const untidy = readFileSync(file, "utf8"), sent = sendAnswers(s, id, looked(s, id, "1", "2", "3"));
+    assert.ok(!readFileSync(roundFile(s, id), "utf8").includes(text), "only the note was sent");
+    const left = (from: string) => {
+      writeFileSync(file, from);
+      const drafts = readDrafts(s, id);
+      return ["1", "2", "3"].map((x) => { const d = draftOf(q(getRound(s, id), x), drafts); return d && [d.choices ?? d.text, d.note, d.discuss, d.beside]; });
+    };
+    const tidy = readFileSync(file, "utf8"), [first, ...rest] = [["B"], undefined, undefined, true] as unknown[];
+    assert.deepEqual(left(tidy), [[first, ...rest], [["C"], ...rest], [text, ...rest]]);
+    assert.deepEqual(left(untidy).slice(1), left(tidy).slice(1), "the same without the tidying");
+    writeFileSync(file, tidy);
+    assert.deepEqual(countsOf(sent.questions, readDrafts(s, id)), { total: 4, answered: 0, discuss: 3, sent: 0, ready: 0 }, "it is no answer while the agent has not replied");
+    refuses("refused", "empty", () => sendAnswers(s, id, looked(s, id, "3")));
+    replyInRound(s, id, "3", "It is free.", "codex");
+    assert.deepEqual([countsOf(getRound(s, id).questions, readDrafts(s, id)).ready, nextOpen(getRound(s, id), readDrafts(s, id))?.id], [1, "3"]);
+    writeFileSync(file, untidy); // never tidied, and then decided
+    const decided = sendAnswers(s, id, looked(s, id, "3"));
+    assert.equal(q(decided, "3").answer!.text, text);
+    writeFileSync(file, untidy);
+    assert.equal(draftOf(q(decided, "3"), readDrafts(s, id)), null, "sent once, and not open again");
+  }
+
+  { // A wish to discuss in a round that was withdrawn meanwhile: refused, and the sent answer stays
+    const s = fresh(), { id } = askRound(s, ASK);
+    typed(s, id, "1", { choices: ["A"] });
+    sendAnswers(s, id, looked(s, id, "1"));
+    typed(s, id, "1", { discuss: true, note: "Wait" });
+    const early = looked(s, id, "1");
+    withdrawFromRound(s, id, { reason: "Plan changed", by: "agent" });
+    refuses("refused", "withdrawn", () => sendAnswers(s, id, early));
+    refuses("refused", "withdrawn", () => typed(s, id, "1", { discuss: true }));
+    assert.deepEqual(q(getRound(s, id), "1").answer!.choices, ["A"]);
+    typed(s, id, "1", { choices: ["B"] });
+    assert.deepEqual(q(sendAnswers(s, id, looked(s, id, "1")), "1").answer!.choices, ["B"], "another answer is still possible until it is read");
+  }
+
+  { // An agent's message where nobody asked for one opens no discussion; reading a message changes nothing that the look shows
+    const s = fresh(), { id } = askRound(s, ASK);
+    replyInRound(s, id, "1", "By the way", "codex");
+    const now = getRound(s, id);
+    assert.deepEqual([stateOf(q(now, "1")), nextOpen(now, {})?.id, countsOf(now.questions, {}).discuss, takeRecommendations(s, id)], ["open", "1", 0, ["1", "2", "3"]]);
+    typed(s, id, "4", { discuss: true, note: "Why?" });
+    sendAnswers(s, id, looked(s, id, "4"));
+    typed(s, id, "4", { choices: ["B"] });
+    const look = looked(s, id, "4");
+    readAnswers(s, id, "codex");
+    assert.deepEqual(q(sendAnswers(s, id, look), "4").answer!.choices, ["B"]);
+  }
+
+  { // A round never grows so large that it can't be opened, and what agents write leaves room for the owner
+    const s = fresh(), { id } = askRound(s, { ...ASK, questions: Array.from({ length: 30 }, () => ASK.questions[2]!) }), wide = "字".repeat(4000);
+    let replies = 0;
+    assert.throws(() => { for (;;) { replyInRound(s, id, String((replies % 30) + 1), wide, "codex"); replies++; } }, (e: unknown) => e instanceof RoundError && e.code === "full" && e.message.includes("5 MB"));
+    assert.equal(getRound(s, id).questions.flatMap((x) => x.talk ?? []).length, replies);
+    for (let i = 1; i <= 30; i++) saveDraft(s, id, String(i), null, { text: "字".repeat(5000), note: "字".repeat(2000) });
+    sendAnswers(s, id, looked(s, id, ...Array.from({ length: 30 }, (_, i) => String(i + 1))));
+    assert.ok(readAnswers(s, id, "codex").questions.every((x) => x.answer!.read), "all of it fits, and is read");
+
+    const file = roundFile(s, askRound(s, ASK).id), own = JSON.parse(readFileSync(file, "utf8")) as Round;
+    writeFileSync(file, JSON.stringify({ ...own, later: "x".repeat(7 * 1024 * 1024) }));
+    typed(s, own.id, "1", { choices: ["A"] });
+    const before = readFileSync(file, "utf8");
+    assert.throws(() => sendAnswers(s, own.id, looked(s, own.id, "1")), (e: unknown) => e instanceof RoundError && e.code === "full" && e.message.includes("7 MB"));
+    assert.deepEqual([readFileSync(file, "utf8") === before, readDrafts(s, own.id)["1"]!.choices], [true, ["A"]]);
+  }
+
+  { // As many messages as a question can hold: the refusal names it, and nothing is sent
+    const s = fresh(), { id } = askRound(s, ASK);
+    for (let i = 0; i < 40; i++) replyInRound(s, id, "4", "Again", "codex");
+    assert.throws(() => replyInRound(s, id, "4", "Again", "codex"), /Question 4 has 40 messages/);
+    typed(s, id, "1", { choices: ["A"] });
+    typed(s, id, "4", { discuss: true, note: "Stop" });
+    assert.throws(() => sendAnswers(s, id, looked(s, id, "1", "4")), /Question 4 has 40 messages/);
+    assert.equal(q(getRound(s, id), "1").answer, undefined);
+  }
+
   { // Withdrawn while the page is open: nothing of the send goes out, and the rest can still be sent
     const s = fresh(), { id } = askRound(s, ASK);
     typed(s, id, "1", { choices: ["A"] });
@@ -184,6 +268,53 @@ try {
     typed(s, id, "1", { choices: ["A"] });
     sendAnswers(s, id, looked(s, id, "1"));
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).later, { x: 1 });
+  }
+
+  { // The same for what is typed: at the top of the file, and in a draft that is typed on, taken, undone or left beside a discussion
+    const s = fresh(), { id } = askRound(s, ASK), file = roundFile(s, id, ".draft");
+    const read = () => JSON.parse(readFileSync(file, "utf8")) as { later?: object; drafts: Record<string, { later?: number }> };
+    typed(s, id, "1", { choices: ["A"] });
+    typed(s, id, "2", { note: "All of them" });
+    typed(s, id, "3", { text: "Shelf", discuss: true });
+    typed(s, id, "4", { choices: ["B"] });
+    const was = read();
+    writeFileSync(file, JSON.stringify({ ...was, later: { x: 1 }, drafts: Object.fromEntries(Object.entries(was.drafts).map(([k, d]) => [k, { ...d, later: Number(k) }])) }));
+    const kept = (...ids: string[]) => assert.deepEqual([read().later, ids.map((x) => read().drafts[x]?.later)], [{ x: 1 }, ids.map(Number)]);
+    typed(s, id, "1", { choices: ["B"] });
+    kept("1", "2", "3", "4");
+    assert.deepEqual(takeRecommendations(s, id), ["2"]);
+    kept("1", "2", "3", "4");
+    undoRecommendations(s, id);
+    kept("1", "2", "3", "4");
+    sendAnswers(s, id, looked(s, id, "3", "4"));
+    kept("1", "2", "3");
+    typed(s, id, "1", {});
+    kept("2", "3");
+  }
+
+  { // What isn't an answer is refused, and what isn't a document under content/ isn't asked with
+    const s = fresh(), { id } = askRound(s, ASK), draft = (input: unknown) => saveDraft(s, id, "1", null, input as DraftInput);
+    for (const wrong of [{ note: 5 }, { choices: "A" }, { discuss: "yes" }, { answer: "A" }, null, "A"]) refuses("invalid", null, () => draft(wrong));
+    assert.deepEqual(readDrafts(s, id), {});
+    const beside = (path: string) => askRound(s, { ...ASK, questions: [{ ...ASK.questions[0], document: { path, title: "Costs" } }] });
+    for (const path of ["../../.env", "content/../.env.md", "content/x/../../y.md", "/content/x.md", "content\\x.md", "C:/content/x.md", "content//x.md", "content/./x.md", "content/x.txt", "content/x\ny.md", "docs/x.md"]) refuses("invalid", null, () => beside(path));
+    assert.equal(beside("content/missions/reading list/costs.md").questions[0]!.document!.path, "content/missions/reading list/costs.md");
+  }
+
+  { // A file the system keeps back isn't called damaged
+    const s = fresh(), { id } = askRound(s, ASK), file = roundFile(s, id), read = fs.readFileSync;
+    fs.readFileSync = ((path: string, ...rest: []) => {
+      if (path === file) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
+      return read(path, ...rest);
+    }) as typeof read;
+    syncBuiltinESMExports();
+    try {
+      refuses("unreadable", null, () => getRound(s, id));
+      assert.deepEqual(readRounds(s), { rounds: [], unread: [{ id, reason: `.dodd/decisions/${id}.json can't be read. Check who may open it.` }] });
+    } finally {
+      fs.readFileSync = read;
+      syncBuiltinESMExports();
+    }
   }
 
   { // Sent, and the program ended before the draft was put away: it is neither open nor sent twice
