@@ -123,8 +123,9 @@ function scheduledJob(content) {
 
 // A tool result that says the call never ran because permission was refused:
 // auto mode's classifier, a person declining the prompt, or a headless run
-// whose allowlist did not grant the tool.
-const BLOCKED_RESULT = /^(?:PreToolUse:\S+ hook |Claude Code's [\w ]{0,60} denied this )|permission for this action was denied|doesn't want to proceed with this tool use|haven't granted|requested permissions to use/i;
+// whose allowlist did not grant the tool. A command that ran begins with its exit
+// code, and what it printed can quote any of this.
+const BLOCKED_RESULT = /^(?!Exit code \d)(?:PreToolUse:\S+ hook |Claude Code's [\w ]{0,60} denied this |.*(?:permission for this action was denied|doesn't want to proceed with this tool use|haven't granted|requested permissions to use))/i;
 
 const MAX_TOOL_CALLS = 400;
 

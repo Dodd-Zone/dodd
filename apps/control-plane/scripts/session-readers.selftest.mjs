@@ -234,6 +234,11 @@ const CX = { CODEX_HOME: codexHome };
     ["apply_patch", "apply_patch verification failed: Failed to find expected lines in build.yml", "failed"],
     ["exec", "Script failed\nWall time 2 seconds\nOutput:\nthe log says: patch rejected by user\nScript error:\nboom", "failed"],
     ["exec", "Script failed\nWall time 2 seconds\nOutput:\nthe log says: patch rejected by user", "failed"],
+    ["exec_command", "failed to parse function arguments: missing field `cmd` at line 1 column 20", "failed"],
+    ["read_notes", "unsupported call: read_notes", "failed"],
+    ["exec_command", "aborted before dispatch", "failed"],
+    ["exec_command", "aborted by user after 3.1s", "failed"],
+    ["exec_command", 'exec_command failed for `rm -rf build`: CreateProcess { message: "Rejected(\\"`rm -rf build` rejected: blocked by policy\\")" }', "refused"],
     ["exec", "Script completed\nWall time 0.1 seconds\nOutput:\nthe log says: patch rejected by user", "done"],
   ];
   fs.writeFileSync(path.join(at, `rollout-2026-10-30T11-00-00-${REFUSED}.jsonl`), jsonl([
@@ -279,14 +284,14 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   // A hook that stops a command answers with an error of its own.
   const home = path.join(tmp, "claude-hook"), HOOK = "c1aude00-0000-4000-8000-000000000200";
   fs.mkdirSync(path.join(home, "projects", "C--work"), { recursive: true });
-  const said = ["PreToolUse:Bash hook error: [guard]: this command is not for here", "Claude Code's removal safety check denied this command", "Exit code 1 a PreToolUse:Bash hook is missing"];
+  const said = ["PreToolUse:Bash hook error: [guard]: this command is not for here", "Claude Code's removal safety check denied this command", "Exit code 1 a PreToolUse:Bash hook is missing", "Exit code 1\nthe log says: permission for this action was denied", "Claude requested permissions to use Bash, but you haven't granted it yet."];
   fs.writeFileSync(path.join(home, "projects", "C--work", `${HOOK}.jsonl`), jsonl([
     { type: "user", sessionId: HOOK, cwd: workDir, timestamp: cts(1), message: { role: "user", content: "Remove the old build folder from the workspace" } },
     { type: "assistant", sessionId: HOOK, cwd: workDir, timestamp: cts(2), message: { role: "assistant", content: said.map((_, i) => ({ type: "tool_use", id: `h${i}`, name: "Bash", input: { command: "rm -r build" } })) } },
     { type: "user", sessionId: HOOK, cwd: workDir, timestamp: cts(3), message: { role: "user", content: said.map((content, i) => ({ type: "tool_result", tool_use_id: `h${i}`, content, is_error: true })) } },
   ]));
   const { toolCalls = [] } = run("claude-sessions.cjs", ["--detail", HOOK], { CLAUDE_CONFIG_DIR: home }).json || {};
-  check("claude: a command that a hook stopped is refused, not failed", JSON.stringify(toolCalls.map((c) => [c.error, c.blocked])) === "[[true,true],[true,true],[true,false]]", toolCalls);
+  check("claude: a command that a hook stopped is refused, not failed", JSON.stringify(toolCalls.map((c) => [c.error, c.blocked])) === "[[true,true],[true,true],[true,false],[true,false],[true,true]]", toolCalls);
 }
 {
   // The tag that Claude Code writes around a pasted text is no part of a title.

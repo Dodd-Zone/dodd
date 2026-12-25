@@ -294,8 +294,8 @@ function outputText(output) {
   return '';
 }
 
-/** What Codex says at the beginning of a call that it did not run, or whose patch did not fit: such an answer has no exit code. */
-const NOT_DONE = /^\s*(?:Script failed\b|apply_patch verification failed|(?:patch|exec(?:_command| command)?) rejected\b)/i;
+/** What Codex says at the beginning of a call that it did not run or that somebody stopped, or whose patch did not fit: such an answer has no exit code. */
+const NOT_DONE = /^\s*(?:Script failed\b|apply_patch verification failed|failed to parse function arguments|unsupported call\b|aborted (?:before dispatch|by user)|exec_command failed\b|(?:patch|exec(?:_command| command)?) rejected\b)/i;
 /** Not run because a rule or a person refused it. */
 const REFUSED = /\brejected(?:: blocked by| by user|: writing outside)|Rejected\([^)]{0,40}approval/i;
 
