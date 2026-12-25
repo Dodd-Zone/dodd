@@ -1312,6 +1312,9 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     const cased = resolveSessionHome(ws, { sessionId: sid, home: "missions/Remote" });
     check("session home: another letter case takes the mission's name on disk and finds its folder", cased.home === "missions/remote" && cased.folder?.rel === "missions/remote/sessions/real" && !cased.elsewhere, JSON.stringify(cased));
   }
+  fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
+  fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
+  check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
   fs.rmSync(ws, { recursive: true, force: true });
 }
 

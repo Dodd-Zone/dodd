@@ -164,7 +164,7 @@ export function resolveParentLink(contentDir, link) {
     const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
     let hit = lower === slug || bare === slug;
     if (!hit) {
-      const fm = frontmatterOf(head(path.join(contentDir, "missions", name, "README.md")));
+      const fm = frontmatterOf(logHead(path.join(contentDir, "missions", name, "README.md")));
       hit = [...fmList(fm, "aliases"), ...fmList(fm, "slug")].some((a) => a.toLowerCase() === slug);
     }
     if (hit) return { kind: "mission", home: `missions/${name}`, sessions: `missions/${name}/sessions` };
