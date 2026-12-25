@@ -467,16 +467,18 @@ const xh = path.join(tmp, 'profiles', 'codex');
 // ---------------------------------------------------------------- a later attach that is cut off, or meets another writer
 {
   const w3 = path.join(tmp, 'org', 'ws3');
-  const setWs = (v) => {
-    put(path.join(w3, '.claude', 'settings.json'), JSON.stringify({ env: v ? { TEAMS: v } : {} }));
-    put(path.join(w3, '.codex', 'config.toml'), `[shell_environment_policy.set]\nK = "k"\n${v ? `TEAMS = "${v}"\n` : ''}`);
+  // The workspace sets TEAMS to `v` (not at all without one), and NEW too when it is `more`.
+  const setWs = (v, more = false) => {
+    const env = { K: 'k', ...(v ? { TEAMS: v } : {}), ...(more ? { NEW: 'n' } : {}) };
+    put(path.join(w3, '.claude', 'settings.json'), JSON.stringify({ env }));
+    put(path.join(w3, '.codex', 'config.toml'), `[shell_environment_policy.set]\n${Object.entries(env).map(([k, x]) => `${k} = "${x}"\n`).join('')}`);
   };
   const files = { 'claude-code': ['settings.json', '{"env":{"TEAMS":"mine"}}'], codex: ['config.toml', '[shell_environment_policy.set]\nTEAMS = "mine"\n'] };
   let nr = 0;
-  const attached = (harness) => {
+  const attached = (harness, own = 'mine') => {
     const home = path.join(tmp, 'later', String(nr++));
     const file = path.join(home, files[harness][0]);
-    put(file, files[harness][1]);
+    put(file, files[harness][1].replace('mine', own));
     setWs('1');
     const p = (more = {}) => planAttach({ harness, ws: w3, home, userHome: user, ...more });
     applyAttach(p());
@@ -484,17 +486,19 @@ const xh = path.join(tmp, 'profiles', 'codex');
   };
   for (const harness of Object.keys(files)) {
     const lost = [];
-    for (const [one, two] of [['2', '3'], ['2', '1'], [null, '2'], ['2', null], [null, null]]) for (let a = 0; a <= 5; a++) for (let b = 0; b <= 5; b++) {
-      const h = attached(harness);
-      setWs(one);
+    // `1`: the user had the very value the workspace sets.
+    for (const own of ['mine', '1']) for (const [one, two] of [['2', '3'], ['2', '1'], [null, '2'], ['2', null], [null, null]]) for (let a = 0; a <= 5; a++) for (let b = 1 - (a % 2); b <= 5; b += 2) {
+      const h = attached(harness, own);
+      setWs(one, true);
       h.cut(a);
       setWs(two);
       h.cut(b);
-      if (b % 2) applyAttach(h.p());
+      if (a % 3) applyAttach(h.p());
       h.back();
-      if (!read(h.file).includes('mine') || fs.readdirSync(h.home).some((f) => f.startsWith('dodd-attach'))) lost.push([one, two, a, b]);
+      const end = read(h.file);
+      if (!end.includes(`"${own}"`) || /NEW|K = |"K"/.test(end) || fs.readdirSync(h.home).some((f) => f.startsWith('dodd-attach'))) lost.push([own, one, two, a, b]);
     }
-    check(`${harness}: the workspace value changed or went, attach cut off once or twice: the user's value comes back`, !lost.length, lost);
+    check(`${harness}: the workspace changed, dropped and added values, attach cut off once or twice: detach gives back what the user had`, !lost.length, lost);
   }
 
   const busy = attached('claude-code');
