@@ -1,6 +1,6 @@
 # Roadmaps `/roadmaps`, `/roadmaps/<slug>`
 
-Where each plan stands. The pages only read; the plan is in its files ([tasks-and-mcp.md](../tasks-and-mcp.md)).
+Where each plan stands. The pages don't change a plan; it is in its files ([tasks-and-mcp.md](../tasks-and-mcp.md)).
 
 - **The list:** steps done of all, streams, last change, state. "No change since" stands at an active roadmap where nothing changed for 14 days.
 - **A roadmap:** its streams with their steps. Open is what you see first; Done and All are above. **Drifting** means that a step and its task say different things; press it to go there.

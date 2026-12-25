@@ -157,7 +157,7 @@ You see it on the project's page, tab **Context**: search, all sources, and the 
 - It may change only sources that the project owns or shares, up to 16,000 characters removed and added per file.
 - If the file changed since, Apply is refused; the agent proposes again.
 - **Ask for changes** leaves a note for the agent and decides nothing. **Decline** closes the proposal for good.
-- **An interrupted set** waits under Needs decision. If all files have the new text, reconcile records it as applied. If all have the old one, you can apply it
+- **An interrupted set** waits in Review. If all files have the new text, reconcile records it as applied. If all have the old one, you can apply it
   again. Else finish the files by hand, or use **Propose restore**.
 - Apply and Decline work only from the dashboard's own page. A hook stops agents that try another way ([lessons.md](lessons.md#the-guard)).
 - An editor doesn't know about these locks. Don't edit the same file at that moment.

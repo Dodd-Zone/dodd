@@ -9,4 +9,4 @@ How the work stands and where to look first. It changes nothing; every number an
 - **Health:** one dot per job, for its last run, then the packs and the last backup of the state, marked after 7 days.
 - **Since yesterday:** releases, tasks an agent closed, roadmap steps and missions of the last 24 hours.
 
-**"–"** means it can't be read, **"4+"** that a part is missing; the alert above says which source. Tasks, roadmaps and questions show a change at once; job runs, packs and backups every 2 minutes.
+**"–"** means it can't be read, **"4+"** that a part is missing; the alert above or the line under the number says why. Tasks, roadmaps and questions show a change at once; job runs, packs and backups every 2 minutes.

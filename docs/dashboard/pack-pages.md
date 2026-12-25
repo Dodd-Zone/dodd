@@ -12,5 +12,5 @@ How a pack declares a page: [modules-and-packs.md](../modules-and-packs.md) (`co
 **Rows of its sources** (`sources`), a group for each source, with search and filters (`?q=`, `?tab=<source>&filter=<id>`, `?row=<source>:<key>`). A row shows up to eight cells; its record shows all that the source sent. Commands are to be copied and never
 run. A source that a page lists is shown only there.
 
-**When something is missing,** an alert says which: not written yet, damaged, a source not installed or not readable, the pack off or held. Rows from before stay after a failed fetch, and a number that isn't known is never 0. A pack that is off shows its row in [Versions and
+**When something is missing,** the page says which: not written yet, damaged, a source not installed or not readable, the pack off or held. Rows from before stay after a failed fetch, and a number that isn't known is never 0. A pack that is off shows its row in [Versions and
 updates](versions.md) in place of the page; an unknown page is a 404.
