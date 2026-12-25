@@ -307,6 +307,55 @@ const xh = path.join(tmp, 'profiles', 'codex');
   check('Codex detach removes only the managed env key', env2.TEAMS === undefined && env2.OTHER === 'keep', env2);
 }
 
+// ---------------------------------------------------------------- values the user had before attach come back
+{
+  const attach = (harness, home, more = {}) => applyAttach(planAttach({ harness, ws, home, userHome: user, ...more }));
+  const home = path.join(tmp, 'profiles', 'claude-own');
+  const file = path.join(home, 'settings.json');
+  const json = () => JSON.parse(read(file));
+  const mine = { model: 'x', env: { TEAMS: 'mine', KEEP: 'me' }, enabledPlugins: { 'dodd@dodd': true, 'extra@extras': false }, extraKnownMarketplaces: { dodd: { source: { source: 'github', repo: 'me/dodd' } } } };
+  put(file, JSON.stringify(mine, null, 2));
+  attach('claude-code', home);
+  check('own values: attach sets the workspace values', json().env.TEAMS === '1' && json().extraKnownMarketplaces.dodd.source.source === 'directory', json());
+  check('own values: a second run changes nothing', changes(planAttach({ harness: 'claude-code', ws, home, userHome: user })).length === 0);
+  attach('claude-code', home, { detach: true });
+  check('own values: detach puts every one back, also one that was the same', JSON.stringify(json()) === JSON.stringify(mine), json());
+
+  attach('claude-code', home);
+  put(file, JSON.stringify({ ...json(), env: { ...json().env, TEAMS: 'newer' } }));
+  attach('claude-code', home);
+  attach('claude-code', home, { detach: true });
+  check('own values: the last one the user set comes back', json().env.TEAMS === 'newer', json().env);
+
+  attach('claude-code', home);
+  const wsFile = path.join(ws, '.claude', 'settings.json');
+  const wsText = read(wsFile);
+  const { env, ...without } = JSON.parse(wsText);
+  put(wsFile, JSON.stringify(without));
+  attach('claude-code', home);
+  check('own values: one comes back when the workspace drops the key', env.TEAMS === '1' && json().env.TEAMS === 'newer', json().env);
+  put(wsFile, wsText);
+
+  attach('claude-code', home);
+  const state = path.join(home, 'dodd-attach.json');
+  const old = JSON.parse(read(state));
+  delete old.settings.before;
+  put(state, JSON.stringify(old));
+  attach('claude-code', home, { detach: true });
+  check('own values: a record of an older core is still taken back', json().env.TEAMS === undefined && json().env.KEEP === 'me', json().env);
+
+  for (const eol of ['\n', '\r\n']) {
+    const xo = path.join(tmp, 'profiles', eol === '\n' ? 'codex-own' : 'codex-own-crlf');
+    const cfg = ['model = "m"', '', '[shell_environment_policy.set]', "TEAMS = 'mine' # why", 'OTHER = "keep"', ''].join(eol);
+    put(path.join(xo, 'config.toml'), cfg);
+    attach('codex', xo);
+    check('own values: Codex gets the workspace value', readTable(read(path.join(xo, 'config.toml')), ['shell_environment_policy', 'set']).values.TEAMS === '1');
+    check('own values: a second Codex run changes nothing', changes(planAttach({ harness: 'codex', ws, home: xo, userHome: user })).length === 0);
+    attach('codex', xo, { detach: true });
+    check('own values: Codex detach gives config.toml back byte for byte', read(path.join(xo, 'config.toml')) === cfg, JSON.stringify(read(path.join(xo, 'config.toml'))));
+  }
+}
+
 // ---------------------------------------------------------------- symlinked files stay links
 {
   const target = path.join(tmp, 'std', 'hooks.json');

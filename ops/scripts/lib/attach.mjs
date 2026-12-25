@@ -12,6 +12,7 @@
 //
 // What is managed is recorded in <home>/dodd-attach.json, so a later run removes
 // what the workspace no longer has and --detach removes exactly what attach added.
+// Where the user had a value of their own, the record keeps it and it is put back.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,6 +198,9 @@ export function desiredCodexEnv(ws) {
   return Object.fromEntries(Object.entries(t.values).filter(([, v]) => typeof v === 'string'));
 }
 
+/** The user's own values of `group` that attach replaced, by key. A record of an older core has none. */
+const replaced = (recorded, group) => (isObj(recorded?.before?.[group]) ? recorded.before[group] : {});
+
 function planClaudeSettings(home, desired, recorded, detach) {
   const file = path.join(home, 'settings.json');
   let was;
@@ -209,13 +213,19 @@ function planClaudeSettings(home, desired, recorded, detach) {
   const next = JSON.parse(JSON.stringify(cur));
   const changes = [];
   const record = {};
+  const befores = {};
   for (const group of ['env', 'enabledPlugins', 'extraKnownMarketplaces']) {
     if (cur[group] !== undefined && !isObj(cur[group])) return { fail: `"${group}" in ${file} is no object, so nothing was changed in it. Repair it, then run this again`, kind: 'file' };
     const want = detach ? {} : desired[group];
     const had = isObj(recorded?.[group]) ? recorded[group] : {};
     if (!isObj(next[group])) next[group] = {};
     const kept = {};
+    const before = replaced(recorded, group);
+    const own = {};
     for (const [k, v] of Object.entries(want)) {
+      // Unchanged since attach wrote it: the record knows what was there. Else it is the user's own.
+      const was = k in had && sameJson(next[group][k], had[k]) ? before[k] : next[group][k];
+      if (was !== undefined) own[k] = was;
       // The same folder written another way (slashes, case) is not a change.
       if (group === 'env' && k === 'DODD_HOME' && samePath(next[group][k], v)) {
         kept[k] = next[group][k];
@@ -227,18 +237,27 @@ function planClaudeSettings(home, desired, recorded, detach) {
     }
     for (const [k, v] of Object.entries(had)) {
       if (k in want) continue;
-      // Remove only what attach wrote and nobody changed since.
-      if (k in next[group] && sameJson(next[group][k], v)) {
+      // Take back only what attach wrote and nobody changed since.
+      if (!(k in next[group]) || !sameJson(next[group][k], v)) continue;
+      if (!Object.hasOwn(before, k)) {
         delete next[group][k];
         changes.push(`${group}.${k}: remove`);
+      } else if (!sameJson(before[k], v)) {
+        next[group][k] = before[k];
+        changes.push(`${group}.${k}: put back your own value`);
       }
     }
     if (!Object.keys(next[group]).length && !isObj(cur[group])) delete next[group];
     if (Object.keys(kept).length) record[group] = kept;
+    if (Object.keys(own).length) befores[group] = own;
   }
+  if (Object.keys(befores).length) record.before = befores;
   const after = `${JSON.stringify(next, null, 2)}\n`;
   return { file, changes, record, raw: was.raw, write: changes.length ? after : null };
 }
+
+/** What stands behind `key =` in its line, a comment included. */
+const valueText = (table, key) => /^\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'|[\w-]+)\s*=\s*(.*?)\s*$/.exec(table.raw[key]?.[0] ?? '')?.[1];
 
 function planCodexEnv(home, desired, recorded, detach) {
   const file = path.join(home, 'config.toml');
@@ -252,22 +271,33 @@ function planCodexEnv(home, desired, recorded, detach) {
   if (text && definedInline(text, ['shell_environment_policy'], 'set') && !tableRange(splitLines(text), ENV_TABLE)) {
     return { fail: `shell_environment_policy.set is defined inline or with dotted keys in ${file}; make it a [shell_environment_policy.set] table and rerun` };
   }
-  const cur = readTable(text, ENV_TABLE).values;
+  const table = readTable(text, ENV_TABLE);
+  const cur = table.values;
   const want = detach ? {} : desired;
   const had = isObj(recorded?.env) ? recorded.env : {};
+  const before = replaced(recorded, 'env');
+  const own = {};
   let next = text;
   const changes = [];
   for (const [k, v] of Object.entries(want)) {
+    const was = k in had && cur[k] === had[k] ? before[k] : valueText(table, k);
+    if (was !== undefined) own[k] = was;
     if (cur[k] === v) continue;
     changes.push(`[shell_environment_policy.set] ${k} = ${tomlString(v)}${cur[k] === undefined ? '' : ' (was a different value)'}`);
     next = setTableKey(next, ENV_TABLE, k, tomlString(v));
   }
   for (const [k, v] of Object.entries(had)) {
     if (k in want || cur[k] !== v) continue;
-    changes.push(`[shell_environment_policy.set] ${k}: remove`);
-    next = deleteTableKey(next, ENV_TABLE, k);
+    if (!Object.hasOwn(before, k)) {
+      changes.push(`[shell_environment_policy.set] ${k}: remove`);
+      next = deleteTableKey(next, ENV_TABLE, k);
+    } else if (before[k] !== valueText(table, k)) {
+      changes.push(`[shell_environment_policy.set] ${k}: put back your own value`);
+      next = setTableKey(next, ENV_TABLE, k, before[k]);
+    }
   }
-  return { file, changes, record: Object.keys(want).length ? { env: want } : {}, raw: was.raw, write: changes.length ? was.bom + next : null };
+  const record = { ...(Object.keys(want).length ? { env: want } : {}), ...(Object.keys(own).length ? { before: { env: own } } : {}) };
+  return { file, changes, record, raw: was.raw, write: changes.length ? was.bom + next : null };
 }
 
 // ---------------------------------------------------------------- skills
