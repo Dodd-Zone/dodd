@@ -97,6 +97,8 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
       const road = await checkpoints.locator(".mp-stream .mp-road > a").first().boundingBox();
       assert.ok(name.x + name.width <= road.x + 1 || name.y + name.height <= road.y + 1 || road.y + road.height <= name.y + 1, `apart at ${width}px: ${JSON.stringify({ name, road })}`);
       assert.ok(name.width >= 120, `the name of the stream has a column of its own at ${width}px: ${name.width}`);
+      const gap = await checkpoints.locator(".mp-stream .mp-open").first().evaluate((el) => el.closest(".dodd-row").getBoundingClientRect().right - el.getBoundingClientRect().right);
+      assert.ok(gap < 40, `the arrow of a step stands at the card's right edge at ${width}px: ${gap}px`);
       await expectNotClipped(page);
     }
     return;

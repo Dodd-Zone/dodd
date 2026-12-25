@@ -53,6 +53,13 @@ test("the Roadmaps list", async () => {
   assert.deepEqual(draw([...ROWS, roadmap("Exports", "active", { streams: [] })], "q=release+train&status=all").titles.length, 5, "the search also reads the names of the streams");
   assert.deepEqual(draw(ROWS, "status=all").rows.filter((row) => row.includes("Drifting")).length, 2, "no warning is no text");
 
+  // One that stands still says since when, beside its drift, and its time is that day: not the day a file of it was last touched.
+  const stalledSince = "2026-11-03T12:00:00Z";
+  const still = draw([roadmap("Payments", "active", { driftCount: 1, stalledSince }), roadmap("Search", "active", { stalledSince }), roadmap("Exports", "active")]);
+  assert.ok(still.rows[0]!.includes("Drifting: 1 step · No change since 3 Nov<"), still.rows[0]);
+  assert.ok(still.rows[1]!.includes("No change since 3 Nov<") && !still.rows[1]!.includes("2h ago"), still.rows[1]);
+  assert.ok(!still.rows[2]!.includes("No change") && still.rows[2]!.includes("2h ago"), "one that moves says nothing");
+
   assert.deepEqual([plain.keys, plain.html.includes("Project")], [[], false], "no roadmap has a project: no column, no filter");
   const gone = draw(ROWS, "project=GONE");
   assert.deepEqual([gone.titles, gone.html.includes("Project: GONE")], [[], true], "a link to a project that no roadmap has shows none, and a way to take it away");
