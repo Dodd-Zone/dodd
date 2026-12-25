@@ -234,7 +234,7 @@ export const SKIPPED = {
   'ops/scripts/staging.mjs': 'needs an org layout; covered by the staging rows of pipeline.selftest.mjs',
   'ops/scripts/start-dashboard.mjs': 'starts the dashboard on a port; covered by start-dashboard.selftest.mjs',
   'ops/scripts/train.mjs': 'merges PRs through GitHub; covered by train.selftest.mjs',
-  'ops/scripts/update-acceptance.mjs': 'a packaged rehearsal of the update path with its own fixture world; run `node ops/scripts/update-acceptance.mjs --faults` for the upgrade and rollback fault rows',
+  'ops/scripts/update-acceptance.mjs': 'checks the update path in a fixture world of its own; covered by upgrade-txn.selftest.mjs',
   'ops/scripts/ci-summary.mjs': 'reads a CI run through the GitHub jobs API with a token; covered by ci-summary.selftest.mjs',
   'ops/scripts/council-gate.mjs': 'posts a commit status through the GitHub API on a merge-group commit; covered by council-gate.selftest.mjs',
   'ops/scripts/council-report.mjs': 'reads merged pull requests from git and GitHub; covered by council-report.selftest.mjs',
