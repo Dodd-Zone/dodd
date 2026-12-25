@@ -55,60 +55,6 @@ export function parseKnownIssues(text) {
   return rows;
 }
 
-/** The `### ` section headings of the gotchas registry. */
-export function gotchaHeadings(text) {
-  return text.split(/\r?\n/).filter((l) => /^###\s/.test(l)).map((l) => l.replace(/^###\s+/, "").trim());
-}
-
-const words = (s) => new Set(String(s).toLowerCase().replace(/[`*_"']/g, "").split(/[^a-z0-9>.+-]+/).filter((w) => w.length > 2));
-
-/** How far the known-issues table and the gotchas registry have moved into
- *  lessons: which rows and sections a lesson cites in its `sources:` (as
- *  "vault/learnings/known-issues/README.md (KI-003, KI-004)" or
- *  "...mcp-integration-gotchas/README.md (<heading>; <heading>)", what
- *  `migrate` writes), and which no lesson covers yet. The two READMEs can be
- *  generated from lessons only once nothing is uncovered; until then a
- *  generated file would drop those rows. A gotcha source matches a heading
- *  when one contains the other or most of their words agree. */
-export function migrationCoverage({ knownIssues = "", gotchas = "", lessons = [] }) {
-  const cites = [];
-  for (const l of lessons) {
-    for (const s of l.sources ?? []) {
-      const text = typeof s === "string" ? s : String(s?.path ?? "");
-      const m = /\(([^)]*)\)\s*$/.exec(text);
-      if (m) cites.push({ lesson: l.id, file: text.includes("known-issues") ? "ki" : text.includes("gotchas") ? "gotchas" : "", refs: m[1] });
-    }
-  }
-  const kiRows = parseKnownIssues(knownIssues);
-  const kiCovered = new Map();
-  for (const c of cites.filter((c) => c.file === "ki")) {
-    for (const id of c.refs.match(/KI-\d+/gi) ?? []) kiCovered.set(id.toUpperCase(), c.lesson);
-  }
-  const heads = gotchaHeadings(gotchas);
-  const segments = cites.filter((c) => c.file === "gotchas").flatMap((c) => c.refs.split(";").map((seg) => ({ lesson: c.lesson, seg: seg.replace(/^[^:]{1,30}:\s*/, "").trim() })));
-  const gCovered = new Map();
-  for (const h of heads) {
-    const hw = words(h);
-    const hit = segments.find(({ seg }) => {
-      const a = seg.toLowerCase();
-      const b = h.toLowerCase();
-      if (a && (a.includes(b) || b.includes(a))) return true;
-      const sw = words(seg);
-      const common = [...sw].filter((w) => hw.has(w)).length;
-      return sw.size > 0 && common / Math.min(sw.size, hw.size || 1) >= 0.6;
-    });
-    if (hit) gCovered.set(h, hit.lesson);
-  }
-  const part = (all, covered) => ({
-    total: all.length,
-    covered: all.filter((x) => covered.has(x)).map((x) => ({ ref: x, lesson: covered.get(x) })),
-    uncovered: all.filter((x) => !covered.has(x)),
-  });
-  const ki = part(kiRows.map((r) => r.id.toUpperCase()), kiCovered);
-  const g = part(heads, gCovered);
-  return { knownIssues: ki, gotchas: g, readyToGenerate: ki.uncovered.length === 0 && g.uncovered.length === 0 && ki.total + g.total > 0 };
-}
-
 /** CLAUDE.md, its @-imports (recursively, as Claude Code does up to 4 hops) and their sizes. */
 export function instructionFiles(ws) {
   const files = [];

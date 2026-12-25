@@ -441,9 +441,6 @@ export function reviewFindingCount(r: MaintenanceReview): number;
 export function renderMaintenanceReview(r: MaintenanceReview, opts?: { date?: string }): string;
 export function similarGroups<T>(items: T[], titleOf: (item: T) => string, min?: number): T[][];
 export function parseKnownIssues(text: string): { id: string; title: string; status: string; firstSeen: string; lastSeen: string }[];
-export function gotchaHeadings(text: string): string[];
-export interface CoveragePart { total: number; covered: { ref: string; lesson: string }[]; uncovered: string[] }
-export function migrationCoverage(input: { knownIssues?: string; gotchas?: string; lessons?: { id: string; sources?: unknown[] }[] }): { knownIssues: CoveragePart; gotchas: CoveragePart; readyToGenerate: boolean };
 
 // ---- proposals (improvement ideas from sessions; docs/shipping.md "Ideas from sessions")
 export type Layer = "core" | "pack" | "workspace" | "lesson" | "unsure";

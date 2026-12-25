@@ -54,7 +54,7 @@ import {
   suggestProposals,
   summaryImprovements,
 } from "./proposals.mjs";
-import { healthProblemCount, instructionFiles, knowledgeHealth, migrationCoverage, parseKnownIssues } from "./health.mjs";
+import { healthProblemCount, instructionFiles, knowledgeHealth, parseKnownIssues } from "./health.mjs";
 import { maintenanceReview, renderMaintenanceReview, reviewFindingCount, similarGroups } from "./review.mjs";
 import { triggerLint } from "./store.mjs";
 
@@ -1257,19 +1257,6 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("and so is the lesson on its own", /^the header is too large.*100,000/.test(currentLesson(w, "large").errors.join()), currentLesson(w, "large").errors.join());
   fs.writeFileSync(file, "---\ntype: lesson\nid: [unclosed\n---\n");
   check("one that can't be parsed keeps its own reason", reasons(loadLessons(w).problems) === "no frontmatter, or it does not parse", reasons(loadLessons(w).problems));
-}
-
-// --- migration coverage: which known-issues rows and gotchas no lesson covers ---
-{
-  const knownIssues = "| ID | Title | Description | Workaround | Severity | Status |\n| --- | --- | --- | --- | --- | --- |\n| KI-001 | A | d | w | high | open |\n| KI-002 | B | d | w | low | open |\n";
-  const gotchas = "## Jira\n\n### JQL queries returning >10 tickets blow the response token cap\n\ntext\n\n### Atlassian API tokens are account-scoped\n\ntext\n";
-  const lessons = [{ id: "jql-cap", sources: ["vault/learnings/mcp-integration-gotchas/README.md (Jira: JQL queries returning >10 tickets)", "vault/learnings/known-issues/README.md (KI-002)"] }];
-  const cov = migrationCoverage({ knownIssues, gotchas, lessons });
-  check("coverage: a cited KI row is covered, the other is not", cov.knownIssues.covered.map((c) => c.ref).join() === "KI-002" && cov.knownIssues.uncovered.join() === "KI-001", JSON.stringify(cov.knownIssues));
-  check("coverage: a gotcha cited by part of its heading is covered", cov.gotchas.covered.length === 1 && cov.gotchas.covered[0].lesson === "jql-cap" && cov.gotchas.uncovered.length === 1, JSON.stringify(cov.gotchas));
-  check("coverage: not ready to generate while anything is uncovered", cov.readyToGenerate === false);
-  const all = migrationCoverage({ knownIssues, gotchas, lessons: [...lessons, { id: "x", sources: ["vault/learnings/known-issues/README.md (KI-001)", "vault/learnings/mcp-integration-gotchas/README.md (Atlassian API tokens are account-scoped)"] }] });
-  check("coverage: ready once every row has a lesson", all.readyToGenerate === true);
 }
 
 // --- path trims: the same results, and a long run of slashes costs the same per character
