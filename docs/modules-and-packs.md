@@ -66,8 +66,14 @@ Its settings, caches and `.dodd/packs/<id>/` stay, so that a new install finds t
      - { id: beta, type: page, entry: modules/my-beta/dodd.module.yaml }
    ```
 
-3. **Add its modules root** to `dodd.config.yaml`: `moduleRoots: [../packages/my-pack/modules]`.
-4. **Check it:** `dodd packs status --ws <workspace>` says `active` with both modules, and "not a verified release", which is right for your own.
+3. **Add its modules root** to `dodd.config.yaml`, each root on a line of its own:
+
+   ```yaml
+   moduleRoots:
+     - ../packages/my-pack/modules
+   ```
+
+4. **Check it:** `dodd packs status --ws <workspace>` says `active`, and "not a verified release", which is right for your own. `dodd packs lock --preview` names its modules and its hash.
 5. **Pin it** (only if you use a lock). Compare the hash it shows, then:
 
    ```sh

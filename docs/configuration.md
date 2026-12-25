@@ -101,7 +101,7 @@ The folders that are read are fixed. A mistake brings the built-in rules back an
 
 ## Environment variables
 
-Set them where the program starts: `start.bat` or the shell for the dashboard, `~/.claude/settings.json` `env` for the hooks. Only jobs read `.env`.
+Set them where the program starts: `start.bat` or the shell for the dashboard, `~/.claude/settings.json` `env` for the hooks. The dashboard and the hooks don't read `.env`; jobs and packs do.
 
 ### Where things are
 

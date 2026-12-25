@@ -26,8 +26,8 @@ Packs bring more.
 ## config.yaml
 
 A job is a folder in a module, `<module>/jobs/<job>/`, with `config.yaml` and a `prompt.md` or a script. The folder's name is the job's `name`. Schema:
-`packages/job-config/src/schema.ts`; check all with `pnpm --filter @dodd/job-config validate`. An install from `dodd setup` has no pnpm: there `node ops/scripts/doctor.mjs
---ws <workspace>`, in the core's folder, checks them too (not `dodd doctor`, which leaves this check out).
+`packages/job-config/src/schema.ts`. Check all with `node --import tsx src/validate-cli.ts` in `<core>/packages/job-config`, with `DODD_HOME` set to the workspace, or with
+`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out).
 
 ```yaml
 name: inbox-digest
@@ -69,12 +69,15 @@ ingestsExternalContent: true
 managedBy: jobs
 ```
 
+The first example runs as it stands once `send-digest.mjs` lies beside it. The second needs a `prompt.md` beside it, `requires: { capabilities: [slack.read_channel] }` in its module's
+`dodd.module.yaml` (else its definition is refused), and `slack.read_channel` under `capabilities` in `dodd.config.yaml` (else each run is refused).
+
 ### Fields
 
 | Field | Rule |
 | --- | --- |
 | `display` | `name`, `label`, `color`; optional `summary` (one sentence, at most 200 characters), `category` and `group` (at most 40) |
-| `frequency`, `time`, `day_of_week` | `hourly`, `daily`, `weekly`, …; `:MM` for hourly. `cron` goes before them |
+| `frequency`, `time`, `day_of_week` | `hourly` (with a `time` of `:MM`), `daily` or `weekly`. For everything else write `cron`, which goes before them |
 | `timezone` | A name such as `Europe/London`. Write the time you mean there |
 | `runIsoWeeks` | `even` or `odd`: every second week |
 | `graceMin` | When it counts as late (30) |
@@ -151,25 +154,33 @@ their own app.
 
 ## CLI
 
-From the core, with `DODD_HOME` set to the workspace (PowerShell: `$env:DODD_HOME = "<workspace>"`):
+In the folder `<core>/services/jobs`, with `DODD_HOME` set to the workspace (PowerShell: `$env:DODD_HOME = "<workspace>"`):
 
 ```sh
-pnpm --filter @dodd/jobs jobs list
-pnpm --filter @dodd/jobs jobs plan                  # what a start would do for each job, and why
-pnpm --filter @dodd/jobs jobs trigger <job> --dry   # shows the command and the prompt
-pnpm --filter @dodd/jobs jobs trigger <job>         # runs it; a Claude job costs tokens
-pnpm --filter @dodd/jobs jobs enable <job>          # or disable
-pnpm --filter @dodd/jobs jobs start                 # the scheduler without a dashboard; it runs real jobs
+node --import tsx src/cli.ts list
+node --import tsx src/cli.ts plan                  # what a start would do for each job, and why
+node --import tsx src/cli.ts trigger <job> --dry   # shows the command and the prompt
+node --import tsx src/cli.ts trigger <job>         # runs it; a Claude job costs tokens
+node --import tsx src/cli.ts enable <job>          # or disable
+node --import tsx src/cli.ts start                 # the scheduler without a dashboard; it runs real jobs
 ```
 
 An agent starts a job with the tool `job_start` and reads its log with `job_log` ([tasks-and-mcp.md](tasks-and-mcp.md#jobs-missions-and-roadmaps)).
 
 ## Adding a job
 
-1. Pick a module or make one ([modules-and-packs.md](modules-and-packs.md)). Add the job's folder.
+1. Pick a module of yours or make one, outside the core. The smallest has three files, and the line `- ../my-jobs/modules` under `moduleRoots` in `dodd.config.yaml`:
+
+   ```text
+   my-jobs/modules/my/dodd.module.yaml         name: my
+   my-jobs/modules/my/jobs/hello/config.yaml   name: hello, and the fields above
+   my-jobs/modules/my/jobs/hello/run.mjs       the script
+   ```
+
+   With a pack lock it must be a [pack](modules-and-packs.md#write-your-own-pack).
 2. For a Claude job: list its capabilities in the module, map them in `dodd.config.yaml`, name tools as `{{capability.<name>}}`, and set `enabled: false`.
 3. In a core job use placeholders for everything personal.
-4. Run `pnpm --filter @dodd/job-config validate`, then `jobs trigger <job> --dry`.
+4. Check the definition ([above](#configyaml)), then `trigger <job> --dry` ([CLI](#cli)).
 5. Restart the dashboard. Press **Run now**, and read the output and the refused tools, not only the status.
 6. Switch it on.
 
