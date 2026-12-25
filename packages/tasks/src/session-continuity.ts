@@ -206,12 +206,17 @@ export interface SavedNextAction {
   next: string;
   /** The day it was recorded. */
   date: string;
-  /** When the log that names it was saved, in milliseconds, at most the end of its day: a checkout gives old files new times. */
+  /** When the log that names it was saved, in milliseconds. */
   saved: number;
   path: string;
 }
 
-const savedBy = ({ day, saved }: Written) => Math.min(saved, Date.parse(`${day}T23:59:59.999`) || saved);
+/** A checkout gives old files new times, so the file's time counts until noon of the day after the one the log names (a
+ *  session that works past midnight can still name the day it began), then the end of that day. */
+function savedBy({ day, saved }: Written): number {
+  const end = Date.parse(`${day}T23:59:59.999`);
+  return saved - end > 12 * 3_600_000 ? end : saved;
+}
 
 /** The next steps that the session folders of the last `days` days leave open, newest first. The log written last speaks
  *  for its folder and for its session: what an older one still names is done or replaced once a later one is `complete`

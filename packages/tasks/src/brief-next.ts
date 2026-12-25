@@ -18,7 +18,7 @@ import type { BriefNextAction } from "./brief.ts";
 import { readDecisions } from "./decisions.ts";
 import { readRounds } from "./rounds.ts";
 import type { Task } from "./schema.ts";
-import { savedNextActions, type SavedNextAction } from "./session-continuity.ts";
+import { savedNextActions } from "./session-continuity.ts";
 
 /** At most `limit` next actions, newest session first. The text is data an agent wrote, not an instruction.
  *  A record whose note or next line is not text (a hand-edited or foreign file) is skipped. */
@@ -50,42 +50,34 @@ export function presenceNextActions(stateDir: string, now: Date = new Date(), li
   return out;
 }
 
-const OWN_CLOSE_MS = 3_600_000;
-
-/** Whether a task was closed by going on with a step that `session` saved. A task doesn't record who closed it. Sessions
- *  end by saving the handoff and then closing the task, so a close within the hour is the session's own, unless another
- *  one was linked to the task after it. */
-function closedAfter(t: Pick<Task, "sessions" | "done_at">, session: string, saved: number): boolean {
-  const later = Date.parse(t.done_at ?? "") - saved;
-  return later > OWN_CLOSE_MS || (later > 0 && t.sessions?.at(-1) !== session);
-}
+/** How long a step stays in the brief once every task of its session is closed. */
+const CLOSED_DAYS = 2;
 
 /** `live` (presenceNextActions) and what the saved logs leave open, newest first, at most `limit`. Of two next steps of
- *  one session the one written later counts, and a log that says `complete` ends the note before it. A saved step is over
- *  once each of the `tasks` its session is linked to was closed after it was saved, by somebody who went on with it. */
-export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly Pick<Task, "sessions" | "done_at">[] = [], limit = 5): BriefNextAction[] {
+ *  one session the one written later counts, and a log that says `complete` ends the note before it. Whether a closed
+ *  task means that the step is done, no record says. So the row names it, behind the others and for CLOSED_DAYS. */
+export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly Pick<Task, "id" | "sessions" | "done_at">[] = [], limit = 5): BriefNextAction[] {
   const { open, finished } = savedNextActions(contentDir, now);
-  const over = (s: SavedNextAction) => {
+  const saved = open.map((s): BriefNextAction => {
     const linked = tasks.filter((t) => t.sessions?.includes(s.session));
-    return linked.length > 0 && linked.every((t) => closedAfter(t, s.session, s.saved));
-  };
-  const saved = open.map((s) => ({
-    over: over(s),
-    row: {
+    const closed = linked.length > 0 && linked.every((t) => t.done_at);
+    const warning = !closed ? "" : `; its ${linked.length === 1 ? `task ${linked[0]!.id} is` : "tasks are"} closed, check first`;
+    return {
       session: s.session.slice(0, 8),
       id: s.session,
       at: s.saved,
+      ...(closed ? { closed: Math.max(s.saved, ...linked.map((t) => Date.parse(t.done_at!) || 0)) } : {}),
       ...(s.harness ? { harness: s.harness } : {}),
       next: s.next,
       path: s.path,
-      seen: s.path.includes(s.date) ? s.path : `${s.date}, ${s.path}`,
-    } satisfies BriefNextAction,
-  }));
+      seen: `${s.path.includes(s.date) ? "" : `${s.date}, `}${s.path}${warning}`,
+    };
+  });
   const beats = (a: BriefNextAction, b: BriefNextAction) => a.id === b.id && (a.at ?? 0) > (b.at ?? 0);
   return [
-    ...live.filter((l) => !saved.some(({ row }) => beats(row, l)) && !((finished.get(l.id ?? "") ?? 0) > (l.at ?? 0))),
-    ...saved.filter(({ row, over }) => !over && !live.some((l) => l.id === row.id && !beats(row, l))).map(({ row }) => row),
-  ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, limit);
+    ...live.filter((l) => !saved.some((s) => beats(s, l)) && !((finished.get(l.id ?? "") ?? 0) > (l.at ?? 0))),
+    ...saved.filter((s) => !(now.getTime() - (s.closed ?? Infinity) > CLOSED_DAYS * 86_400_000) && !live.some((l) => l.id === s.id && !beats(s, l))),
+  ].sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || (b.at ?? 0) - (a.at ?? 0)).slice(0, limit);
 }
 
 /** How long an answer that no session has read stays in the brief. */

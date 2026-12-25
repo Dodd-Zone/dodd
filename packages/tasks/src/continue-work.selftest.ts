@@ -111,15 +111,28 @@ try {
     assert.deepEqual(nexts(), ["Write the tests"]);
   }
 
-  // A step is over once every task of its session was closed by going on with it. The session's own close, right after the
-  // handoff, doesn't count.
+  // A closed task doesn't hide the step: its row says so, behind the open ones, until two days after the close.
   {
     const { contentDir, log } = fresh();
     log("2026-12-24-task", "handoff.md", A, "2026-12-24", "Build the export", { at: "2026-12-24T11:00:00Z" });
-    const left = (sessions: string[], ...done: (string | undefined)[]) => withSavedNextActions([], contentDir, now, done.map((done_at) => ({ sessions, done_at }))).length;
-    const [before, soon, late] = ["10:00", "11:10", "12:30"].map((t) => `2026-12-24T${t}:00Z`);
-    assert.deepEqual([left([A]), left([A], before), left([A], soon), left([B, A], soon), left([A], late, undefined), left([A, B], undefined)], [1, 1, 1, 1, 1, 1]);
-    assert.deepEqual([left([A], late), left([A, B], soon), left([A, B], late, soon), left([A, B], before)], [0, 0, 0, 1]);
+    log("2026-12-23-older", "handoff.md", B, "2026-12-23", "Check the port");
+    const rows = (...done: (string | undefined)[]) => withSavedNextActions([], contentDir, now, done.map((done_at, i) => ({ id: `T-${i + 1}`, sessions: [A], done_at })))
+      .map((r) => `${r.next}${/;.*/.exec(r.seen)?.[0] ?? ""}`);
+    const [port, plain] = ["Check the port", "Build the export"];
+    assert.deepEqual([rows(), rows("2026-12-24T12:00:00Z", undefined)], [[plain, port], [plain, port]]);
+    assert.deepEqual(rows("2026-12-24T11:02:00Z"), [port, `${plain}; its task T-1 is closed, check first`]);
+    assert.deepEqual(rows("2026-12-24T11:02:00Z", "2026-12-20T10:00:00Z"), [port, `${plain}; its tasks are closed, check first`]);
+    assert.equal(rows("2026-12-20T10:00:00Z").length, 2, "closed long before the step was saved: two days from the save");
+    const later = (day: string) => withSavedNextActions([], contentDir, new Date(`${day}T12:00:00Z`), [{ id: "T-1", sessions: [A], done_at: "2026-12-24T18:00:00Z" }]).map((r) => r.next);
+    assert.deepEqual([later("2026-12-26"), later("2026-12-27")], [[port, plain], [port]]);
+  }
+
+  // Saved after midnight under the day the session began: newer than its note of that night.
+  {
+    const { stateDir, log, nexts } = fresh();
+    setPresenceNote(stateDir, A, { next: "Write the tests" }, { now: new Date("2026-12-25T00:10:00").getTime() });
+    log("2026-12-24-night", "handoff.md", A, "2026-12-24", "Build the export", { at: "2026-12-25T01:30:00" });
+    assert.deepEqual(nexts(), ["Build the export"]);
   }
 
   // The newest five, also when older notes of sessions are many.

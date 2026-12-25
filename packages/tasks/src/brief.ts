@@ -36,6 +36,8 @@ export interface BriefMission {
 export interface BriefNextAction {
   /** The first 8 characters of the session id. */
   session: string;
+  /** When every task of its session was closed, in milliseconds. */
+  closed?: number;
   /** The log that names it, for one that isn't a note. */
   path?: string;
   /** The whole id: two Codex sessions of the same minute share the first 8 characters. */
