@@ -197,6 +197,18 @@ check("win: backslash git -C push is denied", wdecide('git -C "C:\\work\\package
 check("win: case-insensitive match", wdecide("git -C c:/WORK/Dodd-Core merge x")?.decision === "deny");
 check("win: Set-Location; git switch is denied", wdecide("Set-Location C:\\work\\dodd-core; git switch x", W.home, {}, "PowerShell")?.decision === "deny");
 check("win: Set-Location -LiteralPath forward slashes", wdecide("Set-Location -LiteralPath 'C:/work/dodd-core/apps'; git stash", W.home, {}, "PowerShell")?.decision === "deny");
+{
+  const all = (name, want, commands) => {
+    const wrong = commands.filter((c) => (wdecide(c, "C:\\work\\dodd-core")?.decision === "deny") !== want);
+    check(name, wrong.length === 0, wrong.join(" || "));
+  };
+  const scripts = ["powershell -NoProfile -ExecutionPolicy Bypass -File", "powershell /f", "pwsh -NoProfile", "pwsh -wd . -File", "powershell $OPTS -File", "powershell `opts` -File"];
+  const texts = ["wait; git push", "git reset|git clean", "usage (git merge stage)", "a && git stash"];
+  all("win: the arguments of a PowerShell script are no git commands", false, scripts.flatMap((p) => texts.map((t) => `${p} ./x.ps1 -Note "${t}"`)));
+  const options = ["", "/NoProfile", "/nologo /noprofile", "-if Text", "-ea x", "-ep Bypass", "-wd .", "-other", "\u2013nop", "$OPTS"];
+  all("win: git behind PowerShell's options is judged, with -Command and without", true, options.flatMap((o) => ["-c ", "-command ", "/c ", ""].map((c) => `powershell ${o} ${c}"git -C C:/work/dodd-core push"`)));
+  all("win: PowerShell without -File runs its words", true, ['powershell ./x.ps1 -Note "wait; git push"', "powershell -ep Bypass git push"]);
+}
 check("win: workspace commit allowed", wdecide("git -C C:/work/dodd commit -m x") === null);
 check("win: relative ..\\dodd-core from the workspace is denied", wdecide("cd ..\\dodd-core; git push")?.decision === "deny");
 check("win: incident with DODD_PROTECTED_PATHS", wdecide("cd C:/work/nope/x; git merge main", "C:\\work\\depsight", { DODD_PROTECTED_PATHS: "C:/work/depsight" })?.decision === "deny");

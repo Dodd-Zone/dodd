@@ -12,7 +12,6 @@ import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { showNotice } from "@/components/shell/AppDialog";
-import { useShellUI } from "@/components/shell/shell-context";
 import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
 import { isUnread, libraryFields, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";
@@ -98,16 +97,11 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
 export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const router = useRouter();
   const query = useSearchParams();
-  const { registerRefresh } = useShellUI();
   const { record, link, panel, follow } = useRecordPanel(DOCUMENT);
   const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
 
   // The open document is read again with the list.
   const readAll = useCallback(() => void refreshWhenBack(router), [router]);
-  useEffect(() => {
-    registerRefresh(readAll);
-    return () => registerRefresh(() => {});
-  }, [registerRefresh, readAll]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

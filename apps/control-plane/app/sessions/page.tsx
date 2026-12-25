@@ -4,7 +4,7 @@
 import { redirect } from "next/navigation";
 import { SessionsList } from "@/components/sessions/SessionsList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 import { loadSessionsPage } from "@/lib/pages/sessions";
@@ -24,7 +24,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Activity" />
+      <PageTitle title="Activity" />
       <SessionsList view={loadSessionsPage(address.toString())} />
     </>
   );

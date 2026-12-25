@@ -416,6 +416,15 @@ try {
   assert.equal(artRows({ repaired: { [SQLITE]: '0'.repeat(64) } }).integrity.result, 'fail');
   const digest = crypto.createHash('sha256').update('rebuilt\n').digest('hex');
   assert.equal(artRows({ repaired: { [SQLITE]: digest } }).integrity.result, 'ok');
+  // doctor passes no record itself: it is read from the receipt in the folder. One without this binary says nothing about it.
+  const receipt = (repaired) => put('.dodd-release-receipt.json', JSON.stringify({ repaired }));
+  receipt({ [SQLITE]: digest });
+  assert.equal(artRows().integrity.result, 'ok');
+  receipt({ [SQLITE]: '0'.repeat(64) });
+  assert.equal(artRows().integrity.result, 'fail', 'changed again since the recorded repair');
+  receipt({});
+  assert.equal(artRows().integrity.result, 'ok');
+  fs.rmSync(path.join(art, '.dodd-release-receipt.json'));
   // Any other changed native binary (sharp's) is a change, whatever the ABI.
   put(SHARP, 'junk\n');
   a = artRows();

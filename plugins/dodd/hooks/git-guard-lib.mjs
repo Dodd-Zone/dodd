@@ -421,13 +421,21 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
     }
     if (SHELLS.has(head) || POWERSHELLS.has(head) || (CMDS.has(head) && !plain)) {
       // bash -lc "...", powershell -Command "...", cmd /c "...": parse the inner command too.
-      // PowerShell also runs what stands behind its options: `powershell -ep Bypass git ...`.
-      const given = plain ? GIVEN_RE : SHELLS.has(head) ? /^(?:-(?!norc$)[A-Za-z]*c|--command)$/ : /^\/{1,2}[ck]$/i;
+      const ps = POWERSHELLS.has(head);
+      const given = plain || ps ? GIVEN_RE : SHELLS.has(head) ? /^(?:-(?!norc$)[A-Za-z]*c|--command)$/ : /^\/{1,2}[ck]$/i;
       const at = words.findIndex((w, k) => k > 0 && given.test(w));
-      if (!POWERSHELLS.has(head) && !plain && words.some((w, k) => k > 0 && k !== at && GIVEN_RE.test(w))) twoWays = true;
-      const i = POWERSHELLS.has(head) ? powershellStart(words.slice(1)) + 1 : at + 1;
-      if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
-        found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1, plain, inCmd: CMDS.has(head) }));
+      if (!ps && !plain && words.some((w, k) => k > 0 && k !== at && GIVEN_RE.test(w))) twoWays = true;
+      const starts = new Set([at + 1]);
+      // PowerShell also runs what stands behind its options, but the arguments of a script are no commands. With a backtick,
+      // which Bash and PowerShell read differently, the words are not known well enough to tell.
+      if (ps && !command.includes("`")) {
+        const { start, script } = powershellStart(words.slice(1), head.startsWith("pwsh"));
+        if (!script) starts.add(start + 1);
+      }
+      for (const i of starts) {
+        if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
+          found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1, plain, inCmd: CMDS.has(head) }));
+        }
       }
       continue;
     }

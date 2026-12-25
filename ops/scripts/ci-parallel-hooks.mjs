@@ -4,12 +4,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { runBatch } from './lib/parallel-runner.mjs';
+import { runChosen } from './lib/ci-skip.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Longest-first (LPT) order.
-const suites = [
+export const SUITES = [
   '../../plugins/dodd/hooks/pretool-timing.selftest.mjs',
   '../../plugins/dodd/hooks/pretool-equivalence.selftest.mjs',
   '../../plugins/dodd/hooks/installed-claude.selftest.mjs',
@@ -26,7 +26,7 @@ const suites = [
 ];
 
 if (isMainModule(import.meta.url)) {
-  process.exitCode = await runBatch(suites, {
+  process.exitCode = await runChosen(SUITES, {
     label: 'ci-parallel-hooks',
     baseDir: HERE,
   });

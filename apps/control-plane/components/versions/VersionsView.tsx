@@ -2,7 +2,7 @@
 // (lib/redirects.mjs). What the address holds (the open ?pack=) is the list's.
 
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { loadVersionsPage } from "@/lib/pages/versions";
 import { ReleasesChecked } from "./ReleasesChecked";
 import { VersionsList } from "./VersionsList";
@@ -12,7 +12,7 @@ export function VersionsView() {
   return (
     <>
       <RecordTitle />
-      <PageHeading title="System" sub={<ReleasesChecked view={view} />} />
+      <PageTitle title="System" sub={<ReleasesChecked view={view} />} />
       <VersionsList view={view} />
     </>
   );
