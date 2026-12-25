@@ -107,7 +107,7 @@ function journalProblem(j) {
   return null;
 }
 function readJournal(dir) {
-  const j = JSON.parse(fs.readFileSync(journalFile(dir), 'utf8'));
+  const j = JSON.parse(retrying(() => fs.readFileSync(journalFile(dir), 'utf8')));
   const problem = journalProblem(j);
   if (problem) throw coded('journal-schema', `the journal in ${dir}: ${problem}`);
   return j;
@@ -122,7 +122,8 @@ export function pendingTransaction(workspace) {
   for (const id of fs.existsSync(root) ? fs.readdirSync(root).sort() : []) {
     if (!fs.existsSync(journalFile(path.join(root, id)))) continue;
     let j;
-    try { j = readJournal(path.join(root, id)); } catch (e) { return { id, state: 'invalid', code: e.code === 'journal-schema' ? e.code : 'journal-unreadable', message: e.message }; }
+    // `refused`: the disk or another program keeps the file from being read. It may be whole.
+    try { j = readJournal(path.join(root, id)); } catch (e) { return { id, state: 'invalid', code: e.code === 'journal-schema' ? e.code : 'journal-unreadable', refused: /^E[A-Z0-9]+$/.test(String(e.code)), message: e.message }; }
     if (!FINISHED.includes(j.state)) return j;
   }
   return null;
@@ -195,6 +196,7 @@ export const stillRun = (pending) => !!pending.pid && pending.state !== 'invalid
 
 /** What to say about an unfinished transaction: one that a live process still runs is waited for, never recovered. */
 export function pendingNotice(pending, ws) {
+  if (pending.state === 'invalid' && pending.refused) return `the record of an earlier update can't be opened now (${pending.message}): another program may hold it, or you may not have the right to read it. Close that program, then try again. Leave the folder where it is: it holds the way back`;
   if (pending.state === 'invalid') return `the record of an earlier update can't be read (${pending.message}): ${unreadableJournal(ws, pending.id)}`;
   if (stillRun(pending)) return `another update or rollback runs now (process ${pending.pid}, transaction ${pending.id}, ${pending.state}): wait until it has ended`;
   return `an earlier update did not finish (transaction ${pending.id} is ${pending.state}). Finish it first: ${recoverCommand(ws)}`;

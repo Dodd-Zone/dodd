@@ -718,7 +718,10 @@ const fixtureContext = `
 write(path.join(module, 'adapter.mjs'), fixtureContext + `
   import net from 'node:net';
   fs.appendFileSync(${asJS(trace)}, args[0] + ':' + version + '\\n');
-  if (args[0] === 'check') {
+  if (args[0] === 'stop' && fs.existsSync(${asJS(holdIn)}) && fs.readFileSync(${asJS(holdIn)}, 'utf8') === 'stop') {
+    fs.appendFileSync(${asJS(trace)}, 'held:stop\\n');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+  } else if (args[0] === 'check') {
     const built = fs.readFileSync(${asJS(receipt)}, 'utf8');
     console.log(built === version ? 'ready' : 'receipt-stale');
     process.exitCode = built === version ? 0 : 1;
@@ -772,6 +775,22 @@ assert.equal(invalidPreview.status, 0, invalidPreview.stderr);
 assert.equal(JSON.parse(invalidPreview.stdout).plan.error,
   'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
 write(workspaceConfig, originalConfig);
+
+// A temp folder that can't be written (gone, or on a full disk): a plain sentence, and nothing is stopped.
+if (process.platform === 'win32') {
+  const gone = path.join(tmp, 'no such temp');
+  const noTemp = (...flags) => spawnSync(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags],
+    { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, TEMP: gone, TMP: gone } });
+  let r = noTemp('--check');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).plan.error, /the temp folder .* can't be written \(ENOENT\)/);
+  r = noTemp();
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /Not updated, the dashboard was not stopped: the temp folder .* can't be written \(ENOENT\)/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(readStatus().state, 'failed');
+  assert.equal(fs.existsSync(trace), false);
+}
 
 write(blockUpgrade, '');
 const blockedPreview = runUpdater('--check');
@@ -853,16 +872,21 @@ assert.match(fr.status.error, /the rollback left files a migration changed \(.*c
 assert.ok(!fr.onNew, 'the previous release is the selection');
 
 // Ctrl+C ends the step that runs, not the update: before the switch nothing is stopped, after it the previous
-// release comes back and its dashboard starts. (Windows: the step has no console, so Ctrl+C never reaches it.)
+// release comes back and its dashboard starts. While the dashboard is being stopped it goes down all the same, so it
+// has to come back too. (Windows: the step has no console, so Ctrl+C never reaches it.)
 if (process.platform !== 'win32') {
   fs.unlinkSync(failBuild);
   for (const [step, state, expected] of [
     ['prepare', 'failed', ['held:prepare', 'recover']],
+    ['stop', 'rolled-back', ['stop:1.0.0', 'held:stop', 'recover', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']],
     ['commit', 'rolled-back', ['stop:1.0.0', 'held:commit', 'recover', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']],
   ]) {
     flipLink(coreLink, oldCore);
     write(trace, '');
     write(holdIn, step);
+    // The dashboard that was told to stop: it closes its port only after the signal.
+    const running = step === 'stop' ? net.createServer((socket) => socket.destroy()) : null;
+    if (running) await new Promise((resolve, reject) => { running.once('error', reject); running.listen(port, '127.0.0.1', resolve); });
     // Its own process group, as in a terminal: the signal goes to the update and to the step.
     const child = spawn(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port)], { cwd: tmp, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -870,6 +894,7 @@ if (process.platform !== 'win32') {
     const ended = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
     for (const end = Date.now() + 30000; !fs.readFileSync(trace, 'utf8').includes('held:') && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
     process.kill(-child.pid, 'SIGINT');
+    if (running) setTimeout(() => running.close(), 1000);
     assert.deepEqual(await ended, { code: 1, signal: null }, `${step}: ${out}`);
     assert.deepEqual(readTrace(), expected, `${step}: ${out}`);
     assert.equal(readStatus().state, state);

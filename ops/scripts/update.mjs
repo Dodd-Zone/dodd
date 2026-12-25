@@ -264,7 +264,11 @@ function holders(dirs, marks = dirs) {
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-update-check-${process.pid}.ps1`);
-  fs.writeFileSync(file, `\ufeff${ps}`); // Windows PowerShell reads a file without a BOM in the PC's own code page
+  try { fs.writeFileSync(file, `\ufeff${ps}`); } // Windows PowerShell reads a file without a BOM in the PC's own code page
+  catch (e) {
+    try { fs.rmSync(file, { force: true }); } catch { /* half a file on a full disk */ }
+    unchecked(`the temp folder ${os.tmpdir()} can't be written (${e.code ?? e.message}), so what runs from Dodd's folders can't be looked up. Free some space, or point TEMP to a folder that can be written`);
+  }
   try {
     const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
     return r.output.trim().split(/\r?\n/).filter(Boolean).map((l) => {
@@ -275,6 +279,15 @@ function holders(dirs, marks = dirs) {
   } finally {
     fs.rmSync(file, { force: true });
   }
+}
+/** Without that look nothing may be stopped or replaced: the update (or its preview) ends here and says why. */
+function unchecked(error) {
+  if (flag('--check')) console.log(JSON.stringify({ plan: { ...p, error }, blockers: [], mcpServers: [], mcpOnly: false }, null, 2));
+  else {
+    status('failed', { error });
+    say(`Not updated, the dashboard was not stopped: ${error}`);
+  }
+  process.exit(flag('--check') ? 0 : 1);
 }
 const describe = (h) => `${h.mcp ? 'Dodd MCP server of a Claude session, ' : ''}${h.name} (pid ${h.pid}): ${h.cmd.slice(0, 140)}`;
 
@@ -576,7 +589,12 @@ try {
   // services are touched. The standalone copy asks the installed core for proof.
   inBackground = selectLaunchAdapter() === true;
   const stop = stopDashboard();
-  if (!stop.ok) throw new Error(stop.why);
+  if (!stop.ok) {
+    // Ctrl+C reached the stop itself: the dashboard may go down all the same, and then it has to come back.
+    const cutStop = await interrupted();
+    if (cutStop) for (let i = 0; i < 40 && !stopped; i++) { stopped = !(await listening(PORT)); if (!stopped) await sleep(250); }
+    throw new Error(cutStop || stop.why);
+  }
   for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
   if (await listening(PORT)) throw new Error(`dashboard still listens on port ${PORT} after stopping; refusing to install over it`);
   stopped = true;

@@ -248,6 +248,12 @@ try {
     fs.writeFileSync(journal, '');
     const unread = pendingNotice(pendingTransaction(f.ws), f.ws);
     check('a journal that can\'t be read: the folder to move away is named, not a recovery that refuses', unread.includes(path.dirname(journal)) && /dodd doctor/.test(unread) && !/--recover/.test(unread), unread);
+    // Kept from being read (here a folder has its name; on Windows another program can hold it): it may be whole, so never moved away.
+    fs.rmSync(journal);
+    fs.mkdirSync(journal);
+    const heldNow = pendingNotice(pendingTransaction(f.ws), f.ws);
+    check('a journal that can\'t be opened now: try again, and leave the folder where it is', /can't be opened now/.test(heldNow) && /Leave the folder where it is/.test(heldNow) && !/move the folder/.test(heldNow), heldNow);
+    fs.rmdirSync(journal);
     fs.writeFileSync(journal, kept);
   }
 

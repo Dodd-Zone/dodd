@@ -270,6 +270,13 @@ try {
     early.kill();
     await new Promise((resolve) => (early.exitCode !== null || early.signalCode ? resolve() : early.once('exit', resolve)));
   }
+  // No dashboard of this workspace, but something else answers on the default port: the refusal names the way on.
+  const stranger = net.createServer((c) => c.destroy());
+  await new Promise((resolve) => stranger.once('error', resolve).listen(38472, '127.0.0.1', resolve)); // taken already: that one answers
+  const foreign = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+  check('another program on the default port: recovery names --port as the way on',
+    foreign.status === 2 && /something answers on port 38472/.test(foreign.stderr) && /with --port/.test(foreign.stderr) && last(ws).state === 'rolling-back', tail(foreign));
+  if (stranger.listening) await new Promise((resolve) => stranger.close(resolve));
   const rec = up(['--recover', '--yes']);
   check('T4, T5: recovery converges on the from selection',
     rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));

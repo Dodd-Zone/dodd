@@ -337,7 +337,9 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     const port = claim?.port ?? DASH_PORT;
     if (pending && !opt('--owner-pid') && !['preparing', 'prepared', 'rollback-incomplete', 'invalid'].includes(pending.state)
       && (claim || await listening(port)) && !(pending.state === 'verified' && dashboardOnTo(WS, port)(pending))) {
-      fail(`the dashboard runs on port ${port}, from the folders this moves. Stop it first (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again.${claim || opt('--port') ? '' : ` If another program or another Dodd has that port, add --port <the port you start this Dodd on> to this command.`} Nothing was changed.`);
+      // No --port and no claim: the default port may be another program's, or another workspace's. That must not block this for good.
+      if (!claim && !opt('--port')) fail(`something answers on port ${port}. If it is this workspace's dashboard, it runs from the folders this moves: stop it first (dodd stop), then run this again. If it is something else, run this again with --port and the port this workspace's dashboard uses, or any free one. Nothing was changed.`);
+      fail(`the dashboard runs on port ${port}, from the folders this moves. Stop it first (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again. Nothing was changed.`);
     }
     const r = recoverWs(WS, { port, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
     if (!r.ok) fail(`${r.code}: ${r.message}`);
