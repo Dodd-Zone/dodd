@@ -96,10 +96,14 @@ test("what the Feed page says", async (t) => {
     const leads = (all: string[]) => all.map((s) => s.split(" | ")[1]);
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
-    // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
+    // One file name for two notes of a day: capture gives none twice now, but older logs have such notes. The rows of the old note must
+    // not open the new one.
     await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
+    const archive = path.join(at.contentDir, "inbox", "triaged");
+    fs.renameSync(archive, `${archive}-away`);
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
+    fs.renameSync(`${archive}-away`, archive);
     assert.equal(second.id, first.id);
     await next(); tasks.updateNote(at.contentDir, second.id, { fields: { colour: "red" } });
     const again = (await says("type=inbox")).slice(5);

@@ -18,6 +18,7 @@ import {
   runClaudeJob,
   acquireLock,
   releaseLock,
+  noteChild,
   writeRunLog,
   type RunContext,
   type RunResult,
@@ -214,7 +215,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     const result = await runner(
       cfg,
       { repoRoot: deps.repoRoot, workspaceRoot: deps.workspaceRoot, date, promptPath, extraAllowedTools },
-      { logPath, env, signal: deps.signal },
+      { logPath, env, signal: deps.signal, onSpawn: (pid) => noteChild(deps.lockPath, pid) },
     );
     if (result.status === "success" && (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex") {
       try {

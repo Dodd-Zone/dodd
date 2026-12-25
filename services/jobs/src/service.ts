@@ -230,7 +230,7 @@ const DAY_MS = 24 * 3600 * 1000;
  *
  * next_due only advances when a run finishes (or a disabled tick skips it), so
  * a run in flight for this fire has startedAt >= next_due and is not late. The
- * grace covers the 15-minute sweep that recovers a missed fire and a wait in
+ * grace covers the sweep, each minute, that recovers a missed fire and a wait in
  * the serial queue. Pure, so the self-test can drive it with fixed clocks.
  */
 export function isLate(

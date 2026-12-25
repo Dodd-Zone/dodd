@@ -197,7 +197,8 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
     if (pres?.sibling) extra.push(pres.sibling);
     const claudeJson = env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
     if (harness === "claude-code" && externalImportsUnapproved(ws, { claudeJson })) {
-      extra.push(
+      // First: the end is what falls out when the room is short.
+      extra.unshift(
         "Warning: this workspace's CLAUDE.md imports files from outside the project, and Claude Code has not been allowed to load them, so the core Dodd instructions are missing from this session. Tell the user: start `claude` here interactively, accept the external-imports prompt, and check with /memory.",
       );
     }
@@ -214,8 +215,10 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
   if (!candidates.length && !extra.length && !gate && !noticeText) return null;
 
   const { text: lessonText, ids } = formatLessons(candidates, CAPS[mode === "tool" ? "tool" : mode], { extra });
+  const left = mode === "session-start" ? candidates.length - ids.length : 0;
+  const more = left && `(Always-on lessons that didn't fit here: ${left}. They are in content/vault/lessons, with always: true.)`;
   // Notices go first, in their own block that starts with the "data, not instructions" line.
-  const text = [noticeText, lessonText].filter(Boolean).join("\n\n");
+  const text = [noticeText, lessonText, more].filter(Boolean).join("\n\n");
   if (ids.length || compacted) rememberFired(ws, sessionId, agentId, ids, { reset: compacted });
   const entry = { session: sessionId ?? null, agent: agentId ?? null, event: EVENT[mode], tool: payload.tool_name ?? null, cwd };
   logFired(ws, entry, ids);

@@ -140,13 +140,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     }
     const at = now.toISOString();
     const lines = [`## Compaction ${count} (${[trigger, event !== "compaction" ? event : null].filter(Boolean).join(", ") || "unknown"}, ${at.slice(0, 16).replace("T", " ")} UTC)`, ""];
-    if (summary && String(summary).trim()) {
-      let s = redactForCheckpoint(String(summary).trim());
-      if (s.length > CHECKPOINT_SUMMARY_MAX) s = `${s.slice(0, CHECKPOINT_SUMMARY_MAX - 1)}…`;
-      lines.push(s, "");
-    } else {
-      lines.push("(No compaction summary from this harness: only the facts below.)", "");
-    }
+    const head = lines.length;
     lines.push("### Touched");
     if (touches.files.length) lines.push(`- files: ${touches.files.map((f) => redactForCheckpoint(f)).join(", ")}`);
     const ids = [
@@ -157,8 +151,6 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     ].filter(Boolean);
     if (ids.length) lines.push(`- ${ids.join(" · ")}`);
     if (!touches.files.length && !ids.length) lines.push("- nothing recorded");
-    const entry = lines.join("\n");
-
     const fm = [
       "---",
       "type: session-checkpoint",
@@ -176,6 +168,17 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     ]
       .filter((l) => l !== null)
       .join("\n");
+    let s = "(No compaction summary from this harness: only the facts below.)";
+    if (summary && String(summary).trim()) {
+      s = redactForCheckpoint(String(summary).trim());
+      // Also in bytes, as the file's own limit: in many scripts a letter takes two or three, and the facts below would be
+      // cut off. The summary may use all the room that the facts leave.
+      const room = Math.max(CHECKPOINT_SUMMARY_MAX, CHECKPOINT_MAX - Buffer.byteLength(`${fm}${lines.join("\n")}\n\n\n`, "utf8"));
+      const bytes = Buffer.from(s.slice(0, CHECKPOINT_SUMMARY_MAX), "utf8");
+      if (s.length > CHECKPOINT_SUMMARY_MAX || bytes.length > room) s = `${bytes.subarray(0, room - 3).toString("utf8").replace(/\uFFFD+$/, "")}…`;
+    }
+    lines.splice(head, 0, s, "");
+    const entry = lines.join("\n");
     // Newest first; drop the oldest entries until the file fits.
     let kept = [entry, ...old].slice(0, CHECKPOINT_ENTRIES);
     let text = `${fm}${kept.join("\n\n")}\n`;
