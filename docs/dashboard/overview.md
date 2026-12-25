@@ -20,7 +20,7 @@ isn't named: it can be declined in Review.
 
 **Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
 today), with the state word of the Projects list. The line under them says how many more have work waiting and how
-many are quieter; where none needs attention it says "All 10 projects". A project label on tasks that is no project has no page, so it is only in the numbers.
+many are quieter, without the paused and archived ones, as the list behind it begins; where none needs attention it says "All 10 projects". A project label on tasks that is no project has no page, so it is only in the numbers.
 
 **Coming up · 7 days.** Tasks due from tomorrow to seven days ahead, and roadmap steps that have a date. A step whose task is listed is
 that task. The link beside it, "Tasks due this week", leads to the tasks alone, today's too: dated roadmap steps have no list
@@ -32,7 +32,8 @@ of their own.
 dot until the job ends well. The words beside it count the runs of the last 24 hours. The first failing job is named there, and the name
 leads to that run. A run that ended but needs a look says why: "a tool was refused, check the result", or "its report can't be read, check the
 result". A job that ended well after a failure says "failed yesterday
-06:06, ok since", without a colour and without a check, and leads to the failed run. Three jobs beside the first failing one have a line of
+06:06, ok since", without a colour and without a check, and leads to the failed run. One that failed and runs again, or was switched off,
+doesn't count as failing: its line says so. Three jobs beside the first failing one have a line of
 their own, or four when there are just four; the rest is one line: "2 more jobs · failed earlier, ok since". "scheduler is off" and "all
 jobs are paused" stand at the jobs when one is switched on that can't start.
 
@@ -61,5 +62,5 @@ missing in the view that is still shown.
 
 **Layout.** At 1920×1080 the page fills the window: two thirds and one third, and "Coming up" and "Since yesterday"
 scroll by themselves. On a lower window the page scrolls. Below 1280px the numbers stand two by two. At 1240px and under it is one column,
-and "Coming up" ends after 20 rows with its link once more. A phone shows the numbers two by
+and "Coming up" shows 20 rows and then a button for the rest. A phone shows the numbers two by
 two, then the projects, health, four entries of "Since yesterday", what comes up and the flow.

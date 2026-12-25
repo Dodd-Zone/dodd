@@ -4,7 +4,7 @@ import { useLayoutEffect, type MouseEvent, type RefObject } from "react";
 import { placeKey } from "@/components/page/use-list-focus";
 
 const ROW = "a[data-part='title']";
-/** `nth`: among those with the same address and words. "Tasks due this week" stands beside its heading and under a long list. */
+/** `nth`: among those with the same address and words. */
 interface Pressed { href: string; words: string; nth: number }
 const twins = (page: Element, href: string, words: string) => [...page.querySelectorAll<HTMLElement>("a[href]")].filter((a) => a.getAttribute("href") === href && a.textContent === words);
 const keyOf = () => { const at = placeKey(); return at && `${at}:link`; };

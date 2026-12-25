@@ -126,7 +126,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
           </FormSection>
         ) : null}
 
-        {file ? <Places form={form} /> : <Folders project={project} folders={form.folders ?? []} onSaved={setForm} />}
+        {file ? <Places project={project} form={form} onSaved={setForm} /> : <Folders project={project} folders={form.folders ?? []} onSaved={setForm} />}
         {access ? (
           <section id="pj-access" className="dodd-pj-access dodd-focus" aria-label="App access" tabIndex={-1}>
             <AppAccess project={project} access={access} />

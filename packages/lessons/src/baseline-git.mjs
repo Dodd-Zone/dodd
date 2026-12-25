@@ -57,7 +57,7 @@ export function committedTexts(ws, prefix, names) {
  *   source     "head" (approved as committed at git HEAD) or "files" (no git: the current files)
  *   approve    [{ id, title, digest, uncommitted }]: approved as given; `uncommitted` when the
  *              working file has other activation fields (that change then waits)
- *   notInGit   lesson ids with no committed version: they stay pending (not injected)
+ *   notInGit   lesson ids with no committed version and nothing else against them: they stay pending (not injected)
  *   tooLarge   over APPROVAL_TEXT_MAX: withheld until shortened
  *   invalid    the version to approve does not validate: it stays pending
  * `texts` (not for display) holds the texts that would be approved.
@@ -71,11 +71,9 @@ export function currentSetPreview(ws) {
   for (const name of names) {
     const cur = currentLesson(ws, name);
     if (!cur.exists) continue;
-    const text = source === "head" ? committed.get(name) : cur.text;
-    if (typeof text !== "string") {
-      out.notInGit.push(name);
-      continue;
-    }
+    const approved = source === "head" ? committed.get(name) : cur.text;
+    // One without a committed version is judged by its file: what can't be approved is not said to wait for a commit.
+    const text = typeof approved === "string" ? approved : cur.text;
     if (text.length > APPROVAL_TEXT_MAX) {
       out.tooLarge.push(name);
       continue;
@@ -83,6 +81,10 @@ export function currentSetPreview(ws) {
     const fm = parseFrontmatter(text);
     if (!fm || validateLesson(fm, name).errors.length) {
       out.invalid.push(name);
+      continue;
+    }
+    if (typeof approved !== "string") {
+      out.notInGit.push(name);
       continue;
     }
     const record = activationRecord(fm);

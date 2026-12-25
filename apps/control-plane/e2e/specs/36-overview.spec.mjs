@@ -295,19 +295,7 @@ flow("overview.links-back", { server: "empty" }, async ({ page, go }) => {
   await back(part(page, "health").getByRole("link", { name: /Nightly review/ }), "the failing job");
   await back(part(page, "done").getByRole("link", { name: "All activity" }), "All activity");
   await back(rowsOf(page, "coming").first().locator("a[data-part='title']"), "the row, opened after a link");
-  // In one column a long list ends with the link that stands beside its heading too.
-  await page.setViewportSize({ width: 800, height: 1080 });
-  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("sv"), undo = [];
-  try {
-    for (let i = 1; i <= 20; i++) undo.push(addTask(`One of many ${i}`, tomorrow));
-    await open(page, go);
-    const twins = part(page, "coming").getByRole("link", { name: "Tasks due this week" });
-    assert.equal(await twins.count(), 2);
-    await back(twins.last(), "the link under the list");
-    await back(twins.first(), "the link beside the heading");
-  } finally {
-    for (const gone of undo) gone();
-  }
+  await back(part(page, "coming").getByRole("link", { name: "Tasks due this week" }), "the link beside the heading");
 });
 
 // "Decisions waiting", the menu and the list behind the link are one number, before and after an answer that is given there.
@@ -360,20 +348,33 @@ flow("overview.same-address", { server: "empty" }, async ({ page, go }) => {
   }
 });
 
-// In one column the list doesn't scroll by itself, so it ends after 20 rows with the way to the rest.
+// In one column the list doesn't scroll by itself, so it begins with 20 rows. A button brings the rest, which stands on no other list where it is
+// a step of a roadmap, and Back from one of those rows finds it again.
 flow("overview.many", { server: "empty" }, async ({ page, phone, go }) => {
   const undo = Array.from({ length: 30 }, (_, i) => addTask(`Many ${i + 1}`, new Date(Date.now() + 86_400_000 * 2).toLocaleDateString("sv")));
   try {
     await open(page, go);
     const rows = rowsOf(page, "coming"), visible = () => rows.evaluateAll((all) => all.filter((e) => e.checkVisibility()).length);
-    const all = await rows.count(), rest = part(page, "coming").locator("[data-part='scroll'] > .dodd-link");
+    const all = await rows.count(), rest = part(page, "coming").getByRole("button", { name: /^Show \d+ more/ });
     assert.ok(all > 30);
     if (!phone) {
       await page.setViewportSize({ width: 1920, height: 1080 });
       assert.deepEqual([await visible(), await rest.isVisible()], [all, false]);
       await page.setViewportSize({ width: 1200, height: 1080 });
     }
-    assert.deepEqual([await visible(), await rest.isVisible(), await rest.getAttribute("href")], [20, true, "/tasks?due=week"]);
+    assert.deepEqual([await visible(), await rest.innerText()], [20, `Show ${all - 20} more`]);
+    if (phone) await expectTargets(page, { scope: "[data-part='coming']", allow: ".dodd-row" });
+    await rest.press("Enter");
+    const next = rows.nth(20).locator("a[data-part='title']"), hasFocus = () => eventually(async () => assert.ok(await next.evaluate((e) => e === document.activeElement), await focused(page)));
+    await hasFocus();
+    assert.deepEqual([await visible(), await rest.count()], [all, 0]);
+    await next.press("Enter");
+    await page.waitForURL((url) => url.pathname !== "/");
+    await settle(page);
+    await page.goBack();
+    await page.waitForURL(`${base.full}/`);
+    await hasFocus();
+    assert.equal(await visible(), all);
   } finally {
     for (const back of undo) back();
   }

@@ -406,8 +406,8 @@ A run's outcome is derived from its status and recorded reason (`runOutcome` in
 | `failed` | `failed` (exit code, timeout, spawn or cleanup error) | Once, at the next boot. |
 | `interrupted` | `failed` with `interrupted: …`: a scheduled run a lease-owning scheduler (the dashboard's or the supervised one) did not see through, whether a crash or kill (reconciled at the next start) or a stop that cut it short and cancelled it cleanly (graceful stop, Ctrl-C, `stop-running`, `dodd update`, on every platform), or a run its process left unfinished (settled when that process starts again). Also `cancelled during scheduler shutdown` from a scheduler without the lease (standalone `jobs start`) or a cancelled manual run. | The lease-owned kind is never re-run automatically; it counts as handled for its slot. Re-run it with Run now. A standalone cancellation is retried once at the next boot. |
 | `refused` | `failed` with `refused: …`: preparation refused before anything was spawned (an unresolved capability or prompt placeholder), or the run lock was busy (`refused: run lock busy`, see below) | Preparation: once, at the next boot. Lock busy: the slot is retried by the next sweep or boot. |
-| `missed` | `skipped` because jobs were paused at its fire, or its fire was settled as not run on resume, switch-on or a schedule change | No. |
-| `skipped` | `skipped` by plan (a biweekly off-week) | No. |
+| `missed` | `skipped` because jobs were paused at its fire, or its fire was settled as not run on resume or a schedule change | No. |
+| `skipped` | `skipped` by plan (a biweekly off-week), or the fire that had passed before the job, or its pack, was switched on | No. |
 | `running` | `running` | In flight. |
 
 A run that finds the run lock held by another process does not run. It leaves one

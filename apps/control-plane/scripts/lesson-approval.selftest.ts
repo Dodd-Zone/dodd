@@ -182,7 +182,7 @@ async function main() {
   const { buildAttention } = await import("../lib/data/attention");
   const items = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], lessons: { pending: 0, approvals: 2, errors: 0, recurredAfterInjection: [] } });
   const paused = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], lessons: { pending: 0, paused: 3, errors: 0, recurredAfterInjection: [] } }).find((i) => i.id === "lessons:paused");
-  assert.ok(paused && paused.title === "Lessons are paused on this machine" && /approve the current 3 lessons once/.test(paused.reason) && paused.href === "/review?kind=lesson", "Needs you says lessons are paused");
+  assert.ok(paused && paused.title === "Lessons are paused on this machine" && /3 lessons held back: approve the current set in Review, then each one that isn't committed yet/.test(paused.reason) && paused.href === "/review?kind=lesson", "Needs you says lessons are paused");
   const item = items.find((i) => i.id === "lessons:approvals");
   assert.ok(item && /2 lesson changes waiting for approval/.test(item.title) && item.href === "/review?kind=lesson", JSON.stringify(items));
 

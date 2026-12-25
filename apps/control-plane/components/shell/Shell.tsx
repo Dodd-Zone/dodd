@@ -11,7 +11,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { holdPages, pagePressed } from "@/components/page/page-asks";
+import { holdPages, pagePressed, WAITS_EVENT } from "@/components/page/page-asks";
 import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
@@ -179,11 +179,15 @@ function ShellInner({
       const href = (e as CustomEvent<string>).detail;
       if (typeof href === "string") start(href);
     }
+    // While the dashboard is away the page of before stands, and is the one that is marked.
+    const onWaits = () => setPending(null);
     document.addEventListener("click", onClick, true);
     window.addEventListener(NAVIGATING_EVENT, onNavigating);
+    window.addEventListener(WAITS_EVENT, onWaits);
     return () => {
       document.removeEventListener("click", onClick, true);
       window.removeEventListener(NAVIGATING_EVENT, onNavigating);
+      window.removeEventListener(WAITS_EVENT, onWaits);
     };
   }, [nav]);
   // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.

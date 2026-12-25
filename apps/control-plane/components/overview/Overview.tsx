@@ -4,10 +4,10 @@
 // every number, row and failure leads to its own page. The numbers are lib/pages/overview.ts.
 // Pinned by scripts/overview-page.selftest.ts and e2e/specs/36-overview.spec.mjs.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  AgendaRow, EmptyState, FlowChart, HealthStrip, Icon, InlineAlert, Metric, ProjectRow, Row, RowList, SectionHeader, Skeleton, statusOf,
+  AgendaRow, EmptyState, FlowChart, HealthStrip, Icon, InlineAlert, Metric, ProjectRow, Row, RowList, SectionHeader, ShowMore, Skeleton, statusOf,
   TextLink, Time, timeWords, type HealthLine, type RowLayout,
 } from "@dodd/ui";
 import { useListFocus } from "@/components/page/use-list-focus";
@@ -30,6 +30,8 @@ const MOST_JOBS = 3;
 const BACKUP_DAYS = 7;
 /** Rows of "Coming up" in one column, where the list doesn't scroll by itself (app/styles/overview.css). */
 const MOST_COMING = 20;
+/** Its rest was asked for: also after Back from one of those rows, which takes the focus again. */
+let showedAll = false;
 /** What the link beside "Coming up" leads to: the tasks alone, today's too. The dated steps of the roadmaps have no list of their own. */
 const ALL_COMING = "Tasks due this week";
 const DONE_LAYOUT: RowLayout = { key: 48, cells: [{ width: 56, end: true }] };
@@ -56,7 +58,8 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
     const said = [jobs.ended ? `${counted(jobs.ended, "job run")} ok in 24h` : "no job runs in 24h", packWords && `${packWords.replace(" ", packs.names.length === 1 ? " pack " : " packs ")}`, `last backup ${clockOf(last, clock)}`];
     return [{ name: "All healthy", state: "healthy", text: said.filter(Boolean).join(" · "), href: "/system", runs }];
   }
-  const failing = jobs?.trouble.find((t) => t.is === "failed" && !t.since);
+  // A job that runs again or was switched off is not among the failing ones, as in the number above.
+  const failing = jobs?.trouble.find((t) => t.is === "failed" && !t.since && !t.now);
   const others = jobs?.trouble.filter((t) => t !== failing) ?? [];
   const named = others.length === MOST_JOBS + 1 ? others : others.slice(0, MOST_JOBS), rest = others.slice(named.length);
   // A failure always has its run in `trouble`; should it not, the counts still know of it.
@@ -69,7 +72,7 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
     },
     ...named.map((t): HealthLine => {
       const is = t.is === "failed" ? "failed" : t.refused ? "a tool was refused" : "its report can't be read", at = clockOf(t.at, clock);
-      return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is.replace("can't", "couldn't")} ${at}, ok since` } : t.is === "failed" ? { state: "failed", text: is, detail: at } : { state: "stale", text: `${is}, check the result`, detail: at }) };
+      return { name: t.label, href: t.href, ...(t.since ? { state: "recovered", text: `${is.replace("can't", "couldn't")} ${at}, ok since` } : t.is === "failed" ? { state: t.now ? "stale" : "failed", text: t.now ? `${is}, ${t.now === "running" ? "runs again now" : "is switched off now"}` : is, detail: at } : { state: "stale", text: `${is}, check the result`, detail: at }) };
     }),
     ...(rest.length ? [{ name: `${rest.length} more jobs`, href: "/system", ...(rest.every((t) => t.since) ? { state: "recovered", text: `${rest.every((t) => t.is === "failed") ? "failed" : "a bad result"} earlier, ok since` } : { state: "stale", text: "a result to look at" }) } as HealthLine] : []),
     ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
@@ -110,6 +113,13 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
 
   // Back gives the focus to the row or the link that was opened, which may lie further down in a list that scrolls by itself.
   useEffect(() => { if (v && list.current?.contains(document.activeElement)) document.activeElement!.scrollIntoView({ block: "nearest" }); }, [Boolean(v)]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the rows are there
+
+  // In one column the rest of what comes up waits behind a button: the dated steps of the roadmaps stand on no other list. The first row that
+  // it brings takes the focus, because the button is gone then.
+  const [allComing, setAllComing] = useState(showedAll);
+  const coming = useRef<HTMLDivElement>(null), asked = useRef(false);
+  const showAll = () => { showedAll = true; asked.current = true; setAllComing(true); };
+  useEffect(() => { if (asked.current) coming.current?.querySelectorAll<HTMLElement>(".dodd-row a[data-part='title']")[MOST_COMING]?.focus(); }, [allComing]);
 
   /** What can't be read, each source once, however many parts need it. The parts only say what isn't known. */
   const unread = eachOnce(Object.values(v?.missing ?? {}).flat());
@@ -168,7 +178,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
             )}
           </Section>
           <Section name="coming" title="Coming up · 7 days" more={<TextLink as={Link} kind="more" href="/tasks?due=week" label={ALL_COMING} />}>
-            <div data-part="scroll">
+            <div ref={coming} data-part="scroll" data-all={allComing || undefined}>
               {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? unknown : v.coming.length ? (
                 <>
                   <RowList label="Coming up in the next 7 days" layout="agenda">
@@ -179,7 +189,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                       />
                     ))}
                   </RowList>
-                  {v.coming.length > MOST_COMING ? <TextLink as={Link} kind="more" href="/tasks?due=week" label={ALL_COMING} /> : null}
+                  {v.coming.length > MOST_COMING && !allComing ? <ShowMore count={v.coming.length - MOST_COMING} onMore={showAll} /> : null}
                 </>
               ) : <EmptyState text={lacks("coming") ? "Nothing is known to be due in the next 7 days" : "Nothing is due in the next 7 days"} />}
             </div>

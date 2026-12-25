@@ -339,7 +339,7 @@ export function listModules(moduleRoots: string[], opts: ListModulesOptions = {}
     modules.push({ name: manifest.name, dir, root, manifest });
   }
   const providers = gate ? applyContributionGate(modules, gate) : { modules, errors: [] as JobConfigError[], notes: [] as PackNote[] };
-  const gateErrors = gate ? [...gate.errors, ...providers.errors] : [];
+  const gateErrors = gate ? [...gate.errors, ...providers.errors.map((e): JobConfigError => ({ ...e, part: true }))] : [];
   const unique: ModuleInfo[] = [];
   for (const m of providers.modules) {
     const dup = unique.find((u) => u.name === m.name);

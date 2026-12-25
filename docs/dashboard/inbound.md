@@ -38,6 +38,8 @@ page, not here. With no source at all the page says "No sources are connected ye
   The message after it has **Undo**, and an archived record has **Restore**. Archiving what is archived already changes nothing, so
   two tabs or two presses leave one entry, and either Undo takes it back. The archive is `.dodd/inbound/archive.json`; while that
   file can't be read, archived records are listed as open, the page says so, and nothing is written over it.
+- **A record that no source sends any more** while it is open says so. It can't be archived or made a task then; an archived one can still
+  be restored. Where the last fetch failed, or the fetcher is off, the page says that it isn't known instead.
 - **Keys:** `j` and `k` step through the records, `e` archives or restores the open one (it stays open) and `o` opens it at its
   source. Enter on a row opens its record.
 
