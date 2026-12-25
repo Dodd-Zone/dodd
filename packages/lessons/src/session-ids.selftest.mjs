@@ -34,10 +34,15 @@ const rows = [
   [`session_id: ${id}\ntitle: t\ncodex_session: ${other}`, [id, other]],
   [`session_id: ${id}\nsession_ids: [${id}, ${other}]`, [id, other]],
   [`session_ids:\n- ${id}`, []],
+  [`claude_session: ${id}\nantigravity_session: ${other}`, [id, other]],
+  [`session_ids: ['a#b', ${id}] # c`, [id]],
+  ...["\r", "\u2028", "\u2029"].map((end) => [`session_ids: [${id},${end}${other}]`, []]),
 ];
 for (const [row, want] of rows) assert.deepEqual(sessionIdsInHead(`---\n${row}\n---\n`), want, JSON.stringify(row.slice(0, 80)));
 assert.deepEqual(sessionIdsInHead(`---\r\nsession_id: ${id}\r\n---\r\n`), [id]);
+assert.deepEqual(sessionIdsInHead(`\uFEFF---\r\nsession_id: ${id}\r\ntitle: t\r\n---\r\n`), [id], "a byte-order mark, and CRLF inside");
 assert.deepEqual(sessionIdsInHead(`session_id: ${id}\n`), [], "no frontmatter");
+assert.deepEqual(sessionIdsInHead(`x\n---\nsession_id: ${id}\n---\n`), [], "frontmatter only at the start");
 
 const SHAPES = {
   "run after the id": (n) => `---\nsession_id: ${id}${" ".repeat(n)}\n---\n`,
@@ -49,4 +54,4 @@ for (const [name, make] of Object.entries(SHAPES)) {
   assert.ok(r.linear, `${name}: ${r.text}`);
 }
 
-console.log(`session-ids selftest: ${rows.length + 2} rows; cost is linear in row length`);
+console.log(`session-ids selftest: ${rows.length + 4} rows; cost is linear in row length`);
