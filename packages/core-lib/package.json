@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Shared generic helpers for Dodd services: repo-root resolution, .env loading, parameterized SQLite open. Consumed as TS source via tsx (no build step).",
+  "description": "Shared generic helpers for Dodd services: repo-root resolution, parameterized SQLite open. Consumed as TS source via tsx (no build step).",
   "exports": {
     "./actions": "./src/actions.ts",
     "./content-model": "./src/content-model.mjs",

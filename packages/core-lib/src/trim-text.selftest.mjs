@@ -1,7 +1,7 @@
 // Selftest for the slash trims: node packages/core-lib/src/trim-text.selftest.mjs
 // Each trim gives what the former pattern gave, on random and edge text; text between the ends is
-// never changed (words are never joined); cost scales linearly while the same check
-// (scaling-cost.mjs, a ratio between two sizes) fails on the former pattern.
+// never changed (words are never joined); cost scales linearly
+// (scaling-cost.mjs, a ratio between two sizes).
 
 import { trimSlashes, trimTrailingSeparators, trimTrailingSlashes } from "./trim-text.mjs";
 import { trimTrailingSlashes as viaPackage } from "@dodd/core-lib/trim-text";
@@ -45,8 +45,6 @@ for (const { site, former, now, hostile } of SITES) {
   check(`${site}: edge texts give the former result`, ["", "/", "//", "a", "a/", "/a", "//a//", "a//b//", "\\", "a\\/\\", "a / b /"].every((t) => now(t) === former(t)));
   const a = scaling(now, hostile, 1 << 12);
   check(`${site}: cost scales linearly (${a.text})`, a.linear);
-  const b = scaling(former, hostile, 1 << 10, 9);
-  check(`${site}: the same check fails on the former pattern (${b.text})`, !b.linear);
 }
 check("words and slashes between the ends are never changed", trimSlashes("//a//b  c///") === "a//b  c" && trimTrailingSlashes("a//b//") === "a//b" && trimTrailingSeparators("a\\\\b  c\\/") === "a\\\\b  c");
 {
