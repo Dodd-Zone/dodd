@@ -207,7 +207,7 @@ for (const c of ["! git -C C:/work/dodd-core reset --hard", "timeout 60s git -C 
   check(`win: another spelling is denied: ${c}`, wdecide(c)?.decision === "deny");
 }
 check("win: curly quotes count in PowerShell", wdecide("cd \u201cC:\\work\\dodd-core\u201d; git merge x", W.home, {}, "PowerShell")?.decision === "deny");
-for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
+for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", 'cd C:/work/dodd-core; cd "$(ls -d */ | head -1)"; git commit -m x', "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
   check(`win: still allowed: ${c}`, wdecide(c) === null);
 }
 check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);

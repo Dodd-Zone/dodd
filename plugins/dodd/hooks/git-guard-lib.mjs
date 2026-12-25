@@ -379,7 +379,7 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       const targets = words.slice(1).filter((a) => a === "-" || !a.startsWith("-"));
       // cmd writes `cd /d <folder>`. Behind a wildcard the folder isn't known; the one that holds it is judged.
       const named = (/^\/{1,2}d$/i.test(targets[0]) ? targets[1] : null) ?? targets[0] ?? null;
-      const target = named && /[*?[]/.test(named) ? named.replace(/[^\\/]*[*?[][^]*$/, "") || "." : named;
+      const target = named && /[*?[]/.test(named) && !/[$`]/.test(named) ? named.replace(/[^\\/]*[*?[][^]*$/, "") || "." : named;
       const before = dir;
       let next;
       if (target === null) next = home;
