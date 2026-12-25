@@ -495,9 +495,6 @@ export function readTrashedNotes(contentDir: string): { notes: TrashedNote[]; sk
   return { notes: notes.sort((a, b) => b.deleted.localeCompare(a.deleted)), skipped };
 }
 
-/** Every readable note in the trash (see readTrashedNotes for the ones skipped). */
-export const trashedNotes = (contentDir: string): TrashedNote[] => readTrashedNotes(contentDir).notes;
-
 /** Put a trashed note back where it was: into the inbox, or among the archived ones. Returns its id there. */
 export function restoreNote(contentDir: string, trashedId: string): string {
   const m = NOTE_ID.exec(trashedId);

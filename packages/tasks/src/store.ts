@@ -133,10 +133,6 @@ function decorate(t: Task, s: TaskSettings): Task {
 
 /** A file on disk -> a Task. Tolerant: hand-edited values that do not fit the
  *  schema are shown as they are rather than hiding the task. */
-export function taskFromText(text: string, relPath: string, fallbackId: string, settings: TaskSettings = DEFAULT_SETTINGS): Task {
-  return taskFromDoc(splitFrontmatter(text), relPath, fallbackId, settings);
-}
-
 function taskFromDoc({ data, body }: SplitDoc, relPath: string, fallbackId: string, settings: TaskSettings): Task {
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) if (!KNOWN.has(k)) extra[k] = v;
