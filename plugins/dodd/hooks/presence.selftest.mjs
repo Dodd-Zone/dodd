@@ -173,7 +173,7 @@ try {
   fs.mkdirSync(path.join(stA, "run"), { recursive: true });
   fs.writeFileSync(path.join(stA, "run", "dashboard-owner.json"), JSON.stringify({ port }));
   const both = JSON.stringify(hook(wsA, "session-start", { session_id: S2, cwd: wt, source: "startup" }).out ?? "");
-  check("the line stands before the other session's, so it is not the one that falls out when the room is short", both.includes(OFF) && both.indexOf(OFF) < both.indexOf("also on"), both);
+  check("the line has its own block before the lessons, so it doesn't fall out when the room is short", both.includes(OFF) && both.indexOf(OFF) < both.indexOf("Dodd lessons (") && both.indexOf("Dodd lessons (") < both.indexOf("also on"), both);
   check("the command names the workspace", JSON.parse(said("lessons-hook.mjs")).hookSpecificOutput.additionalContext.includes(`--ws "${wsO}"`));
   const record = (fields) => fs.writeFileSync(path.join(run, "dashboard-owner.json"), JSON.stringify({ port, ...fields }));
   record({ owner: { pid: process.pid } });
