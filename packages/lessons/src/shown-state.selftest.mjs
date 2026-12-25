@@ -351,28 +351,30 @@ try {
   check("a lock that was made and not filled goes again, also when closing it fails, and one of somebody else stays", () => {
     const w = workspace(), lock = path.join(w.ws, ".dodd", "proposals", "queue.json.lock"), list = path.join(w.ws, ".dodd", "proposals", "queue.json");
     const before = fs.readFileSync(list, "utf8"), { openSync, writeFileSync, closeSync } = fs;
-    const full = (call) => { throw Object.assign(new Error(`ENOSPC: no space left on device, ${call}`), { code: "ENOSPC", syscall: call }); };
+    const full = (code, call) => { throw Object.assign(new Error(`${code}: refused, ${call}`), { code, syscall: call }); };
     /** The system makes the lock and refuses its content, or refuses to close it. `meanwhile`: what happens in between. */
-    const trying = (refuse, meanwhile = () => {}) => {
-      let made;
-      fs.openSync = (file, ...how) => { const fd = openSync(file, ...how); if (file === lock) made = fd; return fd; };
+    const trying = (refuse, code = "ENOSPC", meanwhile = () => {}) => {
+      let made, times = 0;
+      fs.openSync = (file, ...how) => { const fd = openSync(file, ...how); if (file === lock) { made = fd; times += 1; } return fd; };
       fs.writeFileSync = (file, data, how) => {
         if (refuse !== "write" || (file !== lock && file !== made)) return writeFileSync(file, data, how);
         if (file === lock) writeFileSync(file, "", how);
         meanwhile();
-        full("write");
+        full(code, "write");
       };
-      fs.closeSync = (fd) => { closeSync(fd); if (refuse !== "write" && fd === made) { made = undefined; full("close"); } };
-      try { assert.throws(() => rejectProposal(w.ws, "p", "", { waitMs: 30 }), { code: "ENOSPC" }); }
+      fs.closeSync = (fd) => { closeSync(fd); if (refuse !== "write" && fd === made) { made = undefined; full(code, "close"); } };
+      try { assert.throws(() => rejectProposal(w.ws, "p", "", { waitMs: 300 }), { code }); }
       finally { Object.assign(fs, { openSync, writeFileSync, closeSync }); }
+      return times;
     };
-    trying("write");
-    assert.equal(fs.existsSync(lock), false, "its content was refused");
-    trying("close");
-    assert.equal(fs.existsSync(lock), false, "closing it was refused");
+    // EACCES and EPERM mean "somebody holds it" only where the lock can't be made.
+    for (const code of ["ENOSPC", "EACCES", "EPERM"]) for (const call of ["write", "close"]) {
+      assert.equal(trying(call, code), 1, `${code} of ${call} is said at once`);
+      assert.equal(fs.existsSync(lock), false, `${code} of ${call}: nothing is left`);
+    }
     assert.equal(fs.readFileSync(list, "utf8"), before);
     // Somebody took it away by hand in that moment, and another writer has made a lock of its own.
-    trying("write", () => { fs.renameSync(lock, `${lock}.gone`); writeFileSync(lock, "theirs"); });
+    trying("write", "ENOSPC", () => { fs.renameSync(lock, `${lock}.gone`); writeFileSync(lock, "theirs"); });
     assert.equal(fs.readFileSync(lock, "utf8"), "theirs");
     fs.rmSync(lock);
     rejectProposal(w.ws, "p");
