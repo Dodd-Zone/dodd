@@ -42,7 +42,10 @@ packages/view-kit/       the plain script and stylesheet inlined into sandboxed 
 packages/ui/             component library foundation: design tokens, a vendored Tabler icon subset, the status glyphs and the action components, shared by the dashboard (React) and the View Kit (plain HTML); TS source, committed generated files (packages/ui/README.md)
 packages/roadmaps/       dynamic roadmaps (content/roadmaps/) joined with tasks, presence, and decisions
 packages/lessons/        lessons, the lesson queue, session-log checks, knowledge health, sources (plain ESM; docs/lessons.md)
-modules/                 core modules: briefing, github, inbound, dodd-improve, notify, upstream-watch
+packages/activation/     owner-approved workspace skills, checks and project app code (docs/activation.md)
+packages/content-index/  full-text index over workspace content
+packages/project-context/ scoped project knowledge reads and updates (docs/project-context.md)
+modules/                 core modules: dodd-improve, updates
 plugins/dodd/          Claude Code plugin: dodd:* skills, the dodd:admin agent, the lesson hooks and the git guard (hooks/)
 .claude-plugin/          marketplace that serves plugins/dodd
 templates/workspace/     a new workspace's starting files
@@ -100,11 +103,11 @@ readiness probe uses `?scope=web`, which skips the MCP request.
 Doctor warns when a supervised scheduler is on standby and the lease has no live
 owner, or when the lease record is unreadable.
 
-There is no separate daemon and no OS scheduler entry. Jobs fire only while the
+There is no OS scheduler entry. Jobs fire only while the
 dashboard is running. Missed fires are caught up on the next start ([jobs.md](jobs.md)).
 
-**The health widget** is another process the dashboard starts. On Windows,
-The dashboard runs installed modules' optional startup extensions. The Windows widget pack starts its own hidden process from that hook.
+**The health widget** (Windows) is another process: the dashboard runs installed modules'
+optional startup extensions, and the widget pack starts its own hidden process from that hook.
 
 **Job runs** are child processes of the dashboard:
 - `node <script>` for node jobs;

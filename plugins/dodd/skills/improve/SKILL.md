@@ -77,7 +77,7 @@ For older sessions that pre-date the three-artifact convention (have `summary.md
 
 Reusable knowledge lives in **lessons** (`content/vault/lessons/<id>/README.md`, see `docs/lessons.md` in the core). The `dodd` plugin hooks inject them into sessions automatically. Promotion means a lesson, not a new row in a README or a memory file. The machinery does the mechanical part; this step does the judgment it can't.
 
-**Read the loop's state first** (`<core>` is the core checkout: `DODD_CORE` in the workspace `start.bat`):
+**Read the loop's state first** (`<core>` is the core checkout: the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder):
 
 - `node <core>/ops/scripts/lessons.mjs intake`, then `node <core>/ops/scripts/lessons.mjs queue`: candidates already queued from session logs, reports and new memories.
 - `node <core>/ops/scripts/lessons.mjs escalations`: lessons whose problem came back, and the proposed next rung.
