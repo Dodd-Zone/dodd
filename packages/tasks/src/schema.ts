@@ -9,22 +9,17 @@
 import { z } from "zod";
 import { dateProblem } from "./derive.ts";
 
-/** The built-in statuses and priorities: what a workspace without
+/** The built-in statuses: what a workspace without
  *  content/tasks/settings.yaml uses. The ones in use come from the settings
  *  (settings.ts); the store checks a value against them. */
 export const STATUSES = ["todo", "doing", "waiting", "blocked", "done", "dropped"] as const;
 export const OWNERS = ["me", "ai"] as const;
-export const PRIORITIES = ["p1", "p2", "p3"] as const;
 
 /** A status id from the settings (the built-in ones are STATUSES). */
 export type TaskStatus = string;
 export type TaskOwner = (typeof OWNERS)[number];
-/** A priority id from the settings (the built-in ones are PRIORITIES). */
+/** A priority id from the settings. */
 export type TaskPriority = string;
-
-/** The built-in statuses that count as finished. With settings, a status is
- *  finished when its category is "closed" (derive.ts isOpen). */
-export const CLOSED: readonly TaskStatus[] = ["done", "dropped"];
 
 const statusId = z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/, "a status id from the task settings");
 const priorityId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,15}$/, "a priority id from the task settings");

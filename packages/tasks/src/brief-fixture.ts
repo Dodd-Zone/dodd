@@ -1,7 +1,6 @@
 // A synthetic busy day for the snapshot brief: far more of everything than the
 // brief can show, so a formatter that cuts from the end loses Jobs, Sessions and
-// Active missions. Generic names only; used by the self-tests and by
-// `pnpm --filter @dodd/tasks run brief:busy` to print the same input's output.
+// Active missions. Generic names only; used by the self-tests.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

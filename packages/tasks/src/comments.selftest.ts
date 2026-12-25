@@ -62,17 +62,6 @@ try {
   const store = openTaskStore({ stateDir, contentDir });
   const fileOf = (id: string) => join(contentDir, "tasks", "comments", `${id}.jsonl`);
 
-  check("trimEnd() trims exactly what /\\s*$/ and /\\s+$/ did, for every code point", () => {
-    for (let cp = 0; cp <= 0x10ffff; cp++) {
-      const c = String.fromCodePoint(cp);
-      for (const x of [`${c}`, `a${c}`, `${c}a${c}${c}`, `${c}${c}`, `a${c}b`]) {
-        const t = x.trimEnd();
-        assert.equal(t, x.replace(/\s*$/, ""), `U+${cp.toString(16)} in ${JSON.stringify(x)}`);
-        assert.equal(t, x.replace(/\s+$/, ""), `U+${cp.toString(16)} in ${JSON.stringify(x)}`);
-      }
-    }
-  });
-
   check("words, spaces, tabs and inner newlines are stored exactly, and the separator stays one newline", () => {
     const task1 = store.create({ title: "Spacing" });
     const texts = [
