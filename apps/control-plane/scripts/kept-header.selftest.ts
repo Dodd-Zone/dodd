@@ -60,6 +60,23 @@ test("a worker that loses its harness leaves the rest of the header alone", asyn
   assert.equal(read(FILE).replace(/updated: .*/, `updated: ${STAMP}`), task("worker:\n  session: b\n# ask Ann first\nversion: 1.10\n", "Notes\n"));
 });
 
+test("a second session on a task leaves the rest of its header alone", async () => {
+  const { taskStore } = await import("../lib/data/tasks");
+  const own = "version: 1.10\n# ask Ann first\nphone: 0105551234\n";
+  put(FILE, task("", "Notes\n").replace(/\n---\n\n/, `\n${own}---\n\n`));
+  taskStore().linkSession("T-0001", "s-1"); // the list stands last now, and the next one adds an item and a property there
+  taskStore().linkSession("T-0001", "s-2", { harness: "codex" });
+  assert.ok(read(FILE).includes(`\n${own}sessions:\n  - s-1\n  - s-2\nworker:\n`), read(FILE));
+});
+
+test("a value that another line points to can be changed, and the file can still be read", async () => {
+  const { taskStore } = await import("../lib/data/tasks");
+  put(FILE, task("was: *s\n", "Notes\n").replace("status: todo", "status: &s todo"));
+  taskStore().update("T-0001", { status: "doing" });
+  assert.equal(taskStore().get("T-0001")!.status, "doing");
+  assert.match(read(FILE), /^was: todo$/m);
+});
+
 test("a note's own fields stay as they were written", async () => {
   const { PATCH } = await import("../app/api/inbox/note/route");
   const { POST: archive } = await import("../app/api/inbox/archive/route");
@@ -106,4 +123,9 @@ test("a link to a heading follows the renamed note", async () => {
   (await import("../lib/links")).invalidateLinkCache();
   assert.deepEqual((await json(await PATCH(send("PATCH", { id: "inbox/plan.md", name: "budget" })))).relinked, ["missions/a/README.md"]);
   assert.match(read("missions/a/README.md"), /\(\.\.\/\.\.\/inbox\/budget\.md#costs\)/);
+  put("inbox/C#.md", "---\ntitle: Sharp\n---\nx\n");
+  put("missions/a/README.md", "---\ntitle: A\nstatus: active\n---\n[a](../../inbox/C#.md) [b](../../inbox/C#.md#costs)\n");
+  (await import("../lib/links")).invalidateLinkCache();
+  await PATCH(send("PATCH", { id: "inbox/C#.md", name: "sharp" }));
+  assert.match(read("missions/a/README.md"), /\[a\]\(\.\.\/\.\.\/inbox\/sharp\.md\) \[b\]\(\.\.\/\.\.\/inbox\/sharp\.md#costs\)/);
 });

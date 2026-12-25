@@ -45,12 +45,15 @@ export function relinkDocuments(
       const shown = label ?? (idForms.has(key) ? "" : `|${target.trim()}`);
       return `[[${newBase}${shown}]]`;
     });
-    next = next.replace(/(\]\()([^)\s#]+)(#[^)\s]*)?(\s+"[^"]*")?\)/g, (whole, open: string, link: string, heading = "", title = "") => {
+    next = next.replace(/(\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (whole, open: string, address: string, title = "") => {
       const norm = (p: string) => path.posix.normalize(p.replace(/^\.\//, ""));
-      const abs = link.startsWith("/") ? norm(link.slice(1)) : norm(dir === "." ? link : `${dir}/${link}`);
-      if (norm(link) !== move.oldId && abs !== move.oldId) return whole;
-      const rel = norm(link) === move.oldId ? move.newId : path.posix.relative(dir, move.newId);
-      return `${open}${rel}${heading}${title})`;
+      for (const link of [address, address.replace(/#[^#]*$/, "")]) { // as it is written (C#.md), then without its heading
+        const abs = link.startsWith("/") ? norm(link.slice(1)) : norm(dir === "." ? link : `${dir}/${link}`);
+        if (norm(link) !== move.oldId && abs !== move.oldId) continue;
+        const rel = norm(link) === move.oldId ? move.newId : path.posix.relative(dir, move.newId);
+        return `${open}${rel}${address.slice(link.length)}${title})`;
+      }
+      return whole;
     });
     if (next !== raw) {
       readToWrite(file); // one that would lose letters stays, and is named
