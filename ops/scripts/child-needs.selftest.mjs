@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+// Where Dodd looks for the names a program needs (packages/core-lib/src/child-needs.mjs): in every place that names
+// really come from, so that a setup that worked goes on working. Names and values here are made up.
+//   node ops/scripts/child-needs.selftest.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { andNames, childEnv, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, settingsNotes, spawnSync, WITHHELD } from '../../packages/core-lib/src/child-process.mjs';
+import { programNeeds } from '../../packages/core-lib/src/child-needs.mjs';
+import { moduleSources, rootsIn } from '../../packages/core-lib/src/module-roots.mjs';
+
+const WINDOWS = process.platform === 'win32';
+let failed = 0;
+const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${!ok ? `  (${typeof detail === 'string' ? detail : JSON.stringify(detail)})` : ''}`); };
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(process.env.DODD_TEST_TMP || os.tmpdir(), 'dodd-child-needs-')));
+const at = (rel) => path.join(tmp, rel);
+const slash = (file) => file.replace(/\\/g, '/');
+const write = (rel, text) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), text); return at(rel); };
+const link = (target, rel, type) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.symlinkSync(target, at(rel), type); };
+const module = (rel, name, declares = '') => write(`${rel}/${name}/dodd.module.yaml`, `name: ${name}\n${declares}`);
+const requires = (...names) => `requires:\n  secrets: [${names.join(', ')}]\n`;
+const env = (...names) => ({ PATH: process.env.PATH, HOME: at('home'), USERPROFILE: at('home'), GIT_CONFIG_NOSYSTEM: '1', ...Object.fromEntries(names.map((n) => [n, 'made-up-value'])) });
+/** The names an answer hands over, those that are open marked with "?". */
+const said = (needs) => [...needs.names, ...needs.open.map((n) => `${n}?`)].sort().join();
+const installed = (ws, ...names) => installedNeeds(at(ws), null, { env: env(...names) });
+const program = (name, names, more = {}, cwd = at('work')) => programNeeds([name], names, { env: { ...env(...names), ...more }, cwd });
+
+for (const k of Object.keys(process.env)) if (holdsSecret(k, process.env[k]) || /^(DODD|JARVIS|CLAUDE|CODEX|AGY|GEMINI|ANTIGRAVITY|XDG|GIT|NPM_CONFIG)_/i.test(k)) delete process.env[k];
+Object.assign(process.env, { HOME: at('home'), USERPROFILE: at('home'), GIT_CONFIG_NOSYSTEM: '1' });
+fs.mkdirSync(at('home'));
+fs.mkdirSync(at('work'));
+
+try {
+  // ---- the module folders are the ones that discovery loads ----
+  const { parse } = createRequire(new URL('../../packages/core-lib/src/module-roots.mjs', import.meta.url))('yaml');
+  const FORMS = {
+    'an indented list': 'moduleRoots:\n  - one/modules\n  - two/modules\n',
+    'a list in the first column': 'moduleRoots:\n- one/modules\n- two/modules\njobs: {}\n',
+    'a list on one line': 'moduleRoots: [one/modules, two/modules]\n',
+    'one line, quoted': "moduleRoots: ['one/modules', \"two/modules\"] # both\n",
+    'one list over lines': 'moduleRoots: [\n  one/modules,\n  "two/modules",\n]\nscheduler: {}\n',
+    'quoted entries and remarks': "# roots\n\"moduleRoots\": # here\n\n  # first\n  - 'one/modules' # a\n  - \"two/modules\"\n",
+  };
+  module('forms/one/modules', 'first', requires('FX_FIRST_TOKEN'));
+  module('forms/two/modules', 'second', requires('FX_SECOND_TOKEN'));
+  for (const [form, text] of Object.entries(FORMS)) {
+    write('forms/dodd.config.yaml', text);
+    check(`moduleRoots as ${form}: the simple reader reads what the yaml package reads`, JSON.stringify(rootsIn(text)) === JSON.stringify(parse(text).moduleRoots), rootsIn(text));
+    const found = said(installed('forms', 'FX_FIRST_TOKEN', 'FX_SECOND_TOKEN', 'STRAY_API_TOKEN'));
+    check(`moduleRoots as ${form}: declared names arrive, no other`, found === 'FX_FIRST_TOKEN,FX_SECOND_TOKEN', found);
+  }
+  check('a configuration without moduleRoots, or with an empty one, has none', [rootsIn('jobs: {}\n'), rootsIn('moduleRoots: []\n'), rootsIn('moduleRoots:\njobs: {}\n'), rootsIn('# moduleRoots: [x]\n')].every((r) => r?.length === 0));
+  for (const text of ['moduleRoots: &roots [one/modules]\n', '{ moduleRoots: [one/modules] }\n', 'moduleRoots:\n  - |\n    one/modules\n', 'moduleRoots: one/modules\n']) check(`the simple reader says that it can't: ${JSON.stringify(text)}`, rootsIn(text) === null, rootsIn(text));
+  write('forms/dodd.config.yaml', 'moduleRoots: &roots [one/modules]\n');
+  check('before an install an unknown form is a reason', /can't be understood before the packages are installed/.test(moduleSources(at('forms'), null, { reader: null }).unsure.join()) && moduleSources(at('forms'), null).unsure.length === 0);
+
+  // ---- links, and scripts outside their module ----
+  module('elsewhere/pack/modules', 'linked', requires('FX_LINKED_TOKEN'));
+  write('elsewhere/pack/lib/shared.py', 'os.environ["FX_SHARED_TOKEN"]\n');
+  write('links/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  module('links/modules', 'plain');
+  link(at('elsewhere/pack/modules/linked'), 'links/modules/linked', 'junction');
+  link(at('links/modules/plain'), 'links/modules/plain/loop', 'junction');
+  let found = said(installed('links', 'FX_LINKED_TOKEN', 'STRAY_API_TOKEN'));
+  check('a linked module folder counts, and a loop ends', found === 'FX_LINKED_TOKEN', found);
+  write('elsewhere/pack/package.json', '{}');
+  found = said(installed('links', 'FX_SHARED_TOKEN', 'STRAY_API_TOKEN'));
+  check('so do the files of the pack that a linked module lies in', found === 'FX_SHARED_TOKEN', found);
+  found = said(moduleNeeds(at('links/modules/linked'), { env: env('FX_SHARED_TOKEN', 'STRAY_API_TOKEN') }));
+  check('and for its own job', found === 'FX_SHARED_TOKEN', found);
+  write('elsewhere/scripts/data.cjs', 'process.env.FX_FOLDER_TOKEN;\n');
+  link(at('elsewhere/scripts'), 'links/modules/plain/scripts', 'junction');
+  found = said(installed('links', 'FX_FOLDER_TOKEN', 'STRAY_API_TOKEN'));
+  check('a linked folder inside a module', found === 'FX_FOLDER_TOKEN', found);
+  write('elsewhere/run.cjs', 'process.env.FX_FILE_TOKEN;\n');
+  let links = true;
+  try { link(at('elsewhere/run.cjs'), 'links/modules/plain/jobs/one/run.cjs', 'file'); } catch (e) { links = false; console.log(`skip a linked file: this account may not create one (${e.code})`); }
+  if (links) { found = said(installed('links', 'FX_FILE_TOKEN', 'STRAY_API_TOKEN')); check('a linked script', found === 'FX_FILE_TOKEN', found); }
+  write('outside/run.mjs', "import './lib/deep.mjs';\nprocess.env.FX_OUTSIDE_TOKEN;\n");
+  write('outside/lib/deep.mjs', 'process.env.FX_DEEP_TOKEN;\n');
+  write('links/modules/plain/jobs/two/config.yaml', 'name: two\nexec: { command: node, args: [../outside/run.mjs], base: job, cwd: ../../../.. }\n');
+  found = said(installed('links', 'FX_OUTSIDE_TOKEN', 'FX_DEEP_TOKEN', 'STRAY_API_TOKEN'));
+  check("a job's script outside its module, and what that loads", found === 'FX_DEEP_TOKEN,FX_OUTSIDE_TOKEN', found);
+  write('links/modules/plain/jobs/three/run.mjs', "import '../../../../../outside/other.mjs';\n");
+  write('outside/other.mjs', 'process.env.FX_IMPORTED_TOKEN;\n');
+  found = said(installed('links', 'FX_IMPORTED_TOKEN', 'STRAY_API_TOKEN'));
+  check('a file that is only imported from outside the module', found === 'FX_IMPORTED_TOKEN', found);
+
+  // ---- declared and configured names first, then the files up to a limit ----
+  write('many/dodd.config.yaml', 'moduleRoots: [../big/modules, ../small/modules]\njobs:\n  one: { secrets: [FX_LISTED_TOKEN] }\n');
+  write('many/.dodd/machine.yaml', 'providers:\n  http:\n    deploy: { kind: trigger, headers: { Authorization: { env: FX_DEPLOY_TOKEN } } }\n');
+  write('big/dodd.pack.yaml', 'id: big\n');
+  module('big/modules', 'heavy');
+  fs.mkdirSync(at('big/modules/heavy/data'));
+  for (let i = 0; i < 5001; i++) fs.writeFileSync(at(`big/modules/heavy/data/${i}.txt`), '');
+  write('small/dodd.pack.yaml', `id: small\n${requires('FX_PACK_TOKEN')}`);
+  module('small/modules', 'light', requires('FX_KEYED_TOKEN'));
+  write('small/modules/light/run.mjs', 'process.env.FX_USED_TOKEN;\n');
+  const heavy = installed('many', 'FX_LISTED_TOKEN', 'FX_DEPLOY_TOKEN', 'FX_KEYED_TOKEN', 'FX_PACK_TOKEN', 'FX_USED_TOKEN', 'STRAY_API_TOKEN');
+  check('behind a pack with more files than the limit: what is declared, listed, set for a feed or used by the next pack', heavy.names.sort().join() === 'FX_DEPLOY_TOKEN,FX_KEYED_TOKEN,FX_LISTED_TOKEN,FX_PACK_TOKEN,FX_USED_TOKEN', heavy);
+  check('the limit is a reason to hand on the rest, and it is said', heavy.open.join() === 'STRAY_API_TOKEN' && /big.* holds more than 5000 files/.test(heavy.why.join()), heavy);
+  fs.rmSync(at('big/modules/heavy/data'), { recursive: true });
+  found = said(installed('many', 'FX_DEPLOY_TOKEN', 'STRAY_API_TOKEN'));
+  check('the headers of a feed or trigger in .dodd/machine.yaml', found === 'FX_DEPLOY_TOKEN', found);
+  check('for the updater and the launch adapter too', 'FX_DEPLOY_TOKEN' in restartEnv(at('many'), null, env('FX_DEPLOY_TOKEN', 'STRAY_API_TOKEN')) && restartEnv(at('many'), null, env('STRAY_API_TOKEN'))[WITHHELD] === 'STRAY_API_TOKEN');
+
+  // ---- git's settings ----
+  const helper = (name) => `[credential]\n\thelper = "!f() { echo username=me; echo password=$${name}; }; f"\n`;
+  write('home/.gitconfig', '[user]\n\tname = me\n[include]\n\tpath = more/work.inc\n[includeIf "gitdir:~/w/"]\n\tpath = "~/more/if.inc"\n[core]\n\thooksPath = ~/hooks\n');
+  write('home/more/work.inc', '[include]\n\tpath = deeper/work.inc\n');
+  write('home/more/deeper/work.inc', helper('FX_WORK_TOKEN'));
+  write('home/more/if.inc', helper('FX_IF_TOKEN'));
+  write('home/hooks/pre-push', '#!/bin/sh\necho "$FX_HOOK_TOKEN"\n');
+  write('home/bin/cred.sh', '#!/bin/sh\necho "password=$FX_SCRIPT_TOKEN"\n');
+  found = said(program('git', ['FX_WORK_TOKEN', 'FX_IF_TOKEN', 'FX_HOOK_TOKEN', 'STRAY_API_TOKEN']));
+  check('git: include, includeIf and hooks', found === 'FX_HOOK_TOKEN,FX_IF_TOKEN,FX_WORK_TOKEN', found);
+  const settings = write('other.gitconfig', `${helper('FX_GLOBAL_TOKEN')}[credential "https://x.example"]\n\thelper = ~/bin/cred.sh\n`);
+  found = said(program('git', ['FX_GLOBAL_TOKEN', 'FX_SCRIPT_TOKEN', 'FX_WORK_TOKEN'], { GIT_CONFIG_GLOBAL: settings }));
+  check('git: the file of GIT_CONFIG_GLOBAL instead, and a script that it names', found === 'FX_GLOBAL_TOKEN,FX_SCRIPT_TOKEN', found);
+  write('repo/.git/config', helper('FX_REPO_TOKEN'));
+  write('repo/.git/worktrees/w/commondir', '../..\n');
+  write('repo/.git/HEAD', 'ref: refs/heads/main\n');
+  write('tree/.git', `gitdir: ${slash(at('repo/.git/worktrees/w'))}\n`);
+  fs.mkdirSync(at('repo/deep'));
+  check("git: the repository's own settings, from a folder in it and from a worktree", ['repo/deep', 'tree'].every((dir) => said(program('git', ['FX_REPO_TOKEN', 'STRAY_API_TOKEN'], {}, at(dir))) === 'FX_REPO_TOKEN'));
+  found = said(program('git', ['FX_ASK_TOKEN', 'STRAY_API_TOKEN'], { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '!echo password=$FX_ASK_TOKEN' }));
+  check('git: settings in the environment itself', found === 'FX_ASK_TOKEN', found);
+  // Really: git answers with the password, through a settings file that another one includes.
+  Object.assign(process.env, { FX_WORK_TOKEN: 'made-up-value', STRAY_API_TOKEN: 'made-up-value' });
+  const errors = [];
+  const error = console.error;
+  console.error = (line) => errors.push(line);
+  const fill = spawnSync('git', ['credential', 'fill'], { cwd: at('work'), encoding: 'utf8', input: 'protocol=https\nhost=x.example\n\n', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  check('git credential fill finds the password as before', /^password=made-up-value$/m.test(fill.stdout ?? ''), fill.stderr);
+  check('nothing is said about a program that ends well', errors.length === 0, errors);
+  spawnSync('git', ['no-such-command'], { cwd: at('work') });
+  spawnSync('git', ['no-such-command'], { cwd: at('work') });
+  spawnSync('git', ['-C', at('repo'), 'no-such-command'], { cwd: at('work'), env: { ...process.env, FX_REPO_TOKEN: 'other' } });
+  console.error = error;
+  check('a program that fails: what was kept back is said once, by name', errors.length === 1 && /not handed to git, which failed.*STRAY_API_TOKEN/.test(errors[0]) && !errors[0].includes('made-up-value'), errors);
+  process.env.FX_REPO_TOKEN = 'made-up-value';
+  const alias = spawnSync('git', ['-C', at('tree'), '-c', `alias.names=!node -p "'FX_REPO_TOKEN' in process.env"`, 'names'], { cwd: at('work'), encoding: 'utf8' });
+  delete process.env.FX_REPO_TOKEN;
+  delete process.env.FX_WORK_TOKEN;
+  delete process.env.STRAY_API_TOKEN;
+  check('git -C: the settings of that folder', alias.stdout?.trim() === 'true' || /dubious|not a git repository/.test(alias.stderr), alias.stderr);
+
+  // ---- pnpm, npm ----
+  const rc = write('other.npmrc', '//registry.example/:_authToken=${FX_USER_TOKEN}\n');
+  write('home/.npmrc', '//registry.example/:_authToken=${FX_HOME_TOKEN}\n');
+  write('project/.npmrc', '//registry.example/:_authToken=${FX_PROJECT_TOKEN}\n');
+  fs.mkdirSync(at('project/packages/a'), { recursive: true });
+  found = said(program('pnpm', ['FX_USER_TOKEN', 'FX_HOME_TOKEN', 'FX_PROJECT_TOKEN'], { npm_config_userconfig: rc }, at('project/packages/a')));
+  check('pnpm: the file of NPM_CONFIG_USERCONFIG instead, and the project above the folder', found === 'FX_PROJECT_TOKEN,FX_USER_TOKEN', found);
+
+  const asked = [];
+  const { statSync } = fs;
+  fs.statSync = (file, ...more) => { asked.push(String(file)); return statSync(file, ...more); };
+  write('registry/.npmrc', '//registry.example/a/:_authToken=x\n@me:registry=https://registry.example/a\nscript-shell=./shell.sh\n');
+  write('registry/.gitconfig', `[branch "a"]\n\tmerge = refs/heads/a\n[remote "origin"]\n\turl = //server/share/a.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[alias]\n\tx = !"${slash(at('registry/shell.sh'))}"\n`);
+  const there = { HOME: at('registry'), USERPROFILE: at('registry') };
+  for (const p of ['npm', 'git']) program(p, ['STRAY_API_TOKEN'], there, at('registry'));
+  fs.statSync = statSync;
+  check('an address, a branch or a share in a settings file is not looked for as a file', asked.some((f) => /shell\.sh$/.test(f)) && !asked.some((f) => /registry\.example|server|refs.heads/.test(f)), asked.filter((f) => /registry\.example|server|refs.heads/.test(f)));
+
+  // ---- each program's own home folder ----
+  for (const h of ['posix', 'profile']) {
+    write(`${h}/.claude.json`, `{"mcpServers":{"a":{"command":"node","args":["${slash(at(`${h}/server.js`))}"],"env":{"K":"\${FX_${h.toUpperCase()}_TOKEN}"}}}}`);
+    write(`${h}/server.js`, `process.env.FX_${h.toUpperCase()}_KEY;\n`);
+    write(`${h}/.codex/config.toml`, `env_key = "FX_${h.toUpperCase()}_TOKEN"\n`);
+    write(`${h}/.npmrc`, `x=\${FX_${h.toUpperCase()}_TOKEN}\n`);
+    write(`${h}/.gitconfig`, helper(`FX_${h.toUpperCase()}_PASSWORD`));
+  }
+  const homes = { HOME: at('posix'), USERPROFILE: at('profile') };
+  const mine = WINDOWS ? 'FX_PROFILE_TOKEN' : 'FX_POSIX_TOKEN';
+  check('HOME and USERPROFILE differ: each program takes its own', ['claude', 'codex', 'npm'].every((p) => said(program(p, ['FX_POSIX_TOKEN', 'FX_PROFILE_TOKEN'], homes)) === mine) && said(program('git', ['FX_POSIX_PASSWORD', 'FX_PROFILE_PASSWORD'], homes)) === 'FX_POSIX_PASSWORD');
+  found = said(program('claude', ['FX_POSIX_KEY', 'FX_PROFILE_KEY'], homes));
+  check('a script that a server is started with', found === (WINDOWS ? 'FX_PROFILE_KEY' : 'FX_POSIX_KEY'), found);
+
+  // ---- a module's script that calls a program, or loads a package that signs in by itself ----
+  write('home/.claude.json', '{"mcpServers":{"a":{"headers":{"Authorization":"Bearer ${SERVER_TOKEN}"}}},"history":["what is STRAY_API_TOKEN, and does wrangler know"]}');
+  write('home/.codex/config.toml', 'env_key = "GATEWAY_API_KEY"\n');
+  const calls = (name, script, ...names) => { module('calls', name); write(`calls/${name}/${script.startsWith('import ') || script.startsWith('from ') ? 'run.py' : 'run.mjs'}`, script); return said(moduleNeeds(at(`calls/${name}`), { env: env(...names, 'STRAY_API_TOKEN') })); };
+  found = [
+    calls('codex', "spawnSync('codex', ['exec']);\n", 'OPENAI_API_KEY', 'GATEWAY_API_KEY', 'SERVER_TOKEN'), calls('claude', "spawnSync('claude', ['-p']);\n", 'ANTHROPIC_API_KEY', 'SERVER_TOKEN', 'GATEWAY_API_KEY', 'CLOUDFLARE_API_TOKEN'),
+    calls('npm', "execSync('npm ci');\n", 'NPM_TOKEN', 'FX_HOME_TOKEN', 'SERVER_TOKEN'),
+  ].join(' | ');
+  check('a script that calls codex, claude or npm gets what their settings name too', found === 'GATEWAY_API_KEY,OPENAI_API_KEY | ANTHROPIC_API_KEY,SERVER_TOKEN | FX_HOME_TOKEN,NPM_TOKEN', found);
+  module('calls', 'service');
+  found = said(moduleNeeds(at('calls/service'), { env: env('NPM_TOKEN', 'FX_HOME_TOKEN', 'STRAY_API_TOKEN'), texts: ['npm ci'] }));
+  check("so does a service's prepare: npm ci", found === 'FX_HOME_TOKEN,NPM_TOKEN', found);
+  const KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'];
+  found = [
+    calls('sdk-js', "import Anthropic from '@anthropic-ai/sdk';\n".replace('import', 'const x = 1; import'), ...KEYS), calls('sdk-js2', 'const OpenAI = require("openai");\n', ...KEYS), calls('sdk-py', 'from anthropic import Anthropic\n', ...KEYS), calls('sdk-py2', 'import openai\n', ...KEYS),
+  ].join(' | ');
+  check('the packages of Anthropic and OpenAI, in JavaScript and Python', found === 'ANTHROPIC_API_KEY | OPENAI_API_KEY | ANTHROPIC_API_KEY | OPENAI_API_KEY', found);
+  write('calls/readme/README.md', 'Use git and gh to get it.\n');
+  module('calls', 'readme');
+  check('a readme that speaks of git is no call', said(moduleNeeds(at('calls/readme'), { env: env('GH_TOKEN') })) === '');
+
+  // ---- what can't be read is handed on, and said ----
+  write('damaged/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  write('damaged/modules/broken/dodd.module.yaml', 'name: broken\nrequires: { secrets: [FX_NAMED_TOKEN\n');
+  let open = installed('damaged', 'FX_NAMED_TOKEN', 'STRAY_API_TOKEN');
+  check('a damaged module file', said(open) === 'FX_NAMED_TOKEN,STRAY_API_TOKEN?' && /broken.*dodd\.module\.yaml can't be understood/.test(open.why.join()), open);
+  const made = childEnv({ env: { ...env('FX_NAMED_TOKEN', 'STRAY_API_TOKEN'), DODD_MCP_BRIDGE_TOKEN: 'made-up-value' }, needs: open });
+  check('its names go through with one line, the bridge credentials never', made.opened.join() === 'STRAY_API_TOKEN' && made.removed.length === 0 && !('DODD_MCP_BRIDGE_TOKEN' in made.env)
+    && settingsNotes('scheduler', made).length === 1 && /handed to scheduler although.*can't be understood: STRAY_API_TOKEN$/.test(settingsNotes('scheduler', made)[0]), settingsNotes('scheduler', made));
+  write('damaged/dodd.config.yaml', 'moduleRoots: [modules\njobs: {\n');
+  open = installed('damaged', 'STRAY_API_TOKEN');
+  check('a damaged dodd.config.yaml', said(open) === 'STRAY_API_TOKEN?' && /moduleRoots in .*dodd\.config\.yaml can't be understood/.test(open.why.join()), open);
+  check('for the MCP server too', said(packToolNeeds(at('damaged'), null, { env: env('STRAY_API_TOKEN') })) === 'STRAY_API_TOKEN?');
+  open = moduleNeeds(at('small/modules/light'), { env: env('FX_KEYED_TOKEN', 'STRAY_API_TOKEN'), unsure: ['the list is damaged'] });
+  check('a reason of the caller', said(open) === 'FX_KEYED_TOKEN,STRAY_API_TOKEN?' && open.why.join() === 'the list is damaged', open);
+  write('broken-home/.claude/settings.json', '{ "env": { ');
+  open = program('claude', ['STRAY_API_TOKEN'], { HOME: at('broken-home'), USERPROFILE: at('broken-home') });
+  check("a program's settings that can't be understood", said(open) === 'STRAY_API_TOKEN?' && /settings\.json can't be understood/.test(open.why.join()), open);
+  write('broken-home/.claude/settings.json', '{\n  // a remark\n  "env": {},\n}\n');
+  check('remarks and a last comma are no damage', said(program('claude', ['STRAY_API_TOKEN'], { HOME: at('broken-home'), USERPROFILE: at('broken-home') })) === '');
+  if (!WINDOWS && process.getuid() !== 0) {
+    fs.chmodSync(at('small/modules/light/run.mjs'), 0);
+    open = moduleNeeds(at('small/modules/light'), { env: env('FX_USED_TOKEN') });
+    fs.chmodSync(at('small/modules/light/run.mjs'), 0o600);
+    check('a file without the right to read it', said(open) === 'FX_USED_TOKEN?' && /run\.mjs can't be read \(EACCES\)/.test(open.why.join()), open);
+  }
+  fs.writeFileSync(write('calls/wide/run.ps1', ''), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('$env:FX_WIDE_TOKEN', 'utf16le')]));
+  module('calls', 'wide');
+  check('a script in UTF-16', said(moduleNeeds(at('calls/wide'), { env: env('FX_WIDE_TOKEN') })) === 'FX_WIDE_TOKEN');
+
+  // ---- names, and small things ----
+  const secret = ['ADMIN_TOKENS', 'STRIPE_KEY_LIVE', 'MY_CREDS', 'APP_JWT', 'SEED_PHRASE', 'SLACK_HOOK', 'DISCORD_HOOK_URL', 'OTEL_EXPORTER_OTLP_HEADERS', 'ANTHROPIC_CUSTOM_HEADERS', 'CALENDAR_SECRET_URL', 'VAULT_SECRET_ID'];
+  check('more names of secrets', secret.every((n) => holdsSecret(n)), secret.filter((n) => !holdsSecret(n)));
+  const AT = '@'; // apart, so that nothing here looks like an address of a person
+  const values = ['Authorization: Basic bWFkZTp1cA', `https://${'madeup'.repeat(3)}${AT}github.com/a/b`, 'jdbc:postgresql://db/x?user=a&password=made-up'];
+  check('secrets by their value', values.every((v) => holdsSecret('GIT_CONFIG_VALUE_0', v)), values.filter((v) => !holdsSecret('GIT_CONFIG_VALUE_0', v)));
+  const plain = ['MAX_THINKING_TOKENS', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'MAX_TOKENS', 'AWS_ACCESS_KEY_ID', 'AUTH_URL', 'CLIENT_ID', 'WEB_URL', 'HOOKS_PATH'];
+  check('ordinary names stay', plain.every((n) => !holdsSecret(n)) && !holdsSecret('ORIGIN', `https://me${AT}github.com/a/b`) && !holdsSecret('PAGE', 'https://x.example/?q=token'), plain.filter((n) => holdsSecret(n)));
+  check('a module that declares PATH or a proxy takes it from nobody', childEnv({ env: { Path: 'p', HTTPS_PROXY: 'x', FX_ACCOUNT: 'y' }, secret: ['PATH', 'HTTPS_PROXY', 'FX_ACCOUNT'] }).removed.join() === 'FX_ACCOUNT');
+  check('the program in a line with a path', programOf('git -C /a/b status') === 'git' && programOf('C:\\Program Files\\Git\\cmd\\git.exe') === 'git' && programOf('/usr/bin/gh') === 'gh' && programOf('C:/x/codex.cmd --version') === 'codex', programOf('git -C /a/b status'));
+  check('names beside an answer', andNames({ names: ['A'], open: ['B'], why: ['w'] }, ['C']).names.join() === 'A,C');
+} catch (e) {
+  check('selftest threw', false, e.stack ?? String(e));
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exitCode = failed ? 1 : 0;

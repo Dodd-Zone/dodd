@@ -33,7 +33,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, installedNeeds, spawn, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
-import { moduleRootsOf } from '../../packages/core-lib/src/module-roots.mjs';
 import { fileURLToPath } from 'node:url';
 import { askBackgroundStop, endRunner, runnerGone } from './lib/background.mjs';
 import { yamlLib } from './lib/migrations.mjs';
@@ -395,7 +394,7 @@ const commands = {
     console.log(`Staging dashboard: ${core} (${branch}) on ${L.stagingWs}`);
     for (const p of packs) console.log(`  pack: ${p.top} (${branchOf(p.top)})`);
     console.log(`  http://localhost:${port}   (no scheduler; Ctrl-C stops it)`);
-    const child = spawn(process.execPath, [next, 'dev', '-H', '127.0.0.1', '-p', String(port)], { cwd: app, env, needs: installedNeeds(moduleRootsOf(L.stagingWs, core), L.stagingWs), stdio: 'inherit' });
+    const child = spawn(process.execPath, [next, 'dev', '-H', '127.0.0.1', '-p', String(port)], { cwd: app, env, needs: installedNeeds(L.stagingWs, core), stdio: 'inherit' });
     const servingFile = path.join(L.stagingWs, SERVING_FILE);
     fs.mkdirSync(path.dirname(servingFile), { recursive: true });
     fs.writeFileSync(servingFile, JSON.stringify({ pid: process.pid, childPid: child.pid, core, workspace: L.stagingWs, branch, packs: packs.map((p) => p.top), port, startedAt: new Date().toISOString() }, null, 2) + '\n');

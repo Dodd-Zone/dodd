@@ -21,7 +21,7 @@ const suites = [
   'council-report.selftest.mjs',
   'ci-summary.selftest.mjs',
   'attach.selftest.mjs',
-  'child-process.selftest.mjs',
+  'child-needs.selftest.mjs', 'child-process.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',
   'agent-integration-shim.selftest.mjs',

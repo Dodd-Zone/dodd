@@ -26,7 +26,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import crypto from "node:crypto";
-import { childEnv as programEnv, spawn, WITHHELD } from "../../../packages/core-lib/src/child-process.mjs";
+import { childEnv as programEnv, settingsNotes, spawn, withWithheld } from "../../../packages/core-lib/src/child-process.mjs";
 import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { redactLocal } from "../../../packages/core-lib/src/redact-local.mjs";
 import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
@@ -362,11 +362,9 @@ export function createSupervisor(options) {
 
   /** The environment of a production role. What is taken out stands in its log, and the role learns the names for its own. */
   function roleEnv(r, plan) {
-    const { env, removed } = programEnv({ env: { ...plan.baseEnv, ...plan.env }, program: plan.program ?? "", needs: plan.needs?.() ?? [], cwd: plan.cwd, inherited: plan.baseEnv });
-    if (removed.length) note(r, `[supervisor] not handed to ${r.spec.name}, because nothing installed names them: ${removed.join(", ")}`);
-    const names = new Set([...(env[WITHHELD] ?? "").split(",").filter(Boolean), ...removed]);
-    if (names.size) env[WITHHELD] = [...names].join(",");
-    return env;
+    const made = programEnv({ env: { ...plan.baseEnv, ...plan.env }, program: plan.program ?? "", needs: plan.needs?.() ?? [], cwd: plan.cwd, inherited: plan.baseEnv });
+    for (const line of settingsNotes(r.spec.name, made, "nothing installed names them")) note(r, `[supervisor] ${line}`);
+    return withWithheld(made.env, made.removed);
   }
 
   function note(r, line, secrets = []) {

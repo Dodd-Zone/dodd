@@ -84,6 +84,12 @@ try {
   const agent = await run("agent");
   const kept = /Not handed to this job[^:]*: ([^.]*)\./.exec(agent.log)?.[1].split(", ") ?? MADE_UP;
   check("Claude job: its own names and those its configuration names", (windows ? MADE_UP.filter((n) => !kept.includes(n)).join() : agent.got) === "SERVER_TOKEN,ANTHROPIC_API_KEY", agent.got || agent.log);
+
+  // Damaged after the start: whether it lists a secret for this job can't be known.
+  write("ws/dodd.config.yaml", "moduleRoots: [modules]\njobs: {\n");
+  const unsure = await run("declared");
+  check("a damaged dodd.config.yaml: the job runs with every name, and its log says so", unsure.status === "success" && unsure.got === MADE_UP.join()
+    && /Handed to this job although nothing was found.*dodd\.config\.yaml can't be read.*STRAY_API_TOKEN/.test(unsure.log) && !unsure.log.includes("made-up-value"), unsure.got || unsure.log);
 } catch (e) {
   check("selftest threw", false, (e as Error).stack ?? String(e));
 } finally {

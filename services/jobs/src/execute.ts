@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { moduleNeeds, WITHHELD } from "@dodd/core-lib/child-process";
+import { andNames, moduleNeeds, WITHHELD, type Needs } from "@dodd/core-lib/child-process";
 import { loadWorkspaceConfig, MODULE_MANIFEST_FILE, type JobConfig } from "@dodd/job-config";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, INTERRUPTED_SCHEDULED_RUN, type RunStore, type Trigger } from "@dodd/run-state";
 import {
@@ -101,20 +101,21 @@ function stopReason(deps: ExecuteDeps, result: RunResult): string | null {
  * The names of variables this job needs, and those that other modules declare (docs/jobs.md, "What a job gets
  * from the environment"): what its module's files, its script and its settings name, and `jobs.<job>.secrets`.
  */
-function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { needs: string[]; secret: string[] } {
+function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { needs: Needs; secret: string[] } {
   const moduleDir = dirname(dirname(cfg.defDir));
   const base = cfg.exec?.base === "job" ? cfg.defDir : deps.repoRoot;
   const cwd = join(base, cfg.exec?.cwd ?? "");
-  const listed = deps.render
-    ? loadWorkspaceConfig(deps.render.workspaceRoot, deps.render.workspaceConfigPath).config.jobs?.[cfg.name]?.secrets ?? []
-    : [];
+  const workspace = deps.render ? loadWorkspaceConfig(deps.render.workspaceRoot, deps.render.workspaceConfigPath) : null;
   const secret = (deps.render?.modules ?? []).filter((m) => m.name !== cfg.module).flatMap((m) => m.manifest.requires?.secrets ?? []);
   const needs = moduleNeeds(existsSync(join(moduleDir, MODULE_MANIFEST_FILE)) ? moduleDir : cfg.defDir, {
     names: [...secret, ...(process.env[WITHHELD] ?? "").split(",").filter(Boolean)],
     files: (cfg.exec?.args ?? []).map((arg) => resolve(cwd, arg)).filter((file) => existsSync(file) && statSync(file).isFile()),
+    // Where the programs that the job calls look for their settings.
+    cwds: [...new Set([cwd, deps.workspaceRoot ?? deps.repoRoot])],
+    unsure: workspace?.error ? [`${workspace.path} can't be read, and it can list this job's secrets`] : [],
     texts: [moduleConfig, ...(cfg.exec ? [[cfg.exec.command, ...cfg.exec.args].map((a) => JSON.stringify(a)).join(" ")] : [])],
   });
-  return { needs: [...needs, ...listed], secret };
+  return { needs: andNames(needs, workspace?.config.jobs?.[cfg.name]?.secrets ?? []), secret };
 }
 
 /** The error prefix of a run whose preparation refused before anything was spawned (outcome "refused"). */

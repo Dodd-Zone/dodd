@@ -5,7 +5,14 @@ export interface ChildSettings {
   /** Which program it is, when the command does not say it: "claude", "codex", "gh", "dodd" (a script of the core). */
   program?: string;
   /** Names of variables the program needs besides its own. */
-  needs?: Iterable<string>;
+  needs?: Iterable<string> | Needs;
+}
+
+/** `names` were found; `open` are handed on too, because of `why`: a place that could name them can't be read. */
+export interface Needs {
+  names: string[];
+  open: string[];
+  why: string[];
 }
 
 type Sync = {
@@ -42,14 +49,25 @@ export function programOf(command: string): string;
 export interface ChildEnvOptions {
   env?: NodeJS.ProcessEnv;
   program?: string;
-  needs?: Iterable<string>;
+  needs?: Iterable<string> | Needs;
   secret?: Iterable<string>;
   cwd?: string;
   inherited?: NodeJS.ProcessEnv | null;
 }
-export function childEnv(options?: ChildEnvOptions): { env: NodeJS.ProcessEnv; removed: string[] };
+export interface ChildEnv {
+  env: NodeJS.ProcessEnv;
+  /** Names that were taken out. */
+  removed: string[];
+  /** Names that nothing asks for, handed on because of `why`. */
+  opened: string[];
+  why: string[];
+}
+export function childEnv(options?: ChildEnvOptions): ChildEnv;
+export function settingsNotes(who: string, made: Partial<ChildEnv>, because?: string): string[];
+export function withWithheld(env: NodeJS.ProcessEnv, removed: string[]): NodeJS.ProcessEnv;
+export function andNames(needs: Needs, names: string[]): Needs;
 export function wholeEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
-export function moduleNeeds(moduleDir: string, options?: { env?: NodeJS.ProcessEnv; names?: string[]; files?: string[]; texts?: string[] }): string[];
-export function installedNeeds(moduleRoots: string[], workspace: string, options?: { env?: NodeJS.ProcessEnv }): string[];
-export function restartEnv(moduleRoots: string[], workspace: string, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
-export function packToolNeeds(moduleRoots: string[], options?: { env?: NodeJS.ProcessEnv }): string[];
+export function moduleNeeds(moduleDir: string, options?: { env?: NodeJS.ProcessEnv; names?: string[]; files?: string[]; texts?: string[]; cwds?: string[]; unsure?: string[] }): Needs;
+export function installedNeeds(workspace: string, coreRoot?: string | null, options?: { env?: NodeJS.ProcessEnv }): Needs;
+export function restartEnv(workspace: string, coreRoot?: string | null, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+export function packToolNeeds(workspace: string, coreRoot?: string | null, options?: { env?: NodeJS.ProcessEnv }): Needs;

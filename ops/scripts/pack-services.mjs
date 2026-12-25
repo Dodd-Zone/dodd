@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { childEnv, moduleNeeds, spawn, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
+import { childEnv, moduleNeeds, settingsNotes, spawn, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
 import { parseSimpleYaml } from "../../packages/core-lib/src/models.mjs";
@@ -435,9 +435,9 @@ export function discoverServices({ ws, core = DEFAULT_CORE, port = 38472, proble
 
 /** What a service gets of this process's environment: the names its module uses. The rest is said by name. */
 function serviceEnv(service, extra = {}) {
-  const { env, removed } = childEnv({ env: { ...process.env, ...extra }, needs: moduleNeeds(service.dir, { texts: [service.check, service.prepare, service.start].filter(Boolean) }) });
-  if (removed.length) console.error(`[dodd] service '${service.id}': not handed on, because its module does not name them: ${removed.join(", ")}`);
-  return env;
+  const made = childEnv({ env: { ...process.env, ...extra }, inherited: process.env, needs: moduleNeeds(service.dir, { cwds: [service.cwd], texts: [service.check, service.prepare, service.start].filter(Boolean) }) });
+  for (const line of settingsNotes(`service '${service.id}'`, made, "its module does not name them")) console.error(`[dodd] ${line}`);
+  return made.env;
 }
 
 export function prepareServices(opts) {

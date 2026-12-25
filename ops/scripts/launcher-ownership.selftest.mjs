@@ -89,7 +89,7 @@ async function stop(ws, port, { ps1 = false } = {}) {
   });
 }
 function copyOwnership(root) {
-  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs']) write(path.join(root, file), source(file));
+  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/child-needs.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs']) write(path.join(root, file), source(file));
   if (!baseline) for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
   if (!baseline) for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
 }

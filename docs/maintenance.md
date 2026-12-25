@@ -51,6 +51,7 @@ pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
 pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action, status, label, number and chart components (packages/ui/README.md)
+node ops/scripts/child-needs.selftest.mjs       # where Dodd looks for the names a program needs: module folders, links, each program's settings
 node ops/scripts/child-process.selftest.mjs     # what a started program gets of the environment, and that every start uses the shared file
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)

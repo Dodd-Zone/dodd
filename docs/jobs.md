@@ -207,16 +207,19 @@ These come through:
 - **What the module declares** in `requires.secrets` of its `dodd.module.yaml`.
 - **What the module's files name.** A name that stands in a script, a prompt or the job's
   settings counts as declared, so an older module works unchanged. The files a pack shares
-  between its modules count too; another module's folder only when this one uses it.
+  between its modules count too, and so does a script outside the module that the job starts
+  or loads; another module's folder only when this one uses it.
 - **What the job's program needs.** A Claude job gets `ANTHROPIC_*` and `CLAUDE_*`, a Codex
   job `OPENAI_*` and `CODEX_*`, and both what their own configuration names, such as
-  `${SERVER_TOKEN}` in `.mcp.json`. A script that calls `git` or `gh` gets the sign-in of
-  GitHub (`GH_TOKEN`, `GITHUB_TOKEN`).
+  `${SERVER_TOKEN}` in `.mcp.json`. A script gets the same for each program it calls (`claude`,
+  `codex`, `npm`, `git`, `gh`), and for the usual packages of Anthropic, OpenAI, Google, AWS and
+  Cloudflare, which read their key themselves.
 - **What you list** under `jobs.<job>.secrets` in `dodd.config.yaml`. This is for the rare
   script that reads a name which stands nowhere in its module.
 
 The run's log says by name, never by value, what was kept back. If a job misses a key after
-an update, look there first. The dashboard and the scheduler get what any installed module
+an update, look there first. If Dodd could not read a place that can name a secret, such as
+a damaged `dodd.config.yaml`, the job gets the other names too, and the log says so. The dashboard and the scheduler get what any installed module
 names; for what they did not get, start Dodd again from its window after you installed the
 module that needs it.
 

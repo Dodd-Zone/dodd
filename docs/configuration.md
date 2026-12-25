@@ -371,14 +371,20 @@ A program that Dodd starts gets the environment without the secrets that are not
 
 | Program | Secrets it gets |
 | --- | --- |
-| dashboard, scheduler, updater | what an installed module names, and the names of the agent programs, git, gh and pnpm |
+| dashboard, scheduler, updater | what an installed module names, what `dodd.config.yaml` lists, what a feed or trigger in `.dodd/machine.yaml` uses, and the names of the agent programs, git, gh and pnpm |
 | MCP server | what a pack with tools declares; git's and gh's |
 | a job | [its own](jobs.md#what-a-job-gets-from-the-environment) |
 | a pack's service or dashboard extension | what its module names |
-| git, gh, pnpm | their sign-in, and what `.gitconfig` or `.npmrc` names |
+| git, gh, pnpm | their sign-in, and what their settings name: `.gitconfig` with its included files, the repository's own settings, hooks, `.npmrc` |
 | file manager, PowerShell, `ps` and the like | none |
 
-The role's log in `.dodd/logs` names what was kept back. A command you type yourself
+Dodd looks for these names in the module folders that it loads, links included, and in each
+program's own settings files. If one of these places can't be read or understood, or a pack
+holds more than 5000 files, Dodd can't know what is missing: then it hands the other names on
+too, and a line in the log says why. What a module declares in `requires.secrets` always counts.
+
+The role's log in `.dodd/logs` names what was kept back, and so does the window when git, gh
+or a script of Dodd fails. A command you type yourself
 (`dodd <pack command>`, a wrapped status line) runs in the environment of your shell.
 In the core, programs start through `packages/core-lib/src/child-process.mjs`;
 `ops/scripts/child-process.selftest.mjs` fails for a file that starts them another way.

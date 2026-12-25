@@ -659,7 +659,7 @@ function hook(name, ...args) {
   const dir = path.resolve(WS, configured ? configured.replace(/^~(?=\/)/, os.homedir()) : git(['rev-parse', '--git-path', 'hooks']).stdout.trim());
   const file = path.join(dir, name);
   try { fs.accessSync(file, fs.constants.X_OK); } catch { return { status: 0 }; } // Git skips a missing or non-executable hook
-  const r = spawnSync(file, args, { cwd: WS, env: isolated, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true });
+  const r = spawnSync(file, args, { program: 'git', cwd: WS, env: isolated, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true });
   return { ...r, status: r.status ?? 1, stderr: r.stderr || r.error?.message };
 }
 for (const [name, ...args] of [['pre-commit'], ['prepare-commit-msg', msgFile, 'message'], ['commit-msg', msgFile]]) {
