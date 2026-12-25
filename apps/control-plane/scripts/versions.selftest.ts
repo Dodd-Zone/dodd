@@ -130,7 +130,7 @@ test("the rows of the packs", () => {
   const rows = versionRows(s, states, [{ id: "worktrees", dir: "C:/x/b/tools", version: "0.4.0" }, { id: "notes", dir: "C:/x/packs/notes", version: "0.1.0" }], { "C:/x/b/tools": { pages: 1, jobs: 5, jobsOn: 3, jobsUnread: 0 }, "C:/x/packs/notes": { pages: 0, jobs: 0, jobsOn: 0, jobsUnread: 0 } }, NOW);
   assert.deepEqual(rows.map((r) => [r.id, r.installed, r.newest, r.state.label]), [
     ["core", "0.65.0", "0.65.0", "Up to date"],
-    ["github", "0.3.0", "0.4.0", "Up to date"],
+    ["github", "0.3.0", "0.4.0", "Not known"], // the check names 0.4.0 and its tags do not have it
     ["worktrees", "0.4.0", "0.4.0", "Up to date"],
     ["backups", "1.4.2", "1.5.0", "Off"],
     ["mail", "1.0.0", null, "Held"],
@@ -463,4 +463,22 @@ test("one Check now, and a repository that was not reached hides no other reason
   const failed = draw([], { id: 1, status: "failed", startedAt: ago(1), error: null });
   assert.ok(failed.includes("The last run of the release check failed."), failed);
   assert.ok(buttons(failed) === 1, failed);
+});
+
+test("the open row follows the run of the release check as the list does", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { CheckContext, VERSION } = await import("../components/versions/version-kind");
+  const row = versionRows(install({ lastCheck: check([repo("dodd-core", "0.65.0")]) }), [], [], {}, NOW)[0]!;
+  const head = (run: { status: string; startedAt: string } | null, running = false) => renderToStaticMarkup(h(CheckContext.Provider, { value: { run, running, checkedAt: ago(120), start: () => {} } }, VERSION.known!(row).status));
+  assert.ok(head(null).includes("Up to date"));
+  assert.ok(head({ status: "failed", startedAt: ago(1) }).includes("Not known"), head({ status: "failed", startedAt: ago(1) }));
+  assert.ok(head({ status: "running", startedAt: ago(0) }, true).includes("Checking"));
+  const once = afterCheck(row, { run: { status: "failed", startedAt: ago(1) }, running: false, checkedAt: ago(120) });
+  assert.ok(afterCheck(once, { run: { status: "failed", startedAt: ago(1) }, running: false, checkedAt: ago(120) }) === once, "the server and the page both apply it: the reason stands once");
+});
+
+test("a release that the check names and the tags here don't have leaves no \"Up to date\"", () => {
+  const row = core({ lastCheck: check([repo("dodd-core", "0.66.0")]) });
+  assert.deepEqual([row.state.label, row.unchecked, row.newest], ["Not known", "old", "0.66.0"]);
+  assert.ok(row.reasons[0] === "The last release check found 0.66.0, which is not among the tags here", row.reasons[0]);
 });

@@ -88,6 +88,13 @@ try {
   check('I2: add refuses a checkout with local changes (an ignored extra file); nothing moved',
     !i2.ok && i2.code === 'tree-dirty' && /extra\.local/.test(i2.message) && !isLink(fy) && fs.existsSync(path.join(fy, '.git')) && !readState(V).repos['dodd-pack-fy'], JSON.stringify(i2));
   fs.rmSync(ignored);
+  const index = path.join(fy, '.git', 'index');
+  const whole = fs.readFileSync(index);
+  fs.truncateSync(index, 10);
+  const blind = planAdd({ coreRoot: core, dir: fy });
+  check('add refuses a checkout whose git status fails; it is not read as clean',
+    !blind.ok && blind.code === 'tree-dirty' && /git status failed/.test(blind.message) && !isLink(fy), JSON.stringify(blind));
+  fs.writeFileSync(index, whole);
   const addPlan = planAdd({ coreRoot: core, dir: fy });
   check('add plans a clean checkout at its release tag', addPlan.ok && addPlan.version === '1.0.0' && addPlan.id === 'fy-two', JSON.stringify(addPlan));
   // The second guard: a covered file edited after the plan (Git sees it, but the plan was made before).

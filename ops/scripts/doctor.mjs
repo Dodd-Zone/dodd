@@ -196,7 +196,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-    const dirty = git('status', '--porcelain');
+    const dirty = git('--no-optional-locks', 'status', '--porcelain');
     if (dirty === null) bad('checkout', 'not a git checkout');
     else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
     else ok('uncommitted changes', 'none');
@@ -882,7 +882,8 @@ section = 'Packs';
   for (const p of yaml ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
-    if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
+    if (st.dirtyUnknown) warn(label, `${st.current ?? '?'}, and git status failed in ${p.dir}, so nobody knows if it has uncommitted changes`);
+    else if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
     else if (st.newer.length) warn(label, `${st.latest} is out (this is ${st.current}): node ops/scripts/upgrade.mjs --check`);
     else if (prodRole && (!st.atTag || st.dirty.length)) warn(label, `${st.current} but ${st.atTag ? 'with uncommitted changes' : `not at a release tag (${st.head})`}: prod takes only releases; change the pack in <org>/dev/packages/${p.name}`);
     else ok(label, `${st.current}${st.atTag ? ` (v${st.atTag})` : ''}`);

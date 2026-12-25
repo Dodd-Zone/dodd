@@ -243,6 +243,7 @@ function adoptPlan() {
     r.origin = originUrl(r.dir);
     if (isJunction(r.dir)) problems.push(`${r.dir} is already a junction`);
     if (!r.version) problems.push(`${r.dir} is not exactly at a release tag (prod takes only releases)`);
+    if (st.dirtyUnknown) problems.push(`git status failed in ${r.dir}, so nobody knows if it has uncommitted changes`);
     if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
     if (!r.origin) problems.push(`${r.dir} has no origin remote`);
     if (r.dir.toLowerCase().includes(`${path.sep}dev${path.sep}`)) problems.push(`${r.dir} is a dev clone: only prod checkouts move into the versions layout`);

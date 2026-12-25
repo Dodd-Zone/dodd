@@ -137,6 +137,32 @@ test("a page that its pack doesn't name is listed once, and by its id only where
   }
 });
 
+test("the newest run of the release check is part of the state, in the list and in the open row alike", async () => {
+  const { getJobsService } = await import("../lib/jobs");
+  const store = getJobsService().store;
+  const checkedAt = new Date(Date.now() - 3_600_000).toISOString();
+  put(".dodd/cache/updates/release-check.json", JSON.stringify({ checkedAt, repos: [{ kind: "pack", name: "fx-linked", current: "1.0.0", latest: "1.0.0", newer: [], atTag: "1.0.0", fetchError: null }] }));
+  const both = async () => {
+    const listed = (await loadVersionsPage()).rows.find((r) => r.id === "fx-linked")!;
+    const open = (await loadVersion("fx-linked")).row;
+    assert.deepEqual(open, listed);
+    return [listed.state.label, listed.checking ?? false];
+  };
+  assert.deepEqual(await both(), ["Up to date", false]);
+  const failed = store.startRun({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Up to date", true], "while it runs, the last known state stays");
+  store.finishRun(failed, { status: "failed", error: "made up" });
+  assert.deepEqual(await both(), ["Not known", false]);
+  // A run that was refused because another job held the lock never ran.
+  store.recordBusyRefusal({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Not known", false]);
+  const good = store.startRun({ jobName: "release-check", trigger: "manual" });
+  store.finishRun(good, { status: "success" });
+  store.recordBusyRefusal({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Up to date", false]);
+  fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
+});
+
 test("a pack behind a link is one row, and its address opens what it holds", async () => {
   const { rows } = await loadVersionsPage();
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);

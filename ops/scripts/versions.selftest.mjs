@@ -129,6 +129,18 @@ check('status: single checkouts', /Single checkouts/.test(r.stdout), r.stdout + 
 r = cli('adopt');
 check('adopt without --yes changes nothing', r.status === 0 && /Nothing changed/.test(r.stdout) && !fs.existsSync(path.join(ORG, 'versions')), r.stdout + r.stderr);
 
+// A cut index: nobody knows whether the checkout is clean, and neither adopt nor the full check reads it as clean.
+{
+  const index = path.join(packDir, '.git', 'index');
+  const whole = fs.readFileSync(index);
+  fs.truncateSync(index, 10);
+  r = cli('adopt');
+  check('adopt refuses a checkout whose git status fails', r.status !== 0 && /git status failed in .*dodd-acme/.test(r.stderr), r.stdout + r.stderr);
+  const doctor = spawnSync(process.execPath, [path.join(path.dirname(CLI), 'doctor.mjs'), '--ws', WS, '--quick', '--json'], { encoding: 'utf8', cwd: tmp });
+  check('doctor warns where git status of a pack fails', /"warn"[^}]*git status failed in [^"]*dodd-acme|git status failed in [^"]*dodd-acme[^}]*"warn"/.test(doctor.stdout), doctor.stdout.slice(0, 2000) + doctor.stderr);
+  fs.writeFileSync(index, whole);
+}
+
 // A process running from the checkout before adopt (cwd elsewhere) survives it.
 const runner = spawn(process.execPath, ['-e', `const fs=require('fs');const p=${JSON.stringify(path.join(coreDir, 'version.txt'))};setInterval(()=>{},1000);process.stdout.write('up\\n')`], { cwd: tmp, stdio: ['ignore', 'pipe', 'ignore'] });
 await new Promise((res) => runner.stdout.once('data', res));

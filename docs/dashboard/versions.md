@@ -14,15 +14,18 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
   not held to the tag, branch or local changes.
 - **What no check answers for is "Not known"**: before the first release check, when the last one could not reach a repository or did
-  not cover it, when the newest release it found is older than the installed one, and while `origin/main` was never fetched. The line
+  not cover it, when the newest release it found is older than the installed one or is not among the tags of the checkout, and while
+  `origin/main` was never fetched. The line
   under a row says which, a notice above the rows names those rows, and **Check now** is there.
   Before the first check, rows have no newest release, and "Waiting for a release" is left out.
 - **While a release check runs**, a row keeps its last known state with "Checking" beside it; the time of that check is under the title
   of the page. After a run that failed or never finished without writing a check, a row that was "Up to date" is "Not known". A newer
-  release that was found stays "Update ready". The open row beside the list does not follow the run.
+  release that was found stays "Update ready". The list, an open row and a pack's page say the same. A run that was refused because
+  another job held the lock never started, and changes nothing.
 - **After an update from the page** a release check is asked for as soon as the dashboard is back.
 - **A tag that is not on `main`** is no release. A checkout that sits on one says "Not a release" and names the tag. While `origin/main`
-  was never fetched, no tag can be checked, and the row says "Not known". The staging dashboard is not held to the tag: there the
+  was never fetched, no tag can be checked, and the row says "Not known". A release that a `git pull` brought after the last check is on
+  `origin/main` and not yet on the check's copy of it: that is an old check, "Not known", and no tag off `main`. The staging dashboard is not held to the tag: there the
   state stays, and the line under the row says what is wrong with it.
 - **A newer release** is a `v*` tag on `main`, as the updater has it (`releaseTagState` in `ops/scripts/lib/releases.mjs`): the `main` that
   the last release check fetched, else `origin/main`, else the checkout's own `main` when it has no `origin`. A tag on another branch is

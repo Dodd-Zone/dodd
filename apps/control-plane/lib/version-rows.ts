@@ -42,6 +42,8 @@ export interface VersionRow {
   unchecked?: "never" | "old" | "unreached";
   /** A release check runs now; the state is what was known before it. */
   checking?: true;
+  /** "Not known" because the last run of the release check failed or never finished. */
+  lost?: true;
   /** Everything that keeps the state from being "Up to date", most serious first. */
   reasons: string[];
   /** "2 pages · 3 of 5 jobs on". */
@@ -168,6 +170,10 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       // By the numbers, not the times: it is also so where this version was installed ahead of its release.
       return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: [`The last release check found nothing as new as this: its newest was ${found(name)!.latest}`, ...here.reasons], unchecked: "old" };
     }
+    const r = found(name);
+    if (of.version && r?.latest && !r.fetchError && laterThan(r.latest, of.version) && (here.state.label === "Up to date" || here.state.label === "Check is old")) {
+      return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: [`The last release check found ${r.latest}, which is not among the tags here`, ...here.reasons], unchecked: "old" };
+    }
     return here;
   };
   const rows: PlacedRow[] = [];
@@ -232,13 +238,13 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
  */
 export function afterCheck(row: VersionRow, { run, running, checkedAt }: { run: { status: string; startedAt: string } | null; running: boolean; checkedAt: string | null }): VersionRow {
   const compared = row.state.label === "Up to date" || row.state.label === "Check is old";
-  if (!compared && !row.unchecked && row.state.label !== "Update ready") return row;
+  if (!compared && !row.unchecked && !row.lost && row.state.label !== "Update ready") return row;
   if (running) return { ...row, checking: true };
   // "running" here: past its time limit.
   const lost = (run?.status === "failed" || run?.status === "running") && !(checkedAt && Date.parse(checkedAt) >= Date.parse(run.startedAt));
-  if (!lost || row.state.label === "Update ready") return row;
+  if (!lost || row.lost || row.state.label === "Update ready") return row;
   const why = run!.status === "failed" ? "The last run of the release check failed" : "A release check started and never finished";
-  return { ...row, state: { kind: "unknown", label: NOT_KNOWN }, reasons: [why, ...row.reasons] };
+  return { ...row, state: { kind: "unknown", label: NOT_KNOWN }, reasons: [why, ...row.reasons], lost: true };
 }
 
 /** The rows alone, as the list has them. */

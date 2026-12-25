@@ -62,6 +62,7 @@ export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
   if (isLink(at)) return refuse('wrong-place', `${at} is a link, not a checkout`);
   const st = repoState(at, { name: repo });
   if (!st.hasOrigin) return refuse('no-origin', `${at} has no origin remote`);
+  if (st.dirtyUnknown) return refuse('tree-dirty', `git status failed in ${at}, so nobody knows if it has uncommitted changes: run git status there`);
   if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${st.dirty.join('\n')}`);
   if (!st.atTag || st.atTag !== st.current) return refuse('not-at-tag', `${at} is not exactly at its release tag v${st.current}`);
   const c = classifyPackFolder(at);

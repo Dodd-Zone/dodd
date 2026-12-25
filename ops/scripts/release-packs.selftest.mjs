@@ -9,7 +9,7 @@ import { installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 import { RECEIPT_FILE, assembleArtifact, sha256File } from './lib/release-artifact.mjs';
 import { gitIn, prodBlockers } from './lib/release-flow.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
-import { repoState, upgradeProblems } from './lib/releases.mjs';
+import { releaseTagState, repoState, upgradeProblems } from './lib/releases.mjs';
 import { INSTALL_RECEIPT_SCHEMA, writeState } from './lib/versions.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-packs-'));
@@ -408,6 +408,29 @@ try {
     const before = index();
     rowIs(await inspect(), 'ok', /pack 1: ready/);
     assert.ok(index().equals(before), 'the check wrote the index of the pack');
+  });
+  await check('a pack that is a checkout of its own keeps its index as it was', async () => {
+    const dir = path.join(root, 'own-git');
+    checkout(dir, packFiles('own-git', '1.0.0', '>=1.0.0'));
+    use('own-git');
+    fs.utimesSync(path.join(dir, 'package.json'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    const before = fs.readFileSync(path.join(dir, '.git', 'index'));
+    rowIs(await inspect(), 'ok', /pack 1: ready/);
+    assert.ok(fs.readFileSync(path.join(dir, '.git', 'index')).equals(before), 'the check wrote the index of the pack');
+  });
+  await check('tags that git cannot list are not tags that are off main', () => {
+    const dir = path.join(root, 'unlisted');
+    checkout(dir, packFiles('unlisted', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    assert.equal(releaseTagState(dir).unread, undefined);
+    // A sort key that git does not know: `git tag` fails, and no other command does.
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'tag.sort', GIT_CONFIG_VALUE_0: 'nonsense' });
+    try {
+      assert.equal(releaseTagState(dir).unread, true);
+      assert.equal(repoState(dir).tagsUnread, true);
+    } finally {
+      for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) delete process.env[name];
+    }
   });
   await check('a receipt without its manifest digest is not accepted', async () => {
     use('healthy');

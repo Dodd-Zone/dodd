@@ -255,12 +255,21 @@ async function main() {
     const head = async () => { const [p] = await packReleases([checkout]); return [p!.atTag, p!.offMain ?? null, p!.noMain ?? false]; };
     assert.deepEqual(await head(), [null, "1.2.0", false], "a checkout that sits on such a tag is at no release");
     git("remote", "add", "origin", "https://example.invalid/made-up.git");
-    assert.equal(await offered(), null, "the main of origin was never fetched, so no tag can be checked");
+    await assert.rejects(releasesWaiting(), /can't be listed/, "the main of origin was never fetched: not \"none waits\"");
     assert.deepEqual(await head(), [null, null, true], "nor the one that it sits on");
     git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
     assert.equal(await offered(), "1.1.0");
     git("update-ref", "refs/dodd/release-check/main", "HEAD");
     assert.equal(await offered(), "1.2.0", "the main that the release check fetched counts first");
+    // A check, then a release, then `git pull`: origin's main has the tag, the check's copy is behind it. The check is old, the tag is good.
+    git("update-ref", "refs/dodd/release-check/main", "refs/heads/main");
+    git("checkout", "-q", "main");
+    git("commit", "-q", "--allow-empty", "-m", "released after the check");
+    git("tag", "v1.3.0");
+    git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
+    assert.deepEqual(await head(), ["1.3.0", null, false]);
+    git("checkout", "-q", "side");
+    assert.deepEqual(await head(), [null, "1.2.0", false], "origin's main lacks it too: that is known");
     fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
     await assert.rejects(releasesWaiting(), /can't be listed/);
     fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });

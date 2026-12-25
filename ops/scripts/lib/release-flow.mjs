@@ -285,7 +285,7 @@ export function installedFolder(dir) {
       const top = g.try('rev-parse', '--show-toplevel');
       const ok = top && samePath(top, dir) && g.try('rev-parse', '--verify', '--quiet', 'HEAD');
       // A cut or forbidden index fails only here: that is no list of changes, not an empty one.
-      const status = ok ? g.try('status', '--porcelain') : null;
+      const status = ok ? g.try('--no-optional-locks', 'status', '--porcelain') : null;
       return status === null ? unreadable('git cannot read its .git') : { kind: 'git', dirty: status.split('\n').filter(Boolean) };
     }
     let kind;
