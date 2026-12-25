@@ -148,7 +148,7 @@ You see it on the project's page, tab **Context**: search, all sources, and the 
 | `knowledge_propose_update` | Proposes a new text for one source |
 | `knowledge_propose_related_update` | The same for 2 to 20 files that belong together |
 | `knowledge_update_get`, `knowledge_update_list` | Reads proposals |
-| `knowledge_propose_restore`, `knowledge_propose_related_restore` | Proposes the earlier text again |
+| `knowledge_propose_restore`, `knowledge_propose_related_restore` | Proposes the earlier text again. It also replaces edits made since: read the change before you apply it |
 | `knowledge_reconcile_update` | Says what an interrupted set did to each file |
 
 - It may change only sources that the project owns or shares, up to 16,000 characters removed and added per file.

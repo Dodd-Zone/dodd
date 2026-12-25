@@ -94,7 +94,8 @@ Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src '
   form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'self'
 ```
 
-- No request leaves a frame. In a report only the kit's script runs; in an app, the scripts you approved.
+- A frame can load nothing from outside. **What remains:** the code of an approved app can send data out by moving its own frame to an address. Dodd then closes the
+  frame, but the request has left. In a report only the kit's script runs; in an app, the scripts you approved.
 - The server decides what is a report and what the app; the content of the file doesn't.
 - A frame that goes to another page is closed.
 
