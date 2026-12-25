@@ -1049,6 +1049,9 @@ rmSync(svcDir, { recursive: true, force: true });
   check("switching on runs nothing", nonSkipped() === 0);
   check("the skip says why", (on.store.getLastRun(name)?.error ?? "").includes("switched on"), on.store.getLastRun(name)?.error ?? "");
   check("switching on leaves no missed run", on.store.recentRuns(name, 1000).every((r) => runOutcome(r) !== "missed"), runOutcome(on.store.getLastRun(name)!));
+  // Switching a whole pack on records the same, with the pack in front (app/api/packs/[id]/enabled).
+  const why = on.store.getLastRun(name)!.error!.replace(/^switched on/, "pack sample switched on");
+  check("switching a pack on leaves no missed run", why.startsWith("pack sample switched on;") && runOutcome({ status: "skipped", error: why }) === "skipped", why);
   const [settled] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
   check("after switching on, boot catch-up sees nothing to run", settled.reason === "handled", settled.reason);
   check("after switching on, the sweep does not fire", !sweepShouldFire(on.store, name, pending.prevFire!));

@@ -306,7 +306,9 @@ in Claude Code, `ask_question` in Antigravity), offering:
   credits, `Argon` / `Orchestrator` 7-day quota): a cheaper one is offered. A short
   request to write one record
   (propose a lesson, make a roadmap, a handoff or a task) counts as a small edit,
-  unless it also orders work (implement, fix, investigate) or design.
+  unless it also orders work (implement, build, fix, refactor, investigate,
+  research), design or a root cause. "Add a task scheduler" is a thing to
+  build, not a record.
 - **Quota redirects:** warns when the current harness's 5-hour limit (`>= 80%`)
   or 7-day limit (`>= 85%`) is near exhaustion for medium or long work and
   recommends a harness with healthy headroom.

@@ -239,7 +239,7 @@ try {
     }
     const asked = decide({ prompts: 0 }, "rename the flag to DODD_X", fable);
     check("small request on a credits model: only the cheaper model is offered", !!asked && asked.includes("/model sonnet") && asked.includes("usage credits"), String(asked));
-    for (const p of ["Investigate why the build fails and propose it as a lesson", "Implement the quota reader, then save a handoff", "design a roadmap for the storage migration"]) {
+    for (const p of ["Investigate why the build fails and propose it as a lesson", "Implement the quota reader, then save a handoff", "design a roadmap for the storage migration", "Design the storage layer and write a roadmap", "Can you fix the race in the scheduler and add a task for the rest", "Find the root cause of the outage and save a lesson", "add a task scheduler with retries and a database to the dashboard", "make a task board with drag and drop across the services"]) {
       check(`not small: "${p}"`, classify(p).archetype !== "small-edit", classify(p).archetype);
     }
   }

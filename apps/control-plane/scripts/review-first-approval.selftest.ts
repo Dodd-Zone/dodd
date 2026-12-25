@@ -56,6 +56,40 @@ async function main() {
     fs.rmSync(path.join(workspace, ".claude"), { recursive: true });
   });
 
+  await check("an app's folder or project file that can't be read is named, never taken for none", async () => {
+    const projects = path.join(workspace, "content", "projects"), atlas = path.join(projects, "atlas");
+    fs.mkdirSync(path.join(atlas, "app"), { recursive: true });
+    fs.writeFileSync(path.join(atlas, "project.yaml"), "version: 1\nkey: ATLAS\nname: Atlas\n");
+    assert.deepEqual((await loadReviewQueue()).notices.map((n) => n.id), ["activation-paused"]);
+    // Taken rights, on every system: the call itself is refused.
+    for (const [call, target] of [["readdirSync", projects], ["lstatSync", path.join(atlas, "project.yaml")], ["readFileSync", path.join(atlas, "project.yaml")], ["lstatSync", path.join(atlas, "app")]] as const) {
+      const real = fs[call] as (...args: unknown[]) => unknown;
+      (fs as unknown as Record<string, unknown>)[call] = (...args: unknown[]) => {
+        if (args[0] === target) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+        return real(...args);
+      };
+      try {
+        const queue = await loadReviewQueue();
+        assert.ok(queue.unread.some((u) => u.source === "activation" && /can't be read/.test(u.reason)), `${call} ${target}: ${JSON.stringify([queue.notices.map((n) => n.id), queue.unread])}`);
+        assert.ok(!queue.notices.some((n) => n.id === "activation-paused"), "a set that can't be read isn't offered");
+      } finally {
+        (fs as unknown as Record<string, unknown>)[call] = real;
+      }
+    }
+    fs.rmSync(projects, { recursive: true });
+  });
+
+  await check("a new lesson that can't be approved is not counted in the steps", async () => {
+    const dir = (name: string) => path.join(workspace, "content", "vault", "lessons", name);
+    for (const [name, text] of [["broken", "no frontmatter\n"], ["long", `---\nid: long\n---\n${"x".repeat(70_000)}\n`]] as const) {
+      fs.mkdirSync(dir(name), { recursive: true });
+      fs.writeFileSync(path.join(dir(name), "README.md"), text);
+    }
+    const preview = lessons.currentSetPreview(workspace);
+    assert.deepEqual([preview.notInGit, preview.invalid, preview.tooLarge], [[], ["broken"], ["long"]]);
+    for (const name of ["broken", "long"]) fs.rmSync(dir(name), { recursive: true });
+  });
+
   let id = "";
   await check("an accepted lesson is left out of the set, and the two steps that are left are named; no commit is one of them", async () => {
     fs.mkdirSync(path.join(workspace, ".dodd", "lessons"), { recursive: true });

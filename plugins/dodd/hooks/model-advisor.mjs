@@ -300,9 +300,9 @@ const STACK_RE = /(^|\n)\s+at [\w.$<>]+ ?\(.*:\d+(:\d+)?\)|Traceback \(most rece
 
 // A short request to write one record down (a lesson, a roadmap, a handoff, a task). Its words are often heavy
 // ("propose", "plan", "build"), but the work is one file.
-const RECORD_RE = /\bas a lesson\b|\b(make|create|add|write|draft|save|record|propose) (me |us )?(a |an |the |this |that )?(short |small |new )?(lesson|roadmap|handoff|task)\b(?![- ](manager|runner|queue|system|service|page|feature|module|api)\b)/i;
+const RECORD_RE = /\bas a lesson\b|\b(make|create|add|write|draft|save|record|propose) (me |us )?(a |an |the |this |that )?(short |small |new )?(lesson|roadmap|handoff|task)(?=$|[.,;:!?()"']|\s+[-–—]\s|\s+(for|about|of|to|on|in|from|that|which|with|so|and|then|before|after|please|because|saying|called|named|titled|now|today|here|if|when)\b)/i;
 /** A request to do the work itself, where a sentence or a clause starts. */
-const WORK_ORDER_RE = /(^|[.;:!?,]\s+|\b(and|then)\s+)(please\s+)?(implement|refactor|migrate|fix|build|investigate|debug)\b/i;
+const WORK_ORDER_RE = /(^|[.;:!?,]\s+|\b(and|then|(can|could|would|will) you|i (need|want) you to|let'?s)\s+)(please\s+)?(implement|refactor|migrate|fix|build|investigate|debug|design|research|diagnose|architect|find (out )?why|find (the |a )?(root[- ]?cause|cause))\b/i;
 
 // Capabilities: work another harness does natively, or that needs a different model family.
 const BROWSER_STRONG = /\b(localhost:\d{2,5}|in (the|a|my) browser|browser (tab|ui|subagent)|open (the )?(page|site|url|dashboard)|take a screenshot|screenshot of|gmail|google (calendar|docs?|sheets?|slides|drive)|chrome devtools|stitch)\b/i;

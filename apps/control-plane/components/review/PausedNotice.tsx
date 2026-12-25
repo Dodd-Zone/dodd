@@ -4,9 +4,10 @@
 // and only there it is approved, with the digests it was shown with (lib/data/review-queue.ts).
 
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Button, Checkbox, CodeBlock, InlineAlert, Tag } from "@dodd/ui";
 import { refreshWhenBack } from "@/components/page/use-refresh";
+import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { requestOf, sendDecision } from "@/lib/review-decision";
 import { stepsLeft } from "@/lib/review-paused";
@@ -23,6 +24,9 @@ export function PausedNotice({ notice: { kind, title, why, effect, set, actions:
   const [read, setRead] = useState<string | null>(null);
   const live = useRef(false), n = set.approve.length;
   const steps = stepsLeft(kind, set.waiting);
+  /** The person is still on this page: an answer that comes later takes them nowhere else. */
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const approve = async () => {
     if (!action || read !== shown || live.current) return;
     live.current = true;
@@ -38,7 +42,12 @@ export function PausedNotice({ notice: { kind, title, why, effect, set, actions:
       else toast(n ? `Approved the ${n === 1 ? "one" : n} shown. Agents get what is in the set from now on.` : "Approved. Each new skill, check or app waits here for its own approval.");
       focusAfter.current?.focus({ preventScroll: true }); // the notice goes with the next reading
       // The second step, offered at once: the lesson that the set left out.
-      if (steps?.ids.length === 1) router.push(`/review?item=${encodeURIComponent(`lesson:${steps.ids[0]}`)}`);
+      if (steps?.ids.length === 1 && here.current) {
+        const query = new URLSearchParams(window.location.search); // the list keeps its filter
+        query.set("item", `lesson:${steps.ids[0]}`);
+        const to = `/review?${query}`;
+        leave(() => router.push(to), new URL(to, window.location.href));
+      }
     } else setError(outcome.state === "failed" ? outcome.message : "No answer came, so it is not known whether the set was approved. The page is read again.");
     void refreshWhenBack(router);
   };

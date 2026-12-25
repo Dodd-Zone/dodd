@@ -13,23 +13,30 @@ const VIEW_KEY = /^view:([A-Z][A-Z0-9]{1,9})\/app$/;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const KEY_LINE = /^key:[ \t]*(["']?)([A-Z][A-Z0-9]{1,9})\1[ \t]*(?:#.*)?$/m;
 
+/** Nothing is there; any other error means that something may be. */
+const absent = (err) => err?.code === "ENOENT" || err?.code === "ENOTDIR";
+
 export const viewKey = (project) => `view:${project}/app`;
 export const viewProject = (key) => VIEW_KEY.exec(key)?.[1] ?? null;
 
 /**
  * The project folders that declare a key, read without following links:
- * { byKey: Map<KEY, slug>, held: [{ key, name, reason }] }. Two folders with one key hold both.
+ * { byKey: Map<KEY, slug>, held: [{ key, name, reason }], unread: [path] }. Two folders with one key hold both.
+ * `unread`: what is there and can't be read, so an app may be there that nothing here names.
  */
 function projectFolders(ws) {
   const base = path.join(ws, "content", "projects");
   const seen = new Map();
   const held = [];
+  const unread = [];
+  const gap = (err, at) => { if (!absent(err)) unread.push(at); };
   let list = [];
   try {
-    if (fs.lstatSync(base).isSymbolicLink()) return { byKey: new Map(), held: [{ key: "view:*", name: "*", reason: "outside-root" }] };
+    if (fs.lstatSync(base).isSymbolicLink()) return { byKey: new Map(), held: [{ key: "view:*", name: "*", reason: "outside-root" }], unread };
     list = fs.readdirSync(base, { withFileTypes: true });
-  } catch {
-    return { byKey: new Map(), held };
+  } catch (err) {
+    gap(err, base);
+    return { byKey: new Map(), held, unread };
   }
   for (const d of list) {
     if (!SLUG.test(d.name) || !d.isDirectory() || d.isSymbolicLink()) continue;
@@ -39,7 +46,8 @@ function projectFolders(ws) {
       const st = fs.lstatSync(manifest);
       if (!st.isFile() || st.size > 256 * 1024) continue;
       text = fs.readFileSync(manifest, "utf8");
-    } catch {
+    } catch (err) {
+      gap(err, manifest);
       continue;
     }
     const key = KEY_LINE.exec(text)?.[2];
@@ -51,7 +59,7 @@ function projectFolders(ws) {
     if (slugs.length === 1) byKey.set(key, slugs[0]);
     else held.push({ key: viewKey(key), name: key, reason: "duplicate-key" });
   }
-  return { byKey, held };
+  return { byKey, held, unread };
 }
 
 /** The app folder a view key names (it may not exist), or null when no single project has the key. */
@@ -62,20 +70,20 @@ export function viewFolder(ws, key) {
 }
 
 /**
- * The app folders in the workspace: { groups: [{ key, project, dir }], held }. A folder that
+ * The app folders in the workspace: { groups: [{ key, project, dir }], held, unread }. A folder that
  * is itself a link is held as `outside-root`: it is never a group.
  */
 export function scanViews(ws) {
-  const { byKey, held } = projectFolders(ws);
+  const { byKey, held, unread } = projectFolders(ws);
   const groups = [];
   for (const [project, slug] of [...byKey].sort()) {
     const dir = path.join(ws, "content", "projects", slug, "app");
     let st;
-    try { st = fs.lstatSync(dir); } catch { continue; }
+    try { st = fs.lstatSync(dir); } catch (err) { if (!absent(err)) unread.push(dir); continue; }
     if (st.isSymbolicLink()) held.push({ key: viewKey(project), name: project, reason: "outside-root" });
     else if (st.isDirectory()) groups.push({ key: viewKey(project), project, dir });
   }
-  return { groups, held };
+  return { groups, held, unread };
 }
 
 /**

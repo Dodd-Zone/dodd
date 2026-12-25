@@ -134,8 +134,8 @@ export function runOutcome(r: Pick<RunRow, "status" | "error">): RunOutcome {
   if (r.status === "running") return "running";
   if (r.status === "success") return "completed";
   const why = r.error ?? "";
-  // A job that was switched on missed nothing: it was off when that fire passed.
-  if (r.status === "skipped") return /^paused\b|^(?!switched on;).*is not run$/s.test(why) ? "missed" : "skipped";
+  // A job that was switched on, by itself or with its pack, missed nothing: it was off when that fire passed.
+  if (r.status === "skipped") return /^paused\b|^(?!(pack \S+ )?switched on;).*is not run$/s.test(why) ? "missed" : "skipped";
   if (why.startsWith(REFUSED_PREFIX)) return "refused";
   if (why.startsWith("interrupted:") || why === CANCELLED_AT_SHUTDOWN) return "interrupted";
   return "failed";

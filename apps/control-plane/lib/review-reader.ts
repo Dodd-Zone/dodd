@@ -36,7 +36,7 @@ const entries = (dir: string) => {
   }
 };
 
-/** No skill, check or app is there to approve. A skill folder that can't be opened is not an empty one. */
+/** No skill, check or app is there to approve. A folder or a project file that can't be read is not an empty one. */
 function nothingToApprove(workspaceRoot: string): boolean {
   for (const { dir } of Object.values(SKILL_ROOTS)) {
     try {
@@ -46,7 +46,7 @@ function nothingToApprove(workspaceRoot: string): boolean {
     }
   }
   const set = currentSetPreview(workspaceRoot), views = scanViews(workspaceRoot);
-  return !set.approve.length && !set.waiting.length && !views.groups.length && !views.held.length;
+  return !set.approve.length && !set.waiting.length && !views.groups.length && !views.held.length && !views.unread.length;
 }
 
 /** The working skill folders: the folder and its SKILL.md, so an added, removed or edited skill changes the stamp.
