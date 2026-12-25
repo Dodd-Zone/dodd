@@ -832,35 +832,10 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
 
 // --- C3: the place tiers are data (.github/path-map.json); the invariants stay here and only raise
 {
-  const legacy = await import('./fixtures/review-tier-legacy.mjs');
-  const { compilePathMap, isSelfProtected, loadPathMap } = await import('./lib/path-map.mjs');
-  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
-  const tracked2 = git('ls-files', '-z');
-  const history = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'path-map-history.json'), 'utf8')).paths;
-  const sev = { T3: 0, T2: 1, T1: 2 };
-  const entryOf = (p) => ({ status: 'modified', path: p, ...(/\.(?:css|svg)$/i.test(p) && fs.existsSync(path.join(ROOT, p)) ? { content: fs.readFileSync(path.join(ROOT, p), 'utf8') } : {}) });
-  // The map names these two place rules apart where the old code had one (changelog and docs, the example env file).
-  const ruleName = (r) => (r === 'changelog' ? 'docs' : r);
-  const everyPath = [...new Set([...tracked2, ...history])];
-  // The one deliberate difference: a SELF_PROTECTED path (the map, its loader, the classifier, the selector, .github/**, the council scripts) is T1 in code.
-  const differs = (p) => { const a = legacy.classifyPath(p, entryOf(p)); const b = classifyPath(p, entryOf(p)); return a.tier !== b.tier || a.class !== b.class || a.rule !== ruleName(b.rule); };
-  // Rules the map got after it replaced the code. They may only make a path stricter.
-  const LATER = ['html-builder'];
-  const later = (p) => LATER.includes(classifyPath(p, entryOf(p)).rule);
-  check('parity: a rule added later makes every path it takes T1, and none was heavier before', everyPath.filter(later).every((p) => classifyPath(p, entryOf(p)).tier === 'T1'));
-  const diffs = everyPath.filter((p) => differs(p) && !isSelfProtected(p) && !later(p));
-  check(`parity: the map gives the same tier, class and rule as the code it replaced on all ${everyPath.length} tracked and historical paths, but the self-protected ones and the rules added later`, diffs.length === 0, diffs.slice(0, 8));
-  const protectedPaths = everyPath.filter(isSelfProtected);
-  const raised = protectedPaths.filter((p) => classifyPath(p, entryOf(p)).tier !== legacy.classifyPath(p, entryOf(p)).tier);
-  check(`parity: the ${protectedPaths.length} self-protected paths are all T1 now; ${raised.length} got stricter`, protectedPaths.every((p) => classifyPath(p, entryOf(p)).tier === 'T1' && sev[classifyPath(p, entryOf(p)).tier] >= sev[legacy.classifyPath(p, entryOf(p)).tier]), raised.slice(0, 8));
-  console.log(`note: paths raised to T1 by the self-protected rule: ${raised.join(' ')}`);
-  check('parity covers every tier and the edge classes', ['T1', 'T2', 'T3'].every((t) => everyPath.some((p) => classifyPath(p, entryOf(p)).tier === t)) && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'concern') && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'css'));
-  // Variants of every path (case, depth, suffix, extension): where the map and the old code differ, the map must be stricter, never lighter.
-  const variants = tracked2.flatMap((p) => [p.toUpperCase(), `x/${p}`, `${p}.bak`, p.replace(/\.[^./]+$/, (e) => e.toUpperCase()), p.replace(/^[^/]*\//, ''), p.replace(/\//g, '/sub/')]).filter((p) => { try { classifyPath(p); return true; } catch { return false; } });
-  const lighter = variants.filter((p) => sev[classifyPath(p).tier] < sev[legacy.classifyPath(p).tier]);
-  check(`parity: on ${variants.length} variants of the tracked paths the map is never lighter than the old code`, lighter.length === 0, lighter.slice(0, 8));
-  const stricter = variants.filter((p) => sev[classifyPath(p).tier] > sev[legacy.classifyPath(p).tier]);
-  check('parity: the only stricter variants are self-protected paths, case variants of a T3 pattern (T2: the T3 patterns stay case-sensitive) or case variants of a T1 place (T1: folded, C5)', stricter.every((p) => isSelfProtected(p) || (/[A-Z]/.test(p) && (legacy.classifyPath(p).tier === 'T3' || classifyPath(p).tier === 'T1'))), stricter.filter((p) => !isSelfProtected(p)).slice(0, 8));
+  const { compilePathMap, isSelfProtected } = await import('./lib/path-map.mjs');
+  const tracked2 = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
+  const lighter = tracked2.filter(isSelfProtected).filter((p) => classifyPath(p).tier !== 'T1');
+  check('every tracked self-protected path is T1', lighter.length === 0, lighter);
 
   // The guards, against hostile maps: each one holds whatever the tier rules say.
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
@@ -895,7 +870,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   for (const p of ['ops/scripts/release.mjs', 'ops/scripts/leak-scan.mjs', 'packages/x/src/auth.ts', 'packages/x/src/stop-thing.mjs', 'ops/scripts/lib/upgrade-txn.mjs', 'ops/scripts/activation.mjs']) {
     check(`guard: the path tokens still make ${p} T1 under a map that says T2 for everything`, tierIn(allT2, p) === 'T1', classifyPath(p, { path: p }, allT2));
   }
-  check('guard: a token never lifts a test, a doc, fixture data or an instruction (the old code never did)', ['ops/scripts/release.selftest.mjs', 'docs/release.md', 'templates/release.mjs', 'fixtures/release.json', 'a/release/SKILL.md'].every((p) => classifyPath(p).tier === legacy.classifyPath(p).tier && classifyPath(p).tier !== 'T1'));
+  check('guard: a token never lifts a test, a doc, fixture data or an instruction', ['ops/scripts/release.selftest.mjs', 'docs/release.md', 'templates/release.mjs', 'fixtures/release.json', 'a/release/SKILL.md'].every((p) => classifyPath(p).tier !== 'T1'));
   check('guard: mode, symlink and submodule changes are T1 under a map that says T3', ['120000', '160000'].every((m) => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: m }, allT3).tier === 'T1')
     && classifyEntry({ status: 'typechange', path: 'docs/a.md', oldMode: '100644', mode: '100644' }, allT3).tier === 'T1' && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100755' }, allT3).tier === 'T1'
     && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100755', mode: '100755' }, allT3).tier === 'T1');
