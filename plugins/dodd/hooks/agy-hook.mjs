@@ -5,7 +5,7 @@
 // PreInvocation, PreToolUse, Stop) into Dodd's hook pipeline:
 //   - lessons-hook.mjs (always-on, prompt and tool lessons, guard lessons,
 //     presence feed, change notices, Stop session-log reminder)
-//   - git-guard.mjs    (destructive git commands, push to main/master, merge to main)
+//   - git-guard.mjs    (destructive git commands, push to main/master, merge to main, outward text)
 //   - verify-hook.mjs  (records test/typecheck runs and checks verification tier before push/PR)
 //
 // Invoked by <agy-home>/config/plugins/dodd/hooks.json:
@@ -17,7 +17,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStdin } from "./hook-input.mjs";
-import { decide as decideGitGuard, holdDecision, mergesByTool, repoOfOrigin } from "./git-guard-lib.mjs";
+import { scan } from "./git-guard.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -198,8 +199,8 @@ function parseWsArg(argv) {
   return idx >= 0 && argv[idx + 1] ? path.resolve(argv[idx + 1]) : null;
 }
 
-/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. */
-function toolAnswer(claudeInput, env, folderKnown) {
+/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. `runsHere`: the command runs in this folder, so a text without a repo goes to the one of the folder. */
+function toolAnswer(claudeInput, env, folderKnown, runsHere) {
   const toolName = claudeInput.tool_name;
   const decisions = [];
 
@@ -214,6 +215,13 @@ function toolAnswer(claudeInput, env, folderKnown) {
             holdFor: (repo) => activeHold(stateDir, repo),
             cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
           });
+        }
+        if (!g && runsHere && env.DODD_OUTWARD_GUARD !== "0") {
+          try {
+            g = outwardDecision(claudeInput, { scan, repoOf: (dir) => gitInfo(dir, repoOfOrigin).repo, env });
+          } catch {
+            // its own fail-open
+          }
         }
         if (g?.decision) decisions.push(g);
       } catch {
@@ -291,7 +299,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
     const folders = [claudeInput.cwd, ...(named ? [path.resolve(claudeInput.cwd, own)] : [])];
     const answers = [];
     for (const cwd of new Set(folders)) {
-      const answer = toolAnswer({ ...claudeInput, cwd }, env, named);
+      const answer = toolAnswer({ ...claudeInput, cwd }, env, named, cwd === folders.at(-1));
       if (answer?.decision === "deny") return answer;
       if (answer) answers.push(answer);
     }

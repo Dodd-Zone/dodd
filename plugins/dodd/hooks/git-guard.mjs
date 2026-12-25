@@ -62,7 +62,7 @@ const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const require = createRequire(import.meta.url);
 // require() of an ES module needs Node 22.12+ (the repo requires 24+). If the scanner cannot
 // load, the outward text is unchecked, so fail closed: a finding makes the guard deny.
-function scan(text) {
+export function scan(text) {
   let rules;
   try {
     rules = require("../../../ops/scripts/lib/leak-rules.mjs");

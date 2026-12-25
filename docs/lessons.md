@@ -144,8 +144,8 @@ remains runnable standalone). It denies a mutating git command that
 would run inside a protected checkout or a repo's base clone, and its reason
 points at a worktree: `wt create`, or `git -C <base> worktree add ...` plus
 absolute `git -C` into the worktree. Antigravity (`agy-hook.mjs`) and Codex
-(`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks
-in-process with `lessons-hook.mjs`; in
+(`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks, the
+release hold and the outward text included, in-process with `lessons-hook.mjs`; in
 Codex, where a hook cannot ask, a merge that the release hold asks about is denied
 with its reason.
 
