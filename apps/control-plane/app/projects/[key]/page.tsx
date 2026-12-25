@@ -11,7 +11,7 @@ import { renamedQuery } from "@/lib/old-addresses";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 import { findProject, loadProjectFacts, loadProjectFigures, loadProjectTies } from "@/lib/pages/project";
 import type { ProjectTab, TabProject } from "@/lib/pages/project-tab";
-import { PROJECT_RECORDS } from "@/lib/pages/project-records";
+import { pageAddress } from "@/lib/pages/project-records";
 import { idOf } from "@/lib/pages/words";
 import { tabsFor } from "./tabs/table";
 
@@ -42,10 +42,7 @@ export default async function Page({ params, searchParams }: Props) {
   // Before anything is sent: only now can the answer still be "there is none", or another address.
   const found = findProject(key);
   const query = new URLSearchParams(Object.entries(asked).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
-  // An open record is no other page: what stands there from before stays with it.
-  const at = new URLSearchParams(query);
-  for (const name of PROJECT_RECORDS) at.delete(name);
-  const address = at.toString();
+  const address = pageAddress(query);
   if ("none" in found) {
     // A page that is open reads again: its file may be gone for a moment only, and what was typed in the page must stay.
     if ((await headers()).get("sec-fetch-dest") !== "empty") notFound();

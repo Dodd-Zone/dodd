@@ -72,7 +72,7 @@ function Source({ source, level }: { source: OpenedSource; level: 2 | 3 }) {
       {waiting.length ? <PanelSection title="Waiting updates" count={waitingCount(waiting)} level={level}><RowList label="Waiting updates of this source">{waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList></PanelSection> : null}
       {why ? null : (
         <div className="dodd-panel-section"><Views>
-          <TabPanel tab="formatted"><RenderedDocument html={source.html} headingLevel={level === 2 ? 3 : 4} fields={source.fields} /></TabPanel>
+          <TabPanel tab="formatted"><RenderedDocument html={source.html} headingLevel={level} fields={source.fields} /></TabPanel>
           {/* Up to 1 MB, line by line: only for who asks for it. */}
           <TabPanel tab="raw">{raw ? <CodeBlock name={path} code={text} /> : null}</TabPanel>
         </Views></div>

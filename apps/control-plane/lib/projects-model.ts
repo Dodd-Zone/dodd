@@ -9,6 +9,7 @@
 import { normalizeProjectName, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import type { ProjectKeyOf, Task, TaskProject } from "@dodd/tasks";
 import { compareTasks, isDueToday, isOpen, isOverdue, localDate, localDay } from "@dodd/tasks/derive";
+import { missionHomes, projectsOfHomes } from "./ties";
 
 export type ProjectStatus = "active" | "paused" | "archived";
 
@@ -149,12 +150,10 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     const mine = new Set((byProject.get(key) ?? []).map((t) => t.id));
     return input.questions.filter((q) => q.taskId && mine.has(q.taskId));
   };
-  const missionsOf = (key: string): ProjectMission[] => {
-    const link = rows.get(key)?.link?.replace(/^\/|\/$/g, "") ?? "";
-    return input.missions
-      .filter((m) => (m.project ? projectOf(m.project) === key : link === `missions/${m.slug}`))
-      .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: m.lastActivity }));
-  };
+  const linked = projectsOfHomes(missionHomes(input.settingsProjects));
+  const missionsOf = (key: string): ProjectMission[] => input.missions
+    .filter((m) => (m.project ? projectOf(m.project) : linked.get(m.slug)) === key)
+    .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: m.lastActivity }));
 
   const card = (key: string): ProjectCard => {
     const m = manifests.get(key)?.manifest;
