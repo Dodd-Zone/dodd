@@ -312,6 +312,11 @@ git -c core.autocrlf=false -c core.eol=lf reset --hard -q
 
 After that, `dodd packs lock` pins it as a release, and updates move it again.
 
+If the update itself says `tree-dirty`, an earlier one that failed left its folder behind. `node <core>/ops/scripts/versions.mjs gc --ws <workspace> --yes`
+removes the release folders nothing uses, with any change made in them; then update again.
+
+**For pack authors:** a file that must keep Windows line endings (`*.bat`) gets `-text` in `.gitattributes`. With `eol=crlf` the pack never counts as its release.
+
 ### Lock schema `dodd.packs.lock/2`
 
 | Key | Rule |
