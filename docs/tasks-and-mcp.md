@@ -172,7 +172,7 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 
 ### Saving a structured next action
 
-Optional, in the frontmatter of a summary or handoff. The brief shows it to the next session.
+Optional, in the frontmatter of a summary or handoff. `session_find` gives it to the next session.
 
 ```yaml
 status: blocked                 # complete, partial or blocked
@@ -196,7 +196,7 @@ prompt or a title. `DODD_PRESENCE=0` turns it off.
 
 - **States:** working (seen in the last 10 minutes), idle (up to 2 hours), stale (up to 24 hours), then the file goes.
 - **`presence_list`** shows the sessions. **`presence_set`** writes this session's line (`doing`, `committed`, `next`, `task`, `parent`), at most 200
-  characters each. A text that the leak scan refuses isn't written.
+  characters each. A text that the leak scan refuses isn't written. The brief shows `next` for up to 24 hours after the session was last seen.
 - A new session is told when another one is on the same repository.
 
 ## Notices
