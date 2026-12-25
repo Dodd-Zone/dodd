@@ -318,7 +318,9 @@ node ops/scripts/fetch-release.mjs --org <org> [--tag v<version>] [--from <folde
 | commit | stopped | Switches the links and the pack lock, runs migrations, checks. Any failure undoes all of it |
 | finalize | runs | Saves the result and removes releases nothing uses |
 
-If the new dashboard does not start in time, the update goes back by itself. After a crash or a power cut the next update says `txn-pending`:
+If the new dashboard does not start in time, the update goes back by itself. Don't press Ctrl+C in a terminal
+where an update runs: the dashboard can stay off. After that, a crash or a power cut the next update says `txn-pending`. Run `dodd stop` first, since recovery does
+not look for a running dashboard. Then, in the core's folder (`<org>/dodd-core`):
 
 ```sh
 node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
