@@ -26,6 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isHeaderTooLarge } from "../../core-lib/src/frontmatter.mjs";
 import { stateDirOf } from "./names.mjs";
+import { canonical } from "./small.mjs";
 import { ID_RE, LESSONS_DIR, parseFrontmatter, validateLesson, writeFileAtomic } from "./store.mjs";
 import { renameRetrying } from "../../core-lib/src/fs-atomic.mjs";
 import { withQueueLock } from "./queue-state.mjs";
@@ -38,7 +39,6 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 export const activationsFile = (ws) => path.join(stateDirOf(ws), "lessons", "activations.json");
 
-const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
 const strList = (v) => (Array.isArray(v) ? v.map(String) : []);
 
 /** The activation record of frontmatter that validates (validateLesson has no errors). */

@@ -18,7 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { LESSONS_DIR, loadLessons, parseFrontmatter, readFireLog, triggerLint } from "./store.mjs";
+import { loadLessons, parseFrontmatter, readFireLog, triggerLint } from "./store.mjs";
 import { healthProblemCount, knowledgeHealth } from "./health.mjs";
 import { escalationReport, readQueue } from "./queue.mjs";
 import { ideaKey, readProposals } from "./proposals.mjs";

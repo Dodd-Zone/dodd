@@ -9,15 +9,9 @@ import { fileURLToPath } from "node:url";
 import { installedIdentity } from "./pack-gate.mjs";
 import { parsePackManifest, stringifyPacksLock } from "./pack-host.mjs";
 import { DEFAULT_TOOL_TIMEOUT_MS, MAX_TOOL_DESCRIPTOR_BYTES, MAX_TOOLS_PER_PACK, listPackTools, parseToolDescriptor, validateToolArguments } from "./pack-tools.mjs";
+import { check, pass, total } from "./selftest-check.mjs";
 
 const CORE = fileURLToPath(new URL("../../../", import.meta.url));
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${String(detail).slice(0, 600)}` : ""}`);
-}
 
 const SCHEMA = {
   type: "object",
@@ -255,6 +249,16 @@ const byContribution = (r, cid) => r.tools.find((t) => t.contribution === cid);
   if (linked) check("links: a handler linked out of the pack is off", byContribution(list(w.ws), "echo")?.reason?.code === "handler-uncovered");
   else console.log("SKIP links: this account cannot create file symlinks");
   w.cleanup();
+}
+
+// The counter of the self-tests itself: only a true value passes, not a promise or a function nobody called.
+{
+  const own = await import("./selftest-check.mjs?own");
+  const log = console.log;
+  console.log = () => {};
+  for (const value of [true, undefined, Promise.resolve(true), () => true]) own.check("a value", value);
+  console.log = log;
+  check("the counter refuses a promise and a function that was not called", own.passed === 1 && own.failed === 3, { passed: own.passed, failed: own.failed });
 }
 
 console.log(`pack-tools selftest: ${pass}/${total} passed`);

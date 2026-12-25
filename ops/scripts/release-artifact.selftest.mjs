@@ -18,19 +18,11 @@ import {
   isSafeRelPath, linkDestination, manifestJson, readTar, relPosix, removeTree, validateManifest, verifyTree, writeEntries,
 } from './lib/release-artifact.mjs';
 import { buildEnvProblems, hasHoistedInstall, localPaths, parseArgs } from './build-artifact.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'build-artifact.mjs');
 const WIN = process.platform === 'win32';
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail) {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-  }
-}
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const throws = (fn, re) => {

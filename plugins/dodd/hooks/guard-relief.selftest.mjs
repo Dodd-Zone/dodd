@@ -10,9 +10,10 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { preToolUse } from "./lessons-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const HOOK = process.env.GUARD_RELIEF_HOOK || path.join(HERE, "lessons-hook.mjs");
+const HOOK = path.join(HERE, "lessons-hook.mjs");
 const CORE = path.resolve(HERE, "..", "..", "..").replace(/\\/g, "/");
 const WIN = process.platform === "win32";
 const BASE_ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_HARNESS: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
@@ -50,19 +51,16 @@ const J = fwd(link);
 const Tb = tmpWs; // native separators, for PowerShell
 const Lb = live;
 
+/** The hook is called as a function; a case with its own temp folder needs a process of its own, which also
+ *  covers the command line: stdin in, one JSON answer out. */
 function decide(tool, input, { cwd = live, env = {}, edit = false } = {}) {
-  const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], {
-    input: JSON.stringify({ session_id: "gr", cwd, tool_name: tool, tool_input: input }),
-    encoding: "utf8",
-    env: { ...BASE_ENV, ...env },
-    timeout: 15000,
-  });
+  const call = { session_id: "gr", cwd, tool_name: tool, tool_input: input };
+  const full = { ...BASE_ENV, ...env };
   let out = null;
-  try {
+  if (env.TEMP) {
+    const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], { input: JSON.stringify(call), encoding: "utf8", env: full, timeout: 15000 });
     out = r.stdout ? JSON.parse(r.stdout) : null;
-  } catch {
-    out = null;
-  }
+  } else out = preToolUse(call, { env: full, guardsOnly: edit, gitGuardOn: !edit });
   return out?.hookSpecificOutput?.permissionDecision ?? "none";
 }
 const fakeTemp = { TEMP: altTemp, TMP: altTemp, TMPDIR: altTemp };

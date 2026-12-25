@@ -6,14 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { authorPattern, catalogProblems, defaultCatalog, mergeCatalog } from "../../../packages/core-lib/src/models.mjs";
 import { familyOfAuthor, globToRegExp, parseTaskFrontmatter, reviewAuthor, riskContext, taskContext } from "./advisor-context.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 400)})` : ""}`);
-}
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-advisor-ctx-")));
 

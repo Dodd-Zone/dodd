@@ -9,16 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { lastMerges, reportLines, reviewOfMerge } from './council-report.mjs';
 import { inSample, parseReviewRule } from './lib/review-gate.mjs';
 import { RULE_TEXT } from './fixtures/council-pr-world.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
-  }
-};
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'council-report-selftest-'));
 process.on('exit', () => fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }));
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

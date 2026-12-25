@@ -287,8 +287,6 @@ export function extractFromLog(parsed) {
     candidates,
     recurrences,
     sessionId,
-    /** @deprecated the same value as sessionId; kept for callers written before it. */
-    claudeSession: sessionId,
     date: String(parsed.frontmatter.date ?? "").slice(0, 10) || null,
   };
 }

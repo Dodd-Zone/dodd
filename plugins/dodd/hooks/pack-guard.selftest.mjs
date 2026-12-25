@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import threads from "node:worker_threads";
 import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
 import { TEXTS } from "./guard-answers.mjs";
-import { runLessons } from "./lessons-hook.mjs";
+import { preToolUse, runLessons } from "./lessons-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "lessons-hook.mjs");
@@ -34,20 +34,14 @@ fs.mkdirSync(path.join(ws, ".dodd"), { recursive: true });
 fs.mkdirSync(path.join(ws, "content"), { recursive: true });
 fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
 
-function decide(tool, input, edit = false, hook = HOOK) {
-  const mode = hook === CODEX ? ["--ws", ws] : edit ? ["--guards-only"] : [];
-  const r = spawnSync(process.execPath, [hook, "tool", ...mode], {
-    input: JSON.stringify({ session_id: "pg", cwd: ws, tool_name: tool, tool_input: input }),
-    encoding: "utf8",
-    env: ENV,
-    timeout: 15000,
-  });
+/** The hook's answer to one call: as a function, or through a hook file of its own process. */
+function decide(tool, input, edit = false, hook = "") {
+  const call = { session_id: "pg", cwd: ws, tool_name: tool, tool_input: input };
   let out = null;
-  try {
+  if (hook) {
+    const r = spawnSync(process.execPath, [hook, "tool", ...(hook === CODEX ? ["--ws", ws] : [])], { input: JSON.stringify(call), encoding: "utf8", env: ENV, timeout: 15000 });
     out = r.stdout ? JSON.parse(r.stdout) : null;
-  } catch {
-    out = null;
-  }
+  } else out = preToolUse(call, { env: ENV, guardsOnly: edit, gitGuardOn: !edit });
   return { decision: out?.hookSpecificOutput?.permissionDecision, reason: out?.hookSpecificOutput?.permissionDecisionReason ?? "" };
 }
 /** What a reason says, in its order: the kinds of protected things, or the start of any other sentence. */
