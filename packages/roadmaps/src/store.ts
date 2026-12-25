@@ -364,8 +364,10 @@ function isStale(updated: string | undefined, nowMs: number): boolean {
 
 /** The latest of `dates` when it is older than STALLED_MS; undefined with no readable date (nothing to judge by). */
 function stalledSince(dates: readonly (string | undefined)[], nowMs: number): string | undefined {
-  const last = Math.max(...dates.map((d) => Date.parse(d ?? "")).filter(Number.isFinite));
-  return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
+  const last = dates.filter((d): d is string => Number.isFinite(Date.parse(d ?? ""))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+  if (!last || nowMs - Date.parse(last) <= STALLED_MS) return undefined;
+  // A day stays the day it was written as: turned into a moment, it would read as the day before west of UTC.
+  return /^\d{4}-\d{2}-\d{2}$/.test(last) ? last : new Date(Date.parse(last)).toISOString();
 }
 
 /** Nothing is left to do: every step is done or dropped, and there is at least one. */
@@ -928,9 +930,16 @@ function readRoadmapDir(
           ? `The roadmap's project is "${String(written).trim()}", and more than one project has that name or alias (${shared.join(", ")}): write the key of the one you mean`
           : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
   }
-  // Work on a step's task moves the roadmap even when nobody edits its files.
+  // Work on a step's task moves the roadmap even when nobody edits its files. A file or a step's task that can't be read may be
+  // the one that moved: then it isn't known whether the roadmap stands still. A reference that finds no task may be the damaged one.
+  const dark =
+    !!parseError || readmeBroken || streamErrors.length > 0 ||
+    (allTasks.some((t) => t.broken) && rawStreams.some((s) => s.phases.some((p) => p.items.some((it) => {
+      const linked = resolveTask(it.task);
+      return !!it.task && (!linked || !!linked.broken);
+    }))));
   const stalled =
-    status === "active"
+    status === "active" && !dark
       ? stalledSince([updated, ...resolvedStreams.map((s) => s.updated), ...allTasks.filter((t) => taskUse.has(t.id)).map((t) => t.updated)], nowMs)
       : undefined;
 
@@ -1006,7 +1015,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         ...(notes.streamErrors ? { streamErrors: notes.streamErrors } : {}),
       };
     })
-    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title));
+    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title, undefined, { numeric: true }));
 }
 
 /** The folder of a roadmap, there or not; null for what is no slug. */

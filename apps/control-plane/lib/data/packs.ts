@@ -124,16 +124,3 @@ export function packPageOfSource(source: string): PackPage | null {
     return null;
   }
 }
-
-/** For the rail: each pack with its pages (About first). */
-export function packNav(): { id: string; label: string; pages: { id: string; label: string; href: string }[] }[] {
-  try {
-    return listPacks().map((p) => ({
-      id: p.id,
-      label: p.label,
-      pages: [{ id: "about", label: "About", href: `/system?tab=versions&pack=${p.id}` }, ...p.pages.map((x) => ({ id: x.id, label: x.label, href: x.href }))],
-    }));
-  } catch {
-    return []; // the rail never fails on a broken pack
-  }
-}

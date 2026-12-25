@@ -180,6 +180,11 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
   assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);
   assert.deepEqual([...review.matchAll(/data-page="([^"]+)"[^>]*aria-current="page"/g)].map((x) => x[1]), ["history"]);
+  // A count that could not be read says so, as in the menu; one that is on its way says nothing yet.
+  const unread = (more: object) => html(h(DestinationTabs, { nav, address: "/review", badges: { waiting: null }, ...more })).match(/data-page="waiting"[\s\S]*?<\/a>/)![0];
+  assert.match(unread({}), /<span data-part="count" aria-hidden="true">–<\/span><span class="sr-only">count unavailable<\/span>/);
+  assert.match(unread({ badges: { waiting: 0 }, atLeast: "waiting" }), /–/, "nothing found, and a part unread");
+  assert.doesNotMatch(unread({ awaiting: ["waiting"] }), /–|unavailable/);
   assert.equal(html(h(DestinationTabs, { nav, address: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
   // A page that is a `?tab=` of another's address marks its own tab.
   const byQuery = nav.map((d) => (d.id === "system" ? { ...d, children: [...d.children, { ...d.children[0]!, id: "versions", href: "/system?tab=versions", tab: "versions" }] } : d));
