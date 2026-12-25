@@ -35,6 +35,7 @@ Open an item to see its text, the files that would change and where it came from
 
 A round is one row, "3 of 8 answered". It opens `/review/round/<id>`.
 
+- A linked document stands beside the questions and stays in view while you scroll. In a smaller window it is a pop-up, and on a phone a page of its own.
 - Answer in any order. What you type is saved at once, also in a second window.
 - **Take all recommendations** fills the open questions that have one; **Undo** takes them back.
 - **Look and send** shows what will go. You can send a part now and the rest later.

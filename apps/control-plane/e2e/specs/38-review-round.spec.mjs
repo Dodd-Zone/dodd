@@ -9,6 +9,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { put } from "../fixtures/review.mjs";
 import { addRound, editRound, readDrafts, readRound, spoil, typeAnswers, TYPED } from "../fixtures/rounds.mjs";
 import { expectNotClipped, expectReachable, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, links } from "../lib/list-page.mjs";
@@ -32,6 +33,11 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
+/** All of it can be seen and pressed: nothing lies over it, and it isn't outside the window. */
+const expectInView = (what, words) => eventually(async () => assert.ok(await what.evaluate((e) => {
+  const { left, right, top, bottom } = e.getBoundingClientRect();
+  return top >= 0 && bottom <= innerHeight && right <= innerWidth && e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+}), words));
 /** A round of its own for each test. */
 const round = (typed) => {
   const id = addRound(ws, `R-round${String(++n).padStart(3, "0")}`);
@@ -217,19 +223,138 @@ flow("review.round.keys", desktop, async ({ page, go }) => {
   await eventually(() => assert.deepEqual(readRound(ws, id).questions[0].answer?.choices, ["As an app on the phone"]));
 });
 
+flow("review.round.note", both, async ({ page, phone, go }) => {
+  const { id, url } = round(), one = q(page, 1), note = one.getByRole("textbox"), press = (name) => one.getByRole("button", { name }).click();
+  const focused = (name) => eventually(async () => assert.match(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), name));
+  await go(url);
+  await settled(page);
+  // Begun and left again: the page is as it was, and nothing is kept.
+  await press(/^Add a note/);
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: "#question-1", allow: "p a" });
+  await press(/^Cancel the note/);
+  await note.waitFor({ state: "detached" });
+  await focused(/^Add a note/);
+  assert.equal(await one.getByRole("button", { name: /^Bring the note back/ }).count(), 0, "there was none");
+  assert.equal(readDrafts(ws, id)["1"], undefined);
+  // One with words is taken away with one press, too, and can come back. The answer beside it stays.
+  await one.getByRole("radio", { name: /In the browser/ }).check();
+  await press(/^Add a note/);
+  await note.fill("Only if it works offline.");
+  await eventually(() => assert.equal(readDrafts(ws, id)["1"]?.note, "Only if it works offline."));
+  await press(/^Remove the note/);
+  await eventually(() => assert.deepEqual([readDrafts(ws, id)["1"].note, readDrafts(ws, id)["1"].choices], [undefined, ["In the browser"]]));
+  await focused(/^Add a note/);
+  await expectNotClipped(page);
+  await press(/^Bring the note back/);
+  await eventually(() => assert.equal(readDrafts(ws, id)["1"]?.note, "Only if it works offline."));
+  assert.equal(await note.inputValue(), "Only if it works offline.");
+  // Taken away at once after typing, before that was saved: the note doesn't come back by itself.
+  await note.fill("Never mind");
+  await press(/^Remove the note/);
+  await page.waitForTimeout(1500);
+  assert.equal(readDrafts(ws, id)["1"].note, undefined);
+});
+
 flow("review.round.document", both, async ({ page, phone, go }) => {
-  const { url } = round();
+  const { id, url } = round();
+  editRound(ws, (r) => { r.document = { path: "content/missions/reading-list/evidence/two-ways.md", title: "The plan for version 2" }; }, id);
   await go(url);
   await settled(page);
   await q(page, 3).getByRole("link", { name: "Two ways to keep the pages, compared" }).click();
   const document = page.getByRole("complementary", { name: "Linked document" });
   await document.getByText("0.1 seconds").waitFor();
   assert.equal(await q(page, 3).isVisible(), !phone, "on a phone it is the page");
+  await expectInView(document.getByRole("heading", { name: "Two ways to keep the pages, compared" }), "it begins at its top");
   await expectNotClipped(page);
   if (phone) await page.locator(".topbar [data-part='back']").click();
   else await document.getByRole("button", { name: "Close the document" }).click();
   await document.waitFor({ state: "detached" });
-  assert.equal(await q(page, 3).isVisible(), true);
+  await expectInView(q(page, 3).locator("a[aria-expanded]"), "back at the link");
+  // The browser's own Back does the same.
+  await q(page, 3).locator("a[aria-expanded]").click();
+  await document.getByText("0.1 seconds").waitFor();
+  await page.goBack();
+  await document.waitFor({ state: "detached" });
+  await expectInView(q(page, 3).locator("a[aria-expanded]"), "back at the link with the browser's Back");
+  // The one of the whole round stands above the questions, not in one of them.
+  const plan = page.getByRole("link", { name: "The plan for version 2" });
+  assert.equal(await page.locator(".qf-question").filter({ has: plan }).count(), 0);
+  await plan.click();
+  await document.getByRole("heading", { name: "The plan for version 2" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("document"), "round");
+  await document.getByRole("button", { name: "Close the document" }).click();
+  await document.waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await plan.evaluate((e) => e === document.activeElement), true, "the focus is on its link"));
+});
+
+flow("review.round.document-place", desktop, async ({ page, go, shot }) => {
+  const { url } = round(), document = page.getByRole("complementary", { name: "Linked document" }), popup = page.getByRole("dialog", { name: "Two ways to keep the pages, compared" });
+  put(ws, "content/missions/reading-list/evidence/two-ways.md", `# Two ways\n\n${Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the comparison.`).join("\n\n")}\n`);
+  const link = (number) => q(page, number).locator("a[aria-expanded]"), top = (where) => where.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const close = document.getByRole("button", { name: "Close the document" });
+  // Where both have room it stands beside the questions, at a width of its own, and comes along while they scroll.
+  for (const width of [1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    await go(url);
+    await settled(page);
+    await link(3).scrollIntoViewIfNeeded();
+    const before = await top(link(3));
+    await link(3).click();
+    await document.getByText("Line 1 of the comparison.").waitFor();
+    assert.ok(Math.abs((await top(link(3))) - before) <= 2, `${width}: the question stays where it was pressed`);
+    const box = await document.boundingBox(), questions = await page.locator(".qf-questions").boundingBox();
+    assert.ok(box.width >= 480 && questions.width >= 480 && box.x >= questions.x + questions.width, `${width}: ${JSON.stringify([box, questions])}`);
+    for (const number of [8, 1, 5]) {
+      await q(page, number).evaluate((e) => e.scrollIntoView({ block: "center" }));
+      await expectInView(close, `${width}: the cross at question ${number}`);
+      assert.ok(await document.locator(".dodd-document").evaluate((e) => { const { top, bottom } = e.getBoundingClientRect(); return Math.min(bottom, innerHeight) - Math.max(top, 0) > 400; }), `${width}: the text at question ${number}`);
+    }
+    // Its last line can be reached, over the bar at the lower edge.
+    await document.getByText("Line 60 of the comparison.").evaluate((e) => e.scrollIntoView({ block: "end" }));
+    await expectInView(document.getByText("Line 60 of the comparison."), `${width}: the last line`);
+    await shot(`beside-${width}`);
+    // The reader has gone on: closing it leaves the page where it is.
+    const place = await top(q(page, 5));
+    await close.click();
+    await document.waitFor({ state: "detached" });
+    await settled(page);
+    assert.ok(Math.abs((await top(q(page, 5))) - place) <= 2, `${width}: the page stays`);
+  }
+  // In a low window the bar isn't at the edge but after the last question: the title and the cross stay there, too.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await go(`${url}?document=3`);
+  await document.getByText("Line 1 of the comparison.").waitFor();
+  for (const end of [false, true]) {
+    await page.locator(".page-container").evaluate((e, end) => { e.scrollTop = end ? e.scrollHeight : 0; }, end);
+    await expectInView(close, `the cross in a low window, ${end ? "end" : "top"} of the page`);
+  }
+  // Where they don't have the room it is a pop-up, and the questions behind it stay as they are.
+  for (const width of [800, 1024, 1240]) {
+    await page.setViewportSize({ width, height: 800 });
+    await go(url);
+    await settled(page);
+    await link(3).scrollIntoViewIfNeeded();
+    const before = await top(link(3));
+    await link(3).click();
+    await popup.getByText("Line 1 of the comparison.").waitFor();
+    await expectNotClipped(page);
+    await shot(`over-${width}`);
+    await popup.getByText("Line 60 of the comparison.").evaluate((e) => e.scrollIntoView({ block: "end" }));
+    if (width === 1024) await page.keyboard.press("Escape"); else await popup.getByRole("button", { name: "Close", exact: true }).click();
+    await popup.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).searchParams.get("document"), null);
+    assert.equal(await top(link(3)), before, `${width}: the page stays`);
+  }
+  // A window that gets smaller while it is open.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await link(3).click();
+  await document.waitFor();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await popup.getByText("Line 1 of the comparison.").waitFor();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await document.getByText("Line 1 of the comparison.").waitFor();
+  assert.equal(await popup.count(), 0);
 });
 
 flow("review.round.row", both, async ({ page, go }) => {

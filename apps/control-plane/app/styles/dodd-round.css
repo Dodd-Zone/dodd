@@ -56,13 +56,20 @@
 
 .qf-document .dodd-document { padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .qf-document > .dodd-panel-section { border-top-width: 0; }
-@media (min-width: 1100px) {
-  .qf-columns[data-document] { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
-  /* It begins beside the question that names it. */
-  .qf-columns[data-document] > .qf-document { margin-top: var(--qf-beside, 0px); }
-  .qf-columns[data-document] > .qf-document > .dodd-panel-section { margin-inline-start: 0; padding-inline-start: 0; }
-  .qf-columns[data-document] > .qf-document .dodd-document { max-height: calc(100dvh - 330px); overflow-y: auto; }
+/* Beside the questions, where both have room; below that it is a pop-up (usePanelForm). It stays in view while they scroll, as high as the
+   page's part of the window without the bar at the lower edge, and its text scrolls by itself under the title and the cross. */
+@media (min-width: 1241px) {
+  main:has(.qf-columns[data-document]) { container-type: size; }
+  .qf-columns[data-document] { grid-template-columns: minmax(0, 800px) clamp(480px, 42%, 760px); }
+  .qf-columns[data-document] > .qf-document { align-self: stretch; }
+  .qf-document > .dodd-panel-section { position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100cqb - var(--toast-bottom, var(--dodd-space-lg))); margin-inline-start: 0; padding-inline-start: 0; }
+  .qf-document .dodd-document { min-height: 0; overflow-y: auto; }
 }
+/* A window this low has the bar after the last question, not at its edge: room for it, or the title and the cross leave the window at the end. */
+@media (min-width: 1241px) and (height <= 500px) {
+  .qf-document > .dodd-panel-section { max-height: calc(100cqb - 61px - var(--dodd-space-xxl)); }
+}
+.dodd-dialog.qf-over { --dialog-width: 760px; }
 
 /* What is about to be sent: the question small, the answer as the line that is read. */
 .qf-list { display: grid; margin: 0; padding: 0; overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); list-style: none; }
@@ -88,6 +95,7 @@
   .qf-bar .dodd-save-bar > [data-part='text'] { flex: 1 0 100%; }
   .qf-bar .dodd-save-bar > [data-part='actions'] { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; width: 100%; }
   .qf-bar .dodd-save-bar > [data-part='actions'] > .dodd-button, .qf-bar .dodd-save-bar button { width: 100%; }
-  /* A document is a page of its own there, with the way back that every page has. */
+  /* A document is a page of its own there, with the way back that every page has. It begins under the top bar. */
+  .qf-document { scroll-margin-top: 57px; }
   .qf-columns[data-document] > .qf-questions { display: none; }
 }

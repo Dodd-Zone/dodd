@@ -2,13 +2,14 @@
 
 // One question of a round: its words, its answers and what was said about it. All text of the agent is drawn as text.
 
-import { useId, useState, type MouseEvent } from "react";
-import { Button, Checkbox, CheckboxGroup, Icon, InlineAlert, RadioGroup, Status, Tag, Textarea, TextLink } from "@dodd/ui";
-import { awaitsReply, documentId, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { Button, Checkbox, CheckboxGroup, Icon, InlineAlert, RadioGroup, Status, Tag, Textarea } from "@dodd/ui";
+import { awaitsReply, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
 import { clean } from "@/lib/review-queue";
 import { notAnswering } from "@/components/page/away";
 import { notDone } from "@/lib/pages/words";
 import type { Typed } from "./keeper";
+import { DocumentLink } from "./LinkedDocument";
 import { Agent, answerWords, atWords, changedWords, isKept, lines, statusOf, wholeWords, type Clock } from "./words";
 
 /** After the last letter; a choice is saved at once. */
@@ -22,7 +23,7 @@ export interface QuestionProps {
   stored: RoundDraft | null;
   clock: Clock;
   closed: boolean;
-  document: { open: boolean; press: (e: MouseEvent) => void };
+  document: { open: boolean; onPress: (e: MouseEvent) => void };
   onEdit: (input: DraftInput, wait?: number) => void;
   onKeepMine: () => void;
   onTakeOther: () => void;
@@ -70,6 +71,21 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
     const from = q.answer ?? (isKept(q, draft) ? draft : null);
     if (from) onEdit({ choices: from.choices, text: from.text, note: from.note });
   };
+  /** The note that was taken away, until another one is begun. */
+  const [removed, setRemoved] = useState(""), adder = useRef<HTMLButtonElement>(null), leaving = useRef(false);
+  const noted = input.note !== undefined || noting || Boolean(input.discuss);
+  const leaveNote = () => {
+    leaving.current = true;
+    setRemoved(input.note?.trim() ? input.note : "");
+    setNoting(false);
+    if (input.note !== undefined) put({ note: undefined });
+  };
+  // The button that was pressed is gone; the focus goes to the one that stands there now.
+  useLayoutEffect(() => {
+    if (!leaving.current || noted) return;
+    leaving.current = false;
+    adder.current?.focus({ preventScroll: true });
+  }, [noted]);
   const rest = fixed ? wholeWords(draft) : "";
   const labels = q.options?.map((o) => o.label) ?? [];
   const names = { "aria-labelledby": title };
@@ -84,7 +100,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
       <div className="qf-inside">
         {form ? <p className="qf-quiet" dir="auto">{q.help ? lines(q.help) : q.kind === "many" ? "Choose as many as you like." : null}</p> : null}
         {q.document ? (
-          <p>{documentId(q.document.path) ? <TextLink href={`?document=${q.id}`} aria-expanded={document.open} onClick={document.press} label={clean(q.document.title)} /> : <span className="qf-meta">{clean(q.document.title)}: {clean(q.document.path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>}</p>
+          <p><DocumentLink id={q.id} document={q.document} {...document} /></p>
         ) : null}
         <Talk q={q} clock={clock} />
         {state === "withdrawn" ? <p className="qf-quiet" dir="auto">{q.withdrawn!.by === "me" ? "You closed it" : `${Agent({ agent: q.withdrawn!.name })} took it back`} at {atWords(q.withdrawn!.at, clock)}: {clean(q.withdrawn!.reason)}</p> : null}
@@ -125,11 +141,21 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
             {q.kind === "text" && q.recommended && input.text !== q.recommended ? (
               <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={() => put({ text: q.recommended })}>Use this</Button></div>
             ) : null}
-            {input.note !== undefined || noting || input.discuss ? (
+            {noted ? (
               <Textarea rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
             ) : null}
             <div className="qf-more">
-              {input.note !== undefined || noting || input.discuss ? <span className="qf-meta">{input.discuss ? "Your note is what you want to discuss." : "Your note goes with the answer."}</span> : <Button variant="quiet" icon="plus" onClick={() => setNoting(true)} aria-label={`Add a note: ${clean(q.question)}`}>Add a note</Button>}
+              {noted ? (
+                <>
+                  {input.discuss ? null : input.note?.trim() ? <Button variant="quiet" onClick={leaveNote} aria-label={`Remove the note: ${clean(q.question)}`}>Remove the note</Button> : <Button variant="quiet" onClick={leaveNote} aria-label={`Cancel the note: ${clean(q.question)}`}>Cancel</Button>}
+                  <span className="qf-meta">{input.discuss ? "Your note is what you want to discuss." : "Your note goes with the answer."}</span>
+                </>
+              ) : (
+                <>
+                  <Button ref={adder} variant="quiet" icon="plus" onClick={() => { setRemoved(""); setNoting(true); }} aria-label={`Add a note: ${clean(q.question)}`}>Add a note</Button>
+                  {removed ? <Button variant="quiet" onClick={() => { put({ note: removed }); setRemoved(""); }} aria-label={`Bring the note back: ${clean(q.question)}`}>Bring the note back</Button> : null}
+                </>
+              )}
               {q.kind === "one" && input.choices?.length ? <Button variant="quiet" onClick={() => put({ choices: [] })} aria-label={`Clear the answer: ${clean(q.question)}`}>Clear the answer</Button> : null}
               {q.answer ? <Button variant="quiet" onClick={() => { setEditing(false); onEdit({}); }}>Keep what was sent</Button> : null}
               {closed && !input.discuss ? null : <Checkbox label="Discuss before deciding" checked={input.discuss ?? false} onChange={(e) => put({ discuss: e.target.checked })} />}

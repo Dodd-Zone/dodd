@@ -48,7 +48,7 @@ export function registerRoundTools(server: McpServer, stateDir: string, { harnes
     {
       title: "Ask the user a round of questions",
       description:
-        "Send several questions that belong together as one page the user answers in the dashboard, maybe hours later and in parts. For one question use decision_ask. Each question can have options with what speaks for and against them, your recommendation and a document beside it. Returns the round's id. Nothing wakes you when answers arrive: read them with round_get.",
+        "Send several questions that belong together as one page the user answers in the dashboard, maybe hours later and in parts. For one question use decision_ask. Each question can have options with what speaks for and against them, your recommendation and a document beside it; a plan that the whole round is about is the round's own document. Returns the round's id. Nothing wakes you when answers arrive: read them with round_get.",
       inputSchema: RoundInputShape,
     },
     (a) => answer(() => { const r = askRound(stateDir, a, harness); return { id: r.id, page: addressOf(r.id), questions: r.questions.map((q) => ({ id: q.id, question: q.question })) }; }),
