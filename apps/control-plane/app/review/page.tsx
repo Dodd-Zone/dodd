@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { ReviewHistory } from "@/components/review/ReviewHistory";
 import { ReviewQueue } from "@/components/review/ReviewQueue";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { pageMeta } from "@/lib/page-titles";
 import { loadReviewPage } from "@/lib/pages/review";
 import { loadHistoryPage, loadRecentDecisions, receiptHref, sharedHref } from "@/lib/pages/review-history";
@@ -21,7 +21,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Review" />
+      <PageTitle title="Review" />
       {/* The last decisions are read once the list is there: reading them would hold it up. */}
       {history ? <ReviewHistory view={loadHistoryPage()} /> : <ReviewQueue view={waiting} recent={waiting?.then(() => loadRecentDecisions())} />}
     </>

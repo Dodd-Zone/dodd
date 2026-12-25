@@ -67,7 +67,7 @@ async function look(sent: Sent): Promise<Listed | null | undefined> {
 }
 
 export function CaptureModal() {
-  const { captureOpen, closeCapture, fireRefresh } = useShellUI();
+  const { captureOpen, closeCapture } = useShellUI();
   const router = useRouter();
   const [{ text }, setNote] = useTyped("capture", NO_NOTE);
   const [out, setOut] = useTyped("capture-out", NONE_OUT);
@@ -117,7 +117,6 @@ export function CaptureModal() {
     const more = typed.current.trim() !== "" && typed.current.trim() !== sent.text;
     setFailed(more ? EARLIER : !asked && open.current ? FOUND : null);
     if (open.current && !more && asked) closeCapture();
-    fireRefresh();
     void refreshWhenBack(router);
     const to = `/inbox?note=${encodeURIComponent(id)}`;
     // The page behind may hold something typed: then it asks first.

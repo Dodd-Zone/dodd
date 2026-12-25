@@ -3,7 +3,7 @@
 
 import { MissionsList } from "@/components/missions/MissionsList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { loadMissionsPage } from "@/lib/pages/missions";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
@@ -17,7 +17,7 @@ export default function MissionsPage() {
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Missions" />
+      <PageTitle title="Missions" />
       <MissionsList view={loadMissionsPage()} />
     </>
   );
