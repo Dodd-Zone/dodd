@@ -4,7 +4,8 @@
 //   - the last 20 runs, newest first, since when it is on and what an agent's last run took;
 //   - a definition that can't be used, a run history that can't be read and a damaged dodd.config.yaml each say so, and none of them is "gone";
 //   - a later reading without the state keeps the earlier one, and says that it is from before;
-//   - a note is not saved over one that nobody here has seen.
+//   - a note is not saved over one that nobody here has seen;
+//   - a request to the switch or the note that can't be read, or names nothing, changes nothing. Only null clears.
 // Run: node --conditions=react-server --import tsx scripts/job-record.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -124,6 +125,22 @@ test("one job", async () => {
   setJobNoteByName("content-review", "Second", "First");
   assert.equal((await loadJob("content-review")).state!.note, "Second");
   setJobNoteByName("content-review", null);
+
+  // A broken request leaves the switch and the note as they are.
+  const { POST: switchJob } = await import("../app/api/jobs/[name]/enabled/route");
+  const { POST: noteJob } = await import("../app/api/jobs/[name]/note/route");
+  const post = async (to: typeof switchJob, body: string) =>
+    (await to(new Request("http://localhost/api/jobs/content-review", { method: "POST", body }), { params: Promise.resolve({ name: "content-review" }) })).status;
+  const settings = () => fs.readFileSync(configFile(root), "utf8");
+  assert.deepEqual([await post(switchJob, '{"enabled":false}'), await post(noteJob, '{"note":"Off for now"}')], [200, 200]);
+  const set = settings();
+  assert.match(set, /Off for now/);
+  for (const body of ["", "{bad", "null", "[]", "{}", '{"enabled":"yes","note":7}']) {
+    assert.deepEqual([await post(switchJob, body), await post(noteJob, body), settings()], [400, 400, set], `body ${body || "(empty)"}`);
+  }
+  assert.deepEqual([await post(noteJob, '{"note":null}'), await post(switchJob, '{"enabled":null}')], [200, 200], "null still clears both");
+  const cleared = (await loadJob("content-review")).state!;
+  assert.deepEqual([cleared.note, cleared.enabled], [null, true]);
 
   // The system refuses the write: a sentence, without its code and without a path.
   const open = fs.openSync;
