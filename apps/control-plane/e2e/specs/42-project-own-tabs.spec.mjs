@@ -1053,3 +1053,27 @@ flow("own.reload-while-reading", desktop, async ({ page, go }) => {
   release();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
 });
+
+// Each press first asks who answers. Where that takes long and the page's own reading ends meanwhile, the button is busy for the press's reading.
+flow("own.reload-slow-answer", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  const readings = [];
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) await new Promise((read) => readings.push(read));
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await eventually(() => assert.equal(readings.length, 1));
+  await page.route("**/api/health?scope=web*", async (route) => {
+    await page.waitForTimeout(1500);
+    await route.fallback();
+  });
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  readings[0](); // the page's own reading ends before the answer is there
+  await eventually(() => assert.equal(readings.length, 2));
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
+  readings[1]();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
+});
