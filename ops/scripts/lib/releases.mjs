@@ -313,15 +313,16 @@ export function upgradeNotesBetween(dir, from, to, { name, sections } = {}) {
 }
 
 /** The workspace's packs: each moduleRoots folder's git checkout that has a
- *  package.json (its version) and release tags or an origin. `yaml` parses the config. */
+ *  package.json (its version) and release tags or an origin. `yaml` parses the config; a config that is
+ *  there and can't be read is an error, never "no packs". */
 export function packRepos(ws, yaml) {
   const cfg = path.join(ws, 'dodd.config.yaml');
   if (!yaml || !fs.existsSync(cfg)) return [];
   let roots = [];
   try {
     roots = yaml.parse(fs.readFileSync(cfg, 'utf8'))?.moduleRoots ?? [];
-  } catch {
-    return [];
+  } catch (e) {
+    throw new Error(`${cfg} can't be read, so its packs aren't known: ${e.message.split('\n')[0]}`);
   }
   const seen = new Map();
   for (const r of roots) {

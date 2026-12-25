@@ -129,6 +129,19 @@ check('status: single checkouts', /Single checkouts/.test(r.stdout), r.stdout + 
 r = cli('adopt');
 check('adopt without --yes changes nothing', r.status === 0 && /Nothing changed/.test(r.stdout) && !fs.existsSync(path.join(ORG, 'versions')), r.stdout + r.stderr);
 
+// Settings that can't be read say nothing about packs: adopt names the file, and moves no core without its packs.
+const settings = path.join(WS, 'dodd.config.yaml');
+const readableSettings = fs.readFileSync(settings, 'utf8');
+fs.writeFileSync(settings, 'moduleRoots: [\n  broken: {');
+r = cli('adopt');
+check("adopt refuses while the workspace's settings can't be read", r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known/.test(r.stderr), r.stdout + r.stderr);
+r = spawnSync(process.execPath, [path.join(path.dirname(CLI), 'update-status.mjs'), '--ws', WS, '--json'], { encoding: 'utf8', cwd: tmp });
+check('update-status says so too, in one line', r.status === 1 && r.stdout === '' && /^update-status: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
+fs.mkdirSync(path.join(WS, 'content'), { recursive: true });
+r = spawnSync(process.execPath, [path.join(path.dirname(CLI), '..', '..', 'modules', 'updates', 'jobs', 'release-check', 'check.mjs')], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: WS } });
+check('the release check says so too, and leaves its last answer', r.status === 1 && /^release-check: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
+fs.writeFileSync(settings, readableSettings);
+
 // A process running from the checkout before adopt (cwd elsewhere) survives it.
 const runner = spawn(process.execPath, ['-e', `const fs=require('fs');const p=${JSON.stringify(path.join(coreDir, 'version.txt'))};setInterval(()=>{},1000);process.stdout.write('up\\n')`], { cwd: tmp, stdio: ['ignore', 'pipe', 'ignore'] });
 await new Promise((res) => runner.stdout.once('data', res));
