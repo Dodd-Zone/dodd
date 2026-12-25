@@ -65,8 +65,9 @@ import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
-import { REASON_MAX, TOO_LONG, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
+import { fileChange } from "./guard-files.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
 import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
@@ -305,11 +306,11 @@ function guardsOnly(ws, cwd, input, env = process.env, lessons = loadLessons(ws)
 }
 
 /** One gate from the matching guard lessons and the built-in approval guard (deny wins), or null. The approval guard
- *  denies, or asks about one exact command (checkCall). */
+ *  denies, or asks about one exact command or about what a file tool changes (checkCall). */
 function gateOf(guards, builtin, input, cwd) {
   if (!guards.length && !builtin) return null;
   const deny = (builtin && !builtin.ask) || guards.some((l) => l.guard === "deny");
-  const own = !builtin ? [] : [builtin.ask ? askText(builtin.ask, input, cwd) : blockText(builtin.hits, guards.length ? REASON_MAX - 300 : REASON_MAX)];
+  const own = !builtin ? [] : [builtin.changes ? askFileText(builtin.changes, filePath(input.tool_input), input, cwd) : builtin.ask ? askText(builtin.ask, input, cwd) : blockText(builtin.hits, guards.length ? REASON_MAX - 300 : REASON_MAX)];
   return { decision: deny ? "deny" : "ask", reason: reasonText([...own, ...guards.map((l) => `Dodd lesson ${l.id}: ${l.summary}`)], input, cwd), ids: guards.map((l) => l.id) };
 }
 
@@ -1523,8 +1524,9 @@ const MORE_MS = 1000;
 const LONG_MS = 4500;
 /**
  * Check one call: the lessons that match it, and the approval guard's answer: `builtin` is null when nothing stops it,
- * { ask } with the kind when the whole call is one exact command of the short list (guard-answers.mjs), else { hits } with
- * everything approvalReasons finds, each kind once, for a block.
+ * { ask } with the kind when the whole call is one exact command of the short list (guard-answers.mjs) or a file tool that
+ * changes what only the user decides (with these `changes`, guard-files.mjs), else { hits } with everything approvalReasons
+ * finds, each kind once, for a block.
  * The lessons and the first hit are found here, the others in a worker thread. A long call is checked in the worker from
  * the start, so the answer comes in time: when the check doesn't finish, the call is blocked.
  */
@@ -1539,8 +1541,12 @@ function checkCall(input, ws, cwd, env, lessons) {
   const matched = lessons.length ? matchTool(lessons, tool, input.tool_input, cwd) : [];
   const first = approvalReasons(call).next().value;
   if (!first) return { matched, builtin: null };
-  // A file tool writes one file, and a file has one reason.
-  if (FILE_TOOLS.test(tool)) return { matched, builtin: { hits: [first] } };
+  // A file tool writes one file, and a file has one reason. Only in Claude Code a question reaches the user and the call has
+  // the whole change in it.
+  if (FILE_TOOLS.test(tool)) {
+    const changes = (env.DODD_HARNESS || "claude-code") === "claude-code" ? fileChange(first.kind, tool, guarded, path.resolve(cwd, filePath(guarded)), ws) : null;
+    return { matched, builtin: !changes ? { hits: [first] } : changes.length ? { ask: first.kind, changes } : null };
+  }
   if (SHELL_TOOLS.test(tool)) {
     const command = toolInputText(input.tool_input);
     // Claude Code runs the command in the session cwd; the adapters' calls may run elsewhere.
