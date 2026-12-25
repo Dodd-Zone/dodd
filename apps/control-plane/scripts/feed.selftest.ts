@@ -366,12 +366,6 @@ async function main() {
     assert.deepEqual(await refs("By hand"), [[null, null, { fields: ["property:mood"] }]]);
   });
 
-  await check("today's Activity page reads the same log and job runs as before", async () => {
-    const { activityFeed } = await import("../lib/data/activity");
-    const events = activityFeed({ days: 7, limit: 1000 });
-    for (const kind of ["task.created", "job.run", "roadmap.step", "session.started"]) assert.ok(events.some((e) => e.kind === kind), kind);
-  });
-
   await check("a source that can't be read is named, and the others stay", async () => {
     const named = async () => {
       const feed = await all();

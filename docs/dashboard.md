@@ -81,7 +81,7 @@ A page listens for changes only while you see it, and is read again when you com
 | `GET /items?view&kind&job&status&tag&q` | Library items |
 | `POST /items/move-inbox` | Makes a typed item of a note: `{id, toKind, toSlug?}` |
 | `POST /missions/move` | Sets a mission's status |
-| `GET /reports`, `POST /reports/read`, `POST /bulk-read` | Reports; marks them read |
+| `POST /reports/read`, `POST /bulk-read` | Marks reports read |
 | `GET`, `POST /inbox`; `GET`, `PATCH`, `DELETE /inbox/note` | Notes: list, capture `{text, source?}`, edit with `ifMtime`, delete |
 | `POST /inbox/triage`, `/inbox/archive`, `/inbox/restore` | Makes tasks of a note; puts it away; brings it back |
 | `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one (only from the dashboard's own page) |
@@ -105,8 +105,8 @@ A page listens for changes only while you see it, and is read again when you com
 | `GET /lessons`, `GET /lesson?id`, `POST /lessons/:id`, `POST /lessons/candidates` | [Lessons](lessons.md) and their queue |
 | `POST /proposals` | Decides an idea for Dodd |
 | `GET`, `POST /activation` | [Approval](activation.md) of skills, checks and apps |
-| `GET /roadmaps?slug`, `POST /roadmaps/pr-status` | Roadmaps |
-| `GET /feed`, `GET /activity?days&kinds&limit` | What changed |
+| `POST /roadmaps/pr-status` | **Refresh** of a roadmap's pull requests |
+| `GET /feed` | What changed |
 | `GET /brief[?format=json]` | The brief, at most 3000 characters |
 | `GET /health`, `GET /health/content` | Whether each part answers; what is wrong in the content |
 | `/install/update`, `GET /install/history`, `POST /packs/:id/enabled` | Updates; a pack on or off |

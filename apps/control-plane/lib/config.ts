@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const DASHBOARD_DIR: string = path.resolve(__dirname, "..");
-/** Reads Claude Code's session transcripts (~/.claude/projects); spawned by /api/sessions and /api/pulse. */
+/** Reads Claude Code's session transcripts (~/.claude/projects); spawned by /api/sessions. */
 export const SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "claude-sessions.cjs");
 /** Reads Codex's session transcripts (~/.codex/sessions); spawned by /api/sessions?agent=codex. */
 export const CODEX_SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "codex-sessions.cjs");

@@ -125,13 +125,6 @@ export interface View {
   // them `unknown` and forced a String() coercion at each call site.
   id: string;
   name: string;
-  description?: string;
-  /** Rail heading this view sits under. Views without one are not railed. */
-  group?: string;
-  /** Set false to keep the view resolvable by id but out of the rail. */
-  rail?: boolean;
-  /** Leave the view out of the rail while it holds nothing (a folder the workspace may not have yet). */
-  hideEmpty?: boolean;
   preset?: string;
   filter?: ViewFilter;
   [key: string]: unknown;
@@ -161,12 +154,6 @@ export interface SearchResult {
   snippet: string | null;
   score: number;
   matchCount?: number;
-}
-
-// A tag with its occurrence count.
-export interface TagCount {
-  tag: string;
-  count: number;
 }
 
 // ---------- Jobs ----------
@@ -556,18 +543,4 @@ export function searchItems(rawQuery: string | null | undefined): SearchResult[]
 
   results.sort((a, b) => b.score - a.score);
   return results;
-}
-
-export function tagCounts(): TagCount[] {
-  const counts = new Map<string, number>();
-  for (const it of itemsList()) {
-    for (const t of (it.tags || [])) {
-      const key = String(t).trim();
-      if (!key) continue;
-      counts.set(key, (counts.get(key) || 0) + 1);
-    }
-  }
-  return [...counts.entries()]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }

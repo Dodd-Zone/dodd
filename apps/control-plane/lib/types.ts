@@ -130,12 +130,6 @@ export interface EnabledResponse {
   enabled: boolean;
 }
 
-export interface CreateResult {
-  ok: true;
-  id: string;
-  [key: string]: unknown;
-}
-
 export interface MoveMissionResult {
   ok: true;
   newId: string;
