@@ -427,7 +427,7 @@ async function main() {
     round("R-whole0", [q("1", soon)]);
     const all = (await loadReviewHistory({ kind: ["round"] })).rows.map((r) => r.id), last = (await loadRecentDecisions()).rows.map((r) => r.id);
     assert.deepEqual([all.includes("round:R-half00"), last.includes("round:R-half00"), last[0], last.length], [true, false, "round:R-whole0", 5]);
-    for (const id of ["R-half00", "R-whole0"]) fs.rmSync(path.join(ws, `.dodd/decisions/${id}.json`));
+    for (const id of ["R-half00", "R-whole0"]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
     const part = (await loadReviewHistoryItem("round:R-part00"))!;
     assert.deepEqual([part.summary, part.gone, part.askedBy?.kind], ["Which **way** it goes.", null, "session"]);
     assert.deepEqual(part.texts.map((t) => [t.label, t.value]), [
