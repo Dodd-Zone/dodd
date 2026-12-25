@@ -10,8 +10,8 @@ export interface RenameProps {
   renaming?: boolean;
   /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins, and pass it, like `renaming`, only for the record it is about: a save can fail after another record has come. */
   renameError?: string | null;
-  /** Told while the field holds a typed title that can't be saved now: the host asks before another record or a closing takes it away. */
-  onHeld?: (held: boolean) => void;
+  /** Told the typed title while it can't be saved, and null once that is over: the host asks before another record or a closing takes it away. */
+  onHeld?: (title: string | null) => void;
 }
 
 /** As high as its text, in the width that it has. */
@@ -47,9 +47,9 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const held = edit !== null && !onRename && typed !== '' && typed !== edit.before;
   useEffect(() => {
     if (!held) return;
-    onHeld?.(true);
-    return () => onHeld?.(false);
-  }, [held, onHeld]);
+    onHeld?.(typed);
+    return () => onHeld?.(null);
+  }, [held, typed, onHeld]);
 
   const open = edit !== null;
   const text = edit?.text ?? '';
