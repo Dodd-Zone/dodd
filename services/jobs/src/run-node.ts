@@ -27,11 +27,6 @@ export interface NodeInvocation {
  *  the code root (default) or the job's definition folder (exec.base: job).
  *  The schema guarantees exec.cwd is relative with no '..'. */
 export function buildNodeInvocation(cfg: JobConfig, ctx: RunContext): NodeInvocation {
-  if (cfg.runner !== "node") {
-    throw new Error(
-      `buildNodeInvocation: job '${cfg.name}' has runner: ${cfg.runner}; only 'node' jobs spawn a command directly (claude jobs run claude -p).`,
-    );
-  }
   if (!cfg.exec) {
     throw new Error(`buildNodeInvocation: node job '${cfg.name}' has no exec block (schema should have rejected this).`);
   }
