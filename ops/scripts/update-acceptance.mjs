@@ -627,7 +627,7 @@ async function artifactRows(faultsOnly = false) {
     const good = fs.readFileSync(cached);
     fs.writeFileSync(cached, Buffer.concat([good.subarray(0, good.length - 1), Buffer.from([good[good.length - 1] ^ 1])]));
     const bad = cmd('rollback, tampered cache', versionsCli(['rollback', '--yes']));
-    check(bad.status !== 0 && /prev-missing:.*cache was changed/.test(bad.out) && aj().state === 'abandoned'
+    check(bad.status !== 0 && /prev-missing:.*cache was changed.*fetch-release\.mjs" --org ".*" --tag v0\.61\.0/.test(bad.out) && aj().state === 'abandoned'
       && at('0.61.2') && !fs.existsSync(folder('0.61.0')), 'reports the missing folder and abandons without switching', tailOf(bad));
     fs.writeFileSync(cached, good);
     const r = cmd('rollback', versionsCli(['rollback', '--yes']));

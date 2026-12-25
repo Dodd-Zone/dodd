@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flipLink, prepareVersion, readState, samePath, writeState } from './lib/versions.mjs';
 import { freePort as pickPort } from './lib/free-port.mjs';
 import { readRecord } from './lib/migrations.mjs';
+import { dashboardOnTo } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let passed = 0;
@@ -243,6 +244,39 @@ try {
   check('--recover without --yes only says what it would do', preview.status === 0 && /rolls it back/.test(preview.stdout) && last(ws).state === 'switching', tail(preview));
   const crash2 = up(['--recover', '--yes'], { DODD_UPGRADE_FAULT: 'rollback:migrations' });
   check('T5: a crash during the rollback leaves it rolling-back', crash2.status === 70 && last(ws).state === 'rolling-back', tail(crash2));
+  // A dashboard of this workspace on a port nobody named: its own claim gives the port, and nothing moves under it.
+  const page = spawn(process.execPath, ['--input-type=module', '-e', `import net from 'node:net'; import { registerDashboardOwner } from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')).href)};
+    const s = net.createServer((c) => c.destroy()).listen(0, '127.0.0.1', () => { const p = s.address().port; console.log(p, registerDashboardOwner(${JSON.stringify(ws)}, p).claimed); });`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  try {
+    const [own, claimed] = (await new Promise((resolve) => page.stdout.once('data', (d) => resolve(String(d))))).trim().split(' ');
+    const under = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+    check('recovery moves nothing under a running dashboard, and names the port it found',
+      claimed === 'true' && under.status === 2 && under.stderr.includes(`dodd stop --port ${own}`) && last(ws).state === 'rolling-back', `${claimed} ${tail(under)}`);
+    const started = Date.now();
+    check('a dashboard started after `verified` is told from an older one, on every system',
+      dashboardOnTo(ws, Number(own))({ updatedAt: new Date(started - 600_000).toISOString() }) && !dashboardOnTo(ws, Number(own))({ updatedAt: new Date(started + 600_000).toISOString() }));
+  } finally {
+    page.kill();
+    await new Promise((resolve) => (page.exitCode !== null || page.signalCode ? resolve() : page.once('exit', resolve)));
+  }
+  // The same launcher before it answers: it has claimed its port and listens nowhere yet.
+  const early = spawn(process.execPath, ['--input-type=module', '-e', `import { registerDashboardOwner } from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')).href)};
+    console.log(registerDashboardOwner(${JSON.stringify(ws)}, ${await pickPort()}).claimed); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  try {
+    await new Promise((resolve) => early.stdout.once('data', resolve));
+    const soon = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+    check('recovery waits for a launcher that is still starting', soon.status === 2 && last(ws).state === 'rolling-back', tail(soon));
+  } finally {
+    early.kill();
+    await new Promise((resolve) => (early.exitCode !== null || early.signalCode ? resolve() : early.once('exit', resolve)));
+  }
+  // No dashboard of this workspace, but something else answers on the default port: the refusal names the way on.
+  const stranger = net.createServer((c) => c.destroy());
+  await new Promise((resolve) => stranger.once('error', resolve).listen(38472, '127.0.0.1', resolve)); // taken already: that one answers
+  const foreign = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+  check('another program on the default port: recovery names --port as the way on',
+    foreign.status === 2 && /something answers on port 38472/.test(foreign.stderr) && /with --port/.test(foreign.stderr) && last(ws).state === 'rolling-back', tail(foreign));
+  if (stranger.listening) await new Promise((resolve) => stranger.close(resolve));
   const rec = up(['--recover', '--yes']);
   check('T4, T5: recovery converges on the from selection',
     rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));

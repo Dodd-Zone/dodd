@@ -54,7 +54,7 @@ export function interpretNodeResult(res: SpawnResult): RunResult {
     costUsd: 0,
     permissionDenials: [], // nothing is prompted or denied
     degraded: false,
-    warning: res.cleanupWarning,
+    warning: [res.cleanupWarning, res.logWarning].filter(Boolean).join("\n") || undefined,
     cancelled: res.cancelled === true,
     cleanupError: res.cleanupError,
     error: res.cleanupError ?? res.spawnError ?? (ok ? undefined : res.cancelled ? CANCELLED_AT_SHUTDOWN : res.timedOut ? "timed out" : `exit ${res.exitCode}`),

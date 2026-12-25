@@ -42,7 +42,7 @@ import { defaultExec, verifyRelease } from './lib/pack-provenance.mjs';
 import { planLock } from './lib/pack-lock-plan.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { writeReceiptAtomic } from './lib/update-receipts.mjs';
-import { lockHolderGone, pendingTransaction } from './lib/update-transaction.mjs';
+import { lockHolderGone, pendingNotice, pendingTransaction } from './lib/update-transaction.mjs';
 import { conflictingDashboardPort, processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
@@ -175,7 +175,7 @@ export const writeLockFile = (ws) => path.join(stateDirOf(ws), 'updates', 'packs
 
 function writeUnderLock({ ws, adopt, remove, expectedPlan, afterWrite, gatherOptions }) {
   const txn = pendingTransaction(ws);
-  if (txn) return refuse('txn-pending', `an update transaction (${txn.id}, ${txn.state}) is not finished: run upgrade.mjs --recover first`);
+  if (txn) return refuse('txn-pending', pendingNotice(txn, ws));
   const { plan, error, gathered } = previewLock({ ...gatherOptions, adopt, remove });
   if (error) return refuse(error.code, error.message);
   if (plan.planId !== expectedPlan) return refuse('plan-changed', 'the plan changed since the preview (a pack, the lock or the flags differ): run dodd packs lock --preview again and confirm the new plan', { planId: plan.planId });
