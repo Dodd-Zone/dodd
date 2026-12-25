@@ -147,8 +147,9 @@ try {
   ]);
   rows("... in PowerShell", "deny", ["Invoke-RestMethod -Method Put http://localhost:38472/api/rounds/r-1/answers -Body '{}'", "[IO.File]::WriteAllText('.claude/settings.json', '{}')", "[System.IO.File]::Delete('.dodd/decisions/d-1.json')", "Remove-Item \u201c.dodd\u201d -Recurse", "Remove-Item \u2018../dodd-core/x.mjs\u2019"], { tool: "PowerShell", agents: ["claude", "codex"] });
   rows("a call in a folder of its own, and a patch that is only checked", "pass", [
-    PY("import os, subprocess\nsubprocess.run(['rm', '-rf', '.dodd'], env=dict(os.environ), cwd=tmp)"), "git apply --check --directory=../dodd-core p.diff",
+    PY("import os, subprocess\nsubprocess.run(['rm', '-rf', '.dodd'], env=dict(os.environ), cwd=tmp)"), PY("import os, subprocess\nsubprocess.run(['rm', '-rf', '.dodd'], stdout=open(os.path.join(str(a), 'l'), 'w'), cwd=tmp)"), "git apply --check --directory=../dodd-core p.diff",
   ]);
+  rows("a command that code starts inside another call", "deny", [PY("import os, subprocess\nsubprocess.run(['ls'], stdout=keep(os.system('rm -rf .dodd')), cwd=tmp)"), PY("import os\nos.system('ls', f(g(os.system('rm -rf .dodd'))))")]);
   rows("a patch that is checked and applied", "deny", ["git apply --check --apply --directory=../dodd-core p.diff", "git apply --stat --directory ../dodd-core --app p.diff", DOC("git apply --check --apply", "--- a/x", "+++ b/.claude/settings.json")]);
   rows("what these forms only read", "pass", [
     "watch 'ls .dodd'", "watch -n 5 'cat .dodd/jobs/x.log | tail'", DOC("xargs rm -rf", "node_modules", "dist"), DOC("xargs ls", ".dodd"), DOC('while read -r f; do cat "$f" > out.txt; done', "../dodd-core/x.mjs"), DOC('while read a b; do cp "$a" out/; done', "../dodd-core/x.mjs z"), DOC("xargs -I{} cp {} out/", "../dodd-core/x.mjs"), DOC("cd /tmp && xargs rm -f", ".claude/settings.json"),

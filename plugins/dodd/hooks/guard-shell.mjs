@@ -791,7 +791,9 @@ const outsideOf = (places) => (m) => {
 
 /** Code that starts a command: `os.system('...')`, `subprocess.run([...])`, `execSync('...')`, `spawn('rm', [...])`. */
 const STARTS_RE = /\bos\.(?:system|popen)\(|\bsubprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\(|(?<![\w.])exec\(|\b(?:execSync|(?:execFile|spawn)(?:Sync)?)\(/;
-const startedRe = (list) => new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(${list}))?|(${list}))((?:[^()]|\([^()]*\)){0,400})`, "y");
+/** What else stands in the call, with up to four brackets inside each other. */
+const REST = [1, 2, 3, 4].reduce((inner) => String.raw`(?:[^()]|\(${inner}*\))`, "[^()]");
+const startedRe = (list) => new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(${list}))?|(${list}))(${REST}{0,400})`, "y");
 const STARTED_RE = startedRe(String.raw`\[[^\]]*\]`);
 /** For the code behind its last `]`: no list ends there, and looking for its end from each start would take too long. */
 const STARTED_NO_LIST_RE = startedRe("(?!)");
@@ -811,7 +813,7 @@ function startedByCode(code) {
     re.lastIndex = s.index;
     const m = re.exec(code);
     if (m) found.push(m);
-    starts.lastIndex = m ? re.lastIndex : s.index + 1;
+    starts.lastIndex = m ? re.lastIndex - m[6].length : s.index + 1; // the rest of the call can start one too
   }
   return found.filter((m) => isCode(m) && !/\bcwd\b/.test(m[6])).map(([, form, quote, text, args, alone]) => {
     const filled = form === "f" ? /\{[^{}]*\}/g : quote === "`" ? /\$\{[^{}]*\}/g : null;
