@@ -22,3 +22,6 @@ assert.equal(pauseNext, false, "the pause ran");
 assert.ok(callsOnSmall > 1000, `the call count stayed at ${callsOnSmall} small calls after one stall`);
 assert.ok(Number.isFinite(result.ratio) && result.linear, result.text);
 console.log(`PASS the scaling check keeps its ratio after one stall (${result.text})`);
+const steep = scaling((text) => text.replace(/\/+$/, ""), (size) => `${"/".repeat(size)}a`, 1 << 10, 9);
+assert.ok(!steep.linear, steep.text);
+console.log(`PASS a pattern that starts again at each character is not linear (${steep.text})`);
