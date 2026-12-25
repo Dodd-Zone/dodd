@@ -488,5 +488,5 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |
-| `…/events` of `/feed`, `/inbox`, `/missions`, `/overview`, `/projects` and `/roadmaps` | Event streams: one message after what the page shows changed on disk. |
+| `…/events` of `/feed`, `/inbox`, `/missions`, `/overview`, `/projects` and `/roadmaps` | Event streams: one message after what the page shows changed on disk. A page follows its stream only while it is seen, and is read again when it comes back. |
 | `GET /pulse` | An older aggregate. No page asks it. |
