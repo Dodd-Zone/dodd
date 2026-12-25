@@ -134,5 +134,6 @@ export {
   selectOpenQuestions,
 } from "./selectors.ts";
 export type { WorkScope, WorkTask, WorkCounts, ProjectKeyOf } from "./selectors.ts";
+export { unreadAnswersLine, withSavedNextActions } from "./brief-next.ts";
 export { addComment, listComments, CommentInvalidError } from "./comments.ts";
 export type { TaskComment, CommentAuthor, CommentInput } from "./comments.ts";

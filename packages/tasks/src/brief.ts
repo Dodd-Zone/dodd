@@ -32,15 +32,23 @@ export interface BriefMission {
   mtime: number;
 }
 
-/** What a session left to do next (its presence note's `next`, brief-next.ts). */
+/** What a session left to do next (its presence note's or its saved log's `next`, brief-next.ts). */
 export interface BriefNextAction {
   /** The first 8 characters of the session id. */
   session: string;
+  /** When every task of its session was closed, in milliseconds. */
+  closed?: number;
+  /** The log that names it, for one that isn't a note. */
+  path?: string;
+  /** The whole id: two Codex sessions of the same minute share the first 8 characters. */
+  id?: string;
+  /** When the session wrote it down, in milliseconds. */
+  at?: number;
   harness?: string;
   /** The task the session said it was on. */
   task?: string;
   next: string;
-  /** When the session was last seen: "4 min ago". */
+  /** When the session was last seen ("4 min ago"), or the day and path of its log. */
   seen: string;
 }
 
@@ -198,11 +206,11 @@ function renderBody(input: BriefInput, c: Caps): string {
   const nexts = input.nextActions ?? [];
   if (nexts.length) {
     L.push("", `## Next actions (${nexts.length})`);
-    if (c.nextRows === 0) L.push("Sessions left next actions: ask presence_list for them.");
+    if (c.nextRows === 0) L.push("Sessions left next actions: presence_list and the newest handoffs name them.");
     for (const n of nexts.slice(0, c.nextRows)) {
-      L.push(`- ${n.task ? `${n.task} ` : ""}${clip(n.next, c.title + 40)} (session ${n.session}${n.harness && n.harness !== "claude-code" ? `, ${n.harness}` : ""}, ${n.seen})`);
+      L.push(`- ${n.task ? `${n.task} ` : ""}${clip(n.next, c.title + (n.path ? 10 : 40))} (${[n.path ? "" : `session ${n.session}`, n.harness === "claude-code" ? "" : n.harness, n.seen].filter(Boolean).join(", ")})`);
     }
-    if (nexts.length > c.nextRows && c.nextRows > 0) L.push(`- and ${nexts.length - c.nextRows} more (presence_list)`);
+    if (nexts.length > c.nextRows && c.nextRows > 0) L.push(`- and ${nexts.length - c.nextRows} more (presence_list, the newest handoffs)`);
   }
 
   L.push("", "## Needs you");

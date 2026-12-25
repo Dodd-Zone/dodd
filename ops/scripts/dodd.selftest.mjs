@@ -846,7 +846,8 @@ assert.ok(updaterSource.includes("`1^>^>\".dodd\\\\updates\\\\${restartLogName}\
 
 write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n  staging: true\n');
 assert.equal((await launchStrategy(ws, root)).name, 'staging');
-assert.deepEqual(hostTools('linux', 'x64').stop, ['lsof', 'ps']);
+assert.deepEqual(hostTools('linux', 'x64').stop, []); // it reads /proc
+assert.deepEqual(hostTools('darwin', 'arm64').stop, ['lsof', 'ps']);
 assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
 
 // Windows, the real START path: a restart whose first attempt is still starting when the next one begins.

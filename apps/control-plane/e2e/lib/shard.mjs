@@ -110,22 +110,38 @@ export function byLength(files, seconds = SECONDS) {
   return [...files].sort((a, b) => of(b) - of(a) || a.localeCompare(b));
 }
 
+/** What one part takes on in a pull request before another part starts: seconds of the clock, three spec files at a time. */
+const PART_SECONDS = 60;
+const AT_ONCE = 3;
+
+/**
+ * How many of `parts` a short list of specs is worth: each part builds the dashboard first (about a minute), and none can end
+ * before its longest spec. The whole suite always takes them all.
+ */
+export function partsWorth(files, parts, seconds = SECONDS) {
+  const each = files.map(costs(seconds));
+  const target = Math.max(PART_SECONDS, ...each) * AT_ONCE;
+  return Math.min(parts, Math.max(1, Math.ceil(each.reduce((a, b) => a + b, 0) / target)));
+}
+
 /**
  * The files of one part for "--shard <part>/<parts>", in the order of byLength; every file without it. Each file is in exactly
  * one part: the longest first, each into the part that has the least to do. Throws on a wrong text and on a part with no file.
+ * `short`: the list is what a pull request can affect, not the suite: it takes only the parts it is worth, the others are empty.
  */
-export function shard(files, text, seconds = SECONDS) {
+export function shard(files, text, seconds = SECONDS, { short = false } = {}) {
   const ordered = byLength(files, seconds);
   if (text === undefined) return ordered;
   const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(text)?.map(Number) ?? [];
   if (!(part <= parts)) throw new Error(`--shard ${JSON.stringify(text)} is not <part>/<parts> with a part from 1 to <parts>, for example 2/4`);
+  if (short && !ordered.length) return [];
   const of = costs(seconds);
-  const loads = new Array(Math.min(parts, ordered.length)).fill(0);
+  const loads = new Array(Math.min(short ? partsWorth(ordered, parts, seconds) : parts, ordered.length)).fill(0);
   const mine = ordered.filter((file) => {
     const least = loads.indexOf(Math.min(...loads));
     loads[least] += of(file);
     return least === part - 1;
   });
-  if (!mine.length) throw new Error(`--shard ${text} has no spec file: there are only ${ordered.length} to run`);
+  if (!mine.length && !short) throw new Error(`--shard ${text} has no spec file: there are only ${ordered.length} to run`);
   return mine;
 }

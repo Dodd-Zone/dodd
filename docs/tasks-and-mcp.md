@@ -174,7 +174,8 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 
 ### Saving a structured next action
 
-Optional, in the frontmatter of a summary or handoff. `session_find` gives it to the next session.
+Optional, in the frontmatter of a summary or handoff. `session_find` and the brief give it to the next session. When you did the step, set
+`status: complete` in the log that names it.
 
 ```yaml
 status: blocked                 # complete, partial or blocked
@@ -191,6 +192,9 @@ next:
 Takes the full session id and gives up to three logs with their status and next action. It searches the workspace's logs, not the
 transcripts of the programs.
 
+A folder gives one log: of its summary and handoff the one whose file was saved last. Git doesn't keep file times, so for files saved within five
+minutes of each other (a fresh checkout) `date` and `next.date` decide first. A log without a next action that isn't `complete` keeps the older one's.
+
 ## Who is working now
 
 Each session has a file `.dodd/presence/<session>.json`, written by the plugin's hooks: program, folder, repository, branch, last seen. It never holds a
@@ -198,7 +202,8 @@ prompt or a title. `DODD_PRESENCE=0` turns it off.
 
 - **States:** working (seen in the last 10 minutes), idle (up to 2 hours), stale (up to 24 hours), then the file goes.
 - **`presence_list`** shows the sessions. **`presence_set`** writes this session's line (`doing`, `committed`, `next`, `task`, `parent`), at most 200
-  characters each. A text that the leak scan refuses isn't written. The brief shows `next` for up to 24 hours after the session was last seen.
+  characters each. A text that the leak scan refuses isn't written. The brief shows `next` for up to 24 hours after the session was last seen; a step
+  that has to last longer goes into the handoff.
 - A new session is told when another one is on the same repository.
 
 ## Notices
@@ -221,9 +226,9 @@ breaks no session. `--stdio` runs it without the dashboard.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. "Not checked" names what it couldn't read. |
+| `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs of the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of that session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers that no session has read, for 14 days. "Not checked" names what it couldn't read. |
 | `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
-| `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. |
+| `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
 | `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |
 | `decision_ask`, `decision_get`, `decision_list` | One question that can wait. |
