@@ -73,19 +73,9 @@ export function stringifyPacksLock(lock: Omit<PacksLock, "schema"> & { schema?: 
 export function readPackManifestFile(file: string): { ok: boolean; errors: Problem[]; manifest?: PackManifest };
 export function readPacksLockFile(file: string): { ok: boolean; errors: Problem[]; lock?: PacksLock; missing?: boolean };
 export function artifactIdentityOf(bytes: Uint8Array): ArtifactIdentity;
-export function verifyArtifact(bytes: Uint8Array, identity: ArtifactIdentity): { ok: boolean; code?: string; message?: string };
 export function checkHostCompatibility(manifest: PackManifest, host: HostFacts): { compatible: boolean; reasons: Reason[] };
 export function resolvePacks(input: {
   host: HostFacts;
   installed: { manifest: PackManifest; artifact?: ArtifactIdentity; enabled?: boolean }[];
   lock?: PacksLock | null;
 }): { order: string[]; packs: Map<string, ResolvedPack> };
-export function planDisable(
-  resolution: { packs: Map<string, ResolvedPack> },
-  id: string,
-): { ok: boolean; stops?: { pack: string; contribution: string; type: string }[]; preserved?: string[]; code?: string; message?: string };
-export function chooseVersion(input: {
-  host: HostFacts;
-  available: PackManifest[];
-  lockedVersion?: string | null;
-}): { chosen: PackManifest | null; locked: PackManifest | null; fallback: boolean; reasons: Reason[] };
