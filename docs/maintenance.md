@@ -163,6 +163,11 @@ not help when install scripts are ignored.
 - Another Dodd: `dodd stop`, or use another port with `dodd start --port <n>`.
 - Another program: find it with `netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere.
 
+### Every `dodd` command says `unreadable-workspace-config`
+
+`dodd.config.yaml` has a mistake, often in the spaces at the start of a line. `dodd doctor` names the line. Repair it first: `dodd stop` and `dodd rollback` don't work
+before that.
+
 ### Jobs do not run
 
 1. Is Dodd running? Nothing fires while it is stopped, for example after a restart of the computer.
