@@ -1721,7 +1721,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys, sources: s.registry.sources.length,
       discovered: s.sources.length - s.registry.sources.length, discoveryTruncated: s.discoveryTruncated, areas: [...s.areas], relationships: s.registry.relationships.length };
   },
-    resolve: (project: string) => resolveIn(snapshot(false), project), resolveTarget: (signals: ProjectSignals) => resolveSignals(snapshot(false), signals), get, read, search, context,
+    resolve: (project: string) => resolveIn(snapshot(false), project), resolveTarget: (signals: ProjectSignals) => resolveSignals(snapshot(false), signals), get,
+    /** Every folder that a path is matched against, with the project it belongs to: what a new binding must not collide with. */
+    localRoots: () => knownRoots(snapshot(false)).map(({ p, dir, repoId }) => ({ key: p.key, name: p.name, dir, repoId })), read, search, context,
     relationships: (input: string | ReadSignals) => { const { s, p } = readScope(input, false), relationships = related(s, p); return { project: p, relationships: relationships.slice(0, 50), totalRelationships: relationships.length,
       truncated: relationships.length > 50, notice: "Relationships describe relevance; they do not grant access to related project sources." }; } };
 }
