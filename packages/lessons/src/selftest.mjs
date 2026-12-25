@@ -1356,6 +1356,37 @@ await import("./intake-admission.selftest.mjs");
   }
 }
 
+// ---- the maintenance review finds project pages in content/projects/<slug>/, and in the older work and personal groups
+{
+  const m = makeWorkspace("review-projects");
+  const put = (rel, text) => {
+    const file = path.join(m, "content", "projects", ...rel.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const dead = "See `missions/gone/README.md`.\n";
+  put("flat/README.md", dead);
+  put("bare/project.yaml", "key: BARE\n");
+  put("work/old/README.md", dead);
+  put("personal/unwritten/notes.md", "n\n");
+  // A project whose own folder is called work has a project.yaml: it is no group.
+  const own = makeWorkspace("review-projects-own");
+  for (const [rel, text] of [["project.yaml", "key: WORK\n"], ["README.md", dead], ["app/view.yaml", "x: 1\n"]]) {
+    const file = path.join(own, "content", "projects", "work", ...rel.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  for (const d of ["_template", "evidence"]) put(`${d}/notes.md`, "n\n");
+  const review = (ws) => maintenanceReview(ws, { memDir: path.join(ws, "no-memory") });
+  const r = review(m);
+  const found = r.staleness.deadPaths.map((x) => x.path).sort().join();
+  check("review: a dead path in a project page is found in both layouts", found === "projects/flat/README.md,projects/work/old/README.md", found);
+  const bare = r.cleanup.noReadme.sort().join();
+  check("review: a project folder without a README is listed, a group folder is not", bare === "projects/bare,projects/personal/unwritten", bare);
+  const o = review(own);
+  check("review: a project folder called work, with its project.yaml, is a project", o.staleness.deadPaths.map((x) => x.path).join() === "projects/work/README.md" && !o.cleanup.noReadme.length, JSON.stringify([o.staleness.deadPaths, o.cleanup.noReadme]));
+}
+
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 console.log(`${pass}/${total} lessons checks passed`);
 process.exit(pass === total ? 0 : 1);

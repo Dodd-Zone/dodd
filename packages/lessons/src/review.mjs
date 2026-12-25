@@ -218,6 +218,17 @@ function projectChecks(ws, detail, { now, days }) {
   };
 }
 
+/** The project folders under content/, as content-relative paths: projects/<slug>, and in an older workspace
+ *  projects/work/<name> and projects/personal/<name>. Such a folder with its own project.yaml is a project. */
+function projectFolders(content) {
+  const root = path.join(content, "projects");
+  return subdirs(root).flatMap((d) => {
+    if (fs.existsSync(path.join(root, d, "project.yaml"))) return [`projects/${d}`];
+    if (d === "work" || d === "personal") return subdirs(path.join(root, d)).map((name) => `projects/${d}/${name}`);
+    return d === "evidence" ? [] : [`projects/${d}`];
+  });
+}
+
 // ---------------------------------------------------------------- staleness
 /** The knowledge files sessions read: active lessons, vault learnings, listed sources, and item READMEs. */
 function knowledgeFiles(ws, lessons, listedPaths) {
@@ -227,7 +238,7 @@ function knowledgeFiles(ws, lessons, listedPaths) {
   for (const d of subdirs(path.join(content, "vault", "learnings"))) files.add(`vault/learnings/${d}/README.md`);
   for (const p of listedPaths) files.add(p);
   for (const d of subdirs(path.join(content, "missions"))) files.add(`missions/${d}/README.md`);
-  for (const area of ["work", "personal"]) for (const d of subdirs(path.join(content, "projects", area))) files.add(`projects/${area}/${d}/README.md`);
+  for (const folder of projectFolders(content)) files.add(`${folder}/README.md`);
   return [...files].filter((p) => fs.existsSync(path.join(content, ...p.split("/"))));
 }
 
@@ -316,8 +327,9 @@ function cleanupChecks(ws, { now, days }) {
     .filter((s) => !fs.existsSync(path.join(s.abs, "summary.md")) && !fs.existsSync(path.join(s.abs, "report.md")))
     .map((s) => s.rel);
   const noReadme = [];
-  const itemRoots = ["missions", "vault/learnings", "vault/decisions", "vault/lessons", "projects/work", "projects/personal"];
-  for (const root of itemRoots) for (const d of subdirs(path.join(content, ...root.split("/")))) if (!fs.existsSync(path.join(content, ...root.split("/"), d, "README.md"))) noReadme.push(`${root}/${d}`);
+  const itemRoots = ["missions", "vault/learnings", "vault/decisions", "vault/lessons"];
+  const items = [...itemRoots.flatMap((root) => subdirs(path.join(content, ...root.split("/"))).map((d) => `${root}/${d}`)), ...projectFolders(content)];
+  for (const item of items) if (!fs.existsSync(path.join(content, ...item.split("/"), "README.md"))) noReadme.push(item);
   const empty = [];
   const large = [];
   const walk = (d, depth) => {
