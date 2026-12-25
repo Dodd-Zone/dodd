@@ -89,7 +89,6 @@ export interface ContentSearchResult extends RefreshStats {
   characters: number;
   estimatedTokens: number;
 }
-export type ContentReadPolicy = ContentEligibilityPolicy;
 
 interface CompiledPolicy {
   privateFolders: string[];
@@ -1884,7 +1883,7 @@ export function readContent(
   relative: string,
   offset = 0,
   limit = MAX_READ_CHARS,
-  policy: ContentReadPolicy = {},
+  policy: ContentEligibilityPolicy = {},
 ) {
   if (process.env.DODD_CONTENT_INDEX === "0") throw new Error("Content index disabled");
   if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes(".."))

@@ -2,11 +2,9 @@ name: release-check
 type: cache-writer
 description: >
   Checks the core checkout and installed pack repositories for newer release refs, caches available releases and merged work awaiting release, and records update information for the dashboard.
-platform: local
 frequency: daily
 time: "08:05"
 timezone: UTC
-created: 2026-10-27
 
 display:
   name: "Release Check"

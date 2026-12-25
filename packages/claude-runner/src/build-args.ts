@@ -34,8 +34,6 @@ export interface RunContext {
   extraAllowedTools?: string[];
   /** YYYY-MM-DD passed to the prompt for <today> substitution; defaults to today. */
   date?: string;
-  /** Override the claude binary; defaults to $DODD_CLAUDE_BIN or "claude". */
-  claudeBin?: string;
 }
 
 export type PermissionMode = "bypassPermissions" | "dontAsk";
@@ -99,7 +97,7 @@ export function buildClaudeInvocation(cfg: JobConfig, ctx: RunContext): ClaudeIn
   }
   if (harness === "claude-code") args.push("--output-format", "json");
 
-  let bin = harness === "codex" ? (process.env.DODD_CODEX_BIN || "codex") : (ctx.claudeBin ?? DEFAULT_BIN);
+  let bin = harness === "codex" ? (process.env.DODD_CODEX_BIN || "codex") : (DEFAULT_BIN);
   if (process.platform === "win32" && (bin === "codex" || bin === "claude")) {
     for (const dir of (process.env.PATH ?? "").split(delimiter)) {
       const cli = bin === "codex"
