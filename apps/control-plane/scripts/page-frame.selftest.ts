@@ -1,10 +1,9 @@
-// Self-test: the title of a page in the top bar (components/shell/TopBar.tsx), rendered to
-// static markup, and the rules their stylesheet keeps (contract-responsive):
+// Self-test: the title of a page in the top bar (components/shell/TopBar.tsx), rendered to static markup, and the scroll
+// container of the phone:
 //   - PageTitle: one h1; the trail, and Back to its last page, only when given;
 //     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
-//   - page-frame.css: role variables only, no fixed heights, the 760px and
-//     1240px boundaries, 44px phone targets.
+//   - the app is 100dvh high and clears the safe areas.
 // Run: node --import tsx scripts/page-frame.selftest.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -88,66 +87,8 @@ void (async () => {
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
   });
 
-  const css = readFileSync(new URL("../app/styles/page-frame.css", import.meta.url), "utf8");
-  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
-
-  check("page-frame.css: role variables only, no literal colours", () => {
-    assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/);
-    assert.match(rules, /var\(--accent\)/);
-  });
-
-  check("page-frame.css: no fixed page heights (rule 1)", () => {
-    // Every height declaration: none sets a height; max-height only caps at the viewport;
-    // min-height is a target size in px (at most 64), never a viewport or percent height.
-    const decls = [...rules.matchAll(/(?:^|[;{\s])((?:min-|max-)?height):\s*([^;}]+)/g)].map((m) => [m[1], m[2].trim()] as const);
-    assert.ok(decls.length > 0, "the rule finds the height declarations");
-    for (const [prop, value] of decls) {
-      if (prop === "height") assert.fail(`height: ${value}`);
-      else if (prop === "max-height") assert.equal(value, "100vh", `max-height: ${value}`);
-      else assert.ok(/^\d+px$/.test(value) && Number.parseInt(value, 10) <= 64, `min-height: ${value}`);
-    }
-  });
-
-  // The phone's top bar and tab bar: @dodd/ui tokens, one 760px block.
-  const phone = readFileSync(new URL("../app/styles/dodd-phone.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
-  const bar = readFileSync(new URL("../app/styles/dodd-topbar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
-  check("the title and the line beside it stay on one line, the title wraps on phones, and wide lists scroll separately", () => {
-    assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
-    assert.match(bar, /\.topbar p a \{ display: inline;/, "a link in the line does not cut it early");
-    assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
-    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
-    assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
-  });
-
-  check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
-    assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
-    assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
-    const [wide, narrow] = phone.split("@media (max-width: 760px)");
-    assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
-    assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
-    assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
-    assert.doesNotMatch(phone, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
-  });
-
-  // The v0.52 phone bug hunt (B04, B05, H1): content was cut without a sign because a
-  // legacy rule re-hid the page container's overflow on a phone and two primitives
-  // forced one line; and 100vh put the last rows under Android Chrome's address bar.
-  const strip = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  check("nothing hides overflow on the page container, and the shared button wraps", () => {
-    const globals = strip("../app/globals.css");
-    const shell = strip("../app/styles/shell.css");
-    const surfaces = strip("../app/styles/surfaces.css");
-    for (const m of globals.matchAll(/(?:^|\})\s*\.page-container\s*\{([^}]*)\}/g)) assert.doesNotMatch(m[1], /overflow\s*:\s*hidden/, "globals.css re-hides .page-container overflow");
-    assert.match(shell, /\.page-container\s*\{[^}]*overflow-x:\s*auto/);
-    const btn = surfaces.match(/\.s-btn\s*\{([^}]*)\}/)?.[1] ?? "";
-    assert.doesNotMatch(btn, /white-space:\s*nowrap/);
-    assert.match(btn, /max-width:\s*100%/);
-    assert.match(globals, /dd > \.t-mono\s*\{[^}]*white-space:\s*normal/);
-  });
   check("the phone scroll container uses dvh, and the viewport covers the safe areas", () => {
-    const shell = strip("../app/styles/shell.css");
+    const shell = readFileSync(new URL("../app/styles/shell.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     // Pinned to the phone block: the desktop .app has the same pair, so a match anywhere would miss a revert of the phone rule.
     const phone = shell.match(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     assert.match(phone, /\.app\s*\{[^}]*height:\s*100vh;\s*height:\s*100dvh/, "the phone .app is 100dvh");

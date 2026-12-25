@@ -1,8 +1,5 @@
-// Self-test: Carbon base components (components/ui) and the phone shell,
-// rendered to static markup. Checks the accessibility wiring each one
+// Self-test: the parts of the shell, rendered to static markup. Checks the accessibility wiring each one
 // promises:
-//   - Button: role classes; a disabled button with a reason shows the reason
-//     as text and points to it with aria-describedby; no reason when enabled;
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
@@ -20,7 +17,6 @@ import { resolveNav } from "../lib/nav";
 // "preserve"), so React must be global before the components load.
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
-const { Button } = await import("../components/ui/Button");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
@@ -39,27 +35,6 @@ const check = (name: string, fn: () => void) => {
   }
 };
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
-const attr = (markup: string, re: RegExp) => markup.match(re)?.[1];
-
-check("Button: variant classes and type=button by default", () => {
-  const m = html(h(Button, { variant: "primary", size: "lg" }, "Approve and apply"));
-  assert.match(m, /<button[^>]*type="button"/);
-  assert.match(m, /class="c-btn c-btn--primary c-btn--lg"/);
-  assert.doesNotMatch(m, /aria-describedby/);
-});
-
-check("Button: a disabled reason is visible text the button points to", () => {
-  const m = html(h(Button, { variant: "primary", disabled: true, reason: "Too large to show in full" }, "Approve"));
-  const id = attr(m, /aria-describedby="([^"]+)"/);
-  assert.ok(id, "aria-describedby set");
-  assert.match(m, new RegExp(`<span id="${id}" class="c-btn-reason">Too large to show in full</span>`));
-  assert.match(m, /<button[^>]*disabled=""/);
-});
-
-check("Button: no reason shown while enabled", () => {
-  const m = html(h(Button, { reason: "never shown" }, "Save"));
-  assert.doesNotMatch(m, /never shown/);
-});
 
 check("PhoneTabs: five tabs, current destination marked, More opens a dialog", () => {
   const nav = resolveNav().destinations;

@@ -12,7 +12,6 @@ import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { showNotice } from "@/components/shell/AppDialog";
-import { useShellUI } from "@/components/shell/shell-context";
 import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
 import { isUnread, libraryFields, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";

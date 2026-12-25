@@ -126,8 +126,7 @@ Search and Feedback. A destination's own pages are its tabs, and a pack's pages 
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
-in the same place on every page. List pages stay left-aligned and stop growing at
-1720px (`--frame-max`), including the open record.
+in the same place on every page. List pages stay left-aligned.
 
 ## Look
 
@@ -139,11 +138,9 @@ The look is Carbon, the v0.50 design system.
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
 - **Tokens** come from the component library, `@dodd/ui` (`packages/ui`, `--dodd-*`), loaded
-  first in `app/globals.css`. `app/styles/tokens.css` keeps the names the pages use: the `--brand-*`
-  values, which point at the library's tokens or hold a value of their own where the two still differ, and the app's
-  own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
-  `--danger`, `--info`, `--protected`) pointing at them. New code uses `--dodd-*`;
-  `scripts/theme.selftest.ts` pins the values.
+  first in `app/globals.css`. `app/styles/tokens.css` keeps the names that the older styles use (`--surface-*`, `--fg-*`,
+  `--accent`, `--ok`, `--warn`, `--danger`): they point at the library's tokens or hold a value of their own where the two
+  still differ. New code uses `--dodd-*`; `scripts/theme.selftest.ts` checks the contrast.
 - **Lint gates** stop new raw colors, raw controls and legacy classes; today's
   violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
   rules and the `gates` and `gates:prune` commands.
@@ -153,7 +150,7 @@ The look is Carbon, the v0.50 design system.
   1.1, with its licence beside the files. Nothing is fetched, so the page CSP keeps
   `font-src 'self' data:`.
 - **Type scale** (Carbon v0.53): the only sizes are 30, 18, 16, 14, 13 and 12px,
-  as `--text-*` tokens in `tokens.css` with the roles in `app/styles/text.css`
+  as `--text-*` and `--dodd-type-*` tokens
   (18px page title, 14px titles, 13px interface text, 12px labels). JetBrains Mono
   12–13px is the **mono role**: record keys, paths, digests, times, counts, context
   lines, column headers, field names and status words; never prose, titles or
@@ -220,8 +217,8 @@ The look is Carbon, the v0.50 design system.
 - **Phone height.** The phone's scroll container is `100dvh` tall (`100vh` as the fallback), so
   Android Chrome's address bar cannot push the last rows under the tab bar, and the viewport is
   `viewport-fit=cover`, so the safe-area insets apply (`.app` pads left and right for a landscape notch).
-- **Text contrast.** Every text color passes WCAG AA on every surface. `--fg-faint`
-  is the faintest text color; `--fg-4` is for lines and fills only.
+- **Text contrast.** Every text color passes WCAG AA on every surface it is used on. `--fg-3`
+  is the faintest text color; it is not used on `--surface-3`.
 - **Narrow screens.** Under 760px a list's rows are cards, also those of a module's source, and long titles wrap, so no page scrolls sideways.
 
 ## Pages

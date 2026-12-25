@@ -1,7 +1,7 @@
 {
   "apps/control-plane/components/inbound/ProviderParts.tsx": {
     "dodd/legacy-class": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/control-plane/components/primitives/section.tsx": {
