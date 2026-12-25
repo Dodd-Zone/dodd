@@ -1,7 +1,7 @@
 // Which spec files does this run take? run.mjs runs them, part.mjs only asks (no install and no browser needed for that).
 //   only    parts of file names (--only), asked for by hand: nothing is left out then
 //   part    "2/6": one of several parts
-// In a pull request CI_SKIP names the specs that the change cannot reach (ops/scripts/lib/ci-tests.mjs).
+// In a pull request CI_SKIP names the specs that are not near the change (ops/scripts/lib/ci-tests.mjs).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

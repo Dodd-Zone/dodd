@@ -10,7 +10,7 @@
 // every group, like a train.
 // Writes `groups` (space-separated, or `none`) and `code` (true when any group
 // is selected) to $GITHUB_OUTPUT, and prints them. A pull request also gets `skip`,
-// a JSON list of the tests inside those groups that its files cannot reach
+// a JSON list of the tests inside those groups that are not near its files
 // (lib/ci-tests.mjs; the runners leave them out, lib/ci-skip.mjs). It is empty for
 // every other event, for a change that can touch everything and when the list
 // cannot be made: then every test of the groups runs.
@@ -37,8 +37,8 @@ async function testsToLeaveOut(changed) {
     // A deleted file still has users: it stays in the graph, without a text.
     const graph = repoGraph({ files: [...new Set([...tracked, ...changed])], read: readFrom(cwd) });
     const tests = listTests({ graph, suites: await runnerSuites() });
-    const r = affectedTests({ graph, tests, changed });
-    console.log(r.everything ? `ci-select: every test, because ${r.everything}` : `ci-select: ${r.run.length} of ${r.run.length + r.skip.length} tests can be affected (${((Date.now() - began) / 1000).toFixed(1)} s)`);
+    const r = affectedTests({ graph, tests, changed, nearest: process.env.TARGET !== 'main' }); // a pull request into main is a release
+    console.log(r.everything ? `ci-select: every test, because ${r.everything}` : `ci-select: ${r.run.length} of ${r.run.length + r.skip.length} tests can be affected and are near${r.far.length ? `, ${r.far.length} more only in the merge queue` : ''} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
     for (const [name, file] of Object.entries(r.why)) console.log(`  ${name}  <-  ${file}`);
     return r.skip;
   } catch (e) {

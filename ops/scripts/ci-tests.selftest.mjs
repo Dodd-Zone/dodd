@@ -132,5 +132,17 @@ const e2eSteps = readFrom(ROOT)('.github/workflows/ci.yml').split('steps: &e2e-s
 const caching = e2eSteps.filter((s) => /^\s+cache: pnpm$/m.test(s));
 check('a browser part without specs asks for no pnpm cache', caching.length === 1 && caching[0].includes("if: steps.part.outputs.work == 'true'"), caching);
 
+// --- the nearest tests
+const nearBy = (...changed) => affectedTests({ graph, tests, changed, nearest: true });
+const specsOf = (r) => r.run.filter((n) => n.startsWith('e2e/'));
+const store = nearBy('packages/tasks/src/store.ts');
+check('shared code: only the nearest tests run, the others are named as far away', specsOf(store).length > 0 && specsOf(store).length < 30 && store.far.length > 100, [specsOf(store), store.far.length]);
+check('a far test is left out, not unknown', store.everything === null && store.far.every((n) => store.skip.includes(n)));
+check('types and a self-test with a step of its own are no doubt', nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything === null, nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything);
+check('near a page are the specs with its name', nearBy('apps/control-plane/app/tasks/page.tsx').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
+check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-review-list.spec.mjs').why['e2e/38-review-list.spec.mjs'] !== undefined);
+check('a doubt still means every test', nearBy('pnpm-lock.yaml').skip.length === 0 && nearBy('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
+check('without `nearest` nothing is far away', affectedTests({ graph, tests, changed: ['packages/tasks/src/store.ts'] }).far.length === 0);
+
 console.log(`ci-tests selftest: ${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;

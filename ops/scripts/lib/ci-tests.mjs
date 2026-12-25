@@ -2,12 +2,15 @@
 // lib/affected.mjs; the coarse groups of .github/path-map.json stay above it (a group that is not selected runs nothing).
 //
 // The answer is a list of tests to LEAVE OUT, never one to run: a test nobody listed here (a new one of the pull request)
-// runs. The runners read it from CI_SKIP (lib/ci-skip.mjs). Only the pull request's own run is shorter; the merge queue, a
-// push and a manual run still do everything, so nothing reaches stage without the whole suite.
+// runs. The runners read it from CI_SKIP (lib/ci-skip.mjs).
+//
+// Shared code (a component, the store of the tasks) reaches nearly every test, so a pull request runs only the nearest of them:
+// a quick answer while the work goes on. The merge queue still runs everything, so nothing reaches stage without the whole suite.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chain, createGraph, reached } from './affected.mjs';
+import { SECONDS } from '../../../apps/control-plane/e2e/lib/shard.mjs';
 
 const APP = 'apps/control-plane';
 const OPS = 'ops/scripts';
@@ -24,6 +27,10 @@ const EVERYTHING = [
   /^apps\/control-plane\/(?:scripts\/run-by-name|e2e\/(?:run|part|lib\/(?:chosen|names|shard)))\.mjs$/,
   /^packages\/core-lib\/src\/(?:test-env|is-main)\.mjs$/, // every runner stands on them
 ];
+/** Types beside plain JavaScript: nothing runs them, and the type check runs for every change. */
+const TYPES = /\.d\.[cm]?ts$/;
+/** A self-test that no runner lists is a step of its own in ci.yml or part of a package's `selftest`: both always run. */
+const OWN_STEP = /\.?selftest\.[cm]?[jt]sx?$/;
 /** Text for people. A test that lists or names such a file still runs; one that nobody names touches no test. */
 const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
 
@@ -115,6 +122,61 @@ export function listTests({ graph, suites }) {
   ];
 }
 
+/**
+ * The seconds of browser specs and of self-tests that one changed file brings, the nearest first; a direct user with a like name
+ * always. The parts of the browser suite run side by side, three specs at a time, so four minutes of specs take little longer than one.
+ */
+const NEAR = { spec: 240, script: 30 };
+/** Self-tests that take 30 seconds or more; the others count as 5. Only the choice uses it: a stale figure changes how many come along. */
+const SLOW = {
+  'background-start.selftest.mjs': 288,
+  'scripts/feed-sources.selftest.ts': 155,
+  'scripts/project-page.selftest.ts': 138,
+  'council-round.selftest.mjs': 113,
+  'council-queue-reporter.selftest.mjs': 103,
+  'scripts/versions-sources.selftest.ts': 99,
+  'council-gate.selftest.mjs': 82,
+  'dodd.selftest.mjs': 81,
+  'council-status.selftest.mjs': 68,
+  'scripts/names.selftest.ts': 63,
+  '../../plugins/dodd/hooks/guard-forms.selftest.mjs': 60,
+  'upgrade-txn.selftest.mjs --part 2': 54,
+  'e2e/fixtures/lab.selftest.mjs': 53,
+  'upgrade-txn.selftest.mjs --part 4': 48,
+  'scripts/project-context-tab.selftest.ts': 48,
+  'scripts/health.selftest.ts': 47,
+  'review-tier.selftest.mjs': 42,
+  'scripts/job-facts.selftest.ts': 40,
+  '../../plugins/dodd/hooks/guard-relief.selftest.mjs': 39,
+  'scripts/missions.selftest.ts': 39,
+  '@dodd/view-kit selftest': 38,
+  'scripts/pack-routes.selftest.mjs': 37,
+  'stock-launch-port.selftest.mjs': 33,
+  'supervised-start.selftest.mjs --part 3': 32,
+  'scripts/inbound-promote.selftest.ts': 30,
+  'scripts/sessions-extra-homes.selftest.ts': 30,
+};
+const secondsOf = (t) => (t.kind === 'spec' ? SECONDS[path.posix.basename(t.entry, '.spec.mjs')] ?? 40 : SLOW[t.name] ?? 5);
+const COMMON = new Set(['spec', 'selftest', 'route', 'page', 'index', 'list', 'apps', 'control', 'plane', 'packages', 'scripts', 'test', 'data', 'pages', 'tests', 'components']);
+/** The words of a path that say what it is about: "components/tasks/TaskPanel.tsx" -> task, panel. */
+const words = (text) => new Set(text.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/s$/, '')));
+
+/** The nearest of the tests that reach a file: [{ test, at, steps }] -> tests. `steps`: how many files lie between, a listed folder half a step more. */
+function nearest(file, users) {
+  const about = words(file.split('/').slice(-3).join('/'));
+  const out = [];
+  for (const kind of ['spec', 'script']) {
+    let left = NEAR[kind];
+    const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
+    for (const u of list.sort((a, b) => a.far - b.far || secondsOf(a.test) - secondsOf(b.test) || (a.test.name < b.test.name ? -1 : 1))) {
+      if (left <= 0 && u.far > 0) break;
+      out.push(u.test);
+      left -= secondsOf(u.test);
+    }
+  }
+  return out;
+}
+
 /** Files that only a listing reaches by design. Any other file that no test reaches by its own name stays unknown: tools list whole trees ("packages/"). */
 const LISTED = /\/fixtures?\/|\/e2e\/lab\//;
 const sets = new WeakMap(); // graph -> test name -> its files: made once for a graph, whatever is asked
@@ -128,15 +190,17 @@ function behind(graph, test) {
 export const chainTo = (graph, test, file) => chain(behind(graph, test), file);
 
 /**
- * Which of `tests` the changed files can affect: { run, skip, why }. `why` names the first changed file for each test that
- * runs. A file that no test reaches is "unknown" and makes every test run, unless it is text for people.
+ * Which of `tests` the changed files can affect: { run, skip, why, far }. `why` names the first changed file for each test that
+ * runs. A file that no test reaches is "unknown" and makes every test run, unless it is text for people. With `nearest`, only
+ * the nearest tests of each file run and `far` names the others.
  */
-export function affectedTests({ graph, tests, changed }) {
-  const all = (reason) => ({ run: [...tests.map((t) => t.name), BUILD], skip: [], why: {}, everything: reason });
+export function affectedTests({ graph, tests, changed, nearest: near = false }) {
+  const all = (reason) => ({ run: [...tests.map((t) => t.name), BUILD], skip: [], why: {}, far: [], everything: reason });
   const files = changed.filter(Boolean);
   const whole = files.find(isEverything);
   if (whole) return all(`${whole} can touch every test`);
   const why = {};
+  const users = new Map(files.map((f) => [f, []]));
   const known = new Set();
   for (const t of tests) {
     const set = behind(graph, t);
@@ -145,19 +209,20 @@ export function affectedTests({ graph, tests, changed }) {
       const at = reached(set, f);
       const own = /(?:^|\/)(?:package|tsconfig)\.json$/.test(f) ? path.posix.dirname(f) : null;
       if (at || (own && [...set.keys()].some((x) => x.startsWith(`${own}/`)))) {
-        why[t.name] ??= f;
+        users.get(f).push({ test: t, steps: at ? chain(set, f).length - 1 + (at === f ? 0 : 0.5) : 1 });
         // A file that is only somewhere below a listed folder: that test runs, but who uses the file is still not known.
         if (at === f || own || KIT.includes(at) || LISTED.test(f)) known.add(f);
       }
     }
   }
-  const unknown = files.find((f) => !known.has(f) && !PROSE.test(f));
+  const unknown = files.find((f) => !known.has(f) && ![PROSE, TYPES, OWN_STEP].some((re) => re.test(f)));
   if (unknown) return all(`no test is known to use ${unknown}`);
+  for (const [f, list] of users) for (const t of near ? nearest(f, list) : list.map((u) => u.test)) why[t.name] ??= f;
   // The self-test jobs build the dashboard only for a test that reads the build. A changed page is built by the browser jobs.
   const standing = NEEDS_BUILD.find((name) => why[name]);
   if (standing) why[BUILD] = why[standing];
   const names = [...tests.map((t) => t.name), BUILD];
-  return { run: names.filter((n) => why[n]), skip: names.filter((n) => !why[n]), why, everything: null };
+  return { run: names.filter((n) => why[n]), skip: names.filter((n) => !why[n]), why, far: [...new Set([...users.values()].flat().map((u) => u.test.name))].filter((n) => !why[n]), everything: null };
 }
 
 /** What the runners of ci.yml run: [{ name, entry }], the names as lib/ci-skip.mjs compares them. */
