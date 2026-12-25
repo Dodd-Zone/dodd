@@ -36,7 +36,10 @@ export function registerRoundTools(server: McpServer, stateDir: string, { harnes
       return result(runAct(fn));
     } catch (e) {
       if (e instanceof RoundError || e instanceof StoreBusyError) return result({ error: e.message, ...(e instanceof RoundError ? { code: e.code } : { code: "busy" }) }, true);
-      throw e;
+      // The system's own words name folders of this computer: the agent gets the code, the server's log the rest.
+      const { code, message } = e as NodeJS.ErrnoException;
+      console.error(`[dodd-mcp] a round could not be read or written: ${message}`);
+      return result({ error: `Dodd couldn't read or write this round${typeof code === "string" ? ` (${code})` : ""}. Look with round_get what is there before you try again.`, code: "failed" }, true);
     }
   };
 

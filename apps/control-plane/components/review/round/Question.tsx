@@ -4,13 +4,13 @@
 
 import { useId, useState, type MouseEvent } from "react";
 import { Button, Checkbox, CheckboxGroup, Icon, InlineAlert, RadioGroup, Status, Tag, Textarea, TextLink } from "@dodd/ui";
-import { awaitsReply, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
+import { awaitsReply, documentId, holdsAnswer, ROUND_LIMITS, stateOf, type DraftInput, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
 import { clean } from "@/lib/review-queue";
 import { notAnswering } from "@/components/page/away";
 import { itemHref } from "@/lib/pages/library-fields";
 import { notDone } from "@/lib/pages/words";
 import type { Typed } from "./keeper";
-import { Agent, answerWords, atWords, documentId, lines, statusOf, type Clock } from "./words";
+import { Agent, answerWords, atWords, isKept, lines, statusOf, type Clock } from "./words";
 
 /** After the last letter; a choice is saved at once. */
 const TYPING_MS = 500;
@@ -63,7 +63,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
   const input: DraftInput = { choices: draft?.choices, text: draft?.text, note: draft?.note, discuss: draft?.discuss };
   const put = (change: DraftInput, wait?: number) => onEdit({ ...input, ...change }, wait);
   const fixed = closed || state === "withdrawn" || state === "read";
-  const form = !fixed && (editing || draft !== null || (state !== "sent" && !awaitsReply(q)));
+  const form = !fixed && (editing || (draft !== null && !isKept(q, draft)) || (state !== "sent" && !awaitsReply(q)));
   /** The sent answer comes into the fields, to be changed there. */
   const change = () => {
     setEditing(true);
@@ -95,6 +95,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
           </>
         ) : null}
         {rest ? <InlineAlert tone="info" text={`You had typed this, and it was not sent: “${rest}”`} action={typed ? <Button variant="quiet" onClick={onTakeOther}>Discard it</Button> : undefined} /> : null}
+        {!form && !fixed && isKept(q, draft) ? <p className="qf-meta" dir="auto">Your answer waits here and isn&apos;t sent: “{answerWords(draft!)}”</p> : null}
         {!form && !fixed ? (
           <div className="qf-more">
             <Button variant="quiet" onClick={change} aria-label={`${q.answer ? "Change the answer" : "Decide it now"}: ${clean(q.question)}`}>{q.answer ? "Change the answer" : "Decide it now"}</Button>

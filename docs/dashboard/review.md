@@ -96,8 +96,10 @@ question. It counts as one. The row opens a page of its own, `/review/round/<id>
   answer, the page shows both and asks which stays. While Dodd doesn't answer, the text stays on the page and is saved later.
 - **Take all recommendations** fills only open questions that have one. **Undo** takes them back.
 - **Look and send** shows what goes before it goes. You can send some answers now and the rest later. When something changed since you
-  looked, nothing is sent and the page names the question.
-- **Discuss before deciding** sends your note in place of an answer. The reply appears under the question, which stays open.
+  looked, nothing is sent and the page names the question. When the dashboard's response gets lost, the page reads the round again and
+  says whether it was done.
+- **Discuss before deciding** sends your note in place of an answer. The reply appears under the question, which stays open. An answer
+  you gave beside the note stays on the page. It counts again once the reply is there.
 - **Changing a sent answer** works until the agent has read it. The page says when it did.
 - Dodd can't wake an agent. It reads the answers when its session goes on. **Copy a line for the agent** copies a sentence to paste there.
 - A linked document opens beside its question, on a phone in its place (`?document=<question>`). Only Markdown under `content/` opens.

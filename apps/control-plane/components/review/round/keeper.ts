@@ -1,7 +1,7 @@
 // Keeps what the owner types on the page of a round: each answer goes to the dashboard a moment after it was typed, and until it is there it
 // stays here and in this tab's own store, also over a reload. No React and no browser in it. Pinned by scripts/round-page.selftest.ts.
 
-import { draftOf, type DraftInput, type RoundDrafts } from "@dodd/tasks/round-model";
+import { canTake, draftOf, type DraftInput, type RoundDrafts } from "@dodd/tasks/round-model";
 import type { RoundState } from "@/lib/data/rounds";
 
 /** Why something typed isn't saved. `away`: no answer came, so it is tried again. `changed`: another window has changed the answer. `closed`: it was read or withdrawn. */
@@ -17,8 +17,20 @@ export interface Typed {
 export interface Kept { state: RoundState; typed: Readonly<Record<string, Typed>> }
 /** What the dashboard answered. `state`: the round as it is now, also after a refusal. null: no answer came. */
 export type Answer = { ok: boolean; code?: string; error?: string; state?: RoundState; refused?: { question: string; why: string }[] } | null;
-export type Send = (path: string, body: object, last?: boolean) => Promise<Answer>;
+/** `path` "record" only reads the round. */
+export type Send = (path: string, body: { id: string; [more: string]: unknown }, last?: boolean) => Promise<Answer>;
 export interface Store { read: () => string | null; write: (text: string | null) => void }
+
+/** Whether a press has done its work, seen in the round itself: what an answer that got lost would have said. `shown`: what the look showed. */
+const DONE: Record<string, (now: RoundState, shown: RoundState, looked: readonly string[]) => boolean> = {
+  take: ({ round, drafts }) => !round.questions.some((q) => canTake(q, draftOf(q, drafts))),
+  undo: ({ drafts }) => !Object.values(drafts).some((d) => d.taken),
+  dismiss: ({ round }) => Boolean(round.withdrawn),
+  send: ({ round }, shown, looked) => looked.length > 0 && looked.every((id) => {
+    const q = shown.round.questions.find((x) => x.id === id), key = q && draftOf(q, shown.drafts)?.key;
+    return Boolean(key) && round.questions.find((x) => x.id === id)?.sent_key === key;
+  }),
+};
 
 const inputOf = (d: DraftInput | null): DraftInput => ({ ...(d?.choices?.length ? { choices: d.choices } : {}), ...(d?.text ? { text: d.text } : {}), ...(d?.note ? { note: d.note } : {}), ...(d?.discuss ? { discuss: true } : {}) });
 const same = (a: DraftInput | null, b: DraftInput | null) => {
@@ -155,10 +167,14 @@ export class Keeper {
     for (const id of [...this.timers.keys()]) void this.save(id, true);
   }
 
-  /** One of the owner's presses, after what is typed is saved. */
-  async act(path: string, more: object = {}): Promise<Answer> {
-    const answer = await this.send(path, { id: this.kept.state.round.id, ...more });
-    if (answer?.state) this.takeQuietly(answer.state);
-    return answer;
+  /** One of the owner's presses, after what is typed is saved. When the answer got lost, the round is read again and says whether it was done;
+   *  a second press for something that was done already is no refusal either. `shown`: what the look showed, for "send". */
+  async act(path: string, more: { looked?: Record<string, string>; confirmed?: true } = {}, shown = this.kept.state): Promise<Answer> {
+    const id = this.kept.state.round.id, answer = await this.send(path, { id, ...more });
+    const state = answer?.state ?? (await this.send("record", { id }))?.state;
+    if (state) this.takeQuietly(state);
+    if (answer?.ok || !state) return answer;
+    if (DONE[path]?.(state, shown, Object.keys(more.looked ?? {}))) return { ok: true, state };
+    return { error: "The dashboard's answer got lost. The round was read again, and this isn't done yet: try it again.", ...answer, ok: false, state };
   }
 }

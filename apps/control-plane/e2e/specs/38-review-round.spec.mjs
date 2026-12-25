@@ -128,6 +128,23 @@ flow("review.round.windows", desktop, async ({ page, ctx, go }) => {
   await page.locator(".qf-answer", { hasText: "Later" }).waitFor();
 });
 
+flow("review.round.kept", both, async ({ page, go }) => {
+  const { id, url } = round({ 1: { choices: ["In the browser"], discuss: true, note: "Why?" } });
+  await go(url);
+  // It arrives, and the dashboard's answer is lost on the way back: the page reads the round again.
+  await page.route("**/api/rounds/send", async (route) => { await route.fetch(); await route.abort(); });
+  await press(page, "Look and send");
+  await press(page, "Send 1 of 8");
+  await q(page, 1).getByText("Your answer waits here and isn't sent: “In the browser”").waitFor();
+  assert.deepEqual([readRound(ws, id).questions[0].talk[0].text, readRound(ws, id).questions[0].answer], ["Why?", undefined]);
+  assert.equal(await status(page, 1), "Sent, to discuss");
+  assert.equal(await figure(page), "0 of 8 answered, 1 to discuss");
+  await expectNotClipped(page);
+  editRound(ws, (r) => { r.questions[0].talk.push({ by: "agent", name: "claude-code", text: "It works everywhere.", at: new Date().toISOString() }); }, id);
+  await eventually(async () => assert.equal(await status(page, 1), "Answered before the reply"));
+  assert.equal(await q(page, 1).getByRole("radio", { name: /In the browser/ }).isChecked(), true);
+});
+
 flow("review.round.reload", both, async ({ page, go }) => {
   const { id, url } = round();
   await go(url);

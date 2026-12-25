@@ -42,7 +42,7 @@ export const undoTaken = ({ id }: z.infer<typeof RoundBody>) => (undoRecommendat
 export const send = ({ id, looked }: z.infer<typeof SendBody>) => (sendAnswers(STATE_ROOT, id, looked), roundState(id));
 export const dismiss = ({ id }: z.infer<typeof DismissBody>) => (withdrawFromRound(STATE_ROOT, id, { reason: "Dismissed in Review", by: "me" }), roundState(id));
 
-const STATUS: Record<RoundError["code"], number> = { missing: 404, damaged: 500, newer: 500, invalid: 400, closed: 409, full: 409, refused: 409 };
+const STATUS: Record<RoundError["code"], number> = { missing: 404, unreadable: 500, damaged: 500, newer: 500, invalid: 400, closed: 409, full: 409, refused: 409 };
 /** A refusal of the store in its own words, with the round as it is now, so that the page shows what is there. */
 export function roundRefusal(id: string, e: unknown): NextResponse | null {
   if (!(e instanceof RoundError)) return null;
