@@ -24,6 +24,8 @@ import { sqliteBackup, sqliteRowCount } from './lib/staging.mjs';
 import {
   abandonRestore, createStateBackup, planStateBackup, recoveryStatus, restoreState, verifyStateBackup,
 } from '../../packages/core-lib/src/state-backup.mjs';
+import { describeSchedulerLease, schedulerLeaseFile } from '../../packages/core-lib/src/scheduler-lease.mjs';
+import { liveDashboardClaim } from './lib/dashboard-ownership.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -83,6 +85,20 @@ export const STATUS_TEXT = {
   'restore-incomplete': 'restore incomplete: an interrupted restore left its marker; rerun `state-backup.mjs restore <backup> --ws <workspace>`.',
 };
 
+/** A line when Dodd still runs for this workspace, else null. A lease or claim whose process is gone is not one. */
+function writerWarning(ws, again) {
+  let who = null;
+  try {
+    const lease = describeSchedulerLease(schedulerLeaseFile(ws), { selfPid: 0 });
+    if (lease.ownerLive) who = `scheduler pid ${lease.ownerPid}`;
+    else {
+      const claim = liveDashboardClaim(ws);
+      if (claim) who = `dashboard on port ${claim.port}`;
+    }
+  } catch { /* cannot tell */ }
+  return who && `WARNING: Dodd still runs for this workspace (${who}), and files it wrote meanwhile may not match. Stop it (dodd stop), then ${again}.`;
+}
+
 export async function run(argv, env = process.env, cwd = process.cwd()) {
   const a = parseArgs(argv);
   if (a.error) return { code: 2, out: `state-backup: ${a.error}\n${USAGE}\n` };
@@ -123,7 +139,8 @@ export async function run(argv, env = process.env, cwd = process.cwd()) {
     try {
       const nested = a.flags.has('--include-nested-copies') ? 'include' : a.flags.has('--exclude-nested-copies') ? 'exclude' : 'refuse';
       const r = await createStateBackup(stateDir, target, { optional, nested, allowLinks: a.flags.has('--allow-links'), backupDb: sqliteBackup(CORE) ?? undefined });
-      return out(0, r, [`backup written: ${r.files} file(s), ${r.bytes} bytes, ${r.skipped} skipped`,
+      const warning = writerWarning(ws, 'make the backup again into a new folder');
+      return out(0, { ...r, ...(warning && { warning }) }, [`backup written: ${r.files} file(s), ${r.bytes} bytes, ${r.skipped} skipped`, ...(warning ? [warning] : []),
         ...listed('removed partial folders earlier backups left', r.cleaned), ...folderLines('left out (nested workspace copies, recorded in the manifest)', r.excluded),
         ...folderLines('nested workspace copies carried', r.included), ...unknownLines(r.unknownSummary), ...listed('links skipped (--allow-links)', r.links), ...listed('.db files that are not SQLite (copied as files)', r.notSqlite)].join('\n'));
     } catch (e) {
@@ -144,13 +161,14 @@ export async function run(argv, env = process.env, cwd = process.cwd()) {
         : 'state-backup: there is no interrupted restore to abandon');
   }
   const r = restoreState(target, stateDir, { merge: a.flags.has('--merge'), countRows });
+  const warning = r.ok ? writerWarning(ws, 'start it again, so that it reads the restored files') : null;
   const text = r.ok
-    ? [`restored ${r.restored} file(s); ${r.already} already matched`, ...listed('replaced empty databases', r.replaced),
+    ? [...(warning ? [warning] : []), `restored ${r.restored} file(s); ${r.already} already matched`, ...listed('replaced empty databases', r.replaced),
       ...(r.cleaned ? [`removed ${r.cleaned} temp file(s) left by the interrupted restore`] : [])].join('\n')
     : `restore stopped (${r.reason}); nothing was overwritten\n  ${[...r.problems,
       ...r.conflicts.map((c) => `exists and differs: ${c}`),
       ...r.links.map((c) => `a link or junction is on the path, and restore does not write through links: ${c}`)].join('\n  ')}`;
-  return out(r.ok ? 0 : 1, r, text);
+  return out(r.ok ? 0 : 1, { ...r, ...(warning && { warning }) }, text);
 }
 
 if (isMainModule(import.meta.url)) {

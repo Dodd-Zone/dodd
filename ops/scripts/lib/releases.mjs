@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
+import { gitStatusFailure } from './git-status.mjs';
 import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
 import { listReleases } from './release-fetch.mjs';
 import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
@@ -242,8 +243,6 @@ export function repoState(dir, { name } = {}) {
     /** The release tag HEAD is exactly at, or null. */
     atTag: (tryGit(dir, 'describe', '--tags', '--exact-match', 'HEAD') ?? '').replace(/^v/, '') || null,
     dirty,
-    /** `git status` failed, so `dirty` being empty says nothing. */
-    dirtyUnknown: status === null,
     hasOrigin: (tryGit(dir, 'remote') ?? '').split('\n').includes('origin'),
   };
 }
@@ -339,7 +338,8 @@ export function packRepos(ws, yaml) {
 /** Why a checkout cannot fast-forward to v<target>, or [] when it can. */
 export function upgradeProblems(state, target) {
   const problems = [];
-  if (state.dirtyUnknown) problems.push(`git status failed in ${state.dir}, so nobody knows if it has uncommitted changes: run git status there, repair what it says, then try again`);
+  const unknown = gitStatusFailure(state.dir);
+  if (unknown) problems.push(`whether ${state.dir} has uncommitted changes is not known: git status failed (${unknown}). Run git status there, repair what it says, then try again`);
   if (state.dirty.length) problems.push(`uncommitted changes in ${state.dir}:\n${state.dirty.join('\n')}`);
   if (state.branch !== 'main') problems.push(`${state.dir} is on ${state.branch ?? 'a detached HEAD'}, not main`);
   if (tryGit(state.dir, 'merge-base', '--is-ancestor', 'HEAD', `v${target}`) === null) {

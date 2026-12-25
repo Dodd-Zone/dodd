@@ -1,5 +1,9 @@
 # Stock launcher selected port — v0.51 D4
 
+> **Historical.** The plan and evidence of one change (v0.51), as recorded then. Its test plan is not
+> a current checklist, and later releases changed some of this. For how it works now, see
+> [setup.md](setup.md#5-start-the-dashboard).
+
 ## Pre-work support declaration — 2026-12-11
 
 Core `Dodd-Zone/dodd` owns this slice. Work starts at fetched stage

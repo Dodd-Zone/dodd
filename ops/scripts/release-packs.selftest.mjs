@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 import { RECEIPT_FILE, assembleArtifact, sha256File } from './lib/release-artifact.mjs';
-import { gitIn, prodBlockers } from './lib/release-flow.mjs';
+import { gitIn, installedFolder, prodBlockers } from './lib/release-flow.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
 import { releaseTagState, repoState, upgradeProblems } from './lib/releases.mjs';
 import { INSTALL_RECEIPT_SCHEMA, writeState } from './lib/versions.mjs';
@@ -306,7 +306,7 @@ try {
   });
   await check('the updater does not read a failed git status as no changes', () => {
     const state = repoState(cutCore);
-    assert.match(upgradeProblems(state, '1.0.0').join(), /git status failed in .*cut-core, so nobody knows/);
+    assert.match(upgradeProblems(state, '1.0.0').join(), /cut-core has uncommitted changes is not known: git status failed/);
   });
   await check('a git pack with a newer release and a cut index is not checked', async () => {
     const dir = path.join(root, 'behind-pack');
@@ -467,6 +467,31 @@ try {
       { cwd: dev, env, encoding: 'utf8', timeout: 60000 });
     assert.match(out, /NOT everything was checked: pack compatibility/);
   }));
+  await check('a link into a folder that may not be read is not called a dead link, and a status leaves the index alone', () => {
+    const shut = path.join(root, 'shut');
+    fs.mkdirSync(path.join(shut, 'target'), { recursive: true });
+    const link = path.join(root, 'link-into-shut');
+    fs.symlinkSync(path.join(shut, 'target'), link, process.platform === 'win32' ? 'junction' : 'dir');
+    const canShut = process.platform !== 'win32' && process.getuid() !== 0;
+    if (canShut) fs.chmodSync(shut, 0o000);
+    try {
+      if (canShut) assert.match(installedFolder(link).why, /may not be read \(EACCES\)/);
+    } finally {
+      if (canShut) fs.chmodSync(shut, 0o700);
+    }
+    const repo = path.join(root, 'status-repo');
+    fs.mkdirSync(repo);
+    const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'pipe' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a'), 'a');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    // A new time on a file makes a plain status refresh the index.
+    fs.utimesSync(path.join(repo, 'a'), new Date(0), new Date(0));
+    const before = fs.readFileSync(path.join(repo, '.git', 'index'));
+    assert.equal(installedFolder(repo).kind, 'git');
+    assert.ok(fs.readFileSync(path.join(repo, '.git', 'index')).equals(before), 'git status wrote the index');
+  });
   fs.unlinkSync(prodCore);
   assert.deepEqual(failures, [], 'downloaded release cases');
   log('Release pack preflight passed');

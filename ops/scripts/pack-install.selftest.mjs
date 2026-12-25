@@ -97,6 +97,13 @@ try {
   fs.writeFileSync(index, whole);
   const addPlan = planAdd({ coreRoot: core, dir: fy });
   check('add plans a clean checkout at its release tag', addPlan.ok && addPlan.version === '1.0.0' && addPlan.id === 'fy-two', JSON.stringify(addPlan));
+  // A git status that fails is not a clean checkout.
+  const index = path.join(fy, '.git', 'index');
+  const kept = fs.readFileSync(index);
+  fs.writeFileSync(index, 'not an index');
+  const unread = planAdd({ coreRoot: core, dir: fy });
+  check('add refuses a checkout whose git status fails, with the reason', !unread.ok && unread.code === 'tree-unknown' && /not known: git status failed \(.+\)/.test(unread.message), JSON.stringify(unread));
+  fs.writeFileSync(index, kept);
   // The second guard: a covered file edited after the plan (Git sees it, but the plan was made before).
   const covered = path.join(fy, 'modules', 'fx-alpha', 'jobs', 'alpha-digest', 'run.mjs');
   const original = fs.readFileSync(covered);

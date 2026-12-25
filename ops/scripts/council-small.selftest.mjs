@@ -14,6 +14,9 @@ import { attestPr } from './lib/council-pass.mjs';
 import { appEnv, councilConfig, smallChangeText, trustedPosters } from './lib/council.mjs';
 import { BASE, world } from './fixtures/council-pr-world.mjs';
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
 let failed = 0;
