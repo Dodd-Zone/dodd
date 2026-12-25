@@ -254,6 +254,7 @@ flow("review.round.note", both, async ({ page, phone, go }) => {
   assert.equal(await note.inputValue(), "Only if it works offline.");
   // The focus is in the note that came back, the next Tab goes on from there, and the page stays where it was.
   await focused(/^Your note/);
+  assert.equal(await note.evaluate((e) => e.selectionStart), "Only if it works offline.".length, "typing goes on after the last letter");
   await page.keyboard.press("Tab");
   await focused(/^Remove the note/);
   assert.equal((await one.boundingBox()).y, y, "the page didn't move");

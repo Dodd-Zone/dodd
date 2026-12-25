@@ -86,6 +86,8 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
     if (noted ? !returning.current : !leaving.current) return;
     leaving.current = returning.current = false;
     (noted ? field : adder).current?.focus({ preventScroll: true });
+    // A field that was just made has its cursor before the first letter: what is typed next belongs after the last one.
+    if (noted && field.current) field.current.selectionStart = field.current.value.length;
   }, [noted]);
   const rest = fixed ? wholeWords(draft) : "";
   const labels = q.options?.map((o) => o.label) ?? [];
