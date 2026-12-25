@@ -70,6 +70,12 @@ test("the schedules of other tools on the Jobs page", async () => {
   assert.deepEqual([ids(odd).filter((id) => id.startsWith("t3:")), odd.unread], [["t3:good"], [{ tool: "t3", reason: "A schedule of T3 Code isn't in a form Dodd knows." }]]);
   assert.deepEqual([(await one("t3:good")).name, (await one("t3:good")).partial], ["Still good", []], "the reason is not about this one");
 
+  // Only a prompt can't be read: nothing is missing, so one that isn't there is gone.
+  writeT3(dir, [["good", "Still good", new Uint8Array([1]), 1, { type: "interval", everyMs: 3_600_000 }, 30]]);
+  const blind = await loadJobsPage();
+  assert.deepEqual([ids(blind).filter((id) => id.startsWith("t3:")), blind.unread], [["t3:good"], [{ tool: "t3", reason: "A prompt of T3 Code can't be read.", whole: true }]]);
+  assert.deepEqual([(await one("t3:good")).partial.length, (await one("t3:never-there")).missing], [1, true]);
+
   // Each tool can't be read for once: what could be read stays, and one that is missing is then not called gone.
   mend.t3(dir);
   for (const [tool, left] of [["claude-code", 6], ["codex", 6], ["t3", 4]] as const) {
@@ -96,6 +102,7 @@ test("the schedules of other tools on the Jobs page", async () => {
   const config = fs.readFileSync(configFile(ws), "utf8");
   fs.writeFileSync(configFile(ws), `${config}instance: { kind: shared }\n`);
   assert.deepEqual((await unread()).slice(0, 2), [0, []]);
+  assert.equal((await one("codex:nightly")).error.reason, "It is not known whether this one is there. This workspace doesn't read the agent tools of this computer.");
   fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
   assert.deepEqual((await unread()).slice(0, 2), [0, ["claude-code", "codex", "t3"]]);
   fs.writeFileSync(configFile(ws), config);

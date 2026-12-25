@@ -9,7 +9,7 @@ import { recheckContributions } from "@/lib/data/contributions";
 import { runningFacts } from "@/lib/data/job-facts";
 import { listPacks } from "@/lib/data/packs";
 import { withoutContent } from "@/lib/format/invalid-file";
-import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
+import { CORE_SOURCE, inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
 import { allJobsPaused, jobRun, jobsWithState, recentRunsFor, restartReasons, workspaceConfigStatus } from "@/lib/jobs";
 import type { JobRun } from "@/lib/jobs-data-types";
 import type { OutsideRow, UnreadTool } from "@/lib/outside-rows";
@@ -74,6 +74,9 @@ function plain(text: string): string {
 /** The same for an error, without what a parser quotes from a file. */
 const says = (err: unknown) => plain(withoutContent((err as Error).message));
 
+/** A definition in the core's own folder. The one of a pack lies elsewhere. */
+const inCore = (dir: string) => !path.relative(ROOT, dir).startsWith("..") && !path.isAbsolute(path.relative(ROOT, dir));
+
 function definitions() {
   try {
     return jobDefinitions();
@@ -104,11 +107,14 @@ const readsInto = (partial: PageError[]) => <T,>(name: string, without: string, 
 function readJobs(only?: string): Omit<JobsView, "rows" | "unread"> & { rows: ListedJob[]; partial: PageError[] } {
   const partial: PageError[] = [];
   const read = readsInto(partial);
-  const packs = read("Packs", "All jobs stand under Core.", () => {
+  const known = () => read("Packs", "All jobs stand under Core.", () => {
     recheckContributions(); // the definitions are read anew, too: one that knows its pack and one that doesn't would stand in two places
     return listPacks().map(({ id, label, dir }) => ({ id, label, dir }));
   }, []);
+  let packs = known();
   const found = definitions();
+  // The packs were read while another program wrote dodd.config.yaml or held a file of theirs: once more, or their jobs would stand under Core.
+  if (!partial.length && found.jobs.some(({ defDir }) => !inCore(defDir) && sourceForDir(defDir, packs) === CORE_SOURCE)) packs = known();
   const { states, restart, paused, configError } = read("Job states and runs", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
     states: new Map(jobsWithState(only).map((s) => [s.name, s as JobState])),
     restart: restartReasons(found.jobs),

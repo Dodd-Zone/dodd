@@ -69,7 +69,7 @@ export const P28 = {
     "change-fails": {
       before: updating(null, { status: 500, json: {} }),
       act: restart,
-      expect: ["Could not restart", "The dashboard answered with an error (500).", "Close"],
+      expect: ["Could not restart", "The dashboard answered with an error (500). Try again.", "Close"],
     },
     offline: { act: async ({ page, ctx }) => { await ctx.setOffline(true); await page.getByRole("switch", { name: "Pack worktrees" }).press("Space"); }, expect: (page) => page.locator(".dodd-row").getByText(/Not known|Not changed/) },
     "read-only": "waits for a read-only view in the app: there is none yet",

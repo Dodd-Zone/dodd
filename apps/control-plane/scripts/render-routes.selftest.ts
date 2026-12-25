@@ -49,8 +49,9 @@ try {
     method: "POST",
     body: JSON.stringify({ paused: true }),
   }));
-  check("jobs/pause: malformed workspace config returns a fixed error",
-    response.status === 400 && (await response.json()).error === "Could not update scheduler pause.");
+  const said = String((await response.json()).error);
+  check("jobs/pause: malformed workspace config says what to do, without a path",
+    response.status === 400 && said.startsWith("dodd.config.yaml is not changed, because it can't be used. Correct it first.") && !said.includes(ws), said);
   check("jobs/pause: config error with the path stays in the local log",
     localErrors.some((args) => args.some((value) => String(value).includes(config))));
 } finally {
