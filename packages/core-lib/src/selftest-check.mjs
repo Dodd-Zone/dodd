@@ -6,6 +6,7 @@ export let total = 0;
 export { passed as pass };
 
 export function check(name, ok, detail = "") {
+  if (typeof ok?.then === "function") [ok, detail] = [false, "a promise: await it first"];
   total++;
   if (ok) return void passed++;
   failed++;
