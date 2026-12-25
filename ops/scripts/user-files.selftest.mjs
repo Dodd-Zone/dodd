@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { applyClaudeMcpPlan, applyStatuslinePlan, planClaudeMcpChange, planStatuslineChange } from "./claude-sync.mjs";
+import { applyClaudeMcpPlan, applyStatuslinePlan, buildStatuslineCommand, planClaudeMcpChange, planStatuslineChange } from "./claude-sync.mjs";
 import { runCodexSync } from "./codex-sync.mjs";
 import { applyAttach, planAttach } from "./lib/attach.mjs";
 import { compareAgentsMd } from "./lib/codex-agents-md.mjs";
@@ -179,6 +179,77 @@ try {
     const state = unreadable(file, () => compareAgentsMd(file, { text: "x" }));
     return state.reason === "not-generated" ? "" : state.reason;
   });
+  // Doctor and the sync over one made-up home: a damaged file is named, nothing offers to write it, and
+  // neither of the two changes a byte.
+  {
+    const core = path.resolve(HERE, "..", "..");
+    const codexBin = put(path.join(dir(), "codex.mjs"), 'console.log("codex-cli 9.9.9");\n');
+    const made = () => {
+      const home = dir(), workspace = dir();
+      put(path.join(workspace, "content", "README.md"), "# Content\n");
+      put(path.join(workspace, "CLAUDE.md"), "# Workspace instructions\n");
+      put(path.join(workspace, "dodd.config.yaml"), "{}\n");
+      for (const d of [".claude", ".codex", path.join(".gemini", "config")]) fs.mkdirSync(path.join(home, d), { recursive: true });
+      const env = { ...process.env, HOME: home, USERPROFILE: home, DODD_HOME: workspace, DODD_CODEX_BIN: codexBin };
+      for (const key of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME", "GEMINI_HOME"]) delete env[key];
+      const node = (script, ...args) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { env, encoding: "utf8", timeout: 60000, windowsHide: true });
+      const doctor = () => {
+        const r = node("doctor.mjs", "--ws", workspace, "--home", home, "--quick", "--json");
+        return JSON.parse(r.stdout).rows;
+      };
+      const sync = () => node("claude-sync.mjs", "--ws", workspace, "--claude-dir", path.join(home, ".claude"), "--only", "statusline", "--yes");
+      return { home, workspace, doctor, sync, settings: path.join(home, ".claude", "settings.json") };
+    };
+    const row = (rows, section, name) => rows.find((r) => r.section === section && r.check === name);
+    /** Every named row says the file can't be read, names it and gives no command. */
+    const named = (rows, section, names, file) => {
+      for (const name of names) {
+        const r = row(rows, section, name);
+        if (!r) return `no row ${section} / ${name}`;
+        if (!r.detail.includes("can't be read") || !r.detail.includes(file)) return `${name}: ${r.detail.slice(0, 140)}`;
+        if (/\.mjs|claude plugin/.test(r.detail)) return `${name} offers a command: ${r.detail.slice(0, 140)}`;
+      }
+      return "";
+    };
+
+    const marked = made();
+    put(marked.settings, `\uFEFF${JSON.stringify({ model: "opus", statusLine: { type: "command", command: buildStatuslineCommand({ coreDir: core }) } })}`);
+    check("doctor: a byte order mark in settings.json is read, and doctor and the sync keep its bytes", () => {
+      const before = get(marked.settings);
+      const r = row(marked.doctor(), "Claude Code", "statusline quota writer");
+      if (r?.result !== "ok") return `statusline: ${r?.result} ${r?.detail}`;
+      const ran = marked.sync();
+      if (ran.status !== 0) return `sync exit ${ran.status}: ${ran.stderr.slice(0, 120)}`;
+      return get(marked.settings) === before ? "" : "the file was written";
+    });
+
+    const broken = made();
+    put(broken.settings, MINE.slice(0, -1));
+    put(path.join(broken.home, ".claude.json"), MINE.slice(0, -1));
+    put(path.join(broken.home, ".codex", "hooks.json"), MINE.slice(0, -1));
+    // A folder where the file belongs: there, and not readable, on every system.
+    fs.mkdirSync(path.join(broken.home, ".codex", "config.toml"));
+    fs.mkdirSync(path.join(broken.workspace, "AGENTS.md"));
+    let rows = [];
+    check("doctor: a damaged settings.json is named, without a command that writes it", () => {
+      const before = get(broken.settings);
+      rows = broken.doctor();
+      const why = named(rows, "Claude Code", ["user settings", "statusline quota writer", "attach"], broken.settings);
+      if (why) return why;
+      const offered = rows.find((r) => r.section === "Claude Code" && /--only statusline|--attach|claude plugin (install|update)/.test(r.detail));
+      if (offered) return `${offered.check} offers: ${offered.detail.slice(0, 140)}`;
+      const ran = broken.sync();
+      if (ran.status === 0) return "the sync reported success";
+      return get(broken.settings) === before ? "" : "the file was written";
+    });
+    check("doctor: a damaged .claude.json is named, without a command", () => named(rows, "Claude Code", ["MCP server"], path.join(broken.home, ".claude.json")));
+    check("doctor: Codex files that can't be read are named, without a command", () =>
+      named(rows, "Codex", ["MCP server"], path.join(broken.home, ".codex", "config.toml")) ||
+      named(rows, "Codex", ["hooks"], path.join(broken.home, ".codex", "hooks.json")) ||
+      named(rows, "Codex", ["AGENTS.md"], path.join(broken.workspace, "AGENTS.md")));
+    check("doctor: an AGENTS.md that can't be read is named for Antigravity, without a command", () =>
+      named(rows, "Antigravity", ["AGENTS.md"], path.join(broken.workspace, "AGENTS.md")));
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -40,6 +40,16 @@ export function readUserJson(file) {
   return { ...read, value };
 }
 
+/** For a report: why a file that is there must not be written, or null (also for no file). */
+export function userFileTrouble(file, { json = true } = {}) {
+  try {
+    (json ? readUserJson : readUserText)(file);
+    return null;
+  } catch (e) {
+    return `can't be read: ${e.message}`;
+  }
+}
+
 /** Right before a write: the program that owns the file may have written it since it was read. */
 export function assertUnchanged(file, raw) {
   if (readUserText(file).raw !== raw) throw new UserFileError(`${file} changed while this ran, so nothing was written to it. Run this again`);
