@@ -526,10 +526,21 @@ export function supervisorOwnsServices(ws, now = Date.now()) {
   return validPid(lock?.pid) && isPidAlive(lock.pid) && now - beat <= SUPERVISOR_FRESH_MS;
 }
 
+/**
+ * What the running supervisor says about each service's role, from its status file. A service it has no
+ * running role for (added or switched on after it started, refused, given up) is not called supervised.
+ */
+function supervisedResults(ws, services) {
+  const roles = readJson(path.join(ws, ".dodd", "run", "status.json"))?.roles;
+  return services.map((s) => {
+    const state = roles ? (roles[`pack-${s.id}`]?.state ?? "no role") : "unknown";
+    if (["starting", "ready", "backoff"].includes(state)) return { id: s.id, action: "supervised", state };
+    return { id: s.id, action: "not-running", state, todo: "the supervisor does not run it: restart Dodd (dodd start --restart), then look at .dodd/logs" };
+  });
+}
+
 export function startServices(opts) {
-  if (!opts.ignoreSupervisor && supervisorOwnsServices(opts.ws)) {
-    return discoverServices(opts).map((s) => ({ id: s.id, action: "supervised" }));
-  }
+  if (!opts.ignoreSupervisor && supervisorOwnsServices(opts.ws)) return supervisedResults(opts.ws, discoverServices(opts));
   prepareServices(opts);
   const services = discoverServices(opts);
   const started = [];
