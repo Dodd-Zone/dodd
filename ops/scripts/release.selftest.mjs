@@ -409,6 +409,9 @@ put(stub, [
   "    const own = args.includes(process.env.STUB_TESTED);",
   "    const run = (event, conclusion) => ({ name: 'ci', status: conclusion ? 'completed' : 'in_progress', conclusion, url: 'https://ci.example/run/' + (own ? 1 : 2), event });",
   "    if (own) out(JSON.stringify([run('push', 'success')].concat(process.env.STUB_TESTED_PR === 'none' ? [] : run('pull_request', process.env.STUB_TESTED_PR || 'success'))));",
+  "    if (s === 'unlisted') out('[]');",
+  "    if (s === 'rerun') out(JSON.stringify([{ ...run('push', null), attempt: 2 }]));",
+  "    if (s === 'failure-and-running') out(JSON.stringify([run('workflow_dispatch', null), run('push', 'failure')]));",
   "    out(JSON.stringify([run('push', s === 'running' ? null : s)]));",
   "  }",
   "  if (s === 'missing-then-failure') {",
@@ -933,6 +936,13 @@ try {
     timing(r, 'Finish CI wait: not waited for, the release commit passed (0.125 s)'), r.out);
   r = release(noWait, { ...tested, STUB_CI: 'failure' });
   check('--finish with red CI on the merge: refused also when the release commit is green', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'failure-and-running' });
+  check('--finish with one red run on the merge while another one goes: refused at once', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'rerun' });
+  check('--finish while a run on the merge is run again: waits for it, also when the release commit is green', r.status === 2 && /did not finish in/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'unlisted' });
+  check('--finish before the run on the merge is listed: goes on, names the checks of the merge',
+    r.status === 0 && r.out.includes(`https://github.com/o/r/commit/${mergeSha}/checks`), r.out);
   for (const [why, env] of [
     ['the release PR has no CI run', { STUB_TESTED_PR: 'none' }], ['the release PR\'s CI failed', { STUB_TESTED_PR: 'failure' }],
     ['a command was skipped on stage', { STUB_REUSE: 'skipped-step' }], ['the stage run is missing', { STUB_REUSE: 'missing' }],

@@ -1286,8 +1286,10 @@ CI on the merge tests that same content once more, so a run that is still going 
 is not waited for when all of this is true of the release commit: every `ci` run on it
 passed, one of them the release PR's, and its push to `stage` ran every command. The
 script then prints the address of the run on the merge: look at it when it ends. A run
-on the merge that has failed stops the release either way. Otherwise the script waits
-for the run on the merge. Then it tags the merge `v<version>` (annotated, the changelog
+on the merge that has failed stops the release either way, and a rerun of one is waited
+for. When the run on the merge turns red after the tag, the release is already out: the
+repair goes into the next patch version. Otherwise the script waits for the run on the
+merge. Then it tags the merge `v<version>` (annotated, the changelog
 section as its message), pushes the tag, removes this version's local release lock
 and writes `release.done` (a lock of another version is left alone), and makes the
 GitHub release: title

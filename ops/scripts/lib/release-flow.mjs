@@ -149,6 +149,9 @@ export function ciState(runs, name = 'ci') {
   return 'passed';
 }
 
+/** A run that is over and did not succeed. */
+export const endedBadly = (run) => run.status === 'completed' && run.conclusion !== 'success';
+
 /** Block the thread (the release scripts are sequential). */
 export function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms));
@@ -157,13 +160,17 @@ export function sleepSync(ms) {
 /**
  * Wait for the "ci" workflow on <sha> to finish. A run takes a few seconds to
  * appear after a push, so "missing" is waited for too, up to timeoutMs.
- * Returns { state: passed | failed | timeout | error, runs, error, waited }.
+ * `merge` is for the run on the release merge: one run that ended without success is
+ * "failed" at once, also while another one still goes. With merge.tested (the same
+ * content already passed, releaseCommitPassed) a first run is not waited for
+ * ("tested"); a rerun is, because the attempt before it may have failed.
+ * Returns { state: passed | failed | tested | timeout | error, runs, error, waited }.
  */
-export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_000, intervalMs = 20_000, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
+export function waitForCi({ repo, sha, merge = null, env = process.env, timeoutMs = 45 * 60_000, intervalMs = 20_000, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
   const start = now();
   let last = null;
   for (;;) {
-    const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event,url'], { env });
+    const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event,url,attempt'], { env });
     if (r.status !== 0) return { state: 'error', runs: [], error: firstLine(r.stderr) || `gh exited ${r.status}`, waited: now() - start };
     let runs;
     try {
@@ -171,9 +178,10 @@ export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_00
     } catch (e) {
       return { state: 'error', runs: [], error: `unreadable gh output (${e.message})`, waited: now() - start };
     }
-    const state = ciState(runs);
     const ci = runs.filter((x) => x.name === 'ci');
+    const state = merge && ci.some(endedBadly) ? 'failed' : ciState(runs);
     if (state === 'passed' || state === 'failed') return { state, runs: ci, error: null, waited: now() - start };
+    if (merge?.tested && !ci.some((x) => x.attempt > 1)) return { state: 'tested', runs: ci, error: null, waited: now() - start };
     if (now() - start >= timeoutMs) return { state: 'timeout', last: state, runs: ci, error: null, waited: now() - start };
     if (state !== last) log(state === 'missing' ? `  waiting for CI to start on ${sha.slice(0, 7)}...` : `  CI is running on ${sha.slice(0, 7)}${ci[0]?.url ? ` (${ci[0].url})` : ''}; waiting...`);
     last = state;

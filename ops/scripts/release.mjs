@@ -78,7 +78,7 @@ import { runGh } from './lib/gh.mjs';
 import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
-import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseCommitPassed, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
+import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, endedBadly, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseCommitPassed, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
 import { MARKER, SERVING_FILE, STAGING_PORT, layoutOf, pidAlive, resolveOrg, samePath } from './lib/staging.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { scanOutward } from './lib/leak-rules.mjs';
@@ -763,17 +763,17 @@ async function finish() {
   console.log(`  CI on ${short}:`);
   beginTiming('Finish CI wait');
   // The same content already passed as the release commit and as its PR: then a run on the merge
-  // that is still going is not waited for. One that failed stops the release either way.
+  // that is still going is not waited for. One that failed stops the release either way, and a rerun is waited for.
   const commands = parseCiCommands(g.try('show', `${m.sha}:${CI_FILE.replaceAll('\\', '/')}`) ?? '');
   const tested = releaseCommitPassed({ repo, sha: m.releaseCommit, commands, env: ghEnv });
-  const ci = waitForCi({ repo, sha: m.sha, env: ghEnv, timeoutMs: tested ? 0 : ciTimeoutMs, intervalMs: pollMs, log: console.log });
-  const early = tested && ci.state === 'timeout';
+  const ci = waitForCi({ repo, sha: m.sha, merge: { tested }, env: ghEnv, timeoutMs: ciTimeoutMs, intervalMs: pollMs, log: console.log });
+  const early = ci.state === 'tested';
   endTiming(early ? 'not waited for, the release commit passed' : ci.state);
   if (early) {
     console.log(`  not waiting: the same content passed CI as ${m.releaseCommit.slice(0, 7)}, on ${STAGE} and in the release PR.`);
-    console.log(`  Look at the run on ${short} when it ends${ci.runs?.[0]?.url ? `: ${ci.runs[0].url}` : ''}`);
+    console.log(`  Look at the run on ${short} when it ends: ${ci.runs[0]?.url ?? `https://github.com/${repo}/commit/${m.sha}/checks`}`);
   } else if (ci.state !== 'passed') {
-    const url = ci.runs?.[0]?.url;
+    const url = (ci.runs?.find(endedBadly) ?? ci.runs?.[0])?.url;
     fail(ci.state === 'failed' ? `CI failed on ${short}${url ? ` (${url})` : ''}: fix it before tagging` : ci.state === 'timeout' ? `CI on ${short} did not finish in ${ciTimeoutMs / 60_000} min (last: ${ci.last}): rerun later` : `could not read CI for ${short} (${ci.error})`);
   }
   if (!early) console.log(`  CI passed${ci.runs?.[0]?.url ? ` (${ci.runs[0].url})` : ''}`);
