@@ -107,7 +107,7 @@ dodd-header { padding-bottom: var(--space-5); border-bottom: var(--dodd-border-w
 .dk-stat-value { margin: 0; font: var(--dodd-type-big-number-weight) var(--dodd-type-big-number-size)/1.15 var(--font-display); overflow-wrap: anywhere; }
 /* In a narrow card, as two beside each other on a phone, a long number would break in the middle at the big size. */
 @container (max-width: 11rem) { .dk-stat-value { font-size: var(--text-page); } }
-@container (max-width: 15rem) { .dk-stat-value.dk-long { font-size: var(--text-page); } }
+@container (max-width: 15rem) { .dk-stat-value:where(.dk-long) { font-size: var(--text-page); } }
 .dk-stat[data-tone="ok"] .dk-stat-value { color: var(--ok); }
 .dk-stat[data-tone="warn"] .dk-stat-value { color: var(--warn); }
 .dk-stat[data-tone="danger"] .dk-stat-value { color: var(--danger); }

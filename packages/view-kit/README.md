@@ -51,7 +51,7 @@ takes this one's place (`docs/project-hub.md`, `folds`).
 
 | Element | Attributes |
 | --- | --- |
-| `dodd-header` | `title`, `eyebrow`, `status`, `status-label`; text is the lede |
+| `dodd-header` | `title`, `eyebrow`, `status`, `status-label`; text is the lede. A script may change them, or the text, later; an element it puts in becomes its text |
 | `dodd-stats` | children with `data-label`, `data-value`, `data-tone`, `data-note` |
 | `dodd-progress` | `value`, `max`, `label`, `tone` |
 | `dodd-table` | wraps a `<table>`; `sortable`, `filter="<label>"` |

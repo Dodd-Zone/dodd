@@ -841,7 +841,7 @@ await check("folds: names inside the report don't stop the kit, also a field tha
 await check("names inside the report stand for no property the kit reads: not of a form, not of the document", async () => {
   // As a browser does it: form.setAttribute is then the field of that name, document.body the image of that name. By hand, as above.
   const field = (names) => names.map((name) => `<input name="${name}">`).join("");
-  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect"];
+  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect", "classList", "className", "textContent"];
   const ofDocument = ["body", "documentElement", "title", "readyState", "activeElement", "styleSheets", "querySelectorAll", "getElementById", "getElementsByName", "createElement", "createElementNS", "createTextNode", "createDocumentFragment", "createTreeWalker", "addEventListener"];
   const clobber = (win) => {
     const doc = win.document;
@@ -851,12 +851,14 @@ await check("names inside the report stand for no property the kit reads: not of
     for (const name of ofDocument) Object.defineProperty(doc, name, { configurable: true, value: image });
     win.Element.prototype.getBoundingClientRect = () => ({ height: 120, bottom: 120 }); // jsdom lays nothing out
   };
-  const report = `<dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+  const report = `<dodd-header title="T" status="ok">A lede.</dodd-header><dodd-header title="F">With <form>${field(ofForm)}a form</form></dodd-header><dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
     <dodd-steps><form data-state="done">${field(ofForm)}<b>step</b></form></dodd-steps><form name="place">${field(ofForm)}[[/tasks|in a form]]</form>
     <form data-dodd-link="/review" id="raw">${field(ofForm)}</form><a id="to" href="#place">to the place</a>`;
   const { win, messages } = await frame(report, { before: clobber });
   const all = (selector) => [...win.Document.prototype.querySelectorAll.call(win.document, selector)];
   const get = (node, name) => win.Element.prototype.getAttribute.call(node, name);
+  assert.deepEqual(all(".dk-lede").map((p) => p.textContent), ["A lede.", "With a form"]);
+  assert.deepEqual(all(".dk-title").map((title) => title.textContent), ["T", "F"]);
   assert.deepEqual(all("form[data-tab]").map((panel) => [get(panel, "role"), get(panel, "hidden") !== null]), [["tabpanel", false], ["tabpanel", true]]);
   assert.deepEqual(all(".dk-step-body b").map((b) => b.textContent), ["step"]);
   assert.deepEqual(all("a.dk-link").map((a) => a.textContent), ["in a tab", "in a form"]);

@@ -30,3 +30,5 @@
 table tbody tr[data-selected] { box-shadow: inset 2px 0 0 var(--accent); }
 [role='option'][data-active] { box-shadow: inset 3px 0 0 var(--accent); }
 @media (max-width: 760px) { aside.other-name > li { border-left: 3px solid var(--accent); } }
+.dodd-w5 { background: linear-gradient(to right, var(--ok) calc(3 * var(--dodd-border-width)), transparent 0); }
+.dodd-y1::before { position: absolute; inset-block: 0; left: calc(-1 * var(--dodd-border-selected-bar)); width: 3px; background: var(--accent); content: ''; }

@@ -11,7 +11,7 @@ const isMeasure = (value) => /^-?(\d*\.)?\d+([a-z]+)?$|^calc\(/.test(value);
 const isThin = (value) => /^(1px|thin|var\(--dodd-border-width\))$/.test(value);
 
 /** As wide as a bar: at most 6px, or a token for one. */
-const isNarrow = (value) => !isZero(value) && /^[0-6](\.\d+)?px$|^var\(--dodd-(border-[\w-]+|space-xs)\)$|^calc\(var\(--dodd-border-width\) \* [\d.]+\)$/.test(value);
+const isNarrow = (value) => !isZero(value) && /^[0-6](\.\d+)?px$|^var\(--dodd-(border-[\w-]+|space-xs)\)$|^calc\(var\(--dodd-border-width\) \* [\d.]+\)$|^calc\([\d.]+ \* var\(--dodd-border-width\)\)$/.test(value);
 
 /** Split on a separator that is not inside brackets. */
 function split(value, separator) {
@@ -95,7 +95,8 @@ function drawnBar(siblings) {
   const fill = last('background', 'background-color');
   const high = sides.length || last('inset-block') || (last('top', 'inset-block-start') && last('bottom', 'inset-block-end')) || last('height', 'block-size')?.value === '100%';
   // Just before the edge: by no more than a bar is wide. A line further out belongs to something else.
-  const atEdge = left !== undefined && (isZero(left) || isNarrow(left.replace(/^-/, '')) || /^calc\(-1 \* /.test(left));
+  const before = left?.startsWith('-') ? left.slice(1) : /^calc\(-1 \* (.+)\)$/.exec(left ?? '')?.[1];
+  const atEdge = left !== undefined && (isZero(left) || isNarrow(before ?? ''));
   return fill && high && isNarrow(width) && atEdge ? { decl: fill, colour: fill.value } : null;
 }
 

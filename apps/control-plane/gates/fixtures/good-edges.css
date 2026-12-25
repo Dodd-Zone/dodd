@@ -20,3 +20,5 @@ table tbody tr[data-selected] { background: var(--dodd-color-tint-emerald); bord
 .dodd-s { border-style: solid; border-width: 0 0 0 3px; border-left-color: var(--line); }
 .dodd-t { background: linear-gradient(to right, var(--ok) 12.5px, transparent 40px); }
 .dodd-u::before { position: absolute; inset-block: 0; left: -24px; width: 2px; background: var(--ok); content: ""; }
+.dodd-v::before { position: absolute; inset-block: 0; left: 4px; width: 2px; background: var(--ok); content: ""; }
+.dodd-w::before { position: absolute; inset-block: 0; left: calc(-1 * 24px); width: 2px; background: var(--ok); content: ""; }

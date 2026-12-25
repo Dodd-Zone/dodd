@@ -220,10 +220,11 @@
     // Built again for an attribute that a script sets later: the lede stays the element it is, with its links, and a text beside it joins it.
     var lede = h("p", "dk-lede"), text = "";
     Array.prototype.forEach.call(el.childNodes, function (node) {
-      if (node.nodeType === 1 && node.classList.contains("dk-lede")) lede = node;
-      else if (/^[13]$/.test(node.nodeType) && !(node.nodeType === 1 && /^dk-(eyebrow|header-row)$/.test(node.className))) text += node.textContent;
+      var isElement = node instanceof Element;
+      if (isElement && fits.call(node, ".dk-lede")) lede = node;
+      else if (isElement ? !fits.call(node, ".dk-eyebrow, .dk-header-row") : node instanceof Text) text += textOf.call(node);
     });
-    if (text.trim()) lede.appendChild(document.createTextNode(lede.firstChild ? text : text.trim()));
+    if (text.trim()) lede.appendChild(textNode(lede.firstChild ? text : text.trim()));
     if (started) linkify(lede);
     el.textContent = "";
     if (attr(el, "eyebrow")) el.appendChild(h("p", "dk-eyebrow", attr(el, "eyebrow")));
