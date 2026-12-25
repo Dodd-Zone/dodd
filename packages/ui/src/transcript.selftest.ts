@@ -7,13 +7,8 @@ import { Transcript, type TranscriptEntry, type TranscriptProps } from './index.
 import { textInMarkup } from './markup-text.ts';
 import { prepareAll } from './transcript/entries.ts';
 import { cutAt, finder, hitsIn, MOST_HITS, piecesOf } from './transcript/words.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const show = (props: Partial<TranscriptProps>) => render(createElement(Transcript, { label: 'Session', entries: [], ...props }));
 const one = (entry: TranscriptEntry, props: Partial<TranscriptProps> = {}) => show({ entries: [entry], ...props });
 const said = (text: unknown, props: Partial<TranscriptProps> = {}) => one({ kind: 'message', from: 'agent', time: '14:05', text: text as string }, props);
@@ -133,4 +128,3 @@ test('every state says so in words', () => {
   assert.deepEqual([gap(1), gap(12), gap(NaN)], ['1 message is not shown', '12 messages are not shown', 'Some messages are not shown']);
 });
 
-console.log(`transcript: ${passed} passed`);

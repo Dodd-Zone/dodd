@@ -7,13 +7,8 @@ import { Checkbox, CheckboxGroup, ChoiceChips, Field, RadioGroup, SearchField, s
 import { textInMarkup } from './markup-text.ts';
 import { resultWords } from './search-field/tree.ts';
 import { textOf, textOr } from './text.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 /** An attribute of the first tag that matches. */
 const attr = (html: string, tag: RegExp, name: string): string | undefined => new RegExp(` ${name}="([^"]*)"`).exec(tag.exec(html)?.[0] ?? '')?.[1];
 /** The text of the element with an id, without its tags. */
@@ -188,5 +183,3 @@ test('Switch: idle, busy, failed and disabled, each with its words', () => {
   // @ts-expect-error -- busy needs `checked`
   toggle({ busy: true });
 });
-
-console.log(`${passed} input tests passed`);
