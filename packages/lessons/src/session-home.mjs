@@ -23,7 +23,7 @@
 import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
+import { listSessionFolders, logHead, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
 import { stateDirOf } from "./names.mjs";
 import { stripTrailingComment } from "../../core-lib/src/linear-text.mjs";
 
@@ -42,19 +42,6 @@ export const GENERAL_MISSION = "general";
 
 /** The README a workspace's general mission starts with (templates/workspace has the same file). */
 export const GENERAL_MISSION_README = "---\ntype: mission\nstatus: active\nslug: general\ntags: []\n---\n\n# General\n\nSessions with no other mission are filed here.\n";
-
-function head(file, n = 2000) {
-  let fd;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(n);
-    return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, n, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
 
 function readJson(file) {
   try {
@@ -84,7 +71,7 @@ export function findSessionFolder(contentDir, sessionId, { home = null, noLinks 
   for (const s of listSessionFolders(contentDir)) {
     if (home && s.parent.home !== home) continue;
     for (const f of SESSION_FILES_WITH_ID) {
-      const h = head(path.join(s.abs, f));
+      const h = logHead(path.join(s.abs, f));
       if (!h || !sessionIdsInHead(h).includes(sessionId)) continue;
       if (!behindLink(contentDir, s)) return s;
       linked ??= s;
@@ -118,7 +105,7 @@ function asOnDisk(contentDir, named) {
 }
 
 function frontmatterOf(text) {
-  return /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ""))?.[1] ?? "";
+  return /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ""))?.[1] ?? "";
 }
 
 /** A frontmatter scalar or flow/block list as strings (no YAML library: hooks load this). */
@@ -156,7 +143,7 @@ function taskListing(contentDir, sessionId) {
     return null;
   }
   for (const f of names.sort().reverse()) {
-    const fm = frontmatterOf(head(path.join(contentDir, "tasks", f), 6000));
+    const fm = frontmatterOf(logHead(path.join(contentDir, "tasks", f)));
     if (fmList(fm, "sessions").includes(sessionId)) return f.replace(/^(T-\d{4,}).*$/, "$1");
   }
   return null;
@@ -189,7 +176,7 @@ export function resolveParentLink(contentDir, link) {
 function homeOfTask(contentDir, taskId) {
   const file = taskFile(contentDir, taskId);
   if (!file) return null;
-  const fm = frontmatterOf(head(file, 6000));
+  const fm = frontmatterOf(logHead(file));
   for (const link of fmList(fm, "links")) {
     const h = resolveParentLink(contentDir, link);
     if (h) return { ...h, why: `task ${taskId} links ${link}` };

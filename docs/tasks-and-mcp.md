@@ -648,8 +648,8 @@ collapse bursts of the same change within 15 minutes.
 A Claude Code session counts as **tracked** when any of these holds:
 
 - a task lists it in `sessions`;
-- a session log records its id as `session_id` (or an older `claude_session`, `codex_session` or `antigravity_session`) in the first 2000
-  characters of `summary.md`, `handoff.md` or `interaction-log.md`, in any mission's session folder;
+- a session log records its id as `session_id` (or an older `claude_session`, `codex_session` or `antigravity_session`) in the frontmatter of
+  `summary.md`, `handoff.md` or `interaction-log.md`, in any mission's session folder;
 - it was dismissed (`.dodd/sessions/dismissed/<id>`);
 - it is a scheduled job run.
 
@@ -747,7 +747,7 @@ log files of session folders.
 
 Add the optional fields to the frontmatter of `summary.md` or `handoff.md`
 when writing it with `session_log_write`. Keep the single session id and
-frontmatter within the first 2000 bytes.
+frontmatter within the first 8192 bytes.
 
 ```yaml
 type: session
@@ -908,12 +908,12 @@ workspace points at the core checkout.
 | `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself (the Worktrees pack's `docs/worktrees.md`, "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([tasks.md](dashboard/tasks.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [tasks.md](dashboard/tasks.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. When some can't be read, `comment_problems` says which file and why; with none read, there is no `comments` field. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
-| `task_create` | Create a task. |
+| `task_create` | Create a task. A field it doesn't know is refused, so a text under a wrong name isn't lost. |
 | `task_update` | Update fields. Takes `if_updated`. |
 | `task_comment` | Add a comment, optionally with the session id. |
 | `task_link_session` | Add a session id to a task's `sessions`. With `harness` (`claude-code`, `codex`, ...) the session also becomes the task's `worker`. Use the returned `updated` as `if_updated` on a follow-up `task_update`. |
 | `inbox_capture` | Drop a note in the brain dump. |
-| `inbox_list` | List notes. |
+| `inbox_list` | List notes. `not_read` names those that can't be read, with the reason. |
 | `inbox_triage` | Turn a note into tasks and move it. |
 | `inbox_archive` | Move a note without tasks. |
 | `project_list` | The projects from the task settings (with their keys) and free-text names already on tasks, the labels in use, and the statuses (with categories) and priorities. |

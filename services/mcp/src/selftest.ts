@@ -24,6 +24,7 @@ import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
 import { writeSessionLog } from "./session-log-tools.ts";
+import { missionsBySession } from "@dodd/tasks";
 
 let pass = 0;
 let total = 0;
@@ -113,6 +114,9 @@ try {
   check("task_create with a bad date is a tool error, nothing written", (badCreate as Result).isError === true && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(badCreate));
   const feb30 = await call("task_create", { title: "x", due: "2027-02-30" });
   check("task_create with 30 February is a tool error naming it, nothing written", (feb30 as Result).isError === true && /not a real date/.test(JSON.stringify(feb30)) && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(feb30));
+
+  const misnamed = await call("task_create", { title: "x", description: "Important text" });
+  check("task_create refuses a field it doesn't know instead of dropping its text", (misnamed as Result).isError === true && /description/.test(JSON.stringify(misnamed)) && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(misnamed));
 
   const ai = body(await call("task_create", { title: "Draft the release notes", owner: "ai", body: "## Brief\nSummarise the merged PRs.\n" }));
   const list = body(await call("task_list"));
@@ -218,6 +222,11 @@ try {
   const note = body(await call("inbox_capture", { text: "Offsite: book a room and send the agenda", source: "selftest" }));
   const note2 = body(await call("inbox_capture", { text: "Already done: rotate the key" }));
   check("inbox_capture writes notes", body(await call("inbox_list")).total === 2 && note.id.startsWith("inbox/"));
+  const unreadable = join(contentDir, "inbox", "2026-01-01-call.md");
+  writeFileSync(unreadable, "---\ntitle: Call: the bank\n---\n\nText\n");
+  const withUnread = body(await call("inbox_list"));
+  check("inbox_list names a note it can't read", withUnread.total === 2 && withUnread.not_read?.length === 1 && withUnread.not_read[0].id === "inbox/2026-01-01-call.md" && !!withUnread.not_read[0].reason, JSON.stringify(withUnread));
+  rmSync(unreadable);
   const badTriage = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room" }, { title: "Agenda", priority: "urgent" }] });
   check("inbox_triage with one bad task writes nothing", (badTriage as Result).isError === true && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(body(badTriage)));
   const tri = body(await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", project: "offsite" }, { title: "Send the agenda", project: "offsite", owner: "ai", body: "## Brief\nOne page.\n" }] }));
@@ -635,6 +644,42 @@ try {
   check("a bad session id is refused", r.err);
   r = res(writeSessionLog(lw, { session_id: sid, kind: "checkpoint", content: "# Checkpoint\n- decided x\n" }));
   check("a checkpoint goes to local .dodd/sessions/<id>/, never content/", !r.err && r.v.path === `.dodd/sessions/${sid}/checkpoint.md` && existsSync(join(lw, ".dodd", "sessions", sid, "checkpoint.md")), JSON.stringify(r.v));
+  // Two sessions choose the same new folder: the second one finds it taken after it looked, and keeps both logs.
+  const twin = "7e7e4444-0000-1111-2222-333344445555";
+  const make = fs.mkdirSync;
+  try {
+    fs.mkdirSync = ((p: string, options?: object) => {
+      if (String(p).endsWith("2026-11-19-same-topic") && !existsSync(p)) {
+        make(p, { recursive: true });
+        writeFileSync(join(p, "handoff.md"), "---\nsession_id: 9e9e4444-0000-1111-2222-333344445555\n---\n\nThe other session's.\n");
+      }
+      return make(p, options);
+    }) as typeof fs.mkdirSync;
+    syncBuiltinESMExports();
+    r = res(writeSessionLog(lw, { session_id: twin, kind: "handoff", content: "# Mine\n", home: "missions/2026-11-16-review-x", slug: "same-topic", date: "2026-11-19" }));
+  } finally {
+    fs.mkdirSync = make;
+    syncBuiltinESMExports();
+  }
+  const topic = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-same-topic");
+  check("two sessions that take the same new folder at once both keep their log", !r.err && r.v.created === true && r.v.folder.endsWith("same-topic-2") &&
+    readFileSync(join(topic, "handoff.md"), "utf8").includes("The other session's.") && readFileSync(join(`${topic}-2`, "handoff.md"), "utf8").includes("# Mine"), JSON.stringify(r.v));
+
+  // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
+  for (const [what, id, text] of [
+    ["a long header", "aaaa1111-0000-1111-2222-333344445555", `---\ntype: session\ntags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\nsession_id: aaaa1111-0000-1111-2222-333344445555\n---\n\n# Long\n`],
+    ["a byte-order mark", "bbbb1111-0000-1111-2222-333344445555", "\uFEFF---\ntype: session\nsession_id: bbbb1111-0000-1111-2222-333344445555\n---\n\n# Marked\n"],
+  ] as const) {
+    const folder = `missions/2026-11-16-review-x/sessions/2026-11-18-${id.slice(0, 4)}`;
+    mkdirSync(join(lc, folder), { recursive: true });
+    writeFileSync(join(lc, folder, "handoff.md"), text);
+    check(`a log with ${what} counts for its session`, missionsBySession(lc).has(id));
+    r = res(writeSessionLog(lw, { session_id: id, kind: "summary", content: lean() }));
+    check(`...and its next log goes beside it`, !r.err && r.v.folder === `content/${folder}`, JSON.stringify(r.v));
+    r = res(writeSessionLog(lw, { session_id: id, kind: "handoff", content: `\uFEFF${lean()}` }));
+    check(`...and replaces it`, !r.err && r.v.replaced === true && readFileSync(join(lc, folder, "handoff.md"), "utf8").startsWith("---\n"), JSON.stringify(r.v));
+  }
+
   const other = "9999abcd-0000-1111-2222-333344445555";
   r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), home: "missions/../../etc" }));
   check("a home outside the session roots is refused", r.err, JSON.stringify(r.v));
@@ -1052,6 +1097,9 @@ try {
       for (const id of [loggedV7, wrongV7]) presence(id, "claude-code");
       const seven = body(await consumer.callTool({ name: "task_create", arguments: {
         title: "Wrong records", sessions: [loggedV7, wrongV7, workerV7], worker: { session: workerV7, harness: "claude-code" } } }));
+      const often = body(await consumer.callTool({ name: "task_create", arguments: { title: "Many sessions", sessions: Array.from({ length: 50 }, (_, i) => `66660000-0000-4000-8000-${String(i).padStart(12, "0")}`) } }));
+      const linkedAgain = body(await consumer.callTool({ name: "task_link_session", arguments: { id: often.id, session_id: loggedV7 } }));
+      check("a task takes its 51st session", linkedAgain.id === often.id && !linkedAgain.error, JSON.stringify(linkedAgain));
       const sevenOpened = body(await consumer.callTool({ name: "task_get", arguments: { id: seven.id } }));
       check("a version 7 session never gets a Claude command: its log wins over a wrong record, and without one it is unknown",
         JSON.stringify([sevenOpened.resume, sevenOpened.resume_unknown]) === JSON.stringify([[`codex resume ${loggedV7}`], [wrongV7, workerV7]]),
