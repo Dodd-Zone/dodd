@@ -59,6 +59,8 @@ packOverrides:
   example-pack: { enabled: false }          # modules-and-packs.md
 ```
 
+Keep `machine.yaml` out of Git, as `dodd setup` does with all of `.dodd/`. Keep passwords and keys where they are kept now; write here only where to find them.
+
 Paths in the manifest are relative, with `/` and without dots. An unknown key at the top of `machine.yaml` is ignored and named by `dodd doctor`; a wrong value
 makes the file unusable. Programs use `@dodd/core-lib/project-identity`: each write carries the revision it read and is refused when the file changed.
 

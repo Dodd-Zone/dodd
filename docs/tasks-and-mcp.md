@@ -55,7 +55,8 @@ What was checked, where, and what is still open.
 - **Ready for an agent:** owner `ai`, a status of the category `open`, a `## Brief`, and no later `scheduled` day.
 - **A damaged file** shows as an open task "Broken task file: <file>", first in every list. Dodd doesn't change it: repair
   it by hand. The other tasks load as usual.
-- **Delete** moves the task and its comments to `content/.trash/tasks/`; Tasks, Settings, Trash brings it back.
+- **Delete** moves the task and its comments to `content/.trash/tasks/`; Tasks, Settings, Trash brings it back. Its id and key are never given to another task,
+  and neither is the old key of a task that moved.
 - **Comments** are in `content/tasks/comments/<id>.jsonl`: from `me` (the dashboard), an agent's name (the MCP server) or `api`.
 
 ### Task settings
