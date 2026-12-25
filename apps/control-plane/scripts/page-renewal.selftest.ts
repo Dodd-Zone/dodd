@@ -76,6 +76,14 @@ async function main() {
         assert.deepEqual([status, code], [403, "browser-only"]);
       }
     }
+    // The switch that opens writes from other computers doesn't open these: a page on a name of its own would match itself.
+    process.env.DODD_ALLOW_REMOTE_WRITES = "1";
+    try {
+      for (const headers of [{ ...OWN, host: "evil.example", origin: "http://evil.example" }, { host: OWN.host }] as Record<string, string>[]) {
+        assert.equal((await ask("POST", "missions", undefined, headers)).status, 403);
+        assert.equal((await ask("PUT", "missions", { every: "never", was: "refresh" }, headers)).status, 403);
+      }
+    } finally { delete process.env.DODD_ALLOW_REMOTE_WRITES; }
     assert.deepEqual([fs.existsSync(at(PAGE)), fs.existsSync(at(MACHINE))], [false, false]);
   });
 

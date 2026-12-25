@@ -253,16 +253,18 @@ again, and the page says so. Node loads only these files, each with the approved
 `fork` of the script. So a script can't use npm packages. What the script reads as data isn't part of the approval, and neither is another program
 that it starts: look at both when you approve.
 
-**A run.** `node <script> <args>` in the workspace's root, with the environment that the dashboard gives to its other children and nothing
-added. It writes the page's file (`path`) itself, best in one go at its end. After two minutes it is ended with
+**A run.** `node <script> <args>` in the workspace's root. Its environment holds only what a Node script needs: the search path, the home and temp folders,
+the language, the time zone and the system names of Windows, and Dodd's two folders, `DODD_HOME` (the workspace) and `DODD_CORE`. No other name of the
+dashboard's environment goes through, so no key and no token does; a script that needs one reads it from a file of its own. It writes the page's file (`path`) itself, best in one go at its end. After two minutes it is ended with
 everything it started. There is one run of a page at a time, in all of Dodd's processes: who asks meanwhile gets the result of that run.
 A run made the page when the script ended with 0, the file is newer than before, it isn't empty, it is at most 16 MB, and a page with `<html>` has
-its `</html>`. After any other run the page is again what it was, with its old time; where there was none, a half one is removed.
+its `</html>`. After any other run the page is again what it was, with its old time; where there was none, a half one is removed. When it can't be put back (no right to write there), the page says so.
 A page's path may not run through a link.
 
 **What is kept**, in `.dodd/pages/<KEY>/`: `<id>.json`, the last run with the time, the reason and the end of what the script printed (4000 characters,
-through the masker for secrets, without this computer's paths); during a run `<id>.lock` and `<id>.before`, the page as it was. When Dodd is ended in the middle, the
-next run uses that copy.
+through the masker for secrets, without this computer's paths); during a run `<id>.lock` and `<id>.before`, the page as it was. When Dodd is ended in the middle, or
+the page couldn't be put back, that copy stays, and no other page takes its place: a later run that fails brings it back, a good one removes it. A record of the last run that can't be
+read shows as "When it was renewed can't be read".
 
 **When** is your choice in Settings, **Own pages**, kept in `.dodd/machine.yaml`, for this computer:
 

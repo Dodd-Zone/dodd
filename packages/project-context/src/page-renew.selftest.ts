@@ -3,9 +3,11 @@
 //
 //   node --import tsx src/page-renew.selftest.ts
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { approveCurrentGroups, approveGroup, pageKey, pendingGroups } from "@dodd/activation";
 import { OUTPUT_MAX, pageRenewal, pageSetting, PageRefused, renewPage, setPageSetting, type PageRun } from "./page-renew.ts";
@@ -47,6 +49,8 @@ const failed = (run: PageRun, why: RegExp) => {
 };
 const refused = (code: string) => (error: unknown) => error instanceof PageRefused && error.code === code;
 const GOOD = `fs.writeFileSync(page, "<html><body>" + process.argv[2] + "</body></html>"); console.log("made");`;
+/** Whether a right that is taken away counts here: Windows has none of them, and root may do all. */
+const rights = process.platform !== "win32" && process.getuid!() !== 0;
 let passed = 0;
 const check = async (name: string, run: () => unknown) => { await run(); passed++; console.log(`ok ${passed}: ${name}`); };
 
@@ -147,6 +151,88 @@ try {
     assert.equal(page(), BEFORE);
   });
 
+  await check("a page that no good run made never takes the place of the copy, also when it looks whole", async () => {
+    script("process.exit(1);");
+    put(PAGE, "half, and no sign of it");
+    put(".dodd/pages/ATLAS/weekly.before", BEFORE);
+    assert.equal((await renew()).ok, false);
+    assert.equal(page(), BEFORE);
+    assert.equal(fs.existsSync(at(".dodd/pages/ATLAS/weekly.before")), false);
+  });
+
+  await check("a run without an earlier page that was cut off leaves nothing to come back", async () => {
+    script("process.exit(1);");
+    put(PAGE, "half, and no sign of it");
+    put(".dodd/pages/ATLAS/weekly.before", "");
+    assert.equal((await renew()).ok, false);
+    assert.equal(page(), null);
+  });
+
+  if (rights) {
+    await check("in a folder without the right to write, the page comes back into its own file", async () => {
+      script(`fs.writeFileSync(page, "half, and no sign of it"); process.exit(3);`);
+      fs.chmodSync(path.dirname(at(PAGE)), 0o555);
+      try { failed(await renew(), /^The script failed \(exit code 3\)\.$/); } finally { fs.chmodSync(path.dirname(at(PAGE)), 0o755); }
+    });
+
+    await check("a page that can't be put back is said, the copy stays over more runs, and comes back later", async () => {
+      script(`fs.writeFileSync(page, "half, and no sign of it"); fs.chmodSync(page, 0o444); process.exit(3);`);
+      const copy = at(".dodd/pages/ATLAS/weekly.before"), folder = path.dirname(at(PAGE));
+      fs.chmodSync(folder, 0o555);
+      try {
+        for (let i = 0; i < 2; i++) {
+          const run = await renew();
+          assert.match(run.why!, /^The script failed .* The page as it was couldn't be put back\. Dodd keeps a copy/);
+          assert.deepEqual([shown()!.last, fs.readFileSync(copy, "utf8"), page()], [run, BEFORE, "half, and no sign of it"]);
+        }
+      } finally { fs.chmodSync(folder, 0o755); fs.chmodSync(at(PAGE), 0o644); }
+      failed(await renew(), /exit code 3\)\.$/);
+      fs.chmodSync(at(PAGE), 0o644);
+      assert.equal(fs.existsSync(copy), false);
+    });
+
+    await check("a script without the right to read it can't be read, and isn't run", async () => {
+      script(GOOD);
+      fs.chmodSync(at("ops/pages/build.mjs"), 0);
+      try {
+        assert.deepEqual([shown()!.approval, shown()!.problemCode], ["invalid", "unreadable"]);
+        await assert.rejects(renew(), refused("not-approved"));
+      } finally { fs.chmodSync(at("ops/pages/build.mjs"), 0o644); }
+    });
+  }
+
+  await check("a record of the last run that can't be read is no page that was never renewed", async () => {
+    const record = ".dodd/pages/ATLAS/weekly.json";
+    script("process.exit(1);");
+    for (const text of ["{ torn", "null", "{}", JSON.stringify({ at: "2026-01-01", ok: true, output: "", renewedAt: "soon" })]) {
+      put(record, text);
+      assert.deepEqual([shown()!.last, shown()!.unread], [null, true], text);
+    }
+    if (rights) {
+      fs.chmodSync(at(record), 0);
+      assert.deepEqual([shown()!.last, shown()!.unread], [null, true], "without the right");
+    }
+    for (let i = 0; i < 2; i++) assert.deepEqual([(await renew()).lost, shown()!.last!.renewedAt], [true, null], "a failed run after it doesn't know either");
+    fs.rmSync(at(record));
+    assert.deepEqual([shown()!.last, shown()!.unread], [null, undefined]);
+    assert.equal((await renew()).lost, undefined);
+  });
+
+  await check("the script gets the names a Node script needs and Dodd's folders, and no other", async () => {
+    const own = { DODD_TEST_TOKEN: "t", SOME_API_KEY: "k", NODE_OPTIONS: "--no-warnings", DODD_MCP_TOKEN: "m", LANG: "C.UTF-8", TZ: "UTC" }, was = { ...process.env };
+    Object.assign(process.env, own);
+    try {
+      script(`console.log(JSON.stringify(process.env));\n${GOOD.replace(`console.log("made");`, "")}`);
+      const run = await renew();
+      assert.equal(run.ok, true);
+      const env = JSON.parse(run.output) as Record<string, string>, allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|LANG|LANGUAGE|LC_ALL|LC_CTYPE|TZ|DODD_HOME|DODD_CORE)$/i;
+      assert.deepEqual(Object.keys(env).filter((name) => !allowed.test(name)), []);
+      assert.deepEqual([env.LANG, env.TZ, env.DODD_HOME, "PATH" in env || "Path" in env, Boolean(env.DODD_CORE)], ["C.UTF-8", "UTC", "<workspace>", true, true]);
+    } finally {
+      for (const name of Object.keys(own)) if (was[name] === undefined) delete process.env[name]; else process.env[name] = was[name];
+    }
+  });
+
   await check("over its time a script ends with everything it started", async () => {
     script(`import { spawn } from "node:child_process";
       fs.writeFileSync(page, "<html>half");
@@ -168,6 +254,24 @@ try {
     assert.equal(fs.readFileSync(at("count"), "utf8"), "x");
     await renew();
     assert.equal(fs.readFileSync(at("count"), "utf8"), "xx", "a later press is a run of its own");
+  });
+
+  await check("two processes at once are one run, and both get its result", async () => {
+    fs.rmSync(at("count"), { force: true });
+    script(`fs.appendFileSync("count", "x"); while (!fs.existsSync("go")) await new Promise((r) => setTimeout(r, 20));\n${GOOD}`);
+    const other = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `const { renewPage } = await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "page-renew.ts")).href)});
+      const over = renewPage(${JSON.stringify({ workspaceRoot: root, coreRoot, key: "ATLAS", id: "weekly" })}); console.log("asked"); console.log(JSON.stringify(await over));`], { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "inherit"] });
+    let said = "";
+    other.stdout.setEncoding("utf8").on("data", (text: string) => { said += text; });
+    const over = new Promise((done) => other.on("close", done)), mine = renew();
+    while (!said.includes("asked")) await delay(20);
+    await delay(300); // it looks at the lock right after that line
+    put("go", "");
+    const run = await mine;
+    await over;
+    fs.rmSync(at("go"));
+    assert.deepEqual(JSON.parse(said.split("\n")[1]!), run);
+    assert.equal(fs.readFileSync(at("count"), "utf8"), "x");
   });
 
   await check("the lock of a process that is gone holds nobody up", async () => {
@@ -207,6 +311,24 @@ try {
     assert.equal(pageSetting(root, "ATLAS", "weekly").every, "never");
     setPageSetting(root, "ATLAS", "weekly", "refresh", "never");
     assert.equal((await renew()).ok, true);
+  });
+
+  await check("the setting is saved in each form that the file may have, and the rest of the file stays", () => {
+    const top = "# mine\nversion: 1\npacks: { a: { b: 1 } }\n", after = "providers: {} # none\n";
+    for (const [pages, saved] of [
+      ["pages:\n  ATLAS: { weekly: never } # here\n", "pages:\n  ATLAS: # here\n    weekly: refresh\n"],
+      ["pages:\n  ATLAS: { other: never, weekly: never }\n  B: { c: never }\n", "pages:\n  ATLAS:\n    other: never\n    weekly: refresh\n  B: { c: never }\n"],
+      ["pages: { ATLAS: { weekly: never } }\n", "pages:\n  ATLAS:\n    weekly: refresh\n"],
+      ["pages: {}\n", "pages:\n  ATLAS:\n    weekly: refresh\n"],
+      ["pages:\n", "pages:\n  ATLAS:\n    weekly: refresh\n"],
+      ["pages:\n  ATLAS:\n", "pages:\n  ATLAS:\n    weekly: refresh\n"],
+      ["pages: { ATLAS: {} }\n", "pages:\n  ATLAS:\n    weekly: refresh\n"],
+    ] as const) {
+      put(MACHINE, top + pages + after);
+      setPageSetting(root, "ATLAS", "weekly", "refresh", pageSetting(root, "ATLAS", "weekly").every);
+      assert.equal(fs.readFileSync(at(MACHINE), "utf8"), top + saved + after, pages);
+    }
+    fs.rmSync(at(MACHINE));
   });
 
   await check("a damaged setting is named, runs nothing and can be chosen again; an unreadable file is never written", async () => {

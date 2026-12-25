@@ -39,7 +39,7 @@ function mergeJs(current: unknown, patch: YamlPatch): Record<string, unknown> {
 }
 
 /** `strict`: only the lines of what changes are touched. A list of single values gains or loses items, a key or an item that goes takes
- *  its own lines and leaves every comment line. Where that isn't certain (a mapping or a list of several lines between braces or brackets,
+ *  its own lines and leaves every comment line. Where that isn't certain (a mapping or a list of several lines between braces or brackets, one with a comment in it,
  *  another kind of change to a list, a comment behind the key of a block that goes) it throws. Without it such things are written again. */
 export function patchYamlText(text: string, patch: YamlPatch, { strict = false }: { strict?: boolean } = {}): string {
   const doc = parseDocument(text);
@@ -156,8 +156,8 @@ export function patchYamlText(text: string, patch: YamlPatch, { strict = false }
           survivors -= 1;
           continue;
         }
-        // Written again as a whole: in `strict` only a single value, or a list between brackets on one line without a comment.
-        if (strict && valueNode && (isMap(valueNode) || isSeq(valueNode))) certain(isSeq(valueNode) && Boolean(valueNode.flow) && !/[\n#]/.test(text.slice(keyAt, valueEnd)));
+        // Written again as a whole: in `strict` only a single value, or a list or a mapping between brackets on one line without a comment.
+        if (strict && valueNode && (isMap(valueNode) || isSeq(valueNode))) certain((isSeq(valueNode) || plain(value)) && Boolean(valueNode.flow) && !/[\n#]/.test(text.slice(keyAt, valueEnd)));
         const lines = render(name, next, indent, isNode(valueNode) && "flow" in valueNode && valueNode.flow === true);
         const trailing = text.slice(valueEnd, text.indexOf("\n", valueEnd) < 0 ? text.length : text.indexOf("\n", valueEnd)).replace(/\r$/, "");
         if (/^\s*#/.test(trailing)) lines[0] += trailing;

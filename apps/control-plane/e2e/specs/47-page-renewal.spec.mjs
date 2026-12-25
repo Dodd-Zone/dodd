@@ -62,6 +62,12 @@ const url = (tab) => `${dashboard.base}/projects/ATLAS?tab=${tab}`;
 const over = (page) => page.getByRole("region", { name: "Renewing this page" });
 const refresh = (page) => over(page).getByRole("button", { name: "Refresh", exact: true });
 const inside = (page, words) => page.frameLocator(".dodd-project-document > [data-ready] > iframe").getByRole("heading", { name: words });
+const choice = (page) => page.getByRole("combobox", { name: "Renew Weekly" });
+/** The focus stays on the control while its list is open, so a key that is meant for an option would choose the one from before. */
+const choose = async (page, name) => {
+  await choice(page).press("Enter");
+  await page.getByRole("option", { name, exact: true }).click();
+};
 const narrow = (page) => page.setViewportSize({ width: 360, height: 780 });
 
 flow("project-page.renew", { server: "empty" }, async ({ page, phone, go, shot }) => {
@@ -91,7 +97,9 @@ flow("project-page.renew", { server: "empty" }, async ({ page, phone, go, shot }
   await over(page).getByText("The page wasn't renewed. The script failed (exit code 3).").waitFor();
   await inside(page, "Made anew").waitFor();
   assert.equal(fs.readFileSync(path.join(ws, PAGE), "utf8"), html("Made anew"));
-  await over(page).getByText("What the script printed").press("Enter");
+  const printed = over(page).locator("summary").filter({ hasText: "What the script printed" });
+  assert.equal(await over(page).getByText("The source <b>gave</b> no data").isVisible(), false, "the sentence says what went wrong; the output can be long");
+  await printed.press("Enter");
   await over(page).getByText("The source <b>gave</b> no data").waitFor();
   await shot("failed");
   await expectNotClipped(page);
@@ -134,13 +142,11 @@ flow("project-page.renew-setting", { server: "empty" }, async ({ page, phone, go
   await go(url("weekly"));
   await over(page).getByRole("link", { name: "Change when" }).press("Enter");
   await page.waitForURL((u) => u.searchParams.get("tab") === "settings");
-  const choice = page.getByRole("combobox", { name: "Renew Weekly" });
-  await choice.waitFor();
+  await choice(page).waitFor();
   assert.equal(await page.getByRole("combobox", { name: "Renew Plain" }).count(), 0);
-  await choice.press("Enter");
-  await page.getByRole("option", { name: "Never" }).press("Enter");
+  await choose(page, "Never");
   await eventually(() => assert.match(fs.readFileSync(path.join(ws, ".dodd/machine.yaml"), "utf8"), /weekly: never/));
-  await eventually(async () => assert.match(await choice.innerText(), /Never/));
+  await eventually(async () => assert.match(await choice(page).innerText(), /Never/));
   await shot("setting");
   await expectNotClipped(page);
   await expectAccessible(page);

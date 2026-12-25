@@ -115,7 +115,7 @@ the report stays. When the file goes missing or can't be shown, the open report 
 is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
 **A page that Dodd renews** names the script that makes it (`renew` in `ui.nav[]`, [project-hub.md](../project-hub.md#pages-that-dodd-renews)).
-Over such a page stands "Renewed 12 minutes ago", or "Not renewed yet", with **Change when**, which leads to its row in Settings, and
+Over such a page stands "Renewed 12 minutes ago", or "Not renewed yet" (or that this can't be read), with **Change when**, which leads to its row in Settings, and
 **Refresh** in the place of Reload (`tabs/custom/Renewal.tsx`). Refresh runs the script, says "Renewing…" meanwhile, and then shows the new page without
 loading the tab again. When the run fails, the old page stays, one sentence says why, and what the script printed is in a fold below.
 The time is that of the last run that made the page, not of the last try. There is no Refresh, and a line says why, while the

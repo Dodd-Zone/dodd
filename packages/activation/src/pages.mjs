@@ -28,18 +28,19 @@ function navOf(ws, slug) {
   return pages;
 }
 
+const gone = (error) => (error.code === "ENOENT" || error.code === "ENOTDIR" ? "missing-member" : "unreadable");
 /** The bytes of one file of the workspace, or the problem code. No component of its path may be a link. */
 function readMember(ws, rel) {
   if (typeof rel !== "string" || rel.split("/").some((p) => !p || p === "." || p === "..") || /[\\:\0]/.test(rel)) return { problem: "bad-path" };
   let at = ws, st;
   for (const part of rel.split("/")) {
     at = path.join(at, part);
-    try { st = fs.lstatSync(at); } catch { return { problem: "missing-member" }; }
+    try { st = fs.lstatSync(at); } catch (error) { return { problem: gone(error) }; }
     if (st.isSymbolicLink()) return { problem: "linked-member" };
   }
   if (!st.isFile() || st.nlink !== 1) return { problem: "linked-member" };
   if (st.size > LIMITS.memberBytes) return { problem: "member-too-large" };
-  return { buf: fs.readFileSync(at) };
+  try { return { buf: fs.readFileSync(at) }; } catch (error) { return { problem: gone(error) }; }
 }
 
 /** What a page's entry would start now, as a group; null: the page has no such entry any more. */
@@ -48,7 +49,7 @@ export function capturePage(ws, key) {
   const slug = project && projectFolders(ws).byKey.get(project);
   if (!slug) return null;
   let page;
-  try { page = navOf(ws, slug).get(id); } catch { return groupFromMembers("view", key, [], "bad-entry"); }
+  try { page = navOf(ws, slug).get(id); } catch (error) { return groupFromMembers("view", key, [], error.syscall ? "unreadable" : "bad-entry"); }
   if (page?.renew === undefined) return null;
   const { run, args = [], files = [] } = isObj(page.renew) ? page.renew : {};
   if (typeof run !== "string" || typeof page.path !== "string" || !texts(args, 20) || !texts(files, 20)) return groupFromMembers("view", key, [], "bad-entry");

@@ -23,6 +23,7 @@ export const PROBLEM_WORD: Record<string, string> = {
   "bad-path": "a path is not allowed",
   "bad-command": "a command is not valid",
   "missing-member": "a file it names isn't there",
+  unreadable: "a file can't be read",
   "bad-entry": "what project.yaml says about it can't be used",
   changing: "it was changing while it was read",
   alias: "it is a second link to another skill",

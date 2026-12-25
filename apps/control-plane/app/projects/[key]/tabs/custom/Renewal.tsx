@@ -16,7 +16,7 @@ export function Renewal({ projectKey, renewal, onRenewed }: { projectKey: string
   const { clock, refresh } = useProjectPage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { page, every, problem, last } = renewal, held = heldBack(renewal), at = encodeURIComponent(projectKey);
+  const { page, every, problem, last, unread } = renewal, held = heldBack(renewal), at = encodeURIComponent(projectKey);
   async function renew() {
     setBusy(true);
     setError(null);
@@ -37,7 +37,7 @@ export function Renewal({ projectKey, renewal, onRenewed }: { projectKey: string
     <section className="dodd-page-renewal" aria-label="Renewing this page">
       <div data-part="line">
         <p>
-          {last?.renewedAt ? <span>Renewed <Time value={last.renewedAt} {...clock} format="ago" /></span> : <span>Not renewed yet</span>}
+          {last?.renewedAt ? <span>Renewed <Time value={last.renewedAt} {...clock} format="ago" /></span> : unread || last?.lost ? <span>When it was renewed can't be read</span> : <span>Not renewed yet</span>}
           {every === "never" && !problem ? <span> · set to never</span> : null}
           {" "}<TextLink as={TabLink} href={`/projects/${at}?tab=settings#pj-pages`} label="Change when" />
         </p>

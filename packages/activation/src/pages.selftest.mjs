@@ -69,6 +69,21 @@ for (const [problem, change] of [
   eq([row(ws).state, row(ws).current.problem], ["invalid", problem]);
   eq(throwsCode(() => approve(ws), "invalid").detail, problem);
 });
+// Windows has no such right, and root may read all.
+if (process.platform !== "win32" && process.getuid() !== 0) check("a script without the right to read it is one group that can't be read, and the other groups stay", () => {
+  const ws = made();
+  approve(ws);
+  put(ws, ".claude/skills/other/SKILL.md", "# Other\n");
+  for (const [rel, rights] of [["ops/pages/build.mjs", 0o644], ["ops/pages", 0o755]]) {
+    fs.chmodSync(path.join(ws, rel), 0);
+    try {
+      eq([row(ws).state, row(ws).current.problem], ["invalid", "unreadable"]);
+      eq(pendingGroups(ws).groups.map((g) => g.group), ["skill:claude/other", KEY]);
+      eq(throwsCode(() => approve(ws), "invalid").detail, "unreadable");
+    } finally { fs.chmodSync(path.join(ws, rel), rights); }
+  }
+  eq(row(ws), undefined);
+});
 check("the state keeps the shape that an older Dodd reads", () => {
   const ws = made();
   approve(ws);

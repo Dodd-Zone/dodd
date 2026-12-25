@@ -38,6 +38,12 @@ async function main() {
     const { said, refresh } = over({});
     assert.deepEqual([/Not renewed yet/.test(said), /Renewed/.test(said), refresh], [true, false, true]);
   });
+  check("a record that can't be read isn't a page that was never renewed", () => {
+    for (const more of [{ unread: true }, { last: { ...good, at: NOW, ok: false, why: "It failed.", renewedAt: null, lost: true } }] as const) {
+      const { said, refresh } = over(more);
+      assert.deepEqual([/When it was renewed can't be read/.test(said), /Not renewed yet/.test(said), refresh], [true, false, true]);
+    }
+  });
   check("with Never there is no button", () => {
     const { said, refresh } = over({ every: "never", last: good });
     assert.deepEqual([/set to never/.test(said), refresh], [true, false]);
