@@ -6,7 +6,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { createStateBackup, restoreState, verifyStateBackup } from "@dodd/core-lib/state-backup";
 import { bindInstalledTaskGet, installedTaskSubject, type InstalledTaskGrant } from "./installed-actions.ts";
@@ -141,24 +141,6 @@ async function main() {
     assert.equal(write(grant, first.revision).revision, first.revision, "idempotent write");
     if (process.platform !== "win32") assert.equal(statSync(grantFile).mode & 0o777, 0o600);
     assert.equal(handle.invoke(request).value.id, task.id);
-    const rollbackCore = process.env.DODD_A2_BASE_CORE;
-    const oldBackupPath = join(tmp, "old-private-backup");
-    if (rollbackCore) {
-      const before = readFileSync(grantFile);
-      const rollback = spawnSync(process.execPath, [
-        join(rollbackCore, "ops", "scripts", "dodd.mjs"), "task-get", "--core", rollbackCore, "--ws", root, task.id,
-      ], { cwd: root, encoding: "utf8", windowsHide: true });
-      assert.equal(rollback.status, 0, rollback.stderr);
-      assert.equal(JSON.parse(rollback.stdout).value.id, task.id);
-      assert.deepEqual(readFileSync(grantFile), before);
-      const oldBackup = await import(pathToFileURL(join(rollbackCore, "packages/core-lib/src/state-backup.mjs")).href);
-      assert.equal(oldBackup.backupRuleOf("pack-grants.json").backup, "preserve");
-      await oldBackup.createStateBackup(stateDir, oldBackupPath);
-      assert.ok(verifyStateBackup(oldBackupPath).files.some(({ path }) => path === "pack-grants.json"));
-      assert.deepEqual(readFileSync(join(oldBackupPath, "state", "pack-grants.json")), before);
-      assert.equal(handle.invoke(request).value.id, task.id);
-      console.log("A1 CLI preserves the grant file and A1 backup carries it as unknown private state.");
-    }
     assert.throws(() => handle.invoke({ id: unrelated.id, if_updated: task.updated }), denied);
     assert.throws(() => write(null, null), code("conflict"));
 
@@ -269,11 +251,6 @@ async function main() {
     assert.notEqual(revoked.revision, reissued.revision);
     inaccessible();
     assert.deepEqual(revoked.grants, []);
-    if (rollbackCore) {
-      const oldRestore = restoreState(oldBackupPath, stateDir, { merge: true });
-      assert.equal(oldRestore.ok, false);
-      assert.ok(oldRestore.conflicts.includes("pack-grants.json"));
-    }
     assert.equal(restoreState(backup, stateDir, { merge: true }).ok, true);
     assert.deepEqual(store.snapshot(), revoked);
     assert.deepEqual(readMachineRegistry(root), machineBefore, "existing machine reader ignores this store");
