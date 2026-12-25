@@ -38,8 +38,10 @@ export interface VersionRow {
   /** The id that an update of this pack alone is asked for. Null: the row has no Update of its own. */
   only: string | null;
   state: VersionState;
-  /** "Not known" for want of a release check that answers: none ran yet, or the last one does not tell. */
-  unchecked?: "never" | "old";
+  /** "Not known" for want of a release check that answers: none ran yet, the last one could not reach the repository, or it does not tell. */
+  unchecked?: "never" | "old" | "unreached";
+  /** A release check runs now; the state is what was known before it. */
+  checking?: true;
   /** Everything that keeps the state from being "Up to date", most serious first. */
   reasons: string[];
   /** "2 pages · 3 of 5 jobs on". */
@@ -90,7 +92,8 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.staging && f.uncommitted === null) return is("unknown", NOT_KNOWN);
   if (!f.check) return { ...is("unknown", NOT_KNOWN), unchecked: "never" };
-  if (!f.check.found || f.check.fetchError) return { ...is("unknown", NOT_KNOWN), unchecked: "old" };
+  if (f.check.fetchError) return { ...is("unknown", NOT_KNOWN), unchecked: "unreached" };
+  if (!f.check.found) return { ...is("unknown", NOT_KNOWN), unchecked: "old" };
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
 
@@ -155,10 +158,15 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
   /** The state of a checkout, with what the version facts alone can't tell. */
   const stateOf = (name: string, repo: "core" | PackRelease, of: Pick<PackRelease, "version" | "atTag" | "offMain" | "noMain">): Pick<VersionRow, "state" | "reasons" | "unchecked"> => {
     const here = versionState(versionFactsOf(s!, repo), now);
-    if (of.noMain) here.reasons = here.reasons.map((r) => (r === "Its release tag could not be read" ? "Origin's main was never fetched here, so its release tag can't be checked" : r));
+    if (of.noMain) {
+      here.reasons = here.reasons.map((r) => (r === "Its release tag could not be read" ? "Origin's main was never fetched here, so its release tag can't be checked" : r));
+      // A release check fetches that main.
+      if (here.state.label === NOT_KNOWN) here.unchecked ??= s!.lastCheck ? "old" : "never";
+    }
     if (of.offMain) here.reasons = [...here.reasons.filter((r) => r !== "Not at a release tag"), `v${of.offMain} is not on main, so it is no release`];
     if (overtaken(name, of) && (here.state.label === "Up to date" || here.state.label === "Check is old")) {
-      return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: ["Releases were last checked before this version was installed", ...here.reasons], unchecked: "old" };
+      // By the numbers, not the times: it is also so where this version was installed ahead of its release.
+      return { state: { kind: "unknown", label: NOT_KNOWN }, reasons: [`The last release check found nothing as new as this: its newest was ${found(name)!.latest}`, ...here.reasons], unchecked: "old" };
     }
     return here;
   };
@@ -216,6 +224,21 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
   // Two folders with one id can't be told apart by an update, which refuses them.
   for (const { row } of rows) if (row.only && asked.filter((a) => a === row.only).length > 1) row.only = null;
   return rows;
+}
+
+/**
+ * A row beside the newest run of the release check, which the page follows. While one runs, the state stays and says that it is being
+ * checked. A run that failed, or never finished, and wrote no check of its own leaves no "Up to date" behind.
+ */
+export function afterCheck(row: VersionRow, { run, running, checkedAt }: { run: { status: string; startedAt: string } | null; running: boolean; checkedAt: string | null }): VersionRow {
+  const compared = row.state.label === "Up to date" || row.state.label === "Check is old";
+  if (!compared && !row.unchecked && row.state.label !== "Update ready") return row;
+  if (running) return { ...row, checking: true };
+  // "running" here: past its time limit.
+  const lost = (run?.status === "failed" || run?.status === "running") && !(checkedAt && Date.parse(checkedAt) >= Date.parse(run.startedAt));
+  if (!lost || row.state.label === "Update ready") return row;
+  const why = run!.status === "failed" ? "The last run of the release check failed" : "A release check started and never finished";
+  return { ...row, state: { kind: "unknown", label: NOT_KNOWN }, reasons: [why, ...row.reasons] };
 }
 
 /** The rows alone, as the list has them. */

@@ -12,7 +12,7 @@ import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useLastView } from "@/components/page/use-last-view";
 import type { Loading } from "@/components/page/use-page-view";
 import type { VersionsPage } from "@/lib/pages/versions";
-import { waitingUpdates } from "@/lib/version-rows";
+import { afterCheck, waitingUpdates } from "@/lib/version-rows";
 import { State } from "./Details";
 import { afterSwitch, usePackSwitch } from "./use-pack-switch";
 import { useReleaseCheck } from "./use-release-check";
@@ -57,7 +57,8 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
         notes={(v) => (v.install ? <VersionAlerts install={v.install} rows={v.rows} waiting={waiting} update={update} check={check} /> : null)}
         row={(given) => {
           const pressed = presses[given.id];
-          const { row: r, said } = afterSwitch(given, last?.asOf ?? "", pressed);
+          const { row: switched, said } = afterSwitch(given, last?.asOf ?? "", pressed);
+          const r = afterCheck(switched, { run: check.run, running: check.running, checkedAt: last?.checkedAt ?? null });
           const note = said ?? (r.reasons.join(" · ") || undefined);
           const newest = r.newest ?? (never ? null : r.newestNote);
           // As with Update now: not on staging, and not while an update or a restart runs.
@@ -76,7 +77,8 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
               meta={[
                 <span key="installed" data-part="version" title="Installed"><span className="dodd-version-word">Installed </span>{r.installed ?? "–"}{never && !newest ? <span className="sr-only">, newest release not known</span> : null}</span>,
                 newest ? <span key="newest" data-part={r.newest ? "version" : undefined} data-newer={r.newer ? "" : undefined} title="Newest release"><span className="dodd-version-word">Newest release </span>{r.newest ?? <span className="dodd-version-note">{newest}</span>}</span> : null,
-                <State key="state" state={r.state} />,
+                // Beside the state, so that a check of some seconds changes no line. Its time is the one under the title of the page.
+                r.checking ? <span key="state"><State state={r.state} /> <span className="dodd-version-note">Checking</span></span> : <State key="state" state={r.state} />,
                 r.facts,
               ]}
               actions={updateRow || r.switch ? (

@@ -402,7 +402,12 @@ try {
     const files = Object.fromEntries(Object.entries(packFiles('nested', '1.0.0', '>=1.0.0')).map(([f, d]) => [`nested/${f}`, d]));
     checkout(path.join(root, 'mono'), files);
     use('mono/nested');
+    // A file with another time than the index has: a plain `git status` writes the index anew.
+    fs.utimesSync(path.join(root, 'mono', 'nested', 'package.json'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    const index = () => fs.readFileSync(path.join(root, 'mono', '.git', 'index'));
+    const before = index();
     rowIs(await inspect(), 'ok', /pack 1: ready/);
+    assert.ok(index().equals(before), 'the check wrote the index of the pack');
   });
   await check('a receipt without its manifest digest is not accepted', async () => {
     use('healthy');

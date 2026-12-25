@@ -28,11 +28,14 @@ function whatWaits(waiting: string[]): string {
 }
 
 export function VersionAlerts({ install, rows, waiting, update, check }: { install: NonNullable<VersionsPage["install"]>; rows: VersionRow[]; waiting: string[]; update: Update; check: ReturnType<typeof useReleaseCheck> }) {
-  const unchecked = rows.filter((r) => r.unchecked);
   const checkNow = <Button busy={check.running} busyLabel="Checking…" onClick={() => void check.start()}>Check now</Button>;
   /** The alert of a check that could not reach a repository has the button already. */
   const offered = install.alerts.some((a) => a.key === "check");
   const failed = check.run?.status === "failed" && !check.running;
+  /** The alert of a repository that was not reached speaks for its rows; the others are named all the same. */
+  const unchecked = rows.filter((r) => r.unchecked && !(offered && r.unchecked === "unreached"));
+  /** One "Check now": on the alert of what went wrong with the check, where there is one. */
+  const elsewhere = offered || failed || check.stuck;
   const job = <TextLink as={Link} href={CHECK_JOB} kind="filter" label="Open the job" />;
   // The only button that updates: one press takes the core and every pack. Its name says all of it.
   const now = (
@@ -61,9 +64,9 @@ export function VersionAlerts({ install, rows, waiting, update, check }: { insta
         {a.commands?.map((c) => <CodeBlock key={c.name} name={c.name} code={c.code} />)}
         </Fragment>
       ))}
-      {!update.work && !offered && unchecked.length ? <InlineAlert tone="info" text={notKnownWords(unchecked)} action={checkNow} /> : null}
-      {failed ? <InlineAlert tone="error" text="The last run of the release check failed." sources={check.run?.error ? [{ name: "Release check", reason: check.run.error }] : undefined} action={job} /> : null}
-      {check.stuck ? <InlineAlert tone="warning" text="A release check started and never finished. The dashboard may have stopped during it." action={job} /> : null}
+      {!update.work && unchecked.length ? <InlineAlert tone="info" text={notKnownWords(unchecked)} action={elsewhere ? undefined : checkNow} /> : null}
+      {failed ? <InlineAlert tone="error" text="The last run of the release check failed." sources={check.run?.error ? [{ name: "Release check", reason: check.run.error }] : undefined} action={<>{offered ? null : checkNow}{job}</>} /> : null}
+      {check.stuck ? <InlineAlert tone="warning" text="A release check started and never finished. The dashboard may have stopped during it." action={<>{offered ? null : checkNow}{job}</>} /> : null}
       {check.note ? <InlineAlert tone="warning" text={check.note} /> : null}
       {check.paused ? <InlineAlert tone="info" text="Scheduled jobs are paused, so releases are not checked every day. Check for releases still works." action={<TextLink as={Link} href="/system" kind="filter" label="Open Jobs" />} /> : null}
     </>

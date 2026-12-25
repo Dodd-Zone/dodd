@@ -5,7 +5,8 @@ summary: "Versions says \"Up to date\" only when it knows — a check that faile
 
 ## What changed
 - System > Versions and updates: what no release check answers for is "Not known", with the reason and **Check now**. It no longer
-  says "On", "Check failed" or "Not checked yet" as a state.
+  says "On", "Check failed" or "Not checked yet" as a state. While a check runs a row says "Checking";
+  after a failed one it is not "Up to date".
 - After an update from the page a release check is asked for. A check that is older than the installed release no longer names an
   older release as the newest.
 - A checkout on a tag that is not on `main` says so.

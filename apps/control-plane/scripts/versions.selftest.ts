@@ -18,7 +18,7 @@ import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/forma
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
-import { jobsText, releaseTagText, placedRows, versionRows, waitingUpdates } from "../lib/version-rows";
+import { afterCheck, jobsText, releaseTagText, placedRows, versionRows, waitingUpdates } from "../lib/version-rows";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -50,7 +50,8 @@ test("the state of the core", () => {
   for (const [over, kind, label, reason] of cases) {
     const row = core(over);
     assert.deepEqual(row.state, { kind, label }, label);
-    assert.equal(row.unchecked, over.lastCheck?.repos.some((r) => r.fetchError || r.name !== "dodd-core") ? "old" : undefined, label);
+    const repos = over.lastCheck?.repos;
+    assert.equal(row.unchecked, repos?.some((r) => r.fetchError) ? "unreached" : repos?.some((r) => r.name !== "dodd-core") ? "old" : undefined, label);
     if (reason) assert.match(row.reasons.join(" "), reason, label);
     else assert.deepEqual(row.reasons, [], label);
   }
@@ -405,7 +406,7 @@ test("right after an update an older check does not name the newest release", ()
   const s = install({ packs: [release("backups", "1.5.0")], lastCheck: check([repo("dodd-core", "0.64.0"), repo("backups", "1.4.2")]) });
   const rows = versionRows(s, [pack("backups")], [], {}, NOW);
   assert.deepEqual(rows.map((r) => [r.installed, r.newest, r.state.label, r.unchecked]), [["0.65.0", "0.65.0", "Not known", "old"], ["1.5.0", "1.5.0", "Not known", "old"]]);
-  assert.match(rows[0]!.reasons.join(), /before this version was installed/);
+  assert.match(rows[0]!.reasons.join(), /nothing as new as this: its newest was/);
 });
 
 test("a tag that is not on main is said to be one", () => {
@@ -425,4 +426,41 @@ test("a new release check is asked for after an update, and only then", async ()
   await checkAgain({ state: "updated", at: ago(1) } as never, ask, 10);
   await checkAgain({ state: "updated", at: ago(1) } as never, () => Promise.reject(new Error("no")), 10);
   assert.equal(asked, 1);
+});
+
+test("a run of the release check shows on the rows", () => {
+  const rows = versionRows(install({ packs: [release("backups", "1.4.2", { newerRelease: "1.5.0" })], lastCheck: check([repo("dodd-core", "0.65.0"), repo("backups", "1.5.0")]) }), [pack("backups")], [], {}, NOW);
+  const checkedAt = ago(120);
+  const beside = (status: string, minutes: number, running = false) => rows.map((r) => afterCheck(r, { run: { status, startedAt: ago(minutes) }, running, checkedAt }));
+  const seen = (all: typeof rows) => all.map((r) => [r.state.label, Boolean(r.checking)]);
+  assert.deepEqual(seen(beside("running", 0, true)), [["Up to date", true], ["Update ready", true]], "the last known state stays");
+  assert.deepEqual(seen(beside("failed", 1)), [["Not known", false], ["Update ready", false]], "a newer release that was found stays known");
+  assert.equal(beside("failed", 1)[0]!.reasons[0], "The last run of the release check failed");
+  assert.equal(beside("running", 60)[0]!.reasons[0], "A release check started and never finished");
+  assert.deepEqual(seen(beside("failed", 121)), [["Up to date", false], ["Update ready", false]], "it wrote its check before it failed");
+  assert.deepEqual(seen(beside("success", 1)), seen(rows));
+  assert.deepEqual(seen(beside("skipped", 1)), seen(rows));
+});
+
+test("a main that was never fetched offers a check", () => {
+  const rows = versionRows(install({ atTag: null, headUnread: true, noMain: true }), [], [], {}, NOW);
+  assert.deepEqual([rows[0]!.state.label, rows[0]!.unchecked], ["Not known", "old"]);
+});
+
+test("one Check now, and a repository that was not reached hides no other reason", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { VersionAlerts } = await import("../components/versions/VersionAlerts");
+  const s = install({ packs: [release("backups", "1.4.2"), release("notes", "1.0.0")], lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" }), repo("backups", "1.4.2")]) });
+  const rows = versionRows(s, [pack("backups"), pack("notes")], [], {}, NOW);
+  const draw = (alerts: ReturnType<typeof installAlerts>, run: object | null) => renderToStaticMarkup(h(VersionAlerts, {
+    install: { staging: false, alerts } as never, rows, waiting: [],
+    update: { work: null, step: "idle" } as never, check: { run, running: false, stuck: false, note: null, paused: false, start: async () => {} } as never,
+  }));
+  const buttons = (html: string) => html.split("Check now").length - 1;
+  const unreached = draw(installAlerts(s), null);
+  assert.ok(unreached.includes("does not tell whether notes is up to date"), unreached);
+  assert.ok(buttons(unreached) === 1, unreached);
+  const failed = draw([], { id: 1, status: "failed", startedAt: ago(1), error: null });
+  assert.ok(failed.includes("The last run of the release check failed."), failed);
+  assert.ok(buttons(failed) === 1, failed);
 });
