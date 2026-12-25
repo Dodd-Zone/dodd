@@ -28,13 +28,11 @@ const OPTS = { backoff: FAST, healthIntervalMs: 300, heartbeatMs: 200, stopGrace
 let passed = 0;
 let failed = 0;
 let last = "start";
-const trace = process.env.SELFTEST_TRACE === "1";
 // A hung case must fail the run with its position, not hang the runner.
 const watchdog = setTimeout(() => { console.log(`FAIL selftest timed out after the check "${last}"`); process.exit(1); }, Number(process.env.SELFTEST_TIMEOUT_MS ?? 240000));
 watchdog.unref();
 function check(name, ok, detail = "") {
   last = name;
-  if (trace) console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
   if (ok) passed++;
   else {
     failed++;

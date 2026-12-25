@@ -4,13 +4,8 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { numberExamples } from './examples/numbers.tsx';
 import { NOW, ZONE } from './examples/status.tsx';
 import { metricHtml, progressHtml, sparklineHtml, stepsHtml, valueWidgetHtml, type MetricOptions, type ProgressOptions, type SparklineOptions, type ValueWidgetOptions } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const part = (html: string, name: string) => new RegExp(`data-part="${name}"[^>]*>(.*?)</span>`).exec(html)?.[1];
 const at = (value: string) => ({ value, now: NOW, timeZone: ZONE });
 
@@ -187,5 +182,3 @@ test('no text from data makes a component throw', () => {
   }
   assert.equal(part(metric({ label: 5 as never }), 'label'), '5');
 });
-
-console.log(`${passed} tests passed`);

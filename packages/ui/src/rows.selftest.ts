@@ -8,13 +8,8 @@ import {
   AgendaRow, Checkbox, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, iconSvg, MissionRow, ProjectRow, progressHtml, RoadmapRow, Row, RowFact, RowList, rowListHtml, ROW_LAYOUTS, statusOf, Switch, TaskRow, Time, timeHtml,
   type GroupHeaderOptions, type RowLayout, type RowOptions,
 } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5, -1, 1.5] as never[];
 const at = { now: NOW, timeZone: ZONE };
 const words = (html: string) => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').replace(/^\||\|$/g, '');
@@ -176,5 +171,3 @@ test('Checkbox and Switch are drawn as before', () => {
   assert.match(render(createElement(Switch, { label: 'On' })), /^<span class="dodd-switch" data-state="idle">/);
   assert.match(render(createElement(RowList, { label: 'x', children: null })), /^<ul class="dodd-rows"/);
 });
-
-console.log(`${passed} tests passed`);

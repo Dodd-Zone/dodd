@@ -1,12 +1,10 @@
 name: maintenance-review
 description: >
   Audits lesson activity, both review queues, project knowledge and stale references, then writes Markdown and JSON maintenance reports for dodd:maintain.
-platform: local
 frequency: monthly
 cron: "30 9 1 * *"   # the 1st of each month, 09:30 (derive-cron has no monthly rule)
 time: "09:30"
 timezone: UTC
-created: 2026-11-11
 output: content/ops-runs/maintenance-review/YYYY-MM/YYYY-MM-DD-maintenance-review.md  # workspace-root-relative; a .json beside it
 
 display:

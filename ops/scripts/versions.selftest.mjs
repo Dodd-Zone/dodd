@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import {
   artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, installArtifact, installPath, isJunction, linkTarget, liveLeases,
   parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
-  takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processBirth, replaceFromCache,
+  takeInstallLock, versionInfo, writeState, inspectArtifactFolder, installHolderGone, processBirth, replaceFromCache,
 } from './lib/versions.mjs';
 import { readLock } from '../../packages/core-lib/src/locks.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
@@ -256,7 +256,8 @@ const crashMs = Date.now() - crashStart;
 check('smokeMcp: a server that crashes fails at once, not after the timeout', !crash.ok && crashMs < 15000, `${JSON.stringify(crash)} after ${crashMs} ms with a 30000 ms timeout`);
 // A "session" running from 1.0.0 with a lease, started through the junction like Claude Code does.
 const session = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
-writeLease(path.join(V, 'dodd-core@1.0.0'), { kind: 'test', pid: session.pid });
+fs.mkdirSync(path.join(V, 'leases'), { recursive: true });
+fs.writeFileSync(path.join(V, 'leases', `${session.pid}.json`), JSON.stringify({ pid: session.pid, kind: 'test', dir: path.join(V, 'dodd-core@1.0.0'), startedAt: new Date().toISOString() })); // as the Dodd MCP server writes it
 flipLink(coreDir, d110);
 check('flip: the link now resolves to 1.1.0', fs.readFileSync(path.join(coreDir, 'version.txt'), 'utf8') === '1.1.0');
 const s2 = readState(V);
@@ -650,8 +651,8 @@ fs.writeFileSync(coreIndex, indexBytes);
     artifactOf(path.join(AV, 'dodd-core@6.6.6')) === null && (await refused(async () => folderKind(path.join(AV, 'dodd-core@6.6.6'))))?.code === 'incomplete');
   // R7. The anchor carries the manifest digest, and a receipt pinning another manifest is refused.
   check('artifactOf records the manifest digest; a receipt pinning another manifest than the recorded one is refused',
-    artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && artifactFolderProblems(d100).length === 0
-    && /another manifest/.test(artifactFolderProblems(d100, { manifestSha256: 'e'.repeat(64) })[0] ?? ''));
+    artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && inspectArtifactFolder(d100).problems.length === 0
+    && /another manifest/.test(inspectArtifactFolder(d100, { manifestSha256: 'e'.repeat(64) }).problems[0] ?? ''));
 
   // R6. A reused pid: judged only on the core's own records, by an exact birth that does not follow the wall clock.
   const myBirth = processBirth(process.pid);
@@ -738,7 +739,7 @@ fs.writeFileSync(coreIndex, indexBytes);
   fs.renameSync(`${cache100}.hidden`, cache100);
   check('rollback to a changed folder whose release is not cached names the way out (fetch-release.mjs, then --reextract)', rbNoCache.status !== 0 && /fetch-release\.mjs --org/.test(rbNoCache.stderr) && /--tag v1\.0\.0/.test(rbNoCache.stderr), rbNoCache.stderr);
   const replaced = await replaceFromCache(AV, { name: 'dodd-core', artifact: anchor100, version: '1.0.0' }, { ensureNative: noNative });
-  check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && artifactFolderProblems(d100).length === 0);
+  check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && inspectArtifactFolder(d100).problems.length === 0);
 
   // A changed folder set aside and never put back: gc lists it and keeps it (it may be the only copy).
   const aside = path.join(AV, `.${'dodd-core@0.2.0'}.changed-5`);

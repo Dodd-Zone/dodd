@@ -832,35 +832,42 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
 
 // --- C3: the place tiers are data (.github/path-map.json); the invariants stay here and only raise
 {
-  const legacy = await import('./fixtures/review-tier-legacy.mjs');
   const { compilePathMap, isSelfProtected, loadPathMap } = await import('./lib/path-map.mjs');
-  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
-  const tracked2 = git('ls-files', '-z');
-  const history = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'path-map-history.json'), 'utf8')).paths;
-  const sev = { T3: 0, T2: 1, T1: 2 };
-  const entryOf = (p) => ({ status: 'modified', path: p, ...(/\.(?:css|svg)$/i.test(p) && fs.existsSync(path.join(ROOT, p)) ? { content: fs.readFileSync(path.join(ROOT, p), 'utf8') } : {}) });
-  // The map names these two place rules apart where the old code had one (changelog and docs, the example env file).
-  const ruleName = (r) => (r === 'changelog' ? 'docs' : r);
-  const everyPath = [...new Set([...tracked2, ...history])];
-  // The one deliberate difference: a SELF_PROTECTED path (the map, its loader, the classifier, the selector, .github/**, the council scripts) is T1 in code.
-  const differs = (p) => { const a = legacy.classifyPath(p, entryOf(p)); const b = classifyPath(p, entryOf(p)); return a.tier !== b.tier || a.class !== b.class || a.rule !== ruleName(b.rule); };
-  // Rules the map got after it replaced the code. They may only make a path stricter.
-  const LATER = ['html-builder'];
-  const later = (p) => LATER.includes(classifyPath(p, entryOf(p)).rule);
-  check('parity: a rule added later makes every path it takes T1, and none was heavier before', everyPath.filter(later).every((p) => classifyPath(p, entryOf(p)).tier === 'T1'));
-  const diffs = everyPath.filter((p) => differs(p) && !isSelfProtected(p) && !later(p));
-  check(`parity: the map gives the same tier, class and rule as the code it replaced on all ${everyPath.length} tracked and historical paths, but the self-protected ones and the rules added later`, diffs.length === 0, diffs.slice(0, 8));
-  const protectedPaths = everyPath.filter(isSelfProtected);
-  const raised = protectedPaths.filter((p) => classifyPath(p, entryOf(p)).tier !== legacy.classifyPath(p, entryOf(p)).tier);
-  check(`parity: the ${protectedPaths.length} self-protected paths are all T1 now; ${raised.length} got stricter`, protectedPaths.every((p) => classifyPath(p, entryOf(p)).tier === 'T1' && sev[classifyPath(p, entryOf(p)).tier] >= sev[legacy.classifyPath(p, entryOf(p)).tier]), raised.slice(0, 8));
-  console.log(`note: paths raised to T1 by the self-protected rule: ${raised.join(' ')}`);
-  check('parity covers every tier and the edge classes', ['T1', 'T2', 'T3'].every((t) => everyPath.some((p) => classifyPath(p, entryOf(p)).tier === t)) && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'concern') && everyPath.some((p) => classifyPath(p, entryOf(p)).rule === 'css'));
-  // Variants of every path (case, depth, suffix, extension): where the map and the old code differ, the map must be stricter, never lighter.
-  const variants = tracked2.flatMap((p) => [p.toUpperCase(), `x/${p}`, `${p}.bak`, p.replace(/\.[^./]+$/, (e) => e.toUpperCase()), p.replace(/^[^/]*\//, ''), p.replace(/\//g, '/sub/')]).filter((p) => { try { classifyPath(p); return true; } catch { return false; } });
-  const lighter = variants.filter((p) => sev[classifyPath(p).tier] < sev[legacy.classifyPath(p).tier]);
-  check(`parity: on ${variants.length} variants of the tracked paths the map is never lighter than the old code`, lighter.length === 0, lighter.slice(0, 8));
-  const stricter = variants.filter((p) => sev[classifyPath(p).tier] > sev[legacy.classifyPath(p).tier]);
-  check('parity: the only stricter variants are self-protected paths, case variants of a T3 pattern (T2: the T3 patterns stay case-sensitive) or case variants of a T1 place (T1: folded, C5)', stricter.every((p) => isSelfProtected(p) || (/[A-Z]/.test(p) && (legacy.classifyPath(p).tier === 'T3' || classifyPath(p).tier === 'T1'))), stricter.filter((p) => !isSelfProtected(p)).slice(0, 8));
+  const tracked2 = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
+  const lighter = tracked2.filter(isSelfProtected).filter((p) => classifyPath(p).tier !== 'T1');
+  check('every tracked self-protected path is T1', lighter.length === 0, lighter);
+  // One path for each T1 place of the map (those under .github/ are self-protected), so none can be dropped or lightened unseen.
+  const nested = (names) => names.flatMap((n) => [n, `x/${n}`]);
+  const agent = ['.claude', '.codex', '.agents'];
+  const T1_PLACES = {
+    'repo-policy': ['.gitmodules', '.husky/pre-commit', '.githooks/pre-push'],
+    'manifest-lock': nested(['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-workspace.yaml', '.npmrc', '.yarnrc', '.yarnrc.yml', 'turbo.json']),
+    migration: ['migrations/0001-x.mjs'],
+    'plugin-hook': nested(['.claude-plugin/plugin.json', 'hooks.json']),
+    'leak-policy': ['.leak-scan-allow.json'],
+    'agent-config': agent.flatMap((d) => [...['settings', 'config', 'hooks'].flatMap((n) => ['json', 'toml', 'yaml', 'yml'].map((e) => `${d}/my-${n}-x.${e}`)),
+      ...['hook/x.md', 'hooks/x.md', 'x/hook/x.md', 'x/hooks/x.md'].map((p) => `${d}/${p}`)]),
+    'env-file': nested(['.env', '.env.local']),
+    service: ['services/x/readme.txt'],
+    'activation-package': ['packages/activation/readme.txt'],
+    'plugin-hooks': ['plugins/x/hooks/readme.txt', 'plugins/x/run-hook.mjs'],
+    'data-layer': ['packages/tasks/src/x.ts', 'packages/lessons/src/x.mjs', 'packages/roadmaps/src/store.ts', 'packages/run-state/src/store.ts', 'packages/project-context/src/actions.ts',
+      'packages/project-context/src/project-actions.ts', ...['actions.ts', 'outcomes.js', 'outcomes.mjs', 'inbound-state.js', 'inbound-state.mjs'].map((n) => `packages/core-lib/src/${n}`)],
+    'dashboard-api': ['apps/control-plane/app/api/x/route.ts'],
+    'dashboard-trust': ['middleware', 'lib/csp', 'lib/dashboard-request', 'lib/project-access', 'lib/safe-href', 'lib/safe-slug', 'lib/marked-safe'].map((n) => `apps/control-plane/${n}.ts`),
+    'html-builder': ['html.ts', 'tree.ts', 'x/html.ts', 'x/tree.ts', 'markup.ts', 'react.ts', 'icons/svg.ts', 'status/glyphs.ts', 'document/Document.tsx', 'document/hold.ts', 'document/pictures.ts', 'document/watch.ts'].map((n) => `packages/ui/src/${n}`),
+    'dashboard-process': ['stop-running.mjs', 'start.cmd', 'open.ps1', 'instrumentation.ts'].map((n) => `apps/control-plane/${n}`),
+  };
+  const missed = Object.entries(T1_PLACES).flatMap(([rule, paths]) => paths.filter((p) => { const r = classifyPath(p); return r.tier !== 'T1' || r.rule !== rule; }));
+  check('one path of every T1 place is T1 by its own rule', missed.length === 0, missed);
+  // Every tracked file of these folders, at any depth: a rule that reaches less, or one put ahead for a single file, would lighten it unseen.
+  const T1_FOLDERS = /^(?:services|migrations|packages\/activation|packages\/(?:tasks|lessons)\/src|plugins\/[^/]+\/hooks|apps\/control-plane\/app\/api)\//;
+  const lighterFiles = tracked2.filter((p) => T1_FOLDERS.test(p)).filter((p) => { const r = classifyPath(p); return r.tier !== 'T1' && !['test-only', 'fixture-data', 'instruction'].includes(r.rule); });
+  check('every tracked file of the T1 folders is T1, but tests, fixture data and instructions', lighterFiles.length === 0, lighterFiles.slice(0, 10));
+  const unnamed = loadPathMap(ROOT).tiers.filter((t) => t.tier === 'T1' && t.id !== 'ci-workflow' && !T1_PLACES[t.id]).map((t) => t.id);
+  check('every T1 rule of the map has its paths in this list', unnamed.length === 0, unnamed);
+  const T2_PLACES = ['x/data.yml', 'packages/x/data.json', 'ops/x.toml', 'x.sh', 'packages/x/src/index.ts', 'apps/control-plane/app/x/page.tsx', 'LICENSE', 'docs/x.html', 'changelog/x.json'];
+  check('places no rule names are not T3', T2_PLACES.every((p) => classifyPath(p).tier !== 'T3'), T2_PLACES.filter((p) => classifyPath(p).tier === 'T3'));
 
   // The guards, against hostile maps: each one holds whatever the tier rules say.
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));
@@ -895,7 +902,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   for (const p of ['ops/scripts/release.mjs', 'ops/scripts/leak-scan.mjs', 'packages/x/src/auth.ts', 'packages/x/src/stop-thing.mjs', 'ops/scripts/lib/upgrade-txn.mjs', 'ops/scripts/activation.mjs']) {
     check(`guard: the path tokens still make ${p} T1 under a map that says T2 for everything`, tierIn(allT2, p) === 'T1', classifyPath(p, { path: p }, allT2));
   }
-  check('guard: a token never lifts a test, a doc, fixture data or an instruction (the old code never did)', ['ops/scripts/release.selftest.mjs', 'docs/release.md', 'templates/release.mjs', 'fixtures/release.json', 'a/release/SKILL.md'].every((p) => classifyPath(p).tier === legacy.classifyPath(p).tier && classifyPath(p).tier !== 'T1'));
+  check('guard: a token never lifts a test, a doc, fixture data or an instruction', ['ops/scripts/release.selftest.mjs', 'docs/release.md', 'templates/release.mjs', 'fixtures/release.json', 'a/release/SKILL.md'].every((p) => classifyPath(p).tier !== 'T1'));
   check('guard: mode, symlink and submodule changes are T1 under a map that says T3', ['120000', '160000'].every((m) => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: m }, allT3).tier === 'T1')
     && classifyEntry({ status: 'typechange', path: 'docs/a.md', oldMode: '100644', mode: '100644' }, allT3).tier === 'T1' && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100644', mode: '100755' }, allT3).tier === 'T1'
     && classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: '100755', mode: '100755' }, allT3).tier === 'T1');

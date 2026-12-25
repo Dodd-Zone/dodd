@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats,
+  closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -19,8 +19,9 @@ export class PrivateStoreError extends Error {
   }
 }
 
+/** With whole numbers: a file's number can need all 64 bits, and rounded ones make two files look the same. */
 function inspect(path: string) {
-  try { return lstatSync(path); }
+  try { return lstatSync(path, { bigint: true }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -44,9 +45,9 @@ function storage(workspaceRoot: string): Location | null {
   return { root, stateDir: paths.stateDir, key };
 }
 
-function validFile(stat: Stats, limit: number) {
-  return stat.isFile() && stat.nlink === 1 && stat.size <= limit &&
-    (process.platform === "win32" || (stat.mode & 0o077) === 0);
+function validFile(stat: BigIntStats, limit: number) {
+  return stat.isFile() && stat.nlink === 1n && stat.size <= limit &&
+    (process.platform === "win32" || (stat.mode & 0o077n) === 0n);
 }
 
 function readBytes(path: string, limit: number) {
@@ -55,19 +56,19 @@ function readBytes(path: string, limit: number) {
   if (!validFile(before, limit)) throw new PrivateStoreError("invalid");
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
-    const opened = fstatSync(fd);
+    const opened = fstatSync(fd, { bigint: true });
     if (!validFile(opened, limit) || opened.dev !== before.dev || opened.ino !== before.ino) {
       throw new PrivateStoreError("invalid");
     }
-    const bytes = Buffer.alloc(opened.size + 1);
+    const bytes = Buffer.alloc(Number(opened.size) + 1);
     let length = 0;
     while (length < bytes.length) {
       const n = readSync(fd, bytes, length, bytes.length - length, null);
       if (!n) break;
       length += n;
     }
-    const after = fstatSync(fd);
-    if (length !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs) {
+    const after = fstatSync(fd, { bigint: true });
+    if (length !== Number(opened.size) || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs) {
       throw new PrivateStoreError("invalid");
     }
     return bytes.subarray(0, length);

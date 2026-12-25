@@ -24,6 +24,7 @@ import { disabledSchedulerStatus, publicSchedulerState } from "../../packages/co
 import { loadSqlite } from "../../packages/core-lib/src/scheduler-lease.mjs";
 import { buildHealthReport } from "../../packages/core-lib/src/service-health.mjs";
 import { isPidAlive } from "./pack-services.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = path.join(CORE, "ops", "scripts", "service-supervisor.mjs");
@@ -54,15 +55,6 @@ if (!partArg) {
 const want = (p) => partArg === "all" || partArg === p;
 const FIXTURE_JOBS = ["fx-alpha", "fx-beta", "fx-gamma"];
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail = "") {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? ` -- ${detail}` : ""}`);
-  }
-}
 async function eventually(fn, ms = 10000, every = 50) {
   const end = Date.now() + ms;
   for (;;) {
@@ -579,8 +571,7 @@ try {
     }
   }
 } catch (e) {
-  failed++;
-  console.log(`FAIL selftest threw: ${e.stack ?? e}`);
+  check("selftest threw", false, e.stack ?? e);
 } finally {
   for (const sup of supervisors) await sup.stop().catch(() => {});
   for (const pid of strayPids) {

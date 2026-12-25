@@ -23,14 +23,7 @@ import {
   safeModelName,
   windowState,
 } from "./quotas.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 400)})` : ""}`);
-}
+import { check, pass, total } from "./selftest-check.mjs";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-quotas-")));
 const write = (p, s) => {

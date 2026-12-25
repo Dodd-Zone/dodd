@@ -99,9 +99,6 @@ export function releaseLockName(repo) {
   return `release-${String(repo).toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}.json`;
 }
 
-/** The phases a release lock goes through: checks (nothing changed yet), pushed ("Release x" is on stage), pr-open. */
-export const LOCK_PHASES = ['checks', 'pushed', 'pr-open'];
-
 /** "release 0.23.0 by session abc12345 (pid 123, phase checks, since ...)": who holds a release lock. */
 export function describeReleaseLock(h) {
   if (!h) return 'nobody';
@@ -189,11 +186,6 @@ export function waitForCi({ repo, sha, merge = null, env = process.env, timeoutM
   }
 }
 
-/** One bounded attempt to confirm that the stage push ran the local replay commands. */
-export function passedStageChecks({ repo, sha, commands, env }) {
-  return passedPushChecks({ repo, branch: STAGE, sha, commands, env });
-}
-
 /**
  * Did CI already pass on the content that --finish is about to tag? The merge into
  * main has the same content as the release commit (releaseMerge refuses it otherwise),
@@ -210,7 +202,7 @@ export function releaseCommitPassed({ repo, sha, commands, env, run = runGh }) {
     return false;
   }
   return ciState(runs) === 'passed' && runs.some((x) => x.name === 'ci' && x.event === 'pull_request') &&
-    passedStageChecks({ repo, sha, commands, env });
+    passedPushChecks({ repo, branch: STAGE, sha, commands, env });
 }
 
 /**

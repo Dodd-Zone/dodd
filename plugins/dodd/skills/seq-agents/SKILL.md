@@ -1,8 +1,6 @@
 ---
 name: seq-agents
 description: Run a synthesis task through N sequential sub-agents using the Sequential coordination protocol from Dochkina (arXiv:2603.28990) — fixed order, loose roles, explicit abstention, optional judge synthesis. Use for research synthesis, code review, investigations, audits — any task where later agents' work should build on earlier agents' findings. DO NOT use for independent parallel lookups (reading unrelated files, separate API calls).
-status: graduated
-graduated: 2026-04-19
 location: plugins/dodd/skills/seq-agents
 ---
 
@@ -65,12 +63,10 @@ For `i` in `1..N`:
    - `ROLE: <role-name>` + `CONTRIBUTION:` + `<text>` — worker contributed.
 
    **Parser contract (two tiers):**
-   - **Strict (preferred):** the response begins with `ROLE:` on the very first line, no preamble. Count this toward the SKILL.md graduation criterion (≥90% strict parsing).
-   - **Tolerant (fallback):** a `ROLE:` line appears anywhere on its own line within the response. Strip everything before it; keep the rest. This path is accepted by the orchestrator but does NOT count toward the strict parsing rate. Log a warning for the run telemetry — 2+ tolerant parses in a row means the prompt is drifting and needs hardening.
+   - **Strict (preferred):** the response begins with `ROLE:` on the very first line, no preamble.
+   - **Tolerant (fallback):** a `ROLE:` line appears anywhere on its own line within the response. Strip everything before it; keep the rest. Log a warning: 2+ tolerant parses in a row mean that the prompt needs hardening, with a one-shot example of the *full* output.
 
    If neither strict nor tolerant parsing succeeds (no `ROLE:` line at all), treat as a contribution under role `"unformatted"` — log the issue but keep the output. Do not re-prompt the worker.
-
-   **Known failure mode from run 1 (2026-04-19 bank A/B):** 2 of 3 workers wrote reasoning preamble ("Let me commit to the role…") before the `ROLE:` line. The tolerant parser accepted it, but strict parsing was 1/3. Worker prompt was hardened 2026-04-19 with a "CRITICAL FORMAT RULE" section + good/bad examples at the top. If strict parsing rate stays below 90% after the hardening, escalate: add a one-shot example of the *full* output in the prompt, not just the format header.
 
 4. Append to `history`.
 
@@ -98,7 +94,7 @@ Write to the current mission's `evidence/seq-agents/YYYY-MM-DD-<slug>.md` (with 
 - Abstention rate
 - Notes on parsing failures or anomalies
 
-Keep this log — it's the evidence for whether the pattern is paying its cost. Review after 5 runs against the graduation criterion below.
+Keep this log: after five runs it shows whether the pattern pays its cost, against a single agent on the same kind of task.
 
 ## History Format
 
@@ -129,15 +125,3 @@ These are load-bearing. Do not drift:
 4. **Abstention is a valid terminal.** If a worker returns PASS, move on. Do not re-prompt for a "real" answer.
 5. **Model class for workers: Opus or Sonnet.** Haiku is below the capability threshold. If asked to run with Haiku, refuse and explain why.
 6. **Team size ≤ 6.** Hard cap for context reasons.
-
-## Graduation Criterion
-
-**Graduated 2026-04-19** on Phase-5 mission criterion (≥1 new High-severity finding vs single-agent baseline — actual: 8 new Highs on bank Phase-D A/B).
-
-**Still-open sub-criteria** (for confidence in the pattern, not blocking use):
-
-- [ ] At least 2 of ≥3 runs surface a net-new High vs baseline. **Status:** 1/1 passed on first run. Need 2 more runs to confirm it's not a one-off.
-- [ ] Abstention rate is non-zero across runs (confirms the self-pruning half of the mechanism actually fires). **Status:** 0/3 on run 1 — task was genuinely 3-lens-wide, so this is inconclusive, not negative. Deliberate test needed: run on a small task (single-file review, ~200-line patch) where one worker *should* PASS.
-- [ ] Parsing success rate ≥ 90% strict across runs. **Status:** 1/3 strict on run 1 (tolerant was 3/3). Prompt hardened 2026-04-19 with explicit format rule + good/bad examples. Needs measurement on run 2.
-
-**Reversal conditions (restated from ADR):** if over the next 5 runs the pattern fails to surface material findings the single-agent baseline misses, OR abstention stays 0/N across runs, OR strict parsing stays below 90%, revisit per `vault/decisions/sequential-agent-pattern/README.md`. The pattern is a hypothesis we've tested once with a strong result — treat accordingly.

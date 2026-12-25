@@ -13,14 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BRIEF_WORKSPACE_HEADER, localDate, workspaceFingerprint } from "@dodd/tasks";
 import { createDoddServer } from "./server.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail: unknown = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`);
-}
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "dodd-mcp-jobs-"));
 const ws = { contentDir: join(root, "content"), stateDir: join(root, ".dodd") };

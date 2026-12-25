@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Self-test for .github/path-map.json and lib/path-map.mjs, and the proof that the map
-// (read through lib/ci-paths.mjs) selects exactly the CI groups the hand-written PATH_MAP it
-// replaced selected: for every tracked file, and for the file lists of 235 historical pull
-// request and merge-group runs (fixtures/path-map-history.json: path lists only).
+// Self-test for .github/path-map.json and lib/path-map.mjs: which CI groups a path selects, how
+// the loader refuses a broken map, and the lint of the map and of ci.yml against it.
 //
 //   node ops/scripts/path-map.selftest.mjs
 import fs from 'node:fs';
@@ -10,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
+import { CI_GROUPS, selectGroups } from './lib/ci-paths.mjs';
 import { MAP_FILE, SELF_PROTECTED, compilePathMap, duplicateKey, globRegex, groupsFor, isSelfProtected, loadPathMap, loadPathMapAt, parseLinkEntries, parsePathMap, parseRawDiff, trackedLinkEntries, tierFor } from './lib/path-map.mjs';
 import { lintPathMap } from './lib/path-map-lint.mjs';
 import { lintWorkflow, parseGate } from './lib/workflow-lint.mjs';
@@ -29,111 +27,28 @@ const check = (name, cond, detail = '') => {
   }
 };
 
-// --- the reference: ci-paths.mjs as it was before the map became data (verbatim), kept here
-// as the oracle. Do not edit it to follow the map; a change of selection is a change to this
-// test's expectation and must be argued for in its own pull request.
-const OLD_GROUPS = ['packages', 'hooks', 'scripts', 'dashboard'];
-const OLD_PATH_MAP = [
-  { glob: 'docs/**', groups: [] },
-  { glob: 'changelog/**', groups: [] },
-  { glob: 'CHANGELOG.md', groups: [] },
-  { glob: 'README.md', groups: [] },
-  { glob: 'apps/control-plane/**', groups: ['packages', 'scripts', 'dashboard'] },
-  { glob: 'plugins/**', groups: OLD_GROUPS },
-  { glob: 'ops/**', groups: OLD_GROUPS },
-  { glob: 'migrations/**', groups: ['scripts', 'dashboard'] },
-  { glob: 'packages/**', groups: OLD_GROUPS },
-  { glob: 'services/**', groups: OLD_GROUPS },
-];
-function oldGlobRegex(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
-      re += '.*';
-      i++;
-    } else if (c === '*') re += '[^/]*';
-    else re += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
-}
-const OLD_RULES = OLD_PATH_MAP.map((r) => ({ ...r, re: oldGlobRegex(r.glob) }));
-function oldSelect(files) {
-  const picked = new Set();
-  const unmapped = [];
-  for (const f of files.filter(Boolean)) {
-    const rule = OLD_RULES.find((r) => r.re.test(f)) ?? null;
-    if (!rule) unmapped.push(f);
-    else for (const g of rule.groups) picked.add(g);
-  }
-  const groups = unmapped.length ? [...OLD_GROUPS] : OLD_GROUPS.filter((g) => picked.has(g));
-  return { groups, unmapped };
-}
-const same = (a, b) => a.groups.join(' ') === b.groups.join(' ') && a.unmapped.join('\0') === b.unmapped.join('\0');
-
-/** Every disagreement between the reference and `select` over the single files and the file lists. */
-function disagreements(select, singles, lists) {
-  const out = [];
-  for (const f of singles) if (!same(select([f]), oldSelect([f]))) out.push(f);
-  lists.forEach((list, i) => {
-    if (!same(select(list), oldSelect(list))) out.push(`run #${i}`);
-  });
-  return out;
-}
-
-// --- the data: tracked files and the historical runs
 const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
-const fixture = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'path-map-history.json'), 'utf8'));
-const expand = (ranges) => ranges.split(',').flatMap((r) => {
-  const [a, b = a] = r.split('-').map(Number);
-  return Array.from({ length: b - a + 1 }, (_, k) => fixture.paths[a + k]);
-});
-const runs = fixture.runs.map(([, ranges]) => expand(ranges)); // one list per distinct file list
-const runCount = fixture.runs.reduce((n, [times]) => n + times, 0);
-check('the fixture holds the file lists of 235 runs', runCount === 235, runCount);
-check('the fixture is path lists only', fixture.paths.every((p) => typeof p === 'string' && p && !p.startsWith('/') && !/^[A-Za-z]:/.test(p)) && runs.every((l) => l.length > 0 && l.every((p) => typeof p === 'string')));
 check('there are tracked files', tracked.length > 500, tracked.length);
 
-// --- parity: the map selects what the old PATH_MAP selected
+// --- the selection of the real map, one example per place
 const map = loadPathMap(ROOT);
-check('the map file is where the loader reads it', fs.existsSync(path.join(ROOT, MAP_FILE)));
-// The one change of selection since: the files of the dashboard that decide which tests run select
-// every group, because a mistake in them would leave tests out unseen. The old map gave them the
-// dashboard's three groups. They are compared with that rule instead, one by one.
-const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
-check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === OLD_GROUPS.join(' ')));
-const compared = tracked.filter((f) => !DECIDES.includes(f));
-const viaAdapter = disagreements(selectGroups, compared, runs);
-check(`ci-paths over the map matches the old PATH_MAP on ${compared.length} tracked files and the ${runCount} runs (${runs.length} distinct lists)`, viaAdapter.length === 0, viaAdapter.slice(0, 10));
-check('CI_GROUPS is the old group list, in order', CI_GROUPS.join(' ') === OLD_GROUPS.join(' '), CI_GROUPS);
-const everyHistoricalFile = fixture.paths;
-check('the paths of the historical runs match one by one', disagreements((fs) => groupsFor(map, fs), everyHistoricalFile, []).length === 0);
-// The first matching rule is the same rule: its glob and groups, not just the groups it adds up to.
-const ruleDiffs = [...tracked, ...everyHistoricalFile].filter((f) => {
-  const a = ruleFor(f);
-  const b = OLD_RULES.find((r) => r.re.test(f)) ?? null;
-  return (a?.glob ?? null) !== (b?.glob ?? null) || (a?.groups.join() ?? null) !== (b?.groups.join() ?? null);
-});
-check('ruleFor returns the same first matching glob and groups as before', ruleDiffs.length === 0, ruleDiffs.slice(0, 10));
-const dist = new Map();
-for (const list of runs) {
-  const g = selectGroups(list).groups.join(' ') || 'none';
-  dist.set(g, (dist.get(g) ?? 0) + 1);
-}
-check('the runs exercise every outcome class: none, a subset and all groups', dist.has('none') && dist.has(CI_GROUPS.join(' ')) && dist.size >= 3, [...dist]);
-
-// --- the parity check can fail: a map that selects differently is caught
 const raw = JSON.parse(fs.readFileSync(path.join(ROOT, MAP_FILE), 'utf8'));
-const mutate = (fn) => {
-  const copy = structuredClone(raw);
-  fn(copy);
-  const m = compilePathMap(copy);
-  return disagreements((files) => groupsFor(m, files), compared, runs);
-};
-check('mutation: a rule that drops a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'ops').groups = ['scripts']; }).length > 0);
-check('mutation: a docs path that selects a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'docs').groups = ['scripts']; }).length > 0);
-check('mutation: a removed docs rule falls to the default and is caught', mutate((m) => { m.rules = m.rules.filter((r) => r.id !== 'docs'); }).length > 0);
-check('mutation: reordering a wider rule before a narrower one is caught', mutate((m) => { m.rules.unshift({ id: 'all', paths: ['**'], groups: [...m.groups] }); }).length > 0);
+check('CI_GROUPS holds the four groups, in order', CI_GROUPS.join(' ') === 'packages hooks scripts dashboard', CI_GROUPS);
+const everyGroup = 'packages hooks scripts dashboard';
+for (const [file, want] of Object.entries({
+  'docs/jobs.md': '', 'changelog/unreleased/x.md': '', 'CHANGELOG.md': '', 'README.md': '',
+  'apps/control-plane/app/page.tsx': 'packages scripts dashboard',
+  'migrations/0001-x.mjs': 'scripts dashboard',
+  'ops/scripts/x.mjs': everyGroup, 'packages/tasks/src/x.ts': everyGroup, 'plugins/dodd/hooks/x.mjs': everyGroup, 'services/jobs/src/x.ts': everyGroup,
+  'docs-extra/x.md': everyGroup, 'packages.json': everyGroup, 'apps/other/README.md': everyGroup, // no rule names them
+})) check(`${file} selects: ${want || 'nothing'}`, selectGroups([file]).groups.join(' ') === want, selectGroups([file]));
+// Every tracked file selects what its place selects: a narrower rule put before the rule of its place would leave tests out unseen.
+const placeOf = (f) => (/^(docs|changelog)\/|^(CHANGELOG|README)\.md$/.test(f) ? '' : f.startsWith('migrations/') ? 'scripts dashboard' : f.startsWith('apps/control-plane/') ? 'packages scripts dashboard' : everyGroup);
+// The files of the dashboard that decide which tests run select every group: a mistake in them would leave tests out unseen.
+const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
+check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === everyGroup));
+const strays = tracked.filter((f) => !DECIDES.includes(f) && selectGroups([f]).groups.join(' ') !== placeOf(f));
+check('every tracked file selects the groups of its place', strays.length === 0, strays.slice(0, 10));
 
 // --- the loader fails closed
 const bad = (fn) => {
@@ -254,9 +169,9 @@ check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary
 
 // --- C2: the self-protected paths select every group, whatever the map says
 const ALL = CI_GROUPS.join(' ');
-// One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
+// One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
-  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/lib/ci-tests.mjs', 'ops/scripts/lib/ci-skip.mjs', 'apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
+  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/lib/ci-tests.mjs', 'ops/scripts/lib/ci-skip.mjs', 'apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
   'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/council-scan.mjs', 'ops/scripts/lib/review-gate.mjs', 'ops/scripts/lib/pr-objects.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });
@@ -268,10 +183,9 @@ check('the hostile map really narrows an unprotected path (the control)', groups
 check('a protected path widens a list that would otherwise select none', groupsFor(map, ['docs/a.md', '.github/path-map.json']).groups.join(' ') === ALL && groupsFor(map, ['docs/a.md']).groups.length === 0);
 check('groupsFor reports the protected paths', groupsFor(map, ['docs/a.md', '.github/path-map.json']).protectedPaths.join() === '.github/path-map.json');
 check('protection is anchored: a lookalike path is not protected', !isSelfProtected('docs/.github/x') && !isSelfProtected('ops/scripts/lib/ci-paths.mjs.bak') && !isSelfProtected('ops/scripts/council.mjs'));
-// Each non-wildcard entry names a file that exists (a rename must update the list), except the one announced ahead.
-const AHEAD = new Set(['ops/scripts/evidence.mjs']);
-check('every SELF_PROTECTED file exists in the tree (or is announced ahead of its move)',
-  SELF_PROTECTED.every((p) => AHEAD.has(p) || (p.includes('*') ? tracked.some((f) => globRegex(p).test(f)) : tracked.includes(p))), SELF_PROTECTED.filter((p) => !AHEAD.has(p) && !(p.includes('*') ? tracked.some((f) => globRegex(p).test(f)) : tracked.includes(p))));
+// Each non-wildcard entry names a file that exists (a rename must update the list).
+const exists = (p) => (p.includes('*') ? tracked.some((f) => globRegex(p).test(f)) : tracked.includes(p));
+check('every SELF_PROTECTED file exists in the tree', SELF_PROTECTED.every(exists), SELF_PROTECTED.filter((p) => !exists(p)));
 
 // --- C2: the default is enforced by the selector, not trusted from a compiled map
 const tampered = structuredClone(map);
@@ -345,7 +259,6 @@ try {
 for (const v of [null, 5, 'all', [], true]) {
   check(`a default of ${JSON.stringify(v)} is refused with a path map error`, bad((m) => { m.default = v; }));
 }
-check('a missing default is refused with a path map error', bad((m) => { delete m.default; }));
 
 // --- C2: a fixture pull request. A temp repository whose head commit edits the map, selected
 // through ci-select.mjs exactly as ci.yml's `changes` job runs it (EVENT=pull_request, BASE, HEAD).

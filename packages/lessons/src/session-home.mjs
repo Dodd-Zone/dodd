@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { listSessionFolders, logHead, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
 import { stateDirOf } from "./names.mjs";
+import { readJson } from "./small.mjs";
 import { stripTrailingComment } from "../../core-lib/src/linear-text.mjs";
 
 /** The files whose frontmatter can name the session a folder belongs to. */
@@ -42,14 +43,6 @@ export const GENERAL_MISSION = "general";
 
 /** The README a workspace's general mission starts with (templates/workspace has the same file). */
 export const GENERAL_MISSION_README = "---\ntype: mission\nstatus: active\nslug: general\ntags: []\n---\n\n# General\n\nSessions with no other mission are filed here.\n";
-
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
 
 /** Is the folder reached through a link below content/? Nothing is written to such a folder.
  *  content/ itself may be a link. */

@@ -14,14 +14,9 @@ import {
 import { linkTarget, readState, writeState } from './lib/versions.mjs';
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { classifyPackFolder, gatePacks, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const win = process.platform === 'win32';
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const DEAD_A = 0x7ffffff0; // fake owner pids: valid, and free on any test machine
 const DEAD_B = 0x7ffffff1;
 const snapOf = (rows) => () => new Map(Object.entries(rows).map(([pid, birth]) => [Number(pid), { pid: Number(pid), birth }]));

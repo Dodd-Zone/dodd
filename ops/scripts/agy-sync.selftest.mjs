@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildAgyPluginFiles } from "./lib/agy-plugin.mjs";
 import { FOLDER_NAMES, ORDINARY_PATHS, SCRIPT_FOLDER_NAMES, receivedArgs, runInSystemShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
 for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
@@ -18,18 +19,6 @@ for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.starts
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..");
 const SCRIPT = path.join(HERE, "agy-sync.mjs");
-
-let pass = 0;
-let fail = 0;
-function check(label, ok, detail = "") {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${label}`);
-  } else {
-    fail++;
-    console.error(`  FAIL ${label}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 function run(args, env = {}) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
@@ -314,5 +303,5 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-console.log(`\nagy-sync selftest: ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+console.log(`\nagy-sync selftest: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

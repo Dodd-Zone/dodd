@@ -381,6 +381,32 @@ async function main() {
     assert.deepEqual(await later("zebra"), ["Zebra session"]);
   });
 
+  await check("another folder in the place of a content folder is read, also on a drive whose file numbers need all 64 bits", async () => {
+    const numbers = new Map<bigint, bigint>(), disk = fs as unknown as { statSync: (file: fs.PathLike, o?: { bigint?: boolean }) => { ino: bigint | number } | undefined }, real = disk.statSync;
+    disk.statSync = (file, o) => {
+      const stat = real(file, o);
+      if (!stat) return stat;
+      const ino = real(file, { ...o, bigint: true })!.ino as bigint;
+      if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
+      return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+    };
+    syncBuiltinESMExports();
+    const missions = at("content/missions"), away = at("content/missions.away");
+    try {
+      put("content/missions/2026-04-01-ibex/README.md", doc("Ibex mission"));
+      assert.deepEqual(titles(await next("ibex", "mission"), "mission"), ["Ibex mission"]);
+      fs.renameSync(missions, away);
+      fs.mkdirSync(missions);
+      assert.deepEqual(titles(await next("ibex", "mission"), "mission"), [], "the empty folder's answer");
+    } finally {
+      disk.statSync = real;
+      syncBuiltinESMExports();
+      closeNameWatchers();
+      if (fs.existsSync(away)) { fs.rmdirSync(missions); fs.renameSync(away, missions); }
+      fs.rmSync(at("content/missions/2026-04-01-ibex"), { recursive: true, force: true });
+    }
+  });
+
   await check("another folder's change, as an agent's record, walks the content tree no second time", async () => {
     quiet();
     await next("quagga");

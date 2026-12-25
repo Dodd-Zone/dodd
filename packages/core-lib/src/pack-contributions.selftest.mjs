@@ -7,14 +7,8 @@ import { applyModuleParts, mapModuleParts, parseModuleManifestText } from "./pac
 import { gatePacks, identityFiles, installedIdentity, packGateFiles } from "./pack-gate.mjs";
 import { parsePackManifest, stringifyPacksLock } from "./pack-host.mjs";
 import { CONTRACT_PACK_ID, installContractPack, installSiblingPack, writeMachineFile } from "./fixtures/contract-pack-fixture.mjs";
+import { check, pass, total } from "./selftest-check.mjs";
 
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${detail}` : ""}`);
-}
 const CORE = "0.41.1";
 const list = (xs) => xs.join(",");
 

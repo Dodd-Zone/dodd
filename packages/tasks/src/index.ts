@@ -5,8 +5,6 @@
 export {
   STATUSES,
   OWNERS,
-  PRIORITIES,
-  CLOSED,
   TaskFieldsSchema,
   TaskPatchSchema,
   TaskValidationError,
@@ -16,7 +14,6 @@ export {
 export type { Task, TaskFields, TaskPatch, TaskStatus, TaskOwner, TaskPriority, TaskWorker } from "./schema.ts";
 export {
   openTaskStore,
-  taskFromText,
   taskFileData,
   TaskNotFoundError,
   TaskConflictError,
@@ -30,7 +27,7 @@ export {
   revisionOf,
   slugsNamedBy,
 } from "./store.ts";
-export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
+export { addDays, daysBetween, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
 export type { TaskStore, TaskStoreOptions, SettingsRemap } from "./store.ts";
 export type { MoveKind, TaskMove, TaskNotMoved } from "./settings-moves.ts";
 export { taskUsage, unknownProjectLabels, plainReason } from "./task-usage.ts";
@@ -41,7 +38,7 @@ export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, whyNotMoved, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";
 export type { ArchiveOptions, TrashedNote } from "./inbox.ts";
-export { trashNote, trashedNotes, readTrashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
+export { trashNote, readTrashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
 export { triageNote } from "./triage.ts";
 export type { TriageTaskInput, TriageResult } from "./triage.ts";
 export { projectChoices, labelChoices, linkChoices } from "./projects.ts";
@@ -76,7 +73,6 @@ export {
   missionsBySession,
   sessionIdsIn,
   sessionTracking,
-  isTracked,
   isSessionId,
 } from "./sessions.ts";
 export type { SessionRef, SessionTracking } from "./sessions.ts";
@@ -123,17 +119,15 @@ export {
   storedProject,
   inProject,
   projectKeyOfChoices,
-  isWorkScope,
   inScope,
   selectScope,
   countScope,
   scopeHref,
   projectCounts,
-  workCounts,
   isOpenQuestion,
   selectOpenQuestions,
 } from "./selectors.ts";
-export type { WorkScope, WorkTask, WorkCounts, ProjectKeyOf } from "./selectors.ts";
+export type { WorkScope, WorkTask, ProjectKeyOf } from "./selectors.ts";
 export { unreadAnswersLine, withSavedNextActions } from "./brief-next.ts";
 export { addComment, listComments, CommentInvalidError } from "./comments.ts";
 export type { TaskComment, CommentAuthor, CommentInput } from "./comments.ts";

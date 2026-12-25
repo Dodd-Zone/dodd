@@ -19,17 +19,10 @@ import { cleanAgyPrompt, mapAgyToolCall } from "./agy-hook.mjs";
 import { readPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 import { activationsFile, createBaseline } from "../../../packages/lessons/src/activation.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "agy-hook.mjs");
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 500)})` : ""}`);
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agy-hook-selftest-"));
 const ws = path.join(tmp, "ws");
