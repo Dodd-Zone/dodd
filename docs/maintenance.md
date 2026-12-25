@@ -312,7 +312,8 @@ about 20 seconds and says that it waited. On macOS and Linux the updater does no
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**
 Without git, `dodd update` does not see the packs and leaves them as they are, with
-no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml` and npm
+packages that it runs with (`dependencies` in its `package.json`);
 when it is missing, the update fails while preparing, before anything is switched.
 
 `dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
@@ -592,6 +593,10 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move ...] [--
      a folder open, and run `--rollback` again: it goes on where it stopped.
 3. **Reopen:** open the desktop app's Code tab on the new folder with its folder
    picker, not from the recent list.
+
+`--rollback` refuses while Dodd or one of these apps runs. A file that changed since the move is kept beside it,
+as `<name>.changed-since-move-<time>`, and named before anything is replaced. When something the move renamed is
+gone since, nothing changes and its place is named: put it there again, or make an empty one there.
 
 **Into the org layout** ([setup.md](setup.md)): an install with the workspace
 beside an org folder that holds the core (and a pack) moves in one run. For

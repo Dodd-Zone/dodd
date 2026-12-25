@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { archiveNote, noteTitleIn, splitFrontmatter, whyNotMoved } from "@dodd/tasks";
 
 import { CONTENT_ROOT } from "@/lib/config";
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
   let title: string;
   let note: ReturnType<typeof splitFrontmatter>;
   try {
-    const raw = fs.readFileSync(srcAbs, "utf8");
+    const raw = readToWrite(srcAbs, `content/${id}`);
     note = splitFrontmatter(raw);
     title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ").trim() || slug;
   } catch (err) {

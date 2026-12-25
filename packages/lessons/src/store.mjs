@@ -22,6 +22,7 @@ import { hasWorkspaceConfig, stateDirOf } from "./names.mjs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { APPROVAL_TEXT_MAX, activationRecord, entryProblem, readActivationState, recordDigest, servedFrontmatter } from "./activation.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** The core checkout: packages/lessons/src -> <core>. */
@@ -198,6 +199,9 @@ export function validateLesson(fm, id, headerTooLarge = false) {
 
 const dateStr = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v);
 
+// The hooks and the other stores of this package write through it.
+export { writeFileAtomic };
+
 /** The fields hooks need, flattened from validated frontmatter. */
 function toRecord(fm, id) {
   const t = fm.triggers ?? {};
@@ -219,14 +223,6 @@ function toRecord(fm, id) {
     triggers: { tools: t.tools ?? [], input: t.input ?? [], prompt: t.prompt ?? [], cwd: t.cwd ?? [] },
     path: `vault/lessons/${id}/README.md`,
   };
-}
-
-/** Atomic write: temp file, then rename (a crash never leaves a truncated file). */
-export function writeFileAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
 }
 
 /** Bumped whenever the index record shape changes, or which headers are read, so old caches are rebuilt. */
