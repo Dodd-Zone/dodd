@@ -582,9 +582,9 @@ const pulse = fxByName("ext-pulse");
 const ninv = buildNodeInvocation(pulse, { repoRoot });
 check("buildNodeInvocation uses exec.command/args", ninv.bin === "node" && ninv.args.includes("--pulse"));
 check("buildNodeInvocation resolves cwd under repoRoot", ninv.cwd === join(repoRoot, "services", "jobs"));
-let refused = "";
-try { buildNodeInvocation(daily, { repoRoot }); } catch (e) { refused = String(e); }
-check("buildNodeInvocation rejects a claude job", /has no exec block/.test(refused), refused);
+let noExec = "";
+try { buildNodeInvocation(daily, { repoRoot }); } catch (e) { noExec = String(e); }
+check("buildNodeInvocation rejects a claude job", /has no exec block/.test(noExec), noExec);
 check(
   "interpretNodeResult: exit 0 -> success, 0 tokens, not degraded",
   (() => {
