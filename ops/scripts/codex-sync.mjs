@@ -58,6 +58,7 @@ import { DEFAULT_MCP_PORT, mcpEndpointUrl } from './lib/mcp-config.mjs';
 import { attachPieceResult, isAttached, planAttach } from './lib/attach.mjs';
 import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { delegateToPack } from './lib/agent-integration-shim.mjs';
+import { noUninstall } from './lib/command-options.mjs';
 import { assertUnchanged, forReport, isObject, readUserJson, readUserText } from './lib/user-file.mjs';
 
 const SCRIPT_CORE = installPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -513,6 +514,8 @@ function parseArgs(argv) {
 async function main() {
   const delegated = await delegateToPack({ harness: 'codex', argv: process.argv.slice(2) });
   if (delegated !== null) process.exit(delegated);
+  // The pack's own run of this script may pass it on.
+  if (process.argv.includes('--uninstall') && process.env.DODD_AGENT_SYNC_BUILTIN !== '1') { console.error(noUninstall('codex')); process.exit(2); }
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));

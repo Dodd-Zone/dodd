@@ -71,6 +71,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { commandHelp } from './lib/command-options.mjs';
 import { assembleRelease, listFragments } from './lib/changelog-fragments.mjs';
 import { TEMPLATE_FILE, UNRELEASED_FILE, collectUpgradeNotes, compareVersions, cutRelease, freshUnreleased, localDate, parseVersion, pointerBlock, releaseFile, sections, sectionsBetween, stampRelease, stepsProblem, stepsShapeWarnings, upgradeNotes, upgradeSteps, withPointer } from './lib/changelog.mjs';
 import { CI_FILE, ciCommands, parseCiCommands, runCiCommand } from './lib/ci-commands.mjs';
@@ -90,6 +91,7 @@ import { pruneTombstones, readLock, releaseLock, takeLock, updateLock } from '..
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('release')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
   const i = argv.indexOf(n);

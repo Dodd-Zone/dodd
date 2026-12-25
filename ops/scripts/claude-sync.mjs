@@ -34,6 +34,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_MCP_PORT, isLocalDoddMcpUrl, mcpEndpointUrl } from "./lib/mcp-config.mjs";
+import { commandHelp, noUninstall } from "./lib/command-options.mjs";
 import { installPath } from "./lib/versions.mjs";
 import { writeFileAtomic } from "./lib/codex-toml.mjs";
 import { applyAttach, attachPieceResult, isAttached, planAttach } from "./lib/attach.mjs";
@@ -387,11 +388,14 @@ function formatAttach(r) {
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) return console.log(commandHelp("sync claude-code"));
   const delegated = await delegateToPack({ harness: "claude-code", argv });
   if (delegated !== null) {
     process.exitCode = delegated;
     return;
   }
+  // The pack's own run of this script may pass it on.
+  if (argv.includes('--uninstall') && process.env.DODD_AGENT_SYNC_BUILTIN !== '1') { console.error(noUninstall('claude-code')); process.exitCode = 2; return; }
   const claudeDir = path.resolve(argVal(argv, "--claude-config-dir") || argVal(argv, "--claude-dir") || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"));
   const claudeJson = argVal(argv, "--claude-json");
   const coreDir = argVal(argv, "--core") || DEFAULT_CORE;
