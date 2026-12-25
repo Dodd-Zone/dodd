@@ -8,8 +8,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readLock, retrying, takeLock, type LockHolder } from "@dodd/core-lib/locks";
 
-/** Where a process id means something. WSL and a container can have this machine's name and other processes; null: it can't be told. */
-function place(): string | null {
+/** Where a process id means something, for a lock's `at`. WSL and a container can have this machine's name and other processes; null: it can't be told. */
+export function place(): string | null {
   try { return [process.platform, os.hostname(), ...(process.platform === "linux" ? [fs.readlinkSync("/proc/self/ns/pid")] : [])].join(" "); } catch { return null; }
 }
 /** Its process id, when it is one of this machine and system. */
@@ -17,7 +17,8 @@ function pidHere(holder: LockHolder | null): number | null {
   const { pid, at } = (holder ?? {}) as { pid?: unknown; at?: unknown }, here = place();
   return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && here !== null && at === here ? pid : null;
 }
-function dead(holder: LockHolder): boolean {
+/** Whether the holder is a process of this place that no longer runs. */
+export function dead(holder: LockHolder): boolean {
   const pid = pidHere(holder);
   if (pid === null) return false;
   try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
