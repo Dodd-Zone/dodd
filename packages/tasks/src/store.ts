@@ -327,8 +327,8 @@ function frontmatterOf(t: Task): Record<string, unknown> {
   };
 }
 
-/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of everything in the file. An edit by
- *  hand leaves `updated` as it was; the mark shows it. It is the mark of the text that the store writes, so a task has the same one before
+/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of its properties and notes. An edit
+ *  of them by hand leaves `updated` as it was; the mark shows it. A comment in the header is in neither. It is the mark of the text that the store writes, so a task has the same one before
  *  and after it is stored. The store takes both forms back. */
 export const revisionOf = (t: Task): string => `${t.updated}#${createHash("sha256").update(joinFrontmatter(frontmatterOf(t), t.body)).digest("hex").slice(0, 12)}`;
 /** The task's revision in the form that the caller has. */

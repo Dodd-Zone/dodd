@@ -52,8 +52,8 @@ What was checked, where, and what is still open.
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay.
 - **Two writers:** pass the `updated` value you read as `if_updated`. A stale edit is refused instead of overwriting. The MCP tools end
-  `updated` with a mark of the whole file (`…Z#1f3a9c2e7b40`), so an edit by hand counts, too. Pass it back whole; a date alone
-  compares only the date.
+  `updated` with a mark of the properties and notes (`…Z#1f3a9c2e7b40`), so an edit of them by hand counts, too; a comment in the
+  header doesn't. Pass it back whole; a date alone compares only the date.
 - **Ready for an agent:** owner `ai`, a status of the category `open`, a `## Brief`, and no later `scheduled` day.
 - **A damaged file** shows as an open task "Broken task file: <file>", first in every list. Dodd doesn't change it: repair
   it by hand. The other tasks load as usual.

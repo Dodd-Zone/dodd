@@ -32,12 +32,13 @@ const json = async (answer: Response) => ({ status: answer.status, ...((await an
 const NOTE = "---\nCall Ann about the lease\n---\nBring the old contract\n";
 const LIST = "---\n- milk\n- eggs\n---\n";
 const HEADING = "---\n# Groceries\n---\nmilk\n";
+const COLON = "---\nShopping for Saturday:\n---\nmilk\n";
 
 test("words between two rules are no header", async () => {
   const { POST: archive } = await import("../app/api/inbox/archive/route");
   const { PATCH } = await import("../app/api/inbox/note/route");
   const { POST: file } = await import("../app/api/items/move-inbox/route");
-  for (const [text, words] of [[NOTE, /Call Ann about the lease[\s\S]*Bring the old contract/], [LIST, /- milk\n- eggs/], [HEADING, /# Groceries\n---\nmilk/]] as const) {
+  for (const [text, words] of [[NOTE, /Call Ann about the lease[\s\S]*Bring the old contract/], [LIST, /- milk\n- eggs/], [HEADING, /# Groceries\n---\nmilk/], [COLON, /Shopping for Saturday:[\s\S]*milk/]] as const) {
     put("inbox/a.md", text);
     assert.equal((await PATCH(send("PATCH", { id: "inbox/a.md", title: "Another title" }))).status, 200);
     assert.match(read("inbox/a.md"), words, "renamed");
