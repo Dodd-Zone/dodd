@@ -63,7 +63,8 @@ const ODD_RE = /[^\P{Cc}\t\n]|[\u2028\u2029\uFEFF]/u;
 function registryOf(text) {
   const bare = text.replace(/^\uFEFF/, "");
   const yaml = yamlLib();
-  if (!yaml || Buffer.byteLength(text) > FILE_MAX || ODD_RE.test(bare) || /^%/m.test(bare)) return null;
+  // Edit keeps the line ends of the file, so the longer ones count.
+  if (!yaml || Buffer.byteLength(text.replace(/\n/g, "\r\n")) > FILE_MAX || ODD_RE.test(bare) || /^%/m.test(bare)) return null;
   const docs = yaml.parseAllDocuments(bare, { logLevel: "silent" });
   if (docs.length !== 1 || docs[0].errors.length || docs[0].warnings.length) return null;
   let plain = true;
@@ -93,6 +94,16 @@ function isFolder({ at, to }) {
   return at.length === 5 && at[2] === "repos" && at[4] === "base" && (to === undefined || typeof to === "string");
 }
 
+const PATH_RE = process.platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/ : /^\//;
+const isPlace = (v) => typeof v === "string" && v.length <= 1000 && PATH_RE.test(v) && !v.includes("\0");
+/**
+ * Are the projects that change written as every reader of the registry wants them (MachineRegistrySchema in
+ * packages/core-lib/src/project-identity.ts)? One wrong name or folder, and they refuse the whole file.
+ */
+const placesFit = (was, now) => Object.entries(isMap(now.projects) ? now.projects : {}).every(([key, project]) => same(project, was.projects?.[key]) ||
+  (/^[A-Z][A-Z0-9]{1,9}$/.test(key) && isMap(project) && (project.dirs === undefined || (Array.isArray(project.dirs) && project.dirs.length <= 100 && project.dirs.every(isPlace)))
+    && (project.repos === undefined || (isMap(project.repos) && Object.entries(project.repos).every(([id, repo]) => /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(id) && isMap(repo) && (repo.base === undefined || isPlace(repo.base)))))));
+
 /** What the git guard protects with this text of the registry, as [what, name]: asked of the git guard itself. */
 function guardedWith(text, ws) {
   const how = { home: ws, readFile: (file) => (path.basename(file) === "machine.yaml" ? text : fs.readFileSync(file, "utf8")) };
@@ -108,7 +119,10 @@ const changed = (name, from, to) => (from === undefined ? `add ${name}: ${word(t
 
 function sayDifference({ at, from, to }) {
   if (at[0] === "packOverrides" && at.length === 3 && at[2] === "enabled" && typeof to === "boolean") return `turn the pack ${word(at[1])} ${to ? "on" : "off"} on this computer`;
-  return changed(at.map(word).join("."), from, to);
+  // A value whose name says that it is secret isn't shown.
+  const plain = [from, to].every((v) => typeof v !== "string" || maskSecrets(`${at.at(-1)}: ${v}`) === `${at.at(-1)}: ${v}`);
+  const name = at.map(word).join(".");
+  return plain ? changed(name, from, to) : `${from === undefined ? "add" : to === undefined ? "remove" : "change"} ${name} (its value isn't shown here)`;
 }
 
 /** A folder that begins with a dot (a harness may treat it in its own way), a short name or a network path: a question counts only where it surely reaches the user. */
@@ -130,7 +144,7 @@ function registryChange(tool, args, file, ws) {
   const asks = new Set();
   for (const text of texts) {
     const now = registryOf(text);
-    if (!now) return null;
+    if (!now || !placesFit(was, now)) return null;
     const all = [...differences(was, now)];
     const kept = new Set(guardedWith(text, ws).map(([what]) => what));
     const lost = guarded.filter(([what]) => !kept.has(what)).map(([, says]) => says);

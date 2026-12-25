@@ -28,8 +28,11 @@ function put(file, text) {
   fs.writeFileSync(p, text);
   return p;
 }
+/** The made-up folders of the rows as this computer writes a full path. */
+const local = (input) => (process.platform === "win32" ? JSON.parse(JSON.stringify(input).replace(/(?<![\w:./-])\/(?=(?:work|clones)\/)/g, "C:/")) : input);
 /** The hook's answer to one call: { decision, reason }. */
-function answer(tool_name, tool_input, harness = "") {
+function answer(tool_name, given, harness = "") {
+  const tool_input = local(given);
   const out = runLessons("tool", { session_id: "gf", cwd: ws, tool_name, tool_input }, { env: { ...ENV, DODD_HARNESS: harness }, guardsOnly: true })?.hookSpecificOutput;
   return { decision: out?.permissionDecision ?? "pass", reason: out?.permissionDecisionReason ?? "" };
 }
@@ -95,8 +98,6 @@ try {
   row("an address that Dodd calls", edit("packOverrides:", "providers: { http: { feed: { url: 'https://example.test/x' } } }\npackOverrides:"), "ask", "add providers.http.feed.url: https://example.test/x");
   row("a key that nobody knows", edit("packOverrides:", "packoverrides: { demo: { enabled: true } }\npackOverrides:"), "ask", "packoverrides");
   row("a setting of a pack in a project", edit("ghUser: sample }", "ghUser: sample, packs: { worktrees: { landing: ff-main } } }"), "ask", "landing", "take the protection off the folder");
-  row("a folder that is no text", edit("    dirs:\n", "    dirs:\n      - { a: 1 }\n"), "ask", "dirs");
-  row("a clone that is no text", edit("    repos:\n", "    repos:\n      site: { base: 12 }\n"), "ask", "projects.APP.repos.site.base: 12");
 
   // ---------------------------------------------------------------- the protection of a checkout
   row("the clone of a repository that gets another folder", edit(at("clones/app"), at("clones/other")), "ask", "take the protection off the folder", at("clones/app").split("/").at(-1), "clones/other");
@@ -110,6 +111,15 @@ try {
   // ---------------------------------------------------------------- what isn't certain
   const no = (name, call) => row(name, call, "deny", "use Edit or Write in Claude Code", "Blocked, and not to be done in another way.");
   const FREE = BEFORE.replace("packOverrides:", `${NEW}packOverrides:`);
+  // One of these, and every strict reader of the registry refuses the whole file: its folders, homes and providers.
+  no("a folder that is no text", edit("    dirs:\n", "    dirs:\n      - { a: 1 }\n"));
+  no("a clone that is no text", edit("    repos:\n", "    repos:\n      site: { base: 12 }\n"));
+  for (const [name, dir] of [["a folder without its full path", "work/site"], ["an empty folder", '""'], ["a folder with a name that is too long", `/work/${"x".repeat(1000)}`]]) no(name, write(FREE.replace("/work/site", dir)));
+  no("a clone without its full path", write(FREE.replace("/clones/site", "clones/site")));
+  no("more folders than the readers take", write(FREE.replace("/work/site", Array.from({ length: 101 }, (_, i) => `/work/${i}`).join(", "))));
+  no("a project's key in small letters", write(FREE.replace("  SITE:", "  site:")));
+  no("... of a project without folders", write(FREE.replace("packOverrides:", "  other: {}\npackOverrides:")));
+  no("a repository with a name that the readers refuse", write(FREE.replace("{ site: {", '{ "a b": {')));
   no("a key that stands twice", write(`${FREE}packOverrides: { demo: { enabled: false } }\n`));
   no("a project that stands twice", write(FREE.replace("  SITE:", "  APP: { dirs: [/x] }\n  SITE:")));
   no("an anchor", write(FREE.replace("dirs: [/work/site]", "dirs: &d [/work/site]")));
@@ -148,6 +158,8 @@ try {
     check(`${harness}: ${name} is refused and names the way`, decision === "deny" && reason.includes("do this step in a Claude thread"), `${decision}: ${reason}`);
   }
   for (const command of ["echo x >> .dodd/machine.yaml", "sed -i s/false/true/ .dodd/machine.yaml", "cp a.yaml .dodd/machine.yaml"]) row(`the shell: ${command}`, ["Bash", { command }], "deny", "use Edit or Write in Claude Code");
+  put("org/ws/.dodd/machine.yaml", `${BEFORE}${"#\n".repeat(80_000)}`.replace(/\n/g, "\r\n"));
+  no("a file that gets too long with its own line ends", edit("# folders on this computer", `# x${"\n#".repeat(12_000)}`));
   put("org/ws/.dodd/machine.yaml", `${BEFORE}packOverrides: {}\n`);
   no("a file that can't be read as it stands", edit("# folders on this computer", "# x"));
   put("org/ws/.dodd/machine.yaml", Buffer.concat([Buffer.from(BEFORE), Buffer.from([0x23, 0xff, 0x0a])]));
@@ -195,6 +207,11 @@ try {
     ["an Edit", ["Edit", { file_path: file, old_string: '"dodd@dodd": true', new_string: '"dodd@dodd": false' }]], ["a Write", ["Write", { file_path: file, content: '{"disableAllHooks":true}' }]],
   ]) row(`${name} of the switches of Dodd's hooks in ${path.relative(root, file)}`, call, "deny", "only the user changes it");
   row("another setting stays free", ["Edit", { file_path: settings, old_string: '"model": "x"', new_string: '"model": "y"' }], "pass");
+
+  // ---------------------------------------------------------------- no secret in a question
+  put("org/ws/.dodd/machine.yaml", `${BEFORE}providers: { http: { feed: { token: first-one } } }\n`);
+  check("a value whose name says that it is secret isn't shown", !/first-one|second-one/.test(row("a secret that changes", edit("first-one", "second-one"), "ask", "change providers.http.feed.token (its value isn't shown here)")));
+  put("org/ws/.dodd/machine.yaml", BEFORE);
 
   // ---------------------------------------------------------------- one question is one call
   const code = (call) => /\(code ([0-9a-f]{12})\)/.exec(answer(...call).reason)?.[1];
