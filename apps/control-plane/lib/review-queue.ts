@@ -381,10 +381,12 @@ const DISMISS = "Dismiss", OTHER = "Another answer";
 const round: Adapter<RoundRecord> = {
   id: (r) => r.round.id,
   toItem: ({ round: r, drafts, askedBy, project }) => {
-    const { total, answered } = countsOf(r.questions, drafts ?? {}), next = nextOpen(r, drafts ?? {});
+    const { total, answered, ready } = countsOf(r.questions, drafts ?? {}), next = nextOpen(r, drafts ?? {});
+    const waits = r.questions.some((q) => awaitsReply(q) && !isReady(q, draftOf(q, drafts ?? {})));
+    const rest = [ready ? (waits ? `${ready} can be sent.` : "Everything is filled in. Look and send.") : null, waits ? "What you want to discuss waits for a reply." : null].filter(Boolean).join(" ");
     return {
       title: line(r.title, 500), askedBy, project, waitingSince: iso(r.created), page: `/review/round/${r.id}`,
-      note: `${total} question${total === 1 ? "" : "s"}. ${next ? `The next open one: ${line(next.question)}` : r.questions.some((q) => awaitsReply(q) && !isReady(q, draftOf(q, drafts ?? {}))) ? "What you want to discuss waits for a reply." : "All of them have an answer. Look and send."}`,
+      note: `${total} question${total === 1 ? "" : "s"}. ${next ? `The next open one: ${line(next.question)}` : rest}`,
       state: drafts ? { word: `${answered} of ${total} answered`, role: answered ? "active" : "info" } : { word: "Typed answers unreadable", role: "warn" },
     };
   },
@@ -666,6 +668,8 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
   question: ["Question", "Questions"], round: ["Questions", "Rounds of questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
+/** The same as a choice of a filter, where "Questions" beside "Question" would say too little. */
+export const kindChoice = (kind: ReviewKind) => (kind === "round" ? "Round of questions" : KIND_NAMES[kind][0]);
 /** What stands before the name of whoever it comes from. */
 /** The text of a question is what the agent wrote beside it, not what is asked: that is the title. */
 export const textTitle = (kind: ReviewKind, asked: string) => (kind === "question" ? "Context from the agent" : asked);
