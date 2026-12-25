@@ -23,7 +23,7 @@
 import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
+import { listSessionFolders, logHead, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
 import { stateDirOf } from "./names.mjs";
 import { stripTrailingComment } from "../../core-lib/src/linear-text.mjs";
 
@@ -42,19 +42,6 @@ export const GENERAL_MISSION = "general";
 
 /** The README a workspace's general mission starts with (templates/workspace has the same file). */
 export const GENERAL_MISSION_README = "---\ntype: mission\nstatus: active\nslug: general\ntags: []\n---\n\n# General\n\nSessions with no other mission are filed here.\n";
-
-function head(file, n = 2000) {
-  let fd;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(n);
-    return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, n, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
 
 function readJson(file) {
   try {
@@ -77,21 +64,20 @@ function behindLink(contentDir, s) {
 
 /** The session folder whose log files record this id, or null: { rel, abs, name, parent }.
  *  With `home` (missions/<m>), only a folder of that home. A folder not behind a link wins;
- *  one behind a link is returned only when there is no other, and never with `noLinks`. */
+ *  one behind a link is returned only when there is no other, and never with `noLinks`. A folder that has only the
+ *  session's learnings.md counts when no other log names it. */
 export function findSessionFolder(contentDir, sessionId, { home = null, noLinks = false } = {}) {
   if (!ID_RE.test(String(sessionId ?? ""))) return null;
-  let linked = null;
+  let linked = null, learned = null;
   for (const s of listSessionFolders(contentDir)) {
     if (home && s.parent.home !== home) continue;
-    for (const f of SESSION_FILES_WITH_ID) {
-      const h = head(path.join(s.abs, f));
-      if (!h || !sessionIdsInHead(h).includes(sessionId)) continue;
+    const named = (f) => sessionIdsInHead(logHead(path.join(s.abs, f))).includes(sessionId);
+    if (SESSION_FILES_WITH_ID.some(named)) {
       if (!behindLink(contentDir, s)) return s;
       linked ??= s;
-      break;
-    }
+    } else if (!learned && named("learnings.md") && !behindLink(contentDir, s)) learned = s;
   }
-  return noLinks ? null : linked;
+  return (noLinks ? null : linked) ?? learned;
 }
 
 /** A home as the caller may name it: "missions/<m>". */
@@ -118,7 +104,7 @@ function asOnDisk(contentDir, named) {
 }
 
 function frontmatterOf(text) {
-  return /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ""))?.[1] ?? "";
+  return /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ""))?.[1] ?? "";
 }
 
 /** A frontmatter scalar or flow/block list as strings (no YAML library: hooks load this). */
@@ -156,7 +142,7 @@ function taskListing(contentDir, sessionId) {
     return null;
   }
   for (const f of names.sort().reverse()) {
-    const fm = frontmatterOf(head(path.join(contentDir, "tasks", f), 6000));
+    const fm = frontmatterOf(logHead(path.join(contentDir, "tasks", f)));
     if (fmList(fm, "sessions").includes(sessionId)) return f.replace(/^(T-\d{4,}).*$/, "$1");
   }
   return null;
@@ -177,7 +163,7 @@ export function resolveParentLink(contentDir, link) {
     const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
     let hit = lower === slug || bare === slug;
     if (!hit) {
-      const fm = frontmatterOf(head(path.join(contentDir, "missions", name, "README.md")));
+      const fm = frontmatterOf(logHead(path.join(contentDir, "missions", name, "README.md")));
       hit = [...fmList(fm, "aliases"), ...fmList(fm, "slug")].some((a) => a.toLowerCase() === slug);
     }
     if (hit) return { kind: "mission", home: `missions/${name}`, sessions: `missions/${name}/sessions` };
@@ -189,7 +175,7 @@ export function resolveParentLink(contentDir, link) {
 function homeOfTask(contentDir, taskId) {
   const file = taskFile(contentDir, taskId);
   if (!file) return null;
-  const fm = frontmatterOf(head(file, 6000));
+  const fm = frontmatterOf(logHead(file));
   for (const link of fmList(fm, "links")) {
     const h = resolveParentLink(contentDir, link);
     if (h) return { ...h, why: `task ${taskId} links ${link}` };
