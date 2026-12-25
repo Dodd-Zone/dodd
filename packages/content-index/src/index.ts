@@ -1390,6 +1390,20 @@ interface TxOutcome {
   useDocsAsVisible: boolean;
 }
 
+/** After an error that says the index is damaged: throws the file away, so that a second try reads everything again from
+ *  the notes. False for any other error, or when the file can't be removed. The caller holds the index lock. */
+function droppedDamagedIndex(root: string, error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== "string" || !/^SQLITE_(NOTADB|CORRUPT)/.test(code)) return false;
+  try {
+    const file = dbPath(root);
+    for (const part of [file, file + "-wal", file + "-shm", file + "-journal"]) fs.rmSync(part, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function openIndexConnection(file: string, preInfo: DbHeaderInfo | null): Database.Database {
   const db = new Database(file);
   try {
@@ -1555,7 +1569,7 @@ function withIndex<T>(
   const realRoot = canonicalRoot(root);
   const wsKey = normalizeWorkspaceKey(realRoot);
   const wsHash = workspaceHashOf(wsKey);
-  return withLock(root, () => {
+  const run = (): T => {
     const file = dbPath(root);
     const stateFile = statePathOf(file);
     let untrustedDb = false;
@@ -1602,6 +1616,14 @@ function withIndex<T>(
 
     publishAfterClose(file, stateFile, wsKey, wsHash, preInfo, didWrite, committedNonce, snapshotCandidate);
     return result;
+  };
+  return withLock(root, () => {
+    try {
+      return run();
+    } catch (e) {
+      if (!droppedDamagedIndex(root, e)) throw e;
+      return run();
+    }
   });
 }
 
@@ -1615,7 +1637,7 @@ async function withIndexAsync<T>(
   const root = canonicalRoot(workspace);
   const wsKey = normalizeWorkspaceKey(root);
   const wsHash = workspaceHashOf(wsKey);
-  return withLockAsync(root, wsKey, async () => {
+  const run = async (): Promise<T> => {
     const compiled = compilePolicy(workspacePolicy(root, policy));
     const file = dbPath(root);
     const stateFile = statePathOf(file);
@@ -1685,6 +1707,14 @@ async function withIndexAsync<T>(
 
     publishAfterClose(file, stateFile, wsKey, wsHash, preInfo, didWrite, committedNonce, snapshotCandidate);
     return result;
+  };
+  return withLockAsync(root, wsKey, async () => {
+    try {
+      return await run();
+    } catch (e) {
+      if (!droppedDamagedIndex(root, e)) throw e;
+      return await run();
+    }
   });
 }
 

@@ -628,18 +628,22 @@ try {
     rmSync(corruptDb);
     assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
 
-    // Physically corrupt page 2 (preserving 100-byte header and file size) fails consistently
-    // with baseline SQLite error and evicts snapshot so recovery works once DB is removed.
+    // A physically corrupt page 2 (preserving 100-byte header and file size) or a header that is not SQLite's: the
+    // index is made anew from the workspace files, in both ways of searching, and no stale snapshot answers.
     const raw = fs.readFileSync(corruptDb);
     assert(raw.length >= 8192);
     const corrupted = Buffer.from(raw);
     corrupted.fill(0xff, 4096, 8192);
-    writeFileSync(corruptDb, corrupted);
-    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /malformed|corrupt/i);
-    // Corrupt non-SQLite header also fails consistently without stale cache.
-    writeFileSync(corruptDb, "not a sqlite database");
-    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /not a database/i);
-    // Documented recovery: removing the corrupt index file regenerates cleanly from workspace files.
+    let turn = 0;
+    for (const damage of [corrupted, "not a sqlite database"]) {
+      for (const search of [searchContent, searchContentAsync]) {
+        writeFileSync(join(corruptRoot, "content", "missions", "one", "README.md"), `# Corrupt test\ncorruptRecoveryToken turn${++turn}\n`);
+        writeFileSync(corruptDb, damage);
+        assert.equal((await search(corruptRoot, { query: `turn${turn}` })).hits.length, 1);
+        assert.equal((await search(corruptRoot, { query: "corruptRecoveryToken" })).refreshed, 0, "the new index is kept");
+      }
+    }
+    // Removing the index file by hand regenerates it too.
     rmSync(corruptDb);
     const rebuiltAfterCorrupt = searchContent(corruptRoot, { query: "corruptRecoveryToken" });
     assert.equal(rebuiltAfterCorrupt.hits.length, 1);
