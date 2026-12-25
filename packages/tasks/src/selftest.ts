@@ -773,9 +773,13 @@ try {
   const month = join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
   const line = (from: unknown, to: unknown) => `${JSON.stringify({ at: new Date().toISOString(), kind: "task.edited", ref: later.id, detail: "due", due: { from, to } })}\n`;
   writeFileSync(month, line("2026-12-20", "2026-02-30"), { flag: "a" });
+  // Two edits of one millisecond: the later line is the newer one.
+  const twice = store.create({ title: "Moved twice at once", due: "2026-12-20" }), moment = new Date().toISOString();
+  for (const [from, to] of [["2026-12-20", "2026-12-22"], ["2026-12-22", "2026-12-24"]]) writeFileSync(month, `${JSON.stringify({ at: moment, kind: "task.edited", ref: twice.id, detail: "due", due: { from, to } })}\n`, { flag: "a" });
   const moves = readActivity(stateDir, { kinds: ["task.edited"] });
   const dueOf = (ref: string) => JSON.stringify(moves.find((e) => e.ref === ref)?.due);
   check("a line says where a due date moved, over a burst from the first to the last", dueOf(dated.id) === '{"from":"2026-12-20","to":"2026-12-24"}' && dueOf(undated.id) === '{"from":"2026-12-20","to":null}', `${dueOf(dated.id)} ${dueOf(undated.id)}`);
+  check("two edits of one moment are joined in the order of their lines", dueOf(twice.id) === '{"from":"2026-12-20","to":"2026-12-24"}', dueOf(twice.id));
   check("a line of an edit that left the due date alone says nothing of it", !("due" in edits[0]));
   check("a due date that is no day is not in a line, nor read from one", !readFileSync(month, "utf8").includes('"soon"') && [soon, later].every(({ id }) => { const e = moves.find((m) => m.ref === id); return e?.detail === "due" && !("due" in e); }), `${dueOf(soon.id)} ${dueOf(later.id)}`);
   writeFileSync(join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`), "not json\n", { flag: "a" });

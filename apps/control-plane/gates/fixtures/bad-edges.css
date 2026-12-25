@@ -17,6 +17,18 @@
 .dodd-q[data-selected]::before { position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--dodd-border-selected-bar); background: var(--dodd-color-emerald); content: ''; }
 .dodd-r::after { position: absolute; inset: 0 auto 0 0; width: 3px; background-color: var(--warn); content: ''; }
 .dodd-s::before { position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: var(--accent); content: ''; }
+.dodd-t { border-style: solid; border-width: 0 0 0 3px; border-color: var(--warn); }
+.dodd-u { border-inline: 3px solid var(--danger); }
+.dodd-v { box-shadow: -3px 0 0 var(--accent); }
+.dodd-w { background: linear-gradient(to right, var(--ok) 3px, transparent 3px); }
+.dodd-x { background-image: linear-gradient(90deg, var(--ok) 0 4px, var(--surface-1) 0); }
+.dodd-w1 { background: linear-gradient(to right, var(--ok) var(--dodd-border-selected-bar), transparent 0); }
+.dodd-w2 { background: linear-gradient(to right, var(--ok) var(--dodd-space-xs), transparent 0); }
+.dodd-w3 { background: linear-gradient(to right, var(--ok) calc(var(--dodd-border-width) * 3), transparent 0); }
+.dodd-w4 { background: linear-gradient(to right, var(--ok) 3px, transparent 3px) no-repeat; }
+.dodd-y::before { position: absolute; inset-block: 0; left: -3px; width: 3px; background: var(--accent); content: ''; }
 table tbody tr[data-selected] { box-shadow: inset 2px 0 0 var(--accent); }
 [role='option'][data-active] { box-shadow: inset 3px 0 0 var(--accent); }
 @media (max-width: 760px) { aside.other-name > li { border-left: 3px solid var(--accent); } }
+.dodd-w5 { background: linear-gradient(to right, var(--ok) calc(3 * var(--dodd-border-width)), transparent 0); }
+.dodd-y1::before { position: absolute; inset-block: 0; left: calc(-1 * var(--dodd-border-selected-bar)); width: 3px; background: var(--accent); content: ''; }

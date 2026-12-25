@@ -696,13 +696,17 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
   const key = JSON.stringify([agent, workspaceScoped, home, sessionId]);
   const hit = stamp ? detailCache.get(key) : undefined;
   if (hit && hit.stamp === stamp) return withFolder(hit.data, transcripts);
-  let data = await runSessionsScript(args, SCRIPT_TIMEOUT_MS, agent, home, workspaceScoped);
-  if (homes.length > 1 && data && typeof data === "object" && !Array.isArray(data)) data = { ...data, root: home };
-  if (stamp) {
-    detailCache.delete(key);
-    detailCache.set(key, { stamp, data });
-    while (detailCache.size > DETAIL_KEEP) detailCache.delete(detailCache.keys().next().value as string);
-  }
+  // A slow one is read on beside the answer, so what it finds is kept in there.
+  const data = await unlessSlow(JSON.stringify(["detail", key, args]), async () => {
+    let read = await runSessionsScript(args, SCRIPT_TIMEOUT_MS, agent, home, workspaceScoped);
+    if (homes.length > 1 && read && typeof read === "object" && !Array.isArray(read)) read = { ...read, root: home };
+    if (stamp) {
+      detailCache.delete(key);
+      detailCache.set(key, { stamp, data: read });
+      while (detailCache.size > DETAIL_KEEP) detailCache.delete(detailCache.keys().next().value as string);
+    }
+    return read;
+  });
   return withFolder(data, transcripts);
 }
 

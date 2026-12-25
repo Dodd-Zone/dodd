@@ -142,7 +142,7 @@ export const P15 = {
       url: open,
       // The damaged file names an item: it may be this record's task.
       change: ({ put }) => put("content/tasks/T-0901-damaged.md", "---\nid: T-0901\n<<<<<<< ours\nsource: \"inbound:mail:m-1\"\n=======\ntitle: b\n>>>>>>> theirs\n---\n"),
-      expect: ["This record may have a task already: not all tasks can be read. Repair what Details names before you make another one.", "Make a task"],
+      expect: ["This record may have a task already: not all tasks can be read. Repair that first, then make a task.", "Make a task"],
     },
     loading: { hold: PAYOUT, expect: "Loading records", never: PAYOUT },
     empty: { write: (kit) => write(kit, { mail: { rows: [] }, github: { rows: [] }, forms: { rows: [] } }), expect: "Nothing arrived" },

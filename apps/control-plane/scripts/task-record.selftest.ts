@@ -110,6 +110,23 @@ test("each source that can't be read is named, and only a missing one is empty",
   const none = await load("T-0001");
   assert.deepEqual([none.comments, none.partial.map((p) => p.reason)], [null, [refused]]);
   fs.rmSync(at("content/.trash"), { recursive: true });
+  // Read in the moment in which another program has emptied it and not yet written it: damaged, until the next reading.
+  workspace();
+  const whole = fs.readFileSync(at("content/tasks/T-0001-task.md"), "utf8");
+  put("content/tasks/T-0001-task.md", "");
+  assert.ok((await load("T-0001")).task.broken);
+  const reading = load("T-0001");
+  setTimeout(() => put("content/tasks/T-0001-task.md", whole), 20);
+  assert.equal((await reading).task.broken, undefined, "it is read once more before it is called damaged");
+  put("content/tasks/T-0001-task.md", "");
+  for (const [ms, which] of [[-5000, "one that has been so for longer"], [60_000, "one with a date in the future"]] as const) {
+    put("content/tasks/T-0001-task.md", "");
+    fs.utimesSync(at("content/tasks/T-0001-task.md"), new Date(Date.now() + ms), new Date(Date.now() + ms));
+    const old = load("T-0001");
+    const written = new Promise<void>((done) => setTimeout(() => done(put("content/tasks/T-0001-task.md", whole)), 20));
+    assert.ok((await old).task.broken, `${which} costs no wait`);
+    await written;
+  }
   // Kept back by the system is not damaged: there is nothing to repair in the file.
   workspace();
   fs.rmSync(at("content/tasks/T-0001-task.md"));

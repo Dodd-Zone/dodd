@@ -4,6 +4,7 @@ import * as moduleBuiltin from "node:module";
 import type { ModuleInfo } from "@dodd/jobs";
 import type { SourceResult } from "./data/inbound";
 import type { AttentionItem } from "./data/attention";
+import { messageOf } from "./data/read-error";
 import { parseDashboardTable, parseTaskChip, TASK_CHIPS_MAX } from "./dashboard-table";
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 
@@ -72,8 +73,32 @@ export interface ProviderContext {
 // Indirection keeps the dashboard bundler from rewriting installed package paths.
 const requireProvider: NodeJS.Require = Reflect.get(moduleBuiltin, "createRequire")(import.meta.url);
 const loaded = new Map<string, DashboardProvider>();
+/** One that failed is not started again with every look at the packs, which pages take every few seconds: what it had begun before it failed
+ *  would begin each time. It is tried again once its file has changed, and after a minute. */
+const FAILED_MS = 60_000;
+const failed = new Map<string, { stamp: string; at: number; error: unknown }>();
 /** The longest `detail` a source result keeps (a failure message, not a log). */
 const DETAIL_MAX = 4000;
+
+/** Runs the pack's own code. */
+function begin(file: string, context: ProviderContext): DashboardProvider {
+  const exports = requireProvider(file);
+  if (exports.version !== 1 || typeof exports.createDashboardProvider !== "function") {
+    throw new Error("Dashboard provider must export version 1 and createDashboardProvider.");
+  }
+  const provider = exports.createDashboardProvider(context) as DashboardProvider;
+  if (!provider ||
+      (provider.readSource !== undefined && typeof provider.readSource !== "function") ||
+      (provider.cachedSource !== undefined && typeof provider.cachedSource !== "function") ||
+      (provider.presentRows !== undefined && typeof provider.presentRows !== "function") ||
+      (provider.attention !== undefined && typeof provider.attention !== "function") ||
+      (provider.taskChips !== undefined && typeof provider.taskChips !== "function") ||
+      Boolean(provider.readSource) !== Boolean(provider.cachedSource) ||
+      (!provider.readSource && !provider.presentRows)) {
+    throw new Error("Dashboard provider must implement readSource and cachedSource together, or presentRows.");
+  }
+  return provider;
+}
 
 /** Installed providers run with the same trust as installed Node jobs. Restart to reload code. */
 export function loadDashboardProvider(module: ModuleInfo, context: ProviderContext): DashboardProvider | null {
@@ -98,20 +123,18 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
   const key = JSON.stringify([file, context]);
   const prior = loaded.get(key);
   if (prior) return prior;
-  const exports = requireProvider(file);
-  if (exports.version !== 1 || typeof exports.createDashboardProvider !== "function") {
-    throw new Error("Dashboard provider must export version 1 and createDashboardProvider.");
-  }
-  const provider = exports.createDashboardProvider(context) as DashboardProvider;
-  if (!provider ||
-      (provider.readSource !== undefined && typeof provider.readSource !== "function") ||
-      (provider.cachedSource !== undefined && typeof provider.cachedSource !== "function") ||
-      (provider.presentRows !== undefined && typeof provider.presentRows !== "function") ||
-      (provider.attention !== undefined && typeof provider.attention !== "function") ||
-      (provider.taskChips !== undefined && typeof provider.taskChips !== "function") ||
-      Boolean(provider.readSource) !== Boolean(provider.cachedSource) ||
-      (!provider.readSource && !provider.presentRows)) {
-    throw new Error("Dashboard provider must implement readSource and cachedSource together, or presentRows.");
+  const { mtimeMs, size } = fs.statSync(file);
+  const stamp = `${mtimeMs}/${size}`;
+  const before = failed.get(key);
+  if (before?.stamp === stamp && Math.abs(Date.now() - before.at) < FAILED_MS) throw before.error;
+  let provider: DashboardProvider;
+  try {
+    provider = begin(file, context);
+    failed.delete(key);
+  } catch (error) {
+    failed.set(key, { stamp, at: Date.now(), error });
+    delete requireProvider.cache[file]; // nothing uses it, and the next try takes the file as it is then
+    throw error;
   }
   const validateSource = (source: SourceResult): SourceResult => {
     if (!source || !Array.isArray(source.rows) || typeof source.cached !== "boolean" ||
@@ -120,6 +143,9 @@ export function loadDashboardProvider(module: ModuleInfo, context: ProviderConte
     }
     // `detail` is the provider's raw message behind `error`: kept as bounded text, dropped when it is not text.
     if (source.detail !== undefined) source = { ...source, detail: typeof source.detail === "string" ? source.detail.slice(0, DETAIL_MAX) : undefined };
+    // The same for `hint`. An `error` that is not text is still a failure, unless it says that there is none.
+    if (source.hint !== undefined && typeof source.hint !== "string") source = { ...source, hint: undefined };
+    if (source.error !== undefined && typeof source.error !== "string") source = { ...source, error: source.error ? messageOf(source.error) : undefined };
     if (source.table !== undefined) {
       source = { ...source, table: parseDashboardTable(source.table) };
       if (source.rows.some(row => !Object.hasOwn(source.table!.items, row.key))) {

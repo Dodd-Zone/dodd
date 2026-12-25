@@ -88,8 +88,8 @@ interface Shown<T> {
 }
 
 /**
- * `version`: what the document is made of. Another one gets a new frame, and so does Reload, once it has read the page again and found the
- * document there. A report that is being read keeps its frame
+ * `version`: what the document is made of. Another one gets a new frame, and so does Reload: of a report once it has read the page again and
+ * found the document there. A report that is being read keeps its frame
  * until the reader asks for the new version. `read`: what the page has read, another object with each reading. `about` stands over the
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
  * being read stays under that line (`below`), and else only the line stands there.
@@ -154,6 +154,14 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     anew();
     return true;
   };
+  /** Reload or Retry was pressed and its reading is on the way. Only then they are busy: a busy button refuses the press, and the page also reads by itself. */
+  const [pressed, setPressed] = useState(false);
+  const [wasReading, setWasReading] = useState(refreshing);
+  if (wasReading !== refreshing) {
+    setWasReading(refreshing);
+    if (!refreshing) setPressed(false);
+  }
+  const busy = pressed && refreshing;
   /** A new frame loads its document from Dodd. While nobody answers, the open report stays, and it goes on once Dodd is back. */
   const whenThere = (go: () => void) => void askDashboard().then((answer) => (answer === "away" ? untilBack().then(go) : go()));
   /**
@@ -169,9 +177,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     } else anew();
     refresh();
   };
+  // `pressed` is set where the press's own reading starts: set before, it would be cleared by a reading of the page that ends meanwhile.
   const again = () => {
-    if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
-    whenThere(ask);
+    if (lost) {
+      setPressed(true);
+      return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
+    }
+    whenThere(() => {
+      setPressed(true);
+      ask();
+    });
   };
   useEffect(() => {
     const was = refused.current;
@@ -200,10 +215,10 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
       <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
         <div data-part="about">
           <div data-part="words">{about?.(said)}</div>
-          <Button variant="secondary" icon="refresh" busy={refreshing} busyLabel="Reloading…" onClick={again}>Reload</Button>
+          <Button variant="secondary" icon="refresh" busy={busy} busyLabel="Reloading…" onClick={again}>Reload</Button>
         </div>
         {lost ? <div data-part="lost">{lost(true)}</div> : newer ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
-        <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
+        <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={busy} focusAfter={root} />
       </div>
     </>
   );

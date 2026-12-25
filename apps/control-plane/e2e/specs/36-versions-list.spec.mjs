@@ -693,11 +693,12 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   const yes = (name) => dialog(page).getByRole("button", { name, exact: true });
   await go(url());
 
-  // Nothing runs: the question as before, and what goes wrong is said.
+  // Nothing runs: the question as before, and what goes wrong is said. Nothing restarts before the yes, and no button says so.
   await press(button(page, "Restart"));
   await dialog(page).getByText("Restart the dashboard now? Scheduled jobs pause while it restarts.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Restarting…").count(), 0);
   await yes("Restart").click();
-  await dialog(page).getByText("The dashboard answered with an error (500).", { exact: true }).waitFor();
+  await dialog(page).getByText("The dashboard answered with an error (500). Try again.", { exact: true }).waitFor();
   // The cross that every dialog has, and one button under the text. Both have a name.
   assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 2);
   const foot = dialog(page).locator("[data-part=foot]").getByRole("button");
@@ -721,6 +722,7 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   await press(button(page, "Restart"));
   await yes("Restart now").click();
   await dialog(page).getByText("weekly-review is still running. Restarting stops it.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Restarting…").count(), 0, "nor before the next yes");
   answer = { http: 409, json: { error: "x", running: { job: null } } };
   await yes("Restart now").click();
   await dialog(page).getByText("Dodd can't read whether a job is running. Restarting stops one that is.", { exact: true }).waitFor();

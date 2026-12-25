@@ -6,7 +6,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { projectResolver, splitFrontmatter, type Task, type TaskStatusDef } from "@dodd/tasks";
+import { projectResolver, splitFrontmatter, type LoadedSettings, type Task, type TaskStatusDef } from "@dodd/tasks";
 import { getRoadmap } from "@dodd/roadmaps";
 import type { ResolvedRoadmap } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
@@ -15,7 +15,7 @@ import { deriveCard } from "@/lib/fs-utils";
 import { loggedAt, recordedAt, tasksByMission } from "@/lib/mission-activity";
 import { streamsByMission, type MissionStream } from "@/lib/mission-checkpoints";
 import type { PageError } from "@/lib/pages/page-view";
-import { missionHomes } from "@/lib/ties";
+import { missionHomes, projectsOfHomes } from "@/lib/ties";
 import { someRefused } from "./counts";
 import { readListing } from "./doc-cache";
 import { cantRead, codeOf, withoutPath } from "./read-error";
@@ -35,7 +35,7 @@ export interface Mission {
 /** What the pages need beside the missions themselves. */
 export interface AroundMissions {
   /** The project that a mission's file names, also by a former key; without one, the project whose `link` in the task settings is this mission.
-   *  As it stands in the file while the settings can't be read. */
+   *  A key that only the settings know stands as in the file while they can't be read. */
   projectOf: (mission: Pick<Mission, "slug" | "project">) => string | undefined;
   tasksOf: (slug: string) => Task[];
   streamsOf: (slug: string) => MissionStream[];
@@ -101,27 +101,29 @@ export function sessionLogs(slug: string, partial: PageError[]): number[] {
   }
 }
 
+/** Whose a mission is, as AroundMissions.projectOf says. The settings know the former keys of the project files, also where no task can be read. */
+export function missionProject(settings: LoadedSettings): AroundMissions["projectOf"] {
+  const projectOf = projectResolver(settings), linked = projectsOfHomes(missionHomes(settings.projects));
+  return (m) => (m.project ? projectOf(m.project) ?? undefined : linked.get(m.slug));
+}
+
 interface Store {
-  tasks: Task[];
-  homes: ReturnType<typeof missionHomes>;
-  projectOf: ReturnType<typeof projectResolver>;
-  statuses: TaskStatusDef[];
+  /** `null`: no task can be read. Then there are no checkpoints either: a step takes its state from its task. */
+  tasks: Task[] | null;
+  settings: LoadedSettings;
   /** One of the files may not be read. That can change without a change of its date, so nothing that came of it is kept. */
   refused: boolean;
 }
-/** `null`: no task can be read. Then there are no checkpoints either: a step takes its state from its task. */
-function readStore(partial: PageError[]): Store | null {
+function readStore(partial: PageError[]): Store {
   const none = "Tasks and checkpoints are missing here.";
   const file = "tasks/settings.yaml";
-  let settings: ReturnType<ReturnType<typeof taskStore>["settings"]>;
+  const settings = taskStore().settings();
   try {
     statOf(at(file)); // the settings take one that they may not look at for none
-    settings = taskStore().settings();
   } catch (err) {
     partial.push({ name: `content/${file}`, reason: `${cantRead(file, err)} ${none}` });
-    return null;
+    return { tasks: null, settings, refused: true };
   }
-  const homes = missionHomes(settings.projects);
   try {
     entriesIn(at("tasks")); // the store takes a folder that it may not look into for an empty one
     // Named only where the folder is fine: else the folder is what is wrong.
@@ -129,10 +131,10 @@ function readStore(partial: PageError[]): Store | null {
     if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
     const all = taskStore().list(), broken = all.filter((t) => t.broken);
     for (const t of broken) partial.push({ name: `content/${t.path}`, reason: `${withoutPath(t.broken!)}. Which tasks belong to a mission, and when they changed, may be missing here.` });
-    return { tasks: all.filter((t) => !t.broken), homes, projectOf: projectResolver(settings), statuses: settings.statuses, refused: someRefused(all) };
+    return { tasks: all.filter((t) => !t.broken), settings, refused: someRefused(all) };
   } catch (err) {
     partial.push({ name: "content/tasks", reason: `${cantRead("tasks", err).replace("the file", "the folder")} ${none}` });
-    return null;
+    return { tasks: null, settings, refused: true };
   }
 }
 
@@ -164,10 +166,9 @@ function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[]
 
 /** `slugs`: every mission there is, so that a task that names one of them is not taken for its project's. */
 export function readAround(slugs: readonly string[], partial: PageError[]): AroundMissions {
-  const store = readStore(partial);
-  if (!store) return { tasksOf: () => [], streamsOf: () => [], projectOf: (m) => m.project, statuses: [] };
-  const byMission = tasksByMission(store.tasks, slugs, store.homes);
-  const streams = streamsByMission(readRoadmaps(store.refused, partial));
-  const linked = new Map([...store.homes].map(([key, slug]) => [slug, key]));
-  return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], projectOf: (m) => (m.project ? store.projectOf(m.project) ?? undefined : linked.get(m.slug)), statuses: store.statuses };
+  const { tasks, settings, refused } = readStore(partial), projectOf = missionProject(settings);
+  if (!tasks) return { tasksOf: () => [], streamsOf: () => [], projectOf, statuses: [] };
+  const byMission = tasksByMission(tasks, slugs, missionHomes(settings.projects));
+  const streams = streamsByMission(readRoadmaps(refused, partial));
+  return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], projectOf, statuses: settings.statuses };
 }

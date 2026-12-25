@@ -74,6 +74,19 @@ test("what is wrong with a job", async () => {
   assert.deepEqual([next(true), typeof next(false)], ["not scheduled", "object"], "no next run for a job that is held back");
 });
 
+test("the question before all jobs are paused goes with its button", async () => {
+  const { canAsk } = await import("../components/jobs/PauseAll");
+  const read = (paused: boolean | null, configError: string | null = null) => [{ paused, configError }, paused] as const;
+  assert.deepEqual([canAsk(null, undefined, false), canAsk(...read(false), false)], [true, true], "also a press before the first reading");
+  assert.deepEqual([canAsk(null, undefined, true), canAsk(...read(true), false), canAsk(...read(null), false), canAsk(...read(false, "x"), false)], [false, false, false, false], "a first reading that fails ends it, so a later one brings no old question");
+});
+
+test("a reason without a next step gets one", async () => {
+  const { answeredWith, withStep } = await import("../lib/pages/words");
+  assert.deepEqual(["The file is locked", answeredWith(500), "The disk is full. Free some space, then try again.", "If it doesn't come back in a minute, start Dodd again."].map(withStep),
+    ["The file is locked. Try again.", "The dashboard answered with an error (500). Try again.", "The disk is full. Free some space, then try again.", "If it doesn't come back in a minute, start Dodd again."]);
+});
+
 test("what came of a run, and what it took", () => {
   const run = (outcome: Parameters<typeof runStatus>[0]["outcome"], over = {}) => { const { kind, label } = runStatus({ outcome, degraded: false, lockBusy: false, ...over }); return `${kind} ${label}`; };
   assert.deepEqual([run("completed"), run("completed", { degraded: true }), run("failed"), run("interrupted"), run("refused"), run("running"), run("missed"), run("skipped"), run("skipped", { lockBusy: true })],

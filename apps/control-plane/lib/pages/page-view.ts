@@ -20,6 +20,8 @@ export interface PageError {
   reason: string;
   /** It is one record of the page's list, so it can be counted: "2 notes could not be read". */
   item?: boolean;
+  /** What the sentence above a list calls it together with others that are said the same: "3 session logs". Without it, its name. */
+  said?: string;
   /** It is about a roadmap, so checkpoints of missions may be missing, whatever it is named by. */
   roadmap?: boolean;
 }

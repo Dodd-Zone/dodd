@@ -178,6 +178,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
+      "@dodd/tasks/round-model": ["Round", "RoundDrafts", "awaitsReply", "countsOf", "draftOf", "isReady", "isRoundOpen", "nextOpen"], "@dodd/tasks/round-owner": ["readDrafts"], "@dodd/tasks/rounds": ["readRounds"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES", "TECHNICAL"], "@/lib/feedback-view": ["feedbackView"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
@@ -1243,7 +1244,7 @@ async function main() {
       for (const id of ["candidate:c-new", "candidate:c-held"]) {
         set();
         const q = await loadReviewQueue(), item = [...q.items, ...q.held].find((i) => i.id === id)!, accept = item.actions.find((a) => a.id === "accept")!;
-        assert.equal(accept.effect, on ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.", `${id}, ${name}`);
+        assert.equal(accept.effect, on ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once you approve it in Review.", `${id}, ${name}`);
         if (accept.first) assert.equal((await send(accept.first)).status, 200);
         const r = await send(reviewRequest(accept));
         assert.deepEqual([r.status, r.body.approved], [200, on], `${id}, ${name}`);

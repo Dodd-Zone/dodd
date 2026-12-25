@@ -335,7 +335,7 @@ job definitions it isn't allowed to look into.
 | `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). After an edit of a definition they go by the one the scheduler runs until the restart, as the list does. |
 | `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. `about` says what the run was (outcome, trigger, start, duration, exit code, cost, error) and `path` where its log file is. It goes by the run history, so a run is found also when the job's definition is broken or gone. |
 | `GET /api/jobs/record?id=<name>` | One job for the panel of System > Jobs: its row, its last 20 runs, since when it is on and the tokens of the last agent run. With `<tool>:<id>`, one schedule of `GET /api/jobs/outside`. |
-| `GET /api/jobs/outside` | Shown at the end of System > Jobs, too. What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
+| `GET /api/jobs/outside` | Shown at the end of System > Jobs, too. What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`; `whole` says that only a prompt is, and no schedule is missing. |
 
 The outside schedules come from the files the tools' own apps write, and only
 these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
@@ -378,8 +378,8 @@ A run's outcome is derived from its status and recorded reason (`runOutcome` in
 | `failed` | `failed` (exit code, timeout, spawn or cleanup error) | Once, at the next boot. |
 | `interrupted` | `failed` with `interrupted: …`: a scheduled run a lease-owning scheduler (the dashboard's or the supervised one) did not see through, whether a crash or kill (reconciled at the next start) or a stop that cut it short and cancelled it cleanly (graceful stop, Ctrl-C, `stop-running`, `dodd update`, on every platform), or a run its process left unfinished (settled when that process starts again). Also `cancelled during scheduler shutdown` from a scheduler without the lease (standalone `jobs start`) or a cancelled manual run. | The lease-owned kind is never re-run automatically; it counts as handled for its slot. Re-run it with Run now. A standalone cancellation is retried once at the next boot. |
 | `refused` | `failed` with `refused: …`: preparation refused before anything was spawned (an unresolved capability or prompt placeholder), or the run lock was busy (`refused: run lock busy`, see below) | Preparation: once, at the next boot. Lock busy: the slot is retried by the next sweep or boot. |
-| `missed` | `skipped` because jobs were paused at its fire, or its fire was settled as not run on resume, switch-on or a schedule change | No. |
-| `skipped` | `skipped` by plan (a biweekly off-week) | No. |
+| `missed` | `skipped` because jobs were paused at its fire, or its fire was settled as not run on resume or a schedule change | No. |
+| `skipped` | `skipped` by plan (a biweekly off-week), or the fire that had passed before the job, or its pack, was switched on | No. |
 | `running` | `running` | In flight. |
 
 A run that finds the run lock held by another process does not run. It leaves one

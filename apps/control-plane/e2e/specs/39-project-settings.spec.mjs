@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-settings-")));
@@ -240,11 +240,13 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   // Only once the save is sent: a reading of the page would say it before the press.
   await page.route("**/api/projects/ORBIT/settings", (route) => { put(ORBIT, read(ORBIT).replace("My words", "Words of an agent")); return route.continue(); }, { times: 1 });
   await press(page, "Save changes");
+  // The line can say it while the save is still on its way: the page's next reading may arrive before the save is done, and only then are the two buttons there.
+  await eventually(async () => assert.equal(await button(page, "Discard mine").count(), 1, "the save is done, and the bar asks"));
   await says(bar(page), /The description is now “Words of an agent”/);
   assert.match(read(ORBIT), /Words of an agent/);
   const theirs = form(page).locator("pre").getByText("Words of an agent");
   assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
-  await press(page, "Keep mine");
+  await keepMine(bar(page));
   await says(bar(page), /Saving replaces the description “Words of an agent”/);
   assert.deepEqual([await about.inputValue(), await theirs.isVisible()], ["My next words", true], "both stay until one is saved");
   await press(page, "Save changes");
@@ -573,4 +575,18 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove project" }).click();
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await page.getByText("The other one was removed. It is not known whether all of its 2 tasks moved to Docs site: look in Tasks for what is still under The other one or OTHER.").waitFor();
+
+  // Nobody answers any more, so it isn't known whether it was removed.
+  await page.unroute("**/api/tasks/settings");
+  put("content/tasks/settings.yaml", "projects:\n  - {key: LAST, name: The last one}\n");
+  await go(url("LAST"));
+  let sent = false;
+  await page.route("**/api/tasks/settings", (route) => {
+    sent ||= route.request().method() !== "GET";
+    return sent ? route.abort() : route.continue();
+  });
+  await remove.getByRole("button", { name: "Remove project" }).click();
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
+  assert.match(read("content/tasks/settings.yaml"), /LAST/);
 });

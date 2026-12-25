@@ -6,7 +6,7 @@ import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useLastView } from "@/components/page/use-last-view";
 import { setJobsPaused } from "@/lib/api-client";
 import type { JobsView } from "@/lib/pages/jobs";
-import { counted } from "@/lib/pages/words";
+import { counted, withStep } from "@/lib/pages/words";
 import { whyNot } from "@/components/page/away";
 
 interface Pause {
@@ -21,6 +21,9 @@ interface Pause {
   said: { tone: "info" | "error"; text: string; missed?: string[] } | null;
 }
 
+/** Whether the question can still be answered: while the jobs are read for the first time, and as long as they can be paused. */
+export const canAsk = (read: Pick<JobsView, "paused" | "configError"> | null, paused: boolean | null | undefined, failed: boolean): boolean => (read ? paused === false && !read.configError : !failed);
+
 /** The switch for all jobs of this scheduler. `onChanged` reads the page again. */
 export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pause {
   const read = useLastView<object>(view, {}) as JobsView | null;
@@ -31,9 +34,8 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
   // What the answer to the last change was, until the page has been read again.
   const [now, setNow] = useState<{ since: JobsView | null; paused: boolean } | null>(null);
   const paused = now && now.since === read ? now.paused : read?.paused;
-  const canPause = paused === false && !read?.configError;
-  // A question that has lost its button is over. Only hidden, it would ask again by itself once the file is repaired or the jobs are resumed.
-  if (asking && read && !canPause) setAsking(false);
+  // A question that has lost its button is over. Only hidden, it would ask again by itself once the page can be read, the file is repaired or the jobs are resumed.
+  if (asking && !canAsk(read, paused, failed)) setAsking(false);
 
   async function change(to: boolean) {
     setBusy(true);
@@ -45,7 +47,7 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
       if (!is && skipped.length) setSaid({ tone: "info", text: `Resumed. Missed runs that will not be made up: ${counted(skipped.length, "job")}`, missed: skipped });
       onChanged();
     } catch (err) {
-      setSaid({ tone: "error", text: `The jobs could not be ${to ? "paused" : "resumed"}. ${whyNot(err)}` });
+      setSaid({ tone: "error", text: `The jobs could not be ${to ? "paused" : "resumed"}. ${withStep(whyNot(err))}` });
     } finally {
       setBusy(false);
     }
@@ -58,7 +60,7 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
       {paused ? "Resume all jobs" : "Pause all jobs"}
     </Button>
   );
-  return { button, asking: asking && canPause, setAsking, busy, said, pauseAll: () => void change(true) };
+  return { button, asking: asking && read !== null && canAsk(read, paused, failed), setAsking, busy, said, pauseAll: () => void change(true) };
 }
 
 /** Above the rows: the question before a pause, and what came of the last change. `on`: how many jobs start here by themselves. */

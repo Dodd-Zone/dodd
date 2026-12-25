@@ -191,12 +191,13 @@ const isMissing = (dir: string) => {
   }
 };
 
-/** Every session of Claude Code and Codex once, as the list has it, for the Feed. `unread`: the tools with something that can't be read.
- *  A further folder that is only missing is not among it: the Sessions page and Providers say that. */
+/** Every session of Claude Code and Codex once, as the list has it, for the Feed. `unread`: the tools with something that can't be read,
+ *  `slow`: those whose folder took too long, which says nothing about its files. A further folder that is only missing is not among it: the Sessions page and Providers say that. */
 export async function everySession() {
   const all = await trees(false, FEED_MS);
-  const lacks = (t: SessionTree) => (t.failed ? !t.home || !isMissing(t.home) : t.unreadable + t.broken > 0);
-  return { rows: [...newestCopies(all).sessions.values()].map(({ tree, of }) => ({ tool: tree.tool, ...of })), unread: new Set(all.filter(lacks).map((t) => t.tool)) };
+  const lacks = (t: SessionTree) => (t.failed ? !t.slow && (!t.home || !isMissing(t.home)) : t.unreadable + t.broken > 0);
+  const tools = (which: (t: SessionTree) => boolean) => new Set(all.filter(which).map((t) => t.tool));
+  return { rows: [...newestCopies(all).sessions.values()].map(({ tree, of }) => ({ tool: tree.tool, ...of })), unread: tools(lacks), slow: tools((t) => t.slow) };
 }
 
 /** What the other sessions say of one: who started it (`parent`, an address), whom it started, and how long it was worked on.
@@ -217,7 +218,9 @@ export async function sessionFamily(id: string, parent: string | null, found: bo
   const self = parent ? subagent(id) : undefined;
   return {
     /** A folder of its tool (of any, where the session is not found) can't be read, so what is not here may be there. */
-    unread: mine.some((t) => t.failed || !t.home || t.unreadable > 0),
+    unread: mine.some((t) => (t.failed && !t.slow) || !t.home || t.unreadable > 0),
+    /** Reading one took too long: its sessions are the ones of the last time, if there was one. */
+    slow: mine.some((t) => t.slow),
     /** The file of another session holds nothing that can be read. Its name still says which one it is, so it hides no session, only whose it was. */
     broken: mine.some((t) => t.broken > 0),
     subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),
@@ -315,5 +318,8 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
 
   const { searched, of, ...list } = answer?.list ?? page(NO_INDEX);
   const reason = index.reason() ?? (terms.length ? null : "Type a letter or a number to search for.");
-  return { ...list, sources, search: query.q ? { searched, of, building: index.building(), reason } : null };
+  const building = index.building();
+  // Another Node or other words help there, and what is being prepared goes on by itself.
+  const retry = index.possible() && terms.length > 0 && !(building && !reason);
+  return { ...list, sources, search: query.q ? { searched, of, building, reason, retry } : null };
 }

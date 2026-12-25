@@ -5,6 +5,12 @@ import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
+/** What was thrown or given as a failure, as text: the code of a pack can throw or return anything, and what it says must not take the page down. */
+export function messageOf(err: unknown): string {
+  const said = typeof err === "string" ? err : (err as { message?: unknown } | null | undefined)?.message;
+  return typeof said === "string" && said.trim() ? said : "It failed without saying why.";
+}
+
 export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(err) ?? "");
 
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
@@ -66,6 +72,11 @@ const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: "Close what
 
 /** Why a file could not be written, and what to do, for the page. The whole message goes into the log. `done`: "moved to the trash". */
 export function cantWrite(what: string, err: unknown, done = "written"): string {
+  // Also where Dodd may not write beside the queue: its lock waits for that to pass (packages/lessons/src/queue-state.mjs).
+  if (inTurn(err)) {
+    const lock = /\.dodd[\\/][^;]*\.lock/.exec((err as Error).message)?.[0].replaceAll("\\", "/");
+    return `${what} can't be ${done} now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to${lock ? `, and that no interrupted change left ${lock} there` : ""}.`;
+  }
   const code = ofSystem(err) ? codeOf(err)! : "";
   const why = Object.hasOwn(STOPPED, code) ? `, because ${STOPPED[code]}` : "";
   const todo = TO_DO[code] ?? "Try again.";
@@ -74,11 +85,13 @@ export function cantWrite(what: string, err: unknown, done = "written"): string 
 
 /** SQLite's own words, "unable to open database file": the stores take turns by a small database in .dodd/run. */
 const ofLock = (err: unknown) => codeOf(err) === "ERR_SQLITE_ERROR";
+/** The queues of ideas and lessons take turns by a file beside them. */
+const inTurn = (err: unknown) => codeOf(err) === "QUEUE_LOCKED";
 /** Not the file itself was refused: the number of a new task or the turn to write is kept in .dodd. */
 const inState = (err: unknown) => /[\\/]\.dodd[\\/](?!.*[\\/]content[\\/])/.test(String((err as NodeJS.ErrnoException).path ?? ""));
 
-/** The same where a store has words of its own: only what the system or SQLite refused is said anew, because the one names a path and the other its database. */
-export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) || ofLock(err) ? cantWrite(what, err, done) : (err as Error).message);
+/** The same where a store has words of its own: only what the system, SQLite or a queue's lock refused is said anew, because they name a path or the database. */
+export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) || ofLock(err) || inTurn(err) ? cantWrite(what, err, done) : (err as Error).message);
 
 /** `file`: its place in content/. */
 export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;

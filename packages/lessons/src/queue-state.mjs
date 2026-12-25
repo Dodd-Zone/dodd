@@ -21,6 +21,26 @@ export function readQueueState(file, version, defaults) {
   return { ...defaults(), ...q };
 }
 
+/**
+ * Writes who holds the lock that was just made. One that can't be filled, on a full disk, is taken away again: left there it
+ * would lock the queue until somebody deletes it by hand. Only this very file: by then the name can be another writer's.
+ */
+function fillLock(fd, lock, holder) {
+  let mine, refused;
+  try {
+    mine = fs.fstatSync(fd, { bigint: true });
+    fs.writeFileSync(fd, holder);
+  } catch (e) { refused = e; }
+  // The last of it can be refused here, too.
+  try { fs.closeSync(fd); } catch (e) { refused ??= e; }
+  if (!refused) return;
+  try {
+    const there = fs.lstatSync(lock, { bigint: true });
+    if (mine && there.ino === mine.ino && there.dev === mine.dev) fs.unlinkSync(lock);
+  } catch { /* what was refused first is the error to say */ }
+  throw refused;
+}
+
 export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const lock = `${file}.lock`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -28,10 +48,9 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const until = Date.now() + waitMs;
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
-    try {
-      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token }), { flag: "wx" });
-      break;
-    } catch (e) {
+    let fd;
+    try { fd = fs.openSync(lock, "wx"); }
+    catch (e) {
       // Windows reports a lock file that another writer is deleting as EPERM or EACCES
       // ("delete pending"), not EEXIST: that is also "someone holds it", so wait.
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
@@ -40,7 +59,11 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
       // between competing automatic stale-lock removals.
       if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`), { code: "QUEUE_LOCKED" });
       Atomics.wait(sleeper, 0, 0, 25);
+      continue;
     }
+    // What is refused from here on is no other writer: it is said, not waited for.
+    fillLock(fd, lock, JSON.stringify({ pid: process.pid, token }));
+    break;
   }
   try { return fn(); }
   finally {

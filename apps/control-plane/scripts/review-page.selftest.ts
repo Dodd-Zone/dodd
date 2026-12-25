@@ -30,6 +30,7 @@ async function main() {
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { seedReview, writeLesson, writeSkill, fileOf, put } = await import("../e2e/fixtures/review.mjs");
   await seedReview(workspace);
+  (await import("../e2e/fixtures/rounds.mjs")).addRound(workspace);
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadOpenedItem, reviewRows } = await import("../lib/pages/review");
   const { barOf, followed, lookUp, NOT_POSTED, outcomeOf, readPosting, requestOf, sendDecision, unshown } = await import("../lib/review-decision");
@@ -75,7 +76,7 @@ async function main() {
         }
       }
       assert.deepEqual([...seen].sort(), item.actions.map((a) => a.id).sort(), `${item.id}: every action can be reached`);
-      assert.equal(barOf(item, [], { target: null, posting: null }).choices.filter((c) => c.tone === "primary").length, isCounted(item) && !item.actions.find((a) => a.primary)?.needs.includes("target") ? 1 : 0, `${item.id}: one main choice, and none where it can only be closed`);
+      assert.equal(barOf(item, [], { target: null, posting: null }).choices.filter((c) => c.tone === "primary").length, isCounted(item) && !item.page && !item.actions.find((a) => a.primary)?.needs.includes("target") ? 1 : 0, `${item.id}: one main choice, and none where it can only be closed`);
     }
   });
 

@@ -25,7 +25,8 @@ export interface OutsideSchedule {
 /** GET /api/jobs/outside. `unreadable`: something couldn't be read (`reason` says what); `schedules` then holds
  *  what could. `none`: the tool has no schedule here. */
 export interface OutsideSchedules {
-  tools: { tool: OutsideTool; state: "ok" | "none" | "unreadable"; reason: string | null; schedules: OutsideSchedule[] }[];
+  /** `whole`: unreadable is only a prompt, and every schedule is here. */
+  tools: { tool: OutsideTool; state: "ok" | "none" | "unreadable"; whole?: boolean; reason: string | null; schedules: OutsideSchedule[] }[];
 }
 
 /** GET /api/jobs/facts, by job name. A count with anything in `unread` may be short. */

@@ -6,7 +6,7 @@ import type { SessionAgentId } from "@/lib/session-agents";
 import { answeredWith } from "@/lib/pages/words";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
-export type { TaskMove, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
+export type { TaskMove, TaskNotMoved, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
 export interface ApiIssue {
   field: string;
@@ -74,7 +74,7 @@ export function getTaskUsage(): Promise<TaskUsage> {
 }
 
 /** Pages save through components/tasks/settings/save-settings.ts, which asks before comments are lost. */
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments?: boolean): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; readAt: string }> {
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments?: boolean): Promise<{ settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; unlisted?: string; readAt: string }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap, dropComments }) });
 }
 

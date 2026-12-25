@@ -1,33 +1,35 @@
 'use client';
-import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react';
+import { useId, type ComponentPropsWithRef, type ReactElement, type ReactNode } from 'react';
 import { ids, useField, useGroupError } from '../field/Field.tsx';
 import { ownPresses } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import { textOr } from '../text.ts';
-import { Options, type OptionsProps } from './Options.tsx';
+import { choiceLabel, Options, type Option, type OptionsProps } from './Options.tsx';
 
-export interface CheckboxProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'size' | 'children'> {
+export interface CheckboxProps extends Pick<Option, 'tag' | 'more'>, Omit<ComponentPropsWithRef<'input'>, 'type' | 'size' | 'children'> {
   /** What is ticked; the checkbox's name. */
   label: string;
 }
 
 /** Checkbox with its label. `className` goes to the label around both, every other prop to the `<input>`. Style it with `choice.css`. */
-export function Checkbox({ label, className, ...rest }: CheckboxProps): ReactElement {
+export function Checkbox({ label, tag, more, className, ...rest }: CheckboxProps): ReactElement {
   const error = useGroupError();
+  const said = choiceLabel(useId(), textOr(label, 'Unnamed'), { tag, more });
   return (
     <label className={className ? `dodd-choice ${className}` : 'dodd-choice'} {...ownPresses}>
       <span data-part="box">
         <input
+          {...said.names}
           {...rest}
           type="checkbox"
           className="dodd-focus"
           data-part="control"
           aria-invalid={rest['aria-invalid'] ?? (error ? true : undefined)}
-          aria-describedby={ids(rest['aria-describedby'], error)}
+          aria-describedby={ids(said.names['aria-describedby'], rest['aria-describedby'], error)}
         />
         <Icon name="check" />
       </span>
-      <span data-part="label" dir="auto">{textOr(label, 'Unnamed')}</span>
+      {said.label}
     </label>
   );
 }

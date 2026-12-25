@@ -116,6 +116,8 @@ flow("session.transcript", { server: "empty" }, async ({ page, phone, go }) => {
   await link(page, "ATLAS-142").waitFor();
   await expectNotClipped(page);
   await expectAccessible(page);
+  await page.getByRole("region", { name: `Transcript of ${NEWEST}`, exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: NEWEST, exact: true }).count() + await page.getByRole("complementary", { name: NEWEST, exact: true }).count() + await page.getByRole("dialog", { name: NEWEST, exact: true }).count(), 1, "one region of that name: the panel");
   if (phone) {
     await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-transcript" });
     await messages(page).locator("[data-part='entry']").last().scrollIntoViewIfNeeded();

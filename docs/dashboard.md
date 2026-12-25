@@ -173,8 +173,10 @@ The look is Carbon, the v0.50 design system.
   it can be read and used without the dashboard's styles. It says to copy the details before you restart Dodd.
 - **While Dodd isn't answering**, the open page stays. A press on a link, Refresh or Retry brings the message "Dodd isn't answering. If it
   doesn't come back in a minute, start Dodd again.", with **Retry**; where something is typed and not saved, it says that this is still here. Dodd is asked
-  every 3 seconds. When it is back, the message goes, and the page that was asked for opens; where somebody has begun to write meanwhile, that page
-  stays instead. During an update or a restart from Versions and updates the message says that. An error page keeps its details, too, and asks again
+  every 3 seconds. When it is back, the message goes, and the page that was asked for opens; where somebody has begun to write meanwhile, or has
+  written on after "Discard changes" or answered a later question with "Keep editing", that page stays instead. A record that was opened meanwhile is read then, too. A dashboard that only takes longer than 3 seconds is "slow to answer" for the
+  first minute. During an update or a restart from Versions and updates the message says that, for a restart up to two minutes after that page was
+  left. If another build of Dodd answers while something typed is not saved, the page says that it loads again once that is saved or closed. An error page keeps its details, too, and asks again
   only when Retry or "Go to Overview" is pressed. The sentence is in `components/page/away.ts`, the waiting in `components/page/page-asks.ts`.
 - **An unknown address** is named in one sentence with a link to Overview (`app/not-found.tsx`). `/work`, `/knowledge` and `/overview` open
   what the menu opens under these names.
@@ -360,7 +362,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/record?id=`, `GET /library/picture?id=` | One document, and a picture beside it ([library.md](dashboard/library.md)). |
-| `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
+| `GET /library/events` | An event stream: one message, at most every two seconds, after a document or the task settings changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
 **Reports**
@@ -410,7 +412,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
 | `GET /tasks/usage` | How the tasks use the settings: `statuses` and `priorities` (tasks per id, 0 included, open and closed), `unknownStatuses`, `unknownPriorities`, `unknownProjects` (`{label, open, total}`: labels that are no project), `withoutProject`, `broken` (task files that can't be read, in no other number) and `unread` (`{source, reason}`). See `docs/tasks-and-mcp.md`. |
 | `GET /tasks/settings` | The task settings (with the file's `mtime` and the registered projects' `identityRevision`) and the folders a project can link to. |
-| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. Answers `moved` (tasks), `movedBy` (`{kind, from, to, count}` per status, priority and project move) and `notMoved` (`{id, reason, moves: [{kind, from, to}]}`: a save with the same `remap` moves them). A damaged `settings.yaml` is refused (400). 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
+| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. Answers `moved` (tasks), `movedBy` (`{kind, from, to, count}` per status, priority and project move) and `notMoved` (`{id, reason, moves: [{kind, from, to}]}`: a save with the same `remap` moves them). `unlisted` says why the tasks could not be listed after the save: it is saved, and `notMoved` is not known. A damaged `settings.yaml` is refused (400). 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
 | `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy of "Branding" in [project.md](dashboard/project.md). |
 | `PUT /projects/<KEY>` | Edit a project manifest's core metadata in place: `{patch, ifRevision}` (`name`, `status`, `kind`, `purpose`, `aliases`, `branding`, `ui.defaultTab`; `null` removes an optional field). Comments, untouched lines, a byte-order mark and the line ending survive; an `aliases` list that only grows is appended to in place. Only this project's file is written: another project's invalid file does not block the save and is named in `warnings`, but a new name or alias is refused (409, `reason: unreadable-identity`) while such a file's key cannot be read, and keys and aliases that can be read still count for the shadow check (`reason: shadow`). 409 `reason: stale` when the file changed since `ifRevision`, 422 `invalid`, 404 unknown key, 503 `busy` while another writer holds the lock. |
 | `POST /tasks/projects` | Add a project: `{key, name, description?, link?, color?, dir?, dirs?}`. |

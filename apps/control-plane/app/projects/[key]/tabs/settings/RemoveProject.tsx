@@ -10,7 +10,7 @@ import { toast } from "@/components/shell/ToastHost";
 import { saveSettings } from "@/components/tasks/settings/save-settings";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted } from "@/lib/pages/words";
-import { typedFor } from "./form";
+import { removedUnsure, typedFor } from "./form";
 import type { Removal } from ".";
 
 const NOWHERE = { value: "", label: "No project" };
@@ -49,14 +49,16 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       // "" clears the label, also when this save finishes one that was cut short.
       const names = Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal?.key ?? ""]));
       sent = true;
-      const { moved, notMoved } = await saveSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
+      const { moved, notMoved, unlisted } = await saveSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
       // A save goes through also when a task could not be moved: the answer names it.
-      if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
+      if (unlisted) toast(removedUnsure({ key, name }, tasks, goal?.name), { tone: "error" });
+      else if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
       else toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
       left();
     } catch (err) {
       if (await gone()) {
-        toast(`${name} was removed.${tasks && goal ? ` It is not known whether ${tasks === 1 ? "its task" : `all of its ${tasks} tasks`} moved to ${goal.name}: look in Tasks for what is still under ${name} or ${key}.` : ""}`, tasks && goal ? { tone: "error" } : undefined);
+        if (tasks) toast(removedUnsure({ key, name }, tasks, goal?.name), { tone: "error" });
+        else toast(`${name} was removed.`);
         return left();
       }
       setError(sent && err instanceof TypeError ? notKnown("It isn't known whether the project was removed.", "Then look in Projects.") : `The project was not removed. ${whyNot(err)}`);

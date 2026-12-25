@@ -236,6 +236,41 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
 });
 
+test("Enter on Save in the moment in which a conflict comes doesn't answer it with Keep mine", async (t) => {
+  const { React: { createElement: h }, act, open } = await parts;
+  const { SaveBar } = await import("@dodd/ui");
+  const form = await open();
+  let kept = 0;
+  const show = (state: "dirty" | "conflict") => form.draw(h(SaveBar, { state, onSave: () => {}, onDiscard: () => {}, onKeep: () => { kept += 1; } }));
+  // The clock stands still, so that a slow machine doesn't make the first press a late one.
+  let now = Math.ceil(performance.now());
+  t.mock.method(performance, "now", () => now);
+  /** Enter, as the browser hands it on: a click without a pointer, with the time of the press. jsdom counts it from another beginning than the page. */
+  const enter = () => act(() => {
+    const click = new page.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 });
+    Object.defineProperty(click, "timeStamp", { value: now });
+    button("Keep mine")!.dispatchEvent(click);
+  });
+  await show("dirty");
+  await act(() => button("Save")!.focus());
+  await show("conflict");
+  assert.ok(document.activeElement === button("Keep mine"), "it is the same button, and has the focus");
+  await enter();
+  assert.equal(kept, 0, "the press was meant for Save");
+  now += 499;
+  await enter();
+  assert.equal(kept, 0, "nor one within half a second");
+  now += 1;
+  await enter();
+  assert.equal(kept, 1, "a later one counts");
+  // Where the focus was somewhere else, whoever presses it has gone there.
+  await show("dirty");
+  await act(() => (document.activeElement as HTMLElement).blur());
+  await show("conflict");
+  await enter();
+  assert.equal(kept, 2);
+});
+
 test("Discard goes back to what was thrown away, also a choice, and never to a field that can only be read", async () => {
   const { React: { createElement: h }, act, open } = await parts;
   const { Field, SaveBar, Select, TextField } = await import("@dodd/ui");
@@ -296,6 +331,18 @@ test("Discard passes by a field and a button that lost nothing, and goes from a 
   isField(await after("name", "Beacon", remove), "Name");
   for (const last of [() => null, remove]) assert.match((await after("logo", "data:image/png;base64,AA==", last)).textContent!, /^Browse/);
   isField(await after("rows", "b", remove), "Row a");
+  // The field that had the focus is thrown away; later something else is, after a press on an empty place: the old place counts no more.
+  await form.draw(h(Form, { key: "two" }));
+  await act(() => put("rows", "a,b,c"));
+  await focus(field("Row c")!);
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Row b");
+  await act(() => put("name", "Beacon"));
+  await act(() => (document.activeElement as HTMLElement).blur());
+  await focus(button("Discard")!);
+  await press("Discard");
+  isField(document.activeElement!, "Name");
 });
 
 test("Task settings: a second list that changes elsewhere doesn't hide that Save also replaces the first", async () => {

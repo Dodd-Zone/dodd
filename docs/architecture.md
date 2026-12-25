@@ -328,6 +328,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
 | `decisions/Q-*.json` | Questions in the decisions queue. | No. |
+| `decisions/R-*.json` | Rounds of questions with what was sent; `R-*.draft.json` holds what is typed and not sent. | No. |
 | `triage-unfinished.json` | The tasks made from a note that could not leave the inbox yet. An entry goes when the note is processed and has left; one of a note that left another way stays. | Yes. Processing such a note again then makes its tasks a second time. |
 | `sessions/dismissed/<id>` | Sessions you dismissed. | No, or they come back as untracked. |
 | `tasks/ids/` | Reserved task ids. | No. A deleted id could be issued again. |
@@ -375,7 +376,8 @@ repeated reads cheap.
   them.
 - **Read ahead after a start** (`lib/data/read-ahead.ts`, not in `next dev`): the
   documents of the lists, then what Health needs, the tasks, the notes whole and
-  their links. In short pieces while no page is waited for.
+  their links. In short pieces while no page is waited for; only the task list is
+  read in one piece, as a page would read it.
 - **GitHub Inbound**: stale-while-revalidate.
   - Fresh results are kept for 60 seconds.
   - After that the last result is served at once and refreshed in the background.

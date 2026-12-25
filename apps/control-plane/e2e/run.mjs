@@ -181,8 +181,8 @@ try {
     console.log("e2e: --serve-only: Ctrl-C stops the servers and removes the workspaces");
     await new Promise(() => {});
   }
-  // E2E_RW_WS: the write workspace, for a spec that must shape state no page can (a restore request).
-  const env = { ...process.env, E2E_RO: bases.ro, E2E_RW: bases.rw, E2E_EMPTY: bases.empty, E2E_RW_WS: made[1].ws, E2E_OUT: out };
+  // E2E_RW_WS and E2E_EMPTY_WS: those workspaces, for a spec that must shape state no page can (a restore request, a skill).
+  const env = { ...process.env, E2E_RO: bases.ro, E2E_RW: bases.rw, E2E_EMPTY: bases.empty, E2E_RW_WS: made[1].ws, E2E_EMPTY_WS: made[2].ws, E2E_OUT: out };
   const roPool = [bases.ro, bases.ro2, bases.ro3].filter(Boolean);
   if (roPool.length > 1) env.E2E_RO_POOL = JSON.stringify(roPool);
   if (bases.rw2) env.E2E_RW_ALT = bases.rw2;

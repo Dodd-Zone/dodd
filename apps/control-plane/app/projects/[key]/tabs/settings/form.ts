@@ -57,6 +57,10 @@ export function saveOf(form: ProjectSettingsForm, { alias, logo, defaultTab, ...
   };
 }
 
+/** After "Remove project", when nobody could look whether its tasks moved. `tasks`: as many as the page knew; `to`: where they were to go. */
+export const removedUnsure = ({ key, name }: { key: string; name: string }, tasks: number, to = "no project"): string =>
+  `${name} was removed. It is not known whether ${tasks > 1 ? `all of its ${tasks} tasks` : tasks ? "its task" : "every task under it"} moved to ${to}: look in Tasks for what is still under ${name} or ${key}.`;
+
 const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 
 /** Why a save was refused: at the fields it names, and in words for the Save bar. */
