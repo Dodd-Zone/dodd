@@ -668,8 +668,10 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
   question: ["Question", "Questions"], round: ["Questions", "Rounds of questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
-/** The same as a choice of a filter, where "Questions" beside "Question" would say too little. */
-export const kindChoice = (kind: ReviewKind) => (kind === "round" ? "Round of questions" : KIND_NAMES[kind][0]);
+/** The kinds as the choices of a filter. One question and a round of them are both questions to whoever looks for them, so one choice finds both. */
+export const KIND_CHOICES: readonly { value: ReviewKind; label: string }[] = REVIEW_KINDS.filter((kind) => kind !== "round").map((value) => ({ value, label: KIND_NAMES[value][value === "question" ? 1 : 0] }));
+/** The choices that find an item of this kind. A round answers to its own name too: a link may still say `?kind=round`. */
+export const choicesOf = (kind: WaitingKind): readonly WaitingKind[] => (kind === "round" ? ["question", "round"] : [kind]);
 /** What stands before the name of whoever it comes from. */
 /** The text of a question is what the agent wrote beside it, not what is asked: that is the title. */
 export const textTitle = (kind: ReviewKind, asked: string) => (kind === "question" ? "Context from the agent" : asked);

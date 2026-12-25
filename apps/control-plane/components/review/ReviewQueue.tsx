@@ -18,7 +18,7 @@ import { choose, search, several, type ListFields } from "@/lib/pages/list-spec"
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
 import type { RecentDecisions } from "@/lib/pages/review-history";
 import { isGone } from "@/lib/review-decision";
-import { COUNTED, countOver, KIND_NAMES, kindChoice, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
+import { COUNTED, choicesOf, countOver, KIND_CHOICES, KIND_NAMES, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 import { forgetTyped, typedNames } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
@@ -34,13 +34,13 @@ const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> 
   held: { label: "Held back", level: 2 },
 };
 const ORDER = Object.keys(GROUPS) as ReviewGroup[];
-const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: kindChoice(value) })), { value: "owner", label: "Your step" }];
+const KINDS: { value: WaitingKind; label: string }[] = [...KIND_CHOICES, { value: "owner", label: "Your step" }];
 const counted = (r: ReviewRow) => COUNTED.includes(r.group);
 
 const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project) ?? NONE;
 const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
   q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.note, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
-  kind: several("Kind", KINDS, (r) => r.item?.kind ?? "owner"),
+  kind: several("Kind", KINDS, (r) => choicesOf(r.item?.kind ?? "owner")),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
