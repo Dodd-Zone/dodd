@@ -29,7 +29,7 @@ import { parseSessionPath } from "@dodd/lessons/session-roots";
 import { TaskValidationError } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { instanceOf, proposalsRepo, runGh, scanText } from "@/lib/data/proposals";
-import { ofSystem, writeError } from "@/lib/data/read-error";
+import { ofSystem, why, writeError } from "@/lib/data/read-error";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { taskStore } from "@/lib/data/tasks";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
@@ -64,8 +64,9 @@ async function decide(req: Request) {
   try {
     item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
   } catch (err) {
-    // Said in words: an answer without them would leave open whether something was decided.
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    // Said in words: an answer without them would leave open whether something was decided. A damaged list has words of its own on the page (lib/review-decision.ts).
+    log.error("the ideas could not be read", { cid, error: (err as Error).message });
+    return NextResponse.json({ error: ofSystem(err) ? `The list of ideas can't be read: ${why(err)}. Check .dodd/proposals/queue.json, then try again.` : (err as Error).message }, { status: 500 });
   }
   let expected: string | undefined, expectedInto: string | undefined, expectedSent: string | undefined, expectedText: string | undefined;
   try {
@@ -84,6 +85,7 @@ async function decide(req: Request) {
   if (!open) return NextResponse.json({ error: `already ${item.status}`, ...decidedAt(item.decided) }, { status: 409 });
   const title = str(body.title);
   const summary = str(body.summary);
+  let made: string | undefined;
   try {
     switch (body.action) {
       case "preview": {
@@ -115,12 +117,16 @@ async function decide(req: Request) {
         try {
           // Made in the queue's lock, from the idea as it is stored then: one task, with the text that was checked.
           const decided = proposalToTask(WORKSPACE_ROOT, cid, (item) => {
+            // Made by a try that could not write the list: no second one.
+            const source = `proposal:${cid}`.slice(0, 200);
+            made = taskStore().list().find((task) => task.source === source)?.id;
+            if (made) return made;
             // The task's project: the session's mission, else "dodd" (an idea from outside a
             // session folder).
             const mission = parseSessionPath(item.source.path)?.parent.slug ?? /^missions\/([^/]+)\//.exec(item.source.path)?.[1];
             const sources = [item.source, ...(item.mentions ?? [])].map((m) => `- [[${m.path.replace(/\.md$/i, "")}]]`).join("\n");
-            return taskStore().create(
-              { title: (title ?? item.draft.title).slice(0, 200), project: (mission ?? "dodd").slice(0, 120), source: `proposal:${cid}`.slice(0, 200) },
+            return made = taskStore().create(
+              { title: (title ?? item.draft.title).slice(0, 200), project: (mission ?? "dodd").slice(0, 120), source },
               `An improvement idea from a session (layer: ${item.draft.layer}).\n\n${summary ?? item.draft.summary}\n\nRaised in:\n${sources}\n`,
             ).id;
           }, { expected });
@@ -154,6 +160,7 @@ async function decide(req: Request) {
     // The system's own words name a path, which can hold any of these.
     if (!ofSystem(err) && /^no proposal|already|required|must be at most|cannot|no core repo|has no token for it/.test(msg)) return NextResponse.json({ error: msg }, { status: 400 });
     log.error("an idea could not be decided", { cid, action: String(body.action), error: msg });
+    if (made && (ofSystem(err) || ofIdeas(err))) return NextResponse.json({ error: `The task ${made} is made, but ${writeError("the list of ideas", err).replace(/\.$/, "")}: no second task is made.` }, { status: 500 });
     return NextResponse.json({ error: writeError(body.action === "task" && !ofIdeas(err) ? "The task's file" : "The list of ideas", err) }, { status: 500 });
   }
 }

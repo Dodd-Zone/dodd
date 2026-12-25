@@ -11,12 +11,18 @@
 import { NextResponse } from "next/server";
 import { InboxNoteNotFoundError, TaskValidationError, triageNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
-import { writeError } from "@/lib/data/read-error";
+import { cantRead, ofSystem, writeError } from "@/lib/data/read-error";
 import { processingCounts, taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("inbox");
+
+/** The note itself could not be opened. Everything that is written goes to a file with another name, and is moved. */
+const isNote = (err: unknown, id: string) => {
+  const { path: at = "", syscall } = err as NodeJS.ErrnoException;
+  return (syscall === "open" || syscall === "read") && at.replaceAll("\\", "/").endsWith(`/${id}`);
+};
 
 export async function POST(req: Request) {
   let body: { noteId?: unknown; tasks?: unknown; reason?: unknown };
@@ -40,6 +46,7 @@ export async function POST(req: Request) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("triage failed", { error: (e as Error).message });
+    if (ofSystem(e) && isNote(e, body.noteId)) return NextResponse.json({ error: cantRead(body.noteId, e) }, { status: 500 });
     return NextResponse.json({ error: inputs.length ? writeError("The task's file", e) : writeError("The note's file", e, "archived") }, { status: 500 });
   }
 }

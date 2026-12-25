@@ -145,38 +145,66 @@ test("a task made from a note, a session or an idea that can't be written says s
   });
   assert.deepEqual([files(), fs.readFileSync(at(queue), "utf8")], before);
 
+  // What can't be read is not called unwritten.
+  const { readFileSync } = fs;
+  fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...how: []) => {
+    if (/queue\.json$|b-note\.md$/.test(String(file))) throw Object.assign(new Error(`EACCES: permission denied, open '${String(file)}'`), { code: "EACCES", syscall: "open", path: String(file) });
+    return readFileSync(file, ...how);
+  }) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" })], [
+      [500, "The list of ideas can't be read: the system says EACCES. Check .dodd/proposals/queue.json, then try again."],
+      ...Array(2).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
+    ]);
+  } finally {
+    fs.readFileSync = readFileSync;
+    syncBuiltinESMExports();
+  }
+
   // Words of a store's own stay as they are.
   assert.deepEqual(await idea("merge"), [400, "into (a proposal cid) is required"]);
   assert.equal((await from({ action: "link", taskId: "T-9999" }))[0], 404);
+
+  // The task is there, and only the list was refused: that is said, and the second try makes no second task.
+  const [status, words] = await refused("ENOSPC", () => idea("task"), ".tmp", ".dodd/proposals");
+  const made = /^The task (T-\d+) is made, but the list of ideas can't be written now, because the disk is full\. Free some space, then try again: no second task is made\.$/.exec(words)?.[1];
+  assert.ok(status === 500 && made, words);
+  const again = await (await proposals.POST(req({ action: "task", cid: "p-one" }))).json();
+  assert.deepEqual([again.status, again.outcome.ref, files().filter((name) => name.includes("cache-the-brief")).length], ["task", made, 1]);
+  // The other ways work the second time, too.
+  assert.equal((await note({ tasks: [{ title: "From the note" }] }))[0], 200);
+  assert.equal((await from({ action: "create", title: "From the session" }))[0], 200);
+  assert.deepEqual(["from-the-note", "from-the-session"].map((words) => files().filter((name) => name.includes(words)).length), [1, 1]);
 });
 
 test("a task and its comments go to the trash and back together, whichever of the two is refused", async () => {
   const { openTaskStore } = await import("@dodd/tasks");
   const store = openTaskStore({ contentDir: at("content"), stateDir: at(".dodd") });
-  const [file, comments] = ["T-0009-there.md", "comments/T-0009.jsonl"];
+  const [file, comments] = ["T-0090-there.md", "comments/T-0090.jsonl"];
   const where = () => ["tasks", ".trash/tasks"].map((dir) => [file, comments].map((f) => { try { return fs.readFileSync(at(`content/${dir}/${f}`), "utf8"); } catch { return null; } }));
-  const [body, one, two] = [task(1).replace("T-0001", "T-0009"), '{"id":"c1","body":"One"}\n', '{"id":"c2","body":"Two"}\n'];
+  const [body, one, two] = [task(1).replace("T-0001", "T-0090"), '{"id":"c1","body":"One"}\n', '{"id":"c2","body":"Two"}\n'];
   put(`content/tasks/${file}`, body);
   put(`content/tasks/${comments}`, one);
   const [here, trashed] = [[[body, one], [null, null]], [[null, null], [body, one]]];
   for (const only of [file, comments]) {
-    await refused("EBUSY", async () => assert.throws(() => store.trash("T-0009"), { code: "EBUSY" }), only);
+    await refused("EBUSY", async () => assert.throws(() => store.trash("T-0090"), { code: "EBUSY" }), only);
     assert.deepEqual(where(), here, `deleted, ${only} refused`);
   }
-  store.trash("T-0009");
+  store.trash("T-0090");
   assert.deepEqual(where(), trashed);
   for (const only of [file, comments]) {
-    await refused("EBUSY", async () => assert.throws(() => store.restore("T-0009"), { code: "EBUSY" }), only);
+    await refused("EBUSY", async () => assert.throws(() => store.restore("T-0090"), { code: "EBUSY" }), only);
     assert.deepEqual(where(), trashed, `restored, ${only} refused`);
   }
-  store.restore("T-0009");
+  store.restore("T-0090");
   assert.deepEqual(where(), here, "the second try works");
 
   // What an earlier version left in the trash is not written over: it stands before the later comments.
   put(`content/.trash/tasks/${comments}`, one);
   put(`content/tasks/${comments}`, two);
-  store.trash("T-0009");
+  store.trash("T-0090");
   assert.deepEqual(where(), [[null, null], [body, one + two]]);
-  store.restore("T-0009");
+  store.restore("T-0090");
   assert.deepEqual(where(), [[body, one + two], [null, null]]);
 });
