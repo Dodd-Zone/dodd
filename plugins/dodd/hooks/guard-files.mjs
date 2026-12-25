@@ -3,10 +3,12 @@
 //
 // The folders of a project are everyday work and pass. Everything else in the registry, and every change of a hook switch,
 // is a question that says in words what changes. What can't be read, worked out or shown whole is null: the guard refuses
-// it. Only a change that is certain gets an answer here, so each rule below is a short list of what is known.
+// it. Only a change that is certain gets an answer here, so each rule below is a short list of what is known. A question
+// shows no secret: what looks like one is told by its name.
 
 import fs from "node:fs";
 import path from "node:path";
+import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
 import { protectedBranches, protectedCheckouts, yamlLib } from "./git-guard-lib.mjs";
 import { doddPart } from "./guard-program.mjs";
 
@@ -155,6 +157,8 @@ function switchChange(tool, args, file) {
   return asks.size ? [...asks] : null; // the guard found a change, so nothing to tell means that it isn't understood
 }
 
+/** May a question show the value of this variable: a short text that nobody takes for a secret? */
+const isPlain = (name, value) => typeof value === "string" && value.length <= 80 && maskSecrets(`${name}=${value}`) === `${name}=${value}`;
 /** What differs between two of Dodd's parts of the settings (doddPart), in words. */
 function* sayParts([offBefore, ...before], [offNow, ...now]) {
   if (!same(offBefore, offNow)) yield offNow ? "switch every hook off (disableAllHooks)" : "switch the hooks on again (disableAllHooks)";
@@ -165,7 +169,7 @@ function* sayParts([offBefore, ...before], [offNow, ...now]) {
       if (same(from, to)) continue;
       if (name === "plugin" && typeof (to ?? false) === "boolean") yield `turn the plugin ${word(key)} ${to ? "on" : "off"}`;
       // The old value stays out of the question: only names are told of what stands in the settings.
-      else yield to === undefined ? `remove the ${name} entry ${word(key)}` : `${from === undefined ? "add" : "change"} the ${name} entry ${word(key)}: ${word(to)}`;
+      else yield to === undefined ? `remove the ${name} entry ${word(key)}` : `${from === undefined ? "add" : "change"} the ${name} entry ${word(key)}${name === "env" && !isPlain(key, to) ? " (its value isn't shown here)" : `: ${word(to)}`}`;
     }
   }
 }
@@ -177,7 +181,7 @@ function* sayParts([offBefore, ...before], [offNow, ...now]) {
 export function fileChange(kind, tool, args, file, ws) {
   try {
     const says = kind === "registry" ? registryChange(tool, args, file, ws) : kind === "hooks" ? switchChange(tool, args, file) : null;
-    return says && says.join("; ").length <= SHOWN_MAX ? says : null;
+    return says && says.join("; ").length <= SHOWN_MAX ? says.map((one) => maskSecrets(one)) : null;
   } catch {
     return null;
   }

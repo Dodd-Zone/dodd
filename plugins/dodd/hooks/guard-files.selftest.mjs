@@ -181,6 +181,13 @@ try {
   row("a hook of Dodd that goes", write(SETTINGS.replace(/,\s*"hooks"[^]*$/, "\n}"), settings), "ask", "remove the hooks entry Stop");
   row("a new project that switches every hook off", write('{"disableAllHooks":true}', path.join(root, "project", ".claude", "settings.json")), "ask", "switch every hook off");
   row("another setting stays free", set('"model": "x"', '"model": "y"'), "pass");
+  // No question shows a secret: a variable is told by its name, and in other places only the secret is left out.
+  const SECRET = "ghp_" + "aB3dE5fG7hI9".repeat(3), kept = (name, call, ...words) => check(name, !row(`${name}: asked`, call, "ask", ...words).includes(SECRET));
+  kept("a variable that looks like a key", set('"DODD_LESSONS": "1"', `"DODD_LESSONS": "${SECRET}"`), "change the env entry DODD_LESSONS (its value isn't shown here)");
+  row("a variable whose name says that it is secret", set('"DODD_LESSONS": "1"', '"DODD_LESSONS": "1", "DODD_API_KEY": "short"'), "ask", "add the env entry DODD_API_KEY (its value isn't shown here)");
+  row("a long variable", set('"DODD_LESSONS": "1"', `"DODD_LESSONS": "${"long words ".repeat(12)}"`), "ask", "DODD_LESSONS (its value isn't shown here)");
+  kept("a key in the command of a hook", set("node dodd-stop.mjs", `node dodd-stop.mjs --token ${SECRET}`), "change the hooks entry Stop");
+  kept("a key in the registry", edit("packOverrides:", `providers: { http: { feed: { key: ${SECRET} } } }\npackOverrides:`), "add providers.http.feed.key: ");
   const never = (name, call) => row(name, call, "deny", "Dodd: this part of the settings switches Dodd's hooks on.");
   never("settings that can't be read afterwards", write("{", settings));
   never("an edit whose text isn't there", set('"dodd@dodd":true', '"dodd@dodd":false'));

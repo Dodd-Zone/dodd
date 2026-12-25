@@ -67,7 +67,6 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
-import { fileChange } from "./guard-files.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
 import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
@@ -371,9 +370,9 @@ const STATE_BACKUP_RESTORE_RE = /\bstate-backup(\.mjs)?\s+restore\b/i;
 const ACTIVATION_ROUTE_RE = /api[\\/]+activation\b/i;
 const ACTIVATION_PAGE_RE = /\/(review\/activation|api\/activation)\b/i;
 /**
- * The same for knowledge updates (owner decision Q1: agents propose, only the user
- * applies): the proposals and receipts under .dodd/knowledge-updates, their 8.3 short
- * name, the apply code by name and the dispatcher's owner switch.
+ * The same for knowledge updates (an agent applies its own correction only through the MCP
+ * tool, and what waits is the user's): the proposals and receipts under .dodd/knowledge-updates,
+ * their 8.3 short name, the apply code by name and the dispatcher's owner switch.
  */
 const SHELL_KNOWLEDGE_RES = [
   stateRe(String.raw`(knowledge-updates\b|k[\w-]*[*?[])`),
@@ -382,7 +381,8 @@ const SHELL_KNOWLEDGE_RES = [
 ];
 /**
  * The same for the pack switch (v0.50 package 2.4): the private machine registry that holds packOverrides, and its
- * 8.3 short name. The switch itself is the user's click on System > Versions and updates.
+ * 8.3 short name. The switch is the user's click on System > Versions and updates, or their yes to an Edit or Write
+ * of that file (changesOf).
  */
 const SHELL_PACK_RES = [stateRe(String.raw`(machine\.ya?ml\b|m[\w-]*[*?[])`), /\bMACHIN~\d/i];
 /**
@@ -1541,10 +1541,9 @@ function checkCall(input, ws, cwd, env, lessons) {
   const matched = lessons.length ? matchTool(lessons, tool, input.tool_input, cwd) : [];
   const first = approvalReasons(call).next().value;
   if (!first) return { matched, builtin: null };
-  // A file tool writes one file, and a file has one reason. Only in Claude Code a question reaches the user and the call has
-  // the whole change in it.
+  // A file tool writes one file, and a file has one reason.
   if (FILE_TOOLS.test(tool)) {
-    const changes = (env.DODD_HARNESS || "claude-code") === "claude-code" ? fileChange(first.kind, tool, guarded, path.resolve(cwd, filePath(guarded)), ws) : null;
+    const changes = changesOf(first.kind, tool, guarded, cwd, ws, env);
     return { matched, builtin: !changes ? { hits: [first] } : changes.length ? { ask: first.kind, changes } : null };
   }
   if (SHELL_TOOLS.test(tool)) {
@@ -1556,6 +1555,20 @@ function checkCall(input, ws, cwd, env, lessons) {
     if (exact && [first, ...approvalReasons(call, true)].every((h) => h.kind === exact.kind)) return { matched, builtin: { ask: exact.kind } };
   }
   return { matched, builtin: { hits: inWorker({ ...call, first }, MORE_MS).hits } };
+}
+
+/**
+ * What a file tool changes in this computer's registry or in the switches of the hooks (guard-files.mjs, loaded only for
+ * them), or null: the call is refused. Only in Claude Code, where a question reaches the user and the call has the whole
+ * change in it.
+ */
+function changesOf(kind, tool, input, cwd, ws, env) {
+  if ((kind !== "registry" && kind !== "hooks") || (env.DODD_HARNESS || "claude-code") !== "claude-code") return null;
+  try {
+    return createRequire(import.meta.url)("./guard-files.mjs").fileChange(kind, tool, input, path.resolve(cwd, filePath(input)), ws);
+  } catch {
+    return null;
+  }
 }
 
 /** What the two sides say to each other, as a number that goes up with a change: an update may put another version of this
