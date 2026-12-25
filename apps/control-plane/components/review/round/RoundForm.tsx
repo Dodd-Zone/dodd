@@ -5,7 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Button, CopyButton, Disclosure, InlineAlert, InlineConfirm, PanelSection, Progress, refuseSecondPress } from "@dodd/ui";
+import { Button, CopyButton, Disclosure, InlineAlert, InlineConfirm, PanelSection, Progress, refuseSecondPress, usePanelForm } from "@dodd/ui";
 import { awaitsReply, canTake, countsOf, draftOf, isRoundOpen, nextOpen, type RoundDraft, type RoundQuestion } from "@dodd/tasks/round-model";
 import { notAnswering, notKnown } from "@/components/page/away";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -18,7 +18,7 @@ import { clean } from "@/lib/review-queue";
 import { useDetailParam, withoutParam } from "@/lib/use-detail-param";
 import { useClock } from "../parts";
 import { Keeper, type Answer, type Send } from "./keeper";
-import { LinkedDocument } from "./LinkedDocument";
+import { DocumentLink, LinkedDocument } from "./LinkedDocument";
 import { Question } from "./Question";
 import { answerWords, atWords, dismissWords, groupFigure, groupsOf, isKept, lineFor, lines, lookWords, partsOf, progressWords, refusedWords, sentWords, wholeWords } from "./words";
 
@@ -118,14 +118,13 @@ export function RoundForm({ record }: { record: RoundPage }) {
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   /** What the look shows. It stands still while it is read: something newer is said when it is sent. */
   const [looked, setLooked] = useState<RoundState | null>(null);
-  const top = useRef<HTMLDivElement>(null), next = useRef<string | null>(null), columns = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null), next = useRef<string | null>(null), left = useRef<string | null>(null), form = usePanelForm();
   const looking = look.value !== null, open = isRoundOpen(round);
-  const documented = looking ? undefined : round.questions.find((q) => q.id === doc.value && q.document);
+  // The open document: the round's own, or that of a question.
+  const documented = looking ? undefined : doc.value === "round" ? round.document : round.questions.find((q) => q.id === doc.value)?.document;
+  const closeDocument = () => { left.current = doc.value; doc.close(); };
   const href = (param: string) => withoutParam(`${path}?${query}`, param);
-  usePhoneBack(looking ? href("look") : documented ? href("document") : null, () => {
-    if (!looking) next.current = doc.value;
-    (looking ? look : doc).close();
-  });
+  usePhoneBack(looking ? href("look") : documented ? href("document") : null, () => (looking ? look.close() : closeDocument()));
 
   useEffect(() => { if (looking && !looked) setLooked(state); if (!looking && looked) setLooked(null); }, [looking, looked, state]);
   // The other view begins at its top, or at the question that was asked for.
@@ -139,16 +138,15 @@ export function RoundForm({ record }: { record: RoundPage }) {
     window.scrollTo(0, 0);
     top.current?.focus({ preventScroll: true });
   }, [looking, doc.value]);
-  // On a wide page the document begins beside its question.
+  // A closed document gives the focus back to its link. The page stays where the reader is; only on a phone, where the document stood in its place, does it go to the link.
   useLayoutEffect(() => {
-    const box = columns.current, place = documented && at(documented.id);
-    if (!box || !place) return;
-    const set = () => box.style.setProperty("--qf-beside", `${Math.max(0, place.getBoundingClientRect().top - box.getBoundingClientRect().top)}px`);
-    set();
-    const size = new ResizeObserver(set);
-    size.observe(box.firstElementChild!);
-    return () => size.disconnect();
-  }, [documented]);
+    const id = left.current;
+    left.current = null;
+    if (!id || form === "sheet") return; // a pop-up gives it back by itself
+    const link = top.current?.querySelector<HTMLElement>(`a[href="?document=${CSS.escape(id)}"]`);
+    if (form === "page") link?.scrollIntoView({ block: "center" });
+    link?.focus({ preventScroll: true });
+  }, [doc.value, form]);
 
   /** One press of the owner. What is typed is saved first, so nothing is decided without it. */
   const press = async (what: string, run: () => Promise<Answer>, unknown: string): Promise<Answer> => {
@@ -216,26 +214,28 @@ export function RoundForm({ record }: { record: RoundPage }) {
 
   const ready = countsOf(round.questions, drafts).ready, fill = round.withdrawn ? 0 : round.questions.filter((q) => canTake(q, draftOf(q, drafts))).length, following = nextOpen(round, drafts);
   const { answered, total, discuss } = countsOf(round.questions, drafts);
+  const linkOf = (id: string) => ({
+    open: Boolean(documented) && doc.value === id,
+    onPress: (e: MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab
+      e.preventDefault();
+      if (documented && doc.value === id) doc.close(); else doc.open(id);
+    },
+  });
   const one = (q: RoundQuestion) => (
     <Question
       // What was typed before the last sending is not wanted any more; a reply of the agent must not take the focus away.
       key={`${q.id} ${q.answer?.at ?? ""} ${q.talk?.filter((t) => t.by === "me").length ?? 0}`} q={q} draft={draftOf(q, drafts)} typed={typed[q.id]} stored={draftOf(q, stored)} clock={clock} closed={Boolean(round.withdrawn)}
-      document={{
-        open: documented === q,
-        press: (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab
-          e.preventDefault();
-          if (documented === q) doc.close(); else doc.open(q.id);
-        },
-      }}
+      document={linkOf(q.id)}
       onEdit={(input, wait) => { setError(null); keeper.edit(q.id, input, wait); }} onKeepMine={() => keeper.keepMine(q.id)} onTakeOther={() => keeper.takeOther(q.id)}
     />
   );
   return (
-    <div className="qf qf-columns" ref={columns} data-document={documented ? "" : undefined}>
+    <div className="qf qf-columns" data-document={documented ? "" : undefined}>
       <div className="qf-questions" ref={top} tabIndex={-1}>
         <div className="dodd-panel-section">
           <p className="qf-quiet" dir="auto">{lines(round.settles)}</p>
+          {round.document ? <p><DocumentLink id="round" document={round.document} {...linkOf("round")} /></p> : null}
           {round.withdrawn ? <InlineAlert tone="info" text={round.withdrawn.by === "me" ? `You dismissed this round at ${atWords(round.withdrawn.at, clock)}. What you had sent before stays.` : `The agent withdrew this round at ${atWords(round.withdrawn.at, clock)}: ${clean(round.withdrawn.reason)}`} /> : null}
           {said ? <InlineAlert tone="info" text={said} action={<CopyButton value={lineFor(round)} label="Copy a line for the agent" words />} /> : null}
           {error ? <InlineAlert tone="error" text={error} /> : null}
@@ -263,7 +263,7 @@ export function RoundForm({ record }: { record: RoundPage }) {
           </div>
         ) : null}
       </div>
-      {documented ? <LinkedDocument key={documented.id} title={clean(documented.document!.title)} path={documented.document!.path} onClose={() => { next.current = documented.id; doc.close(); }} /> : null}
+      {documented ? <LinkedDocument key={doc.value} title={clean(documented.title)} path={documented.path} onClose={closeDocument} /> : null}
       {!open && !ready ? null : (
         <Bar small first={ready ? `${ready} ready to send` : "Nothing new to send"} second={Object.values(typed).some((t) => t.problem === "away") ? notAnswering(true) : "Saved while you type. Nothing goes out by itself."}>
           {following ? <Button onClick={() => goTo(following.id)}>Next open question</Button> : null}

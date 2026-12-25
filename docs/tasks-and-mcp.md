@@ -145,7 +145,7 @@ choice, several, or free text. At most 20 rounds wait at a time.
 - You can change a sent answer until an agent has read it.
 - **Discuss before deciding** puts your note under the question and leaves it open. The agent answers with `round_reply`.
 - When a question changed while you answered, nothing is sent, and the page names it.
-- A document beside a question is a Markdown file under `content/`.
+- A round can name one document that all of it is about, such as the plan, and each question one of its own. Both are Markdown files under `content/`.
 - `.dodd/decisions/R-<id>.json` is the round, `R-<id>.draft.json` your unsent text.
 
 ## Code work fields and PR drift
