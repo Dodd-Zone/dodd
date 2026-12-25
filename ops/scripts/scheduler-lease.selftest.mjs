@@ -507,6 +507,28 @@ if (process.argv[2] === "--embedded") {
       assert.equal(fs.existsSync(file), false);
     }
 
+    // A heartbeat that can't be written (a full disk) is not a lost lease, however long it lasts: the SQLite lock is still
+    // held, and stopping would end the job that runs.
+    {
+      let fullStops = 0;
+      const errors = [];
+      const full = startEmbeddedScheduler({ workspace: ws, env: {}, retryMs: 60, refreshMs: 20, start: async () => ({ stop: () => fullStops++ }), log: () => {}, logError: (line) => errors.push(line) });
+      const { fsyncSync } = fs;
+      try {
+        await until(() => full.status().ready);
+        fs.fsyncSync = () => { throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); };
+        await until(() => fullStops > 0 || full.status().heartbeatFailures >= 6);
+        assert.equal(fullStops, 0, "a full disk must not stop dispatch");
+        assert.equal(full.status().state, "owner");
+        assert.equal(errors.length, 1, "it is said once");
+        fs.fsyncSync = fsyncSync;
+        await until(() => full.status().heartbeatFailures === 0);
+      } finally {
+        fs.fsyncSync = fsyncSync;
+        await full.stop();
+      }
+    }
+
     let starts = 0;
     let stops = 0;
     const c = startEmbeddedScheduler({ workspace: ws, env: {}, retryMs: 60, refreshMs: 40, start: async () => (starts++, { stop: () => stops++ }), ...quiet });
