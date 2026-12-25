@@ -54,6 +54,29 @@ export function checkPnpmVersion(cwd, env) {
   return entry;
 }
 
+// npm runs these of a package itself on an install without a package name.
+const INSTALL_SCRIPTS = ['pnpm:devPreinstall', 'preinstall', 'install', 'postinstall', 'preprepare', 'prepare', 'postprepare'];
+
+/**
+ * Whether a release needs `pnpm install` before it runs. `read(file)` gives a root file's text, or null when it is
+ * not there. A pack that ships its bundles and names only devDependencies runs as it is, so installing it needs no
+ * pnpm. What can't be read, a workspace (the core) and a package with install scripts of its own are installed.
+ */
+export function needsPackages(read) {
+  if (read('pnpm-lock.yaml') === null) return false;
+  if (read('pnpm-workspace.yaml') !== null) return true;
+  let pkg;
+  try { pkg = JSON.parse(read('package.json')); } catch { return true; }
+  if (pkg === null || typeof pkg !== 'object') return true;
+  return ['dependencies', 'optionalDependencies', 'peerDependencies'].some((k) => Object.keys(pkg[k] ?? {}).length > 0) || INSTALL_SCRIPTS.some((s) => pkg.scripts?.[s]);
+}
+
+/** `pnpm install` from the lock file in a release folder, when the release needs it. */
+export function installRelease(dir) {
+  const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+  if (needsPackages(read) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+}
+
 /** Run pnpm with `args` in `cwd`, output to this terminal. Installs honor that project's pin. */
 export function runPnpm(args, { cwd = process.cwd(), env } = {}) {
   const entry = args[0] === 'install' ? checkPnpmVersion(cwd, env) : entryPoint(env);
