@@ -182,7 +182,9 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await section(page, "Jobs").getByRole("link", { name: "1 of 2 on" }).getAttribute("href"), "/system?source=worktrees");
   await fold(page, "Each job").locator("summary").press("Enter");
   assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
-  assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
+  // 09:00 UTC in the job's file, said in the zone of this run (run.mjs), which the server and the browser have too.
+  const nine = new Date(new Date().setUTCHours(9, 0, 0, 0)).toTimeString().slice(0, 5);
+  assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), new RegExp(`${nine}.*Never run.*On$`));
   assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates Alone, or with the core and every other pack/);
   const details = fold(page, "Folder, settings and secrets");
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");

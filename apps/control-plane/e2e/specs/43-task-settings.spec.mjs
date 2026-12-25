@@ -49,6 +49,11 @@ const focused = (page) => page.evaluate(() => {
   const at = document.activeElement;
   return at.getAttribute("aria-label") ?? `no name: ${at.tagName.toLowerCase()} ${at.id} ${at.closest("li")?.textContent ?? ""}`;
 });
+/** Retry, once a file is repaired. A read that was on its way (after a Restore) can find the repair first: then Retry is gone and Save is there. */
+const readAgain = (page) => eventually(async () => {
+  if (!(await button(page, "Save changes").count())) await form(page).getByRole("button", { name: "Retry" }).first().press("Enter", { timeout: 1000 });
+  await button(page, "Save changes").waitFor({ timeout: 3000 });
+});
 const saved = (words) => eventually(() => assert.match(read(FILE), words));
 
 flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, kind }) => {
@@ -380,8 +385,9 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Next"]);
   assert.deepEqual([await button(page, "Discard").count(), await button(page, "Discard mine").count()], [1, 0], "there is no other text to choose");
   await expectAccessible(page);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   put(FILE, SETTINGS);
-  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await readAgain(page);
   await button(page, "Save changes").waitFor();
   assert.equal(await names(page, "Status").nth(1).inputValue(), "Next");
   await save(page);
@@ -393,8 +399,9 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Restore NOVA-71").press("Enter");
   await says(page, "This can't be saved until each project file can be used");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Soon"]);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   fs.rmSync(path.join(ws, "content/projects/kite"), { recursive: true });
-  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await readAgain(page);
   await save(page);
   await saved(/label: Soon/);
 });

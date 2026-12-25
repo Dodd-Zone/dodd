@@ -46,6 +46,15 @@ const { values } = parseArgs({
   },
 });
 
+// The fixtures write dates and the pages count days from them later, so a run that crossed midnight was red (12-inbound, 36-overview).
+// The whole run (fixtures, servers, browsers) is therefore put where no day begins for hours and the date is still that of UTC. Not on
+// Windows: the browser there takes the computer's zone, whatever TZ says. A spec that gives its server or its page a zone of its own keeps
+// that one, and there a day can begin during the run.
+if (process.platform !== "win32" && !process.env.TZ) {
+  const hour = new Date().getUTCHours();
+  process.env.TZ = hour >= 20 ? "Etc/GMT+6" : hour < 4 ? "Etc/GMT-6" : "UTC"; // Etc/GMT+6 is six hours behind UTC
+}
+
 // Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
 let specs;
 try {
