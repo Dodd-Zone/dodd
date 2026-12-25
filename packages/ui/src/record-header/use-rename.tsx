@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { useSavedWords } from '../use-saved-words.ts';
@@ -10,6 +10,8 @@ export interface RenameProps {
   renaming?: boolean;
   /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins, and pass it, like `renaming`, only for the record it is about: a save can fail after another record has come. */
   renameError?: string | null;
+  /** Told while the field holds a typed title that can't be saved now: the host asks before another record or a closing takes it away. */
+  onHeld?: (held: boolean) => void;
 }
 
 /** As high as its text, in the width that it has. */
@@ -21,7 +23,7 @@ const fit = (field: HTMLTextAreaElement) => {
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
-export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
+export function useRename({ title, record, blank, onRename, renaming = false, renameError, onHeld }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
   const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -32,11 +34,22 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const id = useId();
   const failed = textOf(renameError);
   const now = textOf(title);
-  const said = useSavedWords(renaming ? 'saving' : failed ? 'failed' : 'idle', renaming && sent.current !== null && sentFor.current === record ? `Title: ${sent.current}` : null, record);
+  // A save that was on its way when the record stopped taking titles has not ended well: nothing says that it has.
+  const going = renaming || (!onRename && edit?.saving === true);
+  const said = useSavedWords(going ? 'saving' : failed ? 'failed' : 'idle', renaming && sent.current !== null && sentFor.current === record ? `Title: ${sent.current}` : null, record);
 
   if (edit && edit.record !== record) setEdit(null);
-  else if (edit && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
+  // Only while the title can be saved: else `renaming` and `renameError` say nothing about it, and the field stays with what was typed.
+  else if (edit && onRename && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
   else if (edit && !failed && sent.current !== null && sent.current === now) setEdit(null);
+
+  const typed = oneLine(edit?.text ?? '');
+  const held = edit !== null && !onRename && typed !== '' && typed !== edit.before;
+  useEffect(() => {
+    if (!held) return;
+    onHeld?.(true);
+    return () => onHeld?.(false);
+  }, [held, onHeld]);
 
   const open = edit !== null;
   const text = edit?.text ?? '';

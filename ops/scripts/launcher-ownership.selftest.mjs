@@ -128,7 +128,7 @@ async function ready(fx, child, mode = 'direct') {
   const up = async () => (mode !== 'supervised' || readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready') && listening(fx.port);
   const ok = await until(async () => !alive(child) || await up());
   if (alive(child)) capture(child);
-  else await new Promise((done) => (child.closed ? done() : child.once('close', done))); // 'exit' can come before the last output
+  else await until(() => child.closed, 5000); // 'exit' can come before the last output; a child left holding the pipes must not hang this
   check('actual launcher entry starts a listener', ok && alive(child) && await up(), `exit ${child.exitCode ?? child.signalCode ?? 'none'}\n${child.output}`);
 }
 
