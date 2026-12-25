@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { localDate } from "@dodd/tasks/derive";
 
 import { CONTENT_ROOT } from "./config";
@@ -163,7 +164,7 @@ export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: stri
 // To have read a report is no change of it, so it keeps its age: a second more, because a file with
 // the same time counts as read already (lib/data/doc-cache.ts).
 export function writeReviewed(filePath: string, reviewed: unknown): void {
-  const raw = fs.readFileSync(filePath, "utf8");
+  const raw = readToWrite(filePath, `content/${path.relative(CONTENT_ROOT, filePath).replaceAll("\\", "/")}`);
   const out = patchFrontmatter(raw, {
     reviewed: reviewed !== false,
     reviewed_at: reviewed === false ? null : new Date().toISOString(),

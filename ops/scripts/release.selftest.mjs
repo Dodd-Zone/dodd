@@ -404,6 +404,16 @@ put(stub, [
   "  const s = process.env.STUB_CI || 'success';",
   "  if (s === 'none') out('[]');",
   "  if (s === 'error') { process.stderr.write('fixture CI lookup failed\\n'); process.exit(1); }",
+  // CI on the release commit passed; `s` is how the run on any other commit (the merge) stands.
+  "  if (process.env.STUB_TESTED) {",
+  "    const own = args.includes(process.env.STUB_TESTED);",
+  "    const run = (event, conclusion) => ({ name: 'ci', status: conclusion ? 'completed' : 'in_progress', conclusion, url: 'https://ci.example/run/' + (own ? 1 : 2), event });",
+  "    if (own) out(JSON.stringify([run('push', 'success')].concat(process.env.STUB_TESTED_PR === 'none' ? [] : run('pull_request', process.env.STUB_TESTED_PR || 'success'))));",
+  "    if (s === 'unlisted') out('[]');",
+  "    if (s === 'rerun') out(JSON.stringify([{ ...run('push', null), attempt: 2 }]));",
+  "    if (s === 'failure-and-running') out(JSON.stringify([run('workflow_dispatch', null), run('push', 'failure')]));",
+  "    out(JSON.stringify([run('push', s === 'running' ? null : s)]));",
+  "  }",
   "  if (s === 'missing-then-failure') {",
   "    const lists = calls().filter((call) => call.args[0] === 'run' && call.args[1] === 'list');",
   "    if (lists.length === 1) out('[]');",
@@ -437,7 +447,7 @@ const readLockAt = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const baseEnv = () => {
   const env = { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, LEAK_SCAN_DENYLIST: 'zz-selftest-term-zz', DODD_RELEASE_POLL_MS: '1', DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: 'selftest-session-0001' };
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'DODD_RELEASE_PUBLISH_REPOS', 'STUB_CI', 'STUB_REUSE', 'STUB_REUSE_SHA', 'STUB_PR_OPEN', 'STUB_PR_TITLE', 'STUB_PR_ALL', 'STUB_LOGIN', 'CHECK_FAIL', 'LEAK_SCAN_DENYLIST_FILE', 'JARVIS_HOME']) delete env[k];
+  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'DODD_RELEASE_PUBLISH_REPOS', 'STUB_CI', 'STUB_TESTED', 'STUB_TESTED_PR', 'STUB_REUSE', 'STUB_REUSE_SHA', 'STUB_PR_OPEN', 'STUB_PR_TITLE', 'STUB_PR_ALL', 'STUB_LOGIN', 'CHECK_FAIL', 'LEAK_SCAN_DENYLIST_FILE', 'JARVIS_HOME']) delete env[k];
   return env;
 };
 const release = (args, env = {}) => {
@@ -917,6 +927,30 @@ try {
       r.status === 2 && timing(r, `Finish CI wait: ${outcome} (0.125 s)`) && !r.out.includes('  Publication:') &&
       !originRev('refs/tags/v1.1.0'), r.out);
   }
+  // CI on the merge still runs: the release commit and its PR passed with the same content, so there is nothing to wait for.
+  const tested = { STUB_TESTED: sh(seed, ['rev-parse', `${mergeSha}^2`]), STUB_CI: 'running' };
+  const noWait = ['1.1.0', '--finish', '--dry-run', '--ci-timeout', '0.000001'];
+  r = release(noWait, tested);
+  check('--finish while CI on the merge runs, the release commit and its PR green: goes on, names the run to look at',
+    r.status === 0 && /not waiting: the same content passed CI/.test(r.out) && r.out.includes('https://ci.example/run/2') && !/CI passed/.test(r.out) &&
+    timing(r, 'Finish CI wait: not waited for, the release commit passed (0.125 s)'), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'failure' });
+  check('--finish with red CI on the merge: refused also when the release commit is green', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'failure-and-running' });
+  check('--finish with one red run on the merge while another one goes: refused at once', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'rerun' });
+  check('--finish while a run on the merge is run again: waits for it, also when the release commit is green', r.status === 2 && /did not finish in/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'unlisted' });
+  check('--finish before the run on the merge is listed: goes on, names the checks of the merge',
+    r.status === 0 && r.out.includes(`https://github.com/o/r/commit/${mergeSha}/checks`), r.out);
+  for (const [why, env] of [
+    ['the release PR has no CI run', { STUB_TESTED_PR: 'none' }], ['the release PR\'s CI failed', { STUB_TESTED_PR: 'failure' }],
+    ['a command was skipped on stage', { STUB_REUSE: 'skipped-step' }], ['the stage run is missing', { STUB_REUSE: 'missing' }],
+  ]) {
+    r = release(noWait, { ...tested, ...env });
+    check(`--finish while CI on the merge runs and ${why}: waits for it as before`, r.status === 2 && /did not finish in/.test(r.out), r.out);
+  }
+
   r = release(['1.1.0', '--finish', '--dry-run']);
   check('--finish --dry-run: plan, no tag, no release call', r.status === 0 && /fast-forward origin\/stage/.test(r.out) && !originRev('refs/tags/v1.1.0') && !r.calls.some((c) => c.args[0] === 'release'), r.out);
   check('finish dry-run timings show main CI actually checked and publication skipped',

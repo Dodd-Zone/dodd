@@ -11,4 +11,8 @@ summary: "An agent can ask several questions at once: one row in Review, answere
 - "Discuss before deciding" sends your note. The agent's reply appears under the question.
 - A sent answer can be changed until the agent has read it. Dodd can't wake an agent, so the page copies a line for its thread.
 - "Dismiss this round" closes a round that nobody needs any more.
+- Rounds are files beside the single questions, `.dodd/decisions/R-<id>.json`, with what you typed and have not sent in a file of
+  its own. An older Dodd ignores them.
+- The brief, the Feed, the Overview and the history of Review do not show rounds yet: look in Review.
+- A checkbox or radio button of `@dodd/ui` can have a tag beside its label (`tag`) and words under it (`more`).
 - Only a press on the dashboard's own page can answer, send or dismiss.

@@ -553,8 +553,7 @@ workspace `.gitattributes` keeps content LF so that case does not arise (below).
 Applying (or reconciling) an update also publishes one short tracked record,
 `content/outcomes/knowledge/<proposal id>.md` (see [state-outcomes.md](state-outcomes.md)):
 the project, whether it was applied or reconciled, and the number of files. The agent's
-reason, the source text, the diff and any path stay private. The
-source text, the diff and any path stay out of it; the proposal and receipt stay private
+reason, the source text, the diff and any path stay out of it; the proposal and receipt stay
 under `.dodd/knowledge-updates/`. A proposal that is only proposed, in conflict or
 interrupted has no outcome. If the publish cannot write, the apply stands and the next
 apply call on the same proposal (which reports it as already applied) publishes it. Updates
@@ -635,7 +634,7 @@ edit whose target is under that folder, the old `knowledge_apply_update` tool (a
 older core has it until it restarts), and a browser tool on the review page or
 its API. Proposing, reading, `reconcile` and editing source files pass.
 Like the lesson guard it is a speed bump. Shell tricks, scripts written to a
-file and then run, and Codex sessions (no tool hook) are accepted gaps; the
+file and then run, and Codex sessions whose hooks you haven't trusted are accepted gaps; the
 route's same-origin check is the boundary.
 
 Review lists the proposals that wait (`/review?kind=update`), and each has an address of

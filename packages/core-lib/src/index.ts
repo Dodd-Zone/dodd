@@ -7,7 +7,7 @@ export { resolveWorkspace } from "./workspace.ts";
 export { stateDirOf, configFileOf, manifestFileOf } from "./legacy-names.ts";
 export type { WorkspacePaths } from "./workspace.ts";
 export { loadEnv, requireEnv } from "./env.ts";
-export { writeFileAtomic } from "./fs-atomic.ts";
+export { writeFileAtomic } from "./fs-atomic.mjs";
 export { compareVersions, coreVersion, satisfiesRange } from "./version.mjs";
 export { openDb } from "./db.ts";
 export type { OpenDbOptions } from "./db.ts";
