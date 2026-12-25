@@ -1,96 +1,16 @@
 # Library `/library`
 
-The Library lists every document of the workspace on the page kit, **what changed last first**: one row per document with
-its type, title, project and how long ago its file changed. A session without a project of its own shows that of its
-mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
-where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
-when a document or a name in the task settings changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Health); Dodd's own install is System > Versions and updates.
+Every document of the workspace, last changed first.
 
-- **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
-  documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
-  says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
-- **A state** is said in words, never as the raw word of the file: a task has the words of the task settings ("Overdue" too, and "File can't be read"), a mission and a
-  roadmap those of their pages, every other document its own word as a label ("In progress"). The open document and the filter
-  `status` say the same (`stateOfDocument` in `lib/pages/library-fields.ts`).
-- **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
-  reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
-  `tag` have no control: a link sets them, and a button takes them away. A value that no document has (`?project=GONE`)
-  shows an empty list, never all of them. That holds for the choices from the data on every list page.
-- **Mark all read** marks the unread reports among the rows that are drawn. It asks first, with that number, and says how
-  many more are under Show more, also when all of them are.
-- **What can't be read** is named above the rows, without a path of this PC, and the rest stays. A document with a
-  damaged header is listed by its name and place. Retry looks at the files again (`POST /api/library/events`).
-- **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
-  with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
-  was moved or deleted says that it is not there any more; one in a folder that can't be read says that instead.
-- **Old addresses:** `?view=` and `?kind=` become the filters that show the same. For a view that no filter can say, such as
-  Today or Stale watch, the page says that the Library has no such view any more, and shows everything. `GET /api/items?view=` still answers
-  them. `?layout=feed` is the list itself. `?view=inbox` leads to the [Inbox](inbox.md), keeping `?item=` when it is an inbox note, and
-  the old address of the proposals is gone.
+- **Search** finds words in title, path, type, project, tags and text. It knows `kind:`, `status:`, `tag:` and `job:`.
+- **Filters:** Type, Project, Updated; ready-made ones for unread reports, active missions and the last 7 days. **Mark all read** asks first.
+- **A document** opens beside the list, and alone at `/library/item/<id>`; any file in `content/` can be opened there. Opening writes nothing. Under the text stand its mission, project, sources and what cites it.
+- **`[[name]]`** finds a document by path, slug, file name, title, folder or one of its `aliases:`. If several fit, the one whose own slug, file name or title it is wins.
+- **Sources** (`sources:` in the header) that are gone or changed since they were cited are marked ([lessons.md](../lessons.md), "Source citations").
+- **A link that leads nowhere** is plain text and says so. A picture from another website waits for a press.
+- **What can't be read** is named above the list; a document with a damaged header still shows, by its name.
 
-**The document** is the same beside the list and on its own page, `/library/item/<id>` (Open full page). Any file of the
-workspace's content opens there, also one the list doesn't have, such as another file of a session. It is only read here,
-except whether a report was read.
+**Speed:** headers and first lines are kept in `.dodd/cache/kept/documents-<port>.json`, so a start reads only what changed. A file system without change dates (FAT, exFAT, some network mounts) can hide a replaced file of the same size and date; **Retry** or a restart reads it.
+You can delete the file.
 
-- **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
-  read** or **Mark unread** (or `m`); a failure says what was not done, why, and what to do. Everything else is changed where it is worked with, and the
-  header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
-- **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
-  header holds is in the fold Details.
-- **Under the text:** a mission's sessions, the newest first; for a file of a session, the sessions before and after it and its
-  other files; the mission, project, job and tags; and in folds the sources, what cites it, the links out, what links it and
-  what it replaces.
-- **Links** to other documents open in the same place, and Back returns. Hover or focus shows a preview. Links and pictures
-  that count from the document's own folder work as well. One that leads nowhere is plain text that says so.
-
-A `[[name]]` matches an item's path, slug, file name, title, session or mission
-folder, or one of its frontmatter `aliases:`. When several items match, the one
-whose own slug, file name or title it is wins, then one that lists it as an alias,
-then the most recently changed.
-- **Sources:** an item with `sources:` in its frontmatter shows them, each opening
-  its item. One that is missing, out of range or changed since it was cited is
-  marked ([lessons.md](../lessons.md), "Source citations").
-- **Cited by:** the lessons and vault items whose `sources:` cite this item.
-
-**A captured note** is changed, processed, archived and deleted in the [Inbox](inbox.md).
-
-**Rendered Markdown** reaches a page through `components/ui/RenderedDocument.tsx`
-(`@dodd/ui`'s Document), which lets a picture from another website wait for a press.
-
-| Route | Does |
-| --- | --- |
-| `GET /library/record?id=` | One document as its panel and its page show it. |
-| `GET /library/picture?id=` | A picture that lies beside a document: known by its first bytes, at most 10 MB, inside the folders that the Library reads only. |
-
-**Kept across starts.** What the lists need of each document (its header, first
-heading and first paragraph) is kept in `.dodd/cache/kept/documents-<port>.json`, so
-the first page after a start opens only the documents that changed. Every file's
-dates, size and file number are still read at every start: an entry is used only
-while they are those taken before the read that made it. A file changed less than
-2 seconds before it was read, an unreadable file, a broken header and a file with
-no change date are not kept. A header and heading are written out only up to set
-limits, and so is the kept file.
-The whole kept file is ignored when anything about it is in doubt: another core
-version, build or schema number, another workspace, a cut-off or unreadable file,
-(on macOS and Linux) another user's or one others may write, or one written after
-the current time. It is written in one step, after the dashboard answers and at most
-once a minute, and a start reads the documents ahead in small portions between
-requests. What was deleted leaves it at the next change the dashboard sees, or within
-an hour. Another port's file or temporary file with no write for 7 days is removed.
-After three failed saves in a row the kept file is removed if it can be, and nothing
-more is saved until the next start. `next dev` keeps nothing. Delete the file at any
-time.
-
-After the lists the dashboard reads ahead for [Health](health.md): the tasks, the whole text of the notes, and their links. That is only held
-in memory.
-
-Windows says when a file system has no change date (FAT, exFAT); macOS and
-Linux give the modification date for it, and some network mounts (sshfs, for example)
-have no real change date either, so there a file replaced by one of the same size and
-date is not seen until it changes again. That holds for the lists, the tasks and what Health checks: wiki links, session logs and the sources of the
-vault.
-
-The improvement ideas of sessions wait on [Review](review.md), and what was decided about them is in its
-[History](review.md#history). Where they come from: [shipping.md](../shipping.md), "Ideas from
-sessions".
+Routes: `GET /library/record?id=`, and `GET /library/picture?id=` (up to 10 MB, inside the folders that the Library reads).
