@@ -1203,6 +1203,30 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:round_ask",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_reply",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_withdraw",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
       "id": "mcp-tool:session_find",
       "kind": "mcp-tool",
       "source": "services/mcp/src/session-log-tools.ts",

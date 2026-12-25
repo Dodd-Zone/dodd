@@ -645,7 +645,8 @@ These are not the Library's `vault/decisions/`, which are written-up decisions.
 
 Several questions that belong together, answered on one page. `decision_ask` stays the tool for a single one.
 
-**The page and the tools aren't switched on yet.** This is the store they use.
+An agent asks with `round_ask`. You find the round as one row in Review and answer it on `/review/round/<id>`
+([review.md](dashboard/review.md#a-round-of-questions)).
 
 - `.dodd/decisions/R-<id>.json` holds the round: its title, what it settles, 1 to 30 questions (a single choice, several, or
   free text), and what was sent. `.dodd/decisions/R-<id>.draft.json` holds what you typed and haven't sent; no tool reads it.
@@ -1015,6 +1016,10 @@ workspace points at the core checkout.
 | `job_start` | Run one job now, through the dashboard's Run now. |
 | `job_log` | The end of the log of a job's latest run, or of one run by number. |
 | `feedback_report` | Write down something wrong or missing in Dodd ([feedback.md](dashboard/feedback.md)). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
+| `round_ask` | Ask the user several questions that belong together, as one page ([Rounds of questions](#rounds-of-questions)). For a single one use `decision_ask`. |
+| `round_get` | With `id`: what the user sent, and from then on it can't be changed. Without: the rounds, without answers. |
+| `round_reply` | Reply under a question that the user wants to discuss. It decides nothing. |
+| `round_withdraw` | Take back a question, or all that aren't answered, with a reason. |
 
 ### Jobs, missions and roadmaps
 

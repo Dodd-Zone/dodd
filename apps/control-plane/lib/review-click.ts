@@ -11,7 +11,8 @@ import { makeLogger } from "@/lib/logger";
 const log = makeLogger("review");
 const headers = { "Cache-Control": "no-store" };
 
-export function ownersClick<S extends z.ZodType>(what: string, schema: S, run: (body: z.infer<S>) => object) {
+/** `refusal`: the answer to an error that the store explains itself; null: it is another one. */
+export function ownersClick<S extends z.ZodType>(what: string, schema: S, run: (body: z.infer<S>) => object, refusal?: (e: unknown, body: z.infer<S>) => Response | null) {
   return async (req: Request): Promise<Response> => {
     if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: `${what} is a click on the dashboard's Review page. Agents can't do it.`, code: "browser-only" }, { status: 403, headers });
     let input: unknown;
@@ -25,7 +26,7 @@ export function ownersClick<S extends z.ZodType>(what: string, schema: S, run: (
     try {
       return NextResponse.json(run(body.data), { headers });
     } catch (e) {
-      const shown = shownStateResponse(e);
+      const shown = shownStateResponse(e) ?? refusal?.(e, body.data);
       if (shown) return shown;
       log.error(`${what} failed`, { error: (e as Error).message });
       return NextResponse.json({ error: `${what} failed. The dashboard's log says why.` }, { status: 500, headers });
