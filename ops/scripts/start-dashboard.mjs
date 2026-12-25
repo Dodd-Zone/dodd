@@ -14,7 +14,7 @@
 // bring web up, falls back to the direct start: `pnpm run dev` with the
 // scheduler inside the dashboard, as before.
 
-import { spawn, spawnSync } from "node:child_process";
+import { andNames, childEnv, installedNeeds, settingsNotes, spawn, spawnSync, withWithheld } from "../../packages/core-lib/src/child-process.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
@@ -100,7 +100,10 @@ async function main() {
       // Keep this launcher's event loop available for source mirror changes and
       // signal forwarding in direct mode as well as under the supervisor.
       process.exitCode = await new Promise((resolve, reject) => {
-        const child = spawn(web.command, web.args, { cwd: project, env: dashboardEnv, stdio: 'inherit', windowsHide: true });
+        const found = workspace ? installedNeeds(workspace, coreRoot, { env: dashboardEnv }) : { names: [], open: [], why: [] };
+        const made = childEnv({ env: dashboardEnv, needs: andNames(found, ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS']), inherited: process.env });
+        for (const line of settingsNotes('the dashboard', made, 'nothing installed names them')) console.log(`[dodd] ${line}`);
+        const child = spawn(web.command, web.args, { cwd: project, env: withWithheld(made.env, made.removed), stdio: 'inherit', windowsHide: true });
         const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [signal, () => { deliberate = true; child.kill(signal); }]);
         for (const [signal, handler] of signals) process.on(signal, handler);
         child.once('error', reject);

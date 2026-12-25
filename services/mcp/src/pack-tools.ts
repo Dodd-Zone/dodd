@@ -14,7 +14,8 @@
 // and a JSON reply on stdout, bounded in size and time. It runs with the local user's privileges:
 // grants scope host actions, they do not sandbox pack code.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { RESERVED_PREFIXES, spawn } from "@dodd/core-lib/child-process";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { isFileInside, moduleCandidates, moduleRootsOf, readCoreVersion } from "@dodd/core-lib/pack-commands";
@@ -114,9 +115,6 @@ function reply(stdout: Buffer): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
-/** Core's own credential and control names: never passed to a handler, even if a pack declares them. */
-const RESERVED_ENV_PREFIXES = ["DODD_MCP_", "DODD_SERVICE_", "DODD_SUPERVISOR_", "DODD_PACK_SERVICE"];
-
 /** Environment names every handler gets (compared upper-case), besides LC_* and the DODD_* it is given. */
 const PASSED_ENV = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
   "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LANGUAGE", "TZ"]);
@@ -145,12 +143,12 @@ export function runPackTool(host: PackToolHost, { tool, projects }: Exposed, arg
   // the MCP server's own credentials.
   const folder = classifyPackFolder(tool.packDir);
   const declared = new Set<string>(folder.kind === "contract" ? folder.manifest?.requires.secrets ?? [] : []);
+  // Core's own credential and control names stay out even when a pack declares them.
+  const needs = [...declared].map((name) => name.toUpperCase()).filter((name) => !RESERVED_PREFIXES.some((prefix) => name.startsWith(prefix)));
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     const key = k.toUpperCase();
-    // Core's own credentials stay out even when a pack declares them.
-    const reserved = RESERVED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix));
-    if (PASSED_ENV.has(key) || key.startsWith("LC_") || (declared.has(k) && !reserved)) env[k] = v;
+    if (PASSED_ENV.has(key) || key.startsWith("LC_") || needs.includes(key)) env[k] = v;
   }
   Object.assign(env, {
     DODD_CORE_ROOT: host.coreRoot, DODD_WORKSPACE_ROOT: host.workspaceRoot, DODD_HOME: host.workspaceRoot,
@@ -159,7 +157,7 @@ export function runPackTool(host: PackToolHost, { tool, projects }: Exposed, arg
   const request = JSON.stringify({ protocol: TOOL_CALL_PROTOCOL, tool: tool.name, arguments: args, grant: { actions: tool.descriptor.grants, projects } });
   return new Promise((resolveCall) => {
     // POSIX: its own process group, so a stop reaches the processes it started.
-    const child = spawn(process.execPath, [tool.handlerFile], { cwd: tool.packDir, env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true, detached: process.platform !== "win32" });
+    const child = spawn(process.execPath, [tool.handlerFile], { cwd: tool.packDir, env, needs, stdio: ["pipe", "pipe", "ignore"], windowsHide: true, detached: process.platform !== "win32" });
     const chunks: Buffer[] = [];
     let size = 0;
     let outcome: CallToolResult | null = null;

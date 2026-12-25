@@ -7,7 +7,7 @@
 // a long job — exactly when serialization matters — so it is the backstop, not
 // the primary check.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "@dodd/core-lib/child-process";
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 

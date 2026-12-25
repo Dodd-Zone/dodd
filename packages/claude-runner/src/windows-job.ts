@@ -1,7 +1,6 @@
-import { spawn } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import { statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { windowsPowerShell } from "@dodd/core-lib/windows-process-tree";
 
 // Keep the job handle in a separate process so it can terminate the job even
@@ -206,7 +205,7 @@ export function spawnWindowsJob(bin: string, args: string[], cwd: string | undef
   ).map((key) => key + "=" + env[key]).join("\0") + "\0\0";
   const spec = { file, cwd, command: [bin, ...args].map(quote).join(" "), env: Buffer.from(block, "utf16le").toString("base64") };
   const child = spawn(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript], {
-    env: withoutMcpBridgeCredentials(process.env), windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdin.on("error", () => {}); // Setup can fail before the launcher reads the spec.
   child.stdin.write(Buffer.from(JSON.stringify(spec), "utf8").toString("base64") + "\n");

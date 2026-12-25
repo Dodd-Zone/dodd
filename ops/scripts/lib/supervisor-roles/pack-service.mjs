@@ -17,14 +17,14 @@
 //   DODD_SUPERVISOR_RUN_DIR  where the heartbeat is written
 //   DODD_SUPERVISOR_HEARTBEAT_MS  heartbeat period (default 1000)
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, WITHHELD, wholeEnv } from "../../../../packages/core-lib/src/child-process.mjs";
 import path from "node:path";
 import { writeJsonAtomic } from "../../../../packages/core-lib/src/scheduler-lease.mjs";
 import { processIdentity } from "../../pack-services.mjs";
 
 /** Role exit code for "the service exited cleanly": the supervisor records it as stopped and does not restart it. */
 export const EXIT_SERVICE_STOPPED = 76;
-const INTERNAL_KEYS = ["DODD_PACK_SERVICE", "DODD_SERVICE_TOKEN", "DODD_SUPERVISOR_RUN_DIR", "DODD_SUPERVISOR_HEARTBEAT_MS"];
+const INTERNAL_KEYS = ["DODD_PACK_SERVICE", "DODD_SERVICE_TOKEN", "DODD_SUPERVISOR_RUN_DIR", "DODD_SUPERVISOR_HEARTBEAT_MS", WITHHELD];
 // A closed output pipe (the supervisor gone) must not crash this wrapper before it can end the service.
 for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
 
@@ -33,7 +33,10 @@ const token = process.env.DODD_SERVICE_TOKEN ?? "";
 const runDir = process.env.DODD_SUPERVISOR_RUN_DIR ?? "";
 const heartbeatMs = Number(process.env.DODD_SUPERVISOR_HEARTBEAT_MS) || 1000;
 const heartbeatFile = path.join(runDir, `pack-service-${service.id}.heartbeat.json`);
-const shellRun = (cmd) => spawnSync(cmd, { cwd: service.cwd, shell: true, windowsHide: true, stdio: "inherit" });
+// The supervisor gave this wrapper what the service needs and no more: that goes on as it is, without the wrapper's own keys.
+const env = wholeEnv();
+for (const k of INTERNAL_KEYS) delete env[k];
+const shellRun = (cmd) => spawnSync(cmd, { cwd: service.cwd, shell: true, windowsHide: true, stdio: "inherit", env });
 
 if (!service.id || !service.start || !runDir) {
   console.error("pack-service role: DODD_PACK_SERVICE and DODD_SUPERVISOR_RUN_DIR are required");
@@ -53,8 +56,6 @@ if (service.prepare && (!service.check || shellRun(service.check).status !== 0))
 
 // The service stays in this role's process group (the supervisor starts roles as group leaders on POSIX), so a
 // group signal from here or from the supervisor's forced tree kill reaches every process it started.
-const env = { ...process.env };
-for (const k of INTERNAL_KEYS) delete env[k];
 const child = spawn(service.start, { cwd: service.cwd, shell: true, windowsHide: true, stdio: "inherit", env });
 // The service's pid is on disk before anything slow runs: a hard kill from here on still leaves it findable.
 const spawnedAt = new Date().toISOString();

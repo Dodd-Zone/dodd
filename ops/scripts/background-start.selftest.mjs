@@ -860,6 +860,8 @@ async function crash() {
   check('a crash of what the updater itself started is restarted after it is done', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
   fs.rmSync(updates, { recursive: true, force: true });
 
+  // The runner writes its claim once more right after it logged that the dashboard is ready.
+  assert.ok(await until(() => readJson(backgroundFile(a.ws))?.restarting === null, 10_000), 'the claim says that the restart is over');
   const claim = fs.readFileSync(backgroundFile(a.ws), 'utf8');
   fs.writeFileSync(backgroundFile(a.ws), '{');
   r = await a.run(['status']);

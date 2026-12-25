@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, wholeEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
 
 function readStdin() {
@@ -141,7 +141,7 @@ async function main() {
   const wrap = parseWrapArg(process.argv) || process.env.DODD_STATUSLINE_CHAIN || null;
   if (wrap) {
     try {
-      const r = spawnSync(wrap, { input: raw, shell: wrapShell(), encoding: "utf8", timeout: 3000, windowsHide: true });
+      const r = spawnSync(wrap, { env: wholeEnv(), input: raw, shell: wrapShell(), encoding: "utf8", timeout: 3000, windowsHide: true });
       if (r.stdout) process.stdout.write(r.stdout);
       return;
     } catch {

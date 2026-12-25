@@ -35,7 +35,7 @@ const stateFile = path.join(tmp, 'state.json');
 const TOKEN = 'ghs_selftesttoken0123456789';
 const tokenScript = path.join(tmp, 'token.mjs');
 fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
-const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
+const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_EXPECTS: TOKEN, DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
 for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_GIT_URL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID']) delete base[k];
 // The content check (council-scan.mjs, with its own self-test) needs a word list and a workspace. The stub's pull request has no commits
 // to fetch, so put() saves the clean result of its head, which the check uses again; without one there is no result (STUB_GIT_URL is unset).
@@ -131,7 +131,7 @@ r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_TOKEN_CMD: JSON.str
 check('a failing token command: refused, nothing posted, the message names no token', r.status === 1 && get().posts.length === 0 && /token command failed/.test(r.stderr), r);
 r = run('council-status.mjs', status([]), { DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, '-e', "process.stdout.write('not a token!')"]) });
 check('a token command that prints something else: refused', r.status === 1 && get().posts.length === 0 && /not a token/.test(r.stderr), r);
-r = run('council-status.mjs', status([]), { STUB_TOKEN: 'ghs_anotherfaketoken987654321' });
+r = run('council-status.mjs', status([]), { STUB_EXPECTS: 'ghs_anotherfaketoken987654321' });
 check('a POST the API refuses (the app lacks statuses: write) is a failure, nothing recorded', r.status === 1 && get().posts.length === 0 && /403|failed/.test(r.stderr), r);
 r = run('council-status.mjs', status([]), { STUB_CREATOR: 'mallory', STUB_CREATOR_ID: '777' });
 check('the status read back is not the app\'s: exit 3, said so', r.status === 3 && /not the council app's/.test(r.stderr), r);

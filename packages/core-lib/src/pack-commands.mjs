@@ -19,28 +19,14 @@
 // module roots (moduleRoots), as for every other contribution.
 // Selftest: node packages/core-lib/src/pack-commands.selftest.mjs
 
-import { spawnSync } from "node:child_process";
+import { spawnSync, wholeEnv } from "./child-process.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { parseSimpleYaml } from "./models.mjs";
+import { moduleRootsOf } from "./module-roots.mjs";
 import { gatePacks } from "./pack-gate.mjs";
 
-/** The module roots discovery uses: the core's own `modules/` and the workspace's `moduleRoots`. */
-export function moduleRootsOf(workspaceRoot, coreRoot) {
-  const roots = coreRoot ? [path.join(coreRoot, "modules")] : [];
-  const file = path.join(workspaceRoot, "dodd.config.yaml");
-  if (fs.existsSync(file)) {
-    try {
-      const cfg = parseSimpleYaml(fs.readFileSync(file, "utf8"));
-      if (Array.isArray(cfg?.moduleRoots)) {
-        for (const r of cfg.moduleRoots) if (typeof r === "string" && r.trim()) roots.push(path.resolve(workspaceRoot, r.trim()));
-      }
-    } catch {
-      // a malformed config declares no roots
-    }
-  }
-  return [...new Set(roots)].filter((r) => fs.existsSync(r));
-}
+export { moduleRootsOf };
 
 /** Every module folder under the roots, as the gate takes them. */
 export function moduleCandidates(roots) {
@@ -151,13 +137,14 @@ export function resolvePackCommand({ name, pack = null, ...opts }) {
 export function runPackCommand(command, args, { workspaceRoot, coreRoot, env = process.env, stdio = "inherit" } = {}) {
   const r = spawnSync(process.execPath, [command.file, ...args], {
     stdio,
-    env: {
+    // A person typed it (`dodd <command>`), so it runs in the environment of that shell.
+    env: wholeEnv({
       ...env,
       DODD_CORE_ROOT: coreRoot,
       DODD_WORKSPACE_ROOT: workspaceRoot,
       DODD_HOME: workspaceRoot,
       DODD_PACK_ROOT: command.packDir,
-    },
+    }),
     windowsHide: true,
   });
   if (r.error) throw r.error;

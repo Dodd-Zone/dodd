@@ -22,6 +22,7 @@
     "./outward-action": "./src/outward-action.mjs",
     "./inbound-state": "./src/inbound-state.mjs",
     "./trim-text": "./src/trim-text.mjs",
+    "./child-process": "./src/child-process.mjs",
     "./command-quote": "./src/command-quote.mjs",
     "./frontmatter": "./src/frontmatter.mjs",
     "./content-links": "./src/content-links.mjs",

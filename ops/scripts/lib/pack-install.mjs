@@ -15,7 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { classifyPackFolder, installedIdentity } from '../../../packages/core-lib/src/pack-gate.mjs';
 import { HOST_PACK_APIS, TRUSTED_SOURCES } from '../../../packages/core-lib/src/pack-host.mjs';
 import { satisfiesRange } from '../../../packages/core-lib/src/version.mjs';

@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';

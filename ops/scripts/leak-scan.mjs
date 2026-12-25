@@ -39,7 +39,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { BINARY, allowEntry, loadRules, parseAllowlist, scanText, textRulesFor } from './lib/leak-rules.mjs';
 import { NotChecked, READ_LIMITS, branchName, changedEntries, commitAt, commitText, commitsOf, mergeBases, readCommits, textOf, timeLeft } from './lib/pr-objects.mjs';

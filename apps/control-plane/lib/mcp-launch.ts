@@ -9,10 +9,10 @@
 // if the dashboard is killed abruptly), while agent sessions keep working seamlessly
 // across restarts because the HTTP server is stateless.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { childEnv, packToolNeeds, settingsNotes, spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "@dodd/core-lib/mcp-ports";
 
 export { DEFAULT_MCP_PORT } from "@dodd/core-lib/mcp-ports";
@@ -186,9 +186,12 @@ export async function startMcpServer(opts: {
   const launch = () => {
     if (stopping) return;
     const spawnedAt = Date.now();
+    // It hands a pack's tool the names the pack declares; git and gh are its own calls.
+    const made = childEnv({ env: { ...env, DODD_HOME: plan.workspace, DODD_DASHBOARD_URL: plan.dashboardUrl }, program: "dodd", needs: packToolNeeds(plan.workspace, opts.coreRoot, { env }) });
+    for (const line of settingsNotes("the MCP server", { ...made, removed: [] })) console.warn(`[dodd] ${line}`);
     const proc = spawn(plan.command, plan.args, {
       cwd: plan.workspace,
-      env: { ...withoutMcpBridgeCredentials(env), DODD_HOME: plan.workspace, DODD_DASHBOARD_URL: plan.dashboardUrl },
+      env: made.env,
       detached: false,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],

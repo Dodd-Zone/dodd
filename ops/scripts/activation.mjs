@@ -12,8 +12,8 @@
 //
 // The workspace is --ws, else DODD_HOME, else the nearest one above the current folder.
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { spawnSync, wholeEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { PAUSED_LINE, collectGarbage, ensureMaterialized, forgetCheck, pendingGroups, readActivation, requestRestore } from "../../packages/activation/src/index.mjs";
 import { findWorkspace } from "../../packages/lessons/src/store.mjs";
 
@@ -65,7 +65,7 @@ const commands = {
     const link = page(group);
     if (flag("--print")) return console.log(link);
     const dodd = path.join(path.dirname(fileURLToPath(import.meta.url)), "dodd.mjs");
-    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", link], { stdio: "inherit" });
+    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", link], { env: wholeEnv(), stdio: "inherit" });
     process.exitCode = r.status ?? 1;
   },
 

@@ -2,7 +2,7 @@
 // command, so that a test sees what the program receives. Used by command-quote.selftest.mjs and
 // by the self-tests of the sync scripts in ops/scripts.
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child-process.mjs";
 import fs from "node:fs";
 import path from "node:path";
 

@@ -3,9 +3,8 @@ import path from 'node:path';
 import net from 'node:net';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { withoutMcpBridgeCredentials } from '../../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { capturePnpm } from './pnpm.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 
@@ -26,7 +25,7 @@ export function available(command, env) {
 
 export function pnpmVersion(core, env) {
   const result = capturePnpm(['--version'], { cwd: core, env: {
-    ...withoutMcpBridgeCredentials(env), COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
+    ...env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
   } });
   return result.status === 0 && result.output.trim().match(/^\d+\.\d+\.\d+$/m)?.[0] || null;
 }
@@ -38,7 +37,8 @@ export function run(command, args, options = {}) {
 
 export function runNode(file, args, env, options) {
   // Some compatibility scripts compare argv[1] literally with import.meta.url.
-  return run(process.execPath, [fs.realpathSync(file), ...args], { env, ...options });
+  // Dodd itself in a new process: it hands on what the programs behind it need.
+  return run(process.execPath, [fs.realpathSync(file), ...args], { env: wholeEnv(env), ...options });
 }
 
 export function listening(port) {
@@ -86,10 +86,10 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
         const console = windowsConsoleLaunch(start);
         // Hide only this short-lived broker. START creates a separate visible
         // CMD /k dashboard console, preserving the desktop shortcut behavior.
-        child = spawn(console.command, console.args, { env: { ...env, DODD_CONSOLE: '1' },
+        child = spawn(console.command, console.args, { env: wholeEnv({ ...env, DODD_CONSOLE: '1' }),
           detached: true, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' });
       } else {
-        child = spawn(process.execPath, start, { env, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
+        child = spawn(process.execPath, start, { env: wholeEnv(env), detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
       }
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       child.unref();
@@ -107,7 +107,7 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     console.error(`Port ${port}: dashboard ownership for this workspace is unverified; left alone. Open its known URL manually or start the owning workspace explicitly.`);
     return 2;
   }
-  if (!opener || run(opener, openerArgs(opener, url), { env: withoutMcpBridgeCredentials(env), windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
+  if (!opener || run(opener, openerArgs(opener, url), { env, windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
     console.log('Open this URL in your browser:', url);
   }
   return 0;

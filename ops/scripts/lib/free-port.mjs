@@ -7,7 +7,7 @@
 // only an explicit bind of the same number can take the port.
 import fs from 'node:fs';
 import net from 'node:net';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 
 function dynamicPortRange() {
   const range = (lo, hi) => (lo > 0 && hi >= lo ? [lo, hi] : null);

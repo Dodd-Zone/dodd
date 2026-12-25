@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';

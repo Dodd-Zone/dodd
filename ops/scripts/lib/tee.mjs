@@ -3,7 +3,7 @@
 // a string the caller can keep. upgrade.mjs uses it so the upgrade log holds
 // what each migration printed, not only "migrations: done".
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../../packages/core-lib/src/child-process.mjs';
 
 /** Resolves to { status, output }. `write` (default: this process's stdout and
  *  stderr) receives each chunk as it comes. */

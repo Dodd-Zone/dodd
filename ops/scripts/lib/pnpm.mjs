@@ -4,7 +4,7 @@
 // pnpm's Node entry point works either way, so it is used whenever it exists.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 
 function entryPoint(env = process.env) {
   const candidates = [];
@@ -18,12 +18,12 @@ function entryPoint(env = process.env) {
 // joined unescaped), so on Windows the command goes as one string, each argument quoted.
 const winQuote = (a) => (/^[\w.:=@/\\,+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
 function spawnFallback(args, opts) {
-  if (process.platform !== 'win32') return spawnSync('pnpm', args, opts);
-  return spawnSync(['pnpm.cmd', ...args.map(winQuote)].join(' '), { ...opts, shell: true });
+  if (process.platform !== 'win32') return spawnSync('pnpm', args, { ...opts, program: 'pnpm' });
+  return spawnSync(['pnpm.cmd', ...args.map(winQuote)].join(' '), { ...opts, program: 'pnpm', shell: true });
 }
 
 function spawnPnpmSync(entry, args, opts) {
-  return entry ? spawnSync(process.execPath, [entry, ...args], opts) : spawnFallback(args, opts);
+  return entry ? spawnSync(process.execPath, [entry, ...args], { ...opts, program: 'pnpm' }) : spawnFallback(args, opts);
 }
 
 function pinnedVersion(cwd) {
@@ -73,7 +73,7 @@ export function capturePnpm(args, { cwd, env } = {}) {
 export function capturePnpmAsync(args, { cwd, env } = {}) {
   const entry = entryPoint(env);
   const child = entry
-    ? spawn(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    ? spawn(process.execPath, [entry, ...args], { program: 'pnpm', cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     : process.platform !== 'win32'
       ? spawn('pnpm', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
       : spawn(['pnpm.cmd', ...args.map(winQuote)].join(' '), { cwd, env, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

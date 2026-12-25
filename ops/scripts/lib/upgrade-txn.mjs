@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
 import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';
@@ -63,7 +63,7 @@ function runCheck(coreDir, ws, whatIf = null) {
   const script = path.join(coreDir, 'ops', 'scripts', 'packs.mjs');
   if (!fs.existsSync(script)) throw coded('to-core-unsupported', `core ${coreDir} has no ops/scripts/packs.mjs: it cannot validate a transaction (a core before v0.52)`);
   const r = spawnSync(process.execPath, [script, 'check', '--ws', ws, '--json', ...(whatIf ? ['--what-if', whatIf] : [])], { encoding: 'utf8', windowsHide: true });
-  try { return JSON.parse(r.stdout); } catch { throw coded('check-failed', `packs.mjs check in ${coreDir} failed (exit ${r.status}): ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')}`); }
+  try { return JSON.parse(r.stdout); } catch { throw coded('check-failed', `packs.mjs check in ${coreDir} failed (exit ${r.status}): ${(r.stderr || r.stdout).trim().split('\n').filter((l) => !/^\[dodd\] (?:not )?handed to /.test(l)).slice(-2).join(' ')}`); }
 }
 
 /**

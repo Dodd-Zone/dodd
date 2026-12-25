@@ -2,7 +2,7 @@
 // Compatibility entry point for the GitHub pack's upstream watch command.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { resolveWorkspace } from "./lib/workspace.mjs";
 import { configFileOf } from "./lib/legacy-names.mjs";
