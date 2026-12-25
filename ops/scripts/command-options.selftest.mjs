@@ -89,6 +89,7 @@ await refused(['sync', 'cluade-code', ...at, '--yes'], 'sync', /unknown program 
 // No script file, or a part of one, reads these: the comparison with the scripts below does not see them.
 for (const [name, typed] of Object.entries({ start: '--port 1 -d --background --restart --timeout 9', stop: '--port 1', open: '--port 1 --path /x', status: '--port 1 --json',
   logs: '-f --follow --lines 5 --component web', rollback: '--port 1 --yes --revert-migrations --reextract' })) assert.equal(usageProblem(name, typed.split(' ')), null, name);
+await refused(['stop', ...at, '--port', '45871', '--port=45871'], 'stop', /--port is given more than once/);
 await refused(['nosuch', ...at], null, /unknown command nosuch: /);
 await refused(['nosuch', '--help'], null, /unknown command nosuch: /);
 await refused(['sync', 'codex', 'extra', ...at], 'sync codex', /unexpected word extra/);

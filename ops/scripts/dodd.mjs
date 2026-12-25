@@ -369,7 +369,8 @@ export async function main(input) {
   }
   // A known option with a wrong value, or two that don't go together.
   if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) {
-    // Every --port that was typed has been checked above: what is left of this code came from the shell.
+    // A --port that was typed once has been checked above: what is left of this code came from the shell.
+    if (report.code === 'invalid-port' && options.args.filter((a) => /^--port(?:=|$)/.test(a)).length > 1) return wrong(`dodd: --port is given more than once, so it is not valid for \`dodd ${name}\`. Nothing was changed.`, commandHelp(name));
     if (report.code === 'invalid-port') { console.error(`dodd: DODD_DASHBOARD_PORT is not a port number from 1 to 65535. Nothing was changed.`); return 2; }
     const why = report.code === 'invalid-open-path' ? '--path takes a dashboard page such as /review/lessons, so it' : 'an option';
     return wrong(`dodd: ${why} is not valid here for \`dodd ${name}\` (${report.code}). Nothing was changed.`, commandHelp(name));
