@@ -83,6 +83,7 @@ import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
+import { codexMisfits } from './lib/codex-doctor-rows.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -252,10 +253,16 @@ async function migrateWith(toCore, txnId, coreMoved) {
   return { ok: mig.status === 0, run: runOfTxn(WS, txnId), error: `workspace migrations exited ${mig.status}` };
 }
 /** doctor.mjs of the to-core: a report, never a rollback (D17). */
+let codexRows = [];
+/** Said last, so it is not lost in the middle of doctor's table. */
+function sayCodex() {
+  if (codexRows.length) say(`\nCodex's settings no longer fit this version:\n${codexRows.map((r) => `- ${r}`).join('\n')}`);
+}
 function doctorWith(toCore) {
   say('\nChecking the install (doctor.mjs):');
   const doc = spawnSync(process.execPath, [path.join(toCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', WS, ...(opt('--port') ? ['--port', String(DASH_PORT)] : [])], { encoding: 'utf8' });
   for (const line of `${doc.stdout || ''}${doc.stderr || ''}`.trimEnd().split('\n')) say(line);
+  codexRows = codexMisfits(doc.stdout);
   if (doc.status !== 0) {
     // Name the failed rows, so the Updates card says what to fix, not just the exit code.
     const fails = [...(doc.stdout || '').matchAll(/^\s*FAIL\s+([^:\n]+):/gm)].map((m) => m[1].trim());
@@ -336,6 +343,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     // D17: a failing doctor row is a report, not a failed commit. The driver must still start and finalize.
     if (receiptError) say(`Doctor found problems (the update is not affected): ${receiptError}`);
     process.exitCode = 0;
+    sayCodex();
     say(`Transaction ${t.txn.id} verified: start the dashboard, then --phase finalize.`);
   } else if (PHASE === 'finalize') {
     finalize(t.txn, { gc: () => gcNow(t.txn.root) });
@@ -703,7 +711,8 @@ say('');
 if (notes.length) {
   say('Do these by hand (upgrade notes):');
   for (const n of notes) say(`\n### ${n.label}${n.source === 'CHANGELOG.md' ? '' : ` (${n.source})`}\n\n${n.notes}`);
-} else say('No upgrade notes: nothing to do by hand.');
+} else say(codexRows.length ? 'No upgrade notes.' : 'No upgrade notes: nothing to do by hand.');
+sayCodex();
 gcNow(VINFO?.root);
 say('\nThen restart the dashboard (dodd start --restart).');
 receiptState = receiptError ? 'failed' : 'updated';

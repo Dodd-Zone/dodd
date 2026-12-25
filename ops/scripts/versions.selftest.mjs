@@ -286,6 +286,12 @@ fs.rmSync(V, { recursive: true, force: true });
 fs.writeFileSync(path.join(coreDir, 'dirty.txt'), 'x');
 r = cli('adopt');
 check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /not exactly at a release tag/.test(r.stderr) && /uncommitted/.test(r.stderr), r.stderr);
+const coreIndex = path.join(coreDir, '.git', 'index');
+const indexBytes = fs.readFileSync(coreIndex);
+fs.writeFileSync(coreIndex, 'not an index');
+r = cli('adopt');
+check('adopt says that a failed git status leaves the changes unknown', r.status !== 0 && /not known: git status failed \(/.test(r.stderr), r.stderr);
+fs.writeFileSync(coreIndex, indexBytes);
 
 // ------------------------------------------------------------------ release artifacts (kind artifact)
 // Fixture releases of a small core tree (a workspace link, better-sqlite3's binary and another native

@@ -183,6 +183,8 @@ It probes the dashboard on 38472 (a staging copy: its own port); for an install
 started on another port (`dodd start --port`), pass `--port <n>` or set
 `DODD_DASHBOARD_PORT`, which `upgrade.mjs --port` does for you. The MCP server is
 probed on `DODD_MCP_PORT`, else on that port plus 2, where `dodd start --port` runs it.
+A `DODD_MCP_PORT` that is the dashboard's own port is a `FAIL` (two services on one
+port), and a `git status` that fails is reported as "not known", never as a clean checkout.
 It checks:
 - the last complete content index rebuild duration, with a warning above 2,000 ms;
 - the tools (Node 24+, git, pnpm, the claude CLI; git and pnpm are only `info` when

@@ -24,6 +24,7 @@ import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs'
 import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
 import { MANIFEST_FILE, readManifest } from './release-artifact.mjs';
+import { gitStatusFailure } from './git-status.mjs';
 import { folderRevision, prepareVersion, readState, removeVersionDir, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
 import { yamlLib } from './migrations.mjs';
 import { configFileOf } from './legacy-names.mjs';
@@ -62,6 +63,8 @@ export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
   if (isLink(at)) return refuse('wrong-place', `${at} is a link, not a checkout`);
   const st = repoState(at, { name: repo });
   if (!st.hasOrigin) return refuse('no-origin', `${at} has no origin remote`);
+  const unknown = gitStatusFailure(at);
+  if (unknown) return refuse('tree-unknown', `whether ${at} has uncommitted changes is not known: git status failed (${unknown})`);
   if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${st.dirty.join('\n')}`);
   if (!st.atTag || st.atTag !== st.current) return refuse('not-at-tag', `${at} is not exactly at its release tag v${st.current}`);
   const c = classifyPackFolder(at);

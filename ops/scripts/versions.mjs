@@ -44,6 +44,7 @@ import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
+import { gitStatusFailure } from './lib/git-status.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import {
   artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
@@ -243,7 +244,9 @@ function adoptPlan() {
     r.origin = originUrl(r.dir);
     if (isJunction(r.dir)) problems.push(`${r.dir} is already a junction`);
     if (!r.version) problems.push(`${r.dir} is not exactly at a release tag (prod takes only releases)`);
-    if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
+    const unknown = gitStatusFailure(r.dir);
+    if (unknown) problems.push(`whether ${r.dir} has uncommitted changes is not known: git status failed (${unknown})`);
+    else if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
     if (!r.origin) problems.push(`${r.dir} has no origin remote`);
     if (r.dir.toLowerCase().includes(`${path.sep}dev${path.sep}`)) problems.push(`${r.dir} is a dev clone: only prod checkouts move into the versions layout`);
     // A pack's link:../../../../dodd-core dependency needs the same depth under the org folder.
