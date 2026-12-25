@@ -273,7 +273,7 @@ core, the platform fits, required packs are there, and its files fit the lock.
 ### The lock: `dodd.packs.lock.json`
 
 A lock says exactly which bytes of each pack may run. Commit it. Without one, only ranges are checked. Once it exists, every pack must be in it.
-`dodd doctor` shows its state; the updater moves its pins with each update.
+`dodd doctor` shows its state; the updater moves the pins of releases with each update, never an adopted one.
 
 ```sh
 dodd packs status                              # each pack: version, state, pin, verified or not

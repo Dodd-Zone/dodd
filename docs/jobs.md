@@ -118,7 +118,7 @@ It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated at once. The next start tries it once more. After three failures in a row the brief names it.
+- **It failed:** it is not repeated at once. The next start tries it once more. The brief names it from the first failure, and after three in a row says how many.
 - **Dodd was stopped during a run:** the run is `interrupted` and is not repeated.
 - **A new job** first runs at its next time, not at once.
 

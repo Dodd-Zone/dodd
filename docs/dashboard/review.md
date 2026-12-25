@@ -67,4 +67,5 @@ An action says what it `needs` (`confirm`, `reason`, `note`, `text`, `target`, `
 `outside` the workspace. A list that could not read a store says so in `unread`, with `partial: true`.
 
 A write carries the digest that the item was shown with (`expected`). If it no longer fits, the answer is 409 with `reason: "changed"` or `"decided"`, and nothing is
-written. The same call sent twice counts once. Writes work only from the dashboard's own page. `lib/review-queue.ts` has the shapes.
+written. The same call sent twice counts once. Approving, applying, declining, asking for changes, rejecting several, sending a round and
+posting an issue work only from the dashboard's own page. A program on this computer can still answer a question, and accept, merge or reject a lesson candidate or an idea. `lib/review-queue.ts` has the shapes.
