@@ -116,7 +116,7 @@ Without `--apply` it only shows the plan. With it, stop the dashboard first; lin
 
 ## Cleaning up
 
-Run logs are never deleted by themselves. In PowerShell:
+After a run, a job's logs that are beyond its newest 500 and older than 30 days are deleted. To delete more, in PowerShell:
 
 ```powershell
 Get-ChildItem <workspace>\.dodd\jobs\logs -Recurse -Filter *.log | Where-Object LastWriteTime -lt (Get-Date).AddDays(-60) | Remove-Item
