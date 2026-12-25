@@ -166,12 +166,14 @@ with its reason.
   makes this stricter, and a squash or rebase merge is no proof.
   - The deletion is a call of its own: `git -C <folder> branch -d <branch> ...` (or `-D`, `--delete`), with several
     names if you like and at most one `cd <folder> &&` in front. The full folder (no `..`) and each name are written
-    out: no variable, wildcard or other option.
+    out: no variable, wildcard or other option. In Codex the command must name a full folder, because the hook isn't
+    told in which folder the command runs.
   - Refused: the default branch, `main`, `master`, `stage`, a branch that a worktree has checked out (also one whose
     folder is gone, until `git worktree prune`), and one that a rebase or bisect needs. One such name refuses the
     whole call, and the reason names it.
-  - Without `origin/HEAD` it is refused; `git remote set-head origin --auto` sets it. It is also refused when Git
-    fails or doesn't answer within 3 seconds.
+  - Without `origin/HEAD` it is refused; `git remote set-head origin --auto` sets it. In a clone that has only
+    fetched one other branch, fetch the default branch first. It is also refused when Git
+    fails or doesn't answer within 3 seconds, when a worktree's record is damaged, and in a clone with `info/grafts`.
   - Limits: a branch can still move between the check and the deletion, because a hook can't hold it. The check trusts
     this clone's own record of `origin`. A protected path gets none of this.
 - **Protected branches, from any checkout:** a `git push` that would update `main`

@@ -918,14 +918,20 @@ const KEPT_BRANCHES = ["main", "master", "stage"];
 /** All Git calls of one check together; the hook has 10 seconds for everything. */
 const BRANCH_CHECK_MS = 3000;
 
-/** The names in a call that does nothing but delete branches: `[cd <folder> &&] git [-C <folder>] branch -d <name> ...`; null for any other call. */
-function namesToDelete(command) {
+/**
+ * The names in a call that does nothing but delete branches: `[cd <folder> &&] git [-C <folder>] branch -d <name> ...`;
+ * null for any other call. `full`: one of the folders has to be a full path, because the hook doesn't know the folder
+ * that the command runs in.
+ */
+function namesToDelete(command, { full, win }) {
   const text = command.trim();
+  let known = !full;
   if (/[\r\n]/.test(text)) return null;
   const words = text.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? [];
   // A folder is read as it stands: no variable, no `..` (behind a link the shell and Git go up from different places).
   const folder = (word = "") => {
-    const place = /^(["'])([^"'$`]+)\1$/.exec(word)?.[2] ?? (/^(?!~[^\\/])[\p{L}\p{N}_.:\\/+@~-]+$/u.test(word) ? word : "-");
+    const place = /^(["'])(?!~)([^"'$`]+)\1$/.exec(word)?.[2] ?? (/^(?!~[^\\/])[\p{L}\p{N}_.:\\/+@~-]+$/u.test(word) ? word : "-");
+    known ||= (win ? /^["']?(?:[a-z]:[\\/]|\/[a-z]\/|~)/i : /^["']?[/~]/).test(word);
     return !place.startsWith("-") && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(place);
   };
   if (words[0] === "cd") {
@@ -939,11 +945,14 @@ function namesToDelete(command) {
   }
   if (words.shift() !== "branch") return null;
   const names = words.filter((w) => !/^(?:-d|-D|--delete)$/.test(w));
-  if (!names.length || names.some((w) => /^-|[;&|<>()]/.test(w))) return null;
+  if (!known || !names.length || names.some((w) => /^-|[;&|<>()]/.test(w))) return null;
   return names.map((w) => /^(["'])(.*)\1$/.exec(w)?.[2] ?? w);
 }
 
-/** The branches that a worktree of this repository has checked out, or that a rebase or bisect there comes back to. */
+/**
+ * The branches that a worktree of this repository has checked out, or that a rebase or bisect there comes back to.
+ * Throws when that can't be said: a record without a readable HEAD, or old hand-made grafts, which change what is merged.
+ */
 function branchesInUse(common, { readDir = (d) => fs.readdirSync(d), readFile = (f) => fs.readFileSync(f, "utf8") }) {
   const orNone = (read, none) => {
     try {
@@ -954,9 +963,15 @@ function branchesInUse(common, { readDir = (d) => fs.readdirSync(d), readFile = 
     }
   };
   const worktrees = path.join(common, "worktrees");
+  if (orNone(() => readFile(path.join(common, "info", "grafts")), "").trim()) throw new Error("grafts");
   const places = [common, ...orNone(() => readDir(worktrees), []).map((name) => path.join(worktrees, name))];
-  return places.flatMap((place) => ["HEAD", "rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"]
-    .flatMap((file) => orNone(() => readFile(path.join(place, file)), "").split(/\r?\n/))
+  const headOf = (place) => {
+    const head = readFile(path.join(place, "HEAD")).trim();
+    if (!/^(?:ref: \S+|[0-9a-f]{40}(?:[0-9a-f]{24})?)$/.test(head)) throw new Error("no HEAD");
+    return head;
+  };
+  return places.flatMap((place) => [headOf(place), ...["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"]
+    .flatMap((file) => orNone(() => readFile(path.join(place, file)), "").split(/\r?\n/))]
     .map((line) => line.trim().replace(/^ref:\s*/, "").replace(/^refs\/heads\//, ""))).filter(Boolean);
 }
 
@@ -966,11 +981,11 @@ function branchesInUse(common, { readDir = (d) => fs.readdirSync(d), readFile = 
  * is a refusal. Between this answer and the deletion a branch can still move; a hook can't hold it.
  */
 function branchRefusal(command, dir, opts) {
-  const names = namesToDelete(command);
+  const names = namesToDelete(command, { full: opts.folderKnown === false, win: opts.win ?? process.platform === "win32" });
   if (!names) return "Dodd git guard: in a base clone a branch is deleted only in a call of its own. Run `git -C <folder> branch -d <branch> ...` alone, with the full folder and each name written out and no other option.";
-  const stays = (name, why) => `Dodd git guard: branch \`${name}\` stays, so nothing in this call is deleted: ${why}`;
+  const stays = (name, why) => `Dodd git guard: branch \`${name}\` in ${dir} stays, so nothing in this call is deleted: ${why}`;
   const unread = names.find((n) => !/^\w[\w./+=#@-]*$/.test(n));
-  if (unread !== undefined) return stays(unread, "this name can't be read as it stands. Write each branch name out.");
+  if (unread !== undefined) return stays(unread, "this name can't be read as it stands. Write each name out; one with a comma or a letter like \"ü\" only the user can delete.");
   const until = Date.now() + BRANCH_CHECK_MS;
   const git = (...args) => {
     const left = until - Date.now();
@@ -989,7 +1004,7 @@ function branchRefusal(command, dir, opts) {
     const heads = refs.filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, , ...at]) => ({ name: ref.slice(11), at: at.join(" ") }));
     const unknown = names.find((n) => heads.filter((h) => same(h.name, n)).map((h) => h.name).join() !== n);
     if (unknown) return stays(unknown, "there isn't exactly one local branch with this name, capital letters included. `git branch --list` shows them.");
-    const used = [...heads.filter((h) => h.at).map((h) => h.name), ...branchesInUse(path.resolve(dir, git("rev-parse", "--git-common-dir")), opts)];
+    const used = [...heads.filter((h) => h.at).map((h) => h.name), ...branchesInUse(git("rev-parse", "--path-format=absolute", "--git-common-dir"), opts)];
     const busy = names.find((n) => used.some((u) => same(u, n)));
     if (busy) return stays(busy, "a worktree has it checked out, or a rebase or bisect there needs it. Finish that first (`git worktree list` shows where; `git worktree prune` forgets a folder that is gone).");
     const merged = new Set(git("for-each-ref", `--merged=${target}`, "--format=%(refname)", "refs/heads").split(/\r?\n/));
@@ -997,7 +1012,7 @@ function branchRefusal(command, dir, opts) {
     if (open) return stays(open, `its work isn't proven to be in origin/${into} (a squash or rebase merge is no proof). Run \`git fetch origin\` and try again; if it still stays, leave it to the user.`);
     return null;
   } catch {
-    return stays(names[0], "Git didn't say in time, or not without an error, whether its work is merged. Check the clone with `git status`, then try again.");
+    return stays(names[0], "Git didn't say in time, or not without an error, whether its work is merged. Check the clone with `git status` and `git worktree list`, then try again.");
   }
 }
 
@@ -1008,7 +1023,8 @@ const tooLong = (command) => typeof command === "string" && readable(command).lo
 
 /**
  * Decide one PreToolUse call. Returns { decision: "deny", reason } or null (allow).
- * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir }.
+ * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir, folderKnown (false: the command may
+ * run in another folder than input.cwd) }.
  */
 export function decide(input, opts = {}) {
   const tool = input?.tool_name;
