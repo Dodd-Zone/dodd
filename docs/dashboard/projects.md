@@ -6,6 +6,7 @@ Every project with a `content/projects/<slug>/project.yaml`, and those that are 
 | --- | --- |
 | Needs attention | Something waits for you, or a task is overdue |
 | On track | A task is due today, or something changed today or yesterday |
+| Paused, Archived | You set it so (`status` in `project.yaml`). It then never needs attention, whatever waits or is overdue |
 | Quiet | Everything else |
 | Unknown | Something that can't be read could change the answer; it is named above the list |
 

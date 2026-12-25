@@ -4,7 +4,7 @@ What is wrong in your files, and who repairs it. The page writes nothing. A row 
 
 | Group | Checks |
 | --- | --- |
-| Needs you | Reports unread for 7 days (`reports-unread`), lessons not verified for 90 (`lessons-unverified`) |
+| Needs you | Reports unread for 7 days (`reports-unread`), items that wait in Review for 7 days (`review-waiting`), lessons not verified for 90 (`lessons-unverified`) |
 | Agents can fix | Broken links (`wiki-links`, `file-links`), missions without a valid status (`mission-status`), session logs (`session-logs`), sources that lead nowhere (`vault-sources`), lessons (`lessons`), notes older than 14 days (`inbox-old`), roadmaps (`roadmaps`), project files (`project-files`) |
 | For information | Known issues not seen for 90 days (`known-issues`), what loads into every session (`loaded-size`), skills and checks that aren't approved (`activation`) |
 

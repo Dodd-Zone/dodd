@@ -13,4 +13,4 @@ Every document of the workspace, last changed first.
 **Speed:** headers and first lines are kept in `.dodd/cache/kept/documents-<port>.json`, so a start reads only what changed. A file system without change dates (FAT, exFAT, some network mounts) can hide a replaced file of the same size and date; **Retry** or a restart reads it.
 You can delete the file.
 
-Routes: `GET /library/record?id=`, and `GET /library/picture?id=` (up to 10 MB, inside the folders that the Library reads).
+Routes: `GET /api/library/record?id=`, and `GET /api/library/picture?id=` (up to 10 MB, inside the folders that the Library reads).

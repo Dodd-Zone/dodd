@@ -9,5 +9,5 @@ What comes from outside: review requests, issues, messages. The core brings no s
 - **Keys:** j and k step, e archives or restores, o opens it at the source.
 - **Address:** `q`, `source`, `status` (Active first, Returned, Archived), `filter`, `record`.
 
-**For programs:** `GET /api/inbound` names each row's `task`; with `tasksUnread` a `null` there may be wrong. `POST /api/inbound/promote` makes the task; its `source` is `inbound:<source>:<key>` (a hash for a long key), and that is what ties the two together.
+**For programs:** `GET /api/inbound` names each row's `task`; with `tasksUnread` a `null` there may be wrong. `POST /api/inbound/promote` makes the task, only from the dashboard's own page (403 `browser-only`); a program uses `POST /api/tasks`. The task's `source` is `inbound:<source>:<key>` (a hash for a long key), and that is what ties the two together.
 The archive is `.dodd/inbound/archive.json`. While that file can't be read, nothing is written over it, and archived records show as open.
