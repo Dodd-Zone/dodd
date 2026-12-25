@@ -34,6 +34,8 @@ export interface Mount {
   reason?: string;
   /** There is no such file; else it is there and can't be shown. */
   missing?: boolean;
+  /** It is there, and over the limit: it may be saved smaller. */
+  large?: boolean;
   provenance?: { sha256: string; bytes: number; modifiedAt: string };
   /** The id it had in project.yaml or by its file name, where that is now the name of one of Dodd's own tabs. */
   was?: string;
@@ -53,7 +55,7 @@ function mount(dir: string, id: string, label: string, relative: string): Mount 
     if (!relative.endsWith(".html")) throw new ProjectFileError("invalid");
     return { id, label, path: relative, state: "ok", provenance: provenanceOf(readProjectFile(dir, relative, REPORT_MAX_BYTES)) };
   } catch (error) {
-    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error), missing: error instanceof ProjectFileError && error.code === "missing" };
+    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error), missing: error instanceof ProjectFileError && error.code === "missing", large: error instanceof ProjectFileError && error.code === "too-large" };
   }
 }
 
