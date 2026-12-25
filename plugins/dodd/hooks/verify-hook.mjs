@@ -16,6 +16,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
+import { readStdin } from "./hook-input.mjs";
 
 /** `dodd wt`: runs only the Worktrees pack's `wt` command. */
 const WT_SHIM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "ops", "scripts", "wt.mjs");
@@ -83,18 +84,6 @@ export function decide(input, env = process.env, { deadlineMs = DEADLINE_MS } = 
   } catch {
     return null;
   }
-}
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
 }
 
 async function main() {

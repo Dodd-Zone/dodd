@@ -132,6 +132,11 @@ await check("a header follows its status and words that a script sets later, and
   assert.deepEqual([...head.children].map((e) => e.className), ["dk-header-row"], "nothing twice");
 });
 
+await check("a long number in a card is marked, so that it gets smaller type before a short one does", async () => {
+  const { doc } = await frame(`<dodd-stats><div data-label="a" data-value="1,234,567,890"></div><div data-label="b" data-value="12"></div></dodd-stats>`);
+  assert.deepEqual([...doc.querySelectorAll(".dk-stat-value")].map((e) => e.classList.contains("dk-long")), [true, false]);
+});
+
 await check("a progress without a value, or with one that is no number, says that it isn't known, never 0", async () => {
   const { doc } = await frame(`<dodd-progress label="a"></dodd-progress><dodd-progress label="b" value="soon" max="9"></dodd-progress><dodd-progress label="c" value="0"></dodd-progress>`);
   assert.deepEqual([...doc.querySelectorAll(".dk-progress-count")].map((e) => e.textContent), ["Not known", "Not known", "0 of 100"]);
@@ -558,6 +563,10 @@ await check("size: a document that takes a height from its window gets the windo
     "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
     "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
     "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
+    "a picture with 60dvh in its attribute": "<svg height='60dvh'></svg>",
+    "a picture with 60svh in its attribute": "<svg height='60svh'></svg>",
+    "a picture with 60lvh in its attribute": "<svg height='60lvh'></svg>",
+    "a picture with 60cqh in its attribute": "<svg height='60cqh'></svg>",
     "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
     "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
   };
@@ -661,10 +670,11 @@ await check("size, the net: a movement without end ends at the window's height; 
       await moves(it, 500);
       assert.equal(it.view, 700);
     })(),
-    ...["pointerdown", "keydown", "click", "input", "change", "toggle"].map(async (type) => {
+    ...["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout", "load", "pointerout"].map(async (type) => {
       const it = await sized("<p>x</p>");
       await wait(2300);
-      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type));
+      // A load does not bubble, as that of a picture.
+      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type, { bubbles: type !== "load" }));
       await moves(it, 600);
       assert.ok(!it.said.includes("fills"), type);
     }),
@@ -679,6 +689,16 @@ await check("size, the net: a movement without end ends at the window's height; 
       it.set(900);
       await it.rest();
       assert.equal(it.view, 900, "one height that comes late");
+    })(),
+    (async () => {
+      let skew = 0; // the clock of the frame, moved on by hand
+      const it = await sized("<p>x</p>", undefined, { before: (win) => { const real = win.performance.now.bind(win.performance); Object.defineProperty(win.performance, "now", { value: () => real() + skew }); } });
+      for (const content of [900, 1000, 1100, 1200, 1300]) {
+        skew += 11000;
+        it.set(content);
+        await it.rest();
+      }
+      assert.equal(it.view, 1300, "late heights with quiet times between them");
     })(),
     (async () => {
       const it = await sized("<p>x</p>");
@@ -816,6 +836,37 @@ await check("folds: names inside the report don't stop the kit, also a field tha
   const drawn = await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`);
   await drawn.press(1);
   assert.equal((await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`, drawn.left(true))).open(), "01");
+});
+
+await check("names inside the report stand for no property the kit reads: not of a form, not of the document", async () => {
+  // As a browser does it: form.setAttribute is then the field of that name, document.body the image of that name. By hand, as above.
+  const field = (names) => names.map((name) => `<input name="${name}">`).join("");
+  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect"];
+  const ofDocument = ["body", "documentElement", "title", "readyState", "activeElement", "styleSheets", "querySelectorAll", "getElementById", "getElementsByName", "createElement", "createElementNS", "createTextNode", "createDocumentFragment", "createTreeWalker", "addEventListener"];
+  const clobber = (win) => {
+    const doc = win.document;
+    for (const form of doc.querySelectorAll("form")) for (const input of form.querySelectorAll("input")) Object.defineProperty(form, input.getAttribute("name"), { value: input });
+    const image = doc.createElement("img");
+    win.Element.prototype.scrollIntoView = function () { win.seen = win.Element.prototype.getAttribute.call(this, "name"); };
+    for (const name of ofDocument) Object.defineProperty(doc, name, { configurable: true, value: image });
+    win.Element.prototype.getBoundingClientRect = () => ({ height: 120, bottom: 120 }); // jsdom lays nothing out
+  };
+  const report = `<dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+    <dodd-steps><form data-state="done">${field(ofForm)}<b>step</b></form></dodd-steps><form name="place">${field(ofForm)}[[/tasks|in a form]]</form>
+    <form data-dodd-link="/review" id="raw">${field(ofForm)}</form><a id="to" href="#place">to the place</a>`;
+  const { win, messages } = await frame(report, { before: clobber });
+  const all = (selector) => [...win.Document.prototype.querySelectorAll.call(win.document, selector)];
+  const get = (node, name) => win.Element.prototype.getAttribute.call(node, name);
+  assert.deepEqual(all("form[data-tab]").map((panel) => [get(panel, "role"), get(panel, "hidden") !== null]), [["tabpanel", false], ["tabpanel", true]]);
+  assert.deepEqual(all(".dk-step-body b").map((b) => b.textContent), ["step"]);
+  assert.deepEqual(all("a.dk-link").map((a) => a.textContent), ["in a tab", "in a form"]);
+  assert.deepEqual([get(all("#raw")[0], "role"), get(all("#raw")[0], "tabindex")], ["link", "0"]);
+  for (const link of [...all("a.dk-link"), ...all("#raw"), ...all("#to")]) link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await tick();
+  assert.deepEqual(messages.filter((m) => m.type === "navigate").map((m) => m.href), ["/missions", "/tasks", "/review"]);
+  assert.equal(win.seen, "place");
+  assert.equal(messages.filter((m) => m.type === "ready").length, 1);
+  assert.equal(messages.some((m) => m.type === "resize"), true, "and it says how tall it is");
 });
 
 await check("folds: at most 200 are said, an app says none, and what is handed over in another form changes nothing", async () => {
