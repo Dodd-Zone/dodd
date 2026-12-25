@@ -129,9 +129,11 @@ async function listenerOn(p, record) {
 async function requireRefreshSafe() {
   // Waiting to restart after a crash it holds no port, and would bring the old copy back during the refresh.
   const unsure = unsureClaim(L.stagingWs);
-  if (unsure) throw new Error(`the claim of a background start of the staging copy (${unsure}) cannot be checked, so it may be about to start the old copy again. Run staging.mjs stop, then refresh. If the stop could not make sure and no background start of the copy runs, delete that file.`);
+  // With --ws: without it, a workspace folder that is not called dodd is not the one the stop looks at.
+  const stopCommand = `staging.mjs stop --ws "${L.prodWs}"`;
+  if (unsure) throw new Error(`the claim of a background start of the staging copy (${unsure}) cannot be checked, so it may be about to start the old copy again. Run ${stopCommand}, then refresh. If the stop could not make sure and no background start of the copy runs, delete that file.`);
   const background = liveBackground(L.stagingWs);
-  if (background && !await portBusy(background.port)) throw new Error(`a background start of the staging copy runs (runner pid ${background.runner.pid}) although its dashboard does not. Run staging.mjs stop --port ${background.port}, then refresh.`);
+  if (background && !await portBusy(background.port)) throw new Error(`a background start of the staging copy runs (runner pid ${background.runner.pid}) although its dashboard does not. Run ${stopCommand} --port ${background.port}, then refresh.`);
   const record = readServing(L.stagingWs);
   const ports = [port];
   if (Number.isInteger(record?.port) && record.port > 0 && record.port <= 65535 && record.port !== PROD_PORT && record.port !== port) ports.push(record.port);

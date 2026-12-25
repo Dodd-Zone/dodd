@@ -115,7 +115,7 @@ export async function stopConfirmed(ws, doubt, waitMs = 10_000) {
     for (const end = Date.now() + waitMs; Date.now() < end && unsureClaim(ws);) await delay(200);
     if (!unsureClaim(ws)) return true;
   }
-  console.error(`The stop could not make sure that this workspace's background start is off: its claim ${doubt.file} cannot be checked${doubt.failed ? `, and it could not be told (${doubt.failed})` : ''}. Dodd can come up again. Look with dodd status; if no background start runs for this workspace, delete that file.`);
+  console.error(`The stop could not make sure that this workspace's background start is off: its claim ${doubt.file} cannot be checked${doubt.failed ? `, and it could not be told, because ${stopFile(ws)} cannot be written (${doubt.failed})` : ''}. Dodd can come up again. Look with dodd status; if no background start runs for this workspace, delete that file.`);
   return false;
 }
 
