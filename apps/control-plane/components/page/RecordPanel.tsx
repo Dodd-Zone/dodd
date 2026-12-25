@@ -185,7 +185,10 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const [renamed, setRenamed] = useState<string | null>(null);
   /** A title is typed that can't be saved now: leaving asks first. */
   const [held, setHeld] = useState<string | null>(null);
-  useLeaveGuard(held === null ? null : `title of ${named(title)}`, param, held ?? "");
+  // The question names the record as it was called while it could be renamed: a name that changes under an open question would ask a second time.
+  const [calledBy, setCalledBy] = useState(title);
+  if (rename && calledBy !== title) setCalledBy(title);
+  useLeaveGuard(held === null ? null : `title of ${named(calledBy)}`, param, held ?? "");
   // The field of the package keeps the title it began with to itself. Each editing has a field of its own, which takes the focus at once.
   const begun = useRef<{ field: EventTarget | null; before: string }>({ field: null, before: title });
   const newest = useRef(title);

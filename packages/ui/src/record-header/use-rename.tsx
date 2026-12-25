@@ -46,9 +46,11 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const typed = oneLine(edit?.text ?? '');
   const changed = edit !== null && typed !== '' && typed !== edit.before;
   // A title that could not be saved when it was typed goes only by Enter from then on, also once it could: a question about leaving may be open,
-  // and what "Discard changes" drops must not be saved on the way out.
+  // and what "Discard changes" drops must not be saved on the way out. It stays so until it is saved, set back or discarded, so a refused
+  // Enter leaves it held.
   if (changed && !onRename && !edit.kept) setEdit({ ...edit, kept: true });
-  const held = changed && (!onRename || edit.kept === true);
+  const held = changed && (!onRename || (edit.kept === true && !renaming));
+  const note = !onRename ? "The title can't be changed now. What you typed stays here." : held ? 'Only Enter saves this title now.' : null;
   useEffect(() => {
     if (!held) return;
     onHeld?.(typed);
@@ -90,7 +92,6 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
     if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
     if (!onRename || (!again && edit?.kept)) return; // it can't be saved now, or could not: what was typed stays
-    if (edit?.kept) setEdit({ ...edit, kept: false });
     sent.current = next;
     sentFor.current = record;
     onRename(next);
@@ -113,7 +114,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const error = (
     <>
       {failed ? <p data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null}
-      {edit && !onRename ? <p data-part="held" id={`${id}-held`} role="status">The title can't be changed now. What you typed stays here.</p> : null}
+      {edit && note ? <p data-part="held" id={`${id}-held`} role="status">{note}</p> : null}
       <span data-part="spoken" role="status">{said}</span>
     </>
   );
@@ -137,8 +138,8 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
         <textarea
           // A wide header makes room for as many letters as `cols` says, and without it for 20.
           ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
-          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : onRename ? undefined : `${id}-held`}
-          onChange={(e) => setEdit({ ...edit, text: e.target.value, kept: false })} onKeyDown={onKeyDown}
+          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : note ? `${id}-held` : undefined}
+          onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.
           onBlur={(e) => { if (document.activeElement !== e.target) save(false); }}
         />

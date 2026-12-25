@@ -5,5 +5,5 @@ summary: "A title that you drop with \"Discard changes\" is no longer saved when
 
 ## What changed
 
-A title that was typed while its record could not be renamed is from then on saved by Enter only. Leaving the record asks first, also
-once it can be renamed again, and "Discard changes" drops it.
+A title that was typed while its record could not be renamed is from then on saved by Enter only, and a line under it says so. Leaving
+the record asks first, also once it can be renamed again and after an Enter that was refused, and "Discard changes" drops it.

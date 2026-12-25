@@ -265,30 +265,64 @@ for (const [name, key, holds] of HELD) {
   });
 }
 
-// The file can be read again while the question stands: what "Discard changes" drops is not saved on the way out.
-flow("task.title-discard", desktop, async ({ page, go }) => {
+// The file can be read again while the question stands: what "Discard changes" drops is not saved on the way out, and one yes is enough.
+for (const way of ["closing", "another row"]) {
+  flow(`task.title-discard by ${way}`, desktop, async ({ page, go }) => {
+    try {
+      await go(url(`?task=${id("ATLAS-154")}`));
+      await panel(page).getByText("Notes of ATLAS-154").first().waitFor();
+      await settled(page);
+      await panel(page).locator("[data-part=rename]").click();
+      await page.keyboard.type("Dropped");
+      const whole = file("ATLAS-154");
+      put(fileOf(ws, numbers["ATLAS-154"]), "---\ntitle: [half\n");
+      const sentence = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+      await sentence.waitFor();
+      if (way === "closing") await panel(page).getByRole("button", { name: "Close panel" }).click();
+      else await links(page).filter({ hasText: "Publish payout worker" }).click();
+      const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+      await asks.waitFor();
+      put(fileOf(ws, numbers["ATLAS-154"]), whole);
+      await sentence.waitFor({ state: "detached" });
+      const writes = [];
+      page.on("request", (r) => { if (r.method() === "PATCH") writes.push(r.url()); });
+      await asks.getByRole("button", { name: "Discard changes" }).click();
+      if (way === "closing") await panel(page).waitFor({ state: "detached" });
+      else await panel(page).getByText("Notes of ATLAS-163").first().waitFor();
+      await settled(page);
+      assert.deepEqual([await asks.count(), writes], [0, []]);
+      assert.equal(file("ATLAS-154"), whole);
+    } finally {
+      writeTasks(ws);
+    }
+  });
+}
+
+// Enter on a title that was held, and refused (somebody else gave another title meanwhile): it is still not saved, so leaving still asks.
+flow("task.title-refused", desktop, async ({ page, go }) => {
   try {
     await go(url(`?task=${id("ATLAS-154")}`));
     await panel(page).getByText("Notes of ATLAS-154").first().waitFor();
     await settled(page);
     await panel(page).locator("[data-part=rename]").click();
-    await page.keyboard.type("Dropped");
-    const whole = file("ATLAS-154");
+    await page.keyboard.type("Mine");
     put(fileOf(ws, numbers["ATLAS-154"]), "---\ntitle: [half\n");
-    const sentence = panel(page).getByText("The title can't be changed now. What you typed stays here.");
-    await sentence.waitFor();
-    await panel(page).getByRole("button", { name: "Close panel" }).click();
+    await panel(page).getByText("The title can't be changed now. What you typed stays here.").waitFor();
+    writeTask(ws, numbers["ATLAS-154"], { key: "ATLAS-154", title: "Theirs", project: "ATLAS", priority: "p2", due: 4, body: "Notes of ATLAS-154.\n" });
+    const only = panel(page).getByText("Only Enter saves this title now.");
+    await only.waitFor();
+    const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
+    await field.press("Enter");
+    await panel(page).getByText(/The title is now “Theirs”/).waitFor();
+    await only.waitFor();
+    await links(page).filter({ hasText: "Publish payout worker" }).click();
     const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
-    await asks.waitFor();
-    put(fileOf(ws, numbers["ATLAS-154"]), whole);
-    await sentence.waitFor({ state: "detached" });
-    const writes = [];
-    page.on("request", (r) => { if (r.method() === "PATCH") writes.push(r.url()); });
-    await asks.getByRole("button", { name: "Discard changes" }).click();
-    await panel(page).waitFor({ state: "detached" });
-    await settled(page);
-    assert.deepEqual(writes, []);
-    assert.equal(file("ATLAS-154"), whole);
+    await asks.getByRole("button", { name: "Keep editing" }).click();
+    await asks.waitFor({ state: "detached" });
+    assert.equal(await field.inputValue(), "Mine");
+    await field.press("Enter");
+    await eventually(() => assert.match(file("ATLAS-154"), /title: "?Mine"?/));
+    await field.waitFor({ state: "detached" });
   } finally {
     writeTasks(ws);
   }
