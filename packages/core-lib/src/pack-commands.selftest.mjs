@@ -10,15 +10,9 @@ import { fileURLToPath } from "node:url";
 import { parsePackManifest } from "./pack-host.mjs";
 import { listPackCommands, resolvePackCommand, runPackCommand } from "./pack-commands.mjs";
 import { packCommandMain } from "../../../ops/scripts/lib/pack-command-shim.mjs";
+import { check, pass, total } from "./selftest-check.mjs";
 
 const CORE = fileURLToPath(new URL("../../../", import.meta.url));
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${String(detail).slice(0, 600)}` : ""}`);
-}
 
 // A command script that reports what it was given.
 const ECHO = `const fs = require("node:fs");

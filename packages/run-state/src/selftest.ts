@@ -9,17 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { openRunStore } from "./store.ts";
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "runstate-"));
 const store = openRunStore(join(dir, "rs.db"));
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}`);
-}
 
 try {
   // --- period 1: a normal successful run ---

@@ -274,7 +274,7 @@ configuration value is read or printed. To cover a new command, add a case in th
 
 ### Entry-point smoke
 
-`node ops/scripts/entry-smoke.mjs --base origin/stage` starts each command, hook and tool server that your change can reach, in a throwaway workspace. A new
+`node ops/scripts/entry-smoke.mjs` starts each command, hook and tool server in a throwaway workspace; `--entry <path>` starts one. A new
 script needs a line in `lib/entry-smoke-specs.mjs`, or in its `SKIPPED` list with a reason.
 
 ## Leak scan

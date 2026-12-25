@@ -12,17 +12,9 @@ import { FIXTURE_DATA, TEST_NAME, inSample, notSmall, parseReviewRule, patchRuns
 import { foldPath } from './lib/path-map.mjs';
 import { classifyPath } from './review-tier.mjs';
 import { BASE, MERGE_BASE, RULE_TEXT, b64, world } from './fixtures/council-pr-world.mjs';
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
-  }
-};
 
 // --- the rule file
 const RULE = JSON.parse(RULE_TEXT);

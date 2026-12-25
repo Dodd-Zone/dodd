@@ -7,9 +7,7 @@
 // nothing is written. Without `expected` they work as before.
 import crypto from "node:crypto";
 import { splitFrontmatter, readData } from "../../core-lib/src/frontmatter.mjs";
-
-const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === "object"
-  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
+import { canonical } from "./small.mjs";
 
 /** What an item puts into effect, per kind, as stored: nothing is shortened or cleaned. */
 const PARTS = {
@@ -34,7 +32,7 @@ const PARTS = {
 
 /** SHA-256 of everything a decision on this item puts into effect. The one digest for the list and the check. */
 export const shownDigest = (kind, stored) =>
-  crypto.createHash("sha256").update(JSON.stringify([kind, sorted(JSON.parse(JSON.stringify(PARTS[kind](stored))))])).digest("hex");
+  crypto.createHash("sha256").update(JSON.stringify([kind, canonical(JSON.parse(JSON.stringify(PARTS[kind](stored))))])).digest("hex");
 
 /** The stored item isn't what the owner saw. `reason`: "changed", or "decided" with `at` (null when no time is kept). */
 export class ShownStateError extends Error {

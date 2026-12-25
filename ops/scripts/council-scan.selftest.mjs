@@ -12,19 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 import { LIMITS, PUBLIC_MESSAGE, REASONS, readResult, resultFile, runScan, scanPullRequest, scanRefusal, textDigest, validResult, wordList } from './lib/council-scan.mjs';
 import { NotChecked, parseEntries, readObjects, timeLeft } from './lib/pr-objects.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = 'o/r';
-let passed = 0;
-let failed = 0;
+
 const heard = []; // every result, message and error text of this run: none may hold a word of the list
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail).slice(0, 1500)}` : ''}`);
-  }
-};
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'council-scan-selftest-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { canonical } from "./small.mjs";
 
 export function readQueueState(file, version, defaults) {
   let text;
@@ -103,8 +104,6 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   }
 }
 
-const canonical = (v) => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
-  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v;
 export const draftDigest = (draft) => crypto.createHash("sha256").update(JSON.stringify(canonical(draft))).digest("hex").slice(0, 24);
 
 // Exact draft identity is stable across source reordering. Revisions never inherit

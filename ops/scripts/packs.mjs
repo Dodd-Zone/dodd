@@ -43,7 +43,7 @@ import { planLock } from './lib/pack-lock-plan.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { lockHolderGone, pendingNotice, pendingTransaction } from './lib/update-transaction.mjs';
-import { processSnapshot } from './lib/dashboard-ownership.mjs';
+import { conflictingDashboardPort, processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
@@ -52,7 +52,6 @@ import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTru
 import { clean, readRepository } from './lib/pack-trust-read.mjs';
 import { installRelease } from './lib/pnpm.mjs';
 import net from 'node:net';
-import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { parseLaunchPort } from './lib/launch-port.mjs';
 
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));

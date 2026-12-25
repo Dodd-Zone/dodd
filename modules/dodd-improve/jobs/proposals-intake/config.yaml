@@ -1,11 +1,9 @@
 name: proposals-intake
 description: >
   Reads improvement candidates from local session artifacts and reports, groups recurring ideas, and updates the Proposals review queue. It never posts anything automatically.
-platform: local
 frequency: daily
 time: "07:35"
 timezone: UTC
-created: 2026-10-26
 
 display:
   name: "Proposals Intake"

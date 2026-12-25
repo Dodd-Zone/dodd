@@ -11,13 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gatherPacks, main } from './packs.mjs';
 import { installRelease, makeOrigin } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '../..');
 const FIXTURE = path.join(HERE, 'fixtures', 'two-module-pack');
@@ -180,5 +175,5 @@ try {
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;
 
-// `trust` and `untrust` have their own file. It counts for itself and sets the exit code when a check fails.
+// `trust` and `untrust` have their own file. It counts on with the same counter, so its last line holds the checks above too, and sets the exit code when a check fails.
 await import('./pack-trust.selftest.mjs');

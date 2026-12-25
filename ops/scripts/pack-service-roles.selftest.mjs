@@ -19,18 +19,10 @@ import { PACK_SERVICE_WRAPPER, standinRole } from "./lib/service-roles.mjs";
 import { packServicesFor, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { discoverServices, isPidAlive, processIdentity, servicesStateDir, startServices, stopServices, supervisorOwnsServices } from "./pack-services.mjs";
 import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OPTS = { backoff: { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 }, heartbeatMs: 200, healthIntervalMs: 300, stopGraceMs: 6000, readyTimeoutMs: 20000 };
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail = "") {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? ` -- ${detail}` : ""}`);
-  }
-}
 async function eventually(fn, ms = 20000, every = 100) {
   const end = Date.now() + ms;
   for (;;) {
@@ -261,8 +253,7 @@ try {
     check("owner: discovery still lists the service", discoverServices({ ws: fx.ws, core: CORE }).some((s) => s.id === "notes-sync"));
   }
 } catch (e) {
-  failed++;
-  console.log(`FAIL selftest threw: ${e.stack ?? e}`);
+  check("selftest threw", false, e.stack ?? e);
 } finally {
   for (const sup of supervisors) await sup.stop().catch(() => {});
   for (const { pid, creationTime } of leftovers) {

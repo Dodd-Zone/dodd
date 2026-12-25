@@ -26,7 +26,8 @@ import { createRequire } from 'node:module';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
-import { compareVersions, satisfies } from './lib/changelog.mjs';
+import { compareVersions } from './lib/changelog.mjs';
+import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
@@ -902,7 +903,7 @@ section = 'Packs';
       const range = yaml.parse(read(mf) || '')?.requires?.core;
       if (!range) continue;
       try {
-        checks.push([e.name, range, satisfies(version, range)]);
+        checks.push([e.name, range, satisfiesRange(version, String(range))]);
       } catch (err) {
         checks.push([e.name, range, null, err.message]);
       }

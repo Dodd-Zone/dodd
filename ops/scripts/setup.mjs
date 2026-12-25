@@ -24,13 +24,11 @@ import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
 import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
-import { yamlLib } from './lib/migrations.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
-export { addModuleRoot };
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 /** Owner decision Q4: the org folder when --org is not given (the npm CLI uses the same). */
 export const DEFAULT_ORG_NAME = 'dodd';

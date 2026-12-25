@@ -283,7 +283,6 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   seeded.finishRun(id, { status: "success" });
   seeded.close();
   const oldHome = process.env.DODD_HOME;
-  const oldLegacy = process.env.JARVIS_HOME;
   let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
   // A lock left by a hard-killed run whose pid now belongs to a process started later.
   const reusedLock = join(ws, ".dodd", "jobs", "jobs.lock");
@@ -301,7 +300,6 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   }) as typeof setInterval;
   try {
     process.env.DODD_HOME = ws;
-    delete process.env.JARVIS_HOME;
     handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: (_expr, _fn, opts) => (zones.push(opts.timezone), { stop() {} }) });
     check("scheduler boot clears a run lock whose pid was reused by a later process", handle.svc.lockPath === reusedLock && !existsSync(reusedLock), `${handle.svc.lockPath === reusedLock} ${existsSync(reusedLock)}`);
     const actualCfg = handle.svc.jobs[0];
@@ -333,7 +331,6 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     reuser.kill("SIGKILL");
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
-    if (oldLegacy === undefined) delete process.env.JARVIS_HOME; else process.env.JARVIS_HOME = oldLegacy;
   }
 }
 
@@ -629,13 +626,9 @@ const pulse = fxByName("ext-pulse");
 const ninv = buildNodeInvocation(pulse, { repoRoot });
 check("buildNodeInvocation uses exec.command/args", ninv.bin === "node" && ninv.args.includes("--pulse"));
 check("buildNodeInvocation resolves cwd under repoRoot", ninv.cwd === join(repoRoot, "services", "jobs"));
-let nodeClaudeThrew = false;
-try {
-  buildNodeInvocation(daily, { repoRoot });
-} catch {
-  nodeClaudeThrew = true;
-}
-check("buildNodeInvocation rejects a claude job", nodeClaudeThrew);
+let noExec = "";
+try { buildNodeInvocation(daily, { repoRoot }); } catch (e) { noExec = String(e); }
+check("buildNodeInvocation rejects a claude job", /has no exec block/.test(noExec), noExec);
 check(
   "interpretNodeResult: exit 0 -> success, 0 tokens, not degraded",
   (() => {
@@ -742,26 +735,8 @@ wstore.close();
 rmSync(wdir, { recursive: true, force: true });
 
 // --- ownership gate: daemon owns EXACTLY the managedBy: jobs configs ---
-// Invariant-based (not a hardcoded set) so it survives further migrations: every
-// owned job is managedBy: jobs, and the count matches the configs marked as such.
-const jobsOwned = jobs.filter((j) => j.managedBy === "jobs");
-check(
-  "ownedJobs returns exactly the managedBy:jobs configs",
-  ownedJobs(jobs).every((j) => j.managedBy === "jobs") && ownedJobs(jobs).length === jobsOwned.length,
-);
-// Flipping a cowork job to jobs adds it to the owned set (+1, others intact).
-// Synthesized rather than found in the real fleet: as of 2026-07-15 every real
-// job is migrated (managedBy: jobs or an external owner), so this must not depend on a live
-// cowork config existing — it tests the gate, not the current fleet's contents.
-const synthCowork = { ...jobs[0], name: "__synthetic-cowork__", managedBy: "cowork" as const };
-const withSynth = [...jobs, synthCowork];
-check("ownedJobs excludes a cowork job", !ownedJobs(withSynth).some((j) => j.name === synthCowork.name));
-const flipped = withSynth.map((j) => (j.name === synthCowork.name ? { ...j, managedBy: "jobs" as const } : j));
-check(
-  "flipping a cowork job to jobs adds it to ownedJobs (+1)",
-  ownedJobs(flipped).some((j) => j.name === synthCowork.name) && ownedJobs(flipped).length === ownedJobs(withSynth).length + 1,
-);
 check("jobs owned by an external scheduler keep their managedBy and are not owned here", fx.jobs.filter((j) => j.managedBy === "external").map((j) => j.name).sort().join() === "ext-monitor,ext-pulse" && !ownedJobs(fx.jobs).some((j) => j.managedBy === "external"));
+check("a cowork job is not owned here, the same job managed by jobs is", ownedJobs([{ ...jobs[0], managedBy: "cowork" }, { ...jobs[0], managedBy: "jobs" }]).map((j) => j.managedBy).join() === "jobs");
 
 store.close();
 rmSync(dir, { recursive: true, force: true });
