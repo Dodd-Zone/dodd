@@ -196,7 +196,7 @@ try {
     const inner = put("org/.claude/ws/.dodd/machine.yaml", BEFORE), home = path.join(root, "org", ".claude", "ws");
     put("org/.claude/ws/dodd.config.yaml", "{}\n");
     put("org/.claude/ws/content/a.md", "x");
-    const out = runLessons("tool", { session_id: "gf", cwd: home, tool_name: "Write", tool_input: { file_path: inner, content: FREE } }, { env: { ...ENV, DODD_HOME: home }, guardsOnly: true })?.hookSpecificOutput;
+    const out = runLessons("tool", { session_id: "gf", cwd: home, tool_name: "Write", tool_input: local({ file_path: inner, content: FREE }) }, { env: { ...ENV, DODD_HOME: home }, guardsOnly: true })?.hookSpecificOutput;
     check("a workspace in such a folder: refused", out?.permissionDecision === "deny", JSON.stringify(out));
   }
 
