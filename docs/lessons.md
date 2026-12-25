@@ -616,8 +616,8 @@ queues stop the operation without overwriting the file. Back up and review the
 state before restoring it. A competing writer waits up to ten seconds, then
 reports a lock error. The lock of a writer that was killed is taken away by the next
 one when its recorded process is gone on the same system; it is never judged by its age.
-In every other case confirm that the recorded PID is no longer writing before you
-remove that lock.
+In every other case, also when that PID now belongs to another program, confirm that no
+Dodd writer uses the list before you remove the lock, and a `queue.json.lock.takeover` beside it.
 This protects cooperating Dodd writers; independent file editors do not take it.
 
 | Action | Effect |

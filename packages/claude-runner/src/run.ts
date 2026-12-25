@@ -147,7 +147,7 @@ const guardianStopGraceMs = 250;
 const leftGroupGraceMs = 1000;
 /** Of each stream at most this many characters are kept. Beyond it the middle goes, never the end, where Codex prints its report.
  *  Without a limit a job that prints without end outgrows what one string can hold, and that error ends the whole scheduler. */
-const MAX_OUTPUT = 32 * 2 ** 20;
+const MAX_OUTPUT = 32_000_000;
 
 /** Low-level: spawn any binary, capture output, enforce timeout and cancellation. */
 export async function spawnCapture(bin: string, args: string[], opts: SpawnOptions = {}): Promise<SpawnResult> {
@@ -317,7 +317,7 @@ function capture(
           ? "Windows Job Object helper failed before confirming process assignment"
           : undefined;
         out += decoder.end();
-        if (cut) err += `\n[output cut] the job printed more than ${MAX_OUTPUT / 2 ** 20} million characters; the middle is left out\n`;
+        if (cut) err += `\n[output cut] the job printed more than ${MAX_OUTPUT / 1e6} million characters; the middle is left out\n`;
         if (cleanupError) err += `\n[cleanup error] ${cleanupError}\n`;
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;

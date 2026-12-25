@@ -42,8 +42,12 @@ function fillLock(fd, lock, holder) {
   throw refused;
 }
 
-// Whose process ids these are: Windows and WSL can share a workspace, and neither sees the processes of the other.
-const here = `${process.platform}:${os.hostname()}`;
+// Whose process ids these are: Windows and WSL can share a workspace, and neither sees the processes of the other. On Linux a
+// container or a sandbox counts its processes itself, often under the same host name. Undefined: not known, so no lock is taken away.
+const here = (() => {
+  if (process.platform !== "linux") return `${process.platform}:${os.hostname()}`;
+  try { return `linux:${os.hostname()}:${fs.readlinkSync("/proc/self/ns/pid")}`; } catch { return undefined; }
+})();
 
 /**
  * Takes away the lock of a writer that was killed. True when it is gone. Never by its age: a living writer may be slow. Two
@@ -53,7 +57,7 @@ const here = `${process.platform}:${os.hostname()}`;
 function dropDeadLock(lock) {
   const dead = () => {
     const { pid, on } = JSON.parse(fs.readFileSync(lock, "utf8"));
-    if (on !== here || !Number.isInteger(pid) || pid <= 0) return false;
+    if (!here || on !== here || !Number.isInteger(pid) || pid <= 0) return false;
     try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; }
   };
   const turn = `${lock}.takeover`;
@@ -83,7 +87,7 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
       // ("delete pending"), not EEXIST: that is also "someone holds it", so wait.
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
       if (dropDeadLock(lock)) continue;
-      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`), { code: "QUEUE_LOCKED" });
+      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock, and a ${path.basename(lock)}.takeover beside it`), { code: "QUEUE_LOCKED" });
       Atomics.wait(sleeper, 0, 0, 25);
       continue;
     }

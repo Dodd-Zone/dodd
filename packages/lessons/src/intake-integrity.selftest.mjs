@@ -182,6 +182,7 @@ if (process.argv[2] === "--writer") {
     for (const [whose, text] of [
       ["a living writer", JSON.stringify({ ...dead, pid: process.pid })],
       ["a writer on another system, whose process can't be seen from here", JSON.stringify({ ...dead, on: "elsewhere" })],
+      ["a writer in another container or sandbox with the same host name", JSON.stringify({ ...dead, on: `linux:${os.hostname()}:pid:[1]` })],
       ["a writer that hasn't said yet who it is", ""],
     ]) {
       fs.writeFileSync(lock, text);
@@ -189,6 +190,7 @@ if (process.argv[2] === "--writer") {
       ok(fs.readFileSync(lock, "utf8") === text && !fs.existsSync(`${lock}.takeover`), `the lock of ${whose} stays as it is`);
     }
     fs.rmSync(lock);
+    if (process.platform === "linux") ok(dead.on.endsWith(fs.readlinkSync("/proc/self/ns/pid")), "the lock says in which process namespace its writer runs");
 
     const fake = path.join(root, "fake-gh.mjs");
     fs.writeFileSync(fake, "setTimeout(() => console.log('[]'), 5000);\n");
