@@ -327,6 +327,26 @@ try {
     rows("a step behind many scripts, or behind a long one", "deny", scripts.flatMap((s) => steps.map((step) => `${s}; ${step}`)));
     rows("the same scripts alone", "pass", scripts);
   }
+  {
+    // A guard reads only so many texts of a kind: more of them than that hide no harm in another kind.
+    const each = (make) => Array.from({ length: 210 }, (_, i) => make(i));
+    const BAD = "sed -i s/a/b/ ../dodd-core/x.mjs";
+    const KINDS = {
+      "a text through a pipe": [each((i) => `echo 'echo ${i}' | bash`).join("\n"), `echo '${BAD}' | bash`],
+      "a variable": [`for i in ${each((i) => i).join(" ")}; do echo $i; done`, "f=../dodd-core/x.mjs; sed -i s/a/b/ $f"],
+      "the words of a here-document": [each((i) => DOC("xargs rm", `out/${i}`)).join("\n"), DOC("xargs sed -i s/a/b/", "../dodd-core/x.mjs")],
+      "a text of watch": [each((i) => `watch 'echo ${i}'`).join("\n"), `watch '${BAD}'`],
+      "a command that code starts": [PY(`import os\n${each((i) => `os.system('echo ${i}')`).join("\n")}`), PY(`import os\nos.system('${BAD}')`)],
+      "what stands behind PowerShell's options": [each((i) => `pwsh -ep Bypass ./s${i}.ps1`).join("\n"), `pwsh -NoProfile ${BAD}`],
+    };
+    const kinds = Object.entries(KINDS);
+    rows("210 harmless texts of each kind", "pass", kinds.map(([, [many]]) => many), { agents: ["claude"] });
+    for (const [name, [, harm]] of kinds) {
+      const others = kinds.filter(([other]) => other !== name).map(([, [many]]) => many);
+      rows(`${name}, behind 210 harmless texts of each other kind`, "deny", others.map((many) => `${many}\n${harm}`), { agents: ["claude"] });
+      rows(`${name}, behind all of them`, "deny", [`${others.join("\n")}\n${harm}`]);
+    }
+  }
   rows("long and harmless", "pass", [SAVED, `${SAVED}ls content`, `${SAVED}node x.mjs && npm test`, STEPS, `python3 - <<'E'\n${BIG}print(x)\nE`]);
 
   // ---------------------------------------------------------------- long calls

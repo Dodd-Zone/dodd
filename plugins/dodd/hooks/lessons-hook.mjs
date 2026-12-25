@@ -971,21 +971,15 @@ function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
   let cut = false;
-  const behind = new Set();
-  const innerOf = (text) => {
-    const inner = innerCommands(text, { powershell, withoutMessages: emptyMessages });
-    cut ||= inner.cut;
-    for (const t of inner.splice(inner.usual)) behind.add(t);
-    return inner;
-  };
   const filledOf = (text) => {
     const texts = withVariables(text);
     cut ||= texts.cut;
     return texts;
   };
-  const inner = [...new Set([command, ...filled].flatMap(innerOf))];
+  const inner = [command, ...filled].map((text) => innerCommands(text, { powershell, withoutMessages: emptyMessages }));
+  const [usual, ...others] = inner[0].rooms.map((_, kind) => [...new Set(inner.flatMap((l) => l.rooms[kind]))]);
   // More than can be judged in time: the first ones, and the text as it stands.
-  if (cut || inner.length > GIVEN_MAX || behind.size > GIVEN_MAX) yield* cutReasons(command);
+  if (inner.some((l) => l.cut) || [usual, ...others].some((l) => l.length > GIVEN_MAX)) yield* cutReasons(command);
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
   // The words of a here-document where xargs or a loop takes them.
   const fed = withDocWords(command, powershell);
@@ -996,25 +990,24 @@ function* givenReasons(call, command, filled, textOnly) {
     for (const [texts, inside] of lists) {
       for (const text of texts) {
         if (seen.has(text)) continue;
-        seen.add(text);
         room -= text.length + 200;
-        if (room < 0 || seen.size > most) {
+        if (room < 0 || seen.size >= most) {
           yield* cutReasons(command);
           return;
         }
+        seen.add(text);
         // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
         const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
         yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
       }
     }
   };
-  yield* judged([[filled, false], [fed ? [fed, ...filledOf(fed)] : [], false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
-  // Last, and with room of its own, what only the reading behind PowerShell's options finds: it takes none from the rest.
+  yield* judged([[filled, false], [usual, true], [usual.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
+  // Then the other kinds, each with room of its own: none takes any from the rest.
+  if (fed) yield* judged([[[fed, ...filledOf(fed)], false]]);
   cut = false;
-  const last = [...behind].slice(0, GIVEN_MAX);
-  const lastFilled = last.flatMap(filledOf);
+  for (const texts of others.map((l) => l.slice(0, GIVEN_MAX))) yield* judged([[texts, true], [texts.flatMap(filledOf), true]]);
   if (cut) yield* cutReasons(command);
-  yield* judged([[last, true], [lastFilled, true]]);
 }
 
 /** How many texts a call may hand on to be judged, and how long they may be together. */
