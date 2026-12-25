@@ -83,8 +83,16 @@ function noteText(title: string, body: string): string {
   return b.startsWith(head) ? b : `${title}: ${b}`;
 }
 
-/** Save a note (see captureParts for how it is named). Returns it as written. */
+/** A new note exists nowhere else yet, so it waits longer for its turn than an edit of something that is stored. */
+const CAPTURE_WAIT_MS = 2000;
+
+/** Save a note (see captureParts for how it is named). Returns it as written. Under the lock: two programs that capture the same words at
+ *  the same moment would take the same name, and one note would replace the other. */
 export function captureNote(contentDir: string, text: string, source?: string, project?: string): InboxNote {
+  return withStoreWrite(stateDirOf(contentDir), "task", () => captureLocked(contentDir, text, source, project), CAPTURE_WAIT_MS);
+}
+
+function captureLocked(contentDir: string, text: string, source?: string, project?: string): InboxNote {
   const clean = text.replace(/\r\n/g, "\n").trim();
   if (!clean) throw new Error("nothing to capture");
   if (clean.length > MAX) throw new Error(`note is longer than ${MAX} characters`);
@@ -93,7 +101,9 @@ export function captureNote(contentDir: string, text: string, source?: string, p
   const dir = join(contentDir, "inbox");
   const base = `${localDate(now)}-${slug}`;
   let name = `${base}.md`;
-  for (let i = 2; existsSync(join(dir, name)); i++) name = `${base}-${i}.md`;
+  // Nor the name of one that was archived or deleted today: a page that still shows that one would act on this one.
+  const folders = [dir, join(dir, "triaged", localDate(now).slice(0, 7)), join(contentDir, ".trash", "inbox")];
+  for (let i = 2; folders.some((folder) => existsSync(join(folder, name))); i++) name = `${base}-${i}.md`;
   const captured = now.toISOString();
   writeFileAtomic(
     join(dir, name),
@@ -319,9 +329,11 @@ function leaveOne(old: string, copy: string): void {
 const capturedOf = (data: Record<string, unknown>) => (typeof data.captured === "string" && data.captured ? data.captured : undefined);
 /** A note's own capture time, as its text says it: the log's lines store it to say which note they are about. */
 export const capturedIn = (text: string) => capturedOf(splitFrontmatter(text).data);
+/** The first line of a text that is more than a rule (---). */
+export const firstWords = (body: string) => body.split("\n").find((l) => /[^\s-]/.test(l));
 /** A note's title as the inbox lists it: its own, else its first line. */
 const titleOf = ({ data, body }: { data: Record<string, unknown>; body: string }, file: string) =>
-  String(data.title ?? body.split("\n").find((l) => l.trim()) ?? file).replace(/^#+\s*/, "").trim();
+  String(data.title ?? firstWords(body) ?? file).replace(/^#+\s*/, "").trim();
 export const noteTitleIn = (text: string, file: string) => titleOf(splitFrontmatter(text), file);
 
 /** Where archiveNote will put a note, decided before anything is written, so

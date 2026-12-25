@@ -12,6 +12,7 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -326,6 +327,13 @@ function frontmatterOf(t: Task): Record<string, unknown> {
   };
 }
 
+/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of everything in the file. An edit by
+ *  hand leaves `updated` as it was; the mark shows it. It is the mark of the text that the store writes, so a task has the same one before
+ *  and after it is stored. The store takes both forms back. */
+export const revisionOf = (t: Task): string => `${t.updated}#${createHash("sha256").update(joinFrontmatter(frontmatterOf(t), t.body)).digest("hex").slice(0, 12)}`;
+/** The task's revision in the form that the caller has. */
+export const revisionAs = (t: Task, seen: string | undefined): string => (seen !== t.updated && /#[0-9a-f]{12}$/.test(seen ?? "") ? revisionOf(t) : t.updated);
+
 export function openTaskStore(opts: TaskStoreOptions) {
   const dir = join(opts.contentDir, "tasks");
   const trashDir = join(opts.contentDir, ".trash", "tasks");
@@ -580,7 +588,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
+  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw, or its revisionOf) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite.
    *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
@@ -609,7 +617,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     } catch (e) {
       throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
     }
-    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
+    if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;

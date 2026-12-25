@@ -408,7 +408,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /tasks/record?id=` | One task for its panel. |
 | `GET /tasks/:id/sessions` | The title of each session of the task and where it ran, for the list in the open task. |
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
-| `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
+| `PATCH /tasks/:id` | Update fields, with `ifUpdated` and `ifValues` (what the caller saw in the fields it changes: an edit of the file by hand leaves `updated` as it was). `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
 | `GET /tasks/usage` | How the tasks use the settings: `statuses` and `priorities` (tasks per id, 0 included, open and closed), `unknownStatuses`, `unknownPriorities`, `unknownProjects` (`{label, open, total}`: labels that are no project), `withoutProject`, `broken` (task files that can't be read, in no other number) and `unread` (`{source, reason}`). See `docs/tasks-and-mcp.md`. |
 | `GET /tasks/settings` | The task settings (with the file's `mtime` and the registered projects' `identityRevision`) and the folders a project can link to. |

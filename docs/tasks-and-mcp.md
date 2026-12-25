@@ -70,7 +70,10 @@ read effect, approval rule and result receipt. The existing dashboard route and
 `task_get` MCP tool accept an optional revision precondition through
 `?ifUpdated=<revision>` and `if_updated`, respectively. A mismatch gives the HTTP
 caller a 409 or the MCP caller a tool error with code `stale`. The revision is the
-task's `updated` field.
+task's `updated` field. The MCP server adds a mark of the whole file to it
+(`2026-12-25T06:00:00.000Z#1f3a9c2e7b40`), so that `if_updated` also refuses an
+update after an edit by hand, which leaves the `updated` in the file as it was.
+Without the mark, the date alone is compared.
 
 From an installed core, run
 `node <core>/ops/scripts/dodd.mjs task-get T-0042 --ws <workspace>` to read
@@ -229,7 +232,8 @@ A question from a task key that Dodd cannot match is refused while a broken file
 - Ids are reserved under `.dodd/tasks/ids/`, so two writers never get the same
   number.
 - An update can pass `ifUpdated` (the `updated` value it read). A stale edit is
-  refused rather than overwriting someone else's change.
+  refused rather than overwriting someone else's change. The dashboard also sends
+  what it saw in the fields it changes, so a line added by hand meanwhile stays.
 - **Ready for an agent**: owner `ai`, a status in the `open` category, and a
   `## Brief` section. The brief runs from that heading to the next level-1 or
   level-2 heading.
@@ -909,10 +913,10 @@ workspace points at the core checkout.
 | `task_list` | Filtered task list. `scope` (the work scopes in [tasks.md](dashboard/tasks.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. When some can't be read, `comment_problems` says which file and why; with none read, there is no `comments` field. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
-| `task_update` | Update fields. Takes `if_updated`. |
+| `task_update` | Update fields. Takes `if_updated`: the whole `updated` value of the last read. A field it doesn't know is refused. |
 | `task_comment` | Add a comment, optionally with the session id. |
 | `task_link_session` | Add a session id to a task's `sessions`. With `harness` (`claude-code`, `codex`, ...) the session also becomes the task's `worker`. Use the returned `updated` as `if_updated` on a follow-up `task_update`. |
-| `inbox_capture` | Drop a note in the brain dump. |
+| `inbox_capture` | Drop a note in the brain dump. While another program writes it waits up to 2 seconds; an error says that nothing was saved. |
 | `inbox_list` | List notes. |
 | `inbox_triage` | Turn a note into tasks and move it. |
 | `inbox_archive` | Move a note without tasks. |

@@ -23,8 +23,9 @@ const turn = <T>(take: () => T): T => {
 };
 
 /** The OS releases the lock on exit. Keep the backing file in place so all
- *  compatible writers lock the same file; content still lives in JSON/Markdown. */
-export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task" | "feedback", operation: () => T): T {
+ *  compatible writers lock the same file; content still lives in JSON/Markdown.
+ *  `waitMs`: how long another writer may hold it before this is a StoreBusyError. */
+export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task" | "feedback", operation: () => T, waitMs = 500): T {
   const runDir = join(stateDir, "run");
   const lock = turn(() => {
     const sqlite = loadSqlite();
@@ -34,7 +35,7 @@ export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task" |
   });
   try {
     try {
-      turn(() => lock.exec("PRAGMA busy_timeout = 500; BEGIN IMMEDIATE"));
+      turn(() => lock.exec(`PRAGMA busy_timeout = ${waitMs}; BEGIN IMMEDIATE`));
     } catch (error) {
       if ((error as { errcode?: number })?.errcode === 5) throw new StoreBusyError(scope);
       throw error;

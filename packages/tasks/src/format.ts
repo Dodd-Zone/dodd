@@ -20,12 +20,14 @@ export interface SplitDoc {
   body: string;
 }
 
-/** Split "---\n<yaml>\n---\n<body>". A file without frontmatter is all body. */
+/** Split "---\n<yaml>\n---\n<body>". A file without frontmatter is all body, and so is one that has words or a list between
+ *  its first two lines of ---: whoever writes the file again must not lose them. */
 export function splitFrontmatter(text: string): SplitDoc {
   const parts = split(text);
   if (!parts) return { data: {}, body: text.replace(/^\uFEFF/, "") };
   const data = readData(parts);
-  return { data: data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {}, body: parts.body };
+  if (data && typeof data === "object" && !Array.isArray(data)) return { data: data as Record<string, unknown>, body: parts.body };
+  return { data: {}, body: parts.yaml.trim() ? text.replace(/^\uFEFF/, "") : parts.body };
 }
 
 /** Frontmatter in a stable key order; undefined and null keys are left out. */

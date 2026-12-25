@@ -1,11 +1,14 @@
 // GET    /api/tasks/:id — one task (404 if none)
 // DELETE /api/tasks/:id — move it to the trash
 // An agent's task is read only here: PATCH and DELETE answer 403. Agents change theirs through MCP; the owner talks to them in its comments.
-// PATCH /api/tasks/:id — { ...fields to change (null clears), body?, ifUpdated? }
+// PATCH /api/tasks/:id — { ...fields to change (null clears), body?, ifUpdated?, ifValues? }
 //   ifUpdated: the `updated` value the caller last saw. If the task changed
 //   since (another tab, a Claude session), the answer is 409 with the current
 //   task instead of overwriting the other change.
+//   ifValues: { field: the value the caller saw }. An edit of the file by hand
+//   leaves `updated` as it was, so the values are compared too: 409 as above.
 
+import { isDeepStrictEqual } from "node:util";
 import { NextResponse } from "next/server";
 import { ActionError } from "@dodd/core-lib/actions";
 import { TaskConflictError, TaskNotFoundError, TaskValidationError, type Task } from "@dodd/tasks";
@@ -40,6 +43,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
+/** A value as the file has it: an empty one isn't in it, and the blank lines around the notes are the store's. */
+const stored = (value: unknown) => (typeof value === "string" ? value.trim() || null : Array.isArray(value) && !value.length ? null : value ?? null);
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ID.test(id)) return NextResponse.json({ error: "bad task id" }, { status: 400 });
@@ -49,12 +55,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   } catch {
     return NextResponse.json({ error: "body must be JSON" }, { status: 400 });
   }
-  const { ifUpdated, ...patch } = body;
+  const { ifUpdated, ifValues, ...patch } = body;
+  const seen = Object.entries((ifValues ?? {}) as Partial<Task>) as [keyof Task, unknown][];
   const store = taskStore();
   try {
     // Asked under the store's lock: the task as it is when the change is written.
     const task = store.update(id, (now: Task) => {
       if (now.owner === "ai") throw new AgentsTaskError(AGENTS_TASK);
+      if (seen.some(([name, value]) => !isDeepStrictEqual(stored(now[name]), stored(value)))) throw new TaskConflictError(id, now.updated);
       return patch;
     }, typeof ifUpdated === "string" ? ifUpdated : undefined);
     if ("title" in patch) invalidateLinkCache(); // the title is a wiki-link target
