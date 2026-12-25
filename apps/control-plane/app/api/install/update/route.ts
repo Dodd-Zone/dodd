@@ -31,6 +31,7 @@ import { runningJob } from "@/lib/data/running-job";
 import { recordNotStarted } from "@/lib/data/update-history";
 import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
+import { clearedStatus } from "@/lib/update-steps";
 import { ONE_PACK } from "@/lib/version-rows";
 import { makeLogger } from "@/lib/logger";
 
@@ -147,7 +148,9 @@ export async function DELETE() {
   if (["preparing", "starting", "stopping", "upgrading", "rolling-back"].includes(cur.state)) {
     return NextResponse.json({ error: "An update is currently in progress." }, { status: 409 });
   }
-  fs.rmSync(statusFile, { force: true });
+  const left = clearedStatus(cur);
+  if (left) writeFileAtomic(statusFile, JSON.stringify(left, null, 2) + "\n");
+  else fs.rmSync(statusFile, { force: true });
   log.info("update status cleared", { state: cur.state, attempt: cur.attempt });
   return NextResponse.json({ cleared: true });
 }

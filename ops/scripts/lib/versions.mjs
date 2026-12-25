@@ -202,7 +202,7 @@ export function liveLeases(root, { isAlive = alive, pruneDead = true } = {}) {
 // ------------------------------------------------------------------ install and remove
 
 /** What to do about a release folder that is not the one to install. gc keeps every folder that is in use. */
-export const REDO_HINT = 'run node ops/scripts/versions.mjs gc --ws <workspace> to see which release folders nothing uses, gc --ws <workspace> --yes to remove them (any change made in them is deleted), then run the update again. A folder that gc keeps is in use: leave it. One that it keeps only as "previous (rollback)" you can delete yourself, if no program runs from it';
+export const REDO_HINT = 'run node ops/scripts/versions.mjs gc --ws <workspace> to see which release folders nothing uses, gc --ws <workspace> --yes to remove them (any change made in them is deleted), then run the update again. A folder that gc keeps is in use: leave it. One that it keeps only as "previous (rollback)" or "named by the previous committed selection" you can delete yourself, if no program runs from it';
 
 /**
  * Create versions/<name>@<version> as a detached worktree of the repo's bare store at

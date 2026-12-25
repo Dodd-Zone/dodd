@@ -18,6 +18,7 @@ import {
   takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processBirth, replaceFromCache,
 } from './lib/versions.mjs';
 import { readLock } from '../../packages/core-lib/src/locks.mjs';
+import { selectionDirs } from './lib/upgrade-txn.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
 import { artifactRepoState, packRepos } from './lib/releases.mjs';
 import { CORE_REPO, assembleArtifact, createLink, sha256File } from './lib/release-artifact.mjs';
@@ -176,6 +177,11 @@ check('prepareVersion reuses a finished folder', prepareVersion(V, repo, '1.1.0'
 let other = null;
 try { prepareVersion(V, repo, '1.1.0', { revision: '0'.repeat(40) }); } catch (e) { other = e; }
 check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --ws <workspace> --yes/.test(other.message) && /is deleted/.test(other.message) && /run the update again/.test(other.message), other?.message);
+const reasonWs = path.join(TMP, 'hint-ws');
+fs.mkdirSync(path.join(reasonWs, '.dodd', 'updates', 'selections'), { recursive: true });
+fs.writeFileSync(path.join(reasonWs, '.dodd', 'updates', 'selections', 'previous.json'), JSON.stringify({ repos: [{ link: 'l', dir: d110 }] }));
+const reason = selectionDirs(reasonWs)[0]?.why;
+check('the hint names a kept folder by the words of gc --ws', Boolean(reason) && other?.message.includes(`"${reason}"`), `${reason} | ${other?.message}`);
 fs.rmSync(d110, { recursive: true, force: true });
 let again = null;
 try { again = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }); } catch (e) { again = e.message; }

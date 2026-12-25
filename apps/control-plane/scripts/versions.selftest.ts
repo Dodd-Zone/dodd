@@ -18,6 +18,7 @@ import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/forma
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
+import { clearedStatus, isUpdateStatus } from "../lib/update-steps";
 import { afterCheck, jobsText, releaseTagText, placedRows, versionRows, waitingUpdates } from "../lib/version-rows";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -481,6 +482,17 @@ test("a release that the check names and the tags here don't have leaves no \"Up
   const row = core({ lastCheck: check([repo("dodd-core", "0.66.0")]) });
   assert.deepEqual([row.state.label, row.unchecked, row.newest], ["Not known", "old", "0.66.0"]);
   assert.ok(row.reasons[0] === "The last release check found 0.66.0, which is not among the tags here", row.reasons[0]);
+});
+
+test("clearing Codex's notice keeps the record of the update, and another message goes whole", () => {
+  const updated = { state: "updated", at: ago(1), attempt: "a1", codex: ["MCP server: url is unset"] };
+  assert.deepEqual(clearedStatus(updated), { state: "updated", at: updated.at, attempt: "a1" });
+  assert.deepEqual([clearedStatus({ ...updated, codex: [] }), clearedStatus({ state: "failed", at: ago(1) }), clearedStatus({ ...updated, state: "failed" })], [null, null, null]);
+});
+
+test("a status whose Codex rows are not a list is not read", () => {
+  const status = (codex: unknown) => isUpdateStatus({ state: "updated", at: ago(1), codex });
+  assert.deepEqual([status(undefined), status(["a row"]), status("a row"), status([1])], [true, true, false, false]);
 });
 
 test("after an update the page says which of Codex's settings no longer fit", () => {

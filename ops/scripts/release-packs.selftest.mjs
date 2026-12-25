@@ -432,6 +432,14 @@ try {
       for (const name of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) delete process.env[name];
     }
   });
+  await check('a repository whose refs cannot be listed is not one without tags', () => {
+    const dir = path.join(root, 'bad-refs');
+    checkout(dir, packFiles('bad-refs', '1.0.0', '>=1.0.0'));
+    git(dir, 'tag', 'v1.0.0');
+    fs.writeFileSync(path.join(dir, '.git', 'packed-refs'), 'not a ref line\n');
+    assert.equal(releaseTagState(dir).unread, true);
+    assert.equal(repoState(dir).tagsUnread, true);
+  });
   await check('a receipt without its manifest digest is not accepted', async () => {
     use('healthy');
     await changed(path.join(root, 'healthy', RECEIPT_FILE), JSON.stringify({ schema: INSTALL_RECEIPT_SCHEMA, repaired: {} }), async () =>

@@ -48,7 +48,8 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   answers `{ "running": { "job": "nightly-backup" } }` or `null`; without a yes the `POST` answers 409 with the same `running`, and `"stopping": { "job": "nightly-backup" }` is the yes.
 - **Check for releases** runs the `release-check` job through the same trigger as Run now, also while scheduled jobs are paused. A run
   started on Jobs or by the schedule shows here too, and the page is read again when it ends.
-- **Above the rows:** a release that waits, an update that runs, a failed or blocked update with Clear message and, where only the restart failed, Retry restart, a failed
+- **Above the rows:** a release that waits, an update that runs, a failed or blocked update with Clear message and, where only the restart failed, Retry restart, what of
+  Codex's settings no longer fits after an update (Clear message removes this notice and keeps the record of the update), a failed
   command-line upgrade, a check that failed, never finished or could not reach a repository, and parts of packs that are not loaded.
   When going back after a failed update did not finish, the alert has the two commands to choose from, each to copy.
 - **What can't be read is named** above the rows, with Retry: the settings, a pack's folder, `.dodd/machine.yaml`, `dodd.packs.lock.json`,

@@ -27,7 +27,14 @@ type Fields = Record<string, unknown>;
 
 /** Whether <state>/updates/status.json holds what the updater writes there: a value of another kind would end the page. */
 export const isUpdateStatus = (v: Fields): boolean =>
-  typeof v.state === "string" && time(v.at) && ["error", "log", "attempt", "startedAt", "upgradeState", "phase"].every((name) => text(v[name])) && texts(v.what) && texts(v.blockers);
+  typeof v.state === "string" && time(v.at) && ["error", "log", "attempt", "startedAt", "upgradeState", "phase"].every((name) => text(v[name])) && texts(v.what) && texts(v.blockers) && texts(v.codex);
+
+/** What "Clear message" leaves of the status, or null to remove it all. Under Codex's notice lies the record of a good update, which also
+ *  says that an older failed upgrade is over: only the notice goes. */
+export function clearedStatus(status: Fields): Fields | null {
+  const { codex, ...rest } = status;
+  return status.state === "updated" && Array.isArray(codex) && codex.length ? rest : null;
+}
 
 const isChange = (c: Fields | null) => typeof c?.sha === "string" && typeof c.title === "string";
 const isWaiting = (u: Fields | null | undefined) => u == null || (typeof u.branch === "string" && typeof u.tip === "string" && typeof u.count === "number" && Array.isArray(u.changes) && u.changes.every(isChange) && ["base", "prepared", "url"].every((name) => text(u[name])));

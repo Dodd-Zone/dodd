@@ -588,6 +588,12 @@ try {
   check('releases that cannot be fetched are a blocker with the reason, not "up to date"', offline.upToDate === false && offline.problems?.some((p) => p.code === 'fetch-failed'), JSON.stringify(offline.blockers ?? offline));
   git(TMP, '--git-dir', twoStore, 'config', 'remote.origin.url', originUrl);
 
+  // A sort key that git does not know, in this pack's repository only: `git tag` fails there and nowhere else.
+  git(TMP, '--git-dir', twoStore, 'config', 'tag.sort', 'nonsense');
+  const unlisted = onlyPlan('fixture-two');
+  check('a pack whose tags cannot be listed is a blocker, not "up to date"', unlisted.upToDate === false && /tags of pack \S+ could not be listed/.test(unlisted.blockers?.join() ?? ''), JSON.stringify(unlisted.blockers ?? unlisted));
+  git(TMP, '--git-dir', twoStore, 'config', '--unset', 'tag.sort');
+
   release(packSrc, '0.7.0', { 'dodd.pack.yaml': manifest('0.7.0', { platforms: [process.platform === 'win32' ? 'linux' : 'win32'] }) });
   const lockHere = fs.readFileSync(lockFile);
   const brokenRun = up(['--only', 'fixture-pack', '--yes']);

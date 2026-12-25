@@ -387,6 +387,7 @@ if (DIST === 'artifact') {
   if (!f.ok) fail(`could not fetch the releases from origin: ${f.error}`);
 }
 coreState ??= repoState(CORE);
+if (coreState.tagsUnread) fail('the release tags of the core could not be listed, so a newer release is not known');
 const tags = coreState.tags;
 const target = opt('--to') ? opt('--to').replace(/^v/, '') : tags[tags.length - 1];
 if (!target) fail(coreState.rejected.length ? `no release tags on main found (${coreState.rejected[0].reason})` : 'no release tags found');
@@ -433,6 +434,14 @@ if (ONLY && !bundle) {
   const row = packRows.find((r) => r.id === ONLY);
   const repo = row && packs.find((p) => p.dir === row.dir);
   if (repo?.fetchError && !repo.target) problem('fetch-failed', `pack '${ONLY}' could not be checked for a newer release: ${repo.fetchError}`, ONLY);
+}
+// Tags that could not be listed offer no release, which is not "there is none". Where something else moves it is a warning.
+const unlisted = packs.filter((p) => p.tagsUnread && (!ONLY || packRows.some((r) => r.id === ONLY && r.dir === p.dir)));
+const tagsUnknown = [];
+for (const p of unlisted) {
+  const said = `the release tags of pack ${p.name} could not be listed, so a newer release of it is not known`;
+  if (ONLY || (!coreMoves && !packMoves.length)) problem('fetch-failed', said, p.name);
+  else tagsUnknown.push(said);
 }
 const VSTATE = VINFO ? readState(VINFO.root) : null;
 // 4.2 check 1: an unfinished transaction blocks everything but its recovery.
@@ -504,6 +513,7 @@ if (flag('--expected-plan') && (!selection || opt('--expected-plan') !== selecti
 }
 
 const warnings = [
+  ...tagsUnknown,
   ...(coreMoves && !WS ? ['no workspace: pack ranges not checked (pass --ws <workspace>)'] : []),
   ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
   ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
@@ -519,7 +529,7 @@ if (JSON_OUT && flag('--check')) {
       return { name: p.name, dir: p.dir, current: p.current, latest: p.latest, target: p.target, fetchError: p.fetchError, ...(row && { id: row.id, choice: row.choice, reason: row.reason }) };
     }).concat(packRows.filter((r) => !r.dir).map(({ id, name, current, target: t, choice, reason }) => ({ id, name, current, target: t, choice, reason }))),
     // With --only a refusal is not "up to date": the caller shows the blocker.
-    upToDate: !coreMoves && !packMoves.length && !(ONLY && problems.length),
+    upToDate: !coreMoves && !packMoves.length && !(ONLY && problems.length) && !unlisted.length,
     ...(ONLY && { only: ONLY }),
     layout: LAYOUT,
     // Where the core's releases come from (lib/releases.mjs releaseSource), and what it is now.
@@ -544,7 +554,7 @@ for (const p of packs) {
 }
 for (const r of packRows.filter((x) => !x.dir)) say(`Pack ${r.id}: stays installed and held (--allow-stopped).`);
 for (const w of warnings) say(`Warning: ${w}.`);
-if (!coreMoves && !packMoves.length && !(ONLY && problems.length)) {
+if (!coreMoves && !packMoves.length && !(ONLY && problems.length) && !unlisted.length) {
   say(ONLY ? `Up to date: no newer release of pack '${ONLY}'.` : 'Up to date.');
   receiptState = 'up-to-date';
   process.exit(0);

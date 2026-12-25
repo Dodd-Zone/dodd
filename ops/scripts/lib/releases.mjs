@@ -85,6 +85,8 @@ export function releaseTagState(dir) {
       }
     }
   }
+  // A repository whose refs cannot be listed is not one without tags.
+  if (out === null && tryGit(dir, 'rev-parse', '--git-dir') !== null) return { tags: [], rejected: [], mainRef: null, unread: true };
   all.sort(compareVersions);
   let mainRef = null;
   let originKnown = null;
@@ -103,7 +105,7 @@ export function releaseTagState(dir) {
   }
   const listed = all.length ? tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') : '';
   // Not listed is not "none is on main".
-  if (out === null || listed === null) return { tags: [], rejected: [], mainRef, unread: true };
+  if (listed === null) return { tags: [], rejected: [], mainRef, unread: true };
   const merged = new Set(listed.split(/\r?\n/).filter(Boolean));
   for (const v of all) {
     if (merged.has(`v${v}`)) tags.push(v);
