@@ -173,6 +173,13 @@ request.
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
   `name` and `state` are lower-case words; `running` and `ready` are healthy, `off` means
   switched off. Report the adapter's own parts only, with no secrets, tokens or public names.
+  A part with a `pid` also needs `uptimeMs`: without it, or when the process with that number is
+  younger than that, it does not read as running. `--port` is the port Dodd runs on. A check
+  that hangs or crashes is listed as `adapter unknown`, so the health line is not "ok"; an
+  adapter without the verb must refuse it the way it refuses any verb it does not know, and
+  that refusal has to name the verb or say "unknown action". Under
+  `dodd start --background` the adapter's `start` is run again after a crash
+  ([setup.md](setup.md), "After a crash"), so the adapter must not restart itself.
 - Both System > Versions and updates and `dodd update` use the configured adapter. If its check
   reports a missing or stale receipt after an upgrade, the updater waits for its
   optional `buildEntry` before starting the dashboard. It passes that Node
@@ -367,7 +374,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
 | `DODD_HOME` | dashboard, scheduler, MCP, scripts, plugin hooks | the core checkout (hooks: the nearest workspace above the session's folder) | The workspace folder. Set it by `start.bat` and in the MCP registration; for the plugin hooks in other repositories, in `~/.claude/settings.json` `env`. In `.env` it has no effect. |
-| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)). |
+| `CLAUDE_CONFIG_DIR` | dashboard (Sessions) | `~/.claude` | Where Claude Code keeps `projects/` transcripts. More config dirs (one per profile) go in `agentHomes.claude.extraHomes` of the private `.dodd/machine.yaml` ([sessions.md](dashboard/sessions.md)); System > Providers adds and names them ([providers.md](dashboard/providers.md)). |
 | `CODEX_HOME` | dashboard (Sessions) | `~/.codex` | Where Codex keeps `sessions/` and `session_index.jsonl`. More homes: `agentHomes.codex.extraHomes` in `.dodd/machine.yaml`. |
 | `DODD_SESSION_SOURCE=workspace` | dashboard (Sessions) | unset | Use the fixture session roots under `<workspace>/.dodd/provider-homes/`. Staging copies, shared workspaces and workspaces with an invalid configuration use these roots automatically. |
 | `DODD_CLAUDE_BIN` | scheduler | `claude` on PATH | The Claude CLI that Claude jobs run. |

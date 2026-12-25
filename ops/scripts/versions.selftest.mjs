@@ -138,6 +138,15 @@ const blocker = net.createServer().listen(port, '127.0.0.1');
 await new Promise((res) => blocker.once('listening', res));
 r = cli('adopt', '--yes');
 check('adopt refuses while the dashboard port is in use', r.status !== 0 && /dashboard is running/.test(r.stderr), r.stdout + r.stderr);
+// The way back names the start script this system has. The other systems are faked for this refusal only:
+// it switches nothing.
+for (const platform of ['win32', 'linux', 'darwin']) {
+  const faked = `data:text/javascript,Object.defineProperty(process,'platform',{value:'${platform}'})`;
+  const said = spawnSync(process.execPath, ['--import', faked, CLI, 'adopt', '--yes', '--core', coreDir, '--ws', WS, '--org', ORG, '--port', String(port)], { encoding: 'utf8', cwd: tmp }).stderr;
+  check(`${platform}: the refusal names that system's start script`, platform === 'win32'
+    ? /start\.bat/.test(said) && !/start\.sh/.test(said)
+    : /start\.sh/.test(said) && !/start\.bat|\.ps1/.test(said), said);
+}
 blocker.close();
 await sleep(100);
 
@@ -251,6 +260,7 @@ check('remove an unused folder', rm9.removed && !fs.existsSync(path.join(V, 'dod
 // ------------------------------------------------------------------ rollback, gc, undo through the CLI
 r = cli('rollback', '--yes');
 check('rollback --yes points the core back at 1.0.0', r.status === 0 && fs.readFileSync(path.join(coreDir, 'version.txt'), 'utf8') === '1.0.0' && readState(V).repos['dodd-core'].current === '1.0.0' && readState(V).repos['dodd-core'].previous === '1.1.0', r.stdout + r.stderr);
+check('rollback ends by naming this system\'s start script', new RegExp(`Start the dashboard \\(start\\.${process.platform === 'win32' ? 'bat' : 'sh'}\\)`).test(r.stdout), r.stdout);
 r = cli('status');
 check('status lists the layout', /Versions layout/.test(r.stdout) && /dodd-core: .* current 1\.0\.0, previous 1\.1\.0/.test(r.stdout), r.stdout);
 r = cli('gc');

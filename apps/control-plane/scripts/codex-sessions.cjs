@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, spokenPart, cut, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
@@ -283,7 +283,8 @@ function toolInput(p) {
       pick = p.arguments;
     }
   }
-  return maskSecrets(String(pick).replace(/\s+/g, ' ').trim()).slice(0, 1200);
+  // Masked before its lines become one: a value behind some names goes on to the end of its line.
+  return maskSecrets(String(pick)).replace(/\s+/g, ' ').trim().slice(0, 1200);
 }
 
 function outputText(output) {
@@ -372,18 +373,20 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
           const note = /^<subagent_notification>([\s\S]*?)(?:<\/subagent_notification>|$)/i.exec(text.trim());
           if (note && timeline) {
             closeTurn();
-            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 400) });
+            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 400) });
           }
           continue;
         }
         userMessageCount++;
         typed.push(t);
-        userMessages.push({ timestamp: ts, content: t.replace(/\s+/g, ' ').trim(), isMeta: false });
-        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...clip(t) }); }
+        // Masked before its lines become one. Only --detail shows it.
+        const shown = timeline ? maskSecrets(t) : t;
+        userMessages.push({ timestamp: ts, content: shown.replace(/\s+/g, ' ').trim(), isMeta: false });
+        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...cut(shown) }); }
       } else if (p.role === 'assistant') {
         assistantMessageCount++;
         if (search) searchChunk(search, 'codex', text);
-        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...(opts.tree ? { timestamp: ts } : {}), ...clip(text) });
+        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...(opts.tree ? { timestamp: ts } : {}), ...spokenPart(text) });
       }
       continue;
     }
@@ -418,7 +421,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (call && failed(text)) {
         errorCount++;
         call.error = true;
-        call.result = maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 1200);
+        call.result = maskSecrets(text).replace(/\s+/g, ' ').trim().slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;
         if (late.has(call)) toolCalls.push(call);

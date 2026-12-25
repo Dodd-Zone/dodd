@@ -3,7 +3,7 @@ import fs from "fs";
 import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { patchFrontmatter } from "@dodd/core-lib/frontmatter";
+import { HeaderTooLargeError, patchFrontmatter } from "@dodd/core-lib/frontmatter";
 import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
@@ -108,7 +108,8 @@ export async function POST(req: Request) {
     writeFileAtomic(readmePath, withStatus(raw, toStatus));
   } catch (err) {
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
-    return NextResponse.json({ error: `its README can't be written: ${why(err)}. Another program may be using the file. Try again in a moment.` }, { status: 500 });
+    const todo = err instanceof HeaderTooLargeError ? "Shorten it, then try again." : "Another program may be using the file. Try again in a moment.";
+    return NextResponse.json({ error: `its README can't be written: ${why(err)}. ${todo}` }, { status: 500 });
   }
 
   invalidateLinkCache();

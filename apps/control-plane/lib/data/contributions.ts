@@ -21,6 +21,7 @@ import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, packGateFiles, resolveModuleConfig, type PageContribution } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
 import { codeOf } from "@/lib/data/read-error";
+import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
 import { definitionProblem, withoutContent } from "@/lib/format/invalid-file";
 import { resolveInboundSources, type InboundSource } from "@/lib/inbound-registry";
@@ -155,7 +156,7 @@ export function contributions(): Contributions {
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${p.words}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
+  const both = [...errors.map(definitionProblem).map((p) => `${p.job.replace(/^module:/, "")}: ${withoutFolders(p.words)}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
   const problems = { inbound: [...both], overview: [...both] };
   const inboundDecls = [];
   const tileDecls = [];
@@ -196,7 +197,7 @@ export function contributions(): Contributions {
       if (provider) providers[module.name] = provider;
     } catch (err) {
       unloaded = true;
-      const message = `${module.name}: dashboard provider could not load: ${withoutContent((err as Error).message)}`;
+      const message = `${module.name}: dashboard provider could not load: ${bare((err as Error).message)}`;
       problems.inbound.push(message);
       problems.overview.push(message);
     }

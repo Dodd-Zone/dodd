@@ -4,6 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { HEADER_TOO_LARGE } from "@dodd/core-lib/frontmatter";
 import { plainReason } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { loadTaskUsage } from "@/lib/data/task-usage";
@@ -29,7 +30,12 @@ function hasSome(folder: string): boolean {
 const deletedTasks = (): TrashedRecord[] => (hasSome("tasks") ? taskStore().trashed() : [])
   .map((task) => ({ kind: "task", id: task.id, recordKey: task.key ?? task.id, title: task.title, deleted: movedAt(TRASH, "tasks", path.basename(task.path)) }));
 
-const deletedNotes = (): TrashedRecord[] => (hasSome("inbox") ? trashedNotes() : []).map(({ id, title }) => ({ kind: "note", id, title, deleted: movedAt(TRASH, id) }));
+/** A note that can't be read has no title, so it is named above the page and not in a row. */
+function deletedNotes(unread: PageError[]): TrashedRecord[] {
+  const { notes, skipped } = hasSome("inbox") ? trashedNotes() : { notes: [], skipped: [] };
+  unread.push(...skipped.map(({ id, reason }) => ({ name: `content/${TRASH}/${id}`, reason: reason === HEADER_TOO_LARGE ? reason : plainReason(reason) })));
+  return notes.map(({ id, title }) => ({ kind: "note", id, title, deleted: movedAt(TRASH, id) }));
+}
 
 export const loadTaskSettingsPage = pageLoader("Task settings", NO_SETTINGS, () => {
   const partial: PageError[] = [];
@@ -46,11 +52,13 @@ export const loadTaskSettingsPage = pageLoader("Task settings", NO_SETTINGS, () 
   const usage = read("The number of tasks", loadTaskUsage);
   // The settings file has an alert of its own on the page.
   for (const { source, reason } of usage?.unread ?? []) if (source !== "content/tasks/settings.yaml") partial.push({ name: source, reason });
-  const parts = [read("The deleted tasks", deletedTasks), read("The deleted notes", deletedNotes)];
+  const unread: PageError[] = [];
+  const parts = [read("The deleted tasks", deletedTasks), read("The deleted notes", () => deletedNotes(unread))];
+  partial.push(...unread);
   const found = parts.flatMap((part) => part ?? []);
   return {
     settings, readAt, usage, partial,
-    // With nothing found, one half that can't be read may hold something.
-    trash: !found.length && parts.includes(null) ? null : found.sort((a, b) => b.deleted.localeCompare(a.deleted)),
+    // With nothing found, what can't be read may hold something.
+    trash: !found.length && (parts.includes(null) || unread.length) ? null : found.sort((a, b) => b.deleted.localeCompare(a.deleted)),
   };
 });

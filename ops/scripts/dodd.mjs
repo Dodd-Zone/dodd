@@ -118,7 +118,12 @@ export async function main(input) {
       backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
     } else if (action === 'sync') {
       const host = args.shift();
-      if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
+      if (!Object.hasOwn(sync, host)) {
+        if (options.plan) throw new Error('unsupported-harness-mode');
+        const lead = host && !host.startsWith('-') ? `Dodd does not know the program "${host}".` : 'Name the program to connect.';
+        console.error(`${lead} Type one of: ${Object.keys(sync).map((h) => `dodd sync ${h}`).join(', ')}.`);
+        return 2;
+      }
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
     } else if (action === 'hook') {
       const [host, mode] = args.splice(0, 2);
@@ -138,7 +143,7 @@ export async function main(input) {
       const port = strategy.name === 'staging' ? JSON.parse(fs.readFileSync(path.join(ws, MARKER))).port : asked;
       report.port = port;
       execute = () => statusCommand({ ws, port, strategy: strategy.name, env, json: rest.length > 0,
-        adapter: strategy.entry ? () => adapterStatus({ entry: strategy.entry, ws, core, port, env }) : null });
+        adapter: strategy.entry ? (at) => adapterStatus({ entry: strategy.entry, ws, core, port: at, env }) : null });
     } else if (['start', 'stop', 'open', 'update'].includes(action)) {
       if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
       const flags = action === 'start' ? takeStartFlags(args) : null;

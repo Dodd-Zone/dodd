@@ -19,7 +19,7 @@ import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
 /** Raise it when an index built before must not be used any more: other tables, another rule of what counts
  *  as said, or another mask for secrets (the self-test notices a changed mask). It is then built again. */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 
 /** A session or a subagent whose words the index holds. `key` is "<tool>:<session id>". */
 export interface IndexFile {
