@@ -20,6 +20,8 @@ export interface PageError {
   reason: string;
   /** It is one record of the page's list, so it can be counted: "2 notes could not be read". */
   item?: boolean;
+  /** What the sentence above a list calls it together with others that are said the same: "3 session logs". Without it, its name. */
+  said?: string;
   /** It is about a roadmap, so checkpoints of missions may be missing, whatever it is named by. */
   roadmap?: boolean;
 }
@@ -63,10 +65,4 @@ export function pageLoader<T extends object, P extends (string | number | undefi
       return { ...blank, ...facts(), error: { name, reason } };
     }
   });
-}
-
-/** What a Metric says beside a number: its change since yesterday, or that there is no earlier number yet. */
-export function sinceYesterday(now: number | null, before: number | null | undefined) {
-  if (now === null) return {};
-  return typeof before === "number" ? { change: { by: now - before, since: "since yesterday" } } : { note: "No comparison yet" };
 }

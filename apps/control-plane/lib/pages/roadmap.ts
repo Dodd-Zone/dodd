@@ -30,6 +30,8 @@ export interface RoadmapPageView {
   project?: string;
   status: string;
   updated?: string;
+  /** Active, and nothing of it, its streams or its tasks has moved for long: the last day something did. */
+  stalledSince?: string;
   summary?: string;
   sections: Section[];
   streams: Stream[];
@@ -57,10 +59,14 @@ const shortLink = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/
 
 const reasonOf = (text: string) => withoutPath(text.split("\n")[0]!.split(STATE_ROOT).join("").split(CONTENT_ROOT).join("content"));
 
+/** Why a section's file can't be read, and what to do about it. */
+const sectionError = (raw: string) =>
+  raw.startsWith("Section path escapes roadmap folder") ? "its path leads out of the roadmap's folder. Correct the path." : `${reasonOf(raw)}. Check the file.`;
+
 const sectionsOf = (sections: readonly RoadmapCustomSection[], owner: string): Section[] => sections.map((s) => ({
   id: `${owner}-${s.id}`, title: s.title, file: s.file, open: s.open,
   html: s.error || !s.markdown ? null : renderMarkdown(s.markdown),
-  ...(s.error ? { error: reasonOf(s.error) } : {}),
+  ...(s.error ? { error: sectionError(s.error) } : {}),
 }));
 
 const broke = (raw: string) => {
@@ -185,6 +191,7 @@ function pageOf(slug: string) {
     ...(roadmap.project ? { project: roadmap.project } : {}),
     status: roadmap.status,
     updated: roadmap.updated,
+    ...(roadmap.stalledSince ? { stalledSince: roadmap.stalledSince } : {}),
     summary: roadmap.summary && wordsOf(roadmap.summary),
     sections: sectionsOf(roadmap.sections, "roadmap"),
     streams: mission ? streams.map((s) => ({ ...s, mission: undefined })) : streams,

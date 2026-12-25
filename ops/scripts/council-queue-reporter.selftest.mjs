@@ -13,6 +13,7 @@ import { configKey, landedInStage, queueGroups, shortError, skipReason, statusFo
 import { appEnv, councilConfig } from './lib/council.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
 import { APP_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { shownSecrets } from '../../packages/core-lib/src/fixtures/secret-texts.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -339,6 +340,8 @@ check('the error in the row is one short line with no token in it (and the run\'
 // --- shortError: tokens go whatever the words around them are, and a parse error stays readable
 {
   check('shortError: a bare token is masked by its shape alone', shortError(`remote said ${TOKEN}, retry`) === 'remote said <redacted>, retry', shortError(`remote said ${TOKEN}, retry`));
+  const shown = shownSecrets(shortError);
+  check('shortError: no value is left in any of the shared spellings', shown.length === 0, shown);
   const bad = unmasked(shortError, LOOSE_TOKENS);
   check('shortError: no piece of an app token is left, in any place or at any cut', bad.length === 0, bad[0]);
   check('shortError: nor when the 200-character cap falls inside it', Array.from({ length: 100 }, (_, i) => 110 + i).every((at) => leftOf(APP_TOKEN, shortError(`${'x'.repeat(at)} ${APP_TOKEN}`)).length === 0));
@@ -347,7 +350,7 @@ check('the error in the row is one short line with no token in it (and the run\'
   check('shortError: a JSON parse error keeps its first line', errors.every((e) => shortError(e) === e.message.split('\n')[0]), errors.map((e) => [e.message, shortError(e)]));
   check('shortError: so do the older forms of it', ['Unexpected token < in JSON at position 0', 'invalid character: Unexpected token }'].every((t) => shortError(t) === t));
   for (const [text, want] of [
-    ['bad token abc123 given', 'bad token <redacted> given'], ['Token: x, token  a', 'Token: x, token <redacted>'], ['Authorization: Bearer abc.def', 'Authorization: Bearer <redacted>'],
+    ['bad token abc123 given', 'bad token <redacted> given'], ['Token: x, token  a', 'Token: <redacted>, token <redacted>'], ['Authorization: Bearer abc.def', 'Authorization: <redacted>'],
     ['Unexpected token abc123 given', 'Unexpected token <redacted> given'], [`Unexpected token 'B', "Bad token abc123" is not valid JSON`, `Unexpected token 'B', "Bad token <redacted> is not valid JSON`],
   ]) check(`shortError: ${text}`, shortError(text) === want, shortError(text));
   const r2 = scaling(shortError, (n) => 'eyJ-'.repeat(n / 4), 1 << 12);

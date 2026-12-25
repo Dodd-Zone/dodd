@@ -127,14 +127,11 @@ void (async () => {
       assert.equal(systemTabRedirect({}), null, "/system stays on Jobs");
       assert.equal(systemTabRedirect({ tab: "jobs", job: "x" }), null, "/pulse's target stays on Jobs");
     });
-    await check("a task and a question that the former start page opened lead to their own page, and /today to the start page", async () => {
+    await check("a task and a question that the former start page opened lead to their own page", async () => {
       assert.equal(startRedirect({ task: "T-1" }), "/tasks?task=T-1");
       assert.equal(startRedirect({ task: ["T-1", "T-2"], question: "Q-1" }), "/tasks?task=T-1");
       assert.equal(startRedirect({ question: "Q 1&x" }), "/review?item=question:Q%201%26x");
       assert.equal(startRedirect({ view: "x" }), null, "the start page itself stays");
-      const { GET } = await import("../app/today/route");
-      const to = (query: string) => GET(new Request(`http://localhost/today${query}`)).headers.get("location");
-      assert.deepEqual([to(""), to("?task=T-1")], ["/", "/?task=T-1"]);
     });
     await check("/work opens the first page of Work that the workspace shows", async () => {
       const { GET } = await import("../app/work/route");
@@ -150,7 +147,7 @@ void (async () => {
     });
     await check("the Library Health tabs that became pages still redirect", () => {
       assert.equal(healthTabRedirect("next"), "/tasks");
-      assert.equal(healthTabRedirect("knowledge"), "/library/health");
+      assert.equal(healthTabRedirect("knowledge"), "/library/health#health-knowledge");
       assert.equal(healthTabRedirect("install"), "/system?tab=versions");
       assert.equal(healthTabRedirect(["next", "knowledge"]), "/tasks", "a repeated ?tab= uses the first");
       assert.equal(healthTabRedirect("constructor"), null, "an inherited property name is not a tab");

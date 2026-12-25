@@ -8,7 +8,6 @@
 // The refusal leaves one distinct record (RUN_LOCK_BUSY: outcome "refused", once per
 // scheduled slot) that failure streaks and the sweep ignore, so the slot is still retried.
 
-import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
 import type { JobConfig } from "@dodd/job-config";
@@ -18,6 +17,8 @@ import {
   runClaudeJob,
   acquireLock,
   releaseLock,
+  noteChild,
+  writeRunLog,
   type RunContext,
   type RunResult,
   type RunJobOptions,
@@ -99,9 +100,12 @@ function stopReason(deps: ExecuteDeps, result: RunResult): string | null {
 /** The error prefix of a run whose preparation refused before anything was spawned (outcome "refused"). */
 export const REFUSED_PREFIX = "refused: ";
 
+/** After its limit a run still stops its process tree, checks that and records the outcome, all under the lock. */
+const AFTER_LIMIT_MS = 10 * 60_000;
+
 /** Returns the RunResult, or null if the global lock was busy (nothing ran; the refusal is recorded once). */
 export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: ExecuteDeps): Promise<RunResult | null> {
-  if (!acquireLock(deps.lockPath, cfg.name)) {
+  if (!acquireLock(deps.lockPath, cfg.name, undefined, cfg.timeoutMin * 60_000 + AFTER_LIMIT_MS)) {
     // busy -> serialized elsewhere. A history write that fails must not turn a refusal into a crash.
     try {
       deps.store.recordBusyRefusal({ jobName: cfg.name, trigger, scheduledAt: deps.scheduledAt });
@@ -172,8 +176,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
         promptPath = renderPrompt(cfg, { ...deps.render, date }, answersForPrompt(answered)).promptPath ?? undefined;
       } catch (e) {
         const error = REFUSED_PREFIX + (e as Error).message;
-        mkdirSync(dirname(logPath), { recursive: true });
-        writeFileSync(logPath, `run preparation failed, nothing was spawned:\n${error}\n`);
+        writeRunLog(logPath, `run preparation failed, nothing was spawned:\n${error}\n`);
         const failed: RunResult = {
           status: "failed",
           exitCode: null,
@@ -194,7 +197,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     const result = await runner(
       cfg,
       { repoRoot: deps.repoRoot, workspaceRoot: deps.workspaceRoot, date, promptPath, extraAllowedTools },
-      { logPath, env, signal: deps.signal },
+      { logPath, env, signal: deps.signal, onSpawn: (pid) => noteChild(deps.lockPath, pid) },
     );
     if (result.status === "success" && (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex") {
       try {

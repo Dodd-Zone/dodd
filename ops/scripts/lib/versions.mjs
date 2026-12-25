@@ -131,7 +131,8 @@ export function isJunction(p) {
 /**
  * Point `link` at `target`. On Windows a directory junction cannot be swapped
  * atomically (renaming over it is EPERM), so it is unlink + create: about 2 ms in which
- * the link does not exist. Elsewhere a new symlink is renamed over the old one (atomic).
+ * the link does not exist. Each step is tried again while a scanner holds the folder, so the
+ * link does not stay away. Elsewhere a new symlink is renamed over the old one (atomic).
  */
 export function flipLink(link, target) {
   if (fs.existsSync(link) && !isJunction(link)) throw new Error(`${link} is a real folder, not a junction: refusing to replace it`);
@@ -142,8 +143,8 @@ export function flipLink(link, target) {
     fs.renameSync(tmp, link);
     return;
   }
-  if (isJunction(link)) fs.unlinkSync(link);
-  fs.symlinkSync(target, link, 'junction');
+  if (isJunction(link)) retrying(() => fs.unlinkSync(link));
+  retrying(() => fs.symlinkSync(target, link, 'junction'));
 }
 
 /** The folder a link points at now (native real path), or null. */
@@ -201,6 +202,16 @@ export function liveLeases(root, { isAlive = alive, pruneDead = true } = {}) {
 
 // ------------------------------------------------------------------ install and remove
 
+/** What to do about a release folder that is not the one to install. gc keeps every folder that is in use. */
+export const REDO_HINT = 'run node ops/scripts/versions.mjs gc --ws <workspace> to see which release folders nothing uses, gc --ws <workspace> --yes to remove them (any change made in them is deleted), then run the update again. A folder that gc keeps is in use: leave it. One that it keeps only as "previous (rollback)" you can delete yourself, if no program runs from it';
+
+/**
+ * Git options for a checkout with the release's exact bytes. With core.autocrlf=true (the default of Git for Windows)
+ * every text file would come out with CRLF, and a pack would no longer count as its own release. Given to the one
+ * command, never written to a store: a folder made earlier with CRLF would then look changed.
+ */
+export const RELEASE_BYTES = ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf'];
+
 /**
  * Create versions/<name>@<version> as a detached worktree of the repo's bare store at
  * v<version>, then run `install(dir)` (pnpm install, ensure-native). Returns the folder.
@@ -212,7 +223,7 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
   const marker = path.join(dir, 'node_modules', '.dodd-prepared');
   if (fs.existsSync(dir) && fs.existsSync(marker)) {
     if (revision && git(['rev-parse', '--verify', 'HEAD'], { cwd: dir }) !== revision) {
-      throw new Error(`prepared release for ${repo.name} differs from the planned revision`);
+      throw new Error(`prepared release for ${repo.name} differs from the planned revision (${dir}): ${REDO_HINT}`);
     }
     log(`${path.basename(dir)}: already prepared`);
     return dir;
@@ -225,7 +236,9 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
     if (named && [named.current, named.previous].includes(version)) throw coded('exists', `${dir} is ${repo.name}'s ${named.current === version ? 'current' : 'previous'} release, but has no finished install: leaving it alone`);
     removeVersionDir(repo.store, dir);
   }
-  git(['--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
+  // A folder that was deleted by hand is still noted in the store, and git would refuse to make it again.
+  git(['--git-dir', repo.store, 'worktree', 'prune']);
+  git([...RELEASE_BYTES, '--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
   log(`${path.basename(dir)}: checked out v${version}`);
   install(dir);
   fs.mkdirSync(path.dirname(marker), { recursive: true });
@@ -492,7 +505,7 @@ export function installArtifact(root, name, got, { log = () => {}, ensureNative 
     if (folderKind(dir) === 'git') throw coded('exists', `${dir} is the git release folder of ${version}; a release artifact of the same version cannot be installed beside it (the move to release artifacts happens at the next release)`);
     const old = readReceipt(dir);
     if (!old) throw coded('unfinished', `${dir} exists without an install receipt, so no installer finished it: remove it and run again`);
-    if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256 || old.manifestSha256 !== manifestSha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone`);
+    if (old.assets?.tarball?.sha256 !== got.receipt.assets.tarball.sha256 || old.manifestSha256 !== manifestSha256) throw coded('exists', `${dir} holds another build of ${version}; leaving it alone: ${REDO_HINT}`);
     // Checked against the manifest digest this run verified, not the folder's own receipt.
     const { problems: bad } = inspectInstalled(dir, got.manifest, manifestSha256, old);
     if (bad.length) throw coded('verify', `${dir} no longer matches its release (${bad.slice(0, 3).join(', ')}): remove it and run again`);

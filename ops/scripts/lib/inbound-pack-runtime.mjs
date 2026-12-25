@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, parseEnv } from "node:util";
-import { writeFileAtomic } from "../../../packages/core-lib/src/fs-atomic.ts";
+import { writeFileAtomic } from "../../../packages/core-lib/src/fs-atomic.mjs";
 
 function envAt(root) {
   const envFile = path.join(root, ".env");

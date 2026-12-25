@@ -41,10 +41,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
-import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
+import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
+import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { gitStatusFailure } from './lib/git-status.mjs';
+import { installRelease } from './lib/pnpm.mjs';
 import {
   artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
@@ -79,6 +81,8 @@ const selfInfo = versionInfo(SELF_CORE);
 const CORE_LINK = selfInfo?.link ?? SELF_CORE;
 const ORG = path.resolve(opt('--org') || path.dirname(CORE_LINK));
 const ROOT = versionsRoot(ORG);
+/** The workspace's start launcher on this system. */
+const START = process.platform === 'win32' ? 'start.bat' : 'start.sh';
 
 const portBusy = (port) =>
   new Promise((resolve) => {
@@ -87,7 +91,10 @@ const portBusy = (port) =>
     s.once('error', () => resolve(false));
   });
 async function refuseWhileDashboardRuns() {
-  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or apps/control-plane/stop-running.ps1), then run this again; start.bat starts it afterwards.`);
+  let port = await portBusy(PORT) ? PORT : null;
+  // This workspace's own dashboard on another port runs from these folders too.
+  if (port === null && WS) try { port = conflictingDashboardPort(WS, PORT); } catch { /* no claim to read */ }
+  if (port !== null) fail(`the dashboard is running (port ${port}): it runs from the folders being switched. Stop it (close its window, or dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again; ${START} starts it afterwards.`);
 }
 /** versions/.install.lock for the rest of this run (released on exit, fail() included). */
 function holdInstallLock() {
@@ -202,9 +209,9 @@ const originUrl = (dir) => {
   }
 };
 
-/** Install a release folder: pnpm install from its lockfile; in the core, the native SQLite binary too. */
+/** Install a release folder: the packages it needs, from its lockfile; in the core, the native SQLite binary too. */
 function install(dir) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  installRelease(dir);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native)) execFileSync(process.execPath, [native], { cwd: dir, stdio: 'inherit' });
 }
@@ -234,14 +241,20 @@ function status() {
 function adoptPlan() {
   const problems = [];
   const repos = [{ name: path.basename(SELF_CORE), dir: SELF_CORE }];
-  if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  try {
+    if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  } catch (e) {
+    problems.push(e.message);
+  }
   for (const r of repos) {
     const st = repoState(r.dir, { name: r.name });
     r.version = tag(r.dir);
     r.origin = originUrl(r.dir);
     if (isJunction(r.dir)) problems.push(`${r.dir} is already a junction`);
     if (!r.version) problems.push(`${r.dir} is not exactly at a release tag (prod takes only releases)`);
-    if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
+    const unknown = gitStatusFailure(r.dir);
+    if (unknown) problems.push(`whether ${r.dir} has uncommitted changes is not known: git status failed (${unknown})`);
+    else if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
     if (!r.origin) problems.push(`${r.dir} has no origin remote`);
     if (r.dir.toLowerCase().includes(`${path.sep}dev${path.sep}`)) problems.push(`${r.dir} is a dev clone: only prod checkouts move into the versions layout`);
     // A pack's link:../../../../dodd-core dependency needs the same depth under the org folder.
@@ -300,7 +313,7 @@ async function adopt() {
   }
   state.phase = 'adopted';
   writeState(ROOT, state);
-  say('\nAdopted. Start the dashboard (start.bat). Updates now install side by side; versions.mjs undo --yes goes back.');
+  say(`\nAdopted. Start the dashboard (${START}). Updates now install side by side; versions.mjs undo --yes goes back.`);
 }
 
 async function undo() {
@@ -324,7 +337,7 @@ async function undo() {
     say(`${name}: ${r.link} is the single checkout again`);
   }
   fs.renameSync(path.join(ROOT, 'state.json'), path.join(ROOT, `state.undone-${Date.now()}.json`));
-  say('\nUndone. Start the dashboard (start.bat).');
+  say(`\nUndone. Start the dashboard (${START}).`);
 }
 
 /** The saved selections of the workspace's update transactions, or null before the first commit. */
@@ -357,7 +370,10 @@ async function selectionRollback(state, sel) {
   checkArtifactPins(to);
   // A repo with no link in that selection was not in the layout yet (dodd packs add or install moved it in since).
   const unlinked = to.filter((t) => !t.link);
-  if (unlinked.length) fail(`the previous selection is from before ${unlinked.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${unlinked.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
+  // A repo with a legacy folder had one before it moved in; one without was new at its install.
+  const moved = unlinked.filter((t) => state.repos[t.name]?.legacy);
+  if (moved.length) fail(`the previous selection is from before ${moved.map((t) => t.name).join(', ')} moved into the versions layout (dodd packs add or install): there is no release folder to go back to, so nothing was changed. Its old folder is ${moved.map((t) => path.join(ROOT, `${versionDirName(t.name, t.version)}-legacy`)).join(', ')}`);
+  if (unlinked.length) fail(`Dodd cannot go back past this pack install: ${unlinked.map((t) => t.name).join(', ')} was newly installed by the last change (dodd packs install). Nothing was changed.`);
   const rev = (dir) => { try { return folderRevision(dir); } catch { return null; } };
   const from = to.map(({ artifact: _target, ...t }) => {
     const reg = state.repos[t.name];
@@ -402,7 +418,7 @@ async function selectionRollback(state, sel) {
       try {
         await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
       } catch (error) {
-        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})`, { cause: error });
+        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})${t.name === 'dodd-core' ? `. Download that release again, then roll back again: node "${path.join(CORE_LINK, 'ops/scripts/fetch-release.mjs')}" --org "${ORG}" --tag v${t.version}` : ''}`, { cause: error });
       }
     }
     advance(txn, 'prepared', { to: { repos: to }, toLock });
@@ -419,7 +435,7 @@ async function selectionRollback(state, sel) {
     advance(txn, 'committed', { result: { code: 'committed' } });
   } catch (e) {
     const back = rollbackTxn(txn);
-    fail(`${e.message}; ${back.state === 'rolled-back' ? 'nothing changed' : `the rollback ended ${back.state}: run upgrade.mjs --recover`}`);
+    fail(`${e.message}; ${back.state === 'rolled-back' ? 'nothing changed' : `the rollback ended ${back.state}: run ${recoverCommand(WS)}`}`);
   }
   for (const t of moving) say(`${t.name}: ${t.link} -> ${t.dir}`);
   if (flag('--revert-migrations') && sel.current?.txn) {
@@ -431,7 +447,7 @@ async function selectionRollback(state, sel) {
       if (r.state !== 'reverted') process.exitCode = 1;
     } else say('That transaction ran no migrations.');
   }
-  say('\nRolled back. Start the dashboard (start.bat).');
+  say(`\nRolled back. Start the dashboard (${START}).`);
 }
 
 async function rollback() {
@@ -496,7 +512,7 @@ async function rollback() {
       ? `These links could not be put back and still point at the release rolled back to, while state.json names the one before: ${stuck.join(', ')}. Point each at its current release in ${ROOT} by hand (versions.mjs status shows them).`
       : 'Every link is back on its current release and state.json is unchanged: nothing was rolled back.'}`);
   }
-  say('\nRolled back. Start the dashboard (start.bat).');
+  say(`\nRolled back. Start the dashboard (${START}).`);
 }
 
 function gc() {
@@ -528,5 +544,5 @@ const commands = { status, adopt, undo, rollback, gc };
 if (!commands[cmd]) fail('usage: versions.mjs <status|adopt|undo|rollback|gc> [--ws <workspace>] [--yes] (see the header)', 2);
 // 4.6: an unfinished update transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
-if (pendingTxn && cmd !== 'status') fail(`txn-pending: transaction ${pendingTxn.id} is ${pendingTxn.state}; run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+if (pendingTxn && cmd !== 'status') fail(`txn-pending: ${pendingNotice(pendingTxn, WS)}`);
 await commands[cmd]();

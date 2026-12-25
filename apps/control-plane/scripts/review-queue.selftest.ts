@@ -5,7 +5,7 @@
 //   node --import tsx scripts/review-queue.selftest.ts
 import assert from "node:assert/strict";
 import {
-  ADVICE, ADAPTERS, buildReviewQueue, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
+  ADVICE, ADAPTERS, buildReviewQueue, countOver, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
 import { renamedItem } from "../lib/pages/review-links";
@@ -48,6 +48,12 @@ const feedback = (report: object = {}, more: Partial<FeedbackRecord> = {}): Revi
   title: "The button is missing", expected: D("5"), ...more,
 } });
 
+const round = (more: object = {}, drafts: object | null = {}): ReviewRecord => ({ kind: "round", record: {
+  round: as({ schema: 1, id: "R-abc123def", title: "How version 2 starts", settles: "s", asked_by: { kind: "task", ref: "T-0001" }, agent: "codex", created: DAY(3), questions: [
+    { id: "1", section: "First", question: "Where does it run?", kind: "one", options: [{ label: "Here" }, { label: "There" }] }, { id: "2", section: "First", question: "What is its name?", kind: "text" },
+  ], ...more }), drafts: as(drafts), askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, project: "AA",
+} });
+
 /** What decides the item. "Ask for changes" doesn't; it has a check of its own. */
 const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id) => id !== "ask-changes");
 const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
@@ -64,6 +70,7 @@ const EVERY: ReviewRecord[] = [
   proposal(), proposal({}, { repo: null }), proposal({ suggestion: { action: "issue", note: "", at: "" } }), proposal({ suggestion: { action: "keep", note: "", at: "" } }),
   inbound(), inbound({ url: null }),
   feedback(), feedback({ by: { who: "agent", label: null, session: null } }),
+  round(), round({}, null),
 ];
 
 check("every item: its id leads back to it, one main choice unless it can only be closed, and an effect that is that of its first choice", () => {
@@ -71,13 +78,41 @@ check("every item: its id leads back to it, one main choice unless it can only b
   for (const r of EVERY) {
     const i = reviewItem(r);
     assert.deepEqual(parseReviewId(i.id), { kind: r.kind, ref: (ADAPTERS[r.kind].id as (x: unknown) => string)(r.record) }, i.id);
-    assert.equal(i.decidable, i.actions.length > 0, i.id);
-    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) ? 1 : 0, `${i.id} ${i.state.word}`);
+    assert.equal(i.decidable, i.actions.length > 0 || i.page !== null, i.id);
+    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) && !i.page ? 1 : 0, `${i.id} ${i.state.word}`);
     assert.equal(new Set(i.actions.map((a) => a.id)).size, i.actions.length, "action ids are unique");
-    if (i.decidable) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
+    if (i.actions.length) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
     else assert.ok(i.effect.length > 20, `${i.id} says why: ${i.effect}`);
     assert.ok(i.actions.every((a) => isKnownAction(i.kind, a)));
   }
+});
+
+check("a round of questions is one item with a page of its own: how many have an answer, the next open one, and nothing that decides it here", () => {
+  const typed = { 1: { choices: ["Here"], key: "k1" } }, both = { ...typed, 2: { text: "Shelf", key: "k2" } };
+  const shown = (r: ReviewRecord) => { const i = reviewItem(r); return [i.state.word, i.state.role, i.note]; };
+  assert.deepEqual([round(), round({}, typed), round({}, both), round({}, null)].map(shown), [
+    ["0 of 2 answered", "info", "2 questions. The next open one: Where does it run?"],
+    ["1 of 2 answered", "active", "2 questions. The next open one: What is its name?"],
+    ["2 of 2 answered", "active", "2 questions. Everything is filled in. Look and send."],
+    ["Typed answers unreadable", "warn", "2 questions. The next open one: Where does it run?"],
+  ]);
+  // The line agrees with the number beside it, also where something is to be discussed.
+  const Q = { question: "Which one?", kind: "text" }, asked = { talk: [{ by: "me", text: "Why?", at: DAY(4) }] };
+  const wish = { discuss: true, key: "w" }, one = { text: "Shelf", key: "k" };
+  assert.deepEqual([
+    round({ questions: [{ id: "1", ...Q }, { id: "2", ...Q }] }, { 1: wish, 2: { ...wish, key: "x" } }),
+    round({ questions: [{ id: "1", ...Q, answer: { text: "A", at: DAY(4), by: "me" } }, { id: "2", ...Q }, { id: "3", ...Q }] }, { 2: one, 3: wish }),
+    round({ questions: [{ id: "1", ...Q, ...asked }, { id: "2", ...Q }] }, { 2: one }),
+    round({ questions: [{ id: "1", ...Q, ...asked }, { id: "2", ...Q, answer: { text: "A", at: DAY(4), by: "me" } }] }),
+  ].map(shown), [
+    ["0 of 2 answered", "info", "2 questions. Everything is filled in. Look and send."],
+    ["2 of 3 answered", "active", "3 questions. Everything is filled in. Look and send."],
+    ["1 of 2 answered", "active", "2 questions. 1 can be sent. What you want to discuss waits for a reply."],
+    ["1 of 2 answered", "active", "2 questions. What you want to discuss waits for a reply."],
+  ]);
+  const i = reviewItem(round());
+  assert.deepEqual([i.id, i.page, i.actions, isCounted(i)], ["round:R-abc123def", "/review/round/R-abc123def", [], true]);
+  assert.ok(EVERY.filter((r) => r.kind !== "round").every((r) => reviewItem(r).page === null));
 });
 
 check("a web address in what a source said is a part of its own, and a Markdown link shows where it leads", () => {
@@ -95,6 +130,17 @@ check("a web address in what a source said is a part of its own, and a Markdown 
     for (const address of cutAtAddresses(text).filter((_, i) => i % 2)) assert.equal(safeExternalHref(address), address);
   }
 });
+
+check("the count over the list: of what waits, of all the rows with a filter, and none where nothing is known", () => {
+    assert.deepEqual(countOver({ narrowed: false, found: 9, rows: 9, waiting: 4, atLeast: false }), { atLeast: false }, "nothing narrows it: as the menu");
+    assert.deepEqual(countOver({ narrowed: true, found: 3, rows: 9, waiting: 4, atLeast: false }), { atLeast: false, shown: 3, total: 9 });
+    assert.deepEqual(countOver({ narrowed: true, found: 9, rows: 9, waiting: 4, atLeast: false }), { atLeast: false, shown: 9, total: 9 }, "a filter that finds every row");
+    assert.deepEqual(countOver({ narrowed: false, found: 9, rows: 9, waiting: 4, atLeast: true }), { atLeast: true }, "4+");
+    for (const rows of [0, 2]) assert.deepEqual(countOver({ narrowed: false, found: rows, rows, waiting: 0, atLeast: true }), { atLeast: true, shown: null, total: null }, "nothing that waits, and a kind can't be read: –, as in the menu, not 0+");
+    assert.deepEqual(countOver({ narrowed: true, found: 1, rows: 2, waiting: 0, atLeast: true }), { atLeast: true, shown: 1, total: 2 });
+    assert.deepEqual(countOver({ narrowed: false, found: 0, rows: 0, waiting: 0, atLeast: false }), { atLeast: false }, "really nothing");
+    assert.deepEqual(countOver({ narrowed: true, found: 0, rows: 0, waiting: 0, atLeast: true }), { atLeast: true, shown: null, total: null }, "a filter over nothing that could be read: not 0 of 0+ either");
+  });
 
 check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {
   const lineOf = (r: ReviewRecord) => { const { title, note } = reviewItem(r); return [title, note]; };
@@ -140,7 +186,7 @@ check("the line under every title: a sentence with its subject, what is asked or
   ]);
   for (const r of EVERY) {
     const { id, note, state } = reviewItem(r);
-    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on )/, `${id} begins with its subject: ${note}`);
+    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on |[0-9]+ questions?\. )/, `${id} begins with its subject: ${note}`);
     assert.doesNotMatch(`${note} ${state.word}`, /base changed|not attempted|Stop hook|UTF-8/i, "no word of the inside");
   }
 });
@@ -173,7 +219,7 @@ check("a link from 0.65.0 leads to the same item: every state of an update, an a
   assert.equal(currentReviewId("activation:view:AA/board|change"), "activation:view:AA/board");
   for (const id of [...EVERY.map((r) => reviewItem(r).id), "inbound:feed/x:new", "activation:skill:new", "activation:skill:claude/one:other", "question:Q-1", "lessons-paused", ""]) {
     assert.equal(currentReviewId(id), id, "one of today stays");
-    assert.equal(renamedItem(new URLSearchParams({ item: id })), null);
+    assert.equal(renamedItem(new URLSearchParams({ item: id })), id.startsWith("round:") ? "/review/round/R-abc123def" : null, "a round has a page of its own");
   }
   assert.equal(renamedItem(new URLSearchParams("tab=history")), null);
 });
@@ -247,7 +293,7 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
   assert.deepEqual(ids(candidate()), ["accept", "merge", "reject"]);
   assert.deepEqual(ids(candidate({}, { valid: false })), ["merge", "reject"]);
   assert.match(reviewItem(candidate()).effect, /approves it/);
-  for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once lessons are switched on.");
+  for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once you approve it in Review.");
   for (const a of reviewItem(candidate()).actions.slice(0, 3)) assert.deepEqual(bodyOf(a), { cid: "c1", action: a.id, expected: D("2") });
   const merge = action(candidate({}, { exists: true, target: ALPHA }), "merge");
   assert.deepEqual([merge.primary, merge.target, merge.effect, bodyOf(merge).into], [true, ALPHA, 'Adds the source to the lesson "Alpha", without a new lesson.', undefined], "the target is named, and the click still has to give it");

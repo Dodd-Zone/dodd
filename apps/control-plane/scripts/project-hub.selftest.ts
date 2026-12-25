@@ -72,7 +72,7 @@ void (async () => {
   registerHooks({ resolve: (name, context, next) => (name === "@/lib/data/counts" ? { url: pathToFileURL(stub).href, shortCircuit: true } : next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context)) });
   const { loadProjects } = await import("../lib/data/projects");
   const { buildProjects } = await import("../lib/projects-model");
-  const { loadProjectsPage, projectState, projectWeight } = await import("../lib/pages/projects");
+  const { attentionWords, loadProjectsPage, projectState, projectWeight } = await import("../lib/pages/projects");
   const { resolveNav, activeDestinationId } = await import("../lib/nav");
 
   let passed = 0;
@@ -176,6 +176,10 @@ void (async () => {
     assert.deepEqual([weight(1, 0, 0), weight(0, 1, 0), weight(0, 0, 1), weight(2, 3, 4), weight(null, 1, 0)], [3, 2, 1, 16, 2]);
   });
 
+  await check("the line beside the title: how many need attention, that it may be more, and that none is known to", () => {
+    const said = (attention: number | null, attentionAtLeast = attention) => attentionWords({ attention, attentionAtLeast });
+    assert.deepEqual([said(0), said(1), said(3), said(null, 1), said(null, 0)], ["", "1 needs attention", "3 need attention", "1+ need attention", "none known to need attention"]);
+  });
   await check("decisions that can't be read are no number, and no project is called quiet for it", async () => {
     const real = path.join(root, ".dodd", "decisions");
     // Node's folder watcher on Linux throws where nobody can catch it when a folder under it becomes a file.
@@ -285,6 +289,13 @@ void (async () => {
     put(`.dodd/decisions/${own.id}.revs/007`, "{");
     const one = await listed();
     assert.deepEqual([one.of("SOLO").decisions, one.of("DUO").decisions, one.of("DUO").state], [null, 0, "Quiet"]);
+    assert.equal(one.view.counts.attention, null, "it may be one more");
+    // A paused project needs no attention, whatever waits in it: the number is known.
+    const solo = fs.readFileSync(at("content/projects/solo/project.yaml"), "utf8");
+    put("content/projects/solo/project.yaml", `${solo}status: paused\n`);
+    const paused = await listed();
+    assert.deepEqual([paused.is("SOLO"), paused.view.counts.attention], [[null, "Paused"], one.view.counts.attentionAtLeast]);
+    put("content/projects/solo/project.yaml", solo);
     assert.match(named(one.view, own.id), /its answer record is damaged/);
     await samePage("DUO");
     fs.rmSync(at(`.dodd/decisions/${own.id}.revs`), { recursive: true });
@@ -490,33 +501,22 @@ void (async () => {
 
   await check("U8: a project's detail, and no detail for an unknown key", () => {
     const d = detail("ATL")!;
-    assert.equal(d.openTasks.length, 6);
-    assert.equal(d.recentClosed.length, 1);
-    assert.equal(d.questionList.length, 1);
-    assert.match(d.openTasks[0].title, /Provider health checks/);
     assert.ok(d.revision, "a manifest project carries its revision");
     assert.equal(detail("WEB")!.revision, undefined);
     assert.equal(detail("ZZZ"), null);
     assert.equal(detail("atl"), null, "keys are exact");
   });
 
-  await check("Recent work holds tasks, missions and sessions, newest first, for a project with no manifest too", () => {
-    const web = detail("WEB")!;
-    assert.equal(web.source, "tasks");
-    assert.deepEqual([...new Set(web.recent.map((r) => r.kind))].sort(), ["mission", "session", "task"]);
-    assert.ok(web.recent.every((r, i) => i === 0 || web.recent[i - 1].when >= r.when), "newest first");
-    const mission = web.recent.find((r) => r.kind === "mission")!;
-    const session = web.recent.find((r) => r.kind === "session")!;
-    assert.equal(mission.title, "Relaunch the site");
-    assert.equal(session.title, "First pass on the site");
-    assert.match(session.meta, /^Session · site · /);
-    assert.match(session.href, /^\/library\?item=missions%2F2026-12-02-site%2Fsessions/);
-    assert.equal(new Date(mission.when).toISOString().slice(0, 7), "2026-12", "the day the mission was recorded for, not the date of its file");
-    assert.deepEqual([...new Set(detail("ATL")!.recent.map((r) => r.kind))], ["task"], "seven tasks of today come before a mission of December 1, also when its file is new");
+  await check("a project's last activity is the newest of its tasks and missions", () => {
+    const last = (task: number, mission: number) => buildProjects({
+      manifests: [], invalid: [], settingsProjects: [{ key: "ATL", name: "Atlas" }], tasks: [{ id: "T-1", project: "ATL", status: "todo", updated: new Date(task).toISOString() }], projectOf: (p) => p ?? null,
+      missions: [{ slug: "m", id: "missions/m/README.md", title: "M", status: "active", project: "ATL", lastActivity: mission }], questions: [], today: "2026-12-14",
+    } as unknown as Parameters<typeof buildProjects>[0]).detail("ATL")!.lastActivity;
+    assert.deepEqual([last(9, 2), last(1, 9)], [9, 9]);
   });
 
   await check("the empty workspace has no projects and no failure", () => {
-    const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, statusLabels: {}, missions: [], sessions: [], questions: [], today: "2026-12-14" });
+    const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, missions: [], questions: [], today: "2026-12-14" });
     assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.otherLabels], [[], [], 0, []]);
     assert.equal(empty.detail("ATL"), null);
   });

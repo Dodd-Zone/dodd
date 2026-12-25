@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real launcher/coordinator entry points in disposable copies. Preparation is
 // stubbed, and the stock port literal is mapped to an ephemeral fixture port.
-// --baseline <commit|source-fixture> --case competition|metadata|coordinator replays a negative control.
+// --baseline <commit|source-fixture> --case competition|listener|metadata|coordinator replays a negative control.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
+import { listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
@@ -43,6 +43,7 @@ function launch(argv, env = {}) {
   const clean = { ...process.env }; delete clean.DODD_HOME; delete clean.JARVIS_HOME;
   const child = spawn(process.execPath, argv, { env: { ...clean, ...env }, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
   child.output = '';
+  child.once('close', () => { child.closed = true; });
   child.stdout.on('data', (data) => { child.output += data; }); child.stderr.on('data', (data) => { child.output += data; });
   children.push(child);
   return child;
@@ -120,10 +121,15 @@ async function fixture(name) {
 function start(fx, mode = 'direct', metadata = 'available', gate = '') {
   return launch([fx.entry, ...(!baseline ? ['--port', String(fx.port)] : [])], { DODD_HOME: fx.ws, DODD_SUPERVISOR: mode === 'direct' ? '0' : '1', DODD_FIXTURE_METADATA: metadata, DODD_FIXTURE_GATE: gate });
 }
-async function ready(fx, child) {
-  const ok = await until(async () => !alive(child) || await listening(fx.port));
+// Under the supervisor an answer on the port is not yet the web role: the supervisor binds the port itself for a
+// moment to see that it is free, and a connection made then finds nothing there on the next look. Its status file
+// says when the role is up.
+async function ready(fx, child, mode = 'direct') {
+  const up = async () => (mode !== 'supervised' || readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready') && listening(fx.port);
+  const ok = await until(async () => !alive(child) || await up());
   if (alive(child)) capture(child);
-  check('actual launcher entry starts a listener', ok && alive(child) && await listening(fx.port), child.output);
+  else await until(() => child.closed, 5000); // 'exit' can come before the last output; a child left holding the pipes must not hang this
+  check('actual launcher entry starts a listener', ok && alive(child) && await up(), `exit ${child.exitCode ?? child.signalCode ?? 'none'}\n${child.output}`);
 }
 
 try {
@@ -183,12 +189,29 @@ try {
     check('racing winner cleanup releases only its receipt', !fs.existsSync(ownerFile(fx.ws)));
   }
 
+  if (!selected || selected === 'listener') {
+    // Next names its server `next-server (v16.2.0)`, and Linux cuts a name after 15 characters: `next-server (v1`.
+    const port = await freePort();
+    const child = launch(['-e', `process.title = 'next-server (v16.2.0)'; require('node:http').createServer().listen(${port}, '127.0.0.1')`]);
+    check('a listener with Next\'s process name starts', await until(() => listening(port)), child.output);
+    check('the listener is found by its port, whatever its name', listenerPids(port).join() === String(child.pid), `${listenerPids(port)} instead of ${child.pid}`);
+    await cleanup(child);
+    check('a free port has no listener', await until(() => listenerPids(port).length === 0));
+    // A server that closes while it is looked up is gone, not unreadable: `stop` looks right after it ended one.
+    const closing = launch(['-e', `const next = () => { const s = require('node:net').createServer().listen(${port}, '127.0.0.1', () => setTimeout(() => s.close(next), 250)); }; next()`]);
+    await until(() => listening(port));
+    let lookups = 0;
+    try { for (; lookups < 100; lookups += 1) listenerPids(port); } catch { /* counted */ }
+    check('a listener that closes during the look is no error', lookups === 100, `failed at look ${lookups + 1}`);
+    await cleanup(closing);
+  }
+
   if (!selected || selected === 'metadata') {
     const cases = [];
     for (const metadata of ['available', 'missing', 'failed']) for (const mode of ['direct', 'supervised']) cases.push([metadata, mode]);
     await Promise.all(cases.map(async ([metadata, mode]) => {
       const fx = await fixture(`${metadata}-${mode}`), child = start(fx, mode, metadata);
-      await ready(fx, child);
+      await ready(fx, child, mode);
       if (mode === 'supervised') check('actual entry uses the cooperative supervisor', await until(() => readJson(path.join(fx.ws, '.dodd/run/status.json'))?.roles?.web?.state === 'ready'), child.output);
       check(`${metadata} metadata claims only when available (${mode})`, !!readJson(ownerFile(fx.ws)) === (metadata === 'available'));
       if (metadata !== 'available') {

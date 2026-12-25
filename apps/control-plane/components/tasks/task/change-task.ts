@@ -21,7 +21,9 @@ const last = new Map<string, Promise<unknown>>();
  */
 export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Promise<Task> {
   const save = async (now: Task) => {
-    const stored = await patchTask(now.id, patchOf(now), now.updated);
+    const patch = patchOf(now);
+    const seen = Object.fromEntries((Object.keys(patch) as (keyof TaskPatch & keyof Task)[]).map((name) => [name, now[name] ?? null]));
+    const stored = await patchTask(now.id, patch, now.updated, seen);
     newest.set(now.id, stored);
     return stored;
   };
@@ -30,7 +32,8 @@ export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Prom
     try {
       return await save(before && before.updated > shown.updated ? before : shown);
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409 && err.current)) throw err;
+      // A file that can't be read gives a stand-in (`broken`): it is no version of the task, and nothing is saved over it or from it.
+      if (!(err instanceof ApiError && err.status === 409 && err.current) || err.current.broken) throw err;
       newest.set(shown.id, err.current);
       return await save(err.current);
     }

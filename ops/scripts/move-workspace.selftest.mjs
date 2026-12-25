@@ -137,6 +137,23 @@ try {
     check('colliding session folders stop apply before the workspace moves', clash.status !== 0 && /already exists and shares shared/.test(clash.stderr) &&
       fs.existsSync(src) && !fs.existsSync(path.join(T, 'clash-dest')) && fs.existsSync(path.join(from, 'shared', 'a.jsonl')) && !fs.existsSync(path.join(T, 'clash-backup')), clash.stdout + clash.stderr);
   }
+  {
+    // A record that is no valid JSON stops the move before the folder moves; one with a byte order mark is carried along.
+    const base = path.join(T, 'records');
+    const from = path.join(base, 'old');
+    const to = path.join(base, 'new');
+    const settings = path.join(base, 'home', '.claude', 'settings.json');
+    fs.mkdirSync(from, { recursive: true });
+    const go = () => spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/move-workspace.mjs'), '--move', `${from}=${to}`, '--home', path.join(base, 'home'), '--allow-running', '--apply', '--backup', path.join(base, 'backup')], { encoding: 'utf8', cwd: T });
+    put(settings, `{ "env": { "DODD_HOME": ${JSON.stringify(from)}, "KEY": "not-a-real-key" }, }`);
+    const broken = go();
+    check('settings that are no valid JSON stop apply before the folder moves, and are named, not quoted', broken.status === 2 && broken.stderr.includes(settings) && !broken.stderr.includes('not-a-real-key') &&
+      fs.existsSync(from) && !fs.existsSync(to) && !fs.existsSync(path.join(base, 'backup')), broken.stdout + broken.stderr);
+    const text = (at) => `\uFEFF${JSON.stringify({ env: { DODD_HOME: at } }, null, 2)}\n`;
+    put(settings, text(from));
+    const marked = go();
+    check('settings with a byte order mark follow the move and keep it', marked.status === 0 && fs.existsSync(to) && read(settings) === text(to), marked.stdout + marked.stderr);
+  }
   check('dry run changes nothing and reports both desktop layouts', dry.status === 0 && fs.existsSync(oldWs) && /Claude desktop app records\s+4/.test(dry.stdout) && /shadow-git links\s+4/.test(dry.stdout), dry.stdout + dry.stderr);
 
   const run = mv('--apply');
@@ -168,9 +185,64 @@ try {
   const again = mv('--already-moved');
   check('a second pass finds nothing left to change', again.status === 0 && !/session files \(\d+ working-folder records\)\s*$/m.test('') && /Codex sessions\s+0/.test(again.stdout) && /Claude desktop app records\s+0/.test(again.stdout), again.stdout + again.stderr);
 
-  const rb = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, 'backup', 'manifest.json')], { encoding: 'utf8', cwd: T });
+  // Written after the move: the rollback keeps it beside the file and names it. While an app runs, it refuses.
+  const manifestFile = path.join(T, 'backup', 'manifest.json');
+  const newer = JSON.parse(read(manifestFile)).files.find((f) => f.path.endsWith('.jsonl')).path;
+  fs.appendFileSync(newer, 'written after the move\n');
+  const app = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'codex'], { stdio: 'ignore' });
+  await new Promise((resolve) => app.once('spawn', resolve));
+  const busy = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', manifestFile], { encoding: 'utf8', cwd: T });
+  app.kill();
+  check('--rollback refuses while an app runs, and changes nothing', busy.status === 2 && /close these first/.test(busy.stderr) && fs.existsSync(newWs) && read(newer).endsWith('written after the move\n'), busy.stdout + busy.stderr);
+
+  // A damaged backup, or something else than a file in a file's place: nothing is changed, and it is named.
+  const rollback = () => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', manifestFile], { encoding: 'utf8', cwd: T });
+  const entries = JSON.parse(read(manifestFile)).files;
+  const record = entries.find((f) => f.path.endsWith('local_1.json'));
+  const whole = fs.readFileSync(record.backup);
+  fs.writeFileSync(record.backup, '');
+  const damaged = rollback();
+  check('--rollback stops at a damaged backup before it changes anything', damaged.status === 2 && /not whole/.test(damaged.stderr) && fs.existsSync(newWs) && read(newer).endsWith('written after the move\n'), damaged.stdout + damaged.stderr);
+  fs.writeFileSync(record.backup, whole);
+  const content = fs.readFileSync(record.path);
+  fs.rmSync(record.path);
+  fs.mkdirSync(record.path);
+  const folder = rollback();
+  check('--rollback stops where no ordinary file stands, and names the place', folder.status === 2 && folder.stderr.includes(record.path) && fs.existsSync(newWs), folder.stdout + folder.stderr);
+  fs.rmdirSync(record.path);
+  fs.writeFileSync(record.path, content);
+  put(path.join(oldWs, 'newer.md'), 'made after the move\n');
+  const inTheWay = rollback();
+  check('--rollback stops where something newer stands at an old place, before it changes anything', inTheWay.status === 2 && inTheWay.stderr.includes(oldWs) && fs.existsSync(newWs) && read(path.join(oldWs, 'newer.md')) === 'made after the move\n' && read(newer).endsWith('written after the move\n'), inTheWay.stdout + inTheWay.stderr);
+  fs.rmSync(oldWs, { recursive: true });
+  // Looked at before the first change: a moved folder that is gone, and a link at an old place that the move did not make.
+  fs.renameSync(newWs, `${newWs}-away`);
+  const missing = rollback();
+  check('--rollback stops when a moved folder is gone, and names it', missing.status === 2 && missing.stderr.includes(newWs) && read(newer).endsWith('written after the move\n'), missing.stdout + missing.stderr);
+  fs.renameSync(`${newWs}-away`, newWs);
+  fs.symlinkSync(newWs, oldWs, 'junction');
+  const linked = rollback();
+  check('--rollback stops at a link at an old place that the move did not make', linked.status === 2 && linked.stderr.includes(oldWs) && fs.existsSync(newWs) && read(newer).endsWith('written after the move\n'), linked.stdout + linked.stderr);
+  fs.unlinkSync(oldWs);
+  // A folder deleted since the move is made again for the file that goes back into it.
+  const lost = entries.find((f) => f.path.endsWith('local_1.json'));
+  fs.rmSync(path.dirname(lost.path), { recursive: true });
+  // A database with a newer file beside it is kept with all its files.
+  const database = entries.find((f) => /\.(sqlite|db)$/.test(f.path)).path;
+  fs.writeFileSync(`${database}-wal`, 'newer rows');
+
+  const rb = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, 'backup', 'manifest.json')], { encoding: 'utf8', cwd: T });
   const back = JSON.parse(read(path.join(roaming, 'claude-code-sessions', 'a', 'b', 'local_1.json')));
   check('--rollback restores the folder and the records', rb.status === 0 && fs.existsSync(oldWs) && back.cwd === oldWs && bytes(r1) === size1 && bytes(r2) === size2, rb.stdout + rb.stderr);
+
+  const kept = /changed since the move, kept: (\S.*?\.jsonl\.changed-since-move-\S+)/.exec(rb.stdout)?.[1];
+  check('--rollback keeps a copy of what was written since the move, and names it', !!kept && read(kept).endsWith('written after the move\n'), rb.stdout);
+
+  const sets = [...rb.stdout.matchAll(/changed since the move, kept: (\S.*?\.changed-since-move-[0-9TZ-]+)(-wal)?(?= \(|\r?$)/gm)];
+  const wal = sets.find((m) => m[2]);
+  check('--rollback keeps a database with its side file, under names that belong together', !!wal && fs.existsSync(wal[1]) && read(wal[1] + wal[2]) === 'newer rows', rb.stdout);
+  const after = rollback();
+  check('a second --rollback after a finished one changes nothing', after.status === 0 && /rolled back already/.test(after.stdout), after.stdout + after.stderr);
 
   // ---- a parent and its child moving together, as on the personal PC
   // (Lab\Jarvis_org\jarvis -> Lab\dodd_org\dodd, Lab\Jarvis_org -> Lab\dodd_org, Lab\jarvis -> Lab\dodd)
@@ -198,7 +270,7 @@ try {
     const auto = mv2(['--apply']);
     const mf = /--rollback "([^"]+)"/.exec(auto.stdout)?.[1];
     check('without --backup the backup goes outside every moved folder, and the move completes', auto.status === 0 && fs.existsSync(path.join(L, 'dodd_org', 'dodd')) && fs.existsSync(path.join(L, 'dodd')) && !!mf && fs.existsSync(mf) && path.dirname(path.dirname(mf)) === L, auto.stdout + auto.stderr);
-    if (mf) spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', mf], { encoding: 'utf8', cwd: T });
+    if (mf) spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', mf], { encoding: 'utf8', cwd: T });
     check('...and its rollback puts all three folders back', untouched());
 
     reset();
@@ -213,6 +285,31 @@ try {
     reset();
     const half = mv2(['--backup', path.join(T, 'bk-half'), '--apply'], { DODD_MOVE_TEST_FAIL_STEP: '2' });
     check('a rename failing halfway puts back the folders already moved', half.status === 2 && /put back the 2 folder\(s\) already moved/.test(half.stderr) && untouched(), half.stdout + half.stderr);
+
+    // The inner folder is not where the move put it: that place is named by its path of today, and nothing goes back yet.
+    const inner = moveArgs[1].split('=')[1];
+    const undo2 = (bk) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, bk, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    for (const [what, bk, leave, again] of [
+      ['put elsewhere', 'bk-elsewhere', () => fs.renameSync(inner, path.join(L, 'away')), () => fs.renameSync(path.join(L, 'away'), inner)],
+      ['deleted', 'bk-deleted', () => fs.rmSync(inner, { recursive: true }), () => fs.mkdirSync(inner)],
+    ]) {
+      reset();
+      mv2(['--backup', path.join(T, bk), '--apply']);
+      const record = read(path.join(T, bk, 'manifest.json'));
+      leave();
+      const refused = undo2(bk);
+      check(`--rollback refuses while a folder moved with its parent is ${what}, names it and changes nothing`, refused.status === 2 && refused.stderr.includes(`${inner}: it is gone`) && fs.existsSync(path.join(L, 'dodd')) && !fs.existsSync(ws) && !fs.existsSync(org) && read(path.join(T, bk, 'manifest.json')) === record, refused.stdout + refused.stderr);
+      if (fs.existsSync(path.dirname(inner))) again();
+      const undone = undo2(bk);
+      check(`...and puts all three back once a folder is there again (${what})`, undone.status === 0 && untouched(), undone.stdout + undone.stderr);
+    }
+
+    // The link at the child's old path stands inside the parent, behind the parent's own link.
+    reset();
+    mv2(['--backup', path.join(T, 'bk-both'), '--apply', '--junction', org, '--junction', core]);
+    const linked = [org, core].every((p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink());
+    const both = undo2('bk-both');
+    check('--rollback after a move that left links for a parent and its child puts both back', linked && both.status === 0 && untouched() && ![org, core].some((p) => fs.lstatSync(p).isSymbolicLink()), both.stdout + both.stderr);
   }
 
   // ---- the org layout: Lab\dodd (workspace) and Lab\dodd_org\{dodd, dodd-acme} become
@@ -297,8 +394,16 @@ try {
     const again3 = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...moveArgs3, '--home', home3, '--allow-running', '--already-moved'], { encoding: 'utf8', cwd: T });
     check(`${label}: a second pass changes no file`, again3.status === 0 && /files that name these folders\s+0/.test(again3.stdout), again3.stdout + again3.stderr);
 
-    const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
+    const undo3 = (...preload) => spawnSync(process.execPath, [...preload, path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), '--allow-running', '--rollback', path.join(T, `bk-${path.basename(L)}`, 'manifest.json')], { encoding: 'utf8', cwd: T });
     if (!withPack) {
+      // The workspace now stands at the core's old path: that is not the core being back.
+      const record3 = path.join(T, `bk-${path.basename(L)}`, 'manifest.json');
+      const recorded = read(record3);
+      const away = path.join(L, 'away');
+      fs.renameSync(newCore, away);
+      const refused = undo3();
+      check(`${label}: --rollback refuses while the core is not where the move put it, names it and changes nothing`, refused.status === 2 && refused.stderr.includes(`${newCore}: it is gone`) && !fs.existsSync(ws) && fs.existsSync(path.join(newWs, 'content', 'x.md')) && !fs.existsSync(newCore) && read(record3) === recorded, refused.stdout + refused.stderr);
+      if (!fs.existsSync(newCore)) fs.renameSync(away, newCore);
       const stopped = undo3('--require', heldOpen('held-core.cjs', newCore));
       check(`${label}: --rollback stops where a folder is held open, after the workspace is back`, stopped.status !== 0 && stopped.stderr.includes('EBUSY') && fs.existsSync(path.join(ws, 'CLAUDE.md')) && fs.existsSync(newCore) && !fs.existsSync(core), stopped.stdout + stopped.stderr);
       // An older version leaves no note that the files are restored: then they are again, where they are now.
@@ -325,7 +430,7 @@ try {
     const isLink = (p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
     const script = (args, preload) => spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), path.join(CORE, 'ops', 'scripts', 'move-workspace.mjs'), ...args], { encoding: 'utf8', cwd: T, env: { ...process.env, LINK_PROBE: 'EXPANDED' } });
     const move = (bk, preload) => script([...pairs.flatMap(([from, to]) => ['--move', `${from}=${to}`, '--junction', from]), '--home', home6, '--allow-running', '--apply', '--backup', path.join(T, bk)], preload);
-    const undo = (bk, preload) => script(['--rollback', path.join(T, bk, 'manifest.json')], preload);
+    const undo = (bk, preload) => script(['--allow-running', '--rollback', path.join(T, bk, 'manifest.json')], preload);
     const movedAndLinked = () => pairs.every(([from, to]) => isLink(from) && fs.realpathSync.native(from) === fs.realpathSync.native(to) && !isLink(to) && kept(from, from) && kept(to, from));
     const back = () => pairs.every(([from, to]) => !isLink(from) && kept(from, from) && !fs.existsSync(to));
 

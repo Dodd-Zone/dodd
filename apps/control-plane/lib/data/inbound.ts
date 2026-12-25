@@ -27,15 +27,17 @@ import path from "node:path";
 
 import { CACHE_ROOT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract";
-import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
-import { contributions } from "@/lib/data/contributions";
+import { closed, contributions } from "@/lib/data/contributions";
+import { codeOf, messageOf } from "@/lib/data/read-error";
+import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
 import { isArchived, isReturned, readArchive, type ArchiveStore } from "@/lib/data/inbound-archive";
 import { discoverJobDefinitions, effectiveEnabled, loadWorkspaceConfig, type JobDefinition, type JobWithState, type LoadedWorkspaceConfig } from "@dodd/jobs";
 import { schedulerKnownOff } from "@/lib/scheduler-state";
 import type { InboundSource } from "@/lib/inbound-registry";
 import type { SourceTab } from "@/components/inbound/sources";
+import { nameIn } from "@/lib/pages/source-rows";
 import { timed } from "@/lib/perf";
 import { inboundDecisionItems, type InboundDecision } from "@/lib/review-index";
 import { inboundTasks } from "@/lib/data/inbound-tasks";
@@ -101,6 +103,10 @@ export interface SourceResult {
   /** The provider's own message behind `error` (a tool's output): shown folded under it, as text. */
   detail?: string;
   hint?: string;
+  /** Its cache was never written. */
+  unfetched?: true;
+  /** Its cache, or a folder the cache is in, may not be opened. */
+  shut?: true;
   summary?: unknown;
   producer?: SourceProducer;
   /** Rows hidden because they are archived (see lib/data/inbound-archive.ts). */
@@ -126,10 +132,13 @@ function cachePath(src: InboundSource): string {
 }
 
 function noCache(src: InboundSource, fp: string): SourceResult {
+  // Windows and Linux say "not there" of a file in a folder that is closed to us.
+  if (closed(fp)) return { rows: [], cached: false, shut: true, error: "The cache file, or a folder it is in, can't be opened." };
   const run = src.producer ? ` Run the ${src.producer} job (System, Jobs, Run now).` : "";
   return {
     rows: [],
     cached: false,
+    unfetched: true,
     hint: `No cache at ${path.relative(WORKSPACE_ROOT, fp).replace(/\\/g, "/")}.${run}`,
   };
 }
@@ -174,9 +183,9 @@ function readRowsFile(src: InboundSource): SourceResult {
     }
     return { rows, cached: true, ...freshness(src, data, stat) };
   } catch (err) {
-    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : withoutContent((err as Error).message);
+    const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : bare((err as Error).message);
     log.warn("cache read failed", { source, error });
-    return { rows: [], cached: false, error };
+    return { rows: [], cached: false, error, ...(["EACCES", "EPERM"].includes(codeOf(err) ?? "") && { shut: true }) };
   }
 }
 
@@ -185,23 +194,41 @@ function readFetchStatus(src: InboundSource): FetchStatus | undefined {
   if (!src.cache) return undefined;
   try {
     const s = JSON.parse(fs.readFileSync(cachePath(src).replace(/\.json$/, ".status.json"), "utf8")) as FetchStatus;
-    return s && (s.state === "ok" || s.state === "off" || s.state === "failed") ? s : undefined;
+    if (!s || !(s.state === "ok" || s.state === "off" || s.state === "failed")) return undefined;
+    return typeof s.reason === "string" ? s : { ...s, reason: undefined };
   } catch {
     return undefined; // no status file: a cache written some other way
   }
+}
+
+/** What a result says about a failure, without the folders of this PC: thrown or returned by a provider, or written by a fetcher. */
+function withoutPlaces(res: SourceResult): SourceResult {
+  const said = <T>(text: T) => (typeof text === "string" ? withoutFolders(text) as T : text);
+  const { error, detail, hint, fetchStatus } = res;
+  return { ...res, ...(error && { error: said(error) }), ...(detail && { detail: said(detail) }), ...(hint && { hint: said(hint) }), ...(fetchStatus?.reason && { fetchStatus: { ...fetchStatus, reason: said(fetchStatus.reason) } }) };
 }
 
 /** Read one source with its declared reader, plus its fetcher's status. */
 async function readSource(src: InboundSource): Promise<SourceResult> {
   const res = await readSourceRows(src);
   const fetchStatus = readFetchStatus(src);
-  return fetchStatus ? { ...res, fetchStatus } : res;
+  return withoutPlaces(fetchStatus ? { ...res, fetchStatus } : res);
+}
+
+/** Rows that no provider has checked. A number is as good as a text. A row without a key keeps its place in the list with one that
+ *  can be no identity (a line break is in it), so it is shown and can't be archived. */
+function checkedRows(rows: InboundRow[]): InboundRow[] {
+  const text = (value: unknown) => (typeof value === "number" ? String(value) : value);
+  return rows.map((row, i) => {
+    const key = text(row.key);
+    return { ...row, key: typeof key === "string" && key.trim() ? key : `Record without a key\n${i + 1}`, ...(row.title !== undefined && { title: text(row.title) as string }) };
+  });
 }
 
 /** Give an installed provider the same legacy-compatible cache envelope used by core. */
 function presentRowsFile(src: InboundSource): SourceResult {
   const result = readRowsFile(src);
-  if (src.renderer !== "provider") return result;
+  if (src.renderer !== "provider") return { ...result, rows: checkedRows(result.rows) };
   try {
     const provider = contributions().providers[src.module];
     if (!provider?.presentRows) throw new Error("This cached source's dashboard presenter is unavailable.");
@@ -209,7 +236,7 @@ function presentRowsFile(src: InboundSource): SourceResult {
     if (!presented.table) throw new Error("This cached source did not supply a dashboard table.");
     return { ...result, rows: presented.rows, table: presented.table, pastCount: presented.pastCount };
   } catch (err) {
-    return { ...result, rows: [], error: (err as Error).message };
+    return { ...result, rows: [], error: messageOf(err) };
   }
 }
 
@@ -220,7 +247,7 @@ function readSourceRows(src: InboundSource): Promise<SourceResult> {
     case "provider": {
       const provider = contributions().providers[src.module];
       return provider?.readSource ? Promise.resolve().then(() => provider.readSource!(src.id)).catch(err => ({
-        rows: [], cached: false, error: (err as Error).message,
+        rows: [], cached: false, error: messageOf(err),
       })) : Promise.resolve({ rows: [], cached: false, error: "This source's dashboard provider is unavailable." });
     }
     case "rows-file":
@@ -236,13 +263,13 @@ function cachedResult(src: InboundSource): SourceResult | null {
     case "provider": {
       try {
         const read = contributions().providers[src.module]?.cachedSource?.(src.id);
-        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? read : null;
+        return read && (read.cached || read.fetchedAt || read.error || read.rows.length) ? withoutPlaces(read) : null;
       } catch (err) {
-        return { rows: [], cached: false, error: (err as Error).message };
+        return withoutPlaces({ rows: [], cached: false, error: messageOf(err) });
       }
     }
     case "rows-file":
-      return presentRowsFile(src);
+      return withoutPlaces(presentRowsFile(src));
   }
 }
 
@@ -301,15 +328,6 @@ function prepare(src: InboundSource, res: SourceResult, archive: ArchiveStore): 
 /** The one count for a source: rows a tab shows by default. */
 export function visibleCount(s: SourceResult | undefined): number {
   return (s?.rows ?? []).filter((r) => !r.archived).length;
-}
-
-/** A source tab's count as text: a number, "N+" when the source failed part-way (it has rows and an error), and
- *  "could not read" when it failed with none, so a failure is never read as nothing waiting. */
-export function countLabel(s: SourceResult | undefined): string {
-  const n = visibleCount(s);
-  if (!s?.error) return String(n);
-  // "0+" would say nothing: a failed read whose rows are all archived reads like one that returned none.
-  return n ? `${n}+` : "could not read";
 }
 
 // ============ Helpers ============
@@ -470,7 +488,7 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
   return {
     sources,
     all,
-    tabs: registered.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })),
+    tabs: registered.map((s) => ({ id: s.id, label: s.label, table: sources[s.id]?.table })),
     problems: problems.inbound,
     ...(tasks.unread ? { tasksUnread: tasks.unread } : {}),
   };
@@ -513,7 +531,7 @@ async function readSources(regs: InboundSource[]): Promise<{ tabs: SourceTab[]; 
     const p = s.producer ? producers(s.producer) : undefined;
     sources[s.id] = p ? { ...results[i], producer: p } : results[i];
   });
-  return { tabs: regs.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })), sources };
+  return { tabs: regs.map((s) => ({ id: s.id, label: s.label, table: sources[s.id]?.table })), sources };
 }
 
 // ============ Review's view of Inbound ============
@@ -530,7 +548,7 @@ function decisionsOf(
     const res = sources[s.id];
     if (!res) continue;
     if (res.error) unchecked.push(`${s.label}: ${res.error.split("\n")[0]}`);
-    items.push(...inboundDecisionItems(s, res.rows));
+    items.push(...inboundDecisionItems(s, res.rows.map((r) => (r.title ? r : { ...r, title: nameIn(res.table, r.key) }))));
   }
   return { items, unchecked };
 }

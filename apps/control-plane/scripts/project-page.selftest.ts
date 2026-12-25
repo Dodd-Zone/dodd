@@ -3,18 +3,22 @@
 // numbers, ties and missions, the parts of its Overview, never those of another project, and each source missing, damaged and not allowed: only "missing" may look
 // empty. Every answer is a read in a child process of this file; "not allowed" is ops/scripts/lib/fault-preload.mjs.
 // What is drawn of it: e2e/specs/38-project-page.spec.mjs.
+// A read starts a process, so a few copies of this file share the checks out, each with a workspace of its own: a copy takes
+// the next check that no other one has taken.
 //
 //   node --conditions=react-server --import tsx scripts/project-page.selftest.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** The child's part: the project it is asked for. */
 const ASKED = process.env.PROJECT_PAGE_ASK;
+/** A copy's part: the folder where the copies mark the checks they take. */
+const CLAIMS = process.env.PROJECT_PAGE_CLAIMS;
 const workspace = ASKED ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(tmpdir(), "dodd-project-page-"));
 Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
 for (const key of ["DODD_WORKSPACE", "DODD_STAGING", "DODD_GH_ACCOUNTS"]) delete process.env[key];
@@ -28,8 +32,15 @@ const put = (rel: string, text: string | object) => {
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
-let passed = 0, failed = 0;
+let passed = 0, failed = 0, checks = 0;
 const check = async (name: string, fn: () => unknown) => {
+  const mine = checks++;
+  try {
+    if (CLAIMS) fs.writeFileSync(path.join(CLAIMS, String(mine)), "", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
+    throw error;
+  }
   try {
     await fn();
     passed += 1;
@@ -106,7 +117,7 @@ async function main() {
   }));
   /** `rel` as `text` says while `fn` runs; null takes it away. */
   const changed = (rel: string, text: string | null, fn: () => void) => {
-    const kept = `${workspace}-kept`;
+    const kept = `${workspace}-kept-${path.basename(path.dirname(rel))}`; // one inside another may hold a second file
     fs.renameSync(at(rel), kept);
     try {
       if (text !== null) fs.writeFileSync(at(rel), text);
@@ -178,6 +189,26 @@ async function main() {
       assert.deepEqual([rows.map((m) => m.slug), partial.map((p) => p.name)], [[ONE], [TWO]]);
     });
   });
+  /** The missions of the project in its tab, which are those of the list of all, and as many as its header counts. All of them are active. */
+  const counts = (key: string, faults: Parameters<typeof ask>[1] = []) => {
+    const { tabs, facts } = ask(key, faults);
+    const own = tabs.missions.rows.map((m) => m.slug);
+    assert.deepEqual([tabs.allMissions.rows.filter((m) => m.project === key).map((m) => m.slug), facts.missions, facts.lostMissions], [own, own.length, tabs.missions.partial.filter((p) => p.item).length], key);
+    return own;
+  };
+  const two = `content/missions/${TWO}/README.md`;
+  const linked = (cc: string, dd: string) => `projects:\n  - {key: AA, name: Atlas}\n  - {key: CC, name: Coral, link: ${cc}}\n  - {key: DD, name: Delta, link: ${dd}}\n`;
+  await check("a mission that is the `link` of two projects is one's, in the list and in the number", () =>
+    changed("content/tasks/settings.yaml", linked(`missions/${LOOSE}`, `missions/${LOOSE}`), () => assert.deepEqual([counts("DD"), counts("CC")], [[LOOSE], []])));
+  await check("a `link` with a slash before it says the same as without", () =>
+    changed("content/tasks/settings.yaml", linked("missions/none", `/missions/${LOOSE}/`), () => assert.deepEqual(counts("DD"), [LOOSE])));
+  await check("a header that only the Missions page's reader takes: the mission is listed and counted, and not also called unreadable", () =>
+    changed(two, "---\nstatus: active\nproject: AA\nextra: !thing y\n---\n\n# Two\n", () => assert.deepEqual(counts("AA").sort(), [ONE, TWO])));
+  await check("a header without its last line names no project, in the list and in the number", () =>
+    changed(two, "---\nstatus: active\nproject: AA\n", () => assert.deepEqual(counts("AA"), [ONE])));
+  await check("a mission that names its project by a former key stays with it while no task can be read", () =>
+    changed("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\naliases: [OLDAA]\n", () => changed(two, "---\nstatus: active\nproject: OLDAA\n---\n\n# Two\n", () =>
+      assert.deepEqual(ask("AA", [{ op: "readdirSync", match: "content/tasks" }]).tabs.missions.rows.map((m) => m.slug).sort(), [ONE, TWO]))));
   await check("the parts of its Overview", () => {
     const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;
     for (const [part, view] of Object.entries(whole.overview)) assert.deepEqual([view.error ?? null, view.partial], [null, []], part);
@@ -346,18 +377,50 @@ async function main() {
     assert.equal(waitingWords(items, 5), "1 question · 2 lessons · 1 feedback · 1 action");
     assert.deepEqual([waitingWords(items, 6), waitingWords(items, null), waitingWords([], 0)], ["", "", ""]);
   });
+  const { pageAddress } = await import("../lib/pages/project-records");
+  await check("the address: an open record and the form of an open source are no other page; a tab, a source and what is searched for are", () => {
+    const at = (query: string) => pageAddress(new URLSearchParams(query));
+    assert.deepEqual([at("tab=context&item=plan&view=raw"), at("tab=missions&mission=x&q=pay"), at("tab=tasks&task=T-1&view=board")], ["tab=context&item=plan", "tab=missions&q=pay", "tab=tasks&view=board"]);
+    assert.equal(new Set(["tab=context", "tab=context&item=plan", "tab=context&q=plan"].map(at)).size, 3);
+  });
   await check("done this week: today and the six days before it, against the seven before", () => {
     const flow = Array.from({ length: 14 }, (_, i) => ({ day: `2026-01-${i + 1}`, opened: 0, closed: 9, done: i < 7 ? 1 : 2 }));
     const { now, before } = doneThisWeek(flow)!;
     assert.deepEqual([now, before, doneThisWeek(null)], [14, 7, null]);
   });
-  console.log(`project page: ${passed} checks passed${failed ? `, ${failed} FAILED` : ""}`);
+  console.log(`RAN ${passed} ${failed} ${checks}`);
+}
+
+/** Starts the copies and adds up what they ran: a copy that ends early, or a check that none ran, fails the file. */
+async function shareOut() {
+  const count = Math.max(1, Math.min(4, availableParallelism())), claims = `${workspace}-claims`;
+  fs.mkdirSync(claims);
+  const runs = await Promise.all(Array.from({ length: count }, () => new Promise<{ error: Error | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(process.execPath, [...process.execArgv, process.argv[1]!], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PROJECT_PAGE_CLAIMS: claims } },
+      (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+  })));
+  fs.rmSync(claims, { recursive: true, force: true });
+  let ran = 0, lost = 0, all = 0;
+  for (const { error, stdout, stderr } of runs) {
+    const sum = /^RAN (\d+) (\d+) (\d+)$/m.exec(stdout);
+    process.stdout.write(stdout.replace(/^RAN .*\n/m, ""));
+    if (error || !sum) {
+      process.exitCode = 1;
+      console.error(stderr || error);
+    }
+    if (!sum) continue;
+    ran += Number(sum[1]);
+    lost += Number(sum[2]);
+    all = Number(sum[3]);
+  }
+  if (!all || ran + lost !== all) process.exitCode = 1;
+  console.log(`project page: ${ran} checks passed${lost ? `, ${lost} FAILED` : ""}${ran + lost === all ? "" : `, ${all - ran - lost} NOT RUN`}`);
 }
 
 if (ASKED) {
   read(ASKED).then((answer) => process.stdout.write(`\n${JSON.stringify(answer)}\n`, () => process.exit(0)), (err) => { console.error(err); process.exit(1); });
 } else {
-  main().catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
+  (CLAIMS ? main() : shareOut()).catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
     fs.rmSync(workspace, { recursive: true, force: true });
     process.exit();
   });

@@ -25,7 +25,8 @@ const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: '
 const actions = Object.keys(scripts);
 const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
   actions.join(' | ') + '\nstart [--background | -d [--timeout <seconds>]] [--restart]; logs [-f] [--lines <n>] [--component <name>]; status [--json]' +
-  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.';
+  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.' +
+  '\nsetting-names <file> prints the names in a settings file, never a value (setting-names --help).';
 
 function parse(action, argv) {
   const end = argv.indexOf('--');
@@ -56,6 +57,22 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
   'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
 
+/** The next step for a person, beside the report that programs read. */
+const sentences = {
+  'unreadable-workspace-config': (ws) => `${configFileOf(ws)} can't be read, probably a typo in the YAML. \`dodd doctor\` names the line.`,
+  'missing-prerequisite': (ws, report) => `Missing: ${report.prerequisites.filter((p) => !p.available).map((p) => p.name).join(', ')}. Install it, then run this again. Nothing was changed.`,
+};
+/** launchStrategy, but a typo in the config keeps nobody from stopping or seeing their own dashboard: whose it is is proven without it. */
+async function strategyOf(action, ws, core) {
+  // A typo does not hide that a pack's adapter starts and stops this workspace: the stock stop cannot answer for it.
+  const adapter = () => { try { return /^\uFEFF?launch\s*:/m.test(fs.readFileSync(configFileOf(ws), 'utf8')); } catch { return false; } };
+  try { return await launchStrategy(ws, core); } catch (e) {
+    if (e.message !== 'unreadable-workspace-config' || !['stop', 'status'].includes(action) || adapter()) throw e;
+    console.error(sentences[e.message](ws));
+    return { name: isStagingWorkspace(ws) ? 'staging' : 'standard' };
+  }
+}
+
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no | ^ % < > " or spaces), `:` only in
  *  the query (?item=question:<id>), and one & between two values of the query, which
@@ -81,6 +98,8 @@ export async function main(input) {
   const [action, ...tail] = input.slice(offset);
   const argv = [...prefix, ...tail];
   if (!action || action === '--help' || action === '-h') { console.log(help); return action ? 0 : 2; }
+  // Reads one file and nothing of the install, so it needs no workspace and no plan.
+  if (action === 'setting-names') return (await import('./setting-names.mjs')).main(tail);
   const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
@@ -115,7 +134,12 @@ export async function main(input) {
       backend('setup', script('setup'), ['--core', core, ...(options.ws ? ['--ws', options.ws] : []), ...args]);
     } else if (action === 'sync') {
       const host = args.shift();
-      if (!Object.hasOwn(sync, host)) throw new Error('unsupported-harness-mode');
+      if (!Object.hasOwn(sync, host)) {
+        if (options.plan) throw new Error('unsupported-harness-mode');
+        const lead = host && !host.startsWith('-') ? `Dodd does not know the program "${host}".` : 'Name the program to connect.';
+        console.error(`${lead} Type one of: ${Object.keys(sync).map((h) => `dodd sync ${h}`).join(', ')}.`);
+        return 2;
+      }
       backend(sync[host], script(sync[host]), ['--core', core, ...(ws ? ['--ws', ws] : []), ...args]);
     } else if (action === 'hook') {
       const [host, mode] = args.splice(0, 2);
@@ -128,14 +152,14 @@ export async function main(input) {
       report.strategy = 'logs';
       execute = () => logsCommand({ ws, options: logs, strategy: () => launchStrategy(ws, core) });
     } else if (action === 'status') {
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const { port: asked, args: rest } = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       if (rest.some(a => a !== '--json')) throw new Error('invalid-status-arguments');
       const port = strategy.name === 'staging' ? JSON.parse(fs.readFileSync(path.join(ws, MARKER))).port : asked;
       report.port = port;
       execute = () => statusCommand({ ws, port, strategy: strategy.name, env, json: rest.length > 0,
-        adapter: strategy.entry ? () => adapterStatus({ entry: strategy.entry, ws, core, port, env }) : null });
+        adapter: strategy.entry ? (at) => adapterStatus({ entry: strategy.entry, ws, core, port: at, env }) : null });
     } else if (['start', 'stop', 'open', 'update'].includes(action)) {
       if (!fs.existsSync(configFileOf(ws)) && !fs.existsSync(path.join(ws, 'content'))) throw new Error('workspace-required');
       const flags = action === 'start' ? takeStartFlags(args) : null;
@@ -143,7 +167,7 @@ export async function main(input) {
       const startArgs = [...args];
       const page = action === 'open' ? openPath(args) : '';
       if (page) report.path = page;
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const selected = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       let port = selected.port;
@@ -268,6 +292,7 @@ export async function main(input) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
         execute = () => openLocal({ workspace: ws, port, env, path: page, opener: report.opener === 'print-url' ? null : report.opener,
           verify: strategy.name === 'staging' ? null : () => { try { return !!inspectDashboardOwner(ws, port); } catch { return false; } },
+          inTheWay: strategy.name === 'staging' ? null : async () => await alreadyRunning(ws, port, { graceMs: 0, say: () => {} }) === 2,
           start: strategy.name === 'staging' ? null : [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, '--port', String(port)] });
       }
       // DODD_NO_BROWSER=1 wins over every launcher, a pack adapter's included: print the URL only.
@@ -320,6 +345,7 @@ export async function main(input) {
   if (options?.plan || report.status !== 'ready') {
     if (options?.json && options.plan) console.log(JSON.stringify(report));
     else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));
+    if (!options?.plan && !options?.json && sentences[report.code]) console.error(sentences[report.code](workspace(installPath(options.core || process.env.DODD_CORE || self), options.ws), report));
     return report.status === 'ready' ? 0 : 2;
   }
   return execute();

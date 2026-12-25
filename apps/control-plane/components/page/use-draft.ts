@@ -50,8 +50,9 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
  * `keep`: a name of this record's own, for what is long to type: it then stays in this browser until it is saved or discarded, also after
  * closing and a reload, and leaving asks nothing.
  * `at`: what in the address says where the form stands, on a page without a record: its "tab".
+ * `say`: how a field shows a value that is no text of its own, "Archived" for `archived`; the bar says the same.
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at }: { keep?: string; at?: string | readonly string[] } = {}) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at, say = (_, text) => text }: { keep?: string; at?: string | readonly string[]; say?: (name: keyof F & string, text: string) => string } = {}) {
   const { change, busy, error, forget } = useChange();
   const param = useContext(RecordContext)?.param ?? at;
   const [typed, setTyped] = useFields(keep);
@@ -60,7 +61,10 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const moved = changed.filter((name) => typed[name]!.from !== stored[name]);
   const over = changed.filter((name) => typed[name]!.over !== undefined);
   const words = (fields: string[]) => fields.map((name) => names[name]).join(", ");
-  useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param);
+  const quoted = (name: string, text: string) => `“${short(say(name, text))}”`;
+  /** Also while something else is asked about: Save will replace these, too. */
+  const replaces = over.filter((name) => !moved.includes(name)).map((name) => `Saving replaces the ${names[name]} ${quoted(name, typed[name]!.over!)}`);
+  useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param, JSON.stringify(changed.map((name) => typed[name]!.now)));
   useKeptText(changed.length > 0 && keep !== undefined);
 
   // Somebody else may have stored the very words that are typed here. Then nothing is unsaved, and a later change is no conflict with a draft
@@ -91,9 +95,9 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const bar: SaveBarProps = {
     state: busy ? "saving" : moved.length ? "conflict" : changed.length ? (error ? "error" : "dirty") : saved ? "saved" : "clean",
     change: moved.length
-      ? moved.map((name) => `The ${names[name]} is now “${short(stored[name]!)}”`).join(". ")
+      ? [...moved.map((name) => `The ${names[name]} is now ${quoted(name, stored[name]!)}`), ...replaces].join(". ")
       : over.length
-        ? over.map((name) => `Saving replaces the ${names[name]} “${short(typed[name]!.over!)}”`).join(". ")
+        ? replaces.join(". ")
         : `${changed.length} unsaved ${changed.length === 1 ? "change" : "changes"}: ${words(changed)}`,
     warns: !moved.length && over.length > 0,
     message: !moved.length && error ? `Could not save: ${error}` : undefined,

@@ -1,7 +1,7 @@
 {
   "apps/control-plane/components/inbound/ProviderParts.tsx": {
     "dodd/legacy-class": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/control-plane/components/primitives/section.tsx": {
@@ -9,19 +9,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/primitives/text.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    }
-  },
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/shell/PageLoading.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
     }
   },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
@@ -40,26 +30,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/ui/Chips.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/ui/PageFrame.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/ui/SafeMarkdown.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    }
-  },
-  "apps/control-plane/components/ui/StateBlocks.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
     }
   }
 }

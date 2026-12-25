@@ -111,13 +111,13 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   const tones = await page.locator(".dodd-page .dodd-row .dodd-status").evaluateAll((all) => all.map((e) => [e.textContent, e.dataset.kind]));
   assert.deepEqual(Object.fromEntries(tones), { Readable: "healthy", "Folder missing": "attention", "Can't be read": "attention", "Not a session folder": "attention", "Not used here": "off" });
   // One that Dodd can't use says what to do, and on a phone has no empty line for what isn't known.
-  for (const [name, todo] of [["old/claude", "Nothing is there. Use the tool with this home once, or correct its folder"], ["locked/claude", "Check the folder, then load the page again"], ["NOVA/codex", "It has no folder for sessions."]]) {
+  for (const [name, todo] of [["old/claude", "Nothing is there. Use the tool here once, or remove it, then add it again"], ["locked/claude", "Check the folder, then load the page again"], ["NOVA/codex", "It has no folder for sessions."]]) {
     const home = rows(page).filter({ hasText: name });
     await home.getByText(todo).waitFor();
     if (phone) assert.equal(await home.locator("[data-part='meta']").evaluate((e) => e.getClientRects().length), 0, name);
   }
-  assert.equal(await rows(page).locator("a, button").count(), 0, "a row is no link yet");
-  await page.getByText("Saved on this computer only. Each home must hold the tool's session folder.").waitFor();
+  assert.equal(await rows(page).locator("a[href*='home=']").count(), 9, "each row opens its home");
+  await page.getByText("Saved on this computer only. A home without the tool's session folder is listed, and nothing is read from it.").waitFor();
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
   assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers", "Feedback"]);
@@ -132,6 +132,23 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     ["t3/claude", "Claude Code", "312 new sessions", true],
   ]);
   assert.equal(await recent(page).locator("a[data-part='title'], button[data-part='title']").count(), 0, "a line is no link");
+  // The lines begin and end where the lists above them do, under a head with room, and the mark stands on the line of the name.
+  const edges = (found) => found.evaluateAll((all) => [...new Set(all.map((r) => `${Math.round(r.getBoundingClientRect().left)} ${Math.round(r.getBoundingClientRect().right)}`))]);
+  assert.deepEqual(await edges(recent(page).locator(".dodd-row")), await edges(rows(page)), "the edges of the lines");
+  const [head, first] = await Promise.all([".dodd-section-header", ".dodd-row >> nth=0"].map((part) => recent(page).locator(part).boundingBox()));
+  assert.ok(first.y - (head.y + head.height) >= 8, `between the head and the first line: ${first.y - (head.y + head.height)} px`);
+  const marks = await recent(page).locator(".dodd-row").evaluateAll((all) => all.map((r) => {
+    const [mark, name] = ["lead", "title"].map((part) => r.querySelector(`[data-part='${part}']`).getBoundingClientRect());
+    return mark.right <= name.left && mark.top < name.bottom && name.top < mark.bottom;
+  }));
+  assert.ok(marks.every(Boolean), `the mark is beside the name: ${marks}`);
+  if (phone) {
+    const times = await recent(page).locator(".dodd-row").evaluateAll((all) => all.map((r) => {
+      const time = r.querySelector("time");
+      return time ? time.getBoundingClientRect().top >= r.querySelector("[data-part='title']").getBoundingClientRect().bottom : !r.querySelector("[data-part='meta']")?.getClientRects().length;
+    }));
+    assert.ok(times.every(Boolean), `the time stands under the name, and a line without one has no empty line: ${times}`);
+  }
   await expectAccessible(page);
 
   // No full path in what the server sends, for a load and for a refresh.
@@ -156,6 +173,11 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
     // One line, or a second one with what to do.
     const heights = await rows(page).evaluateAll((all) => all.map((r) => [Math.round(r.getBoundingClientRect().height), Boolean(r.querySelector("[data-part='note']"))]));
     assert.ok(heights.every(([h, note]) => (note ? h >= 64 && h <= 70 : h >= 51 && h <= 53)), `rows of ${heights.join(" | ")}`);
+    const ends = await Promise.all([rows(page).locator(".dodd-status").first(), recent(page).locator(".dodd-row time").first()].map(async (e) => {
+      const box = await e.boundingBox();
+      return Math.round(box.x + box.width);
+    }));
+    assert.equal(ends[1], ends[0], "the time of a line ends where the state of a home does");
     return;
   }
   const cards = await rows(page).evaluateAll((all, known) => all.map((r, i) => {
@@ -164,7 +186,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
       && (known[i] ? found.top >= folder.bottom && last.left > found.right && last.top < found.bottom : found.height === 0 && last.height === 0);
   }), known);
   assert.ok(cards.every(Boolean), `name and state, then the folder, then the count and the last session if they are known: ${cards}`);
-  await expectTargets(page, { scope: "main" });
+  await expectTargets(page, { scope: "main", allow: ".dodd-row" }); // the whole row opens its home
 });
 
 flow("providers.fold", { server: "empty" }, async ({ page, go }) => {
@@ -186,7 +208,8 @@ flow("providers.fold", { server: "empty" }, async ({ page, go }) => {
   await page.keyboard.press("Space");
   await eventually(async () => assert.equal(await isOpen(page, "Codex"), false));
   assert.equal(await onFocus(page), "Codex · 2");
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab"); // Antigravity's header
+  await page.keyboard.press("Tab"); // its home
   await page.keyboard.press("Tab");
   assert.equal(await onFocus(page), "Open Sessions");
   await page.keyboard.press("Enter");
@@ -253,6 +276,11 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await alert.waitFor();
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
   await recent(page).getByRole("link", { name: "Open Sessions" }).waitFor(); // the way on is there without the homes
+  const sides = async (part) => {
+    const box = await part.boundingBox();
+    return [Math.round(box.x), Math.round(box.x + box.width)];
+  };
+  assert.deepEqual(await sides(recent(page).locator(".dodd-section-header")), await sides(page.locator(".dodd-page [data-part='list']")), "and it stands at the page's edges");
   await mended();
   await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
   await expectAll(page, 9);
@@ -307,4 +335,121 @@ flow("providers.hanging-home", desktop, async ({ page }) => {
     await expectAll(page, 10);
     assert.equal(await page.locator(".dodd-alert").count(), 0);
   });
+});
+
+/** A home that is in no list yet, with one session that the Sessions page can show. */
+function secondHome(name, word) {
+  const home = path.join(homes.user, "second", name, "claude");
+  const id = `c1aude00-0000-4000-8000-${Buffer.from(name).toString("hex").padEnd(12, "0").slice(0, 12)}`;
+  const at = new Date().toISOString();
+  const said = (role, content) => JSON.stringify({ type: role, sessionId: id, cwd: home, timestamp: at, message: { role, content } });
+  fs.mkdirSync(path.join(home, "projects", "C--fixture"), { recursive: true });
+  fs.writeFileSync(path.join(home, "projects", "C--fixture", `${id}.jsonl`), [said("user", `Why does the ${word} worker keep timing out on staging today`), ...[1, 2, 3, 4].map((n) => said("assistant", [{ type: "text", text: `Step ${n}` }]))].join("\n") + "\n");
+  return home;
+}
+
+const panel = (page) => page.locator(".dodd-panel");
+const openHome = async (page, name) => {
+  await rows(page).filter({ hasText: name }).locator("a").click();
+  await panel(page).getByRole("textbox", { name: "Name" }).waitFor();
+};
+const closePanel = async (page) => {
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+};
+/** With the keys: a press by a pointer right after a button has appeared is ignored on purpose. */
+const removeHome = async (page) => {
+  await panel(page).getByRole("button", { name: "Remove home" }).press("Enter");
+  await panel(page).getByText(/Its sessions leave the lists/).waitFor();
+  await panel(page).getByRole("button", { name: "Remove home" }).last().press("Enter");
+  await panel(page).waitFor({ state: "detached" });
+};
+
+flow("providers.keys", { server: "empty", ...desktop }, async ({ page, go }) => {
+  await go(url());
+  await expectAll(page, 9);
+  const links = rows(page).locator("a");
+  const onRow = (at) => eventually(async () => assert.equal(await links.nth(at).evaluate((e) => e === document.activeElement), true, `row ${at}`));
+  await links.nth(0).focus();
+  for (const [key, at] of [["j", 1], ["j", 2], ["k", 1]]) {
+    await page.keyboard.press(key);
+    await onRow(at);
+  }
+  // A home that is open beside the list moves along.
+  await page.keyboard.press("Enter");
+  await panel(page).getByRole("textbox", { name: "Name" }).waitFor();
+  const shown = async (at) => eventually(async () => assert.ok(page.url().endsWith(await links.nth(at).getAttribute("href")), `${page.url()} is row ${at}`));
+  await shown(1);
+  await page.keyboard.press("j");
+  await shown(2);
+});
+
+flow("providers.add-rename-remove", { server: "empty" }, async ({ page, phone, go }) => {
+  const kind = phone ? "phone" : "wide";
+  const folder = secondHome(`m${kind}`, `delta${kind}`);
+  const files = () => fs.readdirSync(folder, { recursive: true }).map(String).sort();
+  const before = files();
+  try {
+    settings(homes.machine());
+    await go(url());
+    await expectAll(page, 9);
+
+    // Add: a folder that is not there is refused, and the dialog keeps what was typed.
+    await page.getByRole("button", { name: "Add home" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add home" });
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Second machine");
+    await dialog.getByRole("textbox", { name: "Folder" }).fill(path.join(homes.user, "nothing-here"));
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Add home" }).click();
+    await dialog.getByText("There is no folder there.").waitFor();
+    await dialog.getByRole("textbox", { name: "Folder" }).fill(folder);
+    await dialog.getByRole("button", { name: "Add home" }).click();
+    await dialog.waitFor({ state: "detached" });
+    // The new home opens; on a phone its panel is the page.
+    await panel(page).getByText("Sessions found").waitFor();
+    assert.equal(await panel(page).getByRole("textbox", { name: "Folder" }).inputValue(), `~/second/m${kind}/claude`);
+    await expectAccessible(page);
+    await expectAll(page, 10);
+    assert.match(await rows(page).filter({ hasText: "Second machine" }).textContent(), /1 session/);
+
+    // Rename, and it is kept over a reload.
+    await panel(page).getByRole("textbox", { name: "Name" }).fill(`Proxy ${kind}`);
+    await panel(page).getByRole("button", { name: "Save" }).press("Enter");
+    await eventually(async () => assert.equal(await rows(page).filter({ hasText: `Proxy ${kind}` }).count(), 1));
+    await go(url());
+    await eventually(async () => assert.equal(await rows(page).filter({ hasText: `Proxy ${kind}` }).count(), 1));
+
+    // Its session is on Sessions.
+    await go(`${dashboard.base}/sessions`);
+    await page.getByText(`delta${kind}`, { exact: false }).first().waitFor();
+
+    // The folder is gone: the page says so, on Providers and on Sessions, instead of leaving it out.
+    fs.renameSync(folder, `${folder}.away`);
+    await go(url());
+    await rows(page).filter({ hasText: `Proxy ${kind}` }).getByText("Folder missing").waitFor();
+    await go(`${dashboard.base}/sessions`);
+    await page.getByText(/of its \d+ folders can't be read/).first().waitFor({ state: "attached" }); // in the fold of the note above the list
+    fs.renameSync(`${folder}.away`, folder);
+
+    // Remove: the entry goes, the files stay.
+    await go(url());
+    await openHome(page, `Proxy ${kind}`);
+    await removeHome(page);
+    await expectAll(page, 9);
+    assert.deepEqual(files(), before, "no file of the home is touched");
+
+    // A home whose folder is gone can be removed, too.
+    await openHome(page, "old/claude");
+    await panel(page).getByText("Folder missing").first().waitFor();
+    await removeHome(page);
+    await expectAll(page, 8);
+
+    // The default home has no name of its own and no button to remove it.
+    await openHome(page, "~/.claude");
+    assert.equal(await panel(page).getByRole("textbox", { name: "Name" }).getAttribute("readonly"), "");
+    assert.equal(await panel(page).getByRole("button", { name: "Remove home" }).count(), 0);
+    await closePanel(page);
+  } finally {
+    settings(homes.machine());
+  }
 });

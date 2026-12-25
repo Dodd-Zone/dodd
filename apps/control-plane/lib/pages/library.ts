@@ -2,12 +2,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { HEADER_TOO_LARGE } from "@dodd/core-lib/frontmatter";
 import { CONTENT_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
 import { taskStore, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { loadViewsConfig, readItems, type Item } from "@/lib/scan";
-import { placeOf, shortName, type DocumentState } from "./library-fields";
+import { FOLDERS, placeOf, shortName, UNREADABLE, type DocumentState } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
 import { stateOf } from "./task-fields";
 
@@ -46,7 +47,8 @@ export function taskStates(): ReadonlyMap<string, DocumentState> {
   return reuseWhileUnchanged("task-states", [folder], () => {
     try {
       const store = taskStore(), { statuses } = store.settings(), today = workspaceToday();
-      return new Map<string, DocumentState>(store.list().filter((t) => !t.broken).map((t) => {
+      return new Map<string, DocumentState>(store.list().map((t) => {
+        if (t.broken) return [t.path, UNREADABLE];
         const state = stateOf(t, statuses, today);
         return [t.path, state.kind === "late" ? { ...state, word: stateOf({ ...t, due: undefined }, statuses, today).label } : state];
       }));
@@ -60,7 +62,7 @@ export function taskStates(): ReadonlyMap<string, DocumentState> {
 export const listed = (i: Item, missionProject: () => string | undefined, states: ReadonlyMap<string, DocumentState>): ListedDocument => ({
   id: i.id, kind: i.kind, title: displayTitle(i), at: i.mtime,
   project: (i.project as string | undefined) ?? missionProject(),
-  status: i.status && i.kind !== "report" ? String(i.status) : undefined,
+  status: i.status && i.kind !== "report" && states.get(i.id)?.label !== UNREADABLE.label ? String(i.status) : undefined,
   state: states.get(i.id),
   reviewed: i.kind === "report" ? i.reviewed : undefined,
   job: i.job, tags: i.tags.length ? i.tags.map((t) => String(t).trim().toLowerCase()) : undefined,
@@ -70,12 +72,11 @@ export const listed = (i: Item, missionProject: () => string | undefined, states
 export const loadLibraryPage = pageLoader("The library", { rows: [], headers: [] } as LibraryPage, () => {
   const { items, problems } = readItems();
   // The sentence names a document as the list does; its place and the reader's own words are in the fold.
-  const partial = problems.filter((p) => !p.header).map((p) => (p.id.endsWith(".md")
-    ? { name: shortName(p.id), reason: `${placeOf(p.id)}: ${p.reason}`, item: true }
-    : { name: placeOf(p.id), reason: p.reason, item: false }));
-  if (!items.length && partial.length) throw new Error(partial.map((p) => (p.item ? p.reason : `${p.name}: ${p.reason}`)).join(". "));
+  const partial = problems.filter((p) => !p.header).map((p) => ({ name: FOLDERS[p.id] ?? shortName(p.id), reason: `${placeOf(p.id)}: ${p.reason}`, item: p.id.endsWith(".md") }));
+  if (!items.length && partial.length) throw new Error(partial.map((p) => p.reason).join(". "));
   const damaged = new Map(problems.filter((p) => p.header).map((p) => [p.id, p.reason.replace(/[:.]$/, "")]));
-  const headers = items.filter((i) => damaged.has(i.id)).map((i) => ({ name: displayTitle(i), reason: `${placeOf(i.id)}: the lines between the two "---" at the top aren't valid YAML (${damaged.get(i.id)}).`, item: true }));
+  const wrong = (reason: string) => (reason === HEADER_TOO_LARGE ? reason : `the lines between the two "---" at the top aren't valid YAML (${reason})`);
+  const headers = items.filter((i) => damaged.has(i.id)).map((i) => ({ name: displayTitle(i), reason: `${placeOf(i.id)}: ${wrong(damaged.get(i.id)!)}.`, item: true }));
 
   const project = (item: Item) => item.project as string | undefined;
   const ofMission = new Map(items.filter((i) => i.kind === "mission" && project(i)).map((i) => [i.mission ?? i.slug, project(i)]));

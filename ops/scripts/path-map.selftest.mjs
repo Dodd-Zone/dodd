@@ -97,8 +97,14 @@ check('there are tracked files', tracked.length > 500, tracked.length);
 // --- parity: the map selects what the old PATH_MAP selected
 const map = loadPathMap(ROOT);
 check('the map file is where the loader reads it', fs.existsSync(path.join(ROOT, MAP_FILE)));
-const viaAdapter = disagreements(selectGroups, tracked, runs);
-check(`ci-paths over the map matches the old PATH_MAP on ${tracked.length} tracked files and the ${runCount} runs (${runs.length} distinct lists)`, viaAdapter.length === 0, viaAdapter.slice(0, 10));
+// The one change of selection since: the files of the dashboard that decide which tests run select
+// every group, because a mistake in them would leave tests out unseen. The old map gave them the
+// dashboard's three groups. They are compared with that rule instead, one by one.
+const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
+check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === OLD_GROUPS.join(' ')));
+const compared = tracked.filter((f) => !DECIDES.includes(f));
+const viaAdapter = disagreements(selectGroups, compared, runs);
+check(`ci-paths over the map matches the old PATH_MAP on ${compared.length} tracked files and the ${runCount} runs (${runs.length} distinct lists)`, viaAdapter.length === 0, viaAdapter.slice(0, 10));
 check('CI_GROUPS is the old group list, in order', CI_GROUPS.join(' ') === OLD_GROUPS.join(' '), CI_GROUPS);
 const everyHistoricalFile = fixture.paths;
 check('the paths of the historical runs match one by one', disagreements((fs) => groupsFor(map, fs), everyHistoricalFile, []).length === 0);
@@ -122,7 +128,7 @@ const mutate = (fn) => {
   const copy = structuredClone(raw);
   fn(copy);
   const m = compilePathMap(copy);
-  return disagreements((files) => groupsFor(m, files), tracked, runs);
+  return disagreements((files) => groupsFor(m, files), compared, runs);
 };
 check('mutation: a rule that drops a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'ops').groups = ['scripts']; }).length > 0);
 check('mutation: a docs path that selects a group is caught', mutate((m) => { m.rules.find((r) => r.id === 'docs').groups = ['scripts']; }).length > 0);
@@ -250,7 +256,7 @@ check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary
 const ALL = CI_GROUPS.join(' ');
 // One concrete path per SELF_PROTECTED pattern (a wildcard needs a sample; evidence.mjs is not in core yet).
 const SAMPLES = ['.github/path-map.json', '.github/workflows/ci.yml', '.github/ISSUE_TEMPLATE/x.yml', 'ops/scripts/ci-select.mjs', 'ops/scripts/ci-summary.mjs', 'ops/scripts/ci-local.mjs',
-  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
+  'ops/scripts/review-tier.mjs', 'ops/scripts/lib/ci-paths.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/affected.mjs', 'ops/scripts/lib/ci-tests.mjs', 'ops/scripts/lib/ci-skip.mjs', 'apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs', 'ops/scripts/lib/ci-commands.mjs', 'ops/scripts/lib/path-map-lint.mjs', 'ops/scripts/lib/workflow-lint.mjs', 'ops/scripts/path-map.selftest.mjs', 'ops/scripts/ci-select.selftest.mjs', 'ops/scripts/fixtures/path-map-history.json', 'ops/scripts/lib/release-flow.mjs', 'ops/scripts/lib/gh.mjs', 'ops/scripts/lib/pnpm.mjs', 'ops/scripts/council-gate.mjs',
   'ops/scripts/council-new-thing.mjs', 'ops/scripts/lib/council.mjs', 'ops/scripts/lib/council-pass.mjs', 'ops/scripts/lib/council-scan.mjs', 'ops/scripts/lib/review-gate.mjs', 'ops/scripts/lib/pr-objects.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/lib/ci-attest.mjs', 'ops/scripts/evidence.mjs'];
 // A map that tries to exempt every protected path: a docs-style rule (no groups) ahead of everything.
 const hostile = compilePathMap({ ...raw, rules: [{ id: 'exempt', paths: ['.github/**', 'ops/scripts/**', 'ops/scripts/lib/**'], groups: [] }, ...raw.rules] });
@@ -416,7 +422,7 @@ for (const [name, bad] of [['always() && false', '${{ always() && false }}'], ['
 }
 check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [leak-scan')).length === 0);
 check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [leak-scan')).some((x) => /exactly if: always\(\)/.test(x)));
-const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    steps: &e2e-steps";
+const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    env:\n      CI_SKIP: ${{ needs.changes.outputs.skip }}\n    steps: &e2e-steps";
 const E2E_GATE = "contains(needs.changes.outputs.groups, 'dashboard')";
 for (const [name, tail] of [['gate && false', ' && false'], ['gate && push only', " && github.event_name == 'push'"], ['gate && !x', " && !contains(github.ref, 'x')"], ['gate || always()', ' || always()']]) {
   check(`lint: a heavy job gated as "${name}" is reported`, wf(edit(E2E_GATE + E2E_TAIL, E2E_GATE + tail + E2E_TAIL)).some((x) => /job "dashboard-e2e-1" is neither gated.*not a canonical term/.test(x)));
@@ -437,7 +443,7 @@ for (const [name, change, want] of [
   ['a second --shard', edit(PART, PART + ' --shard 1/9'), /must run e2e\/run\.mjs/],
   ['only some specs', edit(PART, PART + ' --only system'), /must run e2e\/run\.mjs/],
   ['a suite step that can be skipped', edit(RUN, "        if: github.event_name == 'push'\n" + RUN), /must run e2e\/run\.mjs/],
-  ['a part with its own GITHUB_JOB', edit('    steps: *e2e-steps', '    env:\n      GITHUB_JOB: x-1\n    steps: *e2e-steps'), /must not set GITHUB_JOB/],
+  ['a part with its own GITHUB_JOB', edit('      CI_SKIP: ${{ needs.changes.outputs.skip }}\n    steps: *e2e-steps', '      CI_SKIP: ${{ needs.changes.outputs.skip }}\n      GITHUB_JOB: x-1\n    steps: *e2e-steps'), /must not set GITHUB_JOB/],
   ['dashboard-e2e not needing a part', edit('dashboard-e2e-5, dashboard-e2e-6]\n    if', 'dashboard-e2e-5]\n    if'), /must need "dashboard-e2e-6"/],
   ['dashboard-e2e not looking at a part', edit('${{ needs.dashboard-e2e-2.result }}', 'success'), /must need "dashboard-e2e-2"/],
 ]) {
@@ -489,10 +495,10 @@ check('lint: the real ci.yml has no such collision and no other matrix', !wf(edi
 check('lint: the display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CI-Summary '\n")).some((p) => /job "leak-scan" displays as/.test(p)));
 check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ${{ matrix.x }}\n')).some((p) => /job "leak-scan" has a computed display name/.test(p)));
 check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')(t))).length >= 2);
-const SCRIPTS_ENV = "      CI_GROUPS: ${{ needs.changes.outputs.groups }}\n    runs-on: ubuntu-latest\n";
-check('lint: a job env that blanks CI_GROUPS is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ''\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
-check('lint: a job env that sets CI_GROUPS to another expression is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ${{ github.ref }}\n    runs-on: ubuntu-latest\n")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
-check('lint: step gates on a job whose env does not set CI_GROUPS are reported', wf(edit(SCRIPTS_ENV, '    runs-on: ubuntu-latest\n')).some((p) => /has step gates on CI_GROUPS but its env does not set/.test(p)));
+const SCRIPTS_ENV = "      CI_GROUPS: ${{ needs.changes.outputs.groups }}\n      CI_SKIP:";
+check('lint: a job env that blanks CI_GROUPS is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ''\n      CI_SKIP:")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: a job env that sets CI_GROUPS to another expression is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ${{ github.ref }}\n      CI_SKIP:")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
+check('lint: step gates on a job whose env does not set CI_GROUPS are reported', wf(edit(SCRIPTS_ENV, '      CI_SKIP:')).some((p) => /has step gates on CI_GROUPS but its env does not set/.test(p)));
 check('lint: a step env that overrides CI_GROUPS is reported', wf(edit("      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n", "      - run: node ops/scripts/migrations.selftest.mjs\n        if: contains(env.CI_GROUPS, 'scripts')\n        env:\n          CI_GROUPS: ''\n")).some((p) => /a step of job "[a-z-]+" overrides CI_GROUPS/.test(p)));
 check('lint: a top-level env that sets CI_GROUPS is reported', wf(edit('\njobs:\n', "\nenv:\n  CI_GROUPS: ''\n\njobs:\n")).some((p) => /top-level env/.test(p)));
 for (const term of ['cancelled()', 'always()', 'success()', 'failure()', '!failure()']) {

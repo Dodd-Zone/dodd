@@ -10,11 +10,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { cameByLink } from "@/components/shell/arrival";
-import { leave } from "@/components/shell/leave-guard";
+import { leave, useLeaveGuard } from "@/components/shell/leave-guard";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
+import { named } from "@/lib/pages/words";
 import { useDetailParam } from "@/lib/use-detail-param";
 import { isAway } from "./away";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
@@ -74,10 +75,12 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
       setStepped(byKey);
       if (step) window.history.pushState(null, "", hrefWith(next));
       else open(next);
-    });
+    }, leadsTo(next));
   };
-  const hrefWith = (next?: string) => {
-    const q = new URLSearchParams(query);
+  /** Where that leads. A form of another record that stands there, too, loses nothing by it, and nobody is asked. */
+  const leadsTo = (next?: string) => new URL(hrefWith(next, window.location.search), window.location.href);
+  const hrefWith = (next?: string, from: URLSearchParams | string = query) => {
+    const q = new URLSearchParams(from);
     for (const part of kind.parts ?? []) q.delete(part);
     if (next) q.set(kind.param, next);
     else q.delete(kind.param);
@@ -90,7 +93,7 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
     const at = document.activeElement;
     if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
     close();
-  });
+  }, leadsTo());
   return {
     record: { id, of: kind.of, open: (next: string) => show(next, true) },
     /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */
@@ -180,6 +183,9 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const restoring = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);
+  /** A title is typed that can't be saved now: leaving asks first. */
+  const [held, setHeld] = useState<string | null>(null);
+  useLeaveGuard(held === null ? null : `title of ${named(title)}`, param, held ?? "");
   // The field of the package keeps the title it began with to itself. Each editing has a field of its own, which takes the focus at once.
   const begun = useRef<{ field: EventTarget | null; before: string }>({ field: null, before: title });
   const newest = useRef(title);
@@ -204,6 +210,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
     <RecordContext.Provider value={context}>
       <SidePanel
         {...header}
+        onHeld={setHeld}
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}

@@ -19,6 +19,16 @@ export function pausedWords(kind: PausedKind, damaged: boolean): { title: string
   const { title, none, damaged: broken, effect } = WORDS[kind];
   return { title, why: damaged ? broken : none, effect };
 }
+/** Why a lesson is not in the set of the first approval (lib/data/review-queue.ts). */
+export const UNCOMMITTED = "isn't committed yet";
+/** What is left for new lessons that the set leaves out, such as one that was just accepted: two approvals in Review. A commit is not one of
+ *  them. `ids`: those lessons. null: nothing is left out for that reason. */
+export function stepsLeft(kind: PausedKind, waiting: readonly { name: string; reason: string }[]): { ids: string[]; words: string } | null {
+  const ids = kind === "lesson" ? waiting.filter((w) => w.reason === UNCOMMITTED).map((w) => w.name) : [];
+  if (!ids.length) return null;
+  const one = ids.length === 1;
+  return { ids, words: `Two steps are left for ${one ? ids[0] : `${ids.length} new lessons`}: approve the current set here, then approve ${one ? "that lesson" : "each of them"}. No commit is needed (a lesson that is committed first is part of the set).` };
+}
 /** What a project says of its number of waiting items while the damaged record of approvals keeps them from being counted. */
 export const NOT_COUNTED = "What waits for you can't be counted";
 /** The same in one line. */

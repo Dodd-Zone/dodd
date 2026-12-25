@@ -66,6 +66,6 @@ export type {
 } from "@dodd/job-config";
 export { startScheduler } from "./scheduler.ts";
 export type { SchedulerHandle, SchedulerOptions } from "./scheduler.ts";
-export { isoWeekOf, isoWeekParity, shouldSkipWeek } from "./week-rules.ts";
+export { shouldSkipWeek } from "./week-rules.ts";
 export { resolveCapabilities } from "./capabilities.ts";
 export { renderPrompt, moduleConfigFor } from "./render.ts";

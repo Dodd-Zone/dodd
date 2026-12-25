@@ -44,6 +44,16 @@ async function main() {
   const { GET } = await import("../app/api/feed/route");
   const stateDir = at(".dodd"), contentDir = at("content");
   const store = tasks.openTaskStore({ contentDir, stateDir });
+  /** A capture that doesn't see the names in the trash. */
+  const captureAgain = (text: string) => {
+    const trash = at("content/.trash/inbox");
+    fs.renameSync(trash, `${trash}-away`);
+    try {
+      return tasks.captureNote(contentDir, text);
+    } finally {
+      fs.renameSync(`${trash}-away`, trash);
+    }
+  };
   const get = async (query = "") => {
     const r = await GET(new Request(`http://127.0.0.1/api/feed${query}`));
     return { status: r.status, cache: r.headers.get("cache-control"), body: (await r.json()) as Feed & { error?: string } };
@@ -250,7 +260,8 @@ async function main() {
       ["task.closed", { from: "blocked", to: "done" }], ["task.reopened", { from: "done", to: "todo" }],
     ]);
 
-    // A custom property alone, then the note's name used again: the old note's rows name and open nothing.
+    // A custom property alone, then the note's name used again: the old note's rows name and open nothing. Capture gives no name twice on
+    // a day now, but older logs have such notes, and a person can make one.
     const note = tasks.captureNote(contentDir, "Reused name");
     await wait();
     tasks.updateNote(contentDir, note.id, { fields: { mood: "good" } });
@@ -261,7 +272,7 @@ async function main() {
     await wait();
     tasks.trashNote(contentDir, note.id);
     await wait();
-    assert.equal(tasks.captureNote(contentDir, "Reused name").id, note.id);
+    assert.equal(captureAgain("Reused name").id, note.id);
     assert.deepEqual(await reused(), [["inbox.captured", null, null], ["inbox.edited", null, null], ["inbox.deleted", null, null], ["inbox.captured", note.id, open]]);
 
     // Two questions with one beginning, and an answer that is withdrawn later.
@@ -332,7 +343,7 @@ async function main() {
     await wait();
     tasks.trashNote(contentDir, first.id);
     await wait();
-    const second = tasks.captureNote(contentDir, "Twice");
+    const second = captureAgain("Twice");
     await wait();
     const third = tasks.captureNote(contentDir, "Twice");
     await wait();
@@ -364,12 +375,6 @@ async function main() {
     put("content/inbox/by-hand.md", "---\ntitle: By hand\n---\n\nText.\n");
     tasks.updateNote(contentDir, "inbox/by-hand.md", { fields: { mood: "ok" } });
     assert.deepEqual(await refs("By hand"), [[null, null, { fields: ["property:mood"] }]]);
-  });
-
-  await check("today's Activity page reads the same log and job runs as before", async () => {
-    const { activityFeed } = await import("../lib/data/activity");
-    const events = activityFeed({ days: 7, limit: 1000 });
-    for (const kind of ["task.created", "job.run", "roadmap.step", "session.started"]) assert.ok(events.some((e) => e.kind === kind), kind);
   });
 
   await check("a source that can't be read is named, and the others stay", async () => {

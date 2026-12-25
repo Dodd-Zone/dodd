@@ -5,6 +5,7 @@ import type { PanelState } from "@dodd/ui";
 import type { PageError } from "@/lib/pages/page-view";
 import type { RecordView } from "@/lib/pages/record-view";
 import { notAnswering } from "./away";
+import { askDashboard, untilBack } from "./page-asks";
 import { usePageView, type Loading } from "./use-page-view";
 
 interface Kept<T> {
@@ -64,14 +65,17 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
     const mine: { stop: AbortController; done?: Promise<void> } = { stop: new AbortController() };
     flight.current = mine;
     setReading(true);
+    let lost = false;
     const failed = (reason: string) => ({ partial: [], counts: {}, asOf: new Date().toISOString(), error: { name: "The dashboard", reason } }) as unknown as RecordView<T>;
     mine.done = fetch(`${from}?id=${encodeURIComponent(id)}`, { signal: mine.stop.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as RecordView<T>) : failed(`It answered with an error (${res.status})`)))
-      .catch(() => failed(notAnswering()))
+      .catch(() => { lost = true; return failed(notAnswering()); })
       .then((view) => {
         if (flight.current !== mine) return flight.current?.done; // a later read has the newest state
         setReading(false);
         take(view);
+        // Not every list beside a record hears when the dashboard is back, so the record asks for itself. A read that fails while it answers has Retry.
+        if (lost) void askDashboard().then((now) => (now === "away" ? untilBack(false).then(() => { if (flight.current === mine) void read(); }) : undefined));
       });
     return mine.done;
   }, [from, id, take]);

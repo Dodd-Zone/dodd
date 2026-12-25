@@ -6,7 +6,7 @@
 // #palette-option-<n>. Pinned by e2e/specs/13-palette.spec.mjs and 41-command-palette.spec.mjs.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Button, InlineAlert, Key, SearchField, useCloseRequest } from "@dodd/ui";
 import type { IconName } from "@dodd/ui/icons";
 import { Icon } from "@dodd/ui/icons/react";
@@ -15,6 +15,7 @@ import { navigating } from "@/components/shell/navigating";
 import { useShellUI } from "@/components/shell/shell-context";
 import { toast } from "@/components/shell/ToastHost";
 import { useNameSearch } from "@/components/shell/use-name-search";
+import { usePageLeft } from "@/components/shell/use-page-left";
 import { fold, type NameHit, type NameKind } from "@/lib/names";
 import { iconOf, type NavPage } from "@/lib/nav";
 import { setShortcutsOn, shortcutsOn } from "@/lib/shortcuts";
@@ -72,18 +73,7 @@ function Box({ nav }: { nav: NavPage[] }) {
   }, []);
   // The device's own Back closes it and stays on the page. So does another page under it, by a step in the history or a link.
   useCloseRequest(true, closePalette);
-  const pathname = usePathname();
-  const openedOn = useRef(pathname);
-  useEffect(() => {
-    if (pathname !== openedOn.current) closePalette();
-  }, [pathname, closePalette]);
-  useEffect(() => {
-    // A step in the history can also change the page without its path: a tab of System, the open record.
-    const from = location.pathname + location.search;
-    const step = () => { if (location.pathname + location.search !== from) closePalette(); };
-    window.addEventListener("popstate", step);
-    return () => window.removeEventListener("popstate", step);
-  }, [closePalette]);
+  usePageLeft(closePalette);
 
   const raw = query.trimStart();
   const only = raw.startsWith("#") ? "task" : raw.startsWith(">") ? "command" : null;

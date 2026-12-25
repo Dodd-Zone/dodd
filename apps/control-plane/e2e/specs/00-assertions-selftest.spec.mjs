@@ -2,11 +2,12 @@
 // (it must fail, with the right message) and pages that keep it (it must pass). No dashboard involved;
 // it needs only the browser. The fixtures are served from a fake origin so history and reload work.
 import assert from "node:assert/strict";
+import http from "node:http";
 import { after, before, describe, test } from "node:test";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { expectDetailPattern, expectNotClipped, expectPersisted, expectReachable, expectSingleFrame, expectTargets } from "../lib/assertions.mjs";
-import { VIEWPORTS } from "../lib/spec.mjs";
+import { closeContext, VIEWPORTS } from "../lib/spec.mjs";
 
 const ORIGIN = "http://fixture.test";
 const doc = (body, css = "") => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>t</title><style>body{margin:0;font:16px sans-serif}${css}</style></head><body>${body}</body></html>`;
@@ -84,7 +85,7 @@ describe("expectPersisted", { concurrency: true }, () => {
 
 describe("expectDetailPattern", { concurrency: true }, () => {
   // A list with one row. `mode` picks which rule the detail breaks.
-  const detail = (mode) => doc(`<button id="row" onclick="openIt()">Row</button><div id="d" class="c-inspector" role="dialog" tabindex="-1" hidden style="position:fixed;inset:0;background:#222">detail</div>
+  const detail = (mode) => doc(`<button id="row" onclick="openIt()">Row</button><div id="d" role="dialog" tabindex="-1" hidden style="position:fixed;inset:0;background:#222">detail</div>
     <script>
     const d = document.getElementById("d");
     const mode = ${JSON.stringify(mode)};
@@ -100,4 +101,31 @@ describe("expectDetailPattern", { concurrency: true }, () => {
   check("a detail without a URL fails", detail("noUrl"), (p) => run(p), /the URL has no \?item=/);
   check("a detail Escape does not close fails", detail("noEscape"), (p) => run(p), /Escape did not close/);
   check("a detail opened with replaceState: Back leaves the page", detail("replace"), (p) => run(p), /Back left the page/);
+});
+
+// A held read is over only after the close. Without the quiet end it fails with nobody listening, and this file is red.
+test("a page closes while a route still reads an answer", { timeout: 30_000 }, async () => {
+  const server = http.createServer((_, res) => res.end("answer")).listen(0, "127.0.0.1");
+  await new Promise((up) => server.once("listening", up));
+  try {
+    const ctx = await browser.newContext(), page = await ctx.newPage();
+    let has, letGo, failed;
+    const fetched = new Promise((r) => { has = r; }), held = new Promise((r) => { letGo = r; }), failure = new Promise((r) => { failed = r; });
+    await page.route("**/late", async (route) => {
+      const answer = await route.fetch();
+      has();
+      await held;
+      await answer.text().catch((e) => { failed(e); throw e; });
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.evaluate(() => { void fetch("/late").catch(() => {}); });
+    await fetched;
+    await closeContext(ctx);
+    letGo();
+    assert.match(String(await failure), /disposed|closed/);
+    await new Promise((r) => setTimeout(r, 50)); // Node says it a moment later
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

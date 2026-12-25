@@ -5,10 +5,12 @@
 //
 //   node --conditions=react-server --import tsx scripts/feed-sources.selftest.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import type { Feed, FeedQuery } from "@dodd/tasks";
 // @ts-expect-error plain ESM fixture without type declarations
 import { installContractPack } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
@@ -167,27 +169,48 @@ async function main() {
 
   const preload = pathToFileURL(path.join(ROOT, "ops", "scripts", "lib", "fault-preload.mjs")).href;
   const log = at("faults.log");
-  const spawn = <T = Said[]>(faults: object[], loads: number, query: FeedQuery = {}, mode = "1"): T => {
-    fs.rmSync(log, { force: true });
-    // The preload is an argument, not NODE_OPTIONS: the session reader the feed starts would count its own calls.
-    const r = spawnSync(process.execPath, ["--import", preload, "--conditions=react-server", "--import", "tsx", SELF], {
+  const childArgs = ["--import", preload, "--conditions=react-server", "--import", "tsx", SELF];
+  const childOptions = (faults: object[], loads: number, query: FeedQuery, mode: string, faultLog: string) => {
+    fs.rmSync(faultLog, { force: true });
+    return {
       cwd: path.join(ROOT, "apps", "control-plane"),
-      env: { ...process.env, FEED_CHILD: mode, FEED_LOADS: String(loads), FEED_QUERY: JSON.stringify(query), DODD_FAULTS: JSON.stringify(faults), DODD_FAULT_LOG: log },
-      encoding: "utf8",
+      env: { ...process.env, FEED_CHILD: mode, FEED_LOADS: String(loads), FEED_QUERY: JSON.stringify(query), DODD_FAULTS: JSON.stringify(faults), DODD_FAULT_LOG: faultLog },
+      encoding: "utf8" as const,
       timeout: 60_000,
-    });
+    };
+  };
+  const result = <T>(r: { stdout: string; stderr: string }): T => {
     const line = r.stdout.split("\n").find((l) => l.startsWith("RESULT "));
     assert.ok(line, `the child gave no result: ${r.stderr.slice(-2000)}`);
     return JSON.parse(line.slice(7)) as T;
   };
+  // The preload is an argument, not NODE_OPTIONS: the session reader the feed starts would count its own calls.
+  // This one holds this process still: its watchers must not see a folder that a case below has put a file in place of.
+  const spawn = <T = Said[]>(faults: object[], loads: number, query: FeedQuery = {}, mode = "1"): T =>
+    result<T>(spawnSync(process.execPath, childArgs, childOptions(faults, loads, query, mode, log)));
+  const spawnAside = async (faults: object[], loads: number, query: FeedQuery | undefined, faultLog: string) =>
+    result<Said[]>(await promisify(execFile)(process.execPath, childArgs, childOptions(faults, loads, query ?? {}, "1", faultLog)).catch((e) => e as { stdout: string; stderr: string }));
+  // A refused call changes no file, so these cases run side by side, each with a log of its own. What they find is said
+  // in the order they were asked for.
+  const width = Math.min(6, os.availableParallelism());
+  const lanes: Promise<unknown>[] = Array.from({ length: width }, () => Promise.resolve());
+  const cases: Promise<() => void>[] = [];
   /** Once to count the refused calls, then again with just as many, so that the second read finds all allowed. */
   /** `hides`: false when the refused call is one the feed has no use for, so that nothing is missing. */
   const refused = (name: string, s: Source, faults: { op: string; match: string }[], hides = true) => {
-    spawn(faults.map((f) => ({ ...f, code: "EACCES", times: 1e6 })), 1, s.query);
-    const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [];
-    const [first, second] = spawn(faults.map((f) => ({ ...f, code: "EACCES", times: lines.filter((l) => l.startsWith(`${f.op} `)).length })), 2, s.query);
-    expect(`${of(s)}: ${name} that is not allowed ${hides ? "is named" : "takes nothing away"}`, hides ? named(first!, s.source, s.query) : same(first!, s.query), first!.unread);
-    expect(`${of(s)}: ${name} is read again once allowed`, same(second!, s.query), second!.unread);
+    const n = cases.length;
+    const run = lanes[n % width]!.then(async () => {
+      const own = at(`faults-${n}.log`);
+      await spawnAside(faults.map((f) => ({ ...f, code: "EACCES", times: 1e6 })), 1, s.query, own);
+      const lines = fs.existsSync(own) ? fs.readFileSync(own, "utf8").split("\n") : [];
+      const [first, second] = await spawnAside(faults.map((f) => ({ ...f, code: "EACCES", times: lines.filter((l) => l.startsWith(`${f.op} `)).length })), 2, s.query, own);
+      return () => {
+        expect(`${of(s)}: ${name} that is not allowed ${hides ? "is named" : "takes nothing away"}`, hides ? named(first!, s.source, s.query) : same(first!, s.query), first!.unread);
+        expect(`${of(s)}: ${name} is read again once allowed`, same(second!, s.query), second!.unread);
+      };
+    });
+    lanes[n % width] = run.catch(() => {});
+    cases.push(run);
   };
   const notListed = (folder: string) => [{ op: "readdirSync", match: folder }];
   const notEntered = (folder: string) => ["statSync", "lstatSync", "readFileSync"].map((op) => ({ op, match: `${folder}/` }));
@@ -204,6 +227,11 @@ async function main() {
     refused(`the folder ${folder}, not entered,`, s, notEntered(folder));
   }
   refused("the folder of session logs, not listed,", logged, notListed(logged.folders[0]!));
+  // Every child has ended before the first failure is thrown, and before the workspace is changed again.
+  for (const done of await Promise.allSettled(cases)) {
+    if (done.status === "rejected") throw done.reason;
+    done.value();
+  }
 
   // A name that can't be read is asked for once in an answer, however many rows and spans of time need it.
   for (const [type, file, words] of [["mission", "content/missions/2026-12-01-launch/README.md", "an old name or no project"], ["inbox", note.id.replace(/^inbox\//, "content/inbox/"), "an old name"]] as const) {

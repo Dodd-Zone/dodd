@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { archiveNote, noteTitleIn, splitFrontmatter } from "@dodd/tasks";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
+import { archiveNote, noteTitleIn, splitFrontmatter, whyNotMoved } from "@dodd/tasks";
 
 import { CONTENT_ROOT } from "@/lib/config";
 import { contentModel } from "@/lib/content-model";
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
   let title: string;
   let note: ReturnType<typeof splitFrontmatter>;
   try {
-    const raw = fs.readFileSync(srcAbs, "utf8");
+    const raw = readToWrite(srcAbs, `content/${id}`);
     note = splitFrontmatter(raw);
     title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ").trim() || slug;
   } catch (err) {
@@ -95,11 +96,10 @@ export async function POST(req: Request) {
     archivedAs = archiveNote(CONTENT_ROOT, id, { filed: { as: result.id, kind: toKind }, reason: `Filed as ${label}` });
   } catch (err) {
     log.warn(`move-inbox: the note stays in the inbox`, { id, to: result.id, error: (err as Error).message });
-    const code = (err as NodeJS.ErrnoException).code ?? "unknown error";
     return NextResponse.json({
       ok: true,
       ...result,
-      warning: `The note is still in the Inbox, because it could not be moved (${code}). Archive or delete it there.`,
+      warning: `${whyNotMoved(err)} Archive or delete it there.`,
       counts: processingCounts(),
     });
   }

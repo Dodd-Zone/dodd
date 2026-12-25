@@ -3,7 +3,7 @@
 // that can be nothing else. Pinned by scripts/roadmap-page.selftest.ts.
 
 /** An address or a file: `[type](event)` is no link. */
-const TARGET = /^(?:https?:\/\/|mailto:|\/|\.{1,2}\/|#)|[^/]\/[^/]|\.[a-z]\w{0,4}$/i;
+const TARGET = /^(?:https?:\/\/|mailto:|\/|\.{1,2}\/|#)|[^/]\/[^/]|\.[a-z]\w{0,4}(?:#[\w.-]*)?$/i;
 const EDGE = String.raw`(?<=^|[\s("'“‘\[>–—:])`;
 const END = String.raw`(?=$|[\s)"'”’\],;:!?–—]|\.(?:\s|$))`;
 /**

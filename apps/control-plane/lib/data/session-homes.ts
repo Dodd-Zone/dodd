@@ -7,6 +7,7 @@
 //
 // Plain fs, no "server-only": the selftests drive it with temp folders (scripts/providers-homes.selftest.ts).
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { SessionAgentId } from "@dodd/tasks/session-agents";
@@ -61,6 +62,37 @@ export function furtherHomes(value: unknown, primary: string): FurtherHomes {
     out.listed.push(dir);
   }
   return out;
+}
+
+// ---- The names the owner gave ----
+
+/** `agentHomes.<tool>.names` of the private file: a folder as it stands in `extraHomes`, to its name. The folders stay plain texts
+ *  in the list, so that an older Dodd still reads them; the names beside them it does not look at. */
+export function givenName(names: unknown, dir: string): string | null {
+  if (!names || typeof names !== "object" || Array.isArray(names)) return null;
+  for (const [folder, name] of Object.entries(names)) {
+    if (typeof name === "string" && !nameFault(name) && isMachinePath(folder) && sameDir(folder, dir)) return name.trim();
+  }
+  return null;
+}
+
+export const NAME_MAX = 40;
+/** Why this is no name for a home, or null. */
+export function nameFault(name: string): string | null {
+  const trimmed = name.trim();
+  // Something to see: not only spaces, joiners and other characters that draw nothing.
+  if (!/[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(trimmed)) return "Give the home a name.";
+  if (trimmed.length > NAME_MAX) return `A name has at most ${NAME_MAX} characters.`;
+  // Control characters and line breaks: a name is one line.
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(trimmed)) return "A name is one line of text.";
+  return null;
+}
+
+/** The same home in every reading and on every page: its tool and a short mark of its folder, which says nothing of the folder. */
+export function homeId(agent: SessionAgentId, dir: string, primary: boolean): string {
+  if (primary) return `${agent}-default`;
+  const folder = process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir);
+  return `${agent}-${createHash("sha256").update(folder).digest("hex").slice(0, 12)}`;
 }
 
 /** Those that hold the harness's session folder: what the Sessions page reads. */

@@ -20,9 +20,21 @@ delete process.env.DODD_SCHEDULER;
 // A process that lives beside this one, as a role of the supervisor or a terminal does.
 const beside = cp.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 const started: string[] = [];
+const checked: string[] = [];
+let slow = false;
+let knowsOnly = true;
 Object.assign(cp, {
   spawn: (_: string, args: string[]) => { started.push(args.join(" ")); return { unref() {} }; },
-  execFile: (_: string, args: string[], __: unknown, done: (err: null, out: { stdout: string }) => void) => { started.push(fs.readFileSync(args.at(-1)!, "utf8")); done(null, { stdout: "0" }); },
+  execFile: (_: string, args: string[], __: unknown, done: (err: null, out: { stdout: string }) => void) => {
+    if (args.includes("--check")) {
+      checked.push(args.join(" "));
+      if (slow) return done(Object.assign(new Error(`Command failed: ${args.join(" ")}`), { killed: true }) as never, { stdout: "" });
+      const only = args.includes("--only") && knowsOnly ? args[args.indexOf("--only") + 1] : undefined;
+      return done(null, { stdout: JSON.stringify({ plan: { planId: "plan-1", blockers: [], only }, blockers: [] }) });
+    }
+    started.push(fs.readFileSync(args.at(-1)!, "utf8"));
+    done(null, { stdout: "0" });
+  },
 });
 syncBuiltinESMExports();
 after(() => {
@@ -120,4 +132,42 @@ test("the server starts nothing without a yes for the job that runs", async () =
   assert.deepEqual(await look(), { running: null });
   assert.equal((await post({ restartOnly: true, stopping: running }))[0], 202);
   assert.equal((await post({ restartOnly: true }))[0], 202);
+});
+
+test("an update of one pack is checked and started for that pack", async () => {
+  const { GET, POST } = await import("../app/api/install/update/route");
+  const url = "http://localhost:38472/api/install/update";
+  const post = (body: unknown) => POST(new Request(url, { method: "POST", body: JSON.stringify(body) }));
+  fs.rmSync(LOCK, { force: true });
+  started.length = 0;
+  assert.equal((await GET(new Request(`${url}?only=backups`))).status, 200);
+  assert.match(checked.at(-1)!, /--check .*--only backups$/);
+  assert.equal((await GET(new Request(url))).status, 200);
+  assert.doesNotMatch(checked.at(-1)!, /--only/, "everything, when no pack is named");
+
+  checked.length = 0;
+  assert.equal((await post({ only: "backups" })).status, 202);
+  assert.match(checked.join(), /--only backups/, "checked again before the start");
+  assert.match(started.at(-1)!, /--expected-plan.*plan-1.*--only.*backups/, "and the updater gets the pack");
+
+  started.length = 0;
+  for (const only of [null, "core", "", "Backups", "a b", "--yes", 3]) assert.equal((await post({ only })).status, 400, JSON.stringify(only));
+  assert.deepEqual(started, []);
+});
+
+test("a plan that is not the one asked for starts nothing, and a check that takes too long says so", async () => {
+  const { GET, POST } = await import("../app/api/install/update/route");
+  const url = "http://localhost:38472/api/install/update";
+  fs.rmSync(LOCK, { force: true });
+  started.length = 0;
+  knowsOnly = false; // an older core leaves --only out and plans everything
+  const res = await POST(new Request(url, { method: "POST", body: JSON.stringify({ only: "backups" }) }));
+  assert.equal(res.status, 409);
+  assert.deepEqual(started, []);
+  knowsOnly = true;
+  slow = true;
+  const late = await GET(new Request(url));
+  assert.equal(late.status, 500);
+  assert.match(((await late.json()) as { error: string }).error, /^Looking at what an update would do took more than 60 seconds/);
+  slow = false;
 });

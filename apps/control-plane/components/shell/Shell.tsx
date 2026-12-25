@@ -11,7 +11,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { holdPages, pagePressed } from "@/components/page/page-asks";
+import { holdPages, pagePressed, WAITS_EVENT } from "@/components/page/page-asks";
 import { RefreshHost, refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
@@ -21,6 +21,7 @@ import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
 import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
 import { ShortcutsDialog } from "@/components/shell/ShortcutsDialog";
+import type { ShellSignals } from "@/lib/data/server";
 import { installPageErrors } from "@/lib/page-errors";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
@@ -44,37 +45,9 @@ const PENDING_GIVE_UP_MS = 15_000;
 // Which pages the rail shows, and in what order, is resolved on the server from
 // the core entries plus dodd.config.yaml display.pages (lib/nav.ts) and arrives
 // as the `nav` prop.
-// The Inbound nav badge and the status-strip counts come from the server too —
-// see ShellSignals below.
-
-// Shell signals: the Review and Inbound counts and the other numbers of the menu and its tabs.
-//
-// These used to be fetched here, by a client hook that called
-// /api/reports, /api/items and /api/inbound on every
-// page — duplicating what each page body was already fetching for itself.
-// Because the two sets of fetches were independent, they could and did
-// disagree: the strip rendered "— unread / — active" while the Overview
-// body one line below rendered "8 unread reports / 24 active missions".
-//
-// They are now resolved once on the server (lib/data/server.ts,
-// getShellSignals) and handed down as a promise, so the strip and the body
-// are reading the same values by construction and the page does not wait for
-// them. Refresh is a router.refresh(), which re-runs the server render; the
-// old numbers stay until the new ones arrive.
-//
-// null means the source FAILED and must render differently from zero.
-export interface ShellSignals {
-  unreadReports: number | null;
-  activeMissions: number | null;
-  /** The notes that wait in the Inbox. */
-  inboxNotes: number | null;
-  inboundItems: number | null;
-  releasesWaiting: number | null;
-  /** What waits for a decision on the Review page (null: it could not be counted). */
-  reviewItems: number | null;
-  /** The Review count is "at least": some of what it counts could not be read in full. */
-  reviewPartial: boolean;
-}
+// The counts of the menu and its tabs come from the server too (getShellSignals), as a promise the page does not wait for.
+// Refresh is a router.refresh(): the old numbers stay until the new ones arrive. Null means the source FAILED and must
+// render differently from zero.
 
 /** Every count unknown: what a failed read shows, and what draws no badge before the first answer. */
 const NO_SIGNALS: ShellSignals = { unreadReports: null, activeMissions: null, inboxNotes: null, inboundItems: null, releasesWaiting: null, reviewItems: null, reviewPartial: false };
@@ -127,8 +100,8 @@ function ShellInner({
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, feedbackFrom, openFeedback, closeFeedback, openShortcuts } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
-  // and a bar runs at the top at once: in dev mode even the loading screen
-  // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
+  // and a bar runs at the top at once: in dev mode even a page's loading screen
+  // takes a server round trip, and a click looked ignored.
   // Same-page moves (?tab= on Inbound, ?job= on the Library) count too: the
   // pending state ends when the address changes, which happens once the new
   // data has arrived. A component that navigates with router.push instead of
@@ -179,11 +152,15 @@ function ShellInner({
       const href = (e as CustomEvent<string>).detail;
       if (typeof href === "string") start(href);
     }
+    // While the dashboard is away the page of before stands, and is the one that is marked.
+    const onWaits = () => setPending(null);
     document.addEventListener("click", onClick, true);
     window.addEventListener(NAVIGATING_EVENT, onNavigating);
+    window.addEventListener(WAITS_EVENT, onWaits);
     return () => {
       document.removeEventListener("click", onClick, true);
       window.removeEventListener(NAVIGATING_EVENT, onNavigating);
+      window.removeEventListener(WAITS_EVENT, onWaits);
     };
   }, [nav]);
   // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.

@@ -158,6 +158,11 @@ flow("sessions.search-stopped", desktop, async ({ page, go }) => {
   await read;
   await page.getByRole("button", { name: "Retry" }).waitFor();
   assert.equal(await why.count(), 1, "it still says why");
+  // Dodd is stopped: the press ends and says so.
+  await page.route("**/icon.svg", (route) => route.abort());
+  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  await page.getByText(/^Dodd isn't answering\..* Searched 0 of 120 sessions\./).waitFor();
+  await page.getByRole("button", { name: "Retry" }).waitFor();
 });
 
 // The rows are those of the newest words: a slow earlier answer must not replace them (V60-30).

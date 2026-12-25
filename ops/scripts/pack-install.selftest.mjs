@@ -12,11 +12,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
-import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
 import { flipLink, readState, samePath, writeState } from './lib/versions.mjs';
+import { fetchTags, repoState } from './lib/releases.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { freePort } from './lib/free-port.mjs';
+import { needsPackages } from './lib/pnpm.mjs';
 import { spawnSync } from 'node:child_process';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
 import http from 'node:http';
@@ -53,7 +55,8 @@ try {
   fs.writeFileSync(gitconfig, [
     '[user]', '\tname = fixture', '\temail = fixture@example.com',
     '[core]', '\tautocrlf = true',
-    ...Object.entries(origins).flatMap(([repo, o]) => [`[url "${fwd(o.bare)}"]`, `\tinsteadOf = ${url(repo)}`]),
+    // The second spelling is the one TRUSTED_SOURCES builds.
+    ...Object.entries(origins).flatMap(([repo, o]) => [`[url "${fwd(o.bare)}"]`, `\tinsteadOf = ${url(repo)}`, `\tinsteadOf = https://github.com/Dodd-Zone/${repo}.git`]),
   ].join('\n') + '\n');
   process.env.GIT_CONFIG_GLOBAL = gitconfig;
 
@@ -88,6 +91,13 @@ try {
   fs.rmSync(ignored);
   const addPlan = planAdd({ coreRoot: core, dir: fy });
   check('add plans a clean checkout at its release tag', addPlan.ok && addPlan.version === '1.0.0' && addPlan.id === 'fy-two', JSON.stringify(addPlan));
+  // A git status that fails is not a clean checkout.
+  const index = path.join(fy, '.git', 'index');
+  const kept = fs.readFileSync(index);
+  fs.writeFileSync(index, 'not an index');
+  const unread = planAdd({ coreRoot: core, dir: fy });
+  check('add refuses a checkout whose git status fails, with the reason', !unread.ok && unread.code === 'tree-unknown' && /not known: git status failed \(.+\)/.test(unread.message), JSON.stringify(unread));
+  fs.writeFileSync(index, kept);
   // The second guard: a covered file edited after the plan (Git sees it, but the plan was made before).
   const covered = path.join(fy, 'modules', 'fx-alpha', 'jobs', 'alpha-digest', 'run.mjs');
   const original = fs.readFileSync(covered);
@@ -141,6 +151,9 @@ try {
   const release12 = path.join(V, 'dodd-pack-fx@1.2.0');
   check('install replaces the non-Git copy with the release behind a link; the copy is kept as -legacy',
     ok.ok && isLink(fx) && samePath(fx, release12) && fs.existsSync(path.join(V, 'dodd-pack-fx@0.9.0-legacy', 'modules', 'fx-beta')) && readState(V).repos['dodd-pack-fx']?.current === '1.2.0', JSON.stringify(ok));
+  const replaced = spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', ws, '--org', org, '--core', core], { encoding: 'utf8' });
+  check('rollback preview after a replaced folder still names the kept -legacy folder',
+    replaced.status === 1 && /moved into the versions layout/.test(replaced.stderr) && /dodd-pack-fx@0\.9\.0-legacy/.test(replaced.stderr), replaced.stdout + replaced.stderr);
   const store = path.join(V, 'dodd-pack-fx.git');
   check('I1: the store has core.autocrlf=false and core.eol=lf, so the release folder has the tag\'s LF bytes under a global autocrlf=true',
     git(TMP, '--git-dir', store, 'config', 'core.autocrlf') === 'false' && git(TMP, '--git-dir', store, 'config', 'core.eol') === 'lf' &&
@@ -174,7 +187,8 @@ try {
   // Case C: a real catalog id (its module names identify the old copy). Case B: a release checkout.
   const autoFixture = path.join(TMP, 'auto-fixture');
   put(autoFixture, 'dodd.pack.yaml', 'schema: dodd.pack/1\nid: workspace-automation\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.50.0 <1.0.0"\ncontributions: []\n');
-  put(autoFixture, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '1.0.0', private: true }));
+  put(autoFixture, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '1.0.0', private: true, devDependencies: { esbuild: '0.28.1' } }));
+  put(autoFixture, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n"); // its author's tools only: the moves below run without pnpm
   put(autoFixture, 'modules/workspace-automation/dodd.module.yaml', 'name: workspace-automation\n');
   origins['dodd-pack-workspace-automation'] = makeOrigin(TMP, 'dodd-pack-workspace-automation', autoFixture);
   origins['dodd-pack-fz'] = makeOrigin(TMP, 'dodd-pack-fz', FIXTURE, { edit: (src) => put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', 'id: fz-two')) });
@@ -194,8 +208,14 @@ try {
     m1?.add.length === 1 && samePath(m1.add[0], fz) && m1.install.length === 1 && m1.install[0].id === 'workspace-automation' && samePath(m1.install[0].dir, oldAuto) && m1.unknown.length === 0, JSON.stringify(m1));
   const steps = packMoveSteps(m1);
   check('the steps add checkouts first, then install catalog packs', steps.map(([v]) => v).join() === 'add,install', JSON.stringify(steps));
+  // A pnpm that always fails stands first, so a call of it fails the move.
+  const noPnpm = path.join(TMP, 'no-pnpm');
+  put(noPnpm, 'pnpm.cmd', '@exit /b 1\r\n');
+  put(noPnpm, 'pnpm', '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(path.join(noPnpm, 'pnpm'), 0o755);
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: noPnpm + path.delimiter + process.env.PATH, APPDATA: noPnpm, npm_config_prefix: noPnpm };
   for (const [verb, arg] of steps) {
-    const code = spawnSync(process.execPath, [path.join(HERE, 'packs.mjs'), verb, arg, '--ws', ws2, '--core', core2, '--yes', '--port', port], { stdio: 'inherit' }).status;
+    const code = spawnSync(process.execPath, [path.join(HERE, 'packs.mjs'), verb, arg, '--ws', ws2, '--core', core2, '--yes', '--port', port], { stdio: 'inherit', env }).status;
     check(`dodd packs ${verb} ${path.basename(arg)} exits 0`, code === 0, String(code));
   }
   check('the moves put both behind links to their release folders, the old copy kept as -legacy',
@@ -203,6 +223,14 @@ try {
     fs.existsSync(path.join(V2, 'dodd-pack-workspace-automation@0.1.0-legacy')) && readState(V2).repos['dodd-pack-fz']?.current === '1.0.0');
   const m2 = packMoves(ctx);
   check('after the moves nothing is listed (doctor is quiet)', m2 && !m2.add.length && !m2.install.length && !m2.unknown.length, JSON.stringify(m2));
+
+  const needs = (files) => needsPackages((f) => files[f] ?? null);
+  const lock = { 'pnpm-lock.yaml': '' };
+  check('a release without a lock file, or with only its author\'s tools, needs no pnpm',
+    !needs({ 'package.json': '{"dependencies":{"yaml":"2.9.0"}}' }) && !needs({ ...lock, 'package.json': '{"devDependencies":{"yaml":"2.9.0"},"scripts":{"build":"x"}}' }));
+  check('one with packages to run with, a workspace, an install script or an unreadable package.json does',
+    ['{"dependencies":{"yaml":"2.9.0"}}', '{"optionalDependencies":{"yaml":"2.9.0"}}', '{"peerDependencies":{"yaml":"2.9.0"}}', '{"scripts":{"postinstall":"x"}}', '{', 'null'].every((t) => needs({ ...lock, 'package.json': t })) &&
+    needs({ ...lock, 'package.json': '{}', 'pnpm-workspace.yaml': '' }) && needs(lock));
 
   // A fresh install: the org has no packages/ folder yet (the CLI makes only dodd-core, versions/ and the
   // workspace). `dodd packs install` makes it for the pack's link instead of failing with ENOENT.
@@ -263,6 +291,145 @@ try {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });
     check(`packs --port ${bad} is refused before anything runs`, code === 2 && /a port number from 1 to 65535/.test(errs.at(-1) ?? ''), errs.at(-1));
   }
+
+  // ---------- a core without a Git origin (`npx @dodd-zone/dodd setup` installs a release artifact) ----------
+  const orgWith = (name) => {
+    const o = path.join(TMP, name);
+    const versions = path.join(o, 'versions');
+    const c = path.join(versions, 'dodd-core@0.52.0');
+    put(c, 'package.json', JSON.stringify({ name: 'dodd-core', version: '0.52.0' }));
+    fs.mkdirSync(path.join(c, 'modules'));
+    put(c, 'packages/job-config/package.json', '{}');
+    const dep = path.join(c, 'packages', 'job-config', 'node_modules');
+    flipLink(dep, path.join(CORE, 'packages', 'job-config', 'node_modules'));
+    outward.push(dep);
+    writeState(versions, { repos: { 'dodd-core': { link: path.join(o, 'dodd-core'), store: path.join(versions, 'dodd-core.git'), current: '0.52.0', previous: null } } });
+    flipLink(path.join(o, 'dodd-core'), c);
+    const w = path.join(o, 'dodd');
+    put(w, 'content/.keep', '');
+    put(w, 'dodd.config.yaml', 'instance:\n  kind: personal\n');
+    return { org: o, versions, core: c, opts: { ws: w, coreRoot: c, coreVersion: '0.52.0' }, store: path.join(versions, 'dodd-pack-fx.git') };
+  };
+  const setOrigin = (dir, remote) => { git(TMP, 'init', '-q', dir); git(dir, 'remote', 'add', 'origin', remote); };
+  const fxPlan = (o, extra = {}) => planInstall({ ...o.opts, id: 'fx-two', catalog, ...extra });
+  const trustedUrl = 'https://github.com/Dodd-Zone/dodd-pack-fx.git';
+
+  // A repository around the install (dotfiles, say) is not the core's origin.
+  const rel = orgWith('release install');
+  setOrigin(rel.org, 'https://github.com/someone-else/dotfiles.git');
+  put(rel.core, 'dodd-release.json', JSON.stringify({ repo: 'Dodd-Zone/dodd' }));
+  const relPlan = fxPlan(rel);
+  check('a core without a Git origin takes the address from the catalog\'s trusted source', relPlan.ok && relPlan.url === trustedUrl, JSON.stringify(relPlan));
+  const relDone = relPlan.ok ? await applyMove(relPlan, rel.opts) : relPlan;
+  const relLink = path.join(rel.org, 'packages', 'dodd-pack-fx');
+  check('and the pack installs', relDone.ok && isLink(relLink) && readState(rel.versions).repos['dodd-pack-fx']?.current === '1.2.0', JSON.stringify(relDone));
+  release(fxSrc, '1.3.0', (src) => {
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('version: 1.0.0', 'version: 1.3.0'));
+    put(src, 'package.json', JSON.stringify({ name: 'fx-two', version: '1.3.0', private: true }));
+  });
+  const fetched = relDone.ok ? fetchTags(relLink) : { ok: false };
+  check('and it can be updated afterwards: the updater\'s fetch in the installed folder finds the newer release',
+    fetched.ok && repoState(relLink).tags.includes('1.3.0'), JSON.stringify(fetched));
+  // The way back's preview: a pack that was new at its install never "moved", and has no -legacy folder.
+  const preview = (o) => spawnSync(process.execPath, [path.join(HERE, 'versions.mjs'), 'rollback', '--ws', o.opts.ws, '--org', o.org, '--core', o.core], { encoding: 'utf8' });
+  const back = preview(rel);
+  const said = back.stdout + back.stderr;
+  check('rollback preview after a new install: cannot go back past it, names no move and no -legacy folder',
+    back.status === 1 && /cannot go back past this pack install: dodd-pack-fx was newly installed/.test(said) && !/moved into|-legacy/.test(said), said);
+  const unknown = planInstall({ ...rel.opts, id: 'no-such-pack', catalog });
+  check('an unknown pack is refused', !unknown.ok && unknown.code === 'not-in-catalog', JSON.stringify(unknown));
+
+  const foreignRelease = orgWith('foreign release');
+  put(foreignRelease.core, 'dodd-release.json', JSON.stringify({ repo: 'someone-else/dodd' }));
+  const fr = fxPlan(foreignRelease);
+  check('a release core of a foreign owner is refused; nothing is cloned', !fr.ok && fr.code === 'needs-url' && !fs.existsSync(foreignRelease.store), JSON.stringify(fr));
+  const foreignGit = orgWith('foreign checkout');
+  setOrigin(foreignGit.core, 'https://github.com/someone-else/dodd.git');
+  const fg = fxPlan(foreignGit);
+  check('a Git core with a foreign origin is refused as before; nothing is cloned', !fg.ok && fg.code === 'needs-url' && !fs.existsSync(foreignGit.store), JSON.stringify(fg));
+  const ownGit = orgWith('git install');
+  setOrigin(ownGit.core, url('dodd'));
+  const og = fxPlan(ownGit);
+  check('a Git core with a trusted origin still takes the address from that origin', og.ok && og.url === url('dodd-pack-fx'), JSON.stringify(og));
+
+  // A failed install leaves nothing half done.
+  const tooNew = orgWith('no fitting release');
+  const none = fxPlan(tooNew, { coreVersion: '9.0.0' });
+  check('a refused plan removes the store it cloned', !none.ok && none.code === 'no-compatible-release' && !fs.existsSync(tooNew.store), JSON.stringify(none));
+  const broken = orgWith('failing prepare');
+  let thrown = null;
+  await applyMove(fxPlan(broken), { ...broken.opts, install: () => { throw new Error('fixture: pnpm failed'); } }).catch((e) => { thrown = e; });
+  const left = fs.readdirSync(broken.versions).filter((f) => f.startsWith('dodd-pack-fx'));
+  check('a failing prepare leaves neither the release folder nor the store', /pnpm failed/.test(thrown?.message ?? '') && left.length === 0, `${thrown?.message} ${left}`);
+  const heldOrg = orgWith('held store');
+  let first = null;
+  const busy = (point) => { if (point === 'cleanup') throw Object.assign(new Error('held'), { code: 'EPERM' }); };
+  await applyMove(fxPlan(heldOrg), { ...heldOrg.opts, install: () => { throw new Error('fixture: pnpm failed'); }, fault: busy }).catch((e) => { first = e; });
+  check('a failed clean-up keeps the first reason, names what stays and leaves it whole',
+    /^fixture: pnpm failed; could not remove .*dodd-pack-fx\.git \(EPERM\)/.test(first?.message ?? '') && fs.existsSync(path.join(heldOrg.store, 'HEAD')), first?.message);
+  const both = orgWith('held release');
+  let second = null;
+  const heldRelease = (point) => { if (point === 'cleanup:release') throw Object.assign(new Error('held'), { code: 'EPERM' }); };
+  await applyMove(fxPlan(both), { ...both.opts, install: () => { throw new Error('fixture: pnpm failed'); }, fault: heldRelease }).catch((e) => { second = e; });
+  check('a release folder that stays is named together with its store',
+    /could not remove .*dodd-pack-fx@[\d.]+ \(EPERM\), .*dodd-pack-fx\.git: delete/.test(second?.message ?? ''), second?.message);
+  const proto = planInstall({ ...heldOrg.opts, id: 'constructor', catalog });
+  check('a name every object has is no pack', !proto.ok && proto.code === 'not-in-catalog', JSON.stringify(proto));
+
+  // An address that is not a trusted source is never fetched from, and its packages are never installed.
+  const evil = path.join(TMP, 'evil.git');
+  git(TMP, 'clone', '-q', '--bare', origins['dodd-pack-fx'].bare, evil);
+  const evilUrl = 'https://github.com/someone-else/dodd-pack-fx.git';
+  fs.appendFileSync(gitconfig, `[url "${fwd(evil)}"]\n\tinsteadOf = ${evilUrl}\n`);
+  const asked = orgWith('foreign url');
+  const au = fxPlan(asked, { url: evilUrl });
+  check('a foreign --url is refused before anything is fetched', !au.ok && au.code === 'untrusted-origin' && !fs.existsSync(asked.store), JSON.stringify(au));
+  const stale = orgWith('foreign store');
+  git(TMP, 'clone', '-q', '--bare', evil, stale.store);
+  git(TMP, '--git-dir', stale.store, 'remote', 'set-url', 'origin', evilUrl);
+  const st = fxPlan(stale);
+  check('a store with a foreign origin is refused before a fetch, and the message names it',
+    !st.ok && st.code === 'untrusted-origin' && st.message.includes(stale.store) && !fs.existsSync(path.join(stale.store, 'refs', 'dodd')), JSON.stringify(st));
+  const swapped = orgWith('swapped origin');
+  const sw = fxPlan(swapped);
+  check('the plan for the swapped-origin case is made', sw.ok, JSON.stringify(sw));
+  git(TMP, '--git-dir', swapped.store, 'remote', 'set-url', 'origin', evilUrl);
+  let ran = 0;
+  const early = await applyMove(sw, { ...swapped.opts, install: () => { ran += 1; } });
+  check('a release that does not verify is refused before its packages are installed', !early.ok && early.code === 'untrusted-origin' && ran === 0, `${JSON.stringify(early)} ran ${ran}`);
+
+  // Through the command: the preview keeps no store; --yes writes moduleRoots itself.
+  fs.appendFileSync(gitconfig, `[url "${fwd(origins['dodd-pack-workspace-automation'].bare)}"]\n\tinsteadOf = https://github.com/Dodd-Zone/dodd-pack-workspace-automation.git\n`);
+  const install = async (o) => {
+    const said = [];
+    const to = (m) => said.push(m);
+    const run = (...more) => packsMain(['install', 'workspace-automation', '--ws', o.opts.ws, '--core', o.core, '--port', String(listen), ...more], { out: to, err: to });
+    const previewCode = await run();
+    const kept = fs.readdirSync(o.versions).filter((f) => f.includes('dodd-pack'));
+    const code = await run('--yes');
+    return { previewCode, kept, code, said: said.join('\n') };
+  };
+  const listen = await freePort();
+  const written = orgWith('config written');
+  const config = path.join(written.opts.ws, 'dodd.config.yaml');
+  put(written.opts.ws, 'dodd.config.yaml', 'moduleRoots: []\n# a comment of the user\nidentity:\n  name: Ada\n');
+  const w = await install(written);
+  check('a preview keeps no store', w.previewCode === 0 && w.kept.length === 0, `${w.kept} ${w.said}`);
+  const after = fs.readFileSync(config, 'utf8');
+  check('packs install writes moduleRoots itself and keeps the comments',
+    w.code === 0 && yamlLib(CORE).parse(after).moduleRoots?.[0] === '../packages/dodd-pack-workspace-automation/modules' && after.includes('# a comment of the user'), `${after}\n${w.said}`);
+  // A preview clones under a name of its own, so a store an install begins meanwhile stays.
+  const beside = orgWith('preview beside an install');
+  const looked = planInstall({ ...beside.opts, id: 'workspace-automation', preview: true });
+  const begun = planInstall({ ...beside.opts, id: 'workspace-automation' });
+  discardPlan(looked);
+  check('a preview removes only its own store', looked.ok && begun.ok && looked.store !== begun.store && !fs.existsSync(looked.store) && fs.existsSync(begun.store), JSON.stringify({ looked, begun }));
+  const unreadable = orgWith('config unreadable');
+  const bad = 'moduleRoots: [\n';
+  put(unreadable.opts.ws, 'dodd.config.yaml', bad);
+  const u = await install(unreadable);
+  check('a config that cannot be read is not touched, and both lines are printed',
+    u.code === 0 && fs.readFileSync(path.join(unreadable.opts.ws, 'dodd.config.yaml'), 'utf8') === bad && u.said.includes('could not be read') && u.said.includes('Add this entry to moduleRoots; if it is empty or [], replace it:\nmoduleRoots:\n  - ../packages/dodd-pack-workspace-automation/modules'), `code ${u.code}: ${u.said.slice(-450)}`);
 
 } finally {
   for (const link of outward) { try { if (fs.lstatSync(link).isSymbolicLink()) (process.platform === 'win32' ? fs.rmdirSync : fs.unlinkSync)(link); } catch { /* gone */ } }

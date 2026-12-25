@@ -55,13 +55,16 @@ export interface RowFactProps {
   as?: ElementType;
   /** The record it is about, where several such links stand in one place. It ends the link's name, and is not drawn. */
   of?: string | null;
+  /** More props for the link, as on a Row: `onClick`, where the page opens the record itself. */
+  linkProps?: RowProps['linkProps'];
 }
 
 /** Row fact: a few words of metadata, with a link of their own if they have one. */
-export function RowFact({ text, href, tone = 'normal', as: Link = 'a', of }: RowFactProps): ReactElement | null {
+export function RowFact({ text, href, tone = 'normal', as: Link = 'a', of, linkProps }: RowFactProps): ReactElement | null {
   const words = textOf(text);
   if (!words) return null;
   const mark = tone === 'warning' && <Icon name="alert-triangle" />;
   if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{mark}{words}</span>;
-  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href} aria-label={textOf(of) ? `${words}: ${textOf(of)}` : undefined}>{mark}{words}</Link>;
+  const { className, ...link } = linkProps ?? {};
+  return <Link {...link} data-part="fact" data-tone={tone} className={className ? `dodd-focus ${className}` : 'dodd-focus'} href={href} aria-label={textOf(of) ? `${words}: ${textOf(of)}` : undefined}>{mark}{words}</Link>;
 }

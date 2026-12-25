@@ -10,6 +10,7 @@
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
 import type { PendingReview, ProposalItem, QueueItem } from "@dodd/lessons";
+import { awaitsReply, countsOf, draftOf, isReady, nextOpen, type Round, type RoundDrafts } from "@dodd/tasks/round-model";
 import type { ProjectUpdateSummary } from "@dodd/project-context";
 import type { PendingGroup } from "@dodd/activation";
 import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
@@ -26,7 +27,7 @@ export const PROMISED = {
   approval: "Writes the lesson and approves it: agents get it from now on.",
 } as const;
 
-export type ReviewKind = "question" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
+export type ReviewKind = "question" | "round" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
 
 export interface ReviewQueue {
   /** Oldest first; an item without a date comes last. */
@@ -111,6 +112,8 @@ export interface ReviewQueueItem {
   suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null;
     /** The reach of the lesson once every edit with a `send` is sent, and what that needs. An action that sends any edit needs this and its own `needs`. */
     reach: ReviewReach | null; needs: ReviewNeed[] } | null;
+  /** The address of the page where it is answered, for one that takes more than a press; null: it is decided in its panel. */
+  page: string | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
   /** What it asks for can't be done from here any more, and only closing it is left. It isn't counted. */
@@ -224,8 +227,13 @@ export interface QuestionRecord {
   askedBy: ReviewAskedBy;
   /** Not every job definition could be read, so a job that isn't found may still be there. */
   jobsUnread: boolean;
+  /** The task that asked is there, but can't be opened. `trash`, `unread`: its answer is kept for it. `unsaved`: a damaged task file refuses every decision. */
+  lost?: "trash" | "unread" | "unsaved" | null;
+  taskTitle?: string;
   project: string | null;
 }
+/** `drafts`: what is typed and not sent; null when that can't be read. */
+export interface RoundRecord { round: Round; drafts: RoundDrafts | null; askedBy: ReviewAskedBy; project: string | null }
 export interface CandidateRecord {
   item: QueueItem;
   /** shownDigest of the stored candidate. */
@@ -274,7 +282,7 @@ export interface InboundRecord { source: string; sourceLabel: string; key: strin
 export interface FeedbackRecord { report: FeedbackReport; title: string; expected: string }
 
 interface Records {
-  question: QuestionRecord; candidate: CandidateRecord; lesson: LessonRecord; update: UpdateRecord;
+  question: QuestionRecord; round: RoundRecord; candidate: CandidateRecord; lesson: LessonRecord; update: UpdateRecord;
   activation: ActivationRecord; proposal: ProposalRecord; inbound: InboundRecord; feedback: FeedbackRecord;
 }
 export type ReviewRecord = { [K in ReviewKind]: { kind: K; record: Records[K] } }[ReviewKind];
@@ -285,6 +293,7 @@ type ItemBase = Pick<ReviewQueueItem, "title" | "askedBy" | "project" | "waiting
   changesAsked?: ReviewQueueItem["changesAsked"];
   where?: ReviewQueueItem["where"];
   leftover?: boolean;
+  page?: string;
   /** Why nothing can be chosen now: the effect of an item without actions. */
   blocked?: string;
   /** In place of the line that the main choice gives. */
@@ -329,7 +338,9 @@ export const ADVICE: Record<string, string> = {
 };
 const WAITING = { word: "Waiting", role: "info" } as const;
 
-const goesTo = ({ question: q, askedBy, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? (askedBy.href ? "is written into the task" : "is kept in History, but the task that asked can't be found here") : q.asked_by.kind === "session" ? "waits for the session that asked"
+const UNSAVED = "can't be saved until every task file can be read";
+const LOST = { trash: "is kept for the task that asked, which is in the trash", unread: "is kept for the task that asked, which can't be read now", unsaved: UNSAVED } as const;
+const goesTo = ({ question: q, askedBy, lost, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? (askedBy.href ? "is written into the task" : lost ? LOST[lost] : "is kept in History, but the task that asked can't be found here") : q.asked_by.kind === "session" ? "waits for the session that asked"
   : askedBy.kind === "job" ? "goes to the job's next run"
   : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found");
 /** How many answers the line under a question names. */
@@ -360,11 +371,27 @@ const question: Adapter<QuestionRecord> = {
     return [
       ...options,
       ...(q.allow_other ? [act("answer-other", OTHER, `Answers in your own words. The answer ${to}.`, post(answer, bound), { needs: ["text"] })] : []),
-      act("withdraw", DISMISS, "Closes the question without an answer.", post(`/api/decisions/${q.id}/withdraw`, { reason: "dismissed in Review", ...bound })),
+      act("withdraw", DISMISS, r.lost === "unsaved" ? `Closes the question without an answer. That, too, ${UNSAVED}.` : "Closes the question without an answer.", post(`/api/decisions/${q.id}/withdraw`, { reason: "dismissed in Review", ...bound })),
     ].map((a, i) => (i === 0 ? { ...a, primary: true } : a));
   },
 };
 const DISMISS = "Dismiss", OTHER = "Another answer";
+
+/** Several questions of one agent, as one item. They are answered on a page of their own, so nothing is offered here. */
+const round: Adapter<RoundRecord> = {
+  id: (r) => r.round.id,
+  toItem: ({ round: r, drafts, askedBy, project }) => {
+    const { total, answered, ready } = countsOf(r.questions, drafts ?? {}), next = nextOpen(r, drafts ?? {});
+    const waits = r.questions.some((q) => awaitsReply(q) && !isReady(q, draftOf(q, drafts ?? {})));
+    const rest = [ready ? (waits ? `${ready} can be sent.` : "Everything is filled in. Look and send.") : null, waits ? "What you want to discuss waits for a reply." : null].filter(Boolean).join(" ");
+    return {
+      title: line(r.title, 500), askedBy, project, waitingSince: iso(r.created), page: `/review/round/${r.id}`,
+      note: `${total} question${total === 1 ? "" : "s"}. ${next ? `The next open one: ${line(next.question)}` : rest}`,
+      state: drafts ? { word: `${answered} of ${total} answered`, role: answered ? "active" : "info" } : { word: "Typed answers unreadable", role: "warn" },
+    };
+  },
+  actions: () => [],
+};
 /** The route takes it as an answer: text, as short as an answer may be, without space around it. */
 export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.length > 0 && o.length <= 1000 && o.trim() === o;
 
@@ -385,7 +412,7 @@ const candidate: Adapter<CandidateRecord> = {
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
     const pointer = memory ? [PROMISED.memory] : [];
     const writes = (reach: ReviewReach, wording: string[]) => [
-      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once lessons are switched on.",
+      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once you approve it in Review.",
       ...(reach.always ? ["It goes to every session."] : []), ...(reach.guard ? [reach.guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(reach.prompts.length ? [`Its trigger ${quote(reach.prompts[0]!, 80)} fits nearly every message.`] : []),
       ...pointer, ...wording,
@@ -582,7 +609,7 @@ const feedback: Adapter<FeedbackRecord> = {
 
 /** One per kind. */
 export const ADAPTERS: { [K in ReviewKind]: Adapter<Records[K]> } = {
-  question, candidate, lesson, update, activation, proposal, inbound, feedback,
+  question, round, candidate, lesson, update, activation, proposal, inbound, feedback,
 };
 export const REVIEW_KINDS = Object.keys(ADAPTERS) as ReviewKind[];
 const REJECT_TOGETHER: ReviewKind[] = ["candidate", "proposal"];
@@ -591,6 +618,7 @@ const ASK_ROUTE: [RegExp, null] = [/^\/api\/review\/ask-for-changes$/, null];
 /** Every call an action may send: the route, and the `action` its body names (null: the route has none). */
 export const CALLS: Record<ReviewKind, [RegExp, string[] | null][]> = {
   question: [[/^\/api\/decisions\/Q-[0-9a-z]+\/(answer|withdraw)$/, null]],
+  round: [],
   candidate: [[/^\/api\/lessons\/candidates$/, ["accept", "merge", "reject", "admit"]], ASK_ROUTE],
   lesson: [[/^\/api\/lessons\/[a-z0-9-]+$/, ["approve"]], [/^\/api\/lessons$/, ["approve-current"]]],
   update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile", "decline", "propose-related-restore"]], ASK_ROUTE],
@@ -608,15 +636,15 @@ export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
 /** The item of one record. Throws on a damaged one, and on a call that isn't in CALLS. */
 export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   const adapter = ADAPTERS[kind] as Adapter<unknown>;
-  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, note, title, askedBy, ...base } = adapter.toItem(record);
+  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, page = null, note, title, askedBy, ...base } = adapter.toItem(record);
   const actions = adapter.actions(record), main = actions.find((a) => a.primary) ?? actions[0];
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
     id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, where, ...base, risk: main?.risk ?? null, reach,
     suggested: suggested && Object.hasOwn(ADVICE, suggested.action) ? suggested : null,
-    effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
-    note: main ? note ?? saying(main) : blocked ?? "Nothing can be chosen now.",
-    decidable: actions.length > 0, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
+    effect: main?.effect ?? (page ? "Opens the questions. Nothing is sent before you say so." : blocked) ?? "Nothing can be chosen now.",
+    note: main ? note ?? saying(main) : page ? note ?? "" : blocked ?? "Nothing can be chosen now.",
+    page, decidable: actions.length > 0 || page !== null, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
   };
 }
 
@@ -637,14 +665,23 @@ export function currentReviewId(id: string): string {
 
 /** What a kind is called on its Tag and in the filter, and all of its items together. */
 export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]> = {
-  question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
+  question: ["Question", "Questions"], round: ["Questions", "Rounds of questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
+/** The same as a choice of a filter, where "Questions" beside "Question" would say too little. */
+export const kindChoice = (kind: ReviewKind) => (kind === "round" ? "Round of questions" : KIND_NAMES[kind][0]);
 /** What stands before the name of whoever it comes from. */
+/** The text of a question is what the agent wrote beside it, not what is asked: that is the title. */
+export const textTitle = (kind: ReviewKind, asked: string) => (kind === "question" ? "Context from the agent" : asked);
 export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
 /** These are decided only after their text was read, and their bars are the tallest: with their fields they cover nearly half of a phone. */
 export const READ_FIRST: ReadonlySet<ReviewKind> = new Set(["candidate", "update"]);
-const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
+const KIND_NOUN: Record<ReviewKind, string> = { question: "question", round: "round of questions", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
+
+/** What the count over the list says in place of the list's own, which is of what waits. Filters find also what is only for information, so
+ *  with one it is of all the rows. With nothing that waits and a kind that can't be read no number is known, as in the menu. */
+export const countOver = ({ narrowed, found, rows, waiting, atLeast }: { narrowed: boolean; found: number; rows: number; waiting: number; atLeast: boolean }): { atLeast: boolean; shown?: number | null; total?: number | null } =>
+  ({ atLeast, ...(atLeast && !(narrowed ? rows : waiting) ? { shown: null, total: null } : narrowed ? { shown: found, total: rows } : {}) });
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */
 export const isCounted = (item: Pick<ReviewQueueItem, "decidable" | "leftover">) => item.decidable && !item.leftover;

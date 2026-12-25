@@ -11,7 +11,7 @@ import { dashboardEnv, freePort, startDashboard } from "../../../../ops/scripts/
 import { broken, IN_FRAME, IN_PAGE, repair } from "../fixtures/broken.mjs";
 import { readme, writeMissions } from "../fixtures/missions.mjs";
 import { expectAccessible, rows } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, visit } from "../lib/page.mjs";
 import { openRow, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -61,6 +61,33 @@ const same = async (page) => {
     assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, words);
   };
 };
+/**
+ * The scripts of the page that a link leads to are here before the dashboard ends: a second tab has loaded them, so the browser has them in its
+ * cache. A quiet network doesn't say so: "networkidle" comes once for each load, on a slow machine before Next fetches what the links lead to. The
+ * page would then break as in server-away.script, which has the script that is still on its way.
+ */
+const scriptsHere = async (page, at) => {
+  const tab = await page.context().newPage();
+  await visit(tab, url(at));
+  await tab.close();
+};
+/** What answers from now on is another build of Dodd: its health and every page say so, as after an update. */
+const otherBuild = async (page) => {
+  const { buildId } = await page.evaluate(() => fetch("/api/health?scope=web").then((r) => r.json()));
+  assert.ok(buildId, "the build has a name");
+  await page.route((at) => at.pathname === "/api/health" || at.searchParams.has("_rsc"), async (r) => {
+    const answer = await r.fetch().catch(() => null);
+    const body = await answer?.text().catch(() => null);
+    if (body == null) return r.abort().catch(() => {}); // the server is away, or the page is gone
+    await r.fulfill({ response: answer, body: body.replaceAll(buildId, "another-build") }).catch(() => {});
+  });
+};
+/** The pages that the browser itself has loaded since. */
+const loads = (page) => {
+  const seen = [];
+  page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) seen.push(new URL(r.url()).pathname); });
+  return seen;
+};
 const away = (name, options, body) => flow(name, { server: "empty", ...options }, async (given) => {
   await start();
   await body({ ...given, go: (at) => given.go(url(at)) });
@@ -69,8 +96,7 @@ const away = (name, options, body) => flow(name, { server: "empty", ...options }
 away("server-away.link", {}, async ({ page, go, shot }) => {
   await go("/missions");
   await rows(page).first().waitFor();
-  // The scripts of the pages that the links lead to are here, too. One that is on its way when the dashboard ends: server-away.script.
-  await page.waitForLoadState("networkidle");
+  await scriptsHere(page, "/tasks");
   const stays = await same(page);
   await stop();
   await page.locator('.dodd-tabs [data-page="tasks"]').click();
@@ -110,6 +136,7 @@ away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   await stop();
   // A page without a loading screen of its own: this one stands until the other is there, and somebody writes meanwhile.
@@ -134,11 +161,180 @@ away("server-away.typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await stays("and the link works");
 });
 
+// Pressed before Next has the loading screen of that page: the page of before stands, so it is the one that is marked, and nothing runs.
+away("server-away.marked", {}, async ({ page, go }) => {
+  let ended;
+  const end = new Promise((done) => { ended = done; });
+  let held = true;
+  await page.route((at) => at.searchParams.has("_rsc"), async (r) => {
+    if (!held || !r.request().headers()["next-router-prefetch"]) return r.continue();
+    await end;
+    await r.abort();
+  });
+  await go("/missions");
+  await rows(page).first().waitFor();
+  const marked = () => page.locator('.dodd-tabs [aria-current="page"]').getAttribute("data-page");
+  await stop();
+  await page.locator('.dodd-tabs [data-page="tasks"]').click();
+  assert.equal(await marked(), "tasks", "a press shows at once");
+  held = false;
+  ended();
+  await says(page, AWAY);
+  assert.deepEqual([new URL(page.url()).pathname, await marked(), await page.locator(".nav-progress").count()], ["/missions", "missions", 0]);
+  await start();
+  await page.getByRole("searchbox", { name: "Search tasks" }).waitFor();
+  assert.equal(await marked(), "tasks");
+});
+
+// A yes to "Discard changes" holds as long as the page is waited for.
+away("server-away.discard", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await scriptsHere(page, "/page-kit-record/T-0017");
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  await panel(page).getByRole("textbox", { name: "Note" }).fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page);
+  await stop();
+  // A page without a loading screen: this one stands until the other is there.
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await start();
+  await page.waitForURL((at) => at.pathname.startsWith("/page-kit-record/"));
+  await stays("the link opened by itself");
+});
+
+// The yes is for what stood there then: who writes on in the same field keeps the page and the new text.
+away("server-away.discard-and-on", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page), at = page.url();
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await note.fill("written after the yes");
+  await start();
+  await says(page, null);
+  await stays("nothing is loaded");
+  assert.deepEqual([page.url(), await note.inputValue()], [at, "written after the yes"]);
+});
+
+// The last answer counts: "Keep editing" for a second link takes the yes to the first one back.
+away("server-away.discard-and-keep", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  const note = panel(page).getByRole("textbox", { name: "Note" }), asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+  await note.fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page), at = page.url();
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await asks.getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+  await asks.getByRole("button", { name: "Keep editing" }).click();
+  await start();
+  await says(page, null);
+  await stays("nothing is loaded");
+  assert.deepEqual([page.url(), await note.inputValue()], [at, "written before the link"]);
+});
+
+// Another build answers after a while: the browser loads the page that was asked for, and doesn't ask again about what was given up.
+away("server-away.discard-new-build", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await openRow(page, "Check the backup of the ledger, part 3");
+  await panel(page).getByRole("textbox", { name: "Note" }).fill("written before the link");
+  await page.waitForLoadState("networkidle");
+  const questions = [];
+  page.on("dialog", (asked) => { questions.push(asked.type()); void asked.accept(); });
+  await otherBuild(page);
+  const loaded = loads(page);
+  await stop();
+  await panel(page).getByRole("link", { name: "Open full page" }).click();
+  await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Discard changes" }).click();
+  await says(page, AWAY);
+  await page.waitForTimeout(3500);
+  await start();
+  await eventually(async () => assert.deepEqual(loaded.map((one) => one.replace(/T-.*/, "")), ["/page-kit-record/"]), { timeout: 15_000 });
+  await page.waitForURL((to) => to.pathname.startsWith("/page-kit-record/"));
+  assert.deepEqual(questions, []);
+});
+
+// Two links, and then another build answers: only the page that was asked for last is loaded.
+away("server-away.two-links", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/missions");
+  await rows(page).first().waitFor();
+  await page.waitForLoadState("networkidle");
+  await otherBuild(page);
+  await stop();
+  await page.locator('.dodd-tabs [data-page="tasks"]').click();
+  await says(page, AWAY);
+  await page.locator('a[href="/projects"]').first().click();
+  await page.waitForTimeout(1000);
+  const loaded = loads(page);
+  await start();
+  await page.waitForURL((at) => at.pathname === "/projects");
+  await page.getByRole("searchbox", { name: "Search projects" }).waitFor();
+  await page.waitForTimeout(3000);
+  assert.deepEqual([new URL(page.url()).pathname, loaded], ["/projects", ["/projects"]]);
+});
+
+// A record that was opened meanwhile is read by itself, in a list that hears of no change.
+away("server-away.record", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/page-kit-record");
+  await rows(page).first().waitFor();
+  await page.waitForLoadState("networkidle");
+  const stays = await same(page);
+  await stop();
+  await rows(page).filter({ hasText: "Check the backup of the ledger, part 3" }).getByRole("link").first().press("Enter");
+  await panel(page).getByText(AWAY).waitFor();
+  assert.equal(await messages(page).count(), 0, "it is said once");
+  await start();
+  await panel(page).getByRole("textbox", { name: "Note" }).waitFor();
+  assert.equal(await panel(page).getByText(AWAY).count(), 0);
+  await stays("the record came by itself");
+});
+
+// Retry, and another build answers: the page is loaded once what was typed is saved or given up, and says that.
+away("server-away.new-build", { kinds: ["desktop"] }, async ({ page, go }) => {
+  const project = path.join(ws, "content/projects/broken-kite");
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, "project.yaml"), "version: [\n");
+  try {
+    await go("/tasks/settings");
+    const name = page.getByRole("textbox", { name: "Status name", exact: true }).first();
+    const was = await name.inputValue();
+    await name.fill("Written before Retry");
+    await page.waitForLoadState("networkidle");
+    await otherBuild(page);
+    const stays = await same(page);
+    await stop();
+    await press(page, retry(page.locator(".dodd-alert").filter({ hasText: "Nothing can be saved until each project file can be used" })));
+    await says(page, TYPED);
+    await start();
+    await says(page, "Dodd is back. This page loads again once what you typed is saved or closed.");
+    await stays("the text is not given up");
+    assert.equal(await name.inputValue(), "Written before Retry");
+    const loaded = loads(page);
+    await name.fill(was);
+    await eventually(async () => assert.deepEqual(loaded, ["/tasks/settings"]), { timeout: 15_000 });
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+  }
+});
+
 // The dashboard is back, and the page that was asked for is still on its way: who begins to write now stays, too.
 away("server-away.late", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   await stop();
   await page.evaluate(() => window.next.router.push("/missions/payouts-reliability"));
@@ -195,7 +391,7 @@ away("server-away.back", {}, async ({ page, go, shot }) => {
 });
 
 // Back, and then somewhere else before the dashboard is there again: the answer to the Back belongs to a page that nobody waits for any more.
-const leftAgain = async (page, go, move) => {
+const leftAgain = async (page, go, move, { other = false } = {}) => {
   const box = (name) => page.getByRole("searchbox", { name: `Search ${name}` });
   const isAt = async (name) => {
     await box(name).waitFor();
@@ -216,6 +412,7 @@ const leftAgain = async (page, go, move) => {
   await box("tasks").waitFor();
   await page.waitForLoadState("networkidle");
   await refreshed(page);
+  if (other) await otherBuild(page);
   const stays = await same(page);
   await stop();
   await page.evaluate(() => window.history.back());
@@ -227,6 +424,7 @@ const leftAgain = async (page, go, move) => {
 };
 
 away("server-away.back-link", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await scriptsHere(page, "/projects");
   const { isAt, stays } = await leftAgain(page, go, () => page.locator('a[href="/projects"]').first().click());
   await isAt("projects");
   // The page that was left is read anew, and doesn't wait for good.
@@ -243,12 +441,35 @@ away("server-away.back-forward", {}, async ({ page, go }) => {
   await stays("all of it on one page");
 });
 
+// The same with another build: the page that was left is not loaded any more, and the next one is.
+away("server-away.back-new-build", { kinds: ["desktop"] }, async ({ page, go }) => {
+  let loaded;
+  await leftAgain(page, go, async () => {
+    await page.locator('a[href="/projects"]').first().click();
+    loaded = loads(page);
+  }, { other: true });
+  await page.getByRole("searchbox", { name: "Search projects" }).waitFor();
+  await page.waitForTimeout(3000);
+  assert.deepEqual([new URL(page.url()).pathname, loaded.filter((at) => at !== "/projects")], ["/projects", []]);
+});
+
+away("server-away.back-twice", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/projects");
+  await page.getByRole("searchbox", { name: "Search projects" }).waitFor();
+  const { isAt, stays } = await leftAgain(page, (at) => page.evaluate((to) => window.next.router.push(to), at), () => page.evaluate(() => window.history.back()));
+  await isAt("projects");
+  await page.evaluate(() => window.history.forward());
+  await isAt("missions");
+  await stays("all of it on one page");
+});
+
 away("server-away.back-typed", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/missions");
   await rows(page).first().waitFor();
   await page.evaluate(() => window.next.router.push("/page-kit-record"));
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   await note.click();
   await refreshed(page);
   await note.fill("written before Back");
@@ -282,6 +503,7 @@ away("server-away.once", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/page-kit-record");
   await openRow(page, "Check the backup of the ledger, part 3");
   const note = panel(page).getByRole("textbox", { name: "Note" });
+  await note.waitFor(); // the title is there before the record is read
   const stays = await same(page);
   let send, tries = 0;
   const sent = new Promise((done) => { send = done; });

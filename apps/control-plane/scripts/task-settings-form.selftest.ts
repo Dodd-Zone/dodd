@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TaskSettingsSchema } from "@dodd/tasks";
-import { changesOf, draftOf, idsOf, madeOf, movedWords, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
+import { changesOf, draftOf, idsOf, madeOf, movedWords, nameOf, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, shownId, textOfRows, typedName, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
 import { ApiError, type LoadedSettings } from "../lib/tasks-client";
 
 const stored = {
@@ -34,6 +34,15 @@ test("a change that is taken back is no change", () => {
   assert.equal(typed("statuses", patch("todo", { label: "To do" })).statuses, before.statuses);
   assert.equal(typed("statuses", (rows) => patch("todo", { board: undefined })(patch("todo", { board: false })(rows))).statuses, before.statuses);
   assert.equal(typed("priorities", patch("p2", { tone: "none" })).priorities, before.priorities);
+});
+
+test("a priority is called as in the lists, and typing that name again is no change", () => {
+  const saved = { ...stored, priorities: [{ id: "p1", label: "p1 (urgent)" }, { id: "blocker", label: "Blocker" }] } as LoadedSettings;
+  assert.equal(nameOf(saved, "priorities", { key: "p1", label: "p1 (urgent)" }), "P1 (urgent)");
+  assert.deepEqual(["P1 (urgent)", "P1 (urgent", "p1"].map((text) => typedName(saved, "priorities", "p1", text)), ["p1 (urgent)", "P1 (urgent", "p1"]);
+  assert.equal(nameOf(saved, "priorities", { key: "p1", label: "p1" }), "p1", "what somebody types stays as it is typed");
+  assert.equal(typedName(saved, "statuses", "p1", "P1 (urgent)"), "P1 (urgent)");
+  assert.deepEqual([shownId("priorities", "p1"), shownId("priorities", "blocker"), shownId("statuses", "p1")], ["P1", "blocker", "p1"], "an id of one's own stands as the file has it");
 });
 
 test("a kept text that is damaged, or from another version, shows what is stored", () => {
@@ -111,6 +120,21 @@ test("what a save did with the tasks is said with the number and the goal", () =
   assert.equal(movedWords([
     { kind: "status", from: "a", to: "todo", count: 3 }, { kind: "status", from: "b", to: "todo", count: 1 }, { kind: "priority", from: "c", to: null, count: 1 },
   ], stored), "4 tasks moved to To do, 1 task has no priority now");
+});
+
+test("a save whose tasks can't be listed is said as saved", async () => {
+  const { unlistedWords } = await import("../components/tasks/settings/draft");
+  assert.equal(unlistedWords("not allowed (EACCES)"), "Saved, but the tasks can't be listed now, so one may still have what you removed: not allowed. Load this page again. It names what is left.");
+});
+
+// A review of #535: "0 tasks moved to To do" was said as a success.
+test("Move says that it isn't known when the tasks can't be listed, and names a task that stayed", async () => {
+  const { movedStrays } = await import("../components/tasks/settings/draft");
+  const by = (count: number) => [{ kind: "status" as const, from: "parked", to: "todo", count }, { kind: "priority" as const, from: "parked", to: "p1", count: 9 }];
+  const said = (answer: Parameters<typeof movedStrays>[0]) => movedStrays(answer, "statuses", "parked", "To do");
+  assert.deepEqual(said({ movedBy: [], notMoved: [], unlisted: "not allowed (EACCES)" }), { ok: false, text: "It is not known whether every task moved. The tasks can't be listed now: not allowed. Load this page again. It names what is left." });
+  assert.deepEqual(said({ movedBy: by(1), notMoved: [{ id: "T-0002", reason: "in use by another program (EBUSY)", moves: [{ kind: "status", from: "parked", to: "todo" }] }] }), { ok: false, text: "T-0002 could not be moved: in use by another program. Try again in a moment." });
+  assert.deepEqual(said({ movedBy: by(2), notMoved: [] }), { ok: true, text: "2 tasks moved to To do" });
 });
 
 test("more entries than the file may hold are refused in words", () => {

@@ -2,14 +2,20 @@
 //
 // Only a living answer counts: the dashboard's own /api/health, the supervisor's control port, an adapter's
 // `status` verb, and OS process identities for the runner. A record on disk names nothing by itself, so a
-// dead process, or another one that got its pid, never reads as running.
+// dead process, or another one that got its pid, never reads as running. The two records that are only read
+// as history say so: a background runner that is gone, and why one gave up restarting.
 //
 // Exit code: 0 the dashboard answers for this workspace, 3 it does not, 2 the status could not be read
 // (dodd.mjs: no workspace, a held launch adapter). A component that is down does not change the 0; it is
 // in the list, and `healthy` is false in the JSON.
+import fs from 'node:fs';
+import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
-import { dashboardState, liveBackground } from './background.mjs';
+import { backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
+import { processSnapshot, startedAtMs } from './dashboard-ownership.mjs';
+
+export { startedAtMs };
 
 export const EXIT_NOT_RUNNING = 3;
 const OFF = new Set(['absent', 'disabled', 'not-probed', 'unknown']);
@@ -18,14 +24,47 @@ const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 const row = (name, state, r = {}, detail = null) => ({ name, state, pid: int(r?.pid), port: int(r?.port), uptimeMs: int(r?.uptimeMs), detail });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
 
+/**
+ * Whether a part's pid is still its own process. A free number is gone; a number another process has got
+ * since is younger than the part says it has been up. Without `uptimeMs` there is nothing to compare: null.
+ */
+function proveParts(pids) {
+  let rows = null;
+  try { if (pids) rows = processSnapshot(); } catch { /* unread: nothing is proven */ }
+  return (pid, uptimeMs) => {
+    if (!alive(pid)) return false;
+    const found = rows?.get(pid);
+    if (uptimeMs === null || !found) return null;
+    return startedAtMs(found) <= Date.now() - uptimeMs + 60_000;
+  };
+}
+
 /** The parts an adapter reports about itself, checked field by field; null when it has no usable `status` verb. */
-export function adapterComponents(report) {
+export function adapterComponents(report, prove = null) {
   if (report?.schema !== 'dodd.adapter-status/1' || !Array.isArray(report.components)) return null;
-  return report.components.slice(0, 20).filter((c) => /^[a-z][a-z0-9-]{0,30}$/.test(c?.name ?? '') && /^[a-z][a-z-]{0,20}$/.test(c?.state ?? '')).map((c) => {
-    const gone = int(c.pid) !== null && !alive(c.pid);
+  const parts = report.components.slice(0, 20).filter((c) => /^[a-z][a-z0-9-]{0,30}$/.test(c?.name ?? '') && /^[a-z][a-z-]{0,20}$/.test(c?.state ?? ''));
+  const check = prove ?? proveParts(parts.some((c) => int(c.pid) !== null));
+  return parts.map((c) => {
+    const own = int(c.pid) === null ? true : check(c.pid, int(c.uptimeMs));
     const detail = typeof c.detail === 'string' ? c.detail.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 120) : null;
-    return gone ? row(c.name, 'stopped', { port: c.port }, detail) : row(c.name, c.state, c, detail);
+    if (own === false) return row(c.name, 'stopped', { port: c.port }, detail);
+    // A pid nothing proves is not shown as running.
+    if (own === null && GOOD.has(c.state) && c.state !== 'off') return row(c.name, 'unknown', { port: c.port }, 'its process could not be proven (pid and uptimeMs)');
+    return row(c.name, c.state, c, detail);
   });
+}
+
+/** What a background start left that says why nothing runs, or that cannot be read. */
+function leftBehind(ws) {
+  const notes = [];
+  const record = backgroundRecord(ws);
+  let live = true;
+  try { live = !!liveBackground(ws); } catch { /* unproven: not called gone */ }
+  if (record && !live) notes.push(`A background start left its claim (runner pid ${record.runner.pid}, port ${record.port}); its process is gone. See dodd logs.`);
+  if (claimUnread(ws)) notes.push(`${backgroundFile(ws)} cannot be read.`);
+  const note = readJson(endedFile(ws));
+  if (fs.existsSync(endedFile(ws)) && (note?.schema !== 1 || typeof note.why !== 'string')) notes.push(`${endedFile(ws)}, the note why a background start gave up, cannot be read.`);
+  return notes;
 }
 
 export async function collectStatus({ ws, port, strategy, env, adapter = null }) {
@@ -39,7 +78,14 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   if (found.state === 'other') status.note = `Port ${at} serves the dashboard of another workspace.`;
   if (found.state === 'foreign') status.note = `Port ${at} is used by another program.`;
   if (found.state === 'silent') status.note = 'It can be a Dodd dashboard that is busy or still starting, or another program.';
-  if (['stopped', 'unknown'].includes(status.state)) return status;
+  if (['stopped', 'unknown'].includes(status.state)) {
+    const ended = status.state === 'stopped' ? endedNote(ws) : null;
+    const notes = [status.note];
+    if (ended?.port === at) notes.push(`Since ${ended.at}: ${ended.why}. See dodd logs, then dodd start --background.`);
+    if (status.state === 'stopped') notes.push(...leftBehind(ws));
+    status.note = notes.filter(Boolean).join(' ') || null;
+    return status;
+  }
 
   const answer = running ? await httpJson(at, '/api/health', { timeoutMs: 15_000, headers: { host: `127.0.0.1:${at}` } }) : null;
   const health = answer?.body?.schema === 'dodd.health/1' ? answer.body.roles : null;
@@ -63,14 +109,30 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   for (const [name, r] of Object.entries(roles)) if (!['web', 'mcp', 'scheduler'].includes(name)) status.components.push(supervised(name, r));
 
   if (adapter) {
-    const parts = adapterComponents(await adapter());
+    const report = await adapter(at); // the port Dodd runs on, not the one that was asked about
+    const parts = adapterComponents(report);
     if (parts) status.components.push(...parts.filter((p) => !status.components.some((c) => c.name === p.name)));
+    else if (report) status.components.push(row('adapter', 'unknown', {}, `its status report ${report.failed ?? 'is not in the dodd.adapter-status/1 form'}`));
     else status.note = `The launch adapter does not report its own parts (a tunnel, a gateway or a proxy, say); see dodd logs.`;
   }
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: not reported */ }
-  status.mode = background?.port === at ? 'background' : 'foreground';
-  if (status.mode === 'background') status.components.push(row('runner', 'running', { pid: background.runner.pid, uptimeMs: Math.max(0, Date.now() - Date.parse(background.startedAt)) }));
+  const unread = claimUnread(ws);
+  status.mode = unread ? 'unknown' : background?.port === at ? 'background' : 'foreground';
+  if (unread) {
+    status.components.push(row('runner', 'unknown', {}, 'its claim cannot be read'));
+    status.note = [status.note, `${unread} cannot be read, so it cannot be told how Dodd was started.`].filter(Boolean).join(' ');
+  } else if (status.mode === 'background') {
+    const { restarts, restarting, waitingFor } = background;
+    if (typeof waitingFor === 'string') status.note = [status.note, `The dashboard ended unexpectedly; it is started again after this: ${waitingFor.slice(0, 80)}.`].filter(Boolean).join(' ');
+    status.components.push(row('runner', 'running', { pid: background.runner.pid, uptimeMs: Math.max(0, Date.now() - Date.parse(background.startedAt)) },
+      int(restarts) ? `restarts after a crash: ${restarts}` : null));
+    if (restarting) status.note = [status.note, `The dashboard ended unexpectedly; restart ${int(restarting.n)} of ${int(restarting.of)} is under way.`].filter(Boolean).join(' ');
+  } else if (backgroundRecord(ws)?.port === at && !background) {
+    // A background start whose runner is gone while its dashboard runs on.
+    status.mode = 'background';
+    status.components.push(row('runner', 'stopped', {}, 'a crash is not restarted; dodd start --restart'));
+  }
   status.healthy = running && status.components.every((c) => GOOD.has(c.state));
   return status;
 }
@@ -89,7 +151,7 @@ export function statusText(s) {
   const width = table[0].map((_, i) => Math.max(...table.map((r) => r[i].length)));
   const bad = s.components.filter((c) => !GOOD.has(c.state)).map((c) => `${c.name} ${c.state}`);
   return [
-    s.running ? `Dodd runs at ${s.url}, started in the ${s.mode} (${s.strategy}).` : `Dodd is starting, or hangs: ${s.url} does not answer (${s.strategy}, ${s.mode}).`,
+    s.running ? `Dodd runs at ${s.url}, ${s.mode === 'unknown' ? 'started in a way that cannot be told' : `started in the ${s.mode}`} (${s.strategy}).` : `Dodd is starting, or hangs: ${s.url} does not answer (${s.strategy}, ${s.mode}).`,
     '',
     ...table.map((r) => `  ${r.map((v, i) => v.padEnd(width[i])).join('  ')}`.trimEnd()),
     '',

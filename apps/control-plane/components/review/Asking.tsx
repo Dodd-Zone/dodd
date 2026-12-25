@@ -69,6 +69,7 @@ export function MarkDone({ sent: { cid, as, expectedSent } }: { sent: ReviewSent
   const [details, setDetails] = useState<AskingProps["details"]>(null);
   const mark = async (note: string) => {
     const title = footer?.closest(".dodd-panel")?.querySelector<HTMLElement>("h2[tabindex='-1']");
+    setDetails(null); // of the press before
     const marked = await change(async () => {
       const res = await fetch("/api/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, action: "done", note, expectedSent }) });
       const said = res.ok ? undefined : ((await res.json().catch(() => null)) as { error?: string } | null)?.error, damaged = damagedList(said);

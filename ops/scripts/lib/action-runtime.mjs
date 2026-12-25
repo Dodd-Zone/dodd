@@ -13,7 +13,7 @@ export function hostTools(platform, arch) {
   if (!['win32', 'linux', 'darwin'].includes(platform) || !['arm64', 'x64'].includes(arch)) throw new Error('unsupported-platform');
   return platform === 'win32'
     ? { stop: ['powershell.exe'], opener: 'cmd.exe' }
-    : { stop: ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
+    : { stop: platform === 'linux' ? [] : ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
 }
 
 export function available(command, env) {
@@ -71,8 +71,9 @@ export const noBrowser = (env = process.env) => env?.DODD_NO_BROWSER === '1' || 
 export const openerArgs = (opener, url) => (opener === 'cmd.exe' ? ['/d', '/c', 'start', '""', url.includes('&') ? `"${url}"` : url] : [url]);
 
 /** Open the dashboard (a page of it with `path`, checked by dodd.mjs), starting it first when needed.
- *  With DODD_NO_BROWSER=1 it only prints the URL: no port probe, no start, no opener. */
-export async function openLocal({ port, opener, env, start, workspace, path: page = '', verify = null }) {
+ *  With DODD_NO_BROWSER=1 it only prints the URL: no port probe, no start, no opener. `inTheWay` names what
+ *  else has the port and returns true, or returns false. */
+export async function openLocal({ port, opener, env, start, workspace, path: page = '', verify = null, inTheWay = null }) {
   const url = 'http://localhost:' + port + page;
   if (noBrowser(env)) { console.log('Open this URL in your browser:', url); return 0; }
   if (!(await listening(port))) {
@@ -104,6 +105,8 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     }
   }
   if (verify && !await verify()) {
+    // Another program or another workspace: `inTheWay` says so, with the way out, as `dodd start` does.
+    if (inTheWay && await inTheWay()) return 2;
     console.error(`Port ${port}: dashboard ownership for this workspace is unverified; left alone. Open its known URL manually or start the owning workspace explicitly.`);
     return 2;
   }

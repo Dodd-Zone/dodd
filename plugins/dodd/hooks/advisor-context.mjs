@@ -96,7 +96,7 @@ export function taskContext(home, prompt, sessionId = null) {
   const parsed = parseTaskFrontmatter(readText(path.join(dir, file)));
   if (!parsed) return null;
   const { fm, body } = parsed;
-  const labels = Array.isArray(fm.labels) ? fm.labels.map((l) => String(l).toLowerCase()) : [];
+  const labels = [fm.labels ?? []].flat().map((l) => String(l).toLowerCase()); // "labels: urgent" is a list of one, as in the dashboard
   return {
     id,
     title: typeof fm.title === "string" ? fm.title.slice(0, 120) : null,

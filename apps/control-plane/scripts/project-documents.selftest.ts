@@ -59,7 +59,7 @@ async function main() {
   const { kitAssets } = await import("@dodd/view-kit");
   const { GET } = await import("../app/api/projects/[key]/documents/[tab]/route");
   const { POST } = await import("../app/api/projects/[key]/app/actions/route");
-  const { bridgeMessage, navigationTarget } = await import("../lib/project-bridge");
+  const { bridgeMessage, foldsGate, navigationTarget } = await import("../lib/project-bridge");
   const record = () => readProjectDocuments(workspace).canonical.find((r) => r.manifest.key === "ATLAS")!;
   const doc = (tab: string, query = "") => GET(new Request(`http://${HOST}/api/projects/ATLAS/documents/${tab}${query}`), { params: Promise.resolve({ key: "ATLAS", tab }) });
   const act = (body: unknown, headers: Record<string, string> = BROWSER) => POST(new Request(`http://${HOST}/api/projects/ATLAS/app/actions`, { method: "POST", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ key: "ATLAS" }) });
@@ -192,6 +192,26 @@ async function main() {
     assert.equal(navigationTarget("http://example.test/")?.kind, undefined);
   });
 
+  await check("the folds of a report pass only in their one form, and not without end", () => {
+    const fold = ["0123456789abcdef", 0, 1, 1], message = (folds: unknown, all: unknown = "f".repeat(16)) => ({ dodd: "view/1", id: "1", type: "folds", all, folds, href: "/missions" });
+    assert.deepEqual(bridgeMessage(message([fold])), { id: "1", type: "folds", all: "f".repeat(16), folds: [fold] });
+    assert.equal(bridgeMessage(message(Array(200).fill(fold)))?.folds?.length, 200);
+    const [key] = fold;
+    for (const bad of ["x", null, {}, Array(201).fill(fold), [fold, null], [[key, 0, 1]], [[key, 0, 1, 1, 1]], [["March: Details", 0, 1, 1]], [[`${key}0`, 0, 1, 1]], [[key, -1, 1, 1]], [[key, 0, 0, 1]], [[key, 0.5, 1, 1]], [[key, 0, 1e9, 1]], [[key, 0, 1, true]], [[key, 0, 1, 2]], [{ 0: key, 1: 0, 2: 1, 3: 1, length: 4 }]]) {
+      assert.equal(bridgeMessage(message(bad)), null, JSON.stringify(bad).slice(0, 80));
+    }
+    // A list with holes is none, and what a list or a fold carries beside its values doesn't go along.
+    assert.equal(bridgeMessage(message(new Array(200))), null);
+    assert.equal(bridgeMessage(message([new Array(4)])), null);
+    const carrying = Object.assign([...fold], { more: "x".repeat(100) });
+    const taken = bridgeMessage(message(Object.assign([carrying], { more: "x".repeat(100) })))!.folds!;
+    assert.deepEqual([Object.keys(taken), Object.keys(taken[0]!)], [["0"], ["0", "1", "2", "3"]]);
+    assert.equal(bridgeMessage(message([[key, 7, 1, 1]])), null, "the seventh of one");
+    for (const bad of [null, "", "F".repeat(16), ["f".repeat(16)]]) assert.equal(bridgeMessage(message([fold], bad as unknown)), null, JSON.stringify(bad));
+    const may = foldsGate(3);
+    assert.deepEqual([0, 1, 2, 3, 999, 1000, 1001, 1002, 1003].map(may), [true, true, true, false, false, true, true, true, false]);
+  });
+
   await check("a link that leads nowhere says what to do; an address is shown only where the frame sent a harmless one", async () => {
     const { refusedLink } = await import("../lib/refused-link");
     const said = (href: string, mode: "report" | "app" = "report") => { const no = refusedLink(href, mode, "https://dodd.example.test"); return "address" in no ? no : no.text; };
@@ -200,6 +220,7 @@ async function main() {
     for (const own of ["/review/activation?group=x", "http://localhost:38472/review?tab=history", "https://dodd.example.test/projects/ATLAS?tab=access", "http://localhost.:38472/review?tab=history", "https://dodd.example.test./missions"]) assert.equal(said(own), "This link can't be opened from a report. Open that page of Dodd from the menu.", own);
     for (const none of ["", `http://u:${"p"}@example.test/`, `https://u:${"p"}@example.test/`, "javascript:alert(1)", "file:///srv/plan.md", "Call this number"]) assert.equal(said(none), "This link can't be opened from a report. To follow it, open the report's file in a browser.", none);
     assert.equal(said("", "app"), "This link can't be opened from an app. An app can only open pages of Dodd and addresses in the web.");
+    for (const at of ["/docs/plan.md", "/docs/plan.md?page=2#top", "https://dodd.example.test/files/sum.xlsx"]) assert.equal(said(at), "This link can't be opened from a report. To follow it, open the report's file in a browser.", at);
   });
 
   await check("the action route is the page's own request only, and takes nothing from the request but the action and input", async () => {

@@ -153,6 +153,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
     await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
     await list.getByRole("button", { name: "Show 50 more" }).waitFor();
     assert.equal(await page.locator("main table").count(), 0, "the same rows as in the other lists");
+    const waiting = await list.locator(".dodd-source-mark").filter({ hasText: /^Waiting$/ }).evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)));
+    assert.ok(waiting.length > 1 && new Set(waiting).size === 1, `the word stays whole beside a long name, too: ${waiting}`);
     await expectNotClipped(page);
     await expectAccessible(page);
 
@@ -230,6 +232,10 @@ flow("packs.jobs", desktop, async ({ page, go }) => {
   const bills = page.locator(".dodd-jobs-health");
   await bills.getByText("The bill for water").waitFor();
   assert.equal(await bills.getByRole("searchbox").count(), 0, "the search is the jobs' own");
+  // j in what stands around these rows is no step in the jobs.
+  await bills.locator("[data-part='list']").first().evaluate((e) => { e.tabIndex = -1; e.focus(); });
+  await page.keyboard.press("j");
+  assert.equal(await page.evaluate(() => document.activeElement?.closest(".dodd-jobs-health") !== null), true, "the focus stays with this list");
   await bills.getByRole("link", { name: "The bill for water" }).press("Enter");
   await heading(page).filter({ hasText: "The bill for water" }).waitFor();
   await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));
@@ -393,6 +399,9 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
     await settledAt(page, (at) => at.over === 0 && at.height > 1800);
     await inside(page).locator("summary").press("Enter");
     await settledAt(page, (at) => at.height === short.height);
+    // A field with the name of what measures an element: it is still measured.
+    await show(`<form style="position:absolute"><input name="getBoundingClientRect"><div style="height:1200px">In a form</div></form>`);
+    await settledAt(page, (at) => at.over === 0 && at.height > 1200);
     // One that uses its window has the height of the browser's window, less what stands over it, and scrolls inside. It does not grow.
     const room = Math.max(320, page.viewportSize().height - 160);
     for (const html of [
@@ -402,7 +411,6 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
       `<p style="position:fixed;bottom:0">At the foot</p>`,
       // Fields with the names of what the rule asks an element for.
       `<form><input name="parentNode"><input name="nodeType"><p style="position:absolute;top:20%">In a form</p></form>`,
-      `<form style="position:absolute"><input name="getBoundingClientRect">In a form</form>`,
     ]) {
       await show(html);
       await settledAt(page, (at) => at.height === room);

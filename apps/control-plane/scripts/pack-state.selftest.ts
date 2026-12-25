@@ -36,13 +36,13 @@ async function main() {
     const snapshot = () => Object.keys(data).map((rel) => fs.readFileSync(path.join(ws, rel), "utf8")).join("\0");
     const before = snapshot();
 
-    const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
+    const { packStates, supervisorPost } = await import("../lib/pack-state");
     const { shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
-    const { packNav } = await import("../lib/data/packs");
+    const { listPacks } = await import("../lib/data/packs");
     const { ROOT } = await import("../lib/config");
     const state = () => packStates(ROOT, ws).find((p) => p.id === CONTRACT_PACK_ID);
-    const notesPage = () => packNav().some((p) => p.pages.some((page) => page.href.endsWith("/notes")));
+    const notesPage = () => listPacks().some((p) => p.pages.some((page) => page.href.endsWith("/notes")));
     const host = "127.0.0.1:38611";
     const post = (id: string, body: unknown, browser = true) => POST(new Request(`http://${host}/api/packs/${id}/enabled`, {
       method: "POST",
@@ -126,9 +126,6 @@ async function main() {
     assert.equal(state()?.state, "disabled");
     assert.equal(state()?.override, false);
     assert.equal(notesPage(), false, "a pack that is off has no page in the rail or under More");
-    // Its pack page says it is turned off (not "not found"); an unknown id, or an active pack, is not that.
-    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID)?.id, CONTRACT_PACK_ID, "an off pack is known as turned off");
-    assert.equal(turnedOffPack(ROOT, ws, "no-such-pack"), null);
     // The row shows the switch's answer at once: off while the page is the one read before it, and the server's word from the next read on.
     const offNow = { to: "disabled", at: Date.now() } as const;
     const readAt = (ms: number) => new Date(offNow.at + ms).toISOString();
@@ -146,7 +143,6 @@ async function main() {
     fs.rmSync(runDir, { recursive: true, force: true });
     assert.doesNotMatch(fs.readFileSync(machine, "utf8"), new RegExp(CONTRACT_PACK_ID));
     assert.equal(state()?.state, "active");
-    assert.equal(turnedOffPack(ROOT, ws, CONTRACT_PACK_ID), null, "an active pack is not turned off");
     assert.ok(notesPage(), "the page is back");
     assert.equal(snapshot(), before, "turning it on again finds the same data");
 
@@ -251,12 +247,25 @@ async function main() {
     git("commit", "-q", "--allow-empty", "-m", "not released");
     git("tag", "v1.2.0");
     assert.equal(await offered(), "1.1.0", "a tag that is not on main is no release");
+    const { packReleases } = await import("../lib/data/install");
+    const head = async () => { const [p] = await packReleases([checkout]); return [p!.atTag, p!.offMain ?? null, p!.noMain ?? false]; };
+    assert.deepEqual(await head(), [null, "1.2.0", false], "a checkout that sits on such a tag is at no release");
     git("remote", "add", "origin", "https://example.invalid/made-up.git");
-    assert.equal(await offered(), null, "the main of origin was never fetched, so no tag can be checked");
+    await assert.rejects(releasesWaiting(), /can't be listed/, "the main of origin was never fetched: not \"none waits\"");
+    assert.deepEqual(await head(), [null, null, true], "nor the one that it sits on");
     git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
     assert.equal(await offered(), "1.1.0");
     git("update-ref", "refs/dodd/release-check/main", "HEAD");
     assert.equal(await offered(), "1.2.0", "the main that the release check fetched counts first");
+    // A check, then a release, then `git pull`: origin's main has the tag, the check's copy is behind it. The check is old, the tag is good.
+    git("update-ref", "refs/dodd/release-check/main", "refs/heads/main");
+    git("checkout", "-q", "main");
+    git("commit", "-q", "--allow-empty", "-m", "released after the check");
+    git("tag", "v1.3.0");
+    git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
+    assert.deepEqual(await head(), ["1.3.0", null, false]);
+    git("checkout", "-q", "side");
+    assert.deepEqual(await head(), [null, "1.2.0", false], "origin's main lacks it too: that is known");
     fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
     await assert.rejects(releasesWaiting(), /can't be listed/);
     fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });

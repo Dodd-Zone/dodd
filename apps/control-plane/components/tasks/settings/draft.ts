@@ -5,8 +5,9 @@
 
 import { CATEGORIES } from "@dodd/tasks/derive";
 import { notKnown } from "@/components/page/away";
+import { priorityWords } from "@/lib/pages/task-fields";
 import { counted, inWords } from "@/lib/pages/words";
-import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskMove, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
+import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskMove, type TaskNotMoved, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
 
 export type ListName = "statuses" | "priorities";
 export type Draft = Record<ListName | "defaultProject", string>;
@@ -62,10 +63,39 @@ export function madeOf(text: string): Made {
     return {};
   }
 }
+/** The name of a priority until somebody writes another one: "P1 (urgent)" as in the lists, also where the file says "p1 (urgent)". */
+const shownName = (saved: TaskSettings, list: ListName, key: string) => {
+  const stored = list === "priorities" ? saved.priorities.find((p) => p.id === key) : undefined;
+  return stored && { stored: stored.label, shown: priorityWords(stored) };
+};
+export const nameOf = (saved: TaskSettings, list: ListName, { key, label }: Pick<SettingRow, "key" | "label">): string => {
+  const name = shownName(saved, list, key);
+  return name?.stored === label ? name.shown : label;
+};
+/** What was typed as its name. What it showed at first is the stored name again, so that nothing is unsaved. */
+export const typedName = (saved: TaskSettings, list: ListName, key: string, typed: string): string => {
+  const name = shownName(saved, list, key);
+  return name?.shown === typed ? name.stored : typed;
+};
+/** An id as the lists show it, "P1"; one's own, such as "blocker", as the file has it. */
+export const shownId = (list: ListName, id: string): string => (list === "priorities" && /^p\d+$/.test(id) ? id.toUpperCase() : id);
+
 const storedRows = (settings: TaskSettings, list: ListName): SettingRow[] => settings[list].map((entry) => ({ ...entry, key: entry.id }));
 
 /** Why a task kept what was removed, from the store's reason: without the system's code, and with what to do unless the reason says it. */
 export const whyLeft = (reason: string, todo: string): string => `${reason.replace(/ \(E[A-Z]+\)/, "").replace(/\.$/, "")}.${/by hand/.test(reason) ? "" : ` ${todo}`}`;
+
+/** After a save, when the tasks could not be listed: the settings are saved, and what became of the tasks nobody knows. */
+export const unlistedWords = (reason: string): string => `Saved, but the tasks can't be listed now, so one may still have what you removed: ${whyLeft(reason, "Load this page again. It names what is left.")}`;
+
+/** What "Move" did with the tasks that have an id which is not in the list, and whether it is all right. */
+export function movedStrays({ movedBy, notMoved, unlisted }: { movedBy: readonly TaskMove[]; notMoved: readonly TaskNotMoved[]; unlisted?: string }, list: ListName, id: string, to: string): { ok: boolean; text: string } {
+  const mine = (move: { kind: string; from: string }) => move.from === id && move.kind === NOUN[list];
+  if (unlisted) return { ok: false, text: `It is not known whether every task moved. The tasks can't be listed now: ${whyLeft(unlisted, "Load this page again. It names what is left.")}` };
+  const left = notMoved.filter((task) => task.moves.some(mine));
+  if (left.length) return { ok: false, text: `${left.map((task) => task.id).join(", ")} could not be moved: ${whyLeft(left[0]!.reason, "Try again in a moment.")}` };
+  return { ok: true, text: `${counted(movedBy.find(mine)?.count ?? 0, "task")} moved to ${to}` };
+}
 
 export const draftOf = (settings: TaskSettings): Draft => ({
   statuses: textOfRows(storedRows(settings, "statuses")),

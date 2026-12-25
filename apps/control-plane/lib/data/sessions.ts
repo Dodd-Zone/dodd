@@ -18,16 +18,16 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
-import { readMachineRegistry } from "@dodd/core-lib/project-identity";
+import { isMachinePath, readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
 import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, HOME_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
-import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
+import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
 import type { SessionOrigin } from "@/lib/session-origin";
-import { furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
+import { FURTHER_MAX, furtherHomes, givenName, homeId, homeNames, homeUnreadable, nameFault, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -118,14 +118,28 @@ export interface AgentHomes extends Pick<FurtherHomes, "skipped"> {
   agent: SessionAgentId;
   /** Full paths, the default home first. They stay on the server. */
   homes: string[];
+  /** The owner's name for the home at the same place in `homes`, or null. */
+  given: (string | null)[];
   /** A variable such as CLAUDE_CONFIG_DIR puts the default home at another place than the tool's own. */
   moved: boolean;
 }
 
-/** `workspace`: the homes are the workspace's own. `unread`: the private file cannot be read, so further homes are not known. */
-export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | null; unread: boolean } {
+/** `workspace`: the homes are the workspace's own. `unread`: the private file cannot be read, so further homes are not known.
+ *  `revision`: of that file, for the next change; null where there is none yet. */
+export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | null; unread: boolean; revision: string | null } {
   const scoped = workspaceSessionMode();
   let unread = false;
+  let revision: string | null = null;
+  let names: Record<string, Record<string, unknown>> | undefined;
+  if (!scoped) {
+    try {
+      const snapshot = readMachineRegistry(WORKSPACE_ROOT);
+      revision = snapshot.revision;
+      names = snapshot.registry.agentHomes as typeof names;
+    } catch {
+      unread = true;
+    }
+  }
   const agents = SESSION_AGENTS.map(({ id: agent }) => {
     const primary = sessionHome(agent, scoped);
     let further = NONE_FURTHER;
@@ -134,9 +148,149 @@ export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | nul
     } catch {
       unread = true;
     }
-    return { agent, homes: [primary, ...further.listed], moved: !scoped && !sameDir(primary, standardHome(agent)), skipped: further.skipped };
+    const homes = [primary, ...further.listed];
+    const given = homes.map((dir, i) => (i ? givenName(names?.[agent]?.names, dir) : null));
+    return { agent, homes, given, moved: !scoped && !sameDir(primary, standardHome(agent)), skipped: further.skipped };
   });
-  return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread };
+  return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread, revision };
+}
+
+// ---- Adding, naming and removing a home ----
+
+/** The tools whose further homes are read, so only these can be added. */
+export type HomeTool = "claude" | "codex";
+export type HomeChange = { agent: HomeTool; revision: string | null } & (
+  | { action: "add"; name: string; folder: string }
+  | { action: "rename"; id: string; name: string }
+  | { action: "remove"; id: string }
+);
+
+/** `status`: the answer's. The words are for the owner and name no folder. */
+export class HomeChangeError extends Error {
+  constructor(public readonly status: 403 | 404 | 409 | 422, message: string) {
+    super(message);
+    this.name = "HomeChangeError";
+  }
+}
+const refuse = (message: string, status: HomeChangeError["status"] = 422) => new HomeChangeError(status, message);
+const CHANGED = "The list was changed elsewhere in the meantime. Look at it, then try again.";
+
+/** The folder somebody typed, as it goes into the list: a whole path of this computer, "~" for the home folder. A network share or a
+ *  device path is refused before anything looks at it: Windows would sign in there. */
+export function typedFolder(text: string): string {
+  const typed = text.trim().replace(/^"([^"]*)"$/, "$1");
+  const whole = typed === "~" || /^~[/\\]/.test(typed) ? path.join(os.homedir(), typed.slice(1)) : typed;
+  if (/^[/\\]{2}/.test(whole)) throw refuse("A folder on a network share or a device path can't be added.");
+  if (!isMachinePath(whole)) throw refuse("Write the whole path of a folder on this computer.");
+  return path.resolve(whole);
+}
+
+/** Where a folder leads. One that does not answer within a second, as a network drive that is gone, stands for itself. */
+const realOf = (dir: string): Promise<string> => Promise.race([
+  fs.promises.realpath(dir).catch(() => path.resolve(dir)),
+  new Promise<string>((resolve) => setTimeout(() => resolve(path.resolve(dir)), 1_000).unref()),
+]);
+
+/** Changes the owner's list of further homes in `.dodd/machine.yaml`. Only the entry and its name change: nothing in any home is
+ *  touched. Refused when the file is another than the one the page showed. */
+export async function changeAgentHome(change: HomeChange): Promise<{ id: string; revision: string | null }> {
+  if (workspaceSessionMode()) throw refuse("This dashboard reads only its workspace's own sessions, so its homes can't be changed.", 403);
+  let snapshot: ReturnType<typeof readMachineRegistry>;
+  try {
+    snapshot = readMachineRegistry(WORKSPACE_ROOT);
+  } catch {
+    throw refuse("The settings of this computer can't be read. Correct .dodd/machine.yaml first.");
+  }
+  if (snapshot.revision !== change.revision) throw refuse(CHANGED, 409);
+  const { agent } = change;
+  const tools = (snapshot.registry.agentHomes ?? {}) as Record<string, Record<string, unknown>>;
+  const { extraHomes: list = null, names: named = null, ...rest } = tools[agent] ?? {};
+  if ((list !== null && !Array.isArray(list)) || (named !== null && (typeof named !== "object" || Array.isArray(named)))) {
+    throw refuse("The list of this tool in .dodd/machine.yaml isn't in the form Dodd knows. Correct the file first.");
+  }
+  const entries = (list ?? []) as unknown[];
+  const names = { ...((named ?? {}) as Record<string, unknown>) };
+  const primary = sessionHome(agent, false);
+  const further = furtherHomes(entries, primary).listed;
+  const all = [primary, ...further];
+  const shown = ["Default", ...homeNames(further, { home: os.homedir() }).map((auto, i) => givenName(names, further[i]!) ?? auto)];
+
+  /** A name no other home of this tool is called by. */
+  const freeName = (text: string, own: number) => {
+    const fault = nameFault(text);
+    if (fault) throw refuse(fault);
+    const name = text.trim();
+    if (shown.some((other, i) => i !== own && other.toLocaleLowerCase("en-US") === name.toLocaleLowerCase("en-US"))) throw refuse(`Another home of this tool is called “${name}”.`);
+    return name;
+  };
+  /** The place of a home in the list, by its mark. */
+  const placeOf = (id: string) => {
+    const at = all.findIndex((dir, i) => homeId(agent, dir, i === 0) === id);
+    if (at < 0) throw refuse("That home isn't in the list any more.", 404);
+    if (at === 0) throw refuse("The default home is where the tool itself keeps its sessions. It can't be named or removed here.");
+    return at;
+  };
+  const dropNames = (dir: string) => {
+    for (const folder of Object.keys(names)) if (isMachinePath(folder) && sameDir(folder, dir)) delete names[folder];
+  };
+
+  let next: unknown[] = entries;
+  let id: string;
+  if (change.action === "add") {
+    const folder = typedFolder(change.folder);
+    const name = freeName(change.name, -1);
+    if (further.length >= FURTHER_MAX) throw refuse(`${FURTHER_MAX} further homes are the limit for one tool.`);
+    // In a process of its own, as the page reads it: a drive that does not answer holds up nothing else.
+    const { state, silent } = await readHomeApart(agent, folder, false);
+    if (silent) throw refuse("Dodd got no answer from that folder.");
+    if (state === "missing") throw refuse("There is no folder there.");
+    if (state === "unreadable") throw refuse("Dodd can't open that folder, or it is a file.");
+    const real = await realOf(folder);
+    for (const [i, dir] of all.entries()) {
+      if (sameDir(dir, folder) || sameDir(await realOf(dir), real)) throw refuse(`This folder is already the home “${shown[i]}”.`);
+    }
+    dropNames(folder);
+    names[folder] = name;
+    next = [...entries, folder];
+    id = homeId(agent, folder, false);
+  } else {
+    const at = placeOf(change.id);
+    const dir = all[at]!;
+    id = change.id;
+    if (change.action === "rename") {
+      const name = freeName(change.name, at);
+      const listed = entries.find((e): e is string => typeof e === "string" && isMachinePath(e) && sameDir(e, dir))!;
+      dropNames(dir);
+      names[listed] = name;
+    } else {
+      // Also the same folder written a second time: else it would come back at once.
+      next = entries.filter((e) => !(typeof e === "string" && isMachinePath(e) && sameDir(e, dir)));
+      dropNames(dir);
+    }
+  }
+
+  const tool = { ...rest, ...(next.length ? { extraHomes: next } : {}), ...(Object.keys(names).length ? { names } : {}) };
+  const homes = { ...tools, [agent]: tool };
+  if (!Object.keys(tool).length) delete homes[agent];
+  const registry: Record<string, unknown> = { ...snapshot.registry, agentHomes: homes };
+  if (!Object.keys(homes).length) delete registry.agentHomes;
+  const gone = Object.keys((named ?? {}) as object).filter((folder) => !(folder in names));
+  // Only the names that differ: a key that is not patched keeps its own bytes.
+  const changed = Object.entries(names).filter(([folder, name]) => (named as Record<string, unknown> | null)?.[folder] !== name);
+  // One key at a time: a list that grows and a new key under it would land in each other's place.
+  // A list that doesn't change is not patched at all: a rename leaves it byte for byte.
+  const patches = [
+    ...(next === entries ? [] : [{ extraHomes: next.length ? next : null }]),
+    ...(gone.length || changed.length ? [{ names: Object.fromEntries([...gone.map((folder) => [folder, null]), ...changed]) }] : []),
+  ].map((of) => ({ agentHomes: { [agent]: of } }));
+  try {
+    return { id, revision: writeMachineRegistry(WORKSPACE_ROOT, registry, snapshot.revision, patches).revision };
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === "conflict" || code === "busy") throw refuse(code === "busy" ? "Something else is writing the settings. Try again." : CHANGED, 409);
+    // The system's words name the file's full path.
+    throw refuse(code === "invalid" ? (err as Error).message : "The settings of this computer can't be written. Check .dodd/machine.yaml, then try again.");
+  }
 }
 
 /** Rows of several roots as one list: each row says which root it came from,
@@ -284,7 +438,7 @@ export function readHomeApart(agent: SessionAgentId, home: string, workspaceScop
   if (running) return running;
   const env = providerEnvironment(agent, home, workspaceScoped);
   const read = inTurn(() => runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, env, false, () => homeReads.delete(key)))
-    .then((data) => data as HomeRead, () => nothing("unreadable"));
+    .then((data) => data as HomeRead, (err) => ({ ...nothing("unreadable"), silent: err instanceof SessionReaderTimeout }));
   homeReads.set(key, read);
   return read;
 }
@@ -542,29 +696,21 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
   const key = JSON.stringify([agent, workspaceScoped, home, sessionId]);
   const hit = stamp ? detailCache.get(key) : undefined;
   if (hit && hit.stamp === stamp) return withFolder(hit.data, transcripts);
-  let data = await runSessionsScript(args, SCRIPT_TIMEOUT_MS, agent, home, workspaceScoped);
-  if (homes.length > 1 && data && typeof data === "object" && !Array.isArray(data)) data = { ...data, root: home };
-  if (stamp) {
-    detailCache.delete(key);
-    detailCache.set(key, { stamp, data });
-    while (detailCache.size > DETAIL_KEEP) detailCache.delete(detailCache.keys().next().value as string);
-  }
+  // A slow one is read on beside the answer, so what it finds is kept in there.
+  const data = await unlessSlow(JSON.stringify(["detail", key, args]), async () => {
+    let read = await runSessionsScript(args, SCRIPT_TIMEOUT_MS, agent, home, workspaceScoped);
+    if (homes.length > 1 && read && typeof read === "object" && !Array.isArray(read)) read = { ...read, root: home };
+    if (stamp) {
+      detailCache.delete(key);
+      detailCache.set(key, { stamp, data: read });
+      while (detailCache.size > DETAIL_KEEP) detailCache.delete(detailCache.keys().next().value as string);
+    }
+    return read;
+  });
   return withFolder(data, transcripts);
 }
 
-// ---- Which agents have sessions (the page's tabs) ----
-
-/** The agents with at least one transcript on this machine, with how many
- *  (files, before the readers hide empty and subagent ones). Claude Code's tab
- *  stays when no agent has any, so the page has something to say. Counting is
- *  a directory listing; no transcript is opened. */
-export function sessionAgentTabs(): SessionAgentTab[] {
-  const workspaceScoped = workspaceSessionMode();
-  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + sessionFiles(a.id, home).files.length, 0) })).filter((t) => t.count > 0);
-  return tabs.length ? tabs : [{ id: "claude", label: SESSION_AGENTS[0].label, count: 0 }];
-}
-
-/** Harnesses with a home on this machine whose transcripts cannot be listed. sessionAgentTabs() counts such a home as no files, which would read as an empty week. */
+/** Harnesses with a home on this machine whose transcripts cannot be listed. Such a home counts as no files, which would read as an empty week. */
 export function unreadableAgents(): SessionAgentId[] {
   const scoped = workspaceSessionMode();
   return SESSION_AGENTS.filter((a) => sessionHomes(a.id, scoped).some((home) => homeUnreadable(home, TRANSCRIPT_DIR[a.id]))).map((a) => a.id);

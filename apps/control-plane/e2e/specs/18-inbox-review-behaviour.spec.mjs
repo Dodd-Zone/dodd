@@ -3,20 +3,23 @@
 // Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
 // and the notice has a visible way in.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const HOLD_MS = 700;
-
 flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go }) => {
   const stamp = `${kind} ${Date.now() % 100000}`;
   let refusal = null; // the next save is refused once this resolves
+  let held = null; // the answer to a save waits for this
+  let posts = 0;
   const refuseNext = () => { let now; refusal = new Promise((r) => { now = r; }); return now; };
   await page.route("**/api/inbox", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
+    posts += 1;
     if (refusal) {
       const due = refusal;
       refusal = null;
@@ -24,7 +27,7 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
       return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "E2E refused." }) });
     }
     const answer = await route.fetch();
-    await new Promise((r) => setTimeout(r, HOLD_MS));
+    await held;
     await route.fulfill({ response: answer }).catch(() => {});
   });
   const posted = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/inbox"));
@@ -46,13 +49,18 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   const closed = () => page.locator("#capture").waitFor({ state: "detached" });
   await open();
   await box.fill(`E2E first ${stamp}`);
+  // The answer waits until the second press is made, so the dialog is still open for it on a slow machine too.
+  let answerNow;
+  held = new Promise((r) => { answerNow = r; });
   const first = posted();
   await box.press("Control+Enter");
   await box.pressSequentially("more");
   assert.equal(await box.inputValue(), `E2E first ${stamp}`, "the box took words while the note was on its way");
   await box.press("Control+Enter"); // and a second press sends nothing
+  answerNow();
   await first;
   await closed();
+  assert.equal(posts, 1, "the second press sent the note again");
   await eventually(async () => assert.equal(await count(`E2E first ${stamp}`), 1, "the note is saved once"));
   await open();
   assert.equal(await box.inputValue(), "", "a saved note leaves the box");
@@ -66,6 +74,16 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await failed;
   await page.locator("#capture").getByText("E2E refused. It is not among the waiting notes of the Inbox. Your text is still here.").waitFor();
   assert.equal(await box.inputValue(), `E2E lost ${stamp}`);
+  // In a window as low as a keyboard leaves it, the words stay in sight and "Save" can be scrolled to.
+  const seen = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 260 });
+  const save = page.locator("#capture-submit");
+  const inSight = (e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)); };
+  await page.locator("#capture [data-part='foot']").hover({ position: { x: 100, y: 10 } });
+  await page.mouse.wheel(0, 600);
+  await eventually(async () => assert.ok(await save.evaluate(inSight), "Save is in sight"));
+  assert.ok((await box.evaluate((e) => e.closest("[data-part='body']").clientHeight)) >= 90, "some lines of the note stay in sight");
+  await page.setViewportSize(seen);
   const again = posted();
   await box.press("Control+Enter");
   await again;
@@ -128,11 +146,21 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
 });
 
 flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
-  await go("/review");
-  // Before the first approval nothing is an item of the queue; the page says what is paused, and shows the set.
-  const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
-  await notice.waitFor({ state: "visible" });
-  assert.equal(await page.getByRole("button", { name: "Approve current set" }).count(), 0, "nothing can be approved unread");
-  await notice.getByRole("button", { name: "Look at the set" }).click();
-  await page.getByRole("region", { name: "What would be approved: Activation is paused on this machine" }).waitFor();
+  const ws = process.env.E2E_EMPTY_WS;
+  assert.ok(ws, "E2E_EMPTY_WS names the empty workspace");
+  // Before the first approval nothing is an item of the queue; the page says what is paused, and shows the set. With
+  // nothing to approve it says nothing, so the notice needs a skill, taken away again for the other specs.
+  const skill = path.join(ws, ".claude", "skills", "first-run");
+  const made = fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "---\nname: first-run\ndescription: Use it.\n---\n\nFirst.\n");
+  try {
+    await go("/review");
+    const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
+    await notice.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("button", { name: "Approve current set" }).count(), 0, "nothing can be approved unread");
+    await notice.getByRole("button", { name: "Look at the set" }).click();
+    await page.getByRole("region", { name: "What would be approved: Activation is paused on this machine" }).waitFor();
+  } finally {
+    if (made) fs.rmSync(made, { recursive: true, force: true });
+  }
 });

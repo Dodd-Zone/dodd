@@ -34,6 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { askBackgroundStop, endRunner, liveBackground, runnerGone, stopConfirmed, unsureClaim } from './lib/background.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
@@ -126,6 +127,13 @@ async function listenerOn(p, record) {
 }
 
 async function requireRefreshSafe() {
+  // Waiting to restart after a crash it holds no port, and would bring the old copy back during the refresh.
+  const unsure = unsureClaim(L.stagingWs);
+  // With --ws: without it, a workspace folder that is not called dodd is not the one the stop looks at.
+  const stopCommand = `staging.mjs stop --ws "${L.prodWs}"`;
+  if (unsure) throw new Error(`the claim of a background start of the staging copy (${unsure}) cannot be checked, so it may be about to start the old copy again. Run ${stopCommand}, then refresh. If the stop could not make sure and no background start of the copy runs, delete that file.`);
+  const background = liveBackground(L.stagingWs);
+  if (background && !await portBusy(background.port)) throw new Error(`a background start of the staging copy runs (runner pid ${background.runner.pid}) although its dashboard does not. Run ${stopCommand} --port ${background.port}, then refresh.`);
   const record = readServing(L.stagingWs);
   const ports = [port];
   if (Number.isInteger(record?.port) && record.port > 0 && record.port <= 65535 && record.port !== PROD_PORT && record.port !== port) ports.push(record.port);
@@ -138,6 +146,9 @@ async function requireRefreshSafe() {
 /** Stop the staging dashboard a serving record names (its process tree, by pid only), and wait for the port. */
 async function stopServing(rec) {
   if (!rec || rec.port === PROD_PORT || rec.port !== port) fail(`refusing to stop anything but the staging dashboard on ${port}`);
+  // A background start of the copy would take what ends here for a crash and start it again.
+  const background = askBackgroundStop(L.stagingWs, rec.port);
+  if (background?.record && !background.noted && !await endRunner(L.stagingWs, background.record)) fail('the background start of the staging dashboard did not stop');
   for (const pid of [rec.pid, rec.childPid].filter(pidAlive)) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
     else {
@@ -149,8 +160,10 @@ async function stopServing(rec) {
     }
   }
   for (let i = 0; i < 60 && (await portBusy(port)); i += 1) await new Promise((r) => setTimeout(r, 250));
+  if (background?.noted && !await runnerGone(L.stagingWs, background.record)) fail('the background start of the staging dashboard did not stop');
   if (await portBusy(port)) fail(`stopped pid ${rec.pid}, but ${port} is still taken`);
   fs.rmSync(path.join(L.stagingWs, SERVING_FILE), { force: true });
+  return stopConfirmed(L.stagingWs, background?.doubt);
 }
 
 function cloneInto(prodDir, devDir) {
@@ -407,13 +420,17 @@ const commands = {
     const rec = readServing(L.stagingWs);
     const listener = await listenerOn(port, rec);
     if (listener.kind === 'free') {
+      // Waiting to restart after a crash, a background start would bring it back.
+      const background = askBackgroundStop(L.stagingWs, port);
+      if (background?.record && !await runnerGone(L.stagingWs, background.record, background.noted ? 10_000 : 0)) fail('the background start of the staging dashboard did not stop');
+      if (!await stopConfirmed(L.stagingWs, background?.doubt)) process.exit(1);
       console.log(`Staging dashboard: not running on ${port}`);
       return;
     }
     const decision = servingDecision({ listener, record: rec, core: rec?.core, packs: rec?.packs, port, replace: true });
     if (decision.action !== 'replace') fail(decision.message, 2);
     console.log(decision.message);
-    await stopServing(rec);
+    if (!await stopServing(rec)) process.exitCode = 1;
     console.log(`Stopped the staging dashboard on ${port}.`);
   },
 

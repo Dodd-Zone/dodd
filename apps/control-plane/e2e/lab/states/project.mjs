@@ -13,6 +13,13 @@ const values = ({ ws, put }) => {
   put("content/projects/atlas/_local/widgets/queue.json", JSON.stringify({ value: 9, unit: "days", label: "Oldest payout", status: "danger", updatedAt: hoursAgo(1) }));
   fs.appendFileSync(path.join(ws, ".dodd", "machine.yaml"), "providers:\n  http:\n    rate: {kind: feed, url: \"https://example.com/rate.json\", projects: [ATLAS]}\n");
 };
+const LONG = "A title that goes on for as long as anybody could type it and a bit further still, until nobody reads it";
+/** Something happened to a task with a long title: its new line is the first of the activity. */
+const longActivity = ({ ws, put }) => {
+  const now = new Date().toISOString(), log = `.dodd/activity/${now.slice(0, 7)}.jsonl`;
+  put("content/tasks/T-9191-long.md", `---\nid: T-9191\nkey: ATLAS-191\ntitle: "${LONG}"\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: "${now}"\nupdated: "${now}"\n---\n\nMade up.\n`);
+  fs.appendFileSync(path.join(ws, log), `${JSON.stringify({ at: now, kind: "task.edited", ref: "T-9191", title: "T-9191", detail: "due", due: { from: null, to: "2026-12-24" }, actor: "claude", via: "mcp" })}\n`);
+};
 const refresh = (page) => page.getByRole("button", { name: "Refresh feed values" }).press("Enter");
 
 export const P17 = {
@@ -40,10 +47,11 @@ export const P17 = {
     // Something that can't be read brings a Retry, and by then the missions can't be read either.
     "old-data": { once: true, change: values, act: async ({ page, block, listening }) => { await listening(); block("content/missions"); await page.getByRole("button", { name: "Retry" }).first().press("Enter"); }, expect: ["Active missions can't be read now. This is from before.", "Payout rounding"], never: "Some of this page can't be read" },
     "unknown-record": { url: "/projects/NOWHERE", expect: ["No project called “NOWHERE”", "All projects"] },
+    "long-activity": { change: longActivity, expect: (page) => part(page, "Recent activity").locator(".dodd-row").filter({ hasText: "ATLAS-191" }).filter({ hasText: "due date set to 24 Dec" }) },
     long: { url: "/projects/WORDY", expect: (page) => page.getByRole("heading", { name: /with a word without an end/ }) },
     one: "the same as default: it has one mission and one roadmap",
     many: { url: "/projects/MANY", act: ({ page }) => page.getByRole("button", { name: "10 more" }).press("Enter"), expect: ["repository-12", "Show fewer", "Report number 9"] },
-    "change-fails": { change: values, act: async ({ page }) => { await page.route("**/api/projects/ATLAS/feeds", (route) => route.fulfill({ status: 500, json: {} })); await refresh(page); }, expect: "It could not be refreshed. Try again in a moment." },
+    "change-fails": { change: values, act: async ({ page }) => { await page.route("**/api/projects/ATLAS/feeds", (route) => route.fulfill({ status: 500, json: {} })); await refresh(page); }, expect: "Could not refresh the feed values: the dashboard answered with an error (500)." },
     offline: { change: values, act: async ({ page, ctx }) => { await page.getByRole("button", { name: "Refresh feed values" }).waitFor(); await ctx.setOffline(true); await refresh(page); }, expect: "Dodd isn't answering. If it doesn't come back in a minute, start Dodd again." },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

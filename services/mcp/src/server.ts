@@ -6,7 +6,7 @@
 // Errors a caller can fix (a bad field, an unknown id, a stale edit) come back
 // as tool results with isError set, carrying the details, not as exceptions.
 
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
@@ -21,6 +21,8 @@ import { registerPresenceTools } from "./presence-tools.ts";
 import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
 import { registerFeedbackTools } from "./feedback-tools.ts";
+import { registerRoundTools } from "./round-tools.ts";
+import { registerJobTools, registerMissionTools, type JobToolOptions } from "./job-mission-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
 import { capBrief } from "./brief-cap.ts";
@@ -29,6 +31,7 @@ import { z } from "zod";
 import {
   InboxNoteNotFoundError,
   STATUSES,
+  StoreBusyError,
   OWNERS,
   TaskConflictError,
   TaskFieldsSchema,
@@ -38,6 +41,7 @@ import {
   archiveNote,
   captureNote,
   compareTasks,
+  revisionOf,
   isOpen,
   isReadyForAgent,
   isSessionId,
@@ -48,10 +52,12 @@ import {
   projectResolver,
   storedProject,
   labelChoices,
-  listNotes,
+  readNotes,
   localDate,
   openTaskStore,
   projectChoices,
+  unreadAnswersLine,
+  withSavedNextActions,
   triageNote,
   askDecision,
   getDecision,
@@ -119,20 +125,47 @@ const createShape = {
 };
 const patchShape = described(TaskPatchSchema.shape);
 
+/** The agent that the task's worker or the presence record names for a session. */
+function recordedHarness(ws: Workspace, t: Task | null | undefined, id: string): string | undefined {
+  const said = [t?.worker?.session === id ? t.worker.harness : undefined, readPresence(ws.stateDir, id)?.harness];
+  return said.find((h) => h && harnessFits(id, h));
+}
+
 /** How to reopen each session of a task. Its harness comes from the task's worker, then its presence record,
  *  then the session's log (the slow one, so only for what is left). A record that cannot be right for the id is passed over.
  *  A session with no known command goes to `resume_unknown`, never to a wrong command. */
 function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: string[] } {
   const sessions = t.sessions ?? [];
-  const known = new Map(sessions.map((id) => {
-    const said = [t.worker?.session === id ? t.worker.harness : undefined, readPresence(ws.stateDir, id)?.harness];
-    return [id, said.find((h) => h && harnessFits(id, h))];
-  }));
+  const known = new Map(sessions.map((id) => [id, recordedHarness(ws, t, id)]));
   const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !known.get(id)));
   const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, known.get(id) ?? logged.get(id)) }));
   const unknown = rows.filter((r) => !r.command).map((r) => r.id);
   return { resume: rows.flatMap((r) => r.command ?? []), ...(unknown.length ? { resume_unknown: unknown } : {}) };
 }
+
+/** A task's comments, with `comment_problems` naming what of them can't be read. With problems and nothing read,
+ *  there is no `comments`: an empty list would say there are none. */
+function commentsOf(ws: Workspace, id: string) {
+  const problems: string[] = [];
+  const unread = (file: string, what: number | Error) => {
+    const where = `content/${relative(ws.contentDir, file).replaceAll("\\", "/")}`;
+    // An error's own message holds the path on this machine, so only its code is said.
+    const why = typeof what === "number" ? undefined : (what as NodeJS.ErrnoException).code ?? "unknown error";
+    problems.push(why ? `${where} can't be read (${why}).` : `${what === 1 ? "One line" : `${what} lines`} of ${where} can't be read.`);
+  };
+  let comments: ReturnType<typeof listComments> = [];
+  try {
+    comments = listComments(ws.contentDir, id, unread);
+  } catch (e) {
+    const file = (e as NodeJS.ErrnoException).path;
+    unread(file ?? resolve(ws.contentDir, "tasks", "comments", `${id}.jsonl`), e as Error);
+  }
+  if (!problems.length) return { comments };
+  return { ...(comments.length ? { comments } : {}), comment_problems: problems };
+}
+
+/** A task as an agent gets it: its `updated` also tells an edit of the file by hand, so that `if_updated` refuses it. */
+const forAgent = (t: Task) => ({ ...t, updated: revisionOf(t) });
 
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
@@ -152,6 +185,7 @@ function guard(fn: () => CallToolResult): CallToolResult {
     if (e instanceof DecisionNotFoundError) return fail(`${e.message}; call decision_list to find it`);
     if (e instanceof InboxNoteNotFoundError) return fail(`${e.message}; call inbox_list for the current note ids`);
     if (e instanceof CommentInvalidError) return fail(e.message);
+    if (e instanceof StoreBusyError) return fail("another program is saving at this moment and nothing was saved here; make the same call again");
     if (e instanceof TaskConflictError) {
       return fail("the task changed since you read it; re-read it with task_get and apply your change again", {
         id: e.id,
@@ -198,6 +232,8 @@ export interface ServerOptions {
   actor?: string;
   /** Allow fallback to process.env.CLAUDE_CODE_SESSION_ID (true in stdio, false in shared HTTP). */
   allowEnvSessionId?: boolean;
+  /** Where job_start and job_log find the dashboard, and how long they wait (tests pass a fake). */
+  jobs?: JobToolOptions;
 }
 
 export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpServer {
@@ -230,6 +266,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   });
   registerSessionLogTools(server, workspaceRoot, ws.contentDir);
   registerFeedbackTools(server, ws.stateDir, { harness: defaultHarness, actor: defaultActor, allowEnvSessionId });
+  registerRoundTools(server, ws.stateDir, { harness: defaultHarness, runAct });
   const store = () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir });
   /** Best effort: a numbered task answer saved by a process that stopped before
    *  delivering reaches its task on the next read. It completes a write the user
@@ -306,7 +343,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         "One task in full: every field, the markdown body (notes, checklist, '## Brief'), linked sessions with the command that reopens each (`resume`; `resume_unknown` lists the ones whose harness is not known), its file path, and the comments (the conversation about it: 'me' is the user, anything else an agent).",
       inputSchema: {
         id: TaskGetInput.shape.id.describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
-        if_updated: TaskGetInput.shape.if_updated.describe("Require the task's updated timestamp to match this revision."),
+        if_updated: TaskGetInput.shape.if_updated.describe("Require the task's 'updated' value to match this one."),
       },
       annotations: { readOnlyHint: true },
     },
@@ -328,7 +365,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
             }
           };
           const problems = deliverPending(() => deliverTaskAnswersFor(ws, t.id)).filter((r) => r.status !== "no-task" || namesThis(r.id));
-          return ok({ ...t, ...resumeOf(ws, t), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
+          return ok({ ...forAgent(t), ...resumeOf(ws, t), ...commentsOf(ws, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
         } catch (e) {
           if (!(e instanceof ActionError)) throw e;
           if (e.code === "not-found") return fail(`no task ${a.id}; call task_list to find it`);
@@ -370,14 +407,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       title: "Create a Dodd task",
       description:
         "Create a task. Only title is required. For work to hand to an agent set owner 'ai' and put a '## Brief' section in the body. The task is on disk when this returns.",
-      inputSchema: createShape,
+      inputSchema: z.strictObject(createShape), // a text under a name it doesn't know is refused, not dropped
     },
     (a) =>
       guard(() =>
         runAct(() => {
           const { body, ...fields } = a;
-          const t = store().create(fields, body ?? "");
-          return ok(t);
+          return ok(forAgent(store().create(fields, body ?? "")));
         }),
       ),
   );
@@ -388,12 +424,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       title: "Update a Dodd task",
       description:
         "Change fields of a task. null clears an optional field. 'body' replaces the whole body; 'append' adds a paragraph to the end of it instead (for progress notes). Pass if_updated (the 'updated' value you read) so a change made meanwhile is not overwritten.",
-      inputSchema: {
+      // Strict: a field that isn't one of a task's is refused, not left out without a word.
+      inputSchema: z.strictObject({
         id: z.string().describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
         ...patchShape,
         append: z.string().max(20_000).optional().describe("Text to add at the end of the body, after a blank line."),
-        if_updated: z.string().optional().describe("The task's 'updated' timestamp from your last read; the update is refused if it changed."),
-      },
+        if_updated: z.string().optional().describe("The task's whole 'updated' value from your last read; the update is refused if the task changed since, also by hand in its file."),
+      }),
     },
     (a) =>
       guard(() =>
@@ -402,13 +439,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           const s = store();
           const tid = id.trim().toUpperCase();
           if (!append && !Object.keys(patch).length) return fail("nothing to change: pass at least one field, body or append");
-          if (!append) return ok(s.update(tid, patch, if_updated));
+          if (!append) return ok(forAgent(s.update(tid, patch, if_updated)));
           if (!s.get(tid)) return fail(`no task ${id}; call task_list to find it`);
           // Added to the notes as they are under the write lock, never to a copy read before it.
-          return ok(s.update(tid, (cur: Task) => {
+          return ok(forAgent(s.update(tid, (cur: Task) => {
             const base = (patch.body ?? cur.body).trimEnd();
             return { ...patch, body: `${base ? `${base}\n\n` : ""}${append.trim()}\n` };
-          }, if_updated));
+          }, if_updated)));
         }),
       ),
   );
@@ -434,8 +471,19 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         runAct(() => {
           const sid = a.session_id.trim();
           if (!isSessionId(sid)) return fail(`not a session id: ${a.session_id}`);
-          const task = store().linkSession(a.id.trim().toUpperCase(), sid, { harness: a.harness });
-          return ok({ ...summary(task), updated: task.updated });
+          const ref = a.id.trim().toUpperCase();
+          let harness = a.harness;
+          // Another agent's connection says which agent it is; Claude Code's is also the one of clients that don't say.
+          if (!harness && defaultHarness !== "claude-code") {
+            const t = store().get(ref);
+            // Unsaid, it never takes the task from another session, whose worker entry can be all that names its agent.
+            // It may also link a session of another agent: what is on record for that one counts.
+            const recorded = t?.worker && t.worker.session !== sid ? "" : recordedHarness(ws, t, sid) ?? sessionLogHarnesses(ws.contentDir, [sid]).get(sid) ?? defaultHarness;
+            // Version 7 ids are Codex's: no other program's connection claims one.
+            if (recorded === defaultHarness && (defaultHarness === "codex" || resumeCommandFor(sid))) harness = defaultHarness;
+          }
+          const task = store().linkSession(ref, sid, { harness });
+          return ok({ ...summary(task), updated: revisionOf(task) });
         }),
       ),
   );
@@ -458,13 +506,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     "inbox_list",
     {
       title: "List the Dodd brain dump",
-      description: "Every note still waiting for triage, newest first, with its full text.",
+      description: "Every note still waiting for triage, newest first, with its full text. not_read names notes whose files can't be read.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     () => guard(() => {
-      const notes = listNotes(ws.contentDir);
-      return ok({ total: notes.length, notes: notes.map(({ id, title, text, captured }) => ({ id, title, text, captured })) });
+      const { notes, skipped } = readNotes(ws.contentDir);
+      return ok({ total: notes.length, notes: notes.map(({ id, title, text, captured }) => ({ id, title, text, captured })), ...(skipped.length ? { not_read: skipped } : {}) });
     }),
   );
 
@@ -477,7 +525,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       inputSchema: {
         note_id: z.string().describe("The note id from inbox_list, e.g. inbox/2026-10-22-call-the-vendor.md."),
         tasks: z
-          .array(z.object({ ...createShape }))
+          .array(z.strictObject(createShape)) // refused like task_create's: the note is archived, so a dropped text is gone
           .max(20)
           .describe("The tasks to create; each takes the same fields as task_create (source defaults to the archived note)."),
         reason: z.string().max(200).optional().describe("Why no task, when tasks is empty (e.g. 'duplicate of T-0012', 'done already')."),
@@ -643,8 +691,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       } catch {
         /* omit if unreadable, as the dashboard does */
       }
+      const tasks = read("tasks", () => store().list());
       const text = buildBrief({
-        tasks: read("tasks", () => store().list()),
+        tasks,
         projectOf: projectOrStored(() => store().settings()),
         decisions: read("decisions", () => {
           const found = readDecisions(ws.stateDir, { open: true });
@@ -656,9 +705,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         paused: null,
         untracked: null,
         needsYou: null,
-        nextActions: presenceNextActions(ws.stateDir),
+        nextActions: withSavedNextActions(presenceNextActions(ws.stateDir, new Date(), 50), ws.contentDir, new Date(), tasks),
         dashboardUnavailable: true,
-        extras: [roadmapsLine].filter((x): x is string => !!x),
+        extras: [unreadAnswersLine(ws.stateDir), roadmapsLine].filter(Boolean),
         unread,
         source: otherWorkspace
           ? "from the workspace files; the dashboard that answered serves another workspace (or is older than this server), so job health, Needs you and sessions are unknown"
@@ -691,6 +740,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   );
 
   registerRoadmapTools(server, ws, guard, ok);
+  registerJobTools(server, ws, opts.jobs);
+  registerMissionTools(server, ws);
 
   return server;
 }

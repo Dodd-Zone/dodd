@@ -1,6 +1,7 @@
 // Synchronous queue transactions shared by the dashboard, CLI and intake jobs.
 // Atomic replacement prevents torn writes; this lock also prevents lost updates.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -21,6 +22,57 @@ export function readQueueState(file, version, defaults) {
   return { ...defaults(), ...q };
 }
 
+/**
+ * Writes who holds the lock that was just made. One that can't be filled, on a full disk, is taken away again: left there it
+ * would lock the queue until somebody deletes it by hand. Only this very file: by then the name can be another writer's.
+ */
+function fillLock(fd, lock, holder) {
+  let mine, refused;
+  try {
+    mine = fs.fstatSync(fd, { bigint: true });
+    fs.writeFileSync(fd, holder);
+  } catch (e) { refused = e; }
+  // The last of it can be refused here, too.
+  try { fs.closeSync(fd); } catch (e) { refused ??= e; }
+  if (!refused) return;
+  try {
+    const there = fs.lstatSync(lock, { bigint: true });
+    if (mine && there.ino === mine.ino && there.dev === mine.dev) fs.unlinkSync(lock);
+  } catch { /* what was refused first is the error to say */ }
+  throw refused;
+}
+
+// Whose process ids these are: Windows and WSL can share a workspace, and neither sees the processes of the other. On Linux a
+// container or a sandbox counts its processes itself, often under the same host name. Undefined: not known, so no lock is taken away.
+const here = (() => {
+  if (process.platform !== "linux") return `${process.platform}:${os.hostname()}`;
+  try { return `linux:${os.hostname()}:${fs.readlinkSync("/proc/self/ns/pid")}`; } catch { return undefined; }
+})();
+
+/**
+ * Takes away the lock of a writer that was killed. True when it is gone. Never by its age: a living writer may be slow. Two
+ * who see the same dead lock could otherwise take away the new one of a third, so only the holder of `.takeover.lock` removes it,
+ * and looks once more first: nobody else touches a dead writer's lock.
+ */
+function dropDeadLock(lock) {
+  const dead = () => {
+    const { pid, on } = JSON.parse(fs.readFileSync(lock, "utf8"));
+    if (!here || on !== here || !Number.isInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; }
+  };
+  const turn = `${lock}.takeover.lock`;
+  let fd;
+  try {
+    if (!dead()) return false;
+    fd = fs.openSync(turn, "wx");
+    if (!dead()) return false;
+    fs.unlinkSync(lock);
+    return true;
+  } catch { return false; } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); fs.unlinkSync(turn); } catch { /* then the next dead lock is reported, as a living one is */ }
+  }
+}
+
 export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const lock = `${file}.lock`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -28,19 +80,20 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const until = Date.now() + waitMs;
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
-    try {
-      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token }), { flag: "wx" });
-      break;
-    } catch (e) {
+    let fd;
+    try { fd = fs.openSync(lock, "wx"); }
+    catch (e) {
       // Windows reports a lock file that another writer is deleting as EPERM or EACCES
       // ("delete pending"), not EEXIST: that is also "someone holds it", so wait.
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
-      // Never steal a lock based on age: a live writer may be doing slow I/O.
-      // Interrupted locks are explicit errors, requiring review rather than races
-      // between competing automatic stale-lock removals.
-      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`), { code: "QUEUE_LOCKED" });
+      if (dropDeadLock(lock)) continue;
+      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock, and a ${path.basename(lock)}.takeover.lock beside it`), { code: "QUEUE_LOCKED" });
       Atomics.wait(sleeper, 0, 0, 25);
+      continue;
     }
+    // What is refused from here on is no other writer: it is said, not waited for.
+    fillLock(fd, lock, JSON.stringify({ pid: process.pid, on: here, token }));
+    break;
   }
   try { return fn(); }
   finally {

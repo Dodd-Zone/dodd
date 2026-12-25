@@ -163,7 +163,8 @@ function searchChunk(search, source, text) {
   search.score += score;
   if (score > search.bestScore) {
     search.bestScore = score;
-    search.best = { source, snippet: buildSnippet(text.replace(/\s+/g, ' '), search.terms) };
+    // Masked before its lines become one: a value behind some names goes on to the end of its line.
+    search.best = { source, snippet: buildSnippet(maskSecrets(text).replace(/\s+/g, ' '), search.terms) };
   }
 }
 
@@ -178,16 +179,33 @@ const MAX_PART_CHARS = 6000;
 const TIMELINE_HEAD = 60;
 const TIMELINE_TAIL = 540;
 
-function clip(text) {
+/** A part of the conversation, as it was said. capTimeline() hides the secrets in it and cuts it, when the page shows it. */
+const spokenPart = (text, own) => ({ said: [{ ...own, text }] });
+/** A part as the page shows it. Texts that follow each other are one part, until it is cut: the next one begins a new part. */
+function shownParts({ said, ...part }) {
+  if (!said) return [part];
+  const parts = [];
+  for (const { text, ...own } of said) {
+    // Each text by itself: a mask looks at whole lines, and what stands behind a name in one text is no value of the next.
+    const shown = maskSecrets(text), last = parts.at(-1);
+    if (last && !last.truncated) Object.assign(last, cut(`${last.text}\n\n${shown}`));
+    else parts.push({ ...part, ...own, ...cut(shown) });
+  }
+  return parts;
+}
+const shownEntry = (entry) => (entry.parts ? { ...entry, parts: entry.parts.flatMap(shownParts) } : shownParts(entry)[0]);
+
+/** A masked text as the timeline shows it. */
+function cut(text) {
   const t = text.trim();
   return t.length > MAX_PART_CHARS ? { text: t.slice(0, MAX_PART_CHARS), truncated: true } : { text: t };
 }
 
 /** First TIMELINE_HEAD and last TIMELINE_TAIL entries, with a gap marker. */
 function capTimeline(entries) {
-  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries);
+  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries.map(shownEntry));
   const omitted = entries.length - TIMELINE_HEAD - TIMELINE_TAIL;
-  return shortRuns([...entries.slice(0, TIMELINE_HEAD), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL)]);
+  return shortRuns([...entries.slice(0, TIMELINE_HEAD).map(shownEntry), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL).map(shownEntry)]);
 }
 
 /** So many calls of one run of tools say what they were, and as many later ones that failed or were refused; the run counts them all. */
@@ -396,7 +414,8 @@ module.exports = {
   searchChunk,
   searchResult,
   MAX_PART_CHARS,
-  clip,
+  spokenPart,
+  cut,
   capTimeline,
   intoRun,
   topWords,

@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRootFrom } from "@dodd/core-lib";
@@ -127,6 +127,36 @@ releaseLock(lockPath);
 // alive PID but older than the backstop -> stale -> cleared (guards PID reuse)
 writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: "2000-01-01T00:00:00.000Z", label: "old" }), "utf8");
 check("clearStaleLock removes an alive-but-too-old lock", clearStaleLock(lockPath)?.label === "old" && readLock(lockPath) === null);
+// a living holder that said it may take longer than the backstop keeps the lock for that time, and no longer
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo(61), label: "long", limitMs: 100 * 60_000 }), "utf8");
+check("a job with a longer limit still holds the lock after 61 minutes", isHeld(lockPath) && acquireLock(lockPath, "second") === false && clearStaleLock(lockPath) === null && readLock(lockPath)?.label === "long");
+writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo(101), label: "long", limitMs: 100 * 60_000 }), "utf8");
+check("...and loses it once its own limit is over", acquireLock(lockPath, "second") === true && readLock(lockPath)?.label === "second");
+releaseLock(lockPath);
+// Two processes at one lock: the file is there an instant before its content, and two who see the same dead lock must not both get it.
+const aged = (path: string, ms: number) => utimesSync(path, new Date(Date.now() - ms), new Date(Date.now() - ms));
+writeFileSync(lockPath, "");
+check("a lock whose holder is just writing it stays", acquireLock(lockPath, "second") === false && readFileSync(lockPath, "utf8") === "");
+aged(lockPath, 60_000);
+check("one that was never written, on a full disk, is given up after a while", acquireLock(lockPath, "second") === true && readLock(lockPath)?.label === "second");
+releaseLock(lockPath);
+const ghost = JSON.stringify({ pid: 999999, startedAt: minutesAgo(1), label: "ghost" });
+writeFileSync(lockPath, ghost);
+writeFileSync(`${lockPath}.takeover.lock`, "");
+check("while another process takes a dead lock over, nobody else does", acquireLock(lockPath, "second") === false && clearStaleLock(lockPath) === null && readFileSync(lockPath, "utf8") === ghost);
+aged(`${lockPath}.takeover.lock`, 5 * 60_000);
+check("a takeover that was killed doesn't block the lock for good", acquireLock(lockPath, "second") === true && !existsSync(`${lockPath}.takeover.lock`));
+releaseLock(lockPath);
+writeFileSync(lockPath, ghost);
+writeFileSync(`${lockPath}.takeover.lock`, "");
+aged(`${lockPath}.takeover.lock`, -86_400_000);
+check("...nor one from before the clock was put back", acquireLock(lockPath, "second") === true);
+releaseLock(lockPath);
+writeFileSync(lockPath, "");
+aged(lockPath, -86_400_000);
+check("...nor an empty lock from then", acquireLock(lockPath, "second") === true);
+releaseLock(lockPath);
 rmSync(lockDir, { recursive: true, force: true });
 
 // --- 3. result interpretation: the false-success guard ---
@@ -170,6 +200,12 @@ check("spawnCapture ran node --version (exit 0)", ver.exitCode === 0, `exit=${ve
 check("spawnCapture captured stdout", ver.stdout.trim().length > 0, ver.stdout.trim().slice(0, 40));
 check("spawnCapture did not time out", ver.timedOut === false);
 check("spawnCapture wrote a log file", ver.logPath.length > 0);
+if (process.platform !== "win32") {
+  await spawnCapture(process.execPath, ["--version"], { logPath: join(smokeDir, "job", "1.log") });
+  const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+  check("a run log and its folder are for their owner only", mode(join(smokeDir, "job", "1.log")) === "600" && mode(join(smokeDir, "job")) === "700",
+    `${mode(join(smokeDir, "job", "1.log"))} in ${mode(join(smokeDir, "job"))}`);
+}
 
 function alive(pid: number): boolean {
   try {
@@ -246,6 +282,74 @@ async function checkDescendant(reason: "timeout" | "abort", direct = false): Pro
   if (!gone && pids && alive(pids.descendant)) process.kill(pids.descendant, "SIGKILL");
 }
 for (const reason of ["timeout", "abort"] as const) await checkDescendant(reason);
+
+// A helper that leaves the job's process group (setsid, a shared ssh connection) and keeps its output open. On Windows
+// the Job Object holds it, so it ends with the job.
+{
+  const script = `
+    const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], {
+      detached: true, windowsHide: true, stdio: ["ignore", "ignore", "inherit"],
+    });
+    helper.unref();
+    console.log(helper.pid);
+  `;
+  const left = await spawnCapture(process.execPath, ["-e", script], { timeoutMs: 2000 });
+  check("a helper outside the job's group doesn't hold the runner past the timeout", left.timedOut && left.durationMs < 8000, `duration=${left.durationMs}ms`);
+  if (process.platform !== "win32") check("the run says that it timed out and that a process may still be running", /^timed out.*may still run/.test(interpretSpawnResult(left).error ?? ""), interpretSpawnResult(left).error);
+  const helper = Number(left.stdout);
+  if (helper > 0 && alive(helper)) process.kill(helper, "SIGKILL");
+}
+
+// A killed scheduler can't end its job any more: whoever takes its lock over does. On Windows the job ends with the scheduler.
+if (process.platform !== "win32") {
+  const lock = join(smokeDir, "killed", "jobs.lock");
+  const scheduler = join(smokeDir, "scheduler.mjs");
+  writeFileSync(scheduler, `
+    const { acquireLock, noteChild } = await import(${JSON.stringify(new URL("./lock.ts", import.meta.url).href)});
+    const { spawnCapture } = await import(${JSON.stringify(new URL("./run.ts", import.meta.url).href)});
+    acquireLock(process.argv[2], "long");
+    await spawnCapture(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { onSpawn: (pid) => noteChild(process.argv[2], pid) });`);
+  const killScheduler = async () => {
+    const run = childProcess.spawn(process.execPath, ["--import", "tsx", scheduler, lock], { stdio: "ignore" });
+    const gone = new Promise((resolve) => run.once("exit", resolve));
+    for (let i = 0; i < 400 && !readLock(lock)?.child; i++) await delay(25);
+    run.kill("SIGKILL");
+    await gone;
+    return readLock(lock)?.child ?? { pid: 0, startMs: 0 };
+  };
+  const ended = async (pid: number) => { for (let i = 0; i < 80 && alive(pid); i++) await delay(25); return !alive(pid); };
+  const left = await killScheduler();
+  check("a job outlives its killed scheduler", left.pid > 0 && alive(left.pid));
+  check("the next start ends it", clearStaleLock(lock)?.label === "long" && await ended(left.pid));
+  const other = await killScheduler();
+  writeFileSync(lock, JSON.stringify({ ...readLock(lock), child: { ...other, startMs: other.startMs - 60_000 } }));
+  check("a process that only has the same number is left alone", acquireLock(lock, "next") && !(await ended(other.pid)));
+  process.kill(other.pid, "SIGKILL");
+  releaseLock(lock);
+  const working = await killScheduler();
+  writeFileSync(lock, JSON.stringify({ ...readLock(lock), pid: process.pid, startedAt: minutesAgo(24 * 60) }));
+  check("the job of a holder whose number is alive isn't ended", working.pid > 0 && clearStaleLock(lock, undefined, { verifyHolder: true }) !== null && !(await ended(working.pid)));
+  if (working.pid > 0 && alive(working.pid)) process.kill(working.pid, "SIGKILL");
+}
+
+// A job that prints without end: what is kept has a limit, or the text outgrows what one string can hold and ends the scheduler.
+{
+  const many = `const mb = Buffer.alloc(1 << 20, "x"); for (let i = 0; i < 40; i++) require("node:fs").writeSync(Number(process.argv[1]), mb);`;
+  for (const [stream, fd] of [["stdout", "1"], ["stderr", "2"]] as const) {
+    const loud = await spawnCapture(process.execPath, ["-e", many, fd], { timeoutMs: 60_000 });
+    check(`of 40 MB on ${stream} at most 32 are kept, and the run says so`,
+      loud.exitCode === 0 && loud[stream].length < 33 * 2 ** 20 && loud.stderr.includes("[output cut]"), `exit=${loud.exitCode} kept=${loud[stream].length}`);
+  }
+  // Codex prints an event for each command, with its output, and its report last.
+  const codex = `const w = (o) => require("node:fs").writeSync(1, JSON.stringify(o) + "\\n");
+    w({ type: "thread.started" });
+    for (let i = 0; i < 70; i++) w({ type: "item.completed", item: { type: "command_execution", aggregated_output: "x".repeat(1 << 20) } });
+    w({ type: "item.completed", item: { type: "agent_message", text: "report" } }); w({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });`;
+  const ran = await spawnCapture(process.execPath, ["-e", codex], { timeoutMs: 60_000 });
+  const long = interpretSpawnResult(ran, "codex");
+  check("the report at the end of 70 MB of Codex events is kept", long.status === "success" && !long.degraded && long.outputText === "report" && long.tokensEstimate === 15, long.warning);
+  check("...and so is the start", ran.stdout.startsWith('{"type":"thread.started"}') && ran.stdout.split("[output cut]").length === 2);
+}
 // This is the same subprocess boundary used by runClaudeJob, with a local Node
 // probe in place of the model. It prints the presence of keys, never their values.
 {

@@ -4,6 +4,7 @@
 // runs it; so can a person.
 //
 //   node ops/scripts/update.mjs --ws <workspace> [--core <core>] [--port 38472]
+//   --only <pack id>: update that pack alone (upgrade.mjs --only); the dashboard still restarts
 //   node ops/scripts/update.mjs --check --ws <workspace> [...]   # the plan and what blocks it, as JSON; changes nothing
 //   node ops/scripts/update.mjs --restart-only --ws <workspace> [...]   # stop and start the dashboard, nothing else
 //   --from <folder>: release artifacts downloaded by hand (offline; upgrade.mjs --from)
@@ -50,7 +51,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Self-contained twin of lib/no-background-compile.mjs, which says why: without V8's background compile threads
 // this command always ends. It starts itself again in place, before anything has run.
@@ -70,6 +71,12 @@ const opt = (n) => {
 const allowStopped = argv.flatMap((a, i) => (a === '--allow-stopped' && argv[i + 1] !== undefined ? ['--allow-stopped', argv[i + 1]] : []));
 // --from <folder> passes through to upgrade.mjs's plan and prepare: downloaded release artifacts, offline.
 const fromArgs = opt('--from') ? ['--from', path.resolve(opt('--from'))] : [];
+// --only <pack id> passes through to upgrade.mjs's plan and prepare. Without an id it must not mean "everything".
+if (flag('--only') && !/^[^-]/.test(opt('--only') ?? '')) {
+  console.error('update: --only needs a pack id');
+  process.exit(2);
+}
+const onlyArgs = flag('--only') ? ['--only', opt('--only')] : [];
 const WS = opt('--ws') ? path.resolve(opt('--ws')) : null;
 let CORE = path.resolve(opt('--core') || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 // Self-contained twin of launch-port.mjs: this coordinator is copied outside core.
@@ -88,7 +95,10 @@ if (!WS || !fs.existsSync(path.join(WS, 'content'))) {
 }
 const win = process.platform === 'win32';
 const dir = path.join(WS, '.dodd', 'updates');
-if (!flag('--check')) fs.mkdirSync(dir, { recursive: true });
+// A full or read-only disk: the update goes on or rolls back without its log, and its last lines say why it is short.
+let lostWrites = null;
+const best = (write) => { try { return write(); } catch (e) { lostWrites ??= e.code ?? e.message; return null; } };
+if (!flag('--check')) best(() => fs.mkdirSync(dir, { recursive: true }));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const attempt = opt('--attempt-id') || `${stamp}-${process.pid}`;
 const startedAt = new Date().toISOString();
@@ -102,6 +112,8 @@ let restartLabel = 'restart';
 let restartLog = null;
 // The dashboard this run stops was a background start (read just before the stop).
 let inBackground = false;
+// This process's start identity, written beside its number so that a later process with the number is not it.
+let birth = null;
 const KEEP_RESTART_LOGS = 10;
 // How long one attempt waits for the port (default 30 s). DODD_UPDATE_START_WAIT_MS is for tests only.
 const START_WAIT_MS = Number(process.env.DODD_UPDATE_START_WAIT_MS) > 0 ? Number(process.env.DODD_UPDATE_START_WAIT_MS) : 30000;
@@ -114,28 +126,35 @@ function pruneRestartLogs() {
 const lines = [];
 const log = (s = '') => {
   lines.push(s);
-  if (!flag('--check')) fs.appendFileSync(logFile, s + '\n');
+  if (!flag('--check')) best(() => fs.appendFileSync(logFile, s + '\n'));
 };
 /** A line for the log and for the person who ran `dodd update` (stdout is ignored when the dashboard starts it). */
 const say = (s = '') => {
   log(s);
   if (!flag('--check')) console.log(s);
 };
+// Ctrl+C or a closed terminal must not leave a half-made switch and a stopped dashboard. It ends the step that runs
+// (on Windows the step goes on, it has no window), never this process: before the switch the update stops there,
+// after it the step counts as failed, so the previous release comes back and the dashboard starts again.
+let signal = null;
+if (!flag('--check')) for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { signal ??= name; });
+/** "interrupted (SIGINT)", or null. A signal that came while a step ran is delivered only once this process waits. */
+const interrupted = async () => { await sleep(20); return signal && `interrupted (${signal})`; };
 // The commands `dodd` takes for this dashboard: the port only when it is not the default.
 const portHint = PORT === 38472 ? '' : ` --port ${PORT}`;
 
 function status(state, extra = {}) {
   if (flag('--check')) return;
-  const body = { schema: 1, source: 'updater', attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
+  const body = { schema: 1, source: 'updater', pid: process.pid, birth, attempt, startedAt, state, at: new Date().toISOString(), log: logFile, port: PORT, ...extra };
   // Self-contained twin of core-lib's atomic write: this script is copied out of
   // the checkout before it rewrites that checkout and its dependencies.
   const write = (file) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     const fd = fs.openSync(tmp, 'wx');
-    try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
-    finally { fs.closeSync(fd); }
     try {
+      try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
+      finally { fs.closeSync(fd); }
       for (let retry = 0; ; retry++) {
         try { fs.renameSync(tmp, file); break; }
         catch (e) {
@@ -145,8 +164,8 @@ function status(state, extra = {}) {
       }
     } finally { fs.rmSync(tmp, { force: true }); }
   };
-  write(path.join(dir, 'history', `${stamp}-${process.pid}-${++statusSequence}.json`));
-  write(path.join(dir, 'status.json'));
+  best(() => write(path.join(dir, 'history', `${stamp}-${process.pid}-${++statusSequence}.json`)));
+  best(() => write(path.join(dir, 'status.json')));
 }
 
 function run(cmd, args, opts = {}) {
@@ -164,7 +183,8 @@ function selectLaunchAdapter() {
     const held = selection.status === 3 ? selection.stderr?.trim().split(/\r?\n/).at(-1) : null;
     throw new Error(held || 'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
   }
-  const { core, adapter, strategy, conflictingPort, background } = JSON.parse(selection.stdout);
+  const { core, adapter, strategy, conflictingPort, background, claimUnread } = JSON.parse(selection.stdout);
+  if (claimUnread) say(`${claimUnread} cannot be read: whether Dodd runs in the background is not known, so it is started the usual way.`);
   if (conflictingPort) throw new Error(`Workspace has a live launcher on port ${conflictingPort}; requested port ${PORT}. Nothing was stopped. Retry with the workspace's active port.`);
   CORE = core;
   launchAdapter = adapter;
@@ -174,7 +194,7 @@ function selectLaunchAdapter() {
 
 
 function plan() {
-  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs], { cwd: CORE });
+  const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'upgrade.mjs'), '--check', '--json', '--ws', WS, ...allowStopped, ...fromArgs, ...onlyArgs], { cwd: CORE });
   try {
     return JSON.parse(r.stdout ?? '');
   } catch {
@@ -215,7 +235,7 @@ function firstListenerPidWin(port) {
 const psQuote = (s) => `'${s.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
 
 /** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, parent, name, cmd, mcp }]. */
-function holders(dirs) {
+function holders(dirs, marks = dirs) {
   if (!win) return [];
   const listenerPid = firstListenerPidWin(PORT);
   const ps = [
@@ -226,7 +246,7 @@ function holders(dirs) {
     // The dashboard: the listener on the port and its launcher. The climb goes up through node/pnpm/cmd, but those
     // are also what an agent or a terminal that started the launcher looks like: what is excused is the tree under
     // the highest of them whose command line names a checkout, the workspace or start.bat (else the listener's).
-    `$marks = @($dirs) + ${psQuote(WS)}`,
+    `$marks = @(${marks.map(psQuote).join(', ')}) + ${psQuote(WS)}`,
     "function Test-Launcher($p) { $c = ([string]$p.CommandLine).Replace('/', '\\'); $c -match '(^|[\\\\ \"])start\\.bat' -or @($marks | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 }",
     listenerPid !== null
       ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
@@ -244,7 +264,11 @@ function holders(dirs) {
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-update-check-${process.pid}.ps1`);
-  fs.writeFileSync(file, `\ufeff${ps}`); // Windows PowerShell reads a file without a BOM in the PC's own code page
+  try { fs.writeFileSync(file, `\ufeff${ps}`); } // Windows PowerShell reads a file without a BOM in the PC's own code page
+  catch (e) {
+    try { fs.rmSync(file, { force: true }); } catch { /* half a file on a full disk */ }
+    unchecked(`the temp folder ${os.tmpdir()} can't be written (${e.code ?? e.message}), so what runs from Dodd's folders can't be looked up. Free some space, or point TEMP to a folder that can be written`);
+  }
   try {
     const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
     return r.output.trim().split(/\r?\n/).filter(Boolean).map((l) => {
@@ -255,6 +279,15 @@ function holders(dirs) {
   } finally {
     fs.rmSync(file, { force: true });
   }
+}
+/** Without that look nothing may be stopped or replaced: the update (or its preview) ends here and says why. */
+function unchecked(error) {
+  if (flag('--check')) console.log(JSON.stringify({ plan: { ...p, error }, blockers: [], mcpServers: [], mcpOnly: false }, null, 2));
+  else {
+    status('failed', { error });
+    say(`Not updated, the dashboard was not stopped: ${error}`);
+  }
+  process.exit(flag('--check') ? 0 : 1);
 }
 const describe = (h) => `${h.mcp ? 'Dodd MCP server of a Claude session, ' : ''}${h.name} (pid ${h.pid}): ${h.cmd.slice(0, 140)}`;
 
@@ -345,27 +378,27 @@ async function startDashboard() {
     // workspace path goes through cmd's parsing; ^ keeps the redirection from the broker for the inner cmd.
     const restartLogName = `${stamp}-${restartLabel}-${attempt}.log`;
     restartLog = path.join(dir, restartLogName);
-    fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`);
+    best(() => fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`));
     if (inBackground) {
       // It returns once the dashboard answers (three minutes at most), and has ended what it started when that
       // fails: no second attempt.
-      const fd = fs.openSync(restartLog, 'a');
+      const fd = best(() => fs.openSync(restartLog, 'a')) ?? 'ignore';
       const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'dodd.mjs'), 'start', '--background', '--timeout', String(Math.ceil(START_WAIT_MS * 6 / 1000)),
         '--ws', WS, '--core', CORE, ...restartArgs], { cwd: WS, env: launchAdapter ? installEnv : restartEnv, stdio: ['ignore', fd, fd] });
-      fs.closeSync(fd);
+      if (fd !== 'ignore') fs.closeSync(fd);
       if (r.status !== 0) throw new Error(`dodd start --background ended with ${r.status}${r.error ? ` (${r.error})` : ''}; its output is in ${restartLog}`);
       log('started the dashboard in the background');
       const svc = launchAdapter ? { ok: true } : runPackServices('start');
       if (!svc.ok) throw new Error(svc.why);
       return;
     }
-    const out = win && !launchAdapter ? null : fs.openSync(restartLog, 'a');
+    const out = win && !launchAdapter ? null : best(() => fs.openSync(restartLog, 'a')) ?? 'ignore';
     const child = launchAdapter
       ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: ['ignore', out, out], windowsHide: true })
       : win
       ? spawn('cmd.exe', ['/d', '/c', 'start', '"Dodd dashboard"', '/min', 'cmd.exe', '/d', '/c', '.\\start.bat', ...restartArgs, `1^>^>".dodd\\updates\\${restartLogName}"`, '2^>^&1'], { cwd: WS, env: { ...restartEnv, DODD_CONSOLE: '1' }, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true })
       : spawn(bat, restartArgs, { cwd: WS, env: restartEnv, detached: true, stdio: ['ignore', out, out] });
-    if (out !== null) fs.closeSync(out);
+    if (typeof out === 'number') fs.closeSync(out);
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
     log(launchAdapter ? `started ${launchAdapter}` : `started ${bat} (attempt ${attempt}/${attempts})`);
@@ -408,7 +441,9 @@ function outcome(r) {
   const now = real(CORE);
   if (r.state === 'updated') out.push(`  core folder: ${now}${now !== FROM ? ` (was ${FROM})` : ''}`);
   if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
+  if (r.state === 'updated' && r.codex) out.push('  Codex\'s settings no longer fit this version:', ...r.codex.map((row) => `  - ${row}`));
   out.push(`  log: ${logFile}`);
+  if (lostWrites) out.push(`  ${dir} could not be written (${lostWrites}): free some space or make it writable. The log is not complete.`);
   if (restartLog) out.push(`  dashboard output: ${restartLog}`);
   if (r.state === 'updated') {
     out.push(p.layout === 'versions'
@@ -437,7 +472,10 @@ try {
 const dirs = [CORE, ...(p.packs ?? []).map((x) => x.dir)];
 // The versions layout installs beside running code: Dodd MCP servers are not holders there.
 const sideBySide = p.layout === 'versions';
-const holdersNow = () => holders(dirs).filter((h) => !(sideBySide && h.mcp));
+// One pack alone replaces its folder and nothing else, so only a program in that folder is in the way. The core and
+// the other packs still say which processes are the dashboard's own.
+const replaced = flag('--only') ? (p.packs ?? []).filter((x) => x.target).map((x) => x.dir) : dirs;
+const holdersNow = () => holders(replaced, dirs).filter((h) => !(sideBySide && h.mcp));
 let waited = null;
 /** Is this a short hook job, or a program one of them started (tsx starts an esbuild service from the core)? */
 function ofHookJob(h, list) {
@@ -472,8 +510,13 @@ if (flag('--check')) {
 log(`Dodd update ${stamp}: workspace ${WS}, core ${CORE}, port ${PORT}`);
 try { pruneRestartLogs(); } catch { /* the logs folder is best effort */ }
 console.log(`Dodd update: workspace ${WS}, port ${PORT}. Log: ${logFile}`);
-for (const w of p.warnings ?? []) log(`warning: ${w}`);
+for (const w of p.warnings ?? []) say(`warning: ${w}`);
 if (waited) say(`This update ${waited}.`);
+if (await interrupted()) {
+  status('failed', { error: await interrupted() });
+  say(`Not updated, nothing was stopped: ${await interrupted()}`);
+  process.exit(1);
+}
 if (p.error) {
   status('failed', { error: p.error });
   say(`Not updated, nothing was stopped: no plan: ${p.error}`);
@@ -513,6 +556,8 @@ if (held.length) {
 // finalize. Every phase runs from the from-core's real folder (D16): after the switch the core link names
 // the new release, and a rollback must be run by the code that wrote the journal.
 const FROM = (() => { try { return fs.realpathSync.native(CORE); } catch { return CORE; } })();
+birth = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')))
+  .then((m) => m.processSnapshot().get(process.pid)?.birth ?? null).catch(() => null);
 const phase = (args) => run(process.execPath, [path.join(FROM, 'ops', 'scripts', 'upgrade.mjs'), ...args, '--ws', WS, '--port', String(PORT), '--owner-pid', String(process.pid), '--update-attempt', attempt], { cwd: FROM, env: installEnv });
 /** The result of a commit or rollback that failed, from what upgrade.mjs printed. */
 const failedState = (output) => (/Rolled back:|: rolled-back\./.test(output) ? 'rolled-back' : /Rolled back, except|rollback-incomplete/.test(output) ? 'rollback-incomplete' : 'failed');
@@ -522,11 +567,13 @@ if (!flag('--restart-only')) {
   // B3: everything that can fail without touching what runs (the installs, the smoke test, the new
   // core's check of the planned packs and lock) fails here, while the dashboard is still up.
   status('preparing', { what });
-  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs]);
+  const prep = phase(['--phase', 'prepare', ...(p.planId ? ['--expected-plan', p.planId] : []), ...allowStopped, ...fromArgs, ...onlyArgs]);
   log(prep.output.trim());
   try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
   if (prep.status !== 0 || !txn) {
-    const error = upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
+    const cut = await interrupted();
+    if (cut) log(phase(['--recover', '--yes']).output.trim()); // nothing was switched: abandon it
+    const error = cut || upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
     status('failed', { what, error, phase: 'prepare' });
     say(`\nNot updated; the dashboard was not stopped: ${error}`);
     process.exit(1);
@@ -536,11 +583,18 @@ let stopped = false;
 let committed = false;
 status('stopping', { what, txn });
 try {
+  const cut = txn && await interrupted();
+  if (cut) throw new Error(cut);
   // Repeat the workspace/port check at the shutdown boundary, before even pack
   // services are touched. The standalone copy asks the installed core for proof.
   inBackground = selectLaunchAdapter() === true;
   const stop = stopDashboard();
-  if (!stop.ok) throw new Error(stop.why);
+  if (!stop.ok) {
+    // Ctrl+C reached the stop itself: the dashboard may go down all the same, and then it has to come back.
+    const cutStop = await interrupted();
+    if (cutStop) for (let i = 0; i < 40 && !stopped; i++) { stopped = !(await listening(PORT)); if (!stopped) await sleep(250); }
+    throw new Error(cutStop || stop.why);
+  }
   for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
   if (await listening(PORT)) throw new Error(`dashboard still listens on port ${PORT} after stopping; refusing to install over it`);
   stopped = true;
@@ -549,8 +603,13 @@ try {
     // The switch, the migrations (V3) and the new core's check (V2); a failure has rolled back when it exits.
     const up = phase(['--phase', 'commit', '--txn', txn, '--yes', ...(flag('--stop-mcp') ? ['--stop-mcp'] : [])]);
     log(up.output.trim());
-    if (up.status === 0) committed = true;
-    else result = { state: failedState(up.output), what, error: upgradeError(up.output) };
+    if (up.status === 0) {
+      committed = true;
+      // The log alone would have them: they go with the result, to the closing lines and to the dashboard.
+      const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
+      if (said?.length) result = { ...result, codex: said };
+    }
+    else result = { state: failedState(up.output), what, error: [await interrupted(), upgradeError(up.output)].filter(Boolean).join(': ') };
   }
 } catch (e) {
   result = { state: 'failed', what, error: e.message };
@@ -602,7 +661,7 @@ async function buildAndStart() {
 }
 let startError = null;
 if (!noStart) {
-  status('starting', { what, txn });
+  if (stopped) status('starting', { what, txn });
   try { await buildAndStart(); } catch (e) { startError = e; }
 }
 if (committed && startError) {

@@ -4,7 +4,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
-import { noteTitleIn, splitFrontmatter } from "@dodd/tasks";
+import { firstWords, noteTitleIn, splitFrontmatter } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { capturedAt, shownTitle, type NoteStatus } from "@/lib/inbox-notes";
 import type { PageError } from "@/lib/pages/page-view";
@@ -41,7 +41,7 @@ const words = (value: unknown) => (typeof value === "string" && value.trim() ? v
 
 function noteOf(file: string, raw: string, mtime: number): StoredNote {
   const { data, body } = splitFrontmatter(raw);
-  const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? path.basename(file)).replace(/^#+\s*/, "").trim();
+  const title = String(data.title ?? firstWords(body) ?? path.basename(file)).replace(/^#+\s*/, "").trim();
   const rest = body.trim();
   // "name: the rest" keeps the name as the title only.
   const text = !rest ? title : rest.startsWith(title.replace(/…$/, "")) ? rest : `${title}: ${rest}`;

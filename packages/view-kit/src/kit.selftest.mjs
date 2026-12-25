@@ -104,6 +104,45 @@ await check("a status says a word: the report's own, else the kit's, never the n
   assert.equal(widget.querySelector(".dk-pill").textContent, "Quiet", "a word that comes later");
 });
 
+await check("a header follows its status and words that a script sets later, and keeps its lede", async () => {
+  const { doc } = await frame(`<dodd-header title="Atlas" status="ok" status-label="Active">What this is about.</dodd-header>`);
+  const header = doc.querySelector("dodd-header");
+  header.setAttribute("status-label", "Late by a day");
+  header.setAttribute("status", "warn");
+  header.setAttribute("title", "Atlas, week 2");
+  assert.equal(header.querySelector(".dk-pill").textContent, "Late by a day");
+  assert.equal(header.querySelector(".dk-pill").dataset.tone, "warn");
+  assert.equal(header.querySelector("h1").textContent, "Atlas, week 2");
+  assert.deepEqual([...header.querySelectorAll(".dk-lede")].map((p) => p.textContent), ["What this is about."]);
+  header.textContent = "Something else.";
+  header.setAttribute("status", "ok");
+  assert.equal(header.querySelector(".dk-lede").textContent, "Something else.");
+  // What stands in the lede by then stays as it is: a link, and what a script changed or added.
+  const { doc: later } = await frame(`<dodd-header title="T">See [[/tasks?task=T-1|the card]] now.</dodd-header>`);
+  const head = later.querySelector("dodd-header"), again = (status) => { head.setAttribute("status", status); return head.querySelector(".dk-lede"); };
+  assert.equal(again("warn").textContent, "See the card now.");
+  assert.equal(head.querySelector(".dk-lede a").getAttribute("data-dodd-link"), "/tasks?task=T-1");
+  head.append(" And [[/missions|more]].");
+  assert.equal(again("ok").textContent, "See the card now. And more.");
+  assert.equal(head.querySelectorAll(".dk-lede a").length, 2, "a link in a new text too");
+  head.querySelector(".dk-lede").textContent = "New";
+  assert.equal(again("warn").textContent, "New");
+  head.querySelector(".dk-lede").textContent = "";
+  assert.ok(again("ok") === null, "an emptied lede stays empty");
+  assert.deepEqual([...head.children].map((e) => e.className), ["dk-header-row"], "nothing twice");
+});
+
+await check("a long number in a card is marked, so that it gets smaller type before a short one does", async () => {
+  const { doc } = await frame(`<dodd-stats><div data-label="a" data-value="1,234,567,890"></div><div data-label="b" data-value="12"></div></dodd-stats>`);
+  assert.deepEqual([...doc.querySelectorAll(".dk-stat-value")].map((e) => e.classList.contains("dk-long")), [true, false]);
+});
+
+await check("a progress without a value, or with one that is no number, says that it isn't known, never 0", async () => {
+  const { doc } = await frame(`<dodd-progress label="a"></dodd-progress><dodd-progress label="b" value="soon" max="9"></dodd-progress><dodd-progress label="c" value="0"></dodd-progress>`);
+  assert.deepEqual([...doc.querySelectorAll(".dk-progress-count")].map((e) => e.textContent), ["Not known", "Not known", "0 of 100"]);
+  assert.deepEqual([...doc.querySelectorAll("[role=progressbar]")].map((e) => e.getAttribute("aria-valuenow")), [null, null, "0"]);
+});
+
 await check("table sorts numerically and by text, and filters rows", async () => {
   const { doc } = await frame(full);
   const body = doc.querySelector("tbody");
@@ -304,7 +343,7 @@ await check("empty and broken markup builds without throwing", async () => {
   const { doc, messages } = await frame(`<dodd-stats></dodd-stats><dodd-table></dodd-table><dodd-tabs></dodd-tabs><dodd-steps></dodd-steps>
     <dodd-table sortable filter><table><thead><tr><th>A</th></tr></thead><tbody></tbody></table></dodd-table><dodd-progress></dodd-progress><dodd-widget></dodd-widget>`);
   assert.equal(doc.querySelectorAll(".dk-stat").length, 0);
-  assert.equal(doc.querySelector("[role=progressbar]").getAttribute("aria-valuenow"), "0");
+  assert.ok(doc.querySelector("[role=progressbar]"));
   assert.equal(doc.querySelector("dodd-widget .dk-widget-value").textContent, "—");
   assert.equal(doc.querySelector(".dk-table-count").textContent, "");
   assert.equal(messages[0].type, "ready");
@@ -396,12 +435,19 @@ await check("a plain table or pre takes the focus only while it scrolls sideways
     for (const [name, value] of [["scrollWidth", () => 600], ["clientWidth", () => width]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
   };
   width = 300;
-  const { doc, win } = await frame('<pre>x</pre><pre tabindex="-1">own</pre><table><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
+  const { doc, win } = await frame('<pre style="overflow-x: auto">x</pre><pre tabindex="-1">own</pre><pre style="overflow: visible">runs over</pre><table style="overflow-x: auto"><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
   const focusable = () => [...doc.querySelectorAll("pre, table")].map((e) => e.getAttribute("tabindex"));
-  assert.deepEqual(focusable(), ["0", "-1", "0"], "the report's own tabindex stays");
+  assert.deepEqual(focusable(), ["0", "-1", null, "0"], "the report's own tabindex stays, and what only runs over can't be moved");
   width = 900;
   win.dispatchEvent(new win.Event("resize"));
-  assert.deepEqual(focusable(), [null, "-1", null]);
+  assert.deepEqual(focusable(), [null, "-1", null, null]);
+});
+
+await check("a table for the layout has no lines, and one that asks for a border has upright ones too", () => {
+  const { window } = new JSDOM(`<!doctype html><style>${css}</style><body><table role="presentation"><tr><td></table><table border="1"><tr><td></table><table><tr><td></table>`);
+  const lines = [...window.document.querySelectorAll("td")].map((td) => { const s = window.getComputedStyle(td); return [s.borderBottomStyle, s.borderLeftWidth]; });
+  assert.notEqual(lines[0][0], "solid", "the layout's");
+  assert.deepEqual([lines[1][1], lines[2][1]].map((width) => /^0/.test(width)), [false, true], `upright lines only where the report asks for them: ${lines}`);
 });
 
 await check("text has 4.5:1 on every surface it stands on", () => {
@@ -417,7 +463,7 @@ await check("text has 4.5:1 on every surface it stands on", () => {
 await check("an app's button: its ground is that of the tokens under a light text, and light under a dark one", () => {
   const value = new Map(declared(block));
   const lightness = (hex) => { const y = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0); return 116 * Math.cbrt(y) - 16; };
-  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
   assert.equal(grounds.length, 3, "as it is, under the pointer, disabled");
   ["raised", "selected", "surface"].forEach((token, i) => {
     const [dark, light] = grounds[i];
@@ -517,16 +563,22 @@ await check("size: a document that takes a height from its window gets the windo
     "placed at the foot of the window": "<div style='position:absolute;bottom:0'>x</div>",
     "placed by a share of the window": "<style>.box{position:absolute;top:20%}</style><div class='box'>x</div>",
     "a picture with 60vh in its attribute": "<svg height='60vh'></svg>",
+    "a picture with 60dvh in its attribute": "<svg height='60dvh'></svg>",
+    "a picture with 60svh in its attribute": "<svg height='60svh'></svg>",
+    "a picture with 60lvh in its attribute": "<svg height='60lvh'></svg>",
+    "a picture with 60cqh in its attribute": "<svg height='60cqh'></svg>",
     "a share of a container that isn't there": "<style>:root{--desk:100cqh}</style><p>x</p>",
     "fixed, in one list with what is drawn before it": "<style>.bar,.bar::before{position:fixed}</style><p class='bar'>x</p>",
   };
-  for (const [name, body] of Object.entries(uses)) {
-    const it = await sized(body, (view, content) => view + content);
+  // The pages are built one after another and then waited for side by side, so no page is being built in another's quiet time.
+  const pages = [];
+  for (const [name, body] of Object.entries(uses)) pages.push([name, await sized(body, (view, content) => view + content)]);
+  await Promise.all(pages.map(async ([name, it]) => {
     assert.deepEqual(await it.rest(), ["fills"], name);
     it.set(5000);
     assert.deepEqual(await it.rest(), [], `${name}, more in it`);
     assert.equal(it.view, 700, name);
-  }
+  }));
   const app = await sized("<p>x</p>", undefined, { app: true, content: 3000 });
   assert.deepEqual([await app.rest(), app.view], [["fills"], 700], "an app always");
 });
@@ -544,14 +596,15 @@ await check("size: every other document is as tall as what is in it, up and down
     "a picture in its own words": "<style>p{background:url(data:image/png;base64,AAAA/64vh+AAAA)}</style><p>x</p>",
     "placed in a part of its own": "<style>.in{position:absolute;bottom:0}</style><div style='position:relative'><p class='in'>x</p></div>",
   };
-  for (const [name, body] of Object.entries(others)) {
-    const it = await sized(body);
+  const pages = [];
+  for (const [name, body] of Object.entries(others)) pages.push([name, await sized(body)]);
+  await Promise.all(pages.map(async ([name, it]) => {
     assert.deepEqual(await it.rest(), [200], name);
     for (const content of [2000, 200, 90, 1200]) {
       it.set(content);
       assert.deepEqual([await it.rest(), it.view], [[content], Math.max(120, content)], name);
     }
-  }
+  }));
 });
 
 await check("size: a report says its height up to 100000 pixels, and beyond that takes the window's", async () => {
@@ -620,10 +673,11 @@ await check("size, the net: a movement without end ends at the window's height; 
       await moves(it, 500);
       assert.equal(it.view, 700);
     })(),
-    ...["pointerdown", "keydown", "click", "input", "change", "toggle"].map(async (type) => {
+    ...["pointerdown", "keydown", "click", "input", "change", "toggle", "wheel", "focusin", "focusout", "load", "pointerout"].map(async (type) => {
       const it = await sized("<p>x</p>");
       await wait(2300);
-      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type));
+      // A load does not bubble, as that of a picture.
+      it.doc.body.firstElementChild.dispatchEvent(new it.doc.defaultView.Event(type, { bubbles: type !== "load" }));
       await moves(it, 600);
       assert.ok(!it.said.includes("fills"), type);
     }),
@@ -638,6 +692,16 @@ await check("size, the net: a movement without end ends at the window's height; 
       it.set(900);
       await it.rest();
       assert.equal(it.view, 900, "one height that comes late");
+    })(),
+    (async () => {
+      let skew = 0; // the clock of the frame, moved on by hand
+      const it = await sized("<p>x</p>", undefined, { before: (win) => { const real = win.performance.now.bind(win.performance); Object.defineProperty(win.performance, "now", { value: () => real() + skew }); } });
+      for (const content of [900, 1000, 1100, 1200, 1300]) {
+        skew += 11000;
+        it.set(content);
+        await it.rest();
+      }
+      assert.equal(it.view, 1300, "late heights with quiet times between them");
     })(),
     (async () => {
       const it = await sized("<p>x</p>");
@@ -663,6 +727,165 @@ await check("kitAssets: the hash is the script's SHA-256, ready for a CSP source
   assert.equal(jsHash, `sha256-${createHash("sha256").update(js, "utf8").digest("base64")}`);
   assert.equal(kitAssets(), kitAssets(), "read once");
   assert.ok(js.length > 1000 && css.length > 1000);
+});
+
+/* ---- Folds: what the reader left, for the frame that comes after ---- */
+
+const fold = (title, inside = "x", more = "") => `<details${more}><summary>${title}</summary>${inside}</details>`;
+/** Waits for what comes by a message, however busy the machine is. */
+async function until(done, what) {
+  for (const end = Date.now() + 20_000; !done(); await new Promise((resolve) => setTimeout(resolve, 5))) assert.ok(Date.now() < end, what);
+}
+/** A report in a frame, its folds, and what it said of them. `left`: what the host hands over with the port. */
+async function folding(body, left, before) {
+  const it = await frame(body, { port: false, before });
+  // As the host does: the port goes to a kit that has said `ready`, and so has read the folds.
+  await until(() => it.messages.some((m) => m.type === "ready"), "the kit says ready");
+  const all = () => [...it.doc.querySelectorAll("details")];
+  const written = all().map((d) => d.open);
+  const said = () => it.messages.filter((m) => m.type === "folds");
+  /** Until what was said last has as many folds as now are not as the report has them. */
+  const heard = () => until(() => (said().at(-1)?.folds.length ?? 0) === Math.min(200, all().filter((d, n) => d.open !== written[n]).length), "what is open is said");
+  it.win.dispatchEvent(new it.win.MessageEvent("message", { data: { dodd: "view/1", type: "port", ...left }, source: it.win.parent, ports: [it.channel.port2] }));
+  await heard();
+  return {
+    open: () => all().map((d) => (d.open ? 1 : 0)).join(""),
+    /** The reader presses these, by their place in the document. */
+    async press(...which) { for (const n of which) all()[n].querySelector("summary").click(); await heard(); },
+    said,
+    /** As the host would hand it to the next frame. */
+    left(same = false) { const last = this.said().at(-1); return last && { folds: last.folds, all: last.all, same }; },
+  };
+}
+
+const month = `<h2>March</h2>${fold("Details")}${fold("Failed payouts", `text ${fold("Bank A")}`)}<h2>April</h2>${fold("Details")}${fold("Method", "y", " open")}`;
+
+await check("folds: what is not as the report has it is said, without a word of the report, and comes back in the next frame", async () => {
+  const first = await folding(month);
+  assert.equal(first.said().length, 0, "nothing was changed yet, also by the fold that is open by itself");
+  await first.press(0, 1, 2, 4);
+  assert.equal(first.open(), "11100");
+  const last = first.said().at(-1);
+  assert.deepEqual(last.folds.map((f) => f[3]), [1, 1, 1, 0]);
+  assert.ok(!/March|Details|Bank|Failed|Method/.test(JSON.stringify(last)), "no words of the report");
+  assert.ok(/^[0-9a-f]{16}$/.test(last.all) && last.folds.every((f) => /^[0-9a-f]{16}$/.test(f[0])));
+  const next = await folding(month, first.left(true));
+  assert.equal(next.open(), "11100");
+  // It is said again, so a third frame has it, too; a fold put back as the report has it is no longer said.
+  assert.equal(next.said().at(-1).folds.length, 4);
+  await next.press(0);
+  assert.equal(next.said().at(-1).folds.length, 3);
+  await next.press(1, 2, 4);
+  assert.deepEqual(next.said().at(-1).folds, []);
+});
+
+await check("folds: in a changed report only a fold that is alone under its name is taken for the same one", async () => {
+  const first = await folding(month);
+  await first.press(0, 1, 2, 3, 4);
+  assert.equal(first.open(), "11110");
+  // New words, a new fold over all of them: every one that is still alone under its heading and title is found.
+  const added = await folding(`${fold("New")}${month.replace("text", "other words")}`, first.left());
+  assert.equal(added.open(), "011110");
+  // Renamed, and moved under another heading: left as the report has it.
+  const changed = await folding(month.replace("Failed payouts", "Failed payouts (2)").replace("<h2>April</h2>", "<h2>May</h2>"), first.left());
+  assert.equal(changed.open(), "10001", "only the first Details, which is as it was; Bank A stands in a renamed fold");
+  // A title that changes with each version of the report is not over its folds.
+  const dated = (day) => `<h1>Audit of ${day}</h1><h2>March</h2>${fold("Details")}`;
+  const monday = await folding(dated("Monday"));
+  await monday.press(0);
+  assert.equal((await folding(dated("Tuesday"), monday.left())).open(), "1", "the title");
+  // The same words stand under another heading further up, in another row, box or item: not the same fold.
+  const elsewhere = {
+    "headings": (a, b) => `<h2>Bank A</h2><h3>Findings</h3>${a}<h2>Bank B</h2><h3>Findings</h3>${b}`,
+    "parts": (a, b) => `<h1>Bank A</h1>${a}<h1>Bank B</h1>${b}`,
+    "rows": (a, b) => `<table><tr><td>Bank A</td><td>${a}</td></tr><tr><td>Bank B</td><td>${b}</td></tr></table>`,
+    "boxes": (a, b) => `<dodd-callout title="Bank A">${a}</dodd-callout><dodd-callout title="Bank B">${b}</dodd-callout>`,
+    "items": (a, b) => `<ul><li>Bank A ${a}</li><li>Bank B ${b}</li></ul>`,
+  };
+  for (const [name, of] of Object.entries(elsewhere)) {
+    const before = await folding(of(fold("Details"), "None."));
+    await before.press(0);
+    assert.equal((await folding(of("None.", fold("Details")), before.left())).open(), "0", name);
+    assert.equal((await folding(of(fold("Details", "new words"), "Still none."), before.left())).open(), "1", `${name}, where it was`);
+  }
+  // Two of one name under one heading: which was which is not known.
+  const twins = await folding(`<h2>March</h2>${fold("Details")}${fold("Details")}`, first.left());
+  assert.equal(twins.open(), "00");
+  const pair = await folding(`${fold("Details")}${fold("Details")}`);
+  await pair.press(1);
+  assert.equal((await folding(`${fold("Details")}${fold("Details")}`, pair.left(true))).open(), "01", "in the same words they are told apart by their place");
+  assert.equal((await folding(`${fold("Details")}${fold("Details", "new")}`, pair.left())).open(), "00", "in others they are not");
+  assert.equal((await folding(`${fold("Details")}${fold("Details")}${fold("Other")}`, pair.left(true))).open(), "000", "said to be the same, but the folds are not");
+});
+
+await check("folds: the tab, the id and the folds around one are part of what it is known by", async () => {
+  const tabs = `<dodd-tabs><section data-tab="One">${fold("Details")}</section><section data-tab="Two">${fold("Details")}</section></dodd-tabs>${fold("Same", "x", " id=a")}${fold("Same", "x", " id=b")}${fold("Out", fold("In"))}${fold("In")}`;
+  const first = await folding(tabs);
+  await first.press(1, 3, 5);
+  assert.equal(first.said().at(-1).folds.every((f) => f[2] === 1), true, "each is alone under its name");
+  assert.equal((await folding(tabs.replace(">x<", ">y<"), first.left())).open(), "0101010");
+});
+
+await check("folds: names inside the report don't stop the kit, also a field that stands for a property of its form", async () => {
+  // As a browser does it: form.parentElement is then the field of that name. jsdom doesn't, so it is done by hand.
+  const stands = (name) => (win) => win.document.querySelectorAll("form").forEach((form) => Object.defineProperty(form, name, { value: form.querySelector("input") }));
+  for (const name of ["parentElement", "parentNode", "closest", "getAttribute", "matches", "querySelector", "localName", "nodeType", "childNodes", "textContent", "cells", "caption"]) {
+    const field = `<input name="${name}">`;
+    const report = `<form title="A">${field}<h2>H</h2>${fold("Details")}</form><ul><li>One <form>${field}</form>${fold("Other")}</li></ul>`;
+    const first = await folding(report, undefined, stands(name));
+    await first.press(0, 1);
+    assert.equal((await folding(report, first.left(true), stands(name))).open(), "11", name);
+  }
+  const drawn = await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`);
+  await drawn.press(1);
+  assert.equal((await folding(`<svg><tr><details><summary>S</summary></details></tr></svg>${fold("After")}`, drawn.left(true))).open(), "01");
+});
+
+await check("names inside the report stand for no property the kit reads: not of a form, not of the document", async () => {
+  // As a browser does it: form.setAttribute is then the field of that name, document.body the image of that name. By hand, as above.
+  const field = (names) => names.map((name) => `<input name="${name}">`).join("");
+  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect", "classList", "className", "textContent"];
+  const ofDocument = ["body", "documentElement", "title", "readyState", "activeElement", "styleSheets", "querySelectorAll", "getElementById", "getElementsByName", "createElement", "createElementNS", "createTextNode", "createDocumentFragment", "createTreeWalker", "addEventListener"];
+  const clobber = (win) => {
+    const doc = win.document;
+    for (const form of doc.querySelectorAll("form")) for (const input of form.querySelectorAll("input")) Object.defineProperty(form, input.getAttribute("name"), { value: input });
+    const image = doc.createElement("img");
+    win.Element.prototype.scrollIntoView = function () { win.seen = win.Element.prototype.getAttribute.call(this, "name"); };
+    for (const name of ofDocument) Object.defineProperty(doc, name, { configurable: true, value: image });
+    win.Element.prototype.getBoundingClientRect = () => ({ height: 120, bottom: 120 }); // jsdom lays nothing out
+  };
+  const report = `<dodd-header title="T" status="ok">A lede.</dodd-header><dodd-header title="F">With <form>${field(ofForm)}a form</form></dodd-header><dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+    <dodd-steps><form data-state="done">${field(ofForm)}<b>step</b></form></dodd-steps><form name="place">${field(ofForm)}[[/tasks|in a form]]</form>
+    <form data-dodd-link="/review" id="raw">${field(ofForm)}</form><a id="to" href="#place">to the place</a>`;
+  const { win, messages } = await frame(report, { before: clobber });
+  const all = (selector) => [...win.Document.prototype.querySelectorAll.call(win.document, selector)];
+  const get = (node, name) => win.Element.prototype.getAttribute.call(node, name);
+  assert.deepEqual(all(".dk-lede").map((p) => p.textContent), ["A lede.", "With a form"]);
+  assert.deepEqual(all(".dk-title").map((title) => title.textContent), ["T", "F"]);
+  assert.deepEqual(all("form[data-tab]").map((panel) => [get(panel, "role"), get(panel, "hidden") !== null]), [["tabpanel", false], ["tabpanel", true]]);
+  assert.deepEqual(all(".dk-step-body b").map((b) => b.textContent), ["step"]);
+  assert.deepEqual(all("a.dk-link").map((a) => a.textContent), ["in a tab", "in a form"]);
+  assert.deepEqual([get(all("#raw")[0], "role"), get(all("#raw")[0], "tabindex")], ["link", "0"]);
+  for (const link of [...all("a.dk-link"), ...all("#raw"), ...all("#to")]) link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await tick();
+  assert.deepEqual(messages.filter((m) => m.type === "navigate").map((m) => m.href), ["/missions", "/tasks", "/review"]);
+  assert.equal(win.seen, "place");
+  assert.equal(messages.filter((m) => m.type === "ready").length, 1);
+  assert.equal(messages.some((m) => m.type === "resize"), true, "and it says how tall it is");
+});
+
+await check("folds: at most 200 are said, an app says none, and what is handed over in another form changes nothing", async () => {
+  const many = Array.from({ length: 250 }, (_, i) => fold(`Fold ${i}`, "x", " open")).join("");
+  const first = await folding(many);
+  await first.press(...Array.from({ length: 250 }, (_, i) => i));
+  assert.equal(first.said().at(-1).folds.length, 200);
+  const next = await folding(many, first.left(true));
+  assert.equal(next.open(), "0".repeat(200) + "1".repeat(50));
+  const app = await frame(fold("Details"), { app: true });
+  app.doc.querySelector("summary").click();
+  await tick();
+  assert.equal(app.messages.filter((m) => m.type === "folds").length, 0);
+  for (const left of [{ folds: "all" }, { folds: [null, "x", {}, [1]] }, {}]) assert.equal((await folding(month, left)).open(), "00001", JSON.stringify(left));
 });
 
 console.log(`view-kit selftest: ${passed} checks passed`);

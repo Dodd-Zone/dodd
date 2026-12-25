@@ -52,7 +52,7 @@ for (const p of [
   'ops/scripts/train.mjs', 'ops/scripts/state-backup.mjs', 'ops/scripts/leak-scan.mjs', 'ops/scripts/lib/leak-rules.mjs', 'ops/scripts/activation.mjs',
   'ops/scripts/lib/service-supervisor.mjs', 'ops/scripts/stop-running.mjs', 'ops/scripts/lib/launch-port.mjs', 'ops/scripts/migrate.mjs', 'ops/scripts/lib/migrations.mjs',
   'ops/scripts/claude-sync.mjs', 'ops/scripts/move-content.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/lib/release-flow.mjs',
-  'packages/core-lib/src/state-backup.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/fs-atomic.ts', 'packages/core-lib/src/redact-local.mjs',
+  'packages/core-lib/src/state-backup.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/redact-local.mjs',
   'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/outward-action.mjs', 'packages/tasks/src/write-lock.ts', 'packages/tasks/src/private-store.ts',
   'packages/tasks/src/installed-grants.ts', 'packages/core-lib/src/pack-gate.mjs', 'packages/core-lib/src/windows-process-tree.ts',
   'apps/control-plane/middleware.ts', 'apps/control-plane/lib/csp.ts', 'apps/control-plane/lib/dashboard-request.ts', 'apps/control-plane/lib/project-access.ts',
@@ -67,7 +67,7 @@ for (const [concern, words] of Object.entries(T1_TOKENS)) {
   for (const w of words) check(`T1 token ${concern}/${w}`, tierOf(`packages/x/src/${w}-thing.mjs`) === 'T1', classifyPath(`packages/x/src/${w}-thing.mjs`));
 }
 for (const w of WEAK_TOKENS) check(`T1 weak token ${w} in a library`, tierOf(`packages/x/src/${w}-thing.mjs`) === 'T1');
-for (const p of ['apps/control-plane/lib/inbox-notes.ts', 'apps/control-plane/lib/attention-actions.ts', 'apps/control-plane/lib/decision-claims.ts', 'packages/tasks/src/schema.ts', 'packages/lessons/src/names.mjs', 'packages/roadmaps/src/store.ts', 'packages/core-lib/src/actions.ts', 'apps/control-plane/app/api/health/route.ts', 'apps/control-plane/app/api/tasks/[id]/route.ts']) check(`T1 data or API layer: ${p}`, tierOf(p) === 'T1', classifyPath(p));
+for (const p of ['apps/control-plane/lib/inbox-notes.ts', 'apps/control-plane/lib/project-app-actions.ts', 'apps/control-plane/lib/decision-claims.ts', 'packages/tasks/src/schema.ts', 'packages/lessons/src/names.mjs', 'packages/roadmaps/src/store.ts', 'packages/core-lib/src/actions.ts', 'apps/control-plane/app/api/health/route.ts', 'apps/control-plane/app/api/tasks/[id]/route.ts']) check(`T1 data or API layer: ${p}`, tierOf(p) === 'T1', classifyPath(p));
 // ... but the dashboard's own views are not writes: an Inbox page is a page
 for (const p of ['apps/control-plane/components/inbox/InboxView.tsx', 'apps/control-plane/components/tasks/TaskActions.tsx', 'apps/control-plane/app/inbox/page.tsx', 'apps/control-plane/app/decisions/loading.tsx']) check(`T2 dashboard view: ${p}`, tierOf(p) === 'T2', classifyPath(p));
 check('a strong token still counts in a dashboard page', tierOf('apps/control-plane/app/review/activation/page.tsx') === 'T1');

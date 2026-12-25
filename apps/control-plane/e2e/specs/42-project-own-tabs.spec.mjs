@@ -14,8 +14,8 @@ import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, r
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually, settle } from "../lib/page.mjs";
-import { flow } from "../lib/spec.mjs";
+import { eventually, inTime, settle, visit } from "../lib/page.mjs";
+import { VIEWPORTS, flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
 const ws = path.join(root, "ws");
@@ -51,8 +51,7 @@ const dialog = (page) => page.getByRole("dialog");
  * gets no presses (pull request 425): the page gets the press, wakes the frame on it, and the owner presses again. So does the test, once, and
  * says so in the log. A second one in the same test is red, and so is a press that did nothing and that the page did not get.
  */
-const presser = (page) => {
-  let lost = 0;
+const presser = (page, count = { lost: 0 }) => {
   return async (target, took, what) => {
     await page.evaluate(() => {
       if (window.pageGot === undefined) window.addEventListener("pointerdown", (e) => { if (e.target instanceof HTMLIFrameElement) window.pageGot = true; }, true);
@@ -65,7 +64,7 @@ const presser = (page) => {
       return "page";
     });
     if (got === "document") return;
-    assert.equal(++lost, 1, `${what}: a second press of this test was lost`);
+    assert.equal(++count.lost, 1, `${what}: a second press of this test was lost`);
     console.log(`lost press: the page got it in place of the document (${what}); pressed once more`);
     await page.waitForTimeout(250); // longer than the frame is woken and rests
     await target.click();
@@ -153,8 +152,79 @@ flow("own.report", { server: "empty" }, async ({ page, phone, go, shot }) => {
 
 const fold = "<details><summary>More</summary><div style='height:1800px'></div></details>";
 const text = (high) => `<div style='height:${high}px'></div>`;
+/**
+ * The tests that have tabs of their own in the manifest now, by name. A test has its own files and its own count: one that ran into its time
+ * limit goes on, and must not take the tabs or the files of the next one.
+ */
+const standing = new Map();
+const standingTabs = () => put(MANIFEST, manifestWith() + [...standing.values()].flatMap((test) => test.tabs).map((it) => `    - {id: ${it.tab}, label: ${it.label}, path: ${it.path}}\n`).join(""));
+/** What a red case says of itself: its name, what the browser said on its page, and a picture of that page. */
+const redCase = async (lane, what, error) => {
+  const dir = process.env.E2E_OUT;
+  if (dir) {
+    fs.mkdirSync(dir, { recursive: true });
+    await lane.page.screenshot({ path: path.join(dir, `${what.replace(/[^A-Za-z0-9]+/g, "-")}-failed.png`) }).catch(() => {});
+  }
+  const said = lane.errors.length ? `\n  browser of this page: ${lane.errors.slice(0, 4).join(" | ")}` : "";
+  return new Error(`${what}: ${error.message}${said}`, { cause: error });
+};
+/**
+ * Cases that have nothing to do with each other run side by side, so their waits pass at the same time: `count` pages, each with a tab and a
+ * report of its own. `see` gets `each(cases)`, in which every page takes the next case that is left, and the list `notRun`, for the names of
+ * cases that can't be run because one before them was red. A case is its name and what it does on a page; the first page is the test's own.
+ * A red case stops no other: all that were red are thrown together at the end. Every page is in a browser context of its own: a dashboard page keeps a connection open for
+ * its news, and one context has only six.
+ */
+const sideBySide = async ({ ctx, page, kind }, name, count, see) => {
+  const tabs = (of) => Array.from({ length: count }, (_, i) => ({ tab: `${name}-${of}-${i + 1}`, label: `${of[0]}${i + 1}`, path: `reports/${name}-${of}-${i + 1}.html` }));
+  const file = (lane) => `content/projects/atlas/${lane.path}`;
+  const lanes = tabs(kind).map((lane) => ({ ...lane, file: file(lane), errors: [] }));
+  // The two sizes of a test run at once: the first to come puts the tabs of both there, and the last to end takes them away.
+  let test = standing.get(name);
+  if (!test) {
+    standing.set(name, test = { sizes: 0, tabs: ["phone", "desktop"].flatMap(tabs) });
+    for (const lane of test.tabs) put(file(lane), report("A case"));
+    standingTabs();
+  }
+  test.sizes++;
+  try {
+    for (const [i, lane] of lanes.entries()) {
+      lane.page = i ? await (await ctx.browser().newContext({ ...VIEWPORTS[kind], colorScheme: "dark" })).newPage() : page;
+      lane.page.setDefaultTimeout(15_000);
+      lane.page.setDefaultNavigationTimeout(45_000);
+      lane.page.on("pageerror", (e) => lane.errors.push(`pageerror: ${String(e.message).slice(0, 200)}`));
+      lane.page.on("console", (m) => { if (m.type() === "error") lane.errors.push(`console: ${m.text().slice(0, 200)}`); });
+    }
+    const red = [], notRun = [];
+    const each = async (cases) => {
+      let next = 0;
+      await Promise.all(lanes.map(async (lane) => {
+        while (next < cases.length) {
+          const [what, run] = cases[next++];
+          lane.errors.length = 0;
+          try {
+            await run(lane);
+          } catch (error) {
+            red.push(await redCase(lane, `own.${name} ${kind}, ${what}`, error));
+            await lane.page.setViewportSize(VIEWPORTS[kind].viewport).catch(() => {}); // it may have ended with its window taller
+          }
+        }
+      }));
+    };
+    await see(each, notRun);
+    if (red.length) throw new AggregateError(red, [`${red.length} red:`, ...red.map((error) => error.message), ...notRun.map((what) => `not run: ${what}`)].join("\n"));
+  } finally {
+    // A page that can't be closed must not take the place of what a case said.
+    for (const lane of lanes.slice(1)) await lane.page?.context().close().catch(() => {});
+    if (!--test.sizes) {
+      standing.delete(name);
+      standingTabs();
+      for (const lane of test.tabs) fs.rmSync(path.join(ws, file(lane)));
+    }
+  }
+};
 /** A report with so much in it, and how tall it and its frame are once they rest. */
-const tallness = (page, go) => {
+const tallness = ({ page, file, tab }) => {
   /** It rests, and is the same a second later. */
   const rests = async (name) => {
     let last;
@@ -164,8 +234,8 @@ const tallness = (page, go) => {
     return last;
   };
   const shows = async (name, more) => {
-    put(REPORT, report("How tall it is", more));
-    await go(url("audit"));
+    put(file, report("How tall it is", more));
+    await visit(page, url(tab));
     await heading(page).waitFor();
     return rests(name);
   };
@@ -176,48 +246,63 @@ const tallness = (page, go) => {
   return { rests, shows, opens };
 };
 
-flow("own.height", { server: "empty" }, async ({ page, go }) => {
-  const window = page.viewportSize().height, { rests, shows, opens } = tallness(page, go);
-  const press = presser(page), box = inside(page).locator("#c");
+flow("own.height", { server: "empty", parallel: true }, async ({ ctx, page, kind }) => {
+  const window = page.viewportSize().height, lost = { lost: 0 };
   // As tall as what is in it. A pixel may be empty, and none may scroll.
   const fits = ({ view, body }) => view === body || view === body + 1;
-  const short = await shows("short", fold);
-  assert.ok(fits(short) && short.body < window * 0.7, JSON.stringify(short));
-  assert.ok(Math.abs((await opens("short", true)).view - short.view - 1800) < 8);
-  assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
-  const long = await shows("long", text(4000));
-  assert.ok(fits(long) && long.body > 4000, JSON.stringify(long));
-  const longest = await shows("as long as a long report on a phone", text(47000));
-  assert.ok(fits(longest) && longest.body > 47000, JSON.stringify(longest));
-  assert.equal((await shows("placed against the window", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>")).view, 1500);
-  for (const time of [".1s", ".2s", ".5s"]) {
-    const first = await shows(`moves ${time}`, `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'>${text(1800)}</div>`);
-    await press(box, () => box.isChecked(), `moves ${time}, opening`);
-    const open = await rests(`moves ${time}, open`);
-    assert.ok(fits(open) && open.view > 1800, JSON.stringify(open));
-    await press(box, async () => !(await box.isChecked()), `moves ${time}, closing`);
-    assert.ok(Math.abs((await rests(`moves ${time}, closed`)).view - first.view) <= 1);
-  }
-  assert.ok(fits(await shows("a rule that nothing uses", `<style>.modal{position:fixed;height:100vh}</style>${text(1600)}`)));
-  await shows("a fold, again and again", fold);
-  for (let n = 0; n < 14; n++) await inside(page).locator("details").evaluate((e, now) => { e.open = now; }, n % 2 === 0);
-  assert.equal((await rests("folded fourteen times")).view, short.view);
-  // The reader keeps the place when something above or below it closes or is filtered away.
   const table = `<dodd-table filter='Filter payouts'><table><thead><tr><th>Payout</th></tr></thead><tbody>${Array.from({ length: 80 }, (_, i) => `<tr><td>Payout ${i}</td></tr>`).join("")}</tbody></table></dodd-table>`;
-  await shows("a filter in a long report", text(2500) + table + text(600));
-  const filter = inside(page).getByRole("searchbox").or(inside(page).getByPlaceholder("Filter payouts")).first();
-  const stays = async (name, what, act) => {
+  // The reader keeps the place when something above or below it closes or is filtered away.
+  const stays = async (rests, name, what, act) => {
     await what.scrollIntoViewIfNeeded();
     const top = async () => Math.round((await what.boundingBox()).y), was = await top();
     await act();
     await rests(name);
     assert.ok(Math.abs(await top() - was) < 8, `${name}: it stood at ${was} and is at ${await top()}`);
   };
-  await stays("filtered", filter, () => filter.pressSequentially("Payout 7"));
-  await shows("a fold in a long report", text(2500) + fold + text(600));
-  const summary = inside(page).locator("summary");
-  await stays("opened", summary, () => summary.press("Enter"));
-  await stays("closed", summary, () => summary.press("Enter"));
+  await sideBySide({ ctx, page, kind }, "height", 6, (each) => each([
+    ["short, and folded again and again", async (lane) => {
+      const { shows, opens, rests } = tallness(lane);
+      const short = await shows("short", fold);
+      assert.ok(fits(short) && short.body < window * 0.7, JSON.stringify(short));
+      assert.ok(Math.abs((await opens("short", true)).view - short.view - 1800) < 8);
+      assert.ok(Math.abs((await opens("short", false)).view - short.view) <= 1);
+      await shows("a fold, again and again", fold);
+      for (let n = 0; n < 14; n++) await inside(lane.page).locator("details").evaluate((e, now) => { e.open = now; }, n % 2 === 0);
+      assert.equal((await rests("folded fourteen times")).view, short.view);
+    }],
+    ...[".1s", ".2s", ".5s"].map((time) => [`moves ${time}`, async (lane) => {
+      const { shows, rests } = tallness(lane), press = presser(lane.page, lost), box = inside(lane.page).locator("#c");
+      const first = await shows(`moves ${time}`, `<style>#b{max-height:0;overflow:hidden;transition:max-height ${time} linear}#c:checked~#b{max-height:1800px}</style><input type='checkbox' id='c'><div id='b'>${text(1800)}</div>`);
+      await press(box, () => box.isChecked(), `moves ${time}, opening`);
+      const open = await rests(`moves ${time}, open`);
+      assert.ok(fits(open) && open.view > 1800, JSON.stringify(open));
+      await press(box, async () => !(await box.isChecked()), `moves ${time}, closing`);
+      assert.ok(Math.abs((await rests(`moves ${time}, closed`)).view - first.view) <= 1);
+    }]),
+    ["long", async (lane) => {
+      const long = await tallness(lane).shows("long", text(4000));
+      assert.ok(fits(long) && long.body > 4000, JSON.stringify(long));
+    }],
+    ["as long as a long report on a phone", async (lane) => {
+      const longest = await tallness(lane).shows("as long as a long report on a phone", text(47000));
+      assert.ok(fits(longest) && longest.body > 47000, JSON.stringify(longest));
+    }],
+    ["placed against the window", async (lane) => assert.equal((await tallness(lane).shows("placed against the window", "<div style='position:absolute;top:0;height:1500px;width:9px'></div>")).view, 1500)],
+    ["a rule that nothing uses", async (lane) => assert.ok(fits(await tallness(lane).shows("a rule that nothing uses", `<style>.modal{position:fixed;height:100vh}</style>${text(1600)}`)))],
+    ["a filter in a long report", async (lane) => {
+      const { shows, rests } = tallness(lane);
+      await shows("a filter in a long report", text(2500) + table + text(600));
+      const filter = inside(lane.page).getByRole("searchbox").or(inside(lane.page).getByPlaceholder("Filter payouts")).first();
+      await stays(rests, "filtered", filter, () => filter.pressSequentially("Payout 7"));
+    }],
+    ["a fold in a long report", async (lane) => {
+      const { shows, rests } = tallness(lane);
+      await shows("a fold in a long report", text(2500) + fold + text(600));
+      const summary = inside(lane.page).locator("summary");
+      await stays(rests, "opened", summary, () => summary.press("Enter"));
+      await stays(rests, "closed", summary, () => summary.press("Enter"));
+    }],
+  ]));
 });
 
 // A reader far down a long report stays there when the newer version takes its place. The line about it stays in sight.
@@ -271,71 +356,95 @@ flow("own.place", { server: "empty" }, async ({ page, go }) => {
   await kept("after Reload");
 });
 
-flow("own.window", { server: "empty" }, async ({ page, go, shot }) => {
-  const window = page.viewportSize().height, { rests, shows, opens } = tallness(page, go);
+flow("own.window", { server: "empty", parallel: true }, async ({ ctx, page, kind, shot }) => {
+  const window = page.viewportSize().height;
   // It uses its window, by a style: a window's height, so the bar over it stays in sight, and it follows the window. What is longer scrolls inside.
   const size = page.viewportSize();
-  let given;
-  for (const [name, more] of [
-    ["min-height: 100vh", "<div style='min-height:100vh'></div>"],
-    ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
-    ["60vh and more", "<div style='height:60vh'></div>" + text(1600)],
-    ["one that moves after its window", `<style>main{min-height:100vh;transition:all .3s}</style>${text(1600)}`],
-    ["a padding of the window's height", "<div style='padding-top:100vh'>x</div>"],
-    ["a bar at the foot of the window", `<div style='position:fixed;bottom:0'>Total</div>${text(1600)}`],
-    ["placed at the foot of the window", `<div style='position:absolute;bottom:0'>Total</div>${text(1600)}`],
-    ["fixed", `<div style='position:fixed;inset:0;overflow:auto'>${text(2000)}</div>`],
-    ["height: 100%", `<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'>${text(2000)}</div>`],
-  ]) {
-    const { view } = await shows(name, more);
-    assert.ok(view < window && view > window * 0.6, `${name}: ${view} of ${window}`);
-    assert.equal(view, given ??= view, name);
-    if (!["min-height: 100vh", "fixed", "height: 100%"].includes(name)) continue;
-    await page.setViewportSize({ ...size, height: size.height + 200 });
-    assert.equal((await rests(`${name}, a taller window`)).view, view + 200, name);
-    await page.setViewportSize(size);
-    assert.equal((await rests(`${name}, the window as before`)).view, view, name);
-  }
-  // Its frame stays the same when something in it opens and closes.
-  for (const [name, more] of [
-    ["min-height on the body", `<style>body{min-height:100vh}</style>${fold}`],
-    ["height: 100% on the body", `<style>html,body{height:100%}</style>${fold}`],
-    ["min-height on a part", `<div style='min-height:100vh'>${fold}</div>`],
-    ["min-height on a long part", `<div style='min-height:100vh'>${text(1600)}${fold}</div>`],
-    ["something at its lower end", `<style>main{display:flex;flex-direction:column;min-height:100vh}footer{margin-top:auto}</style>${fold}<footer>End</footer>`],
-  ]) {
-    for (const { view } of [await shows(name, more), await opens(name, true), await opens(name, false)]) assert.equal(view, given, name);
-  }
-  const before = await shows("a rule that matches later", `<style>details[open] div{min-height:100vh}</style>${fold}`);
-  assert.ok(before.view < given, `${before.view} at first`);
-  assert.equal((await opens("a rule that matches later", true)).view, given);
-  assert.equal((await opens("a rule that matches later", false)).view, given, "it stays as it is");
-  await shows("as tall as its window", "<div style='min-height:100vh'></div>");
-  await shot("as-tall-as-its-window");
+  // The height that the first case to be done got, and which case that was: all others have to get the same.
+  let given, from;
+  await sideBySide({ ctx, page, kind }, "window", 6, async (each, notRun) => {
+    await each([
+      ["min-height: 100vh", "<div style='min-height:100vh'></div>"],
+      ["100vh and more", "<div style='height:100vh'></div>" + text(1600)],
+      ["60vh and more", "<div style='height:60vh'></div>" + text(1600)],
+      ["one that moves after its window", `<style>main{min-height:100vh;transition:all .3s}</style>${text(1600)}`],
+      ["a padding of the window's height", "<div style='padding-top:100vh'>x</div>"],
+      ["a bar at the foot of the window", `<div style='position:fixed;bottom:0'>Total</div>${text(1600)}`],
+      ["placed at the foot of the window", `<div style='position:absolute;bottom:0'>Total</div>${text(1600)}`],
+      ["fixed", `<div style='position:fixed;inset:0;overflow:auto'>${text(2000)}</div>`],
+      ["height: 100%", `<style>html,body,main,#desk{height:100%}body{padding:0}#desk{overflow:auto}</style><div id='desk'>${text(2000)}</div>`],
+    ].map(([name, more]) => [name, async (lane) => {
+      const { rests, shows } = tallness(lane);
+      const { view } = await shows(name, more);
+      assert.ok(view < window && view > window * 0.6, `${name}: ${view} of ${window}`);
+      if (given === undefined) [given, from] = [view, name];
+      assert.equal(view, given, `${name}, against what "${from}" got`);
+      if (!["min-height: 100vh", "fixed", "height: 100%"].includes(name)) return;
+      await lane.page.setViewportSize({ ...size, height: size.height + 200 });
+      assert.equal((await rests(`${name}, a taller window`)).view, view + 200, name);
+      await lane.page.setViewportSize(size);
+      assert.equal((await rests(`${name}, the window as before`)).view, view, name);
+    }]));
+    // Its frame stays the same when something in it opens and closes.
+    const opening = [
+      ...[
+        ["min-height on the body", `<style>body{min-height:100vh}</style>${fold}`],
+        ["height: 100% on the body", `<style>html,body{height:100%}</style>${fold}`],
+        ["min-height on a part", `<div style='min-height:100vh'>${fold}</div>`],
+        ["min-height on a long part", `<div style='min-height:100vh'>${text(1600)}${fold}</div>`],
+        ["something at its lower end", `<style>main{display:flex;flex-direction:column;min-height:100vh}footer{margin-top:auto}</style>${fold}<footer>End</footer>`],
+      ].map(([name, more]) => [name, async (lane) => {
+        const { shows, opens } = tallness(lane);
+        for (const { view } of [await shows(name, more), await opens(name, true), await opens(name, false)]) assert.equal(view, given, `${name}, against what "${from}" got`);
+      }]),
+      ["a rule that matches later", async (lane) => {
+        const { shows, opens } = tallness(lane);
+        const before = await shows("a rule that matches later", `<style>details[open] div{min-height:100vh}</style>${fold}`);
+        assert.ok(before.view < given, `${before.view} at first, against what "${from}" got`);
+        assert.equal((await opens("a rule that matches later", true)).view, given, `open, against what "${from}" got`);
+        assert.equal((await opens("a rule that matches later", false)).view, given, `it stays as it is, against what "${from}" got`);
+      }],
+    ];
+    // They are held against the height that the first ones got. Where none got one, there is nothing to hold them against.
+    if (given === undefined) notRun.push(...opening.map(([name]) => name));
+    else await each(opening);
+    // The one case of its list: it runs on the first page, which `shot` takes.
+    await each([["as tall as its window", async (lane) => {
+      await tallness(lane).shows("as tall as its window", "<div style='min-height:100vh'></div>");
+      await shot("as-tall-as-its-window");
+    }]]);
+  });
 });
 
 // A use of the window that no plain rule tells, or a height that never rests, ends at the window's height too, and stays there.
-flow("own.net", { server: "empty" }, async ({ page, go }) => {
-  const { shows } = tallness(page, go);
-  const { view: given } = await shows("min-height: 100vh", "<div style='min-height:100vh'></div>");
-  for (const [name, more] of [
-    ["a picture's attribute", "<svg width='9' height='100vh'></svg>"],
-    ["a picture's attribute, and a long text", `<svg width='9' height='60vh'></svg>${text(1600)}`],
-    ["a rule inside a rule", "<style>.hero{color:red;&.tall{min-height:100vh}}</style><div class='hero tall'>x</div>"],
-    ["a part inside a rule", "<style>.page{color:red;> .hero{min-height:100vh}}</style><div class='page'><div class='hero'>x</div></div>"],
-    ["a padding with a name in it", "<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>"],
-    ["100cqh", "<div style='min-height:100cqh'>x</div>"],
-    ["a padding with a name in it, and a long text", `<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>${text(1600)}`],
-    ["a movement without end", "<style>@keyframes glide{to{padding-top:300px}}.glide{animation:glide 1.3s infinite alternate}</style><div class='glide'>x</div>"],
-    ["taller than any frame", text(105000)],
-  ]) {
-    put(REPORT, report("What the styles don't tell", more));
-    await go(url("audit"));
-    await heading(page).waitFor();
-    await eventually(async () => assert.equal((await heights(page)).view, given, name));
-    await page.waitForTimeout(3000);
-    assert.equal((await heights(page)).view, given, `${name}, 3 seconds later`);
-  }
+flow("own.net", { server: "empty", parallel: true }, async ({ ctx, page, kind }) => {
+  // Each takes the net's 2 seconds and 3 more, so all of them are open at once.
+  await sideBySide({ ctx, page, kind }, "net", 9, async (each, notRun) => {
+    let given;
+    await each([["min-height: 100vh", async (lane) => {
+      ({ view: given } = await tallness(lane).shows("min-height: 100vh", "<div style='min-height:100vh'></div>"));
+    }]]);
+    const cases = [
+      ["a picture's attribute", "<svg width='9' height='100vh'></svg>"],
+      ["a picture's attribute, and a long text", `<svg width='9' height='60vh'></svg>${text(1600)}`],
+      ["a rule inside a rule", "<style>.hero{color:red;&.tall{min-height:100vh}}</style><div class='hero tall'>x</div>"],
+      ["a part inside a rule", "<style>.page{color:red;> .hero{min-height:100vh}}</style><div class='page'><div class='hero'>x</div></div>"],
+      ["a padding with a name in it", "<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>"],
+      ["100cqh", "<div style='min-height:100cqh'>x</div>"],
+      ["a padding with a name in it, and a long text", `<style>.pad{--h:9px;padding:calc(50vh - var(--h)) 0}</style><div class='pad'>x</div>${text(1600)}`],
+      ["a movement without end", "<style>@keyframes glide{to{padding-top:300px}}.glide{animation:glide 1.3s infinite alternate}</style><div class='glide'>x</div>"],
+      ["taller than any frame", text(105000)],
+    ].map(([name, more]) => [name, async ({ page, file, tab }) => {
+      put(file, report("What the styles don't tell", more));
+      await visit(page, url(tab));
+      await heading(page).waitFor();
+      await eventually(async () => assert.equal((await heights(page)).view, given, name));
+      await page.waitForTimeout(3000);
+      assert.equal((await heights(page)).view, given, `${name}, 3 seconds later`);
+    }]);
+    if (given === undefined) notRun.push(...cases.map(([name]) => name));
+    else await each(cases);
+  });
 });
 
 // A link in a report to another tab does what the tab strip does; one to another page adds an entry.
@@ -378,16 +487,9 @@ flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) =>
   // The frame grew with the fold. A press within a few hundredths of a second of that can still go to the page (counted: none from 50 ms on).
   await eventually(async () => assert.ok((await heights(page)).view > 4000, "the frame has grown"));
   await page.waitForTimeout(200);
-  // On a failure: whether the report got the press says whose fault it is.
-  await inside(page).locator("html").evaluate((e) => e.addEventListener("click", () => { e.dataset.pressed = "yes"; }, true));
-  await press("Missions by address");
-  await page.waitForURL(`${dashboard.base}/missions`).catch(async (error) => {
-    const side = await inside(page).locator("html").getAttribute("data-pressed", { timeout: 1000 }).then(
-      (got) => (got ? "the report got the press and the dashboard did not follow it" : "the report did not get the press"),
-      () => `the report is gone, the page is at ${page.url()}`,
-    );
-    throw new Error(`${side}: ${error.message}`, { cause: error });
-  });
+  // The press that moves the page up by the whole fold: as every press that must get in, it allows the frame that got none (see presser).
+  const followed = () => page.waitForURL(`${dashboard.base}/missions`, { timeout: 20_000 }).then(() => true, () => false);
+  await presser(page)({ click: () => press("Missions by address") }, followed, "Missions by address");
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
@@ -425,7 +527,7 @@ flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
     await route.continue();
   });
   await page.getByRole("button", { name: "Reload" }).click();
-  await asked;
+  await inTime("own.report-version: Reload was pressed and the browser asked for no new document", asked, 15_000);
   await eventually(async () => assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0));
   put(REPORT, report("Payments audit, final"));
   release();
@@ -919,4 +1021,52 @@ flow("own.links-presses", desktop, async ({ page, go }) => {
   await go(url("audit"));
   await inside(page).locator("#mission").click();
   await page.waitForURL("**/missions");
+});
+
+// The page reads by itself after a change. A press on Reload in that time is a press: the reader gets the new frame.
+flow("own.reload-while-reading", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  let arrived, release;
+  const asked = new Promise((r) => { arrived = r; }), held = new Promise((r) => { release = r; });
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) {
+      arrived();
+      await held;
+    }
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await asked;
+  await page.waitForTimeout(500); // the reading is on its way
+  assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0, "a reading of the page's own makes nothing busy");
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
+  release();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
+});
+
+// Each press first asks who answers. Where that takes long and the page's own reading ends meanwhile, the button is busy for the press's reading.
+flow("own.reload-slow-answer", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  const readings = [];
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) await new Promise((read) => readings.push(read));
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await eventually(() => assert.equal(readings.length, 1));
+  await page.route("**/api/health?scope=web*", async (route) => {
+    await page.waitForTimeout(1500);
+    await route.fallback();
+  });
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  readings[0](); // the page's own reading ends before the answer is there
+  await eventually(() => assert.equal(readings.length, 2));
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
+  readings[1]();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
 });

@@ -84,6 +84,8 @@ test("Overview", async () => {
     ["failing jobs that aren't known", { failing: failing(null) }, /unavailable: Jobs/],
     ["failing jobs known in part", { failing: failing(0, { partial: true }) }, /unavailable: Jobs/],
     ["a scheduler that is off", { health: { ...QUIET.health, jobs: { ...calm!, idle: "off" } } }, /stale: Jobs · 2 of 2 ok in 24h · scheduler is off/],
+    ["a job that failed and runs again", { health: { ...QUIET.health, jobs: { ...calm!, trouble: [{ ...weekly, now: "running" }] } } }, /stale: Jobs · 2 of 2 ok in 24h.*stale: Weekly report · failed, runs again now.*13 Dec 08:00/],
+    ["a job that failed and was switched off", { health: { ...QUIET.health, jobs: { ...calm!, trouble: [{ ...weekly, now: "off" }] } } }, /stale: Weekly report · failed, is switched off now/],
     ["paused jobs", { health: { ...QUIET.health, jobs: { ...calm!, idle: "paused" } } }, /stale: Jobs.*all jobs are paused/],
     ["a pack that can't be read", { health: { ...QUIET.health, packs: { ...packs!, partial: true } } }, /stale: Packs · 1 current, not all can be read/],
     ["only packs that can't be read", { health: { ...QUIET.health, packs: { names: [], behind: null, partial: true } } }, /unavailable: Packs/],
@@ -99,6 +101,11 @@ test("Overview", async () => {
   assert.match(draw({ projects: { rows: [], more: 0, quiet: 1, unsure: false } }).text("projects"), /No project needs attention.* 1 project\b/);
   assert.match(draw({ projects: { rows: [row], more: 2, quiet: 3, unsure: false } }).text("projects"), /and 2 more with work waiting, and 3 quieter projects/);
   assert.match(draw({ missing: { coming: [{ name: "Tasks", reason: "Damaged" }] } }).text("coming"), /Nothing is known to be due in the next 7 days/);
+
+  // In one column the rest waits behind a button, so a dated step after the 20th row can be reached.
+  const comes = (n: number) => draw({ coming: Array.from({ length: n }, (_, i) => ({ id: String(i), date: "2026-12-16", key: null, title: `Step ${i}`, owner: null, status: { is: "todo", label: "To do" }, href: "/roadmaps/plan" })) }).html;
+  assert.match(comes(23), /Step 22<[\s\S]*>Show 3 more</);
+  assert.doesNotMatch(comes(20), /Show \d+ more/);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });
@@ -118,10 +125,10 @@ test("Overview", async () => {
     ["a file stands where a folder should be (ENOTDIR)", "the disk is full (ENOSPC)", "the system says ELOOP", "The file is locked", "the system says EACH"], "a message of the file system says what it means, without a path");
   const [kite, lark] = ["kite", "lark"].map((name) => `content/projects/${name}/project.yaml`), fault = "can't be read or has a mistake in it.";
   assert.deepEqual([
-    `Project manifest ${kite} is invalid.`, `Project manifest ${kite} is invalid. Project manifest ${lark} is invalid.`, "Duplicate project key KITE in project manifests.",
+    `Project manifest ${kite} is invalid.`, `Project manifest ${kite} is invalid (line 3). Project manifest ${lark} is invalid.`, "Duplicate project key KITE in project manifests.",
     "Project manifests must be valid, safe version 1 files or legacy Worktrees profiles.", "Something else",
   ].map(projectFileFault), [
-    `${kite} ${fault} Correct the file, then retry.`, `${kite} ${fault} ${lark} ${fault} Correct these files, then retry.`, "Two project files have the key KITE. Give one of them another key, then retry.",
+    `${kite} ${fault} Correct the file, then retry.`, `${kite} can't be read or has a mistake in it (line 3). ${lark} ${fault} Correct these files, then retry.`, "Two project files have the key KITE. Give one of them another key, then retry.",
     "This folder or a file in it can't be read. Check it, then retry.", "Something else",
   ], "each project file by its name, and what to do");
   assert.deepEqual(eachOnce([{ name: "Missions", reason: "bad indentation at line 2, column 1:\n" }, { name: "Missions", reason: "Some rows have no title:" }]), [{ name: "Missions", reason: "bad indentation at line 2, column 1. Some rows have no title" }]);

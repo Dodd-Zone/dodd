@@ -102,6 +102,10 @@ try {
     check('no DODD_GH_ACCOUNTS changes nothing', ghEnvFor(['issue', 'list', '--repo', 'dodd-zone/dodd'], {}, token).GH_TOKEN === undefined);
     check('an explicit GH_TOKEN wins', ghEnvFor(['--repo', 'dodd-zone/dodd'], { ...env, GH_TOKEN: 'mine' }, token).GH_TOKEN === 'mine');
     check('the token is asked for once per account', asked.length === 1, asked.join());
+    resetGhTokens();
+    const answers = ['', 'tok-later'];
+    const again = () => ghEnvFor(['--repo', 'dodd-zone/dodd'], env, () => answers.shift()).GH_TOKEN;
+    check('a lookup that failed once is made again, not remembered as no token', again() === undefined && again() === 'tok-later' && again() === 'tok-later');
     // The Proposals account (modules.dodd-improve.config.ghUser): fails closed. A retired exchange setting is no fallback.
     check('the Proposals account: its own key (trimmed), else null; a leftover exchange ghUser or DODD_EXCHANGE_GH_USER is ignored',
       proposalsGhUser({ modules: { 'dodd-improve': { config: { ghUser: ' cfg-me ' } } } }, {}) === 'cfg-me' && proposalsGhUser({ modules: { 'dodd-improve': { config: {} } } }, {}) === null && proposalsGhUser(undefined, {}) === null &&
@@ -273,11 +277,16 @@ try {
     const uncertain = identify(5678);
     const verified = identify(4244);
     const win = listenerProcesses(38473, { platform: 'win32', run: () => JSON.stringify({ pids: [4244, 4244], processes: [...processes.values()] }) });
-    const unix = listenerProcesses(38473, {
-      platform: 'linux',
+    const mac = listenerProcesses(38473, {
+      platform: 'darwin',
       run: (cmd) => cmd === 'lsof' ? '4244\n' : [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'),
     });
-    for (const [host, data] of [['Windows', win], ['macOS/Linux', unix]]) {
+    // Linux finds the listener without lsof: a call of it fails here.
+    const linux = listenerProcesses(38473, {
+      platform: 'linux', linuxPids: () => [4244],
+      run: (cmd) => { if (cmd !== 'ps') throw new Error(cmd); return [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'); },
+    });
+    for (const [host, data] of [['Windows', win], ['macOS', mac], ['Linux', linux]]) {
       check(`${host} process lookup preserves the listener's ancestry`, identifyListener({
         ...data, record: rec, port: 38473, workspace: sws,
       }).kind === 'staging');
@@ -1711,14 +1720,14 @@ try {
       };
       const bad = await rows({ dp: '>=2.0.0' });
       check('a required dependency outside its range in the plan is a dependency-version problem',
-        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but the plan has 'dp' 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
+        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but after this update 'dp' would be 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
       const good = await rows({ dp: '>=1.0.0' });
       check('a required dependency in range is no problem', good.problems.length === 0 && good.rows.find((r) => r.id === 'mp')?.target === '1.4.0', JSON.stringify(good));
       // A dependency the owner lets stop (--allow-stopped): its dependent would be held too.
       put(dp, 'dodd.pack.yaml', JSON.stringify({ schema: 'dodd.pack/1', id: 'dp', version: '1.0.0', packApi: 1, host: { core: '>=2.0.0' }, contributions: [] }));
       const held = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', allowStopped: ['dp'] });
       check('a required dependency the plan stops is a dependency-version problem for its dependent',
-        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /keeps held \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
+        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /stays held in this update \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
     }
     put(rWs, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  mp: { enabled: false }\n');
     check('a damaged planned pack the owner turned off does not block', blockersNow().blockers?.length === 0, JSON.stringify(blockersNow()));

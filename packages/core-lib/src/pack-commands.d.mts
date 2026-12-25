@@ -17,6 +17,7 @@ export interface PackCommandOptions {
   moduleRoots?: string[] | null;
 }
 export function moduleRootsOf(workspaceRoot: string, coreRoot?: string | null): string[];
+export function moduleRootProblems(workspaceRoot: string): string[];
 export function moduleCandidates(roots: string[]): { name: string; root: string; aliases: string[] }[];
 export function readCoreVersion(coreRoot: string | null | undefined): string | null;
 export function isFileInside(file: string, dir: string): boolean;

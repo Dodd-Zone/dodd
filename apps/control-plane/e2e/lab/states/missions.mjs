@@ -30,7 +30,7 @@ export const P10 = {
     loading: { hold: SECOND, expect: "Loading missions", never: SECOND },
     empty: { write: ({ put }) => put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Avery Lane\n"), expect: "No missions yet" },
     "no-match": { url: "/missions?q=nothing-like-it", expect: ["No missions match these filters", "Clear filters"] },
-    "source-unreadable": { change: ({ put, ws }) => put(RETRIES(ws).slice(ws.length + 1), "phases: ["), expect: ["Some of this page can't be read: content/roadmaps/payments-2027", FIRST] },
+    "source-unreadable": { change: ({ put, ws }) => put(RETRIES(ws).slice(ws.length + 1), "phases: ["), expect: ["Some of this page can't be read: Payments 2027", FIRST] },
     unreadable: { change: ({ block }) => block("content/missions"), expect: ["Missions can't be read", "Retry"], never: "No missions yet" },
     "old-data": { once: true, act: async ({ block, listening }) => { await listening(); block("content/missions"); }, expect: ["Missions can't be read now. These are the ones from before.", SECOND] },
     "unknown-record": { url: "/missions?mission=never-there", expect: "No mission called “never-there”. It may have been renamed or deleted." },

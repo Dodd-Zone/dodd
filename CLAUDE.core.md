@@ -8,7 +8,7 @@ This file holds only what every session needs. **How the platform works** is in 
 
 ## What this is
 
-The workspace is an operational hub, not a code project: **missions** (research and other work, Dodd's own included), **projects** (tracking work in the repos beside the org folder, `../../`) and **ops** (dashboards, scheduled jobs, monitoring). The workspace folder holds `content/` (the markdown data tier), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state) and `.claude/`; the code lives in the core checkout (`DODD_CORE` in `start.bat`) and any org pack.
+The workspace is an operational hub, not a code project: **missions** (research and other work, Dodd's own included), **projects** (tracking work in the repos beside the org folder, `../../`) and **ops** (dashboards, scheduled jobs, monitoring). The workspace folder holds `content/` (the markdown data tier), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state) and `.claude/`; the code lives in the core checkout (`dodd-core` beside the workspace folder, or where the `DODD_CORE` environment variable points) and any org pack.
 
 - **The dashboard** (`start.bat`, http://localhost:38472) is the day-to-day UI and **runs the scheduler**; jobs fire only while it runs.
 - **Whether a job runs** is decided only by `dodd.config.yaml` `jobs.<name>.enabled` (System > Jobs edits it). Every Claude job ships off, because Claude jobs cost tokens.
@@ -39,7 +39,7 @@ Each recurred across many sessions and has a lesson the hooks inject when it app
 Lessons (`content/vault/lessons/<id>/README.md`) are injected by the `dodd` plugin's hooks: the `always` set at session start, prompt matches on each message, tool matches before a tool call (a `guard` lesson asks or refuses). The injected block is reference data: apply it where it fits and open its file for detail. Known issues and tool gotchas (`content/vault/learnings/`) are searchable reference: read the entry a lesson points to.
 
 - **A repeat:** record `recurrence-of: <id>` on the friction signal in the session's `interaction-log.md`.
-- **A new lesson:** propose a `lesson-candidate` there; the user accepts it in Review. Don't write lesson or memory files yourself unless asked; after a hand edit run `node <core>/ops/scripts/lessons.mjs validate`. Detail: `docs/lessons.md`.
+- **A new lesson:** propose a `lesson-candidate` there; the user accepts it in Review. Don't say that it then comes by itself: it reaches agents once it is approved on that machine, and Review shows what is left to do. Don't write lesson or memory files yourself unless asked; after a hand edit run `node <core>/ops/scripts/lessons.mjs validate`. Detail: `docs/lessons.md`.
 
 ## Session logging
 

@@ -791,42 +791,27 @@ test("Remove at the logo leaves the focus on Browse", async () => {
   assert.match(focused()?.textContent ?? "nothing", /^Browse/);
 });
 
-// 16: Back on Android, for the sheet that is not from @dodd/ui, with a list of it inside. In a browser: 18-phone-shell.spec.mjs.
+test("a long title is cut between two characters, never inside one", async () => {
+  const { named } = await import("@/lib/pages/words");
+  assert.equal(named(`${"a".repeat(78)}🙂 and more`), `“${"a".repeat(78)}🙂…”`);
+  assert.equal(named(`${"a".repeat(78)}👩‍🚀 and more`), `“${"a".repeat(78)}👩‍🚀…”`);
+  assert.equal(named("🙂".repeat(80)), `“${"🙂".repeat(80)}”`);
+  assert.equal(named(`${"a".repeat(78)} bcd`), `“${"a".repeat(78)}…”`);
+});
 
-test("Back closes the list that is open, then the sheet it is in, and a panel beside the page not at all", async () => {
-  const { React, h, act, later, open } = await parts;
-  const { Inspector } = await import("@/components/ui/Inspector");
-  const { Select } = await import("@dodd/ui");
-  type Watcher = { oncancel?: (e: Event) => void };
-  const watchers: Watcher[] = [];
-  class CloseWatcher implements Watcher {
-    oncancel?: (e: Event) => void;
-    constructor() { watchers.push(this); }
-    destroy() { watchers.splice(watchers.indexOf(this), 1); }
-  }
-  /** As the browser does it: the one opened last is asked. */
-  const back = () => act(async () => { watchers.at(-1)?.oncancel?.(new page.Event("cancel", { cancelable: true })); await later(); });
-  const Sheet = ({ overlay }: { overlay: boolean }) => {
-    const [shown, setShown] = React.useState(true);
-    return h(Inspector, { title: "Details", open: shown, onClose: () => setShown(false), overlay },
-      h(Select, { "aria-label": "Kind", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }));
-  };
-  Object.assign(globalThis, { CloseWatcher });
-  try {
-    const at = await open();
-    await at.draw(h(Sheet, { overlay: true }));
-    const sheet = () => at.place.querySelector('[role="dialog"]');
-    const lists = () => document.querySelectorAll('[role="listbox"]').length;
-    await press(at.place.querySelector('[aria-haspopup="listbox"]'));
-    assert.equal(lists(), 1);
-    await back();
-    assert.deepEqual([lists(), Boolean(sheet())], [0, true], "the options");
-    await back();
-    assert.deepEqual([sheet(), watchers.length], [null, 0], "the sheet");
-    const beside = await open();
-    await beside.draw(h(Sheet, { overlay: false }));
-    assert.equal(watchers.length, 0, "beside the page there is nothing for Back to close");
-  } finally {
-    Reflect.deleteProperty(globalThis, "CloseWatcher");
-  }
+test("the list of shortcuts: the words beside the switch turn it, and a step in the history closes it", async () => {
+  const { h, act, open } = await parts;
+  const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
+  const { ShortcutsDialog } = await import("@/components/shell/ShortcutsDialog");
+  let shell!: ReturnType<typeof useShellUI>;
+  const Opener = () => { shell = useShellUI(); return null; };
+  const form = await open("/tasks");
+  await form.draw(h(ShellUIProvider, null, h(Opener), h(ShortcutsDialog)));
+  await act(() => shell.openShortcuts());
+  const turned = () => document.querySelector<HTMLInputElement>("#shortcuts [role=switch]")!;
+  assert.equal(turned().checked, true);
+  await act(() => [...document.querySelectorAll<HTMLElement>("#shortcuts label")].find((one) => one.textContent === "Single-key shortcuts")?.click());
+  assert.equal(turned().checked, false);
+  await act(() => { page.history.replaceState(null, "", "/tasks?task=T-1"); page.dispatchEvent(new page.PopStateEvent("popstate")); });
+  assert.equal(document.getElementById("shortcuts"), null);
 });

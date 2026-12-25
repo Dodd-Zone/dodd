@@ -356,16 +356,16 @@ flow("health.first-load-fails", desktop, async ({ page, go }) => {
 });
 
 flow("health.old-addresses", desktop, async ({ page }) => {
-  for (const [old, now] of Object.entries({ "/library/next": "/tasks", "/library/knowledge": "/library/health", "/library/health?tab=next": "/tasks", "/library/health?tab=knowledge": "/library/health", "/library/health?tab=install": "/system?tab=versions" })) {
+  for (const [old, now] of Object.entries({ "/library/next": "/tasks", "/library/knowledge": "/library/health#health-knowledge", "/library/health?tab=next": "/tasks", "/library/health?tab=knowledge": "/library/health#health-knowledge", "/library/health?tab=install": "/system?tab=versions" })) {
     await page.goto(`${dashboard.base}${old}`, { waitUntil: "commit" });
-    await page.waitForURL((u) => u.pathname + u.search === now, { timeout: 20_000 });
+    await page.waitForURL((u) => u.pathname + u.search + u.hash === now, { timeout: 20_000 });
   }
   // The former part "Knowledge": its checks stand in several groups now, and the address leads to the first of them.
   await page.setViewportSize({ width: 1280, height: 320 });
   await page.goto(`${dashboard.base}/library/health#health-knowledge`);
   await row(page, "Lesson problems").waitFor();
   const inView = (title) => row(page, title).evaluate((e) => { const { top, bottom } = e.getBoundingClientRect(); return top >= 0 && bottom <= window.innerHeight; });
-  await eventually(async () => assert.equal(await inView("Lesson problems"), true));
+  await eventually(async () => assert.deepEqual([await inView("Lesson problems"), await focused(page)], [true, "Lesson problems"], "Tab goes on from there"));
   // Only on arrival: a panel that closes leads back to the same address, and the page stays where it is.
   await rows(page).first().scrollIntoViewIfNeeded();
   await openRow(page, "Unread reports older than 7 days");
@@ -380,4 +380,23 @@ flow("health.old-addresses", desktop, async ({ page }) => {
   await eventually(async () => assert.equal(await isOpen(page, "Agents can fix"), false));
   await page.reload();
   await eventually(async () => assert.deepEqual([await isOpen(page, "Agents can fix"), await inView("Lesson problems")], [true, true]));
+  // Back from another page: the focus is not taken there again.
+  await page.locator("a[href='/tasks']:visible").first().click();
+  await page.waitForURL("**/tasks*");
+  await page.goBack();
+  await row(page, "Lesson problems").waitFor();
+  await page.waitForTimeout(500);
+  assert.notEqual(await focused(page), "Lesson problems");
+  // An open check keeps the focus.
+  await page.goto(`${dashboard.base}/library/health?problem=wiki-links#health-knowledge`);
+  await heading(page).filter({ hasText: "Broken wiki-links" }).waitFor();
+  await page.waitForTimeout(500);
+  assert.notEqual(await focused(page), "Lesson problems");
+  // Entered in the open page.
+  await page.goto(`${dashboard.base}/library/health`);
+  await row(page, "Lesson problems").waitFor();
+  await rows(page).first().getByRole("link").focus();
+  await eventually(async () => assert.equal(await inView("Lesson problems"), false));
+  await page.evaluate(() => { window.location.hash = "health-knowledge"; });
+  await eventually(async () => assert.deepEqual([await inView("Lesson problems"), await focused(page)], [true, "Lesson problems"]));
 });

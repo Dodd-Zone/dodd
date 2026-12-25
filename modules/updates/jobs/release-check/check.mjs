@@ -38,7 +38,15 @@ function onBranch(dir, latest) {
   return u ? { unreleased: { ...u, url: compareUrl(dir, u.base, u.branch) }, unreleasedError: null } : { unreleased: null, unreleasedError: `${b.branch} was fetched but cannot be read` };
 }
 
-const repos = [{ kind: "core", name: "dodd-core", dir: CORE }, ...packRepos(WS, yamlLib(CORE)).map((p) => ({ kind: "pack", ...p }))];
+let packs;
+try {
+  packs = packRepos(WS, yamlLib(CORE));
+} catch (e) {
+  // The last check's answer stays: one without the packs would read as "no packs".
+  console.error(`release-check: ${e.message}`);
+  process.exit(1);
+}
+const repos = [{ kind: "core", name: "dodd-core", dir: CORE }, ...packs.map((p) => ({ kind: "pack", ...p }))];
 const results = [];
 for (const r of repos) {
   // A core installed from a release artifact has no tags or branch to fetch: its releases are the
@@ -54,7 +62,7 @@ for (const r of repos) {
 function gitResult(r) {
   const f = fetchTags(r.dir);
   const st = repoState(r.dir, { name: r.name });
-  return { kind: r.kind, name: r.name, source: "git", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: f.ok ? null : f.error, ...onBranch(r.dir, st.latest) };
+  return { kind: r.kind, name: r.name, source: "git", current: st.current, latest: st.latest, newer: st.newer, rejected: st.rejected, atTag: st.atTag, fetchError: !f.ok ? f.error : st.tagsUnread ? "git could not list its release tags" : null, ...onBranch(r.dir, st.latest) };
 }
 
 const out = path.join(stateDirOf(WS), "cache", "updates", "release-check.json");

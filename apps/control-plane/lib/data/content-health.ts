@@ -37,7 +37,7 @@ const STALE_DAYS = 14;
  *  summary.md alone; learnings.md and interaction-log.md are the optional full
  *  log, so their absence is not a gap. A folder with only a local checkpoint.md
  *  (the pre-compaction save) is listed as missing summary.md. */
-const SESSION_FILES = ["summary.md"] as const;
+const SESSION_FILE = "summary.md";
 
 export interface BrokenLink {
   /** Item id of the document holding the link. */
@@ -58,9 +58,8 @@ export interface SessionGap {
   /** The session's parent, as a label: the mission slug (@dodd/lessons/session-roots parentLabel). */
   mission: string;
   session: string;
-  /** Logical id to open: summary.md, else the first document, else the parent README. */
+  /** Logical id to open: the first document, else the parent README. */
   openId: string;
-  missing: string[];
   date: string;
   mtime: number;
 }
@@ -170,15 +169,13 @@ function sessionGaps(): SessionGap[] {
     } catch {
       continue;
     }
-    const missing = SESSION_FILES.filter((f) => !files.includes(f));
-    if (!missing.length) continue;
+    if (files.includes(SESSION_FILE)) continue;
     const prefix = `${s.rel}/`;
-    const first = files.includes("summary.md") ? "summary.md" : files.sort()[0];
+    const first = files.sort()[0];
     rows.push({
       mission: parentLabel(s.parent),
       session: s.name,
       openId: first ? prefix + first : `${s.parent.home}/README.md`,
-      missing: [...missing],
       date: extractDateFromName(s.name),
       mtime,
     });

@@ -1,18 +1,11 @@
-// Self-test: Carbon base components (components/ui) and the phone shell,
-// rendered to static markup. Checks the accessibility wiring each one
+// Self-test: the parts of the shell, rendered to static markup. Checks the accessibility wiring each one
 // promises:
-//   - Button: role classes; a disabled button with a reason shows the reason
-//     as text and points to it with aria-describedby; no reason when enabled;
-//   - Inspector: closed renders nothing; open is a labelled region with its
-//     action surface;
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
 //     owner at the foot; MoreSheet (0069): the destinations that are not tabs, Task settings, Search and Feedback,
 //     installed packs, Task settings, then the counts and owner;
-//   - DestinationTabs: a destination's pages as links, the current one marked;
-//   - kit v0.53: Segmented and FilterChips (a labelled group, aria-pressed buttons or
-//     aria-current links, mono counts).
+//   - DestinationTabs: a destination's pages as links, the current one marked.
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -24,15 +17,10 @@ import { resolveNav } from "../lib/nav";
 // "preserve"), so React must be global before the components load.
 void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
-const { Button } = await import("../components/ui/Button");
-const { Inspector } = await import("../components/ui/Inspector");
 const { PhoneTabs, MoreSheet } = await import("../components/shell/PhoneTabs");
 const { RailNav } = await import("../components/shell/RailNav");
 const { DestinationTabs } = await import("../components/shell/TopBar");
 const { moreDestinations } = await import("../lib/nav");
-const { RunStrip } = await import("../components/ui/Chips");
-const { Segmented, FilterChips } = await import("../components/ui/Segmented");
-
 
 let passed = 0;
 const failed: string[] = [];
@@ -47,38 +35,6 @@ const check = (name: string, fn: () => void) => {
   }
 };
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
-const attr = (markup: string, re: RegExp) => markup.match(re)?.[1];
-
-check("Button: variant classes and type=button by default", () => {
-  const m = html(h(Button, { variant: "primary", size: "lg" }, "Approve and apply"));
-  assert.match(m, /<button[^>]*type="button"/);
-  assert.match(m, /class="c-btn c-btn--primary c-btn--lg"/);
-  assert.doesNotMatch(m, /aria-describedby/);
-});
-
-check("Button: a disabled reason is visible text the button points to", () => {
-  const m = html(h(Button, { variant: "primary", disabled: true, reason: "Too large to show in full" }, "Approve"));
-  const id = attr(m, /aria-describedby="([^"]+)"/);
-  assert.ok(id, "aria-describedby set");
-  assert.match(m, new RegExp(`<span id="${id}" class="c-btn-reason">Too large to show in full</span>`));
-  assert.match(m, /<button[^>]*disabled=""/);
-});
-
-check("Button: no reason shown while enabled", () => {
-  const m = html(h(Button, { reason: "never shown" }, "Save"));
-  assert.doesNotMatch(m, /never shown/);
-});
-
-check("Inspector: closed renders nothing; open is a labelled region with actions", () => {
-  assert.equal(html(h(Inspector, { title: "ATL-138", open: false, onClose: () => {}, children: "x" })), "");
-  const m = html(h(Inspector, { title: "ATL-138", meta: "Atlas · open", open: true, onClose: () => {}, actions: h("button", null, "Save"), children: "detail" }));
-  const labelled = attr(m, /aria-labelledby="([^"]+)"/);
-  // The title can take the focus: Enter on a row of a list leads there.
-  assert.match(m, new RegExp(`<h2 id="${labelled}" tabindex="-1" class="dodd-focus">ATL-138</h2>`));
-  assert.match(m, /role="complementary"/, "beside the list on first render (no modal before the width is known)");
-  assert.match(m, /aria-label="Close"/);
-  assert.match(m, /class="c-inspector-actions"><button>Save<\/button>/);
-});
 
 check("PhoneTabs: five tabs, current destination marked, More opens a dialog", () => {
   const nav = resolveNav().destinations;
@@ -180,6 +136,11 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
   assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);
   assert.deepEqual([...review.matchAll(/data-page="([^"]+)"[^>]*aria-current="page"/g)].map((x) => x[1]), ["history"]);
+  // A count that could not be read says so, as in the menu; one that is on its way says nothing yet.
+  const unread = (more: object) => html(h(DestinationTabs, { nav, address: "/review", badges: { waiting: null }, ...more })).match(/data-page="waiting"[\s\S]*?<\/a>/)![0];
+  assert.match(unread({}), /<span data-part="count" aria-hidden="true">–<\/span><span class="sr-only">count unavailable<\/span>/);
+  assert.match(unread({ badges: { waiting: 0 }, atLeast: "waiting" }), /–/, "nothing found, and a part unread");
+  assert.doesNotMatch(unread({ awaiting: ["waiting"] }), /–|unavailable/);
   assert.equal(html(h(DestinationTabs, { nav, address: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
   // A page that is a `?tab=` of another's address marks its own tab.
   const byQuery = nav.map((d) => (d.id === "system" ? { ...d, children: [...d.children, { ...d.children[0]!, id: "versions", href: "/system?tab=versions", tab: "versions" }] } : d));
@@ -222,31 +183,6 @@ check("every @dodd/ui component that a page draws has its styles in globals.css"
   }
   assert.ok(folder.size > 30, "the components of the package were found");
   assert.deepEqual([...missing], []);
-});
-
-check("RunStrip: a run the busy run lock refused is a skipped tick, not a failure bar", () => {
-  const run = (id: number, status: "success" | "failed" | "skipped", over: Record<string, unknown> = {}) => ({ id, status, outcome: status === "success" ? "completed" : status, cleanupNotVerified: false, degraded: false, trigger: "cron", startedAt: "2026-12-13T07:00:00.000Z", durationMs: 1, costUsd: null, deniedTools: null, ...over });
-  const m = html(h(RunStrip, { runs: [run(1, "success"), run(2, "failed"), run(3, "failed", { outcome: "refused", lockBusy: true })] as never }));
-  assert.deepEqual([...m.matchAll(/data-run="([a-z]+)"/g)].map((x) => x[1]), ["ok", "failed", "skipped"]);
-  assert.match(m, /aria-label="Recent runs, oldest first: ok, failed, skipped"/);
-  assert.match(m, /refused/);
-});
-
-check("Segmented: a labelled group, the current option pressed, mono counts; links mark aria-current", () => {
-  const m = html(h(Segmented, { label: "View", value: "board", options: [{ id: "list", label: "List" }, { id: "board", label: "Board", count: 6 }] }));
-  assert.match(m, /^<div role="group" aria-label="View" class="c-seg">/);
-  assert.match(m, /<button type="button" class="c-seg-item" aria-pressed="false"><span>List<\/span><\/button>/);
-  assert.match(m, /aria-pressed="true"><span>Board<\/span><span class="c-seg-count">6<\/span>/);
-  const l = html(h(Segmented, { label: "Queue", value: "open", options: [{ id: "open", label: "Open", href: "/review" }, { id: "history", label: "History", href: "/review?tab=history" }] }));
-  assert.match(l, /<a class="c-seg-item" aria-current="page" href="\/review">/);
-  assert.doesNotMatch(l, /aria-pressed/);
-});
-
-check("FilterChips: several chips on at once, each with its count", () => {
-  const m = html(h(FilterChips, { label: "Filter tasks", selected: ["p1", "late"], options: [{ id: "p1", label: "P1", count: 2 }, { id: "late", label: "Late", count: 1 }, { id: "mine", label: "Mine", count: 9 }] }));
-  assert.match(m, /^<div role="group" aria-label="Filter tasks" class="c-chips">/);
-  assert.equal((m.match(/aria-pressed="true"/g) ?? []).length, 2);
-  assert.match(m, /class="c-chip" aria-pressed="false"><span>Mine<\/span><span class="c-chip-count">9<\/span>/);
 });
 
 console.log(`\ncomponents selftest: ${passed} passed, ${failed.length} failed`);

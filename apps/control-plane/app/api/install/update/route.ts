@@ -14,6 +14,9 @@
 //      While a job runs that would stop with the dashboard, both an update and a
 //      restart answer 409 with { running }. { stopping: <that running> } is the
 //      owner's yes, and it holds for the job that it names, not for another one.
+// Both take one pack alone: GET ?only=<pack id> answers the plan for it, and POST { only } runs that plan
+//      (update.mjs --only). The core and the other packs stay; the dashboard restarts all the same.
+//      "core" is refused: the core moves together with its packs.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -28,6 +31,7 @@ import { runningJob } from "@/lib/data/running-job";
 import { recordNotStarted } from "@/lib/data/update-history";
 import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
+import { ONE_PACK } from "@/lib/version-rows";
 import { makeLogger } from "@/lib/logger";
 
 const run = promisify(execFile);
@@ -35,9 +39,20 @@ const log = makeLogger("install");
 const UPDATER = path.join(ROOT, "ops", "scripts", "update.mjs");
 const statusFile = path.join(STATE_ROOT, "updates", "status.json");
 
-async function preflight() {
-  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT)], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) });
-  return JSON.parse(stdout) as { plan: { upToDate?: boolean; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
+/** The pack that an update is for, when it is for one alone. Undefined: everything. Null: not a pack id. */
+function onlyPack(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "string" && ONE_PACK.test(value) ? value : null;
+}
+const NOT_A_PACK = "Only a pack can be updated alone: the core moves together with its packs.";
+const TOOK_TOO_LONG = "Looking at what an update would do took more than 60 seconds and was stopped, so nothing is known and nothing was changed. A release server or a pack's folder is slow. Try again, or run node ops/scripts/update.mjs --check --ws <workspace> to see where it waits.";
+const NOT_THAT_PLAN = "The answer is not a plan for this pack alone, so nothing was started. The installed core can't update one pack: use Update now.";
+
+async function preflight(only?: string) {
+  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) })
+    // What a killed call says is only its command line.
+    .catch((e: Error & { killed?: boolean }) => { throw e.killed ? new Error(TOOK_TOO_LONG) : e; });
+  return JSON.parse(stdout) as { plan: { upToDate?: boolean; only?: string; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
 }
 
 function readStatus() {
@@ -49,16 +64,19 @@ function readStatus() {
 }
 
 export async function GET(req: Request) {
-  if (new URL(req.url).searchParams.has("running")) return NextResponse.json({ running: await runningJob() });
+  const query = new URL(req.url).searchParams;
+  if (query.has("running")) return NextResponse.json({ running: await runningJob() });
+  const only = onlyPack(query.get("only"));
+  if (only === null) return NextResponse.json({ error: NOT_A_PACK }, { status: 400 });
   try {
-    return NextResponse.json({ ...(await preflight()), status: readStatus(), staging: isStaging() });
+    return NextResponse.json({ ...(await preflight(only)), status: readStatus(), staging: isStaging() });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message.split("\n")[0], status: readStatus() }, { status: 500 });
   }
 }
 
 export async function POST(req: Request) {
-  let body: { restartOnly?: unknown; stopMcp?: unknown; stopping?: unknown } = {};
+  let body: { restartOnly?: unknown; stopMcp?: unknown; stopping?: unknown; only?: unknown } = {};
   try {
     body = (await req.json()) ?? {};
   } catch {
@@ -70,10 +88,14 @@ export async function POST(req: Request) {
   const stopMcp = body.stopMcp === true;
   let planId: string | undefined;
   if (isStaging() && !restartOnly) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
+  // A restart installs nothing, so it has no pack of its own. A body says null only where it lost the pack's id: that is not "everything".
+  const only = restartOnly ? undefined : body.only === null ? null : onlyPack(body.only);
+  if (only === null) return NextResponse.json({ error: NOT_A_PACK }, { status: 400 });
   if (!restartOnly) {
-    const pre = await preflight().catch((e: Error) => ({ error: e.message }));
+    const pre = await preflight(only).catch((e: Error) => ({ error: e.message }));
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
+    if (only && pre.plan.only !== only) return NextResponse.json({ error: NOT_THAT_PLAN }, { status: 409 });
     if (pre.plan.upToDate) return NextResponse.json({ error: "Up to date: nothing to install." }, { status: 409 });
     if (pre.plan.blockers?.length) return NextResponse.json({ error: "The update can't start yet.", blockers: pre.plan.blockers }, { status: 409 });
     if (pre.blockers.length && !(stopMcp && pre.mcpOnly)) return NextResponse.json({ error: "Close these first: they run from the folders that the update replaces.", blockers: pre.blockers, mcpOnly: pre.mcpOnly === true }, { status: 409 });
@@ -91,7 +113,7 @@ export async function POST(req: Request) {
   const attempt = `${Date.now()}-${process.pid}`;
   writeFileAtomic(statusFile, JSON.stringify({ state: "starting", attempt, at: new Date().toISOString() }, null, 2) + "\n");
   const args = [copy, "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), "--attempt-id", attempt,
-    ...(planId ? ["--expected-plan", planId] : []), ...(restartOnly ? ["--restart-only"] : []), ...(stopMcp ? ["--stop-mcp"] : []),
+    ...(planId ? ["--expected-plan", planId] : []), ...(restartOnly ? ["--restart-only"] : []), ...(stopMcp ? ["--stop-mcp"] : []), ...(only ? ["--only", only] : []),
   ];
   const env = withoutMcpBridgeCredentials(process.env);
   try {

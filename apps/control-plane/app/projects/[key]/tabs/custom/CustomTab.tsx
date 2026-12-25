@@ -20,11 +20,15 @@ export function ReportTab({ project, view: { id, label, path, reason, missing, s
   const [last, setLast] = useState(shown);
   if (shown && shown !== last) setLast(shown);
   const kept = shown ?? last;
-  const lost = shown ? null : <InlineAlert tone="error" text={missing ? `This report file is missing: ${path}` : `${label} can't be shown`} sources={missing ? undefined : [{ name: path, reason }]} onRetry={refresh} retrying={refreshing} />;
-  if (!kept) return lost;
+  /** `below`: the report as it was last read stands under the line. */
+  const lost = shown ? undefined : (below: boolean) => {
+    const words = missing ? `This report file is missing: ${path}` : `${label} can't be shown`;
+    return <InlineAlert tone="error" text={below ? `${words}. Below is the report as it was last read.` : words} sources={missing ? undefined : [{ name: path, reason }]} onRetry={refresh} retrying={refreshing} />;
+  };
+  if (!kept) return lost!(false);
   return (
     <ProjectDocument
-      projectKey={project.key} tab={id} mode="report" label={label} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
+      projectKey={project.key} tab={id} mode="report" label={label} fileOf={(read) => read.file} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
       notices={({ kitNotice, ownScript }) => (
         <>
           {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}

@@ -12,12 +12,14 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
   OWNERS,
@@ -31,7 +33,7 @@ import {
   type TaskPatch,
   type TaskWorker,
 } from "./schema.ts";
-import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
+import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -88,6 +90,9 @@ function asWorker(v: unknown): TaskWorker | undefined {
   return { ...(session ? { session } : {}), ...(harness ? { harness } : {}) };
 }
 
+/** There is no such file; on Linux also when a file stands on the way to it. */
+export const isMissing = (e: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "");
+
 export class TaskNotFoundError extends Error {
   constructor(public readonly id: string) {
     super(`no task ${id}`);
@@ -105,9 +110,14 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** An item of a list as text. "- Note: see this" is a mapping to YAML and a line of words to whoever wrote it. */
+const itemText = (x: unknown): string =>
+  (typeof x === "object" && x !== null && !Array.isArray(x) ? Object.entries(x).map(([k, v]) => (v === null ? `${k}:` : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)).join(", ") : String(x)).trim();
+
+/** One value written by hand without a list ("labels: urgent") is a list of one. */
 function asStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
-  const out = v.map((x) => String(x).trim()).filter(Boolean);
+  if (!Array.isArray(v) && typeof v !== "string" && typeof v !== "number") return undefined;
+  const out = [v].flat().map(itemText).filter(Boolean);
   return out.length ? out : undefined;
 }
 
@@ -321,6 +331,13 @@ function frontmatterOf(t: Task): Record<string, unknown> {
     ...t.extra,
   };
 }
+
+/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of its properties and notes. An edit
+ *  of them by hand leaves `updated` as it was; the mark shows it. A comment in the header is in neither. It is the mark of the text that the store writes, so a task has the same one before
+ *  and after it is stored. The store takes both forms back. */
+export const revisionOf = (t: Task): string => `${t.updated}#${createHash("sha256").update(joinFrontmatter(frontmatterOf(t), t.body)).digest("hex").slice(0, 12)}`;
+/** The task's revision in the form that the caller has. */
+export const revisionAs = (t: Task, seen: string | undefined): string => (seen !== t.updated && /#[0-9a-f]{12}$/.test(seen ?? "") ? revisionOf(t) : t.updated);
 
 export function openTaskStore(opts: TaskStoreOptions) {
   const dir = join(opts.contentDir, "tasks");
@@ -576,7 +593,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
+  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw, or its revisionOf) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite.
    *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
@@ -600,7 +617,13 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
+    let raw: string;
+    try {
+      raw = readToWrite(join(dir, file), `content/${cur.path}`);
+    } catch (e) {
+      throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
+    if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
@@ -638,7 +661,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(next), next.body));
+    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;
@@ -683,6 +706,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return path;
   }
 
+  /** Whether a tasks folder has comments of a task. A folder that refuses to be opened is a fault: `existsSync` takes it for one without them. */
+  function hasComments(base: string, id: string): boolean {
+    try {
+      return readdirSync(join(base, "comments")).includes(basename(commentsOf(base, id)));
+    } catch (e) {
+      if (isMissing(e)) return false;
+      throw e;
+    }
+  }
+
   /** Moves a task and its comments, both or neither: when the comments are refused, the task goes back, so the same can be tried again.
    *  Comments that a move left behind in `to` (versions before this one could) are put in front of these, never written over. */
   function moveTask(id: string, file: string, from: string, to: string): void {
@@ -690,8 +723,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
     mkdirSync(join(to, "comments"), { recursive: true });
     renameSync(join(from, file), join(to, file));
     try {
-      if (!existsSync(comments)) return;
-      if (existsSync(there)) {
+      if (!hasComments(from, id)) return;
+      if (hasComments(to, id)) {
         const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
         writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
         rmSync(there);
@@ -746,8 +779,9 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  other one. `notMoved` names every task that still holds a removed value and
    *  where it was to go; a save with the same remap finishes it. `dropComments`:
    *  see saveTaskSettings. Returns the
-   *  saved settings, how many tasks moved, and each kind of move with its count. */
-  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
+   *  saved settings, how many tasks moved, and each kind of move with its count. `unlisted`: why the tasks could not be listed afterwards, so
+   *  that `notMoved` is not known. */
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; unlisted?: string } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
@@ -759,18 +793,29 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
     if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
     const plan = (t: Task) => planTask(t, old, saved, remap);
-    // Listed after the save: from here on no writer can give a task a removed status.
-    const tasks = listFromDisk();
+    /** The settings are written by now, so a listing that fails is no failed save: it is told beside what was saved. */
+    let refused: string | undefined;
+    const listing = <T>(read: () => T): T | null => {
+      try {
+        return read();
+      } catch (e) {
+        refused = plainReason(e);
+        return null;
+      }
+    };
     /** A write goes to the file that has the task's id in its name, so only that file's task may be written. */
     const owners = () => new Map(files().reverse().map((f) => [f.id, f.file]));
-    let ids = owners();
-    const ownFile = (t: Task) => ids.get(t.id) === basename(t.path);
+    // Listed after the save: from here on no writer can give a task a removed status.
+    const tasks = listing(listFromDisk);
+    let ids = tasks && listing(owners);
+    const early = refused;
+    const ownFile = (t: Task) => ids?.get(t.id) === basename(t.path);
     const failed = new Map<string, string>();
     const movedBy = new Map<string, TaskMove>();
     let moved = 0;
     let planned = 0;
     const nothing = new Error("nothing to move");
-    for (const t of tasks) {
+    for (const t of ids ? tasks! : []) {
       if (t.broken || !plan(t).moves.length) continue;
       planned += 1;
       if (!ownFile(t)) continue;
@@ -793,18 +838,18 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     // What is left is found by looking: locked, changed or made meanwhile, or in a file with another id.
     const touches = planned > 0 || removesAnything(old, saved, remap);
-    const left = listFromDisk();
-    ids = owners();
-    const notMoved: TaskNotMoved[] = left.flatMap((t) => {
+    const left = listing(listFromDisk);
+    ids = left && listing(owners);
+    const notMoved: TaskNotMoved[] = (ids ? left! : []).flatMap((t) => {
       const id = FILE_RE.exec(basename(t.path))![1];
       if (t.broken) return touches ? [{ id, reason: `content/${t.path} can't be read: ${plainReason(t.broken)}`, moves: [] }] : [];
       const moves = plan(t).moves.map(({ kind, stored, to }) => ({ kind, from: stored, to }));
       if (!moves.length) return [];
-      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? "it was changed or made during the save";
+      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? (early ? `the tasks could not be listed: ${early}` : "it was changed or made during the save");
       return [{ id, reason, moves }];
     });
     recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
-    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
+    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved, ...(touches && !ids ? { unlisted: refused } : {}) };
   }
 
   /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */

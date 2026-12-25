@@ -137,5 +137,14 @@ export function prWords(pr: PrLink, now: number, ago: (iso: string) => string): 
   return `PR #${pr.number} ${word}${old ? `, as of ${ago(pr.checkedAt!)}` : ""}`;
 }
 
+/** The section a link of the task panel leads to on this page, to be followed once the task is closed. Not for a link that keeps the task open
+ *  (`?task=`, as a plain `#…` link written into its text does): that one is followed at once, and again would leave the step that was opened. */
+export function sectionAfterClose(href: string, pathname: string): string | null {
+  if (!URL.canParse(href)) return null;
+  const a = new URL(href);
+  return a.pathname === pathname && !a.searchParams.has("task") && /^#(stream|phase)-/.test(a.hash) ? a.hash.slice(1) : null;
+}
 export const driftWords = (n: number) => `Drifting: ${n} ${n === 1 ? "step" : "steps"}`;
-export const driftTip = (n: number) => `${n === 1 ? "1 step says" : `${n} steps say`} something else than ${n === 1 ? "its task" : "their tasks"}. Choose Status: All, then the step says what.`;
+export const driftTip = (n: number) => (n === 1 ? "1 step says something else than its task. Press to go to it." : `${n} steps say something else than their tasks. Press to go through them.`);
+/** The steps that disagree with their task, in the order of the page: where a press on the warning leads. */
+export const driftingSteps = (streams: readonly Stream[]) => streams.flatMap((stream) => stepsOf(stream).filter((s) => s.drift).map((step) => ({ stream, step })));

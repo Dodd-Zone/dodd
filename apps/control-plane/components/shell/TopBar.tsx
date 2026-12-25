@@ -5,8 +5,7 @@
 // everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Review, Work, Knowledge, Activity
 // and System, that destination's pages as text tabs.
 //
-// The title and context line belong to the page: its PageHeading renders
-// PageTitle, which moves into the bar's slot with a portal once it has
+// The title and context line belong to the page: its PageTitle moves into the bar's slot with a portal once it has
 // mounted. Until then (the server render, and the hydration render, which must
 // match it) the heading stays in the page, visually hidden, and the bar shows
 // the destination's name, so the HTML always has its h1 and the bar is never
@@ -116,8 +115,9 @@ export function usePhoneBack(href: string | null, close: () => void) {
 }
 
 /**
- * The page's title and context line, in the top bar. Rendered by PageHeading. `inPage`: a record's page draws its title itself, however long
- * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040).
+ * The page's title and context line, in the top bar. `inPage`: a record's page draws its title itself, however long
+ * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040). While a record lies
+ * over that page, its title is covered and the destination is the first heading.
  */
 export function PageTitle({ title, sub, trail = [], inPage = false }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[]; inPage?: boolean }) {
   const ctx = useContext(TopBarCtx);
@@ -141,7 +141,7 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
           <span>Back</span>
         </Link>
       ) : null}
-      {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {!inPage ? <h1 ref={titleRef}>{shown}</h1> : over ? <h1 data-part="place">{dest?.label}</h1> : <span data-part="place">{dest?.label}</span>}
       {/* Under a record that lies over the list the line isn't seen, but goes on working: PageUpdated reads the page again every minute. */}
       {sub && over ? <div hidden>{sub}</div> : null}
       {sub && !over ? (
@@ -180,11 +180,15 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
-        const count = n != null && n > 0 ? `${n}${p.id === atLeast ? "+" : ""}` : awaiting.includes(p.id) ? "\u2007" : null;
+        // A count that could not be read, or none found with a part unread: said as in the menu. Versions' has no room kept, so one that is
+        // on its way can't be told from it there.
+        const unread = !awaiting.includes(p.id) && ((n === null && p.id !== "versions") || (n === 0 && p.id === atLeast));
+        const count = unread ? "–" : n != null && n > 0 ? `${n}${p.id === atLeast ? "+" : ""}` : awaiting.includes(p.id) ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} replace={isTabPath(dest, open)} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {count != null ? <span data-part="count">{count}</span> : null}
+            {count != null ? <span data-part="count" aria-hidden={unread || undefined}>{count}</span> : null}
+            {unread ? <span className="sr-only">count unavailable</span> : null}
           </Link>
         );
       })}

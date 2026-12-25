@@ -3,7 +3,7 @@ name: run
 description: |
   Universal entry point for the Dodd workspace. Accepts any free-form prompt, classifies intent, routes to the correct Dodd folder or existing skill, and executes. Use this skill whenever the user says "/run", "dodd run", or gives a task that needs triaging across the Dodd workspace — research, ideas, experiments, project tracking, cross-project work, documentation, or any ambiguous request that could land in multiple places. Think of it as Dodd's front door: everything comes through here and gets sent to the right room.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   domain: dodd
   tags: [router, triage, entry-point, dodd, orchestration]
 ---
@@ -59,7 +59,7 @@ When both a skill and an agent could plausibly fit, prefer the **agent** for sus
 
 **Briefing an agent before dispatch.** Unlike a skill (which runs inline with full conversation context), a freshly-dispatched agent starts with *zero* memory of this conversation. Before invoking one, gather the minimum it needs to act without rediscovering it: the relevant mission/session path if one applies, any directly-relevant vault/memory file paths already surfaced in this conversation, and the concrete ask. Write that into the Agent tool's `prompt` — don't hand off a bare one-line instruction and assume the agent's own frontmatter knowledge covers everything; it covers its domain's standing conventions, not this specific conversation's context.
 
-Two specific things have gone wrong pulling that briefing together, worth checking for every time: **don't assert a claim to the subagent as settled fact unless you've verified it** — "X already works the way we want Y to" is exactly the kind of premise that feels safe to state but turns out false; either verify it first or flag it as unverified so the subagent knows to check rather than build on it. And **when pulling a "current state" fact from a mission doc for the brief, skim any related sibling mission's recent status/checklist for a supersession first** — an older mission's inline claim can be silently outdated by a newer sibling mission's completed work (see `feedback_cross_mission_supersession` in memory).
+Two specific things have gone wrong pulling that briefing together, worth checking for every time: **don't assert a claim to the subagent as settled fact unless you've verified it** — "X already works the way we want Y to" is exactly the kind of premise that feels safe to state but turns out false; either verify it first or flag it as unverified so the subagent knows to check rather than build on it. And **when pulling a "current state" fact from a mission doc for the brief, skim any related sibling mission's recent status/checklist for a supersession first** — an older mission's inline claim can be silently outdated by a newer sibling mission's completed work.
 
 #### Skill Discovery
 
@@ -82,11 +82,11 @@ The routing table above is a hint for common delegation targets — it is NOT an
 |---------------|--------|----------|
 | Research a topic, investigate, compare technologies | Record research | The relevant mission or project's knowledge folder |
 | Quick idea, link, random thought, "capture this" | Drop a note | `content/inbox/` |
-| "experiment with", "try out", "prototype" | Create a mission for the experiment | `content/missions/<slug>/` |
+| "experiment with", "try out", "prototype" | Create a mission for the experiment | `content/missions/YYYY-MM-DD-<slug>/` |
 | Track a project, update a dashboard | Create/update tracker | `content/projects/<slug>/` |
-| Record a decision, ADR | Create decision record | `content/vault/decisions/` using template |
-| Record a learning, retrospective, post-mortem | Create/update learning | `content/vault/learnings/` |
-| New piece of work, multi-session research | Create mission | `content/missions/<slug>/` using `content/missions/_template/` |
+| Record a decision, ADR | Create decision record | `content/vault/decisions/<slug>/` |
+| Record a learning, retrospective, post-mortem | Create/update learning | `content/vault/learnings/<slug>/` |
+| New piece of work, multi-session research | Create mission | `content/missions/YYYY-MM-DD-<slug>/` |
 | Cross-project task (mentions another project by name) | Enter project, load its CLAUDE.md, then execute | Target project directory |
 
 ### Step 2: Announce the Route
@@ -99,57 +99,16 @@ Examples:
 - "Entering `../fleet-client/` — loaded its CLAUDE.md. Will execute there."
 - "Capturing to `content/inbox/` — quick note, can be sorted later."
 
-If ambiguity about the *route* only surfaces here — the ask itself was clear, but you now see it could land in two different places — the same rule applies: ask **one** clarifying question, not ten. See "Check for clarity" in Step 1 for the more common case of catching this earlier.
-
 ### Step 3: Execute
 
 **When delegating to a skill:** announce the delegation in one line, then invoke the skill. That's it — don't explain how the target skill works, don't list its steps, don't describe what it will do. The target skill handles itself. Keep delegation responses to 2-3 lines max.
 
-**When creating documents directly**, follow these format rules:
+**When creating documents directly**, follow the workspace's `.claude/rules/content.md`: one folder with a `README.md` per item (inbox notes are flat files), and the status of a mission in its frontmatter (a new one is `draft`). Before creating a learning or decision record, check whether one exists and update it instead. Shapes:
 
-#### Research documents
-```markdown
-# <Title>
-
-> **Source:** <url or origin> | **Date:** YYYY-MM-DD
-> **Summary:** <one paragraph — what this is and why it matters>
-
----
-
-<content>
-```
-
-#### Inbox captures (`content/inbox/`)
-```markdown
-# <Short title>
-
-**Captured:** YYYY-MM-DD
-**Type:** idea | link | note | question
-
-<content — keep it brief, this is raw capture>
-```
-
-#### Mission docs (`content/missions/`)
-Missions are flat — one folder per mission at `content/missions/<slug>/`, with the lifecycle status (`draft`/`active`/`complete`/`on-hold`) set in the `status:` field of the mission `README.md` frontmatter, not encoded in the folder path. Use the `content/missions/_template/` folder structure with the frontmatter `status:` set to `draft`. Create `content/missions/<slug>/README.md` (and `evidence/`, `sessions/` subfolders as needed).
-
-#### Decision records (`content/vault/decisions/`)
-Use the `content/vault/decisions/_template/` folder (ADR format: Status, Context, Decision, Consequences). Create `content/vault/decisions/<slug>/README.md`.
-
-#### Learnings (`content/vault/learnings/`)
-```markdown
-# <What We Learned>
-
-**Date:** YYYY-MM-DD
-**Context:** <what triggered this learning>
-
-## Insight
-
-<the actual learning — be specific and actionable>
-
-## How This Changes Our Approach
-
-<concrete impact on future work>
-```
+- **Research:** title, source and date, a one-paragraph summary, then the content.
+- **Inbox capture:** short title, date, type (idea, link, note, question), then the raw text. Don't overthink it.
+- **Decision record:** Status, Context, Decision, Consequences.
+- **Learning:** date, context, the insight, how it changes the approach.
 
 ### Step 4: Cross-Project Inheritance
 
@@ -163,28 +122,9 @@ When the prompt targets a sibling project (e.g., "fix the flaky test in fleet-cl
 
 ### Step 5: Confirm Completion
 
-After executing, confirm what was created and where:
-
-> Created a research document in the relevant mission.
-
-Or:
-
-> Delegated to `dodd:session-summary` — session logged to `content/missions/<slug>/sessions/2026-03-26-claudefast-research/` (or `content/missions/general/sessions/` when no mission fits).
+After executing, say what was created and where.
 
 ## Key Principles
 
 - **Delegate first.** If a skill exists for it, use that skill. Don't reinvent.
 - **Don't duplicate Claude Code.** Native features (memory, agents, plan mode, git, file ops) are already available. Route to them, don't wrap them.
-- **Clarify before dispatching, not after.** If the request is genuinely unclear — missing a needed parameter, ambiguous target, could mean two different tasks — ask **one** focused question before classifying or executing, especially before handing off to an agent (a fresh subagent run is expensive to unwind). If the ambiguity is minor, make the reasonable call, say what you assumed, and proceed.
-- **Vault entries are evergreen.** Before creating a new learning or decision record, check if one already exists on the topic. Update it instead of duplicating.
-- **Inbox is zero-friction.** Don't overthink inbox captures. Raw is fine. They get sorted later.
-
-## Acceptance Criteria
-
-- [ ] Checked for clarity before classifying — a genuinely ambiguous or underspecified request got one focused question, not a guess, before anything was dispatched
-- [ ] Intent correctly classified from the prompt
-- [ ] Routed to the right folder, delegated to the right skill, or dispatched to the right agent (with a self-contained brief, since agents start with no conversation context)
-- [ ] User informed of the routing decision before execution
-- [ ] Document format matches the conventions for its target folder
-- [ ] Cross-project work loads the target project's CLAUDE.md first
-- [ ] No custom solutions built for things Claude Code or existing skills already handle

@@ -19,7 +19,7 @@ import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
 /** Raise it when an index built before must not be used any more: other tables, another rule of what counts
  *  as said, or another mask for secrets (the self-test notices a changed mask). It is then built again. */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 
 /** A session or a subagent whose words the index holds. `key` is "<tool>:<session id>". */
 export interface IndexFile {
@@ -173,6 +173,8 @@ export function sessionIndex(dir: string, script: string) {
     update,
     /** A builder is at work, here or in another dashboard. */
     building: () => state.running || (state.busy && Date.now() < state.notBefore),
+    /** This Node can search at all. */
+    possible: () => Boolean(loadSqlite()),
     /** Why the search is missing or old, in a sentence or two for the page; null when nothing is wrong. While a builder is at it again, that is said, too. */
     reason: (): string | null => (!loadSqlite() ? REASON.unsupported : state.problem ? `${REASON[state.problem]}${state.running && state.problem !== "damaged" ? " It is being tried again." : ""}` : null),
   };

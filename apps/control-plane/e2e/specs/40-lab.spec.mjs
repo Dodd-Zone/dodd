@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before } from "node:test";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { CACHES, openState, shows, STEADY } from "../lab/open.mjs";
 import { LAB } from "../lab/rows.mjs";
+import { test } from "../lib/pieces.mjs";
 import { resolveNav } from "../../lib/nav.ts";
 
 let browser;
@@ -29,8 +30,8 @@ const RECORDS = { P04: "question", P06: "page", P10: "mission", P14: "processed"
 const OTHERS = {};
 const others = resolveNav().pages.map((p) => p.href).filter((href) => !pages.some((r) => (r.states.default.spec.url ?? r.page.url) === href));
 
-test("lab.pages: each page shows its usual state, and that is none of its others", async (t) => {
-  for (const row of pages) await t.test(row.row, { timeout: 90_000 }, () => using(row, "default", row.states.default.spec, async (state) => {
+for (const row of pages) {
+  test(`lab.pages ${row.row}: the page shows its usual state, and that is none of its others`, { timeout: 90_000 }, () => using(row, "default", row.states.default.spec, async (state) => {
     const page = await state.open(390);
     const same = [];
     for (const [name, { spec }] of Object.entries(row.states)) if (name !== "default" && spec && (await shows(page, spec))) same.push(name);
@@ -45,7 +46,7 @@ test("lab.pages: each page shows its usual state, and that is none of its others
       await reads(await state.open(390, spec), spec.url);
     }
   }));
-});
+}
 
 test("lab.caches: what a page may write while it opens can be deleted, and the page is the same", { timeout: 120_000 }, async () => {
   const seen = { ".dodd/cache/sessions-index/": ["P25", "words-found"], ".dodd/lessons/index.json": ["P23", "default"] };
@@ -82,4 +83,7 @@ test("lab.same: the same state is the same picture, also while the page loads", 
 test("lab.refuses: there is no picture of a page that does not show the state", { timeout: 60_000 }, async () => {
   const { expect } = projects.states["source-unreadable"].spec;
   await using(projects, "healthy", { expect }, (s) => assert.rejects(s.picture(1920), /P16 healthy at 1920px: the page does not show "Some of this page can't be read: Decisions"/));
+  // Nor when a step of it can't be done: then the message says what the page showed instead.
+  const act = ({ page }) => page.getByRole("button", { name: "Retry" }).press("Enter", { timeout: 500 });
+  await using(projects, "no-retry", { expect: "Payments platform", act }, (s) => assert.rejects(s.picture(1920), /P16 no-retry at 1920px: .*Timeout 500ms exceeded.* It says: .*Payments platform/));
 });

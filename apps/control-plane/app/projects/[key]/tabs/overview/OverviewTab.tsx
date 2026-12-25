@@ -10,13 +10,14 @@ import { isOpen } from "@dodd/tasks/derive";
 import type { Task } from "@dodd/tasks";
 import { FeedRow } from "@/components/activity/FeedRow";
 import { RecordLinks, type RecordLink } from "@/components/page/record-context";
+import { RefreshCached } from "@/components/page/RefreshCached";
 import { useLast, useProjectPage } from "@/components/projects/project-context";
 import { useShownRows } from "@/components/projects/ProjectRecords";
-import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
 import { recordAt } from "@/lib/pages/project-records";
+import { countsTied } from "@/lib/mission-checkpoints";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { Tie, TieAgent } from "@/lib/ties";
@@ -81,7 +82,7 @@ function Worktree({ row }: { row: WorktreeRow }) {
 
 /** What waits in a mission leads to the item, and several to the mission, whose panel names each. Not to Review with this project: an idea or a
  *  lesson from a session has no project, so that list wouldn't show it. */
-const waitingIn = (tie: Tie | undefined, mission: string) => (tie?.waiting.length ? { count: tie.waiting.length, href: tie.waiting.length === 1 ? tie.waiting[0]!.href : mission } : undefined);
+const waitingIn = (tie: Tie | undefined, { href, linkProps }: RecordLink) => (tie?.waiting.length ? { count: tie.waiting.length, href: tie.waiting.length === 1 ? tie.waiting[0]!.href : href, linkProps: tie.waiting.length === 1 ? undefined : linkProps } : undefined);
 
 export function OverviewTab({ project: { key }, view }: { project: TabProject; view: PageView<Overview> }) {
   const { clock, ties } = useProjectPage();
@@ -107,7 +108,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <>
               <ul data-part="values">{v.facts.map((f) => <FactValue key={f.id} fact={f} />)}</ul>
-              {v.feeds ? <RefreshControl summary={v.feeds} url={`/api/projects/${enc(key)}/feeds`} label="Refresh feed values" /> : null}
+              {v.feeds ? <RefreshCached className="dodd-project-feeds" what="feed values" url={`/api/projects/${enc(key)}/feeds`} summary={v.feeds} /> : null}
             </>
           )}
         </Part>
@@ -118,15 +119,15 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <RowList label="Active missions" layout={MISSION_COLUMNS}>
               {active(v.rows).map((m) => {
-                const tie = ties?.missions[m.slug], session = first(tie?.working), waiting = waitingIn(tie, here.mission(m.slug).href);
+                const tie = ties?.missions[m.slug], session = first(tie?.working), waiting = waitingIn(tie, here.mission(m.slug));
                 const fresh = clock.now - Date.parse(m.lastActivity) < QUIET_MS;
                 // Who works on it stands in the place of how it is, as in the frame.
                 return (
                   <Row
-                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...m.progress, label: "Checkpoints", figure: "of" } : null}
+                    key={m.slug} as={Link} {...here.mission(m.slug)} recordKey={key} title={m.title} progress={m.progress.total ? { ...countsTied(m.steps, ties?.steps), label: "Checkpoints", figure: "of" } : null}
                     meta={[
                       session ? <WorkingNow key="state" {...session} {...clock} as={Link} of={m.title} /> : <Status key="state" kind={fresh ? "done" : "todo"} label={fresh ? "On track" : "Quiet"} />,
-                      waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} tone="attention" as={Link} of={m.title} /> : null,
+                      waiting ? <RowFact key="waiting" text={`${waiting.count} waiting`} href={waiting.href} linkProps={waiting.linkProps} tone="attention" as={Link} of={m.title} /> : null,
                       <Time key="at" value={m.lastActivity} {...clock} format="ago" exact="row" />,
                     ]}
                   />

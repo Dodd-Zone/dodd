@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-settings-")));
@@ -48,6 +48,11 @@ const save = (page) => button(page, "Save changes").press("Enter");
 const focused = (page) => page.evaluate(() => {
   const at = document.activeElement;
   return at.getAttribute("aria-label") ?? `no name: ${at.tagName.toLowerCase()} ${at.id} ${at.closest("li")?.textContent ?? ""}`;
+});
+/** Retry, once a file is repaired. A read that was on its way (after a Restore) can find the repair first: then Retry is gone and Save is there. */
+const readAgain = (page) => eventually(async () => {
+  if (!(await button(page, "Save changes").count())) await form(page).getByRole("button", { name: "Retry" }).first().press("Enter", { timeout: 1000 });
+  await button(page, "Save changes").waitFor({ timeout: 3000 });
 });
 const saved = (words) => eventually(() => assert.match(read(FILE), words));
 
@@ -214,7 +219,7 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   const inBar = (name) => form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name });
   const theirList = form(page).locator("pre").getByText("Review · Running · not on the board");
   assert.deepEqual([await theirList.isVisible(), await inBar("Discard mine").isVisible()], [true, true]);
-  await inBar("Keep mine").press("Enter");
+  await keepMine(form(page).getByRole("group", { name: "Save changes" }));
   await says(page, "Saving puts yours in the place of what was changed elsewhere");
   assert.deepEqual([await theirList.isVisible(), await names(page, "Status").nth(1).inputValue()], [true, "Next"], "both stay until one is saved");
   await save(page);
@@ -378,9 +383,11 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Restore An idea for the rate page").press("Enter"); // the page is read again after it
   await says(page, "This can't be saved until content/tasks/settings.yaml is repaired");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Next"]);
+  assert.deepEqual([await button(page, "Discard").count(), await button(page, "Discard mine").count()], [1, 0], "there is no other text to choose");
   await expectAccessible(page);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   put(FILE, SETTINGS);
-  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await readAgain(page);
   await button(page, "Save changes").waitFor();
   assert.equal(await names(page, "Status").nth(1).inputValue(), "Next");
   await save(page);
@@ -390,10 +397,11 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Save changes").waitFor();
   put("content/projects/kite/project.yaml", "version: [\n");
   await button(page, "Restore NOVA-71").press("Enter");
-  await says(page, "This can't be saved until each project file can be read");
+  await says(page, "This can't be saved until each project file can be used");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Soon"]);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   fs.rmSync(path.join(ws, "content/projects/kite"), { recursive: true });
-  await form(page).getByRole("button", { name: "Retry" }).first().press("Enter");
+  await readAgain(page);
   await save(page);
   await saved(/label: Soon/);
 });

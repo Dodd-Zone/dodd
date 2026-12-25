@@ -1,7 +1,11 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit } from "yaml";
+import { isDeepStrictEqual } from "node:util";
+import { CST, isAlias, isMap, isNode, isPair, isScalar, isSeq, Lexer, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit, type YAMLSeq } from "yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { localDate } from "@dodd/core-lib/local-date";
+import { projectMatches } from "@dodd/core-lib/project-identity";
+import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
@@ -130,12 +134,14 @@ function keepRefNumbersAsWritten(doc: ReturnType<typeof parseDocument>): void {
   });
 }
 
-function parseDataFile(filePath: string): unknown {
-  const doc = parseDocument(readFileSync(filePath, "utf8"));
+function parseData(text: string): unknown {
+  const doc = parseDocument(text);
   if (doc.errors.length) throw doc.errors[0];
   keepRefNumbersAsWritten(doc);
   return doc.toJS();
 }
+
+const parseDataFile = (filePath: string): unknown => parseData(readFileSync(filePath, "utf8"));
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
@@ -358,8 +364,10 @@ function isStale(updated: string | undefined, nowMs: number): boolean {
 
 /** The latest of `dates` when it is older than STALLED_MS; undefined with no readable date (nothing to judge by). */
 function stalledSince(dates: readonly (string | undefined)[], nowMs: number): string | undefined {
-  const last = Math.max(...dates.map((d) => Date.parse(d ?? "")).filter(Number.isFinite));
-  return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
+  const last = dates.filter((d): d is string => Number.isFinite(Date.parse(d ?? ""))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+  if (!last || nowMs - Date.parse(last) <= STALLED_MS) return undefined;
+  // A day stays the day it was written as: turned into a moment, it would read as the day before west of UTC.
+  return /^\d{4}-\d{2}-\d{2}$/.test(last) ? last : new Date(Date.parse(last)).toISOString();
 }
 
 /** Nothing is left to do: every step is done or dropped, and there is at least one. */
@@ -374,14 +382,14 @@ function isDay(v: string | undefined): boolean {
   return Number.isFinite(at) && new Date(at).toISOString().startsWith(v);
 }
 
-/** `closed`: the day a person closed the roadmap. With `status: complete` it reads as complete, also with open
+/** `closed`: the day a person closed the roadmap, today or earlier: a day to come closes nothing yet. With `status: complete` it reads as complete, also with open
  *  steps; `complete` without it leaves the steps to decide, so a forgotten word hides no open work.
  *  `released`: steps stored as blocked that readiness now reports as todo. They count as blocked here, so a
  *  roadmap does not fall back from active to draft because what it waited on closed. */
 function deriveRoadmapStatus(explicit: string | undefined, closed: string | undefined, counts: StatusCounts, released = 0): string {
   const norm = explicit?.trim().toLowerCase();
   if (norm === "archived" || norm === "on-hold") return norm;
-  if (allSettled(counts) || (norm === "complete" && isDay(closed))) return "complete";
+  if (allSettled(counts) || (norm === "complete" && isDay(closed) && closed! <= localDate())) return "complete";
   if (counts.doing > 0 || counts.done > 0 || counts.waiting > 0 || counts.blocked > 0 || released > 0) return "active";
   return "draft";
 }
@@ -559,16 +567,30 @@ function projectFinder(contentDir: string) {
   };
   /** Whether one of `missions` is there and can't be read, so that its project is not known. */
   const anyUnread = (missions: string[]) => missions.some((ref) => (ofMission(ref), unreadable.has(missionReadme(contentDir, ref) ?? "")));
-  return { keyOf, sharedBy, anyUnread };
+  /** The keys of the projects that share `name`, when more than one does. */
+  const namesakes = (name: unknown): string[] => {
+    const found = typeof name === "string" || typeof name === "number" ? projectMatches(settings.projects, String(name)) : [];
+    return found.length > 1 ? found.map((p) => p.key) : [];
+  };
+  return { keyOf, sharedBy, anyUnread, namesakes };
 }
 
-/** Why a stream file can't be read, without a path of this machine: a file error says what kind, a YAML error
- *  gives its first line (the lines after it quote the file). */
+/** The YAML errors whose message is the parser's own words. The others quote the file (a tag, a directive, a
+ *  stray token), and so may one a later parser adds. */
+const QUOTELESS_YAML =new Set(["BAD_ALIAS", "BAD_INDENT", "BAD_PROP_ORDER", "BAD_SCALAR_START", "BLOCK_AS_IMPLICIT_KEY", "BLOCK_IN_FLOW", "DUPLICATE_KEY", "KEY_OVER_1024_CHARS", "MISSING_CHAR", "MULTILINE_IMPLICIT_KEY", "MULTIPLE_ANCHORS", "MULTIPLE_DOCS", "MULTIPLE_TAGS", "TAB_AS_INDENT"]);
+
+/** Why a stream file can't be read, without a path of this machine or a word of the file: a file error says what
+ *  kind, a YAML error gives its first line (the lines after it quote the file) when that line quotes nothing. */
 function readFailure(e: unknown): string {
   const err = e as NodeJS.ErrnoException;
   if (err.code === "ENOENT") return "File not found";
   if (err.syscall) return `File can't be read (${err.code})`;
   if (err.code?.startsWith("ERR_")) return "File can't be read"; // Node refused the path, and its message repeats it
+  if (err instanceof ReferenceError) return "An alias in the file can't be resolved"; // its message names the alias
+  if (err.name === "YAMLParseError" && !QUOTELESS_YAML.has(err.code ?? "")) {
+    const at = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
+    return `Not valid YAML (${err.code})${at ? ` at line ${at.line}, column ${at.col}` : ""}`;
+  }
   return String(err.message).split("\n")[0].replace(/:$/, "");
 }
 
@@ -637,6 +659,8 @@ function readRoadmapDir(
     sources.set(stream, { file: file?.replace(/\\/g, "/"), reason });
   };
 
+  // A roadmap written in one file is its own only stream, so what the file says is said once, by the stream.
+  let oneFile = false;
   if (Array.isArray(cfg.streams)) {
     for (let i = 0; i < cfg.streams.length; i++) {
       const entry = cfg.streams[i];
@@ -675,6 +699,7 @@ function readRoadmapDir(
       }
     }
   } else if (Array.isArray(cfg.phases)) {
+    oneFile = true;
     rawStreams.push(normalizeStream({ id: "main", title: str(cfg.title) ?? str(fm.title) ?? h1 ?? slug, ...cfg }, "main", dir));
   }
 
@@ -807,7 +832,7 @@ function readRoadmapDir(
   const waitingOnOwner: RoadmapWaitingItem[] = [];
   const staleOwnerActions: RoadmapWaitingItem[] = [];
   const addAction = (w: RoadmapWaitingItem) => (resolveTask(w.task)?.category === "closed" ? staleOwnerActions : waitingOnOwner).push(w);
-  for (const a of normalizeOwnerActions(cfg.owner_actions)) {
+  for (const a of oneFile ? [] : normalizeOwnerActions(cfg.owner_actions)) {
     addAction({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
   }
   for (const s of resolvedStreams) {
@@ -877,7 +902,9 @@ function readRoadmapDir(
 
   const totalCounts = sumCounts(resolvedStreams.map((s) => s.counts));
   const title = str(cfg.title) ?? str(fm.title) ?? h1 ?? slug;
-  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), str(cfg.closed) ?? str(fm.closed), totalCounts, released);
+  // A roadmap file that can't be parsed may say otherwise, and it wins: what the README says of closing waits for it.
+  const closed = parseError ? undefined : str(cfg.closed) ?? str(fm.closed);
+  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), closed, totalCounts, released);
   const summary = str(cfg.summary) ?? str(fm.summary);
   const updated =
     str(cfg.updated) ??
@@ -895,14 +922,24 @@ function readRoadmapDir(
   // The project may stand in a file that can't be read, or follow from a mission that such a file names.
   const projectUnread = written === undefined && (unread || projects.anyUnread(missions));
   if (written !== undefined && !project) {
+    const shared = projects.namesakes(written);
     notes.projectProblem =
       typeof written === "object"
         ? "project: must be one project's key, name or alias, not a list or a mapping"
-        : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
+        : shared.length
+          ? `The roadmap's project is "${String(written).trim()}", and more than one project has that name or alias (${shared.join(", ")}): write the key of the one you mean`
+          : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
   }
-  // Work on a step's task moves the roadmap even when nobody edits its files.
+  // Work on a step's task moves the roadmap even when nobody edits its files. A file or a step's task that can't be read may be
+  // the one that moved: then it isn't known whether the roadmap stands still. A reference that finds no task may be the damaged one.
+  const dark =
+    !!parseError || readmeBroken || streamErrors.length > 0 ||
+    (allTasks.some((t) => t.broken) && rawStreams.some((s) => s.phases.some((p) => p.items.some((it) => {
+      const linked = resolveTask(it.task);
+      return !!it.task && (!linked || !!linked.broken);
+    }))));
   const stalled =
-    status === "active"
+    status === "active" && !dark
       ? stalledSince([updated, ...resolvedStreams.map((s) => s.updated), ...allTasks.filter((t) => taskUse.has(t.id)).map((t) => t.updated)], nowMs)
       : undefined;
 
@@ -978,7 +1015,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         ...(notes.streamErrors ? { streamErrors: notes.streamErrors } : {}),
       };
     })
-    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title));
+    .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title, undefined, { numeric: true }));
 }
 
 /** The folder of a roadmap, there or not; null for what is no slug. */
@@ -999,20 +1036,29 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
+/** A roadmap as it reads from `dir`, wherever that folder stands: a new one is checked before it takes its place. */
+export function readRoadmapFolder(contentDir: string, stateDir: string, dir: string, slug: string): ResolvedRoadmap {
+  return readRoadmapDir(dir, slug, openTaskStore({ contentDir, stateDir }).listFromDisk(), [], [], new Map(), projectFinder(contentDir));
+}
+
 /** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
  *  streams folder, else the roadmap file itself. A file that can't be parsed is passed over; a write never lands in one
  *  the roadmap doesn't read. */
 function findStreamTargetFile(
   dir: string,
   streamId: string,
+  unread: Set<string> = new Set(),
 ): { file: string; isRootConfig: boolean; streamIndex?: number } | null {
+  const note = (abs: string, why: string) => void unread.add(`${fileIn(dir, abs)} (${why})`);
   const read = (abs: string): Record<string, unknown> | null => {
     try {
       const raw = parseDataFile(abs);
-      return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
-    } catch {
-      return null;
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
+      note(abs, "not a mapping");
+    } catch (e) {
+      note(abs, readFailure(e));
     }
+    return null;
   };
   const idOf = (raw: Record<string, unknown>, abs: string) => str(raw.stream) ?? str(raw.id) ?? basename(abs).replace(/\.(yaml|yml|json)$/i, "");
   const holds = (abs: string) => {
@@ -1021,6 +1067,8 @@ function findStreamTargetFile(
   };
   const rootFile = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) => existsSync(p));
   const cfg = rootFile ? read(rootFile) : null;
+  // The roadmap file says where the streams are. Without it, what stands in streams/ may be an old copy.
+  if (rootFile && !cfg) throw new Error(`Nothing was written. Not read: ${[...unread].join("; ")}`);
   if (rootFile && cfg && Array.isArray(cfg.streams)) {
     for (const [i, entry] of (cfg.streams as (Record<string, unknown> | null)[]).entries()) {
       if (!entry || typeof entry !== "object") continue;
@@ -1046,13 +1094,184 @@ function findStreamTargetFile(
   return null;
 }
 
-function writeStructuredFile(filePath: string, data: unknown): void {
-  if (filePath.toLowerCase().endsWith(".json")) {
-    writeFileAtomic(filePath, `${JSON.stringify(data, null, 2)}\n`);
-  } else {
-    writeFileAtomic(filePath, stringifyYaml(data));
+const fileIn = (dir: string, file: string) => relative(dir, file).replace(/\\/g, "/");
+
+/** A folder or file of the roadmap that may not be looked into reads as absent. A write must not take it so. */
+function assertReachable(dir: string): void {
+  for (const folder of [dir, join(dir, "streams")]) {
+    try {
+      for (const name of readdirSync(folder)) statSync(join(folder, name));
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM") throw new Error(`Nothing was written: ${folder === dir ? "the roadmap's folder" : "streams/"} can't be read (${code})`);
+    }
   }
 }
+
+/** How long a write waits for another one to end. */
+const LOCK_WAIT_MS = 5_000;
+
+/** One roadmap write at a time in a workspace, over all processes: the dashboard, the MCP server and a job each
+ *  read a file, change it and write it back. The lock is the one the task store takes (tasks/src/write-lock.ts),
+ *  SQLite's, which the system lets go when a process ends, however it ends. */
+export function withRoadmapLock<T>(stateDir: string, write: () => T): T {
+  const sqlite = loadSqlite();
+  if (!sqlite) throw new Error("Nothing was written: a roadmap write needs a Node runtime with built-in SQLite.");
+  let lock: InstanceType<typeof sqlite.DatabaseSync> | undefined;
+  try {
+    mkdirSync(join(stateDir, "run"), { recursive: true });
+    lock = new sqlite.DatabaseSync(join(stateDir, "run", "roadmap-writes.sqlite"));
+    lock.exec(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}; BEGIN IMMEDIATE`);
+  } catch (e) {
+    lock?.close();
+    const err = e as { errcode?: number; errstr?: string; code?: string };
+    if (err.errcode === 5) throw new Error("Nothing was written: another roadmap write is in progress. Try again.");
+    throw new Error(`Nothing was written: the roadmap write lock can't be taken (${err.errstr ?? err.code ?? "unknown error"})`);
+  }
+  try {
+    return write();
+  } finally {
+    lock.close();
+  }
+}
+
+/** Where in a YAML document a mapping stands: keys and list places, from the top. */
+type YamlPath = (string | number)[];
+type Quotes = "PLAIN" | "QUOTE_DOUBLE" | "QUOTE_SINGLE";
+
+const quotesOf = (node: unknown): Quotes => (isScalar(node) && (node.type === "QUOTE_DOUBLE" || node.type === "QUOTE_SINGLE") ? node.type : "PLAIN");
+/** A value as YAML text. Written as a list's item, so that the further lines of a block text come indented. A text
+ *  with a blank first or last line is quoted: as a block, a line added after it would change what it says. */
+function yamlScalar(value: unknown, quotes: Quotes): string {
+  const type = typeof value === "string" && /^\s*\n|\n\n$/.test(value) ? "QUOTE_DOUBLE" : quotes;
+  return stringifyYaml([value], { lineWidth: 0, defaultStringType: type, defaultKeyType: "PLAIN", doubleQuotedAsJSON: true }).slice(2).replace(/\n$/, "");
+}
+const lineStart = (text: string, i: number) => text.lastIndexOf("\n", i - 1) + 1;
+const lineEnd = (text: string, i: number) => {
+  const n = text.indexOf("\n", i);
+  return n < 0 ? text.length : n + 1;
+};
+
+/** `value` inside `[...]` or `{...}`, on one line. */
+function inFlow(value: unknown, quotes: Quotes, pad = ""): string {
+  if (Array.isArray(value)) return value.length ? `[${pad}${value.map((v) => inFlow(v, quotes)).join(", ")}${pad}]` : "[]";
+  const text = yamlScalar(value, quotes);
+  return text.includes("\n") || (!/^["']/.test(text) && /[,[\]{}]/.test(text)) ? JSON.stringify(value) : text;
+}
+
+/** `value` as what follows `key:` in a block mapping whose key starts in column `col`: a space and the value, or,
+ *  for a list, the lines below. */
+function afterKey(value: unknown, quotes: Quotes, col: number, eol: string): string {
+  if (Array.isArray(value) && value.length) {
+    const lines = value.flatMap((v) => `- ${yamlScalar(v, quotes)}`.split("\n"));
+    return lines.map((line) => `${eol}${" ".repeat(col + 2)}${line}`).join("");
+  }
+  const [first, ...rest] = (Array.isArray(value) ? "[]" : yamlScalar(value, quotes)).split("\n");
+  return [` ${first}`, ...rest.map((line) => (line ? " ".repeat(col) + line : line))].join(eol);
+}
+
+/** Where a node's last written character ends: the range of a block mapping, list or text runs on to the next line. */
+function writtenEnd(text: string, node: unknown): number {
+  if ((isMap(node) || isSeq(node)) && !node.flow && node.items.length) {
+    const last: unknown = node.items[node.items.length - 1];
+    return writtenEnd(text, isPair(last) ? last.value ?? last.key : last);
+  }
+  let end = isNode(node) ? node.range![1] : 0;
+  while (end > 0 && /\s/.test(text[end - 1])) end -= 1;
+  return end;
+}
+
+/** A block list with new `values`: an item that stays keeps its line and the comments above it, and the comments
+ *  of an item that goes, above it or on its line, stay at the end. */
+function relist(text: string, seq: YAMLSeq, values: unknown[], eol: string): string {
+  const start = lineStart(text, seq.range![0]);
+  const dash = `${text.slice(start, seq.range![0])}- `;
+  let from = start;
+  const old = seq.items.map((item) => {
+    const chunk = text.slice(from, (from = lineEnd(text, writtenEnd(text, item))));
+    const above = /^(?:[ \t]*(?:#.*)?\r?\n)*/.exec(chunk)![0];
+    const own = chunk.slice(above.length);
+    return { value: isNode(item) ? item.toJSON() : item, above, own: own.endsWith("\n") ? own : own + eol, used: false };
+  });
+  const lines = values.map((value) => {
+    const hit = old.find((o) => !o.used && isDeepStrictEqual(o.value, value));
+    if (!hit) return `${dash}${yamlScalar(value, quotesOf(seq.items[0]))}${eol}`;
+    hit.used = true;
+    return hit.above + hit.own;
+  });
+  const left = old.filter((o) => !o.used).flatMap((o) => [o.above, ...commentsOf(o.own).map((c) => `${text.slice(start, seq.range![0])}${c}${eol}`)]);
+  let put = [...lines, ...left].join("");
+  if (!text.slice(start, from).endsWith("\n")) put = put.replace(/\r?\n$/, "");
+  return text.slice(0, start) + put + text.slice(from);
+}
+
+/** `text` with one key of the mapping at `path` set. Only the lines of that value change, or one line is added at the
+ *  end of the mapping. */
+function setInYaml(text: string, path: YamlPath, key: string, value: unknown): string {
+  const doc = parseDocument(text);
+  const map = path.reduce<unknown>((node, k) => {
+    const next: unknown = isMap(node) ? node.get(k, true) : isSeq(node) ? node.items[k as number] : undefined;
+    return isAlias(next) ? next.resolve(doc) : next;
+  }, doc.contents);
+  if (!isMap(map)) throw new Error("No mapping there");
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const put = (start: number, end: number, what: string) => text.slice(0, start) + what + text.slice(end);
+  const column = (node: unknown) => {
+    const at = (node as { range: [number] }).range[0];
+    return at - lineStart(text, at);
+  };
+
+  const pair = map.items.find((p) => isScalar(p.key) && p.key.value === key);
+  if (!pair) {
+    if (map.flow) {
+      const end = map.items.length ? writtenEnd(text, map.items.at(-1)!.value ?? map.items.at(-1)!.key) : map.range![0] + 1;
+      return put(end, end, `${map.items.length ? ", " : ""}${key}: ${inFlow(value, "PLAIN")}`);
+    }
+    const col = column(map.items[0].key);
+    const at = lineEnd(text, writtenEnd(text, map));
+    return put(at, at, `${text[at - 1] === "\n" ? "" : eol}${" ".repeat(col)}${key}:${afterKey(value, "PLAIN", col, eol)}${eol}`);
+  }
+
+  /** Puts a value in place. A comment behind the old one stays on the first line of the new one. */
+  const settle = (from: number, to: number, written: string) => {
+    const [first, ...rest] = written.split(eol);
+    const comment = rest.length ? /^[ \t]+#[^\r\n]*/.exec(text.slice(to))?.[0] ?? "" : "";
+    return put(from, to + comment.length, [first + comment, ...rest].join(eol));
+  };
+  const colon = text.indexOf(":", (pair.key as { range: [number, number] }).range[1]) + 1;
+  const old = isNode(pair.value) ? pair.value : null;
+  // `key:` with nothing after it.
+  if (!old?.range || old.range[0] === old.range[1]) return settle(colon, colon, map.flow ? ` ${inFlow(value, "PLAIN")}` : afterKey(value, "PLAIN", column(pair.key), eol));
+  if (isSeq(old) && !old.flow && old.items.length && Array.isArray(value) && value.length) return relist(text, old, value, eol);
+  const start = old.range[0];
+  const end = writtenEnd(text, old);
+  if (map.flow || ((isMap(old) || isSeq(old)) && old.flow)) {
+    return put(start, end, inFlow(value, quotesOf(isSeq(old) ? old.items[0] : old), /^\[[ \t]/.test(text.slice(start, end)) ? " " : ""));
+  }
+  const written = afterKey(value, quotesOf(old), column(pair.key), eol);
+  // A list starts on the next line, the new one or the one it takes the place of.
+  if (written.startsWith(eol) || isSeq(old)) return settle(colon, end, written);
+  // The comment on the first line of a block text stays there.
+  const header = /^[|>][^\r\n#]*?([ \t]+#[^\r\n]*)/.exec(text.slice(start, end))?.[1] ?? "";
+  const [first, ...rest] = written.slice(1).split(eol);
+  return settle(start, end, [first + header, ...rest].join(eol));
+}
+
+function commentsOf(text: string): string[] {
+  const tokens = [...new Lexer().lex(text)];
+  // A token that follows the scalar mark is a value's own text, whatever it starts with.
+  return tokens.filter((t, i) => t.startsWith("#") && tokens[i - 1] !== CST.SCALAR);
+}
+
+/** Whether `next` says `data` and holds every comment of `text`. */
+function saysAndKeeps(next: string, data: unknown, text: string): boolean {
+  const left = commentsOf(next);
+  const kept = commentsOf(text).every((c) => left.includes(c) && !!left.splice(left.indexOf(c), 1));
+  return kept && isDeepStrictEqual(parseData(next), data);
+}
+
+/** What a write changes in a step; the rest of a file stays as a person wrote it. */
+const STEP_KEYS = ["status", "note", "task", "links"] as const;
 
 /** Update one step in its stream file. `status: "done"` needs proof in the step's note (the new one, or the
  *  one it has): "merged" and "task closed" were read as delivered too often. */
@@ -1070,10 +1289,17 @@ export function updateRoadmapStep(opts: {
   const dir = roadmapDir(opts.contentDir, opts.slug);
   if (!dir) throw new Error(`Invalid roadmap slug: ${opts.slug}`);
   if (!existsSync(dir)) throw new Error(`Roadmap not found: ${opts.slug}`);
-  const target = findStreamTargetFile(dir, opts.streamId);
-  if (!target) throw new Error(`Stream not found: ${opts.streamId}`);
+  return withRoadmapLock(opts.stateDir, () => writeStep(dir, opts));
+}
 
-  const { items, save } = openStream(target);
+/** updateRoadmapStep under the lock: the files are read here, so what another process wrote is in them. */
+function writeStep(dir: string, opts: Parameters<typeof updateRoadmapStep>[0]): { updated: boolean; streamUpdatedAt: string } {
+  assertReachable(dir);
+  const unread = new Set<string>();
+  const target = findStreamTargetFile(dir, opts.streamId, unread);
+  if (!target) throw new Error(`Stream not found: ${opts.streamId}${unread.size ? `. Nothing was written. Not read: ${[...unread].join("; ")}` : ""}`);
+
+  const { items, save } = openStream(dir, target);
   // First the id roadmap_get shows for a step: its own, else its number. Then a number, a task or a title. Two steps
   // with the same name are never guessed at, and a number that stands in for an id also names the steps that have an
   // id beside that number.
@@ -1115,20 +1341,58 @@ function recordStep(at: { stateDir: string; slug: string }, streamId: string, st
 }
 
 /** A stream's steps as they are in its file, to edit in place; `save` stamps the stream and writes the file. */
-function openStream(target: NonNullable<ReturnType<typeof findStreamTargetFile>>): { items: Record<string, unknown>[]; save: () => string } {
-  const doc = parseDataFile(target.file) as Record<string, unknown>;
-  const stream =
-    target.isRootConfig && target.streamIndex !== undefined
-      ? ((doc.streams as Record<string, unknown>[])[target.streamIndex])
-      : doc;
+function openStream(dir: string, target: NonNullable<ReturnType<typeof findStreamTargetFile>>): { items: Record<string, unknown>[]; save: () => string } {
+  const name = fileIn(dir, target.file);
+  let bytes: Buffer;
+  let text: string;
+  let doc: Record<string, unknown>;
+  try {
+    bytes = readFileSync(target.file);
+    text = bytes.toString("utf8");
+    doc = parseData(text) as Record<string, unknown>;
+  } catch (e) {
+    throw new Error(`${name} was not changed: ${readFailure(e)}`);
+  }
+  const inList = target.isRootConfig && target.streamIndex !== undefined;
+  const stream = inList ? (doc.streams as Record<string, unknown>[])[target.streamIndex!] : doc;
+  const base: YamlPath = inList ? ["streams", target.streamIndex!] : [];
   const phases = Array.isArray(stream.phases) ? (stream.phases as Record<string, unknown>[]) : [];
+  const steps = phases.flatMap((p, i) =>
+    (Array.isArray(p?.items) ? (p.items as Record<string, unknown>[]) : []).flatMap((it, j) =>
+      it && typeof it === "object" ? [{ it, was: { ...it }, path: [...base, "phases", i, "items", j] as YamlPath }] : [],
+    ),
+  );
+
+  /** The file's text with what changed, and nothing else changed. */
+  const patched = (now: string): string => {
+    const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+    let next = text.slice(bom.length);
+    try {
+      for (const { it, was, path } of steps) {
+        for (const key of STEP_KEYS) if (!isDeepStrictEqual(it[key], was[key])) next = setInYaml(next, path, key, it[key]);
+      }
+      next = setInYaml(next, base, "updated", now);
+      if (saysAndKeeps(next, doc, text.slice(bom.length))) return bom + next;
+    } catch {
+      // Told below: whatever stopped the edit, the file stays as it is.
+    }
+    throw new Error(`${name} was not changed: this can't be written without changing other lines of it (an anchor or alias, or comments inside the value). Edit it by hand.`);
+  };
+
   return {
-    items: phases.flatMap((p) => (Array.isArray(p?.items) ? (p.items as Record<string, unknown>[]) : [])).filter((it) => !!it && typeof it === "object"),
+    items: steps.map((s) => s.it),
     save: () => {
+      // Written back, a byte that is no UTF-8 would be replaced, also on a line nobody changed.
+      if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${name} was not changed: it is not UTF-8 text`);
       const now = new Date().toISOString();
       stream.updated = now;
       if (target.isRootConfig && target.streamIndex === undefined) doc.updated = now;
-      writeStructuredFile(target.file, doc);
+      const next = target.file.toLowerCase().endsWith(".json") ? `${JSON.stringify(doc, null, 2)}\n` : patched(now);
+      try {
+        writeFileAtomic(target.file, next);
+      } catch (e) {
+        throw new Error(`${name} was not changed: it can't be written (${(e as NodeJS.ErrnoException).code ?? "unknown error"})`);
+      }
       return now;
     },
   };
@@ -1136,37 +1400,54 @@ function openStream(target: NonNullable<ReturnType<typeof findStreamTargetFile>>
 
 /** Write how each closed task ended (done or dropped) into every step that names it. The steps are edited by
  *  their place in the file, so two steps that share a task are both written. A step it marks done has no proof
- *  of its own and reads as unproven. */
+ *  of its own and reads as unproven. `skipped`: the streams that couldn't be read or written, which are left as they
+ *  are. With a roadmap file that can't be read, nothing is written. */
 export function syncRoadmap(opts: {
   contentDir: string;
   stateDir: string;
   slug: string;
-}): { updatedCount: number; remainingDrifts: number } {
-  const rm = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
-  if (!rm) throw new Error(`Roadmap not found: ${opts.slug}`);
-  // From the disk, not list(): their status is written into the steps.
-  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).listFromDisk());
-  const dir = join(opts.contentDir, "roadmaps", opts.slug);
-  let updatedCount = 0;
-  for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
-    const target = findStreamTargetFile(dir, id);
-    if (!target) throw new Error(`Stream not found: ${opts.slug}/${id}`);
-    const { items, save } = openStream(target);
-    const changed: [Record<string, unknown>, unknown][] = [];
-    for (const raw of items) {
-      const it = normalizeItem(raw);
-      if (!it || resolveTask(it.task)?.category !== "closed") continue;
-      const ended = baseStatus(it, resolveTask);
-      if (it.status === ended) continue;
-      changed.push([raw, raw.status]);
-      raw.status = ended;
+}): { updatedCount: number; remainingDrifts: number; skipped?: RoadmapStreamError[] } {
+  const dir = roadmapDir(opts.contentDir, opts.slug);
+  if (!dir || !existsSync(dir)) throw new Error(`Roadmap not found: ${opts.slug}`);
+  return withRoadmapLock(opts.stateDir, () => {
+    assertReachable(dir);
+    // From the disk, not list(): their status is written into the steps, and the drifts that are left are told by it.
+    const tasks = openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).listFromDisk();
+    const resolveTask = taskResolver(tasks);
+    const read = (notes: ReadNotes = {}) => readRoadmapDir(dir, opts.slug, tasks, [], [], new Map(), projectFinder(opts.contentDir), notes);
+    const notes: ReadNotes = {};
+    const rm = read(notes);
+    // A roadmap file that can't be read would pass for a sync with nothing to do, or write an old copy in streams/.
+    if (rm.error) throw new Error(`Nothing was written: ${rm.error.split("\n")[0]}`);
+    let updatedCount = 0;
+    const skipped: RoadmapStreamError[] = [...(notes.streamErrors ?? [])];
+    for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
+      let target: ReturnType<typeof findStreamTargetFile> = null;
+      const changed: [Record<string, unknown>, unknown][] = [];
+      try {
+        target = findStreamTargetFile(dir, id);
+        if (!target) throw new Error("Stream not found");
+        const { items, save } = openStream(dir, target);
+        for (const raw of items) {
+          const it = normalizeItem(raw);
+          if (!it || resolveTask(it.task)?.category !== "closed") continue;
+          const ended = baseStatus(it, resolveTask);
+          if (it.status === ended) continue;
+          changed.push([raw, raw.status]);
+          raw.status = ended;
+        }
+        if (changed.length) save();
+      } catch (e) {
+        // One stream that can't be written stops no other one.
+        const inRoot = target?.isRootConfig && target.streamIndex !== undefined;
+        skipped.push({ stream: id, ...(target && !inRoot ? { file: fileIn(dir, target.file) } : {}), reason: readFailure(e) });
+        continue;
+      }
+      for (const [raw, was] of changed) recordStep(opts, id, raw, was);
+      updatedCount += changed.length;
     }
-    if (changed.length) save();
-    for (const [raw, was] of changed) recordStep(opts, id, raw, was);
-    updatedCount += changed.length;
-  }
-  const after = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
-  return { updatedCount, remainingDrifts: after?.driftCount ?? 0 };
+    return { updatedCount, remainingDrifts: read().driftCount, ...(skipped.length ? { skipped } : {}) };
+  });
 }
 
 export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHealthProblem[] {

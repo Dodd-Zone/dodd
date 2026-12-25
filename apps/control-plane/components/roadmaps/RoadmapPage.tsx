@@ -34,7 +34,7 @@ import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
 import {
-  barOf, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, stepsOf, STEP_FILTERS, totalWords,
+  barOf, driftingSteps, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, ROADMAP_STATUS, sectionAfterClose, stepsOf, STEP_FILTERS, totalWords,
   type Phase, type Section, type Step, STEP_MARK, type StepStatusFilter, type Stream,
 } from "@/lib/roadmap-view";
 import type { Tie } from "@/lib/ties";
@@ -51,7 +51,7 @@ let left = false;
 /** More cards than this would push the search of a phone out of sight. */
 const MANY_STREAMS = 5;
 /** What can say something of a step here and that the page doesn't name itself. */
-const TIED = ["presence", "review", "question", "candidate", "proposal"];
+const TIED = ["presence", "review", "question", "round", "candidate", "proposal"];
 
 /** A step's task, in the panel of the Tasks page: beside the steps, over them in a narrower window, and the page on a phone. */
 const useTaskPanel = () => useRecordPanel(TASK);
@@ -103,6 +103,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
     <Row
       as={Link}
       {...link}
+      className={step.drift ? "rp-drifts" : undefined}
       lead={<Status className="rp-mark" {...STEP_MARK[mark]} />}
       title={step.title}
       tags={
@@ -255,6 +256,32 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(anchor);
   };
 
+  // "Drifting" leads to its steps, one after the other. The page as it opens shows none of them: each counts as closed.
+  const drifting = driftingSteps(view.streams);
+  const [sought, setSought] = useState<number | null>(null);
+  const last = useRef(-1);
+  const seek = () => {
+    if (!drifting.length) return;
+    last.current = (last.current + 1) % drifting.length;
+    // Once, at the press: the address takes a moment to follow, and the effect below waits for it.
+    if (!matches(drifting[last.current]!.step, status, q)) set({ status: "all", q: "" });
+    setSought(last.current);
+  };
+  useEffect(() => {
+    if (sought === null) return;
+    const found = drifting[sought];
+    if (!found) return setSought(null);
+    if (!matches(found.step, status, q)) return;
+    if (!open[found.stream.id]) return fold(found.stream.id, true);
+    // The stream draws its drifting steps in this order, those the filter lets through.
+    const nth = drifting.filter((d) => d.stream === found.stream && matches(d.step, status, q)).indexOf(found);
+    const row = document.getElementById(found.stream.anchor)?.querySelectorAll(".rp-drifts")[nth];
+    if (!row) return;
+    setSought(null);
+    row.scrollIntoView({ block: "center" });
+    row.querySelector<HTMLElement>("a[data-part='title']")?.focus({ preventScroll: true });
+  });
+
   // What the panel is told of the page beside it: it reads its task again after a newer reading, and asks for one after a change.
   const beside = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [list, view.asOf, changed]);
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
@@ -272,7 +299,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const follow = (e: MouseEvent) => {
     const a = (e.target as Element).closest("a");
     if (!a?.closest("[data-part='panel']") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
+    asked.current = sectionAfterClose(a.href, window.location.pathname) ?? asked.current;
   };
   useEffect(() => {
     if (panel.record.id || !asked.current) return;
@@ -313,9 +340,10 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           status={ROADMAP_STATUS[view.status] ?? view.status}
           facts={[
             unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
+            unread || !view.stalledSince ? null : <span key="stalled">No change since <Time {...clock} value={view.stalledSince} format="date" /></span>,
             view.drift ? (
-              <Tooltip key="drift" text={driftTip(view.drift)} press="toggle">
-                <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`}>
+              <Tooltip key="drift" text={driftTip(view.drift)}>
+                <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`} onClick={seek}>
                   {driftWords(view.drift)}
                 </Button>
               </Tooltip>

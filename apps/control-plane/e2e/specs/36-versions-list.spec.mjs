@@ -103,7 +103,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.emulateMedia({ media: "screen" });
   await alert(page, "are ready. The dashboard restarts after the update.").waitFor();
   assert.match(await updateNow(page).getAttribute("aria-label"), /^Update now: .*backups 1\.5\.0, Disk space 0\.4\.0$/, "it says what it takes");
-  assert.equal(await rows(page).getByRole("button").count(), 0, "one update, one button: none on a row");
+  assert.deepEqual(await rows(page).getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))), ["Update only backups", "Update only Disk space"], "a row with a newer release has a button of its own, and no other row");
   assert.doesNotMatch(await said(page, "backups"), /\bOn\b/, "the knob alone says on or off");
   const on = async (name) => page.getByRole("switch", { name: `Pack ${name}` }).isChecked();
   assert.deepEqual([await on("backups"), await on("notes")], [true, false]);
@@ -182,8 +182,10 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await section(page, "Jobs").getByRole("link", { name: "1 of 2 on" }).getAttribute("href"), "/system?source=worktrees");
   await fold(page, "Each job").locator("summary").press("Enter");
   assert.deepEqual(await fold(page, "Each job").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/system?job=tree-cleanup", "/system?job=tree-scan"]);
-  assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), /09:00.*Never run.*On$/);
-  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates With the core and every other pack, in one update/);
+  // 09:00 UTC in the job's file, said in the zone of this run (run.mjs), which the server and the browser have too.
+  const nine = new Date(new Date().setUTCHours(9, 0, 0, 0)).toTimeString().slice(0, 5);
+  assert.match(await words(fold(page, "Each job").getByRole("listitem").filter({ hasText: "tree-scan" })), new RegExp(`${nine}.*Never run.*On$`));
+  assert.match(await words(section(page, "Release")), /Installed 2\.1\.0 Newest release 2\.1\.0 Code At v2\.1\.0, no local changes Updates Alone, or with the core and every other pack/);
   const details = fold(page, "Folder, settings and secrets");
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
   await details.locator("summary").press("Enter");
@@ -350,11 +352,13 @@ flow("versions.states", desktop, async ({ page, go }) => {
     writeCheck(ws, { worktrees: { fetchError: "the network is down", latest: null } });
     await go(url());
     await alert(page, "The last release check could not reach every release.").waitFor();
-    assert.match(await said(page, "worktrees"), /Check failed/);
+    assert.match(await said(page, "worktrees"), /Check failed.*Not known/);
+    await alert(page, "could not reach every release").getByRole("button", { name: "Check now" }).waitFor();
     fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
     await go(url());
     await page.locator(".topbar").getByText("Releases not checked yet").waitFor();
-    assert.match(await said(page, "worktrees"), /2\.1\.0.*newest release not known.*\bOn\b/, "installed, and nothing to compare it with");
+    assert.match(await said(page, "worktrees"), /2\.1\.0.*newest release not known.*Not known/, "installed, and nothing to compare it with");
+    await alert(page, "Releases have not been checked yet").getByRole("button", { name: "Check now" }).waitFor();
     assert.equal(await page.locator("main").getByText("Not checked yet").count(), 0, "said once, under the title of the page");
     assert.equal(await page.getByRole("heading", { name: "Waiting for a release" }).count(), 0);
     await attempt(page, "No release check yet").waitFor();
@@ -475,6 +479,64 @@ flow("versions.update", desktop, async ({ page, go }) => {
   assert.equal(await button(page, "Clear message").count(), 0);
   await mark(page);
   status = null; // it ended, and another window cleared its message already
+  await loadedAgain(page);
+});
+
+flow("versions.one", { server: "empty" }, async ({ page, phone, go }) => {
+  // One pack alone, from its row: the question, a refusal with its reason, then the running state.
+  const ONE = { plan: { only: "backups", core: { current: "0.64.0", target: null }, packs: [{ name: "backups", current: "1.4.2", target: "1.5.0" }, { name: "disk-space", current: "0.3.0", target: null }] }, blockers: [] };
+  let plan = ONE;
+  let status = null;
+  let refuse = true;
+  const asked = [];
+  const calls = await stop(page, {
+    "GET /api/install/update": (request) => { asked.push(new URL(request.url()).search); return { ...plan, status }; },
+    "POST /api/install/update": () => {
+      if (refuse) return { http: 409, json: { error: "The update can't start yet.", blockers: ["pack 'backups' was not updated: v1.5.0 supports core >=9.0.0, which excludes v0.64.0."] } };
+      status = { state: "upgrading", at: new Date().toISOString(), what: ["backups 1.4.2 -> 1.5.0"] };
+      return { ok: true };
+    },
+  });
+  await go(url());
+  await settled(page);
+  const own = button(page, "Update only backups");
+  const yes = () => dialog(page).getByRole("button", { name: "Update", exact: true });
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  if (phone) {
+    await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+    const [card, mine, knob] = await Promise.all([row(page, "backups"), own, row(page, "backups").locator(".dodd-versions-switch")].map((part) => part.evaluate((e) => e.getBoundingClientRect().toJSON())));
+    assert.ok([mine, knob].every((r) => r.left >= card.left && r.right <= card.right && r.bottom <= card.bottom), "the button and the switch stay inside their card");
+    assert.ok(mine.right <= knob.left + 1 || mine.bottom <= knob.top + 1, "and apart from each other");
+  }
+
+  // A plan that says why the pack stays: nothing is asked and nothing starts.
+  plan = { plan: { ...ONE.plan, upToDate: false, blockers: ["pack 'backups' was not updated: its new release needs a newer core."] }, blockers: [] };
+  await press(own);
+  await dialog(page).getByText("its new release needs a newer core").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
+  assert.equal(asked.at(-1), "?only=backups", "the plan is asked for that pack alone");
+
+  // The question names that pack only, and a start that the server refuses is said, with its reason.
+  plan = ONE;
+  await press(own);
+  await dialog(page).getByText("This updates backups from 1.4.2 to 1.5.0. The core and the other packs stay as they are.").waitFor();
+  await yes().click();
+  await dialog(page).getByText("which excludes v0.64.0").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await own.waitFor();
+
+  refuse = false;
+  await press(own);
+  await yes().click();
+  await alert(page, "An update is running: backups 1.4.2 to 1.5.0.").waitFor();
+  assert.equal(calls.filter((c) => c.startsWith("POST")).at(-1), 'POST /api/install/update {"stopMcp":false,"only":"backups"}');
+  assert.equal(await rows(page).getByRole("button").count(), 0, "nothing offers a second update");
+  await mark(page);
+  status = null;
   await loadedAgain(page);
 });
 
@@ -635,11 +697,12 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   const yes = (name) => dialog(page).getByRole("button", { name, exact: true });
   await go(url());
 
-  // Nothing runs: the question as before, and what goes wrong is said.
+  // Nothing runs: the question as before, and what goes wrong is said. Nothing restarts before the yes, and no button says so.
   await press(button(page, "Restart"));
   await dialog(page).getByText("Restart the dashboard now? Scheduled jobs pause while it restarts.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Restarting…").count(), 0);
   await yes("Restart").click();
-  await dialog(page).getByText("The dashboard answered with an error (500).", { exact: true }).waitFor();
+  await dialog(page).getByText("The dashboard answered with an error (500). Try again.", { exact: true }).waitFor();
   // The cross that every dialog has, and one button under the text. Both have a name.
   assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 2);
   const foot = dialog(page).locator("[data-part=foot]").getByRole("button");
@@ -663,6 +726,7 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   await press(button(page, "Restart"));
   await yes("Restart now").click();
   await dialog(page).getByText("weekly-review is still running. Restarting stops it.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Restarting…").count(), 0, "nor before the next yes");
   answer = { http: 409, json: { error: "x", running: { job: null } } };
   await yes("Restart now").click();
   await dialog(page).getByText("Dodd can't read whether a job is running. Restarting stops one that is.", { exact: true }).waitFor();
@@ -753,7 +817,9 @@ flow("versions.switch-elsewhere", desktop, async ({ page, go }) => {
     await mark(page);
     writeOff(ws, "notes");
     await page.waitForTimeout(1100); // the clock of an answer counts whole seconds
-    await press(button(page, "Check for releases")); // reads the page again
+    // Reads the page again, and that before the check is started. The start must have its answer from here before this window closes: one
+    // that is still held then can reach the dashboard, and a real check writes over the file of the next test.
+    await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/jobs/release-check/trigger")), press(button(page, "Check for releases"))]);
     await eventually(async () => assert.equal(await it.isChecked(), true), { timeout: 20_000 });
     assert.doesNotMatch(await said(page, "worktrees"), /Turned off|Off/);
     assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");

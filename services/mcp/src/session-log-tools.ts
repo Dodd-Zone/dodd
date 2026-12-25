@@ -11,10 +11,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
+import { HEADER_TOO_LARGE, isHeaderTooLarge } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { localDate } from "@dodd/core-lib/local-date";
 import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
-import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
+import { findSessionLogs, isLockFault, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, stateDirOf, StoreBusyError, withStoreWrite, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
 export const LOG_KINDS = {
@@ -47,6 +48,10 @@ export function withSessionId(text: string, sessionId: string): string {
   const row = !("session_id" in taken) ? `session_id: ${sessionId}` : !("session_ids" in taken) ? `session_ids: [${sessionId}]` : null;
   return row ? text.replace(/^---\r?\n/, (m) => `${m}${row}\n`) : text;
 }
+
+/** Whether the frontmatter of a sent text is above the limit for its size. Broken YAML is no reason to refuse one: an
+ *  unreadable old log is carried over with it (wouldDrop). Any other first line gets a frontmatter of its own (withSessionId). */
+const tooLarge = (text: string) => /^---\r?\n/.test(text) && isHeaderTooLarge(text);
 
 /** The first part of `rel` (content-relative) that does not lead where it says, or null: a link,
  *  which could send the log outside content/ or into another mission, or (on Windows) a short name
@@ -104,7 +109,7 @@ function namedSessions(text: string): { ids: string[]; complete: boolean; frontm
  *  body, or the whole old text when its frontmatter cannot be told from its body. That is looked for
  *  in the text as it was `sent` too: a `session_id` row added inside it takes nothing away. */
 function wouldDrop(file: string, text: string, sent: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
-  const old = lines(readFileSync(file, "utf8"));
+  const old = lines(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   const next = lines(text);
   const has = namedSessions(old);
   const named = new Set(namedSessions(next).ids);
@@ -130,8 +135,21 @@ export interface SessionLogArgs {
   dry_run?: boolean;
 }
 
-/** The tool's work, without the MCP wrapper (the selftest calls it directly). */
-export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = new Date()): CallToolResult {
+/** The tool's work, without the MCP wrapper (the selftest calls it directly). One save at a time: from choosing the folder
+ *  until the log is in it no other one looks, or it would find a folder that doesn't say yet whose it is. */
+export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, now = new Date()): CallToolResult {
+  if (given.dry_run) return saveLog(workspaceRoot, given, now);
+  try {
+    return withStoreWrite(stateDirOf(join(workspaceRoot, "content")), "session log", () => saveLog(workspaceRoot, given, now));
+  } catch (e) {
+    if (e instanceof StoreBusyError) return fail(`${e.message} Nothing was written.`);
+    if (isLockFault(e)) return saveLog(workspaceRoot, given, now); // a log is worth more than its turn
+    throw e;
+  }
+}
+
+function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallToolResult {
+  const a = { ...given, content: (given.content ?? "").replace(/^\uFEFF/, "") };
   if (!isSessionId(a.session_id)) return fail("session_id is not a session id (CLAUDE_CODE_SESSION_ID, the Codex thread id or the Antigravity conversation id)");
   const kind = LOG_KINDS[a.kind];
   if (!kind) return fail(`kind must be one of ${Object.keys(LOG_KINDS).join(", ")}`);
@@ -150,10 +168,13 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
   const keyValues = findings.filter((f) => f.kind === "key-value").map((f) => `line ${f.line}: a credential-named key with a value; check it is not a real one`);
 
+  // The limit for its size holds for the text as it was sent, and with the session's row.
+  if (tooLarge(a.content)) return fail(`the frontmatter can't be read: ${HEADER_TOO_LARGE}. Nothing was written`);
   // The session id in the frontmatter must be this session's.
   const { ids } = namedSessions(lines(a.content));
   if (ids.length && !ids.includes(a.session_id)) return fail(`the frontmatter names another session (${ids[0].slice(0, 8)}…), not ${a.session_id.slice(0, 8)}…`);
   const text = withSessionId(a.content, a.session_id);
+  if (tooLarge(text)) return fail(`the frontmatter can't be read once your session is in it: ${HEADER_TOO_LARGE}. Nothing was written`);
   // The folder lookup reads ids line by line: a log it cannot find the caller in would lose its session.
   if (!sessionIdsInHead(text).includes(a.session_id)) {
     return fail(`your session id cannot be found in the frontmatter the way logs are looked up: put \`session_id: ${a.session_id}\` on a row of its own, and any other sessions in \`session_ids: [<id>, <id>]\``);
@@ -165,9 +186,9 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   if (a.kind === "summary" || a.kind === "handoff") {
     const data = parsed.frontmatter as Record<string, unknown>;
     if (data.next !== undefined || data.provider_instance !== undefined) {
-      const trackedIds = sessionIdsInHead(Buffer.from(text).subarray(0, 2000).toString("utf8"));
+      const trackedIds = sessionIdsInHead(text);
       if (trackedIds.length !== 1 || trackedIds[0] !== a.session_id) {
-        return fail("continuity metadata requires one session id and frontmatter within the first 2000 bytes");
+        return fail("continuity metadata requires one session id");
       }
       const invalid = sessionContinuityError(join(workspaceRoot, "content"), data);
       if (invalid) return fail(invalid);
@@ -210,6 +231,9 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   const folderRel = home.folder ? home.folder.rel : `${home.sessions}/${newSessionFolderName(contentDir, home.sessions, { date, slug: a.slug ?? null, sessionId: a.session_id })}`;
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));
+  /** Another session took the folder's name since it was chosen: its log stays, this one gets the next free name. */
+  const again = () => saveLog(workspaceRoot, a, now);
+  if (!home.folder && existsSync(folderAbs)) return again();
   const fileAbs = join(folderAbs, kind.file);
   const fileRel = `${folderRel}/${kind.file}`;
   const refuseLink = () => {
@@ -226,8 +250,11 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   let replaced = false;
   if (existsSync(fileAbs)) {
     replaced = true;
+    if (isHeaderTooLarge(readFileSync(fileAbs, "utf8"))) {
+      return fail(`the log that is there can't be read: ${HEADER_TOO_LARGE}. Nothing was changed: shorten its header by hand, then write again`, { file: `content/${fileRel}` });
+    }
     if (a.kind === "interaction-log") {
-      const old = sessionIdsInHead(readFileSync(fileAbs, "utf8").slice(0, 2000));
+      const old = sessionIdsInHead(readFileSync(fileAbs, "utf8"));
       if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);
     }
     if (a.kind === "summary" || a.kind === "handoff") {
@@ -246,7 +273,16 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
     next: `commit it: node <core>/ops/scripts/commit-content.mjs --paths content/${folderRel}${a.task ? ` --task ${a.task}` : ""}`,
   };
   if (a.dry_run) return ok({ dry_run: true, ...result });
-  mkdirSync(folderAbs, { recursive: true });
+  if (home.folder) mkdirSync(folderAbs, { recursive: true });
+  else {
+    mkdirSync(dirname(folderAbs), { recursive: true });
+    try {
+      mkdirSync(folderAbs);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") return again();
+      throw e;
+    }
+  }
   const linkedSince = refuseLink(); // a folder swapped for a link since the first check
   if (linkedSince) return linkedSince;
   if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);

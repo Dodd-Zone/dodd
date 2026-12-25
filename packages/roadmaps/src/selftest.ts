@@ -596,7 +596,10 @@ phases:
     put("live.json", stream([{ step: "2", title: "By number", status: "todo", task: done.id }, { id: "2", title: "By id", status: "todo" }]));
     put("streams/old.json", stream([{ step: "2", title: "Left behind", status: "todo", task: done.id }]));
     const at = { contentDir, stateDir, slug: "2026-listed" };
-    assert.deepEqual(syncRoadmap(at), { updatedCount: 1, remainingDrifts: 0 });
+    const { skipped, ...synced } = syncRoadmap(at);
+    assert.deepEqual(synced, { updatedCount: 1, remainingDrifts: 0 });
+    assert.deepEqual(skipped?.map((s) => [s.stream, s.file]), [["broken", "broken.json"]], "a sync says which stream it could not read");
+    assert.equal(readFileSync(join(dir, "broken.json"), "utf8"), "{ half written");
     assert.deepEqual([status("live.json"), status("streams/old.json")], [["done", "todo"], ["todo"]]);
     // roadmap_get shows "2" for both steps, so "2" is refused, nothing is written, and the title decides.
     const before = readFileSync(join(dir, "live.json"), "utf8");
@@ -644,6 +647,47 @@ phases:
     assert.doesNotMatch(line(), /stalled/);
     const named = (n: number) => roadmapsBriefLine(Array.from({ length: n }, (_, i) => ({ ...write(old), slug: `r${i + 1}` })));
     assert.match(named(3), /3 stalled \(r1, r2, …\)/);
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Where a file or a task can't be read, it may be the one that moved: then it isn't said that the roadmap stands still.
+  {
+    const dir = join(contentDir, "roadmaps", "2026-unsure");
+    const put = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    const step = (task?: string) => `stream: a\ntitle: A\nupdated: 2020-01-05\nphases:\n  - { id: "1", title: One, items: [{ id: a, title: A, status: doing${task ? `, task: ${task}` : ""} }] }\n`;
+    const since = () => getRoadmap(contentDir, stateDir, "2026-unsure")!.stalledSince;
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
+    assert.equal(since(), "2020-01-05", "the day as it was written");
+    // A time written by hand without a zone is a moment with one; a value that is no time says nothing.
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-02-10 10:00\n");
+    assert.equal(since(), new Date("2020-02-10T10:00").toISOString());
+    put("roadmap.yaml", "title: Unsure\nupdated: last spring\n");
+    put("streams/a.yaml", step().replace("2020-01-05", "soon"));
+    assert.equal(since(), undefined, "no date to judge by");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("streams/a.yaml", step());
+    put("streams/b.yaml", "stream: [\n");
+    assert.equal(since(), undefined, "a stream can't be read");
+    rmSync(join(dir, "streams", "b.yaml"));
+    put("roadmap.yaml", "title: [\n");
+    assert.equal(since(), undefined, "the roadmap's file can't be read");
+    put("roadmap.yaml", "title: Unsure\nupdated: 2020-01-05\n");
+    put("README.md", "---\ntitle: [\n---\n");
+    assert.equal(since(), undefined, "the README can't be read");
+    rmSync(join(dir, "README.md"));
+    const damaged = join(contentDir, "tasks", "T-9001-damaged.md");
+    writeFileSync(damaged, "---\nid: T-9001\ntitle: [\n---\n");
+    assert.equal(since(), "2020-01-05", "a damaged task that no step names says nothing about it");
+    for (const task of ["T-9001", "T-9002"]) {
+      put("streams/a.yaml", step(task));
+      assert.equal(since(), undefined, `${task}: a step's task can't be read, or may be the one that can't`);
+    }
+    rmSync(damaged);
+    assert.equal(since(), "2020-01-05", "a task that is just not there");
     rmSync(dir, { recursive: true, force: true });
   }
 
@@ -853,7 +897,7 @@ phases:
       syncBuiltinESMExports();
       writeFileSync(file, readFileSync(file, "utf8").replace("status: doing", "status: done"));
       assert.equal(tasks.list()[0].status, "doing", "the kept list is behind here");
-      assert.equal(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }).updatedCount, 1);
+      assert.deepEqual(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }), { updatedCount: 1, remainingDrifts: 0 }, "what is left is told by the files too");
       assert.equal(JSON.parse(readFileSync(roadmap, "utf8")).phases[0].items[0].status, "done");
     } finally {
       disk.statSync = realStat;
@@ -861,6 +905,26 @@ phases:
       Date.now = realNow;
     }
   }
+
+  // Roadmaps changed at the same time stand by name, and a number in a name by its value.
+  {
+    const at = new Date("2030-01-01T00:00:00Z");
+    for (const n of [10, 2, 1]) {
+      const file = join(contentDir, "roadmaps", `wave-${n}`, "roadmap.yaml");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `title: Wave ${n}\n`);
+      fs.utimesSync(file, at, at);
+    }
+    const waves = listRoadmaps(contentDir, stateDir).filter((r) => r.slug.startsWith("wave-"));
+    assert.deepEqual(waves.map((r) => r.title), ["Wave 1", "Wave 2", "Wave 10"]);
+    for (const { slug } of waves) rmSync(join(contentDir, "roadmaps", slug), { recursive: true, force: true });
+  }
+
+  // What a write keeps, and writes by several processes at once.
+  await (await import("./selftest-writes.ts")).checkWrites(join(ws, "writes"));
+
+  // A new roadmap: whole or not at all, and never over something that exists.
+  (await import("./selftest-create.ts")).checkCreate(join(ws, "create"));
 
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));

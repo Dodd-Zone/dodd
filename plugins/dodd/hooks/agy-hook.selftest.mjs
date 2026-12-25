@@ -311,6 +311,14 @@ try {
   console.log(`     (PostInvocation on 12 MB took ${hugeMs} ms)`);
   fs.rmSync(hugePath, { force: true });
 
+  // A command's own folder (Cwd) is checked beside the session's folder
+  {
+    fs.mkdirSync(path.join(ws, ".dodd"), { recursive: true });
+    const decision = (CommandLine, Cwd) => runHook("pre-tool-use", { conversationId: SESSION, cwd: ws, toolCall: { id: "tc-cwd", name: "run_command", args: { CommandLine, Cwd } }, hookEventName: "PreToolUse" }).out?.decision ?? "pass";
+    const got = [["git reset --hard HEAD~1", protectedCore], ["rm -rf lessons", path.join(ws, ".dodd")], ["rm -rf lessons", ".dodd"], ["rm -rf .dodd/lessons", tmp], ["git reset --hard HEAD~1", tmp], ["ls", protectedCore]].map((c) => decision(...c));
+    check("PreToolUse checks a command from its own folder and from the session's", got.join() === "deny,deny,deny,deny,pass,pass", got.join());
+  }
+
   // 8. PreToolUse on run_command does not mark non-guard tool lessons as fired
   {
     const plainToolLessonDir = path.join(ws, "content", "vault", "lessons", "plain-bash-lesson");

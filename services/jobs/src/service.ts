@@ -120,9 +120,10 @@ export function restartReason(svc: Pick<JobsService, "workspaceRoot" | "jobs">, 
  *                crash is reconciled as handled and is not run again
  *   refused      nothing was spawned: run preparation refused (an unresolved
  *                capability or placeholder)
- *   missed       its fire passed and was deliberately not run (paused, resumed,
- *                switched on or rescheduled)
- *   skipped      a planned skip (a biweekly off-week)
+ *   missed       its fire passed and was deliberately not run (paused, resumed
+ *                or rescheduled)
+ *   skipped      a planned skip (a biweekly off-week), or the fire that had passed
+ *                before the job was switched on
  *   running      in flight
  * Derived from status and the recorded reason; no stored column.
  */
@@ -133,7 +134,8 @@ export function runOutcome(r: Pick<RunRow, "status" | "error">): RunOutcome {
   if (r.status === "running") return "running";
   if (r.status === "success") return "completed";
   const why = r.error ?? "";
-  if (r.status === "skipped") return /^paused\b|is not run$/.test(why) ? "missed" : "skipped";
+  // A job that was switched on, by itself or with its pack, missed nothing: it was off when that fire passed.
+  if (r.status === "skipped") return /^paused\b|^(?!(pack \S+ )?switched on;).*is not run$/s.test(why) ? "missed" : "skipped";
   if (why.startsWith(REFUSED_PREFIX)) return "refused";
   if (why.startsWith("interrupted:") || why === CANCELLED_AT_SHUTDOWN) return "interrupted";
   return "failed";
@@ -228,7 +230,7 @@ const DAY_MS = 24 * 3600 * 1000;
  *
  * next_due only advances when a run finishes (or a disabled tick skips it), so
  * a run in flight for this fire has startedAt >= next_due and is not late. The
- * grace covers the 15-minute sweep that recovers a missed fire and a wait in
+ * grace covers the sweep, each minute, that recovers a missed fire and a wait in
  * the serial queue. Pure, so the self-test can drive it with fixed clocks.
  */
 export function isLate(

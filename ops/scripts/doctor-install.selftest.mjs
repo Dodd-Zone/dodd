@@ -1,6 +1,6 @@
 // Exercise Doctor and the sync commands against disposable provider homes.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,7 +30,9 @@ function makeFixture(name) {
   fs.mkdirSync(path.join(ws, 'content'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '# Workspace instructions\n');
   fs.writeFileSync(path.join(ws, 'dodd.config.yaml'), '{}\n');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claudeDir, GEMINI_HOME: agyHome };
+  // The caller's own DODD_* switches (a port, a workspace) must not steer doctor here.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DODD_')));
+  const env = { ...inherited, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claudeDir, GEMINI_HOME: agyHome };
   for (const key of ['AGY_HOME', 'ANTIGRAVITY_HOME', 'CODEX_HOME']) delete env[key];
   return { dir, home, ws, claudeDir, agyHome, env };
 }
@@ -414,6 +416,15 @@ try {
   assert.equal(artRows({ repaired: { [SQLITE]: '0'.repeat(64) } }).integrity.result, 'fail');
   const digest = crypto.createHash('sha256').update('rebuilt\n').digest('hex');
   assert.equal(artRows({ repaired: { [SQLITE]: digest } }).integrity.result, 'ok');
+  // doctor passes no record itself: it is read from the receipt in the folder. One without this binary says nothing about it.
+  const receipt = (repaired) => put('.dodd-release-receipt.json', JSON.stringify({ repaired }));
+  receipt({ [SQLITE]: digest });
+  assert.equal(artRows().integrity.result, 'ok');
+  receipt({ [SQLITE]: '0'.repeat(64) });
+  assert.equal(artRows().integrity.result, 'fail', 'changed again since the recorded repair');
+  receipt({});
+  assert.equal(artRows().integrity.result, 'ok');
+  fs.rmSync(path.join(art, '.dodd-release-receipt.json'));
   // Any other changed native binary (sharp's) is a change, whatever the ABI.
   put(SHARP, 'junk\n');
   a = artRows();
@@ -442,6 +453,29 @@ try {
   a = artRows();
   assert.equal(a['release manifest']?.result, 'fail');
   assert.equal(a.integrity, undefined);
+
+  // Two services on one port is said before a start fails.
+  const portFx = makeFixture('one-port');
+  portFx.env.DODD_MCP_PORT = '39461';
+  const onePort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  assert.equal(onePort?.result, 'fail', JSON.stringify(onePort));
+  assert.match(onePort.detail, /two services on one port.*DODD_MCP_PORT is 39461.*Unset/);
+
+  // A pack whose git status fails is not reported as a clean release.
+  const brokenFx = makeFixture('broken-index');
+  const brokenPack = path.join(brokenFx.dir, 'pack-repo');
+  jsonFile(path.join(brokenPack, 'package.json'), { version: '1.0.0' });
+  fs.mkdirSync(path.join(brokenPack, 'modules', 'm'), { recursive: true });
+  fs.writeFileSync(path.join(brokenPack, 'modules', 'm', 'dodd.module.yaml'), 'name: m\n');
+  const packGit = (...a) => execFileSync('git', ['-C', brokenPack, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { env: brokenFx.env, stdio: 'pipe' });
+  packGit('init', '-q');
+  packGit('add', '-A');
+  packGit('commit', '-q', '-m', 'init');
+  fs.writeFileSync(path.join(brokenPack, '.git', 'index'), 'not an index');
+  fs.writeFileSync(path.join(brokenFx.ws, 'dodd.config.yaml'), `moduleRoots:\n  - ${JSON.stringify(path.join(brokenPack, 'modules'))}\n`);
+  const release = (await doctorReport(brokenFx)).find('Packs', 'pack-repo release');
+  assert.equal(release?.result, 'warn', JSON.stringify(release));
+  assert.match(release.detail, /not known: git status failed/);
 
   console.log('doctor install selftest passed');
 } finally {

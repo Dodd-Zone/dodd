@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  CodeBlock, Combobox, DecisionBar, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, TabList, TabPanel, Tag, TextLink, timeWords,
+  CodeBlock, Combobox, CopyButton, DecisionBar, Field, InlineAlert, LinkButton, NOTHING_TYPED, PanelSection, Path, RiskMark, TabList, TabPanel, Tag, TextLink, timeWords,
   type Decision, type DecisionTyped, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -16,7 +16,6 @@ import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
-import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { historyHref, itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
@@ -27,9 +26,9 @@ import { cutAtAddresses } from "@/lib/safe-href";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 import { decidedHeader } from "./ReviewHistory";
-import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts, useClock } from "./parts";
+import { Asked, Compare, Facts, Files, Panes, Part, Revision, Since, Texts, useClock, Words } from "./parts";
 
-const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
+const ROLE: Record<ReviewRole, StatusName> = { info: "todo", active: "running", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
 export const statusOf = ({ state }: ReviewQueueItem) => (state.word === "Waiting" ? undefined : { kind: ROLE[state.role], label: state.word });
 
@@ -139,7 +138,7 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {text !== null ? <Words kind={item.kind} text={text} asked="What is asked" level={level} /> : null}
       {remark ? <div className="dodd-panel-section"><p className="rq-line rq-by">{remark}</p></div> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />
@@ -158,11 +157,9 @@ function Summary({ opened: { text, evidence: { references, sessions, said }, fac
       ) : null}
       {references.length + sessions.length + said.length ? (
         <PanelSection title="Evidence" count={references.length + sessions.length + said.length} level={level}>
-          <ul className="rq-list">
-            {sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} /> : s.label}</li>)}
-            {references.map((r) => <li key={r.path}>{r.href ? <TextLink as={Link} href={r.href} label={r.path} /> : <Path path={r.path} />}</li>)}
-            {said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} /> : part))}</li>)}
-          </ul>
+          {references.length ? <Part name="Files" level={level}>{references.map((r) => <li key={r.path} className="rq-file">{r.href ? <TextLink as={Link} href={r.href} label={r.path} className="rq-way" /> : <Path path={r.path} copy={false} />}<CopyButton value={r.path} label={`Copy path: ${r.path}`} words="Copy path" /></li>)}</Part> : null}
+          {sessions.length ? <Part name="Sessions" level={level}>{sessions.map((s) => <li key={s.ref}>{s.href ? <TextLink as={Link} href={s.href} label={s.label} className="rq-way" /> : s.label}</li>)}</Part> : null}
+          {said.length ? <Part name="What was said" level={level}>{said.map((s, i) => <li key={`${i} ${s}`} dir="auto">{cutAtAddresses(s).map((part, at, all) => (at % 2 ? <TextLink key={at} kind="external" href={part} label={part} className={all.join("").trim() === part ? "rq-way" : undefined} /> : part))}</li>)}</Part> : null}
         </PanelSection>
       ) : null}
       <Revision revision={revision} />
@@ -204,8 +201,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   // After one that can only be closed comes the next of these, and else the next that waits.
   const mine: ReviewGroup = item.leftover ? "leftover" : "waiting";
-  const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf)).map((r) => r.id);
-  const same = besides(found, [mine]), left = same.length ? same : besides(found, ["waiting"]);
+  const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf));
+  // A round of questions has a page of its own and can't be answered here: going on passes it, and with nothing else left the bar leads to it.
+  const inPanel = (groups: readonly ReviewGroup[]) => besides(found, groups).filter((r) => !r.item?.page).map((r) => r.id);
+  const same = inPanel([mine]), left = same.length ? same : inPanel(["waiting"]);
+  const paged = left.length ? undefined : besides(found, ["waiting"]).find((r) => r.item?.page)?.item?.page;
   const next = () => decisions.go(order.current.slice(order.current.indexOf(id) + 1).find((r) => left.includes(r)) ?? left[0] ?? null);
   // By itself it goes on only after a press here, and not past something that somebody has to read. With nothing left the last words stay;
   // an item that waits further, because only changes were asked for, is offered again once that is read.
@@ -271,7 +271,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
 
   const applied = shown?.state === "applied" || shown?.state === "already";
   const others = applied ? besides(rows, [mine, ...COUNTED]).length : 0;
-  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : null;
+  const onward = decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : paged ? <LinkButton as={Link} href={paged} label="Next: a round of questions" /> : null;
   // What is on the page from before can't be decided on: the server would refuse it, or it is not known.
   const choices = current || opened.decided ? bar.choices : bar.choices.map((c) => ({ ...c, blocked: "What you see is from before" }));
   return (

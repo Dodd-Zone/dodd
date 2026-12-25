@@ -96,10 +96,14 @@ test("what the Feed page says", async (t) => {
     const leads = (all: string[]) => all.map((s) => s.split(" | ")[1]);
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
-    // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
+    // One file name for two notes of a day: capture gives none twice now, but older logs have such notes. The rows of the old note must
+    // not open the new one.
     await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
+    const archive = path.join(at.contentDir, "inbox", "triaged");
+    fs.renameSync(archive, `${archive}-away`);
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
+    fs.renameSync(`${archive}-away`, archive);
     assert.equal(second.id, first.id);
     await next(); tasks.updateNote(at.contentDir, second.id, { fields: { colour: "red" } });
     const again = (await says("type=inbox")).slice(5);
@@ -274,6 +278,11 @@ test("what the Feed page says", async (t) => {
     assert.equal(say("task.edited", `T-0007 ${longer}`, edited), `T-0007 "${longer}" changed: notes`);
     assert.equal(middle("inbox.archived", long, { detail: "x".repeat(200) }), `Note archived "A title that goes on for…": ${"x".repeat(200)}`, "both ends are cut at the same place");
     assert.equal(phone("decision.asked", long), `Asked "${long}"`, "nothing is said after it");
+    const capitals = phone("task.edited", `T-0007 ${long.toUpperCase()}`, edited);
+    assert.ok(capitals.endsWith('…" changed: notes') && capitals.length <= 66, `capitals need more room: ${capitals}`);
+    const lower = "moves the api of the orders to the new queue before the end of the year";
+    const some = "Moves the API of the Orders to the New Queue before the End of the Year";
+    assert.equal(phone("task.edited", `T-0007 ${some}`, edited).toLowerCase(), phone("task.edited", `T-0007 ${lower}`, edited).toLowerCase(), "a few capitals take nothing away");
     assert.equal(phone("task.edited", "T-0007 Retry payouts", edited), 'T-0007 "Retry payouts" changed: notes', "it fits");
     const wide = "銀行の応答が遅いときに支払いをもう一度送るまでの待ち時間を決めて、記録に残す仕事";
     const said = phone("task.edited", `T-0007 ${wide}`, edited);
@@ -385,7 +394,7 @@ test("what the Feed page says", async (t) => {
     /** Its name in the alert, a file and what damages it, the folders above it, and what of it only the page looks at. */
     const sources: [string, string, string | null, string[]][] = [
       ["Tasks", file("content/tasks", "T-0002"), "---\ntitle: [\n---\n", ["content/tasks"]],
-      ["Settings", "content/tasks/settings.yaml", "projects: [\n", []],
+      ["Task settings", "content/tasks/settings.yaml", "projects: [\n", []],
       ["Projects", "content/projects/atlas/project.yaml", "version: [\n", ["content/projects", "content/projects/atlas"]],
       ["Missions", "content/missions/2026-12-01-refunds/README.md", "---\ntitle: [\n---\n", ["content/missions", "content/missions/2026-12-01-refunds"]],
       ["Roadmaps", "content/roadmaps/plan/README.md", null, ["content/roadmaps"]],

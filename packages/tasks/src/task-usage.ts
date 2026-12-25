@@ -4,6 +4,7 @@
 
 import type { Task } from "./schema.ts";
 import { projectResolver, type LoadedSettings } from "./settings.ts";
+import { isLockFault } from "./write-lock.ts";
 
 export interface UnreadSource {
   /** A workspace-relative path. */
@@ -45,6 +46,8 @@ const SENTENCES: Record<string, string> = {
 export function plainReason(problem: unknown): string {
   const { code, errcode } = (problem ?? {}) as { code?: unknown; errcode?: unknown };
   if (errcode === 5) return "another task write is in progress";
+  // The writers take turns by a small database in .dodd/run: no task's file is wrong.
+  if (isLockFault(problem)) return "Dodd can't write in its folder .dodd";
   const text = problem instanceof Error ? problem.message : String(problem);
   const found = typeof code === "string" ? code : /^(E[A-Z]+):|\((E[A-Z]+)\)$/.exec(text)?.slice(1).find(Boolean);
   return found && Object.hasOwn(SENTENCES, found) ? `${SENTENCES[found]} (${found})` : "it is damaged";

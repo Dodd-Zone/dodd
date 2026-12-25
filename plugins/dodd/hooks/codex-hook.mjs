@@ -60,7 +60,8 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
-import { decide as decideGitGuard, holdDecision, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { readStdin } from "./hook-input.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -79,18 +80,6 @@ const BUDGET_MS = { stop: 6000, "session-start": 7000, prompt: 6000, tool: 11000
 const LESSONS_TIMEOUT_MS = 6000;
 /** The line added to a guard that would ask: Codex's PreToolUse cannot ask. */
 export const ASK_NOTE = "Dodd would ask the user before this call, and Codex hooks cannot ask, so it is blocked. Give the user the exact command, its folder and why; if they agree, they run it themselves in a terminal.";
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
-}
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 
@@ -119,7 +108,7 @@ function recordPayloadShape(ws, sessionId, mode, input) {
 }
 
 /** Run lessons-hook in-process with a Claude-shaped payload; its JSON answer, or null. Never throws. */
-function runLessonsHook(args, payload, env, deadline) {
+function runLessonsHook(args, payload, env, deadline, offLine) {
   if (!lessons || deadline - Date.now() < 300) return null;
   try {
     const { runLessons, STAGE_CHECK_BUDGET_MS } = lessons;
@@ -128,7 +117,7 @@ function runLessonsHook(args, payload, env, deadline) {
     // The remote checks of a push are synchronous and the self-stop timer cannot cut them: they
     // get what is left of the budget (capped), so the guard's answer lands inside the timeout.
     const stageBudgetMs = Math.max(0, Math.min(STAGE_CHECK_BUDGET_MS, deadline - Date.now() - 2000));
-    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs });
+    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs, offLine });
     return out && typeof out === "object" ? out : null;
   } catch {
     return null;
@@ -171,12 +160,38 @@ export function patchTargets(patch, cwd = process.cwd()) {
   return out;
 }
 
+/** Files whose new text the guard compares (guard-program.mjs). */
+const COMPARED_RE = /[\\/](?:settings(?:\.local)?|hooks|installed_plugins)\.json$/i;
+/** What a patch does to one of these files, as the input of Claude Code's tools: its whole text, or each hunk as an edit. {} for another file, or when it can't be told. */
+export function patchEdits(patch, file, cwd = process.cwd()) {
+  if (!COMPARED_RE.test(file)) return {};
+  let kind = "";
+  let lines = [];
+  const edits = [];
+  const flush = () => {
+    if (lines.some((l) => /^[-+]/.test(l))) edits.push({ old_string: lines.filter((l) => l[0] !== "+").map((l) => l.slice(1)).join("\n"), new_string: lines.filter((l) => l[0] !== "-").map((l) => l.slice(1)).join("\n") });
+    lines = [];
+  };
+  for (const line of String(patch ?? "").split(/\r?\n/)) {
+    const m = /^\*\*\* (?:(Add File|Update File|Delete File|Move to):\s*(.+?)\s*$|End Patch)/.exec(line);
+    if (m) {
+      if (kind) flush();
+      if (m[1] === "Move to" || (m[1] === "Delete File" && path.resolve(cwd, m[2]) === file)) return {};
+      if (kind && m[1] && path.resolve(cwd, m[2]) === file) return {};
+      kind = m[1] && path.resolve(cwd, m[2]) === file ? m[1] : "";
+    } else if (kind && line.startsWith("@@")) flush();
+    else if (kind) lines.push(line || " ");
+  }
+  if (!edits.length) return {};
+  return edits.length === 1 && !edits[0].old_string ? { content: edits[0].new_string } : { edits };
+}
+
 /** The git guard for one shell call: deny (protected checkout, protected branch), else the answer for
  *  a release hold or outward text with a finding, else null. The same order as git-guard.mjs. */
 function gitGuardVerdict(input, env, ws) {
   if (env.DODD_GIT_GUARD === "0") return null;
   try {
-    let v = decideGitGuard(input, { home: ws });
+    let v = decideGitGuard(input, { home: ws, folderKnown: false }); // cwd is the session's folder; the command's own isn't in the call.
     if (!v && ws) {
       const stateDir = stateDirOf(ws);
       v = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(input.cwd, repoOfOrigin).repo });
@@ -209,11 +224,11 @@ function toolVerdict(input, env, ws, deadline) {
   const decisions = [];
   const contexts = [];
   const denied = () => decisions.some((d) => d.decision === "deny");
-  const fileGuards = (targets) => {
+  const fileGuards = (targets, patch) => {
     for (const t of targets) {
       // Stop at the first deny; out of time, the rest is not checked (fail open).
       if (denied() || deadline - Date.now() < 300) break;
-      fromLessons(runLessonsHook(["tool", "--guards-only"], { ...input, tool_name: t.tool, tool_input: { file_path: t.file } }, env, deadline), decisions, contexts);
+      fromLessons(runLessonsHook(["tool", "--guards-only"], { ...input, tool_name: t.tool, tool_input: { file_path: t.file, ...patchEdits(patch, t.file, cwd) } }, env, deadline), decisions, contexts);
     }
   };
   if (name === "Bash" || name === "PowerShell") {
@@ -223,12 +238,14 @@ function toolVerdict(input, env, ws, deadline) {
     if (g) decisions.push(g);
     if (!denied()) fromLessons(runLessonsHook(["tool"], shell, env, deadline), decisions, contexts);
     // A patch run through the shell: its files get the same guard check as apply_patch.
-    if (!denied() && /^\*\*\* Begin Patch/m.test(command)) fileGuards(patchTargets(command, cwd));
+    if (!denied() && /^\*\*\* Begin Patch/m.test(command)) fileGuards(patchTargets(command, cwd), command);
   } else if (name === "apply_patch") {
-    fileGuards(patchTargets(patchText(input.tool_input), cwd));
+    fileGuards(patchTargets(patchText(input.tool_input), cwd), patchText(input.tool_input));
   } else if (name.startsWith("mcp__")) {
     const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
-    fromLessons(runLessonsHook(["tool"], { ...input, tool_input: args }, env, deadline), decisions, contexts);
+    const g = mergesByTool(name) ? gitGuardVerdict({ ...input, tool_input: args }, env, ws) : null;
+    if (g) decisions.push(g);
+    if (!denied()) fromLessons(runLessonsHook(["tool"], { ...input, tool_input: args }, env, deadline), decisions, contexts);
   }
   return { decisions, contexts };
 }
@@ -266,7 +283,7 @@ const stopOutput = (reasons, message = "") => {
  * opts: { env, ws (the workspace, else found from cwd), now, started (ms epoch: the budgets count from it),
  * verifyMs (when verify on Stop is cut off; verify-hook.mjs has the default) }.
  */
-export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now(), verifyMs } = {}) {
+export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now(), verifyMs, offLine } = {}) {
   const empty = mode === "stop" || mode === "verify" ? "{}" : "";
   try {
     if (!MODES.includes(mode)) return "";
@@ -308,7 +325,7 @@ export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null,
 
     if (mode === "session-start") {
       const source = text(payload.source) || "startup";
-      const out = runLessonsHook(["session-start"], { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: "SessionStart", source }, childEnv, deadline);
+      const out = runLessonsHook(["session-start"], { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: "SessionStart", source }, childEnv, deadline, offLine);
       const ctx = text(out?.hookSpecificOutput?.additionalContext);
       // The lessons hook names the session when the workspace has lessons; otherwise say it here.
       const sessionLine = sessionId && !ctx.includes(`session_id: ${sessionId}`) ? `Record this session in a session log as session_id: ${sessionId} with harness: codex.` : "";
@@ -360,7 +377,9 @@ async function main() {
     if (mode === "stop" || mode === "verify") process.stdout.write("{}");
     return;
   }
-  const out = runCodexHook(mode, input, { ws: ws ? findWorkspace(ws, { DODD_HOME: ws }) ?? null : null, started });
+  const home = ws ? findWorkspace(ws, { DODD_HOME: ws }) ?? null : null;
+  const offLine = await lessons?.sessionOffLine(mode, input.cwd, home ? { ...process.env, DODD_HOME: home } : process.env);
+  const out = runCodexHook(mode, input, { ws: home, started, offLine });
   if (out) process.stdout.write(out);
 }
 

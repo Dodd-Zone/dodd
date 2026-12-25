@@ -16,7 +16,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
-import { notAnswering } from "@/components/page/away";
+import { isAway, notAnswering } from "@/components/page/away";
 import { reasonOf } from "@/components/page/record-context";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
@@ -30,13 +30,22 @@ let onItsWay = false;
 const CLOCKS_MS = 60_000;
 /** The last look into the Inbox got no answer at all. */
 let silent = false;
-const unknown = () => `It isn't known whether the note was saved${silent ? `. ${notAnswering(true)} Then` : ", and the Inbox can't be read. Your text is kept here. To try again,"} press Save: the Inbox is read first.`;
+const NO_ANSWER = "No answer came.";
+/** `why`: what the dashboard said about the note itself. That nothing answers is said once. */
+const unknown = (why = "") => `${why && !isAway(why) && !(silent && why === NO_ANSWER) ? `${why} ` : ""}It isn't known whether the note was saved${silent ? `. ${notAnswering(true)} Then` : ", and the Inbox can't be read. Your text is kept here. To try again,"} press Save: the Inbox is read first.`;
+const ELSEWHERE = "Another window has just sent a note. Look at the text here, then press Save again.";
 const EARLIER = "The earlier note is saved. The text here is not saved yet: press Save to add it as another note.";
+const FOUND = "The earlier note is saved.";
+/** Good to know, and no error. */
+const isNews = (said: string | null) => said === EARLIER || said === FOUND;
+const isSame = (a: Sent, b: Sent) => a.tab === b.tab && a.since === b.since;
 /** How long the Inbox's list may take before it counts as unreadable. */
 const LOOK_MS = 15_000;
+/** How long a note may be on its way: shorter than another window waits for it (LOST_MS). */
+const SEND_MS = 30_000;
 /** Why a note was not saved, as one or two sentences. A status without words is what a server in between answers. */
 const whyOf = (err: unknown) =>
-  err instanceof ApiError && err.wordless ? `The dashboard could not save the note: it answered with an error (${err.status}).` : `${(err instanceof TypeError ? notAnswering(false) : reasonOf(err)).replace(/\.$/, "")}.`;
+  err instanceof DOMException ? NO_ANSWER : err instanceof ApiError && err.wordless ? `The dashboard could not save the note: it answered with an error (${err.status}).` : `${(err instanceof TypeError ? notAnswering(false) : reasonOf(err)).replace(/\.$/, "")}.`;
 
 interface Listed { id: string; title: string; text: string; captured: string }
 /** Words without what the Inbox lays out in its own way: line ends, the "#" of a heading and the ":" after a name. */
@@ -58,7 +67,7 @@ async function look(sent: Sent): Promise<Listed | null | undefined> {
 }
 
 export function CaptureModal() {
-  const { captureOpen, closeCapture, fireRefresh } = useShellUI();
+  const { captureOpen, closeCapture } = useShellUI();
   const router = useRouter();
   const [{ text }, setNote] = useTyped("capture", NO_NOTE);
   const [out, setOut] = useTyped("capture-out", NONE_OUT);
@@ -95,14 +104,19 @@ export function CaptureModal() {
     else toast(`Capture: ${why}`, { tone: "error" });
   }
 
-  /** The note is in the Inbox and the toast leads to it. The box is empty again and the dialog closes, unless something else stands there. */
-  function saved(id: string, sent: Sent) {
-    setOut(NONE_OUT);
+  /** This note is on its way no more. Another window may have sent a newer one since: that one stays noted. */
+  const arrived = (sent: Sent) => setOut((now) => (isSame(now, sent) ? NONE_OUT : now));
+
+  /**
+   * The note is in the Inbox and the toast leads to it. The box is empty again and the dialog closes, unless something else stands there.
+   * `asked`: somebody pressed Save for it. A dialog that was only opened stays, for the next note.
+   */
+  function saved(id: string, sent: Sent, asked = true) {
+    arrived(sent);
     setNote((now) => (now.text.trim() === sent.text ? NO_NOTE : now));
     const more = typed.current.trim() !== "" && typed.current.trim() !== sent.text;
-    setFailed(more ? EARLIER : null);
-    if (open.current && !more) closeCapture();
-    fireRefresh();
+    setFailed(more ? EARLIER : !asked && open.current ? FOUND : null);
+    if (open.current && !more && asked) closeCapture();
     void refreshWhenBack(router);
     const to = `/inbox?note=${encodeURIComponent(id)}`;
     // The page behind may hold something typed: then it asks first.
@@ -110,15 +124,15 @@ export function CaptureModal() {
   }
 
   /** What became of a note without an answer. False: it isn't known, so nothing else may be sent. */
-  async function settle(sent: Sent, why: string): Promise<boolean> {
+  async function settle(sent: Sent, why: string, asked = true): Promise<boolean> {
     const found = await look(sent);
     if (found === undefined) {
-      fail(unknown());
+      fail(unknown(why));
       return false;
     }
-    if (found) saved(found.id, sent);
+    if (found) saved(found.id, sent, asked);
     else {
-      setOut(NONE_OUT);
+      arrived(sent);
       // An empty box gets the words back: they may be kept nowhere else.
       setNote((now) => (now.text.trim() ? now : { text: sent.text }));
       fail(`${why} It is not among the waiting notes of the Inbox. Your text is still here.`);
@@ -136,7 +150,7 @@ export function CaptureModal() {
     }
     onItsWay = true;
     setBusy("Checking…");
-    void settle(out, "No answer came.").finally(() => {
+    void settle(out, NO_ANSWER, false).finally(() => {
       onItsWay = false;
       setBusy(null);
     });
@@ -161,12 +175,14 @@ export function CaptureModal() {
         if (found === undefined) return fail(unknown());
         // Saved after all: if that was not these words, they wait for another "Save".
         if (found) return saved(found.id, out);
-        setOut(NONE_OUT);
       }
       const sent = { text: value, tab: tabId(), since: Date.now() };
-      setOut(sent);
+      // Another window may have sent a note while the Inbox was read, perhaps this one: the text is the same in both.
+      let free = false;
+      setOut((now) => ((free = isSame(now, out)) ? sent : now));
+      if (!free) return fail(ELSEWHERE);
       try {
-        const made = await captureToInbox(value, "capture");
+        const made = await captureToInbox(value, "capture", AbortSignal.timeout(SEND_MS));
         // An answer without the note's id says nothing about it: the Inbox is asked, as when no answer came.
         if (!made?.id) throw new Error("The dashboard's answer could not be read.");
         saved(made.id, sent);
@@ -174,7 +190,7 @@ export function CaptureModal() {
         const why = whyOf(err);
         // A refusal saved nothing. After anything else it may have been saved, with only the answer lost.
         if (err instanceof ApiError && err.status < 500) {
-          setOut(NONE_OUT);
+          arrived(sent);
           fail(`${why} Your text is still here.`);
         } else await settle(sent, why);
       }
@@ -204,9 +220,9 @@ export function CaptureModal() {
       onClose={close}
       footer={
         <>
-          {failed && failed !== EARLIER ? <InlineAlert tone="error" text={failed} /> : null}
+          {failed && !isNews(failed) ? <InlineAlert tone="error" text={failed} /> : null}
           {/* There all the time, so that a screen reader says the news when it comes: an error says itself, this note does not. */}
-          <div data-part="news" role="status">{failed === EARLIER ? <InlineAlert tone="info" text={failed} /> : null}</div>
+          <div data-part="news" role="status">{failed && isNews(failed) ? <InlineAlert tone="info" text={failed} /> : null}</div>
           <p data-part="note">Saved to the Inbox. If you close without saving, the text stays here.</p>
           <div data-part="buttons">
             <Button id="capture-submit" variant="primary" busy={busy !== null} busyLabel={busy ?? "Saving…"} onClick={() => void save()}>Save</Button>

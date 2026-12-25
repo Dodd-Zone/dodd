@@ -22,7 +22,7 @@ import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-vi
 import { counted, firstNames, projectFileFault } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { useTyped } from "@/lib/typed-text";
-import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyLeft, type Draft, type ListName, type Made } from "./draft";
+import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unlistedWords, unusable, untouched, whyLeft, type Draft, type ListName, type Made } from "./draft";
 import { COLOURS, Entries } from "./Entries";
 import { KEPT, saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
@@ -58,10 +58,10 @@ export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
     <div className="dodd-task-settings">
       {last.error ? <InlineAlert key="error" tone="error" text={good ? "The task settings can't be read now. This is from before." : "The task settings can't be read"} sources={[last.error]} {...retry} /> : null}
       {broken ? <InlineAlert key="broken" tone="error" text="Nothing can be saved until content/tasks/settings.yaml is repaired: it can't be used" sources={[{ name: "content/tasks/settings.yaml", reason: broken }]} {...retry} /> : null}
-      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projectFileFault(projects) }]} {...retry} /> : null}
+      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be used" sources={[{ name: "content/projects", reason: projectFileFault(projects) }]} {...retry} /> : null}
       {last.partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(last.partial.map((p) => p.name))])}`} sources={last.partial} {...retry} /> : null}
       {files ? <InlineAlert key="files" tone="warning" text={`${counted(files, "task file")} can't be read, so ${files === 1 ? "it is" : "they are"} in none of these numbers`} action={<TextLink as={Link} href="/tasks" label="Tasks" />} /> : null}
-      {good ? <SettingsForm page={good} usage={last.usage} locked={broken ? "This can't be saved until content/tasks/settings.yaml is repaired" : projects ? "This can't be saved until each project file can be read" : undefined}>{trash}</SettingsForm> : trash}
+      {good ? <SettingsForm page={good} usage={last.usage} locked={broken ? "This can't be saved until content/tasks/settings.yaml is repaired" : projects ? "This can't be saved until each project file can be used" : undefined}>{trash}</SettingsForm> : trash}
     </div>
   );
 }
@@ -88,9 +88,6 @@ function useAnchors(there: boolean) {
     return () => window.removeEventListener("hashchange", go);
   }, [router, there]);
 }
-
-/** The bar without Save: what is typed stays, and can be taken back. */
-const LOCKED = (message: string) => ({ state: "conflict", message, onReview: undefined, onKeep: undefined }) as const;
 
 /** Without the task files nobody knows what uses a status, and 0 would let it go without a question. */
 const countsOf = (usage: TaskSettingsPage["usage"]) => (usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null);
@@ -136,7 +133,7 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
       if (e instanceof TypeError) {
         // No answer: it may be saved.
         const read = await getTaskSettings().catch(() => null);
-        if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
+        if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [], unlisted: undefined } };
       }
       else if (e instanceof ApiError || (e instanceof Error && e.message === KEPT)) dropMade(sent.made); // refused: nothing of it is saved
       if (!(e instanceof ApiError) || !e.issues.length) throw e;
@@ -162,13 +159,14 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
     setWrong(RIGHT);
     setNow(answer);
     const left = answer.notMoved.filter((task) => task.moves.length);
-    if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${whyLeft(left[0]!.reason, "Press Move in the list to try again.")}`, { tone: "error" });
+    if (answer.unlisted) toast(unlistedWords(answer.unlisted), { tone: "error" });
+    else if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${whyLeft(left[0]!.reason, "Press Move in the list to try again.")}`, { tone: "error" });
     else if (answer.movedBy?.length) toast(`Saved, and ${movedWords(answer.movedBy, answer.settings)}`);
     else if (!answer.movedBy && Object.keys(sent.remap).length) toast("Saved. The answer was lost, so look at the numbers whether each task moved.");
     return draftOf(answer.settings);
   }
 
-  const { values, set, dirty, moved, theirs, bar } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
+  const { values, set, dirty, moved, theirs, bar, discard } = useDraft(draftOf(settings), NAMES, save, { keep: KEEP });
   // What was typed here is what is stored, apart from the keys of new entries: an answer that nobody waited for. Nothing is unsaved then.
   useEffect(() => {
     const there = draftOf(settings);
@@ -194,7 +192,11 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
       </>
     );
   };
-  const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began`
+  // Then there is nothing to choose between: what is typed stays, and can only be taken back, all of it.
+  const stuck = locked && dirty && bar.state !== "saving" ? { state: "blocked", message: locked, onDiscard: () => { setWrong(RIGHT); discard(); } } as const : {};
+  // Kept over a change from before: what another part asks about now takes nothing off that.
+  const kept = theirs.filter((name) => !moved.includes(name)).map((name) => NAMES[name]);
+  const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began${kept.length ? `. Saving also puts your ${kept.join(" and your ")} in the place of what was changed elsewhere` : ""}`
     : bar.warns ? `Saving puts yours in the place of what was changed elsewhere: ${words.join(", ")}`
       : `Unsaved: ${words.join(", ") || "the order"}`;
   return (
@@ -215,7 +217,7 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
         </FormSection>
       </section>
       {children}
-      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); }, ...(locked && dirty && bar.state !== "saving" ? LOCKED(locked) : {}) }} />
+      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); }, ...stuck }} />
     </>
   );
 }

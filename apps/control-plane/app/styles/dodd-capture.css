@@ -4,6 +4,9 @@
 .dodd-capture [data-part='buttons'] { display: flex; justify-content: flex-end; }
 .dodd-capture [data-part='news']:empty { position: absolute; }
 
+/* Some lines of the box stay in sight over a long error. */
+.dodd-sheet.dodd-capture > [data-part='box'] > [data-part='body'] { min-height: 96px; }
+
 @media (max-width: 760px) {
   .dodd-capture textarea { min-height: 220px; }
   .dodd-capture [data-part='buttons'] > .dodd-button { flex: 1; align-items: stretch; }

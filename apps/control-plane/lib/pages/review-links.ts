@@ -16,9 +16,13 @@ export function itemHref(id: string, query = new URLSearchParams()): string {
 }
 /** The last decision about an item, in the history. */
 export const historyHref = (id: string) => `/review?${new URLSearchParams({ tab: "history", item: id })}`;
-/** The address of Review for one whose `item` is written as 0.65.0 wrote it, with the rest kept; null when it needs no change. */
+/** The page of a round of questions, which has no panel beside the queue. */
+const ROUND = /^round:(R-[0-9a-z]+)$/;
+/** The address of Review for one whose `item` is written as 0.65.0 wrote it, with the rest kept, and the page of a round of questions; null when it needs no change. */
 export function renamedItem(query: URLSearchParams): string | null {
   const item = query.get("item"), now = item && currentReviewId(item);
+  const round = ROUND.exec(now ?? "")?.[1];
+  if (round) return `/review/round/${round}`;
   if (!now || now === item) return null;
   const next = new URLSearchParams(query);
   next.set("item", now);

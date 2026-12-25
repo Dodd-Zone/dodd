@@ -67,6 +67,34 @@ try {
     check('status in text names the lock and the release', text.code === 0 && text.out.includes('Lock: none') && text.out.includes('release of dodd-zone/dodd-pack-fx-two'), text.out);
   }
 
+  // ------------------------------------------------------------------ every form of the list, and why there are no packs
+  {
+    const settings = path.join(ws, 'dodd.config.yaml');
+    const kept = fs.readFileSync(settings, 'utf8');
+    const root = '../packages/dodd-pack-fx-two/modules';
+    for (const [name, text] of [['in brackets', `moduleRoots: [${root}, ../lost/modules]\n`], ['in brackets over several lines', `moduleRoots: [\n  ${root},\n]\n`], ['without an indentation', `moduleRoots:\n- ${root}\n`]]) {
+      fs.writeFileSync(settings, text);
+      const r = json(await run('status', '--json'));
+      check(`status finds the packs of a list ${name}`, r.packs.some((x) => x.id === 'fx-two'), JSON.stringify(r));
+    }
+    for (const [name, text, says] of [['a folder that is not there', 'moduleRoots:\n  - ../lost/modules\n', "moduleRoots names a folder that isn't there: ../lost/modules"], ['a path that is no list', `moduleRoots: ${root}\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"], ['a list that never ends', `moduleRoots: [${root}\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"],
+      ['settings saved as UTF-16', Buffer.from(`\ufeffmoduleRoots:\n  - ${root}\n`, 'utf16le'), "dodd packs can't read dodd.config.yaml in this form"], ['a word alone', 'dodd\n', "dodd packs can't read dodd.config.yaml in this form"],
+      ['a list in brackets on the next line', `moduleRoots:\n  [${root}]\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"], ['a mapping', 'moduleRoots: {}\n', "dodd packs can't read moduleRoots of dodd.config.yaml in this form"]]) {
+      fs.writeFileSync(settings, text);
+      const r = await run('status');
+      check(`status says why it finds no packs: ${name}`, r.code === 0 && r.out.includes(says) && !r.out.includes('No pack folders'), r.out + r.err);
+    }
+    fs.writeFileSync(settings, `moduleRoots:\n  - ${root}\n  -\n`);
+    const half = json(await run('status', '--json'));
+    check('an empty entry is named, and the packs beside it stay', half.packs.some((x) => x.id === 'fx-two') && half.rootProblems.join() === 'moduleRoots in dodd.config.yaml has an entry that is not a path', JSON.stringify(half));
+    for (const [name, text] of [['without any moduleRoots', '{}\n'], ['with nothing under moduleRoots', `moduleRoots:\n#  - ${root}\n`], ['with an empty file', '']]) {
+      fs.writeFileSync(settings, text);
+      const none = await run('status');
+      check(`status ${name} says only that there are no pack folders`, none.code === 0 && /^No pack folders in moduleRoots\.$/m.test(none.out) && !none.out.includes('dodd.config.yaml'), none.out + none.err);
+    }
+    fs.writeFileSync(settings, kept);
+  }
+
   // ------------------------------------------------------------------ preview: deterministic, writes nothing
   {
     // Stale stat data in the pack checkout's index (a touch, an antivirus scan): reading must not refresh it.

@@ -14,7 +14,7 @@ import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { InboundRow } from "@/lib/data/inbound";
 import type { FreshnessLine } from "@/lib/format/freshness";
 import { hides, pick, search, type ListFields } from "@/lib/pages/list-spec";
-import { columnsOf, INSTANT, isRunning, sourceRows, type SourceRow } from "@/lib/pages/source-rows";
+import { filterNames, INSTANT, isRunning, rowsOf, type SourceRow } from "@/lib/pages/source-rows";
 
 export interface PulseHealthSource {
   tab: SourceTab;
@@ -24,8 +24,10 @@ export interface PulseHealthSource {
   error: string | null;
   /** `error` is a failure: it can't be read, or it was never read here. */
   failed?: boolean;
-  /** The job here that fetches it. */
-  job?: string | null;
+  /** It has no cache yet. */
+  unfetched?: boolean;
+  /** What to do about it, also where its rows are the ones from before a fetch that failed. */
+  todo?: string | null;
   /** The provider's own message behind `error`, folded under it. */
   detail?: string | null;
 }
@@ -65,11 +67,12 @@ const isWorktree = (r: InboundRow) => r.type === "worktree" || "worktree" in r;
 /** `alone`: the list is the page, with a search and the source in its address. Under another list it has neither: those are that one's. */
 export function HealthSources({ health, asOf, alone }: { health: PulseHealthSource[]; asOf: string; alone?: true }) {
   const { record, link, panel } = useRecordPanel(RECORD);
-  const view = useMemo(() => ({ rows: health.flatMap((h) => sourceRows(h.tab, h.rows)), partial: [], counts: {}, asOf }), [health, asOf]);
-  const widths = useMemo(() => columnsOf(view.rows), [view]);
+  const { view, widths } = useMemo(() => {
+    const { rows, widths } = rowsOf(health);
+    return { view: { rows, partial: [], counts: {}, asOf }, widths };
+  }, [health, asOf]);
   const sources = new Map(health.map((h) => [h.tab.id, h]));
-  const filters: Record<string, string> = {};
-  for (const { tab } of health) for (const f of tab.table?.filters ?? []) if (f.id) filters[f.id] ??= f.label;
+  const filters = filterNames(health.map((h) => h.tab));
   const fields: ListFields<SourceRow> = !view.rows.length ? {} : {
     ...(alone ? { q: search("Search records", (r) => [r.title, r.detail.title, r.group, ...[r.beside, ...r.cells].flat().flatMap((c) => [c.text, c.title])]) } : {}),
     ...(alone && health.length > 1 ? { tab: pick("Source", Object.fromEntries(health.map(({ tab }) => [tab.id, tab.label])), (r) => r.source) } : {}),
@@ -82,7 +85,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
       fields={fields}
       layout={{ cells: widths, wide: widths.reduce((sum, w) => sum + w, 0) > 320 }}
       record={record}
-      toolbar={health.some((h) => h.failed) ? { atLeast: true } : {}}
+      toolbar={(_, __, ___, ____, { tab }) => ({ atLeast: health.some((h) => h.failed && (!hides(tab ?? "") || tab === h.tab.id)) })}
       groups={{
         of: (r) => `${r.source}\n${r.group}`,
         keep: "source-groups",
@@ -93,6 +96,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
           // Each source says how it was read, also where none of its rows is drawn yet, or none is there.
           last: health.map((h) => h.tab.id),
           stands: (id, values) => (!hides(values.tab ?? "") || values.tab === id) && (Boolean(sources.get(id)?.failed) || !(values.q || hides(values.filter ?? ""))),
+          tells: (values) => hides(values.tab ?? "") && !values.q && !hides(values.filter ?? ""),
           head: (id, rows, found) => {
             const h = sources.get(id)!;
             const all = !h.failed && h.rows.length > 0 && found.length === rows.length && h.rows.some(isWorktree) ? "all projects" : null;
@@ -102,11 +106,13 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
             };
           },
           top: (id, alert) => {
-            const { tab, rows, error, failed, detail, job } = sources.get(id)!;
+            const { tab, rows, error, failed, unfetched, detail, todo } = sources.get(id)!;
+            const how = rows.length ? "can only be read in part, so records may be missing" : `${unfetched ? "was not fetched yet" : "can't be read"}, so its records are missing`;
             return (
               <div className="dodd-source-says">
-                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${rows.length ? "can only be read in part, so records may be missing" : "can't be read, so its records are missing"} here. ${job ? `Run the job ${job} under System > Jobs, then retry` : "Retry, or wait until it is fetched again"}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
+                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${how} here. ${todo ? `${todo}, then retry` : `Retry, or wait until it is fetched${unfetched ? "" : " again"}`}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
                 {error && !failed ? <p>{error}</p> : null}
+                {todo && !failed ? <p>{todo}.</p> : null}
                 {!error && !rows.length ? <p>{tab.table?.empty ?? "The source did not supply a table, so its records can't be drawn."}</p> : null}
                 {tab.table?.note ? <p>{tab.table.note}</p> : null}
               </div>

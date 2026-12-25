@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, spokenPart, cut, capTimeline, intoRun, topWords, processInChunks, linesOf, readHead, linesAfter, readTail, newestOf, unreadable, treeRow, finishList,
   startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 const { messageText, codexTyped } = require('./sessions-said.cjs');
@@ -283,7 +283,8 @@ function toolInput(p) {
       pick = p.arguments;
     }
   }
-  return maskSecrets(String(pick).replace(/\s+/g, ' ').trim()).slice(0, 1200);
+  // Masked before its lines become one: a value behind some names goes on to the end of its line.
+  return maskSecrets(String(pick)).replace(/\s+/g, ' ').trim().slice(0, 1200);
 }
 
 function outputText(output) {
@@ -293,8 +294,21 @@ function outputText(output) {
   return '';
 }
 
-/** A command that ended with a non-zero exit code. */
+/** What Codex says at the beginning of a call that it did not run or that somebody stopped, or whose patch did not fit: such an answer has no exit code. */
+const NOT_DONE = /^\s*(?:Script failed\b|apply_patch verification failed|failed to parse function arguments|unsupported call\b|aborted (?:before dispatch|by user)|exec_command failed\b|(?:patch|exec(?:_command| command)?) rejected\b)/i;
+/** Not run because a rule or a person refused it. */
+const REFUSED = /\brejected(?:: blocked by| by user|: writing outside)|Rejected\([^)]{0,40}approval/i;
+
+/** Whether a call that was not carried out was refused. What a script's commands wrote stands before its error and can quote anything. */
+function refused(text) {
+  if (!NOT_DONE.test(text)) return false;
+  const said = /^\s*Script failed\b/i.test(text) ? text.slice(text.lastIndexOf('\nScript error:') >>> 0) : text;
+  return REFUSED.test(said.slice(0, 4000));
+}
+
+/** A command that ended with a non-zero exit code, or a call that was not carried out. */
 function failed(text) {
+  if (NOT_DONE.test(text)) return true;
   const m = /Exit code:\s*(-?\d+)/.exec(text.slice(0, 600)) || /"exit_code"\s*:\s*(-?\d+)/.exec(text.slice(0, 600));
   return !!m && m[1] !== '0';
 }
@@ -372,18 +386,20 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
           const note = /^<subagent_notification>([\s\S]*?)(?:<\/subagent_notification>|$)/i.exec(text.trim());
           if (note && timeline) {
             closeTurn();
-            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 400) });
+            messages.push({ role: 'event', kind: 'task', timestamp: ts, taskType: 'subagent', summary: maskSecrets(note[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 400) });
           }
           continue;
         }
         userMessageCount++;
         typed.push(t);
-        userMessages.push({ timestamp: ts, content: t.replace(/\s+/g, ' ').trim(), isMeta: false });
-        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...clip(t) }); }
+        // Masked before its lines become one. Only --detail shows it.
+        const shown = timeline ? maskSecrets(t) : t;
+        userMessages.push({ timestamp: ts, content: shown.replace(/\s+/g, ' ').trim(), isMeta: false });
+        if (timeline) { closeTurn(); messages.push({ role: 'user', timestamp: ts, ...cut(shown) }); }
       } else if (p.role === 'assistant') {
         assistantMessageCount++;
         if (search) searchChunk(search, 'codex', text);
-        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...(opts.tree ? { timestamp: ts } : {}), ...clip(text) });
+        if (timeline && text.trim()) openTurn(ts).parts.push({ type: 'text', ...(opts.tree ? { timestamp: ts } : {}), ...spokenPart(text) });
       }
       continue;
     }
@@ -418,7 +434,8 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (call && failed(text)) {
         errorCount++;
         call.error = true;
-        call.result = maskSecrets(text.replace(/\s+/g, ' ').trim()).slice(0, 1200);
+        call.blocked = refused(text);
+        call.result = maskSecrets(text).replace(/\s+/g, ' ').trim().slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;
         if (late.has(call)) toolCalls.push(call);

@@ -1,5 +1,5 @@
-// P1, coloured left edges (gates/README.md). A left border, a left inset shadow or a bar drawn with ::before or
-// ::after counts, in any colour but the separator ones. None is allowed, also not on the selected row (D66).
+// P1, coloured left edges (gates/README.md). A left border, a shadow that is only a strip at the left, a gradient that begins with one,
+// or a bar drawn with ::before or ::after counts, in any colour but the separator ones. None is allowed, also not on the selected row (D66).
 import postcss from 'postcss';
 
 const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(width|space|-bar)[\w-]*\)$/;
@@ -9,6 +9,9 @@ const isZero = (value) => /^0(\.0+)?([a-z]+|%)?$/.test(value);
 const isMeasure = (value) => /^-?(\d*\.)?\d+([a-z]+)?$|^calc\(/.test(value);
 /** As wide as a separator. */
 const isThin = (value) => /^(1px|thin|var\(--dodd-border-width\))$/.test(value);
+
+/** As wide as a bar: at most 6px, or a token for one. */
+const isNarrow = (value) => !isZero(value) && /^[0-6](\.\d+)?px$|^var\(--dodd-(border-[\w-]+|space-xs)\)$|^calc\(var\(--dodd-border-width\) \* [\d.]+\)$|^calc\([\d.]+ \* var\(--dodd-border-width\)\)$/.test(value);
 
 /** Split on a separator that is not inside brackets. */
 function split(value, separator) {
@@ -37,6 +40,16 @@ function leftColour(siblings) {
   return colour;
 }
 
+/** The colour of a gradient that begins at the left with a strip of at most 6px. */
+function strip(layer) {
+  const [, inside] = split(layer, /\s/).map((part) => /^(?:repeating-)?linear-gradient\((.*)\)$/s.exec(part)).find(Boolean) ?? [];
+  const [way, first, second] = split(inside ?? '', /,/);
+  if (!/^(to right|90deg)$/.test(way ?? '') || !first) return [];
+  const [colour, ...stops] = split(first, /\s/);
+  const ends = [...stops, ...split(second ?? '', /\s/).slice(1)].filter((stop) => !isZero(stop));
+  return isNarrow(ends[0] ?? '') ? [colour] : [];
+}
+
 /** The colours of the left bars one declaration draws. */
 function bars(prop, value, siblings) {
   if (prop === 'border-left-color' || prop === 'border-inline-start-color') return [value];
@@ -45,27 +58,35 @@ function bars(prop, value, siblings) {
     if (isZero(value) || isThin(value) || siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
     return [leftColour(siblings)];
   }
-  if (prop === 'border-left' || prop === 'border-inline-start') {
+  if (prop === 'border-width') {
+    const sides = split(value, /\s/);
+    const left = sides[3] ?? sides[1] ?? sides[0];
+    // The same on every side is a frame, and a left colour in the same rule is reported by itself.
+    if (siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
+    return isZero(left) || isThin(left) || sides.every((side) => side === left) ? [] : [leftColour(siblings)];
+  }
+  if (prop === 'background' || prop === 'background-image') return split(value, /,/).flatMap(strip);
+  if (prop === 'border-left' || prop === 'border-inline-start' || prop === 'border-inline') {
     const tokens = split(value, /\s/);
     const width = tokens.find((token) => LENGTH.test(token)) ?? 'medium';
     const style = tokens.find((token) => STYLE.test(token));
-    if (isZero(width) || style === 'none' || style === 'hidden') return [];
+    if (isZero(width) || (prop === 'border-inline' && isThin(width)) || style === 'none' || style === 'hidden') return [];
     return [tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? 'currentcolor'];
   }
   if (prop !== 'box-shadow') return [];
   return split(value, /,/).flatMap((layer) => {
     const tokens = split(layer, /\s/);
-    if (!tokens.includes('inset')) return [];
+    const inset = tokens.includes('inset');
     const parts = tokens.filter((token) => token !== 'inset');
     // The colour ends the layer, or starts it; everything else is x, y, blur and spread.
     const colourAt = !isMeasure(parts.at(-1) ?? '0') ? parts.length - 1 : !isMeasure(parts[0]) && !LENGTH.test(parts[0]) ? 0 : -1;
     const [x, ...rest] = parts.filter((_, at) => at !== colourAt);
-    if (x === undefined || isZero(x) || x.startsWith('-') || !rest.every(isZero)) return [];
+    if (x === undefined || isZero(x) || /^(-|calc\(-)/.test(x) === inset || !rest.every(isZero)) return [];
     return [parts[colourAt] ?? 'currentcolor'];
   });
 }
 
-/** The bar a ::before or ::after rule draws down the left edge, as its colour: at most 6px wide, and as high as its box. */
+/** The bar a ::before or ::after rule draws down the left edge or just before it, as its colour: at most 6px wide, and as high as its box. */
 function drawnBar(siblings) {
   const last = (...props) => siblings.findLast(({ prop }) => props.includes(prop));
   const sides = split(last('inset')?.value ?? '', /\s/);
@@ -73,8 +94,10 @@ function drawnBar(siblings) {
   const width = last('width', 'inline-size')?.value ?? '';
   const fill = last('background', 'background-color');
   const high = sides.length || last('inset-block') || (last('top', 'inset-block-start') && last('bottom', 'inset-block-end')) || last('height', 'block-size')?.value === '100%';
-  const narrow = /^[0-6](\.\d+)?px$/.test(width) || /^var\(--dodd-border-[\w-]+\)$/.test(width) || width === 'var(--dodd-space-xs)';
-  return fill && high && narrow && !isZero(width) && left !== undefined && isZero(left) ? { decl: fill, colour: fill.value } : null;
+  // Just before the edge: by no more than a bar is wide. A line further out belongs to something else.
+  const before = left?.startsWith('-') ? left.slice(1) : /^calc\(-1 \* (.+)\)$/.exec(left ?? '')?.[1];
+  const atEdge = left !== undefined && (isZero(left) || isNarrow(before ?? ''));
+  return fill && high && isNarrow(width) && atEdge ? { decl: fill, colour: fill.value } : null;
 }
 
 /** A selector without what `:not(...)` excludes. */

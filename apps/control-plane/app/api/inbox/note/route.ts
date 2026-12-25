@@ -8,6 +8,8 @@
 //                          whose links to it could not be changed: it is saved all the same.
 
 import { NextResponse } from "next/server";
+import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
+import { NotUtf8Error } from "@dodd/core-lib/read-to-write";
 import {
   InboxNoteConflictError,
   InboxNoteInvalidError,
@@ -29,7 +31,7 @@ function errorResponse(e: unknown) {
   if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
   if (e instanceof InboxNoteConflictError) return NextResponse.json({ error: "The note changed since you opened it. Reopen it and edit again." }, { status: 409 });
   if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
-  if (e instanceof InboxNoteInvalidError) return NextResponse.json({ error: e.message }, { status: 400 });
+  if (e instanceof InboxNoteInvalidError || e instanceof HeaderTooLargeError || e instanceof NotUtf8Error) return NextResponse.json({ error: e.message }, { status: 400 });
   throw e;
 }
 

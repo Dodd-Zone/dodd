@@ -5,7 +5,7 @@
 import { loadHealth } from "@/lib/data/health";
 import type { CheckId, Health, HealthCheck, HealthItem, HealthUnread } from "@/lib/health-checks";
 import { classifyItem } from "@/lib/scan";
-import { placeOf, shortName, typeLabel } from "./library-fields";
+import { FOLDERS, placeOf, shortName, typeLabel } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 import { counted } from "./words";
@@ -47,14 +47,14 @@ const listed = ({ id, title, group, severity, count }: HealthCheck, { unread }: 
 
 /** What a folder of content/ or a group of checks is called in a sentence. */
 const CALLED: Record<string, string> = {
-  content: "All notes", missions: "Missions", vault: "Vault", "ops-runs": "Reports", inbox: "Brain dump", tasks: "Tasks", projects: "Projects", roadmaps: "Roadmaps",
+  ...FOLDERS, content: "All notes",
   outcomes: "Decision outcomes", knowledge: "Lessons and session logs", lessons: "Lessons", links: "Links between files", activation: "Approved skills",
   ".claude/skills": "Skills of .claude", ".agents/skills": "Skills of .agents",
 };
 const SESSION = /^missions\/[^/]+\/sessions\/[^/]+$/;
 
-/** What could not be read, by a name that means something; where it lies and what is wrong are in the fold. Session logs are only counted:
- *  a session's title says nothing about a file that is damaged. `also`: what is said of the checks after that. */
+/** What could not be read, by a name that means something; where it lies and what is wrong are in the fold. The sentence only counts session
+ *  logs: a session's title says nothing about a file that is damaged. In the fold each has its line. `also`: what is said of the checks after that. */
 function named(unread: readonly HealthUnread[], also: (checks: CheckId[]) => string[] = () => []): PageError[] {
   // "CLAUDE.md" and what it loads, content.yaml and the skills lie outside content/.
   const outside = ({ place, checks }: HealthUnread) => place.startsWith(".") || place === "content.yaml" || checks.every((id) => id === "loaded-size");
@@ -63,12 +63,12 @@ function named(unread: readonly HealthUnread[], also: (checks: CheckId[]) => str
     if (u.place.startsWith(".")) return `${u.place.replace(/^\.\.\//, "")}: ${u.reason}`;
     return outside(u) || Object.hasOwn(CALLED, u.place) || u.reason.includes(placeOf(u.place)) ? u.reason : `${placeOf(u.place)}: ${u.reason}`;
   };
+  const line = (u: HealthUnread): PageError => ({
+    name: CALLED[u.place] ?? (u.source === u.place && (!outside(u) || u.place.startsWith("../")) ? shortName(u.place.replace(/^(\.\.\/)+/, "")) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
+  });
   const logs = unread.filter((u) => SESSION.test(u.place));
-  const rows = unread.filter((u) => !logs.includes(u)).map((u) => ({
-    name: CALLED[u.place] ?? (u.source === u.place && (!outside(u) || u.place.startsWith("../")) ? shortName(u.place) : u.source), reason: [where(u), ...also(u.checks)].join(" "),
-  }));
-  if (logs.length) rows.push({ name: counted(logs.length, "session log"), reason: [...logs.map(where), ...also([...new Set(logs.flatMap((u) => u.checks))])].join(" ") });
-  return rows;
+  const said = counted(logs.length, "session log");
+  return [...unread.filter((u) => !logs.includes(u)).map(line), ...logs.map((u) => ({ ...line(u), said }))];
 }
 
 export const loadHealthPage = pageLoader("Checks", { rows: [] } as HealthPage, async () => {

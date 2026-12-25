@@ -4,6 +4,9 @@
 
 import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, leftOf, LOOSE_TOKENS, PLAIN_APP_TOKEN, TOKENS, unmasked } from "./fixtures/app-token.mjs";
+import { formerOutcomeMask, formerPageMask, LEFT_READABLE, lostSecrets } from "./fixtures/former-masks.mjs";
+import { BARE_ID_TEXTS, changedTexts, EXACT_TEXTS, HOSTILE_TEXTS, ID_TEXTS, LONG_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
+import { maskSecrets } from "./mask-secrets.mjs";
 import { shortText } from "./outcomes.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
@@ -150,10 +153,10 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   check("a word that only contains the start of a shape is not matched", !wrong.length, wrong);
 }
 
-// --- cost: the ratio between two sizes; for the JWT shape the former pattern must fail the same check
+// --- cost: the ratio between two sizes
 const SHAPES = [
-  ["one run with many starts", (n) => "eyJ-".repeat(n / 4), FORMER_JWT],
-  ["a second part with many starts", (n) => `eyJ${"a".repeat(10)}.${"eyJ-".repeat(n / 4)}`, FORMER_JWT],
+  ["one run with many starts", (n) => "eyJ-".repeat(n / 4)],
+  ["a second part with many starts", (n) => `eyJ${"a".repeat(10)}.${"eyJ-".repeat(n / 4)}`],
   ["many short parts", (n) => "eyJ-ab.".repeat(n / 7)],
   ["many app prefixes in one run", (n) => "ghs_1_".repeat(n / 6)],
   ["many app prefixes in a second part", (n) => `ghs_1_a.${"ghs_1_".repeat(n / 6)}`],
@@ -170,14 +173,11 @@ const SHAPES = [
   ["one long number", (n) => `ghs_${"1".repeat(n)}`],
   ["one long run", (n) => `ghp_${"a".repeat(n)}_`],
 ];
-for (const [name, make, former] of SHAPES) {
+for (const [name, make] of SHAPES) {
   for (const [setting, options] of [["default", {}], ["loose", { loose: true }]]) {
     const r = scaling((t) => replaceTokens(t, () => "", options), make, 1 << 12);
     check(`cost of ${name}, ${setting}: linear (${r.text})`, r.linear);
   }
-  if (!former) continue;
-  const r = scaling((t) => t.replace(former, ""), make, 1 << 10, 9);
-  check(`cost of ${name}: the same check fails on the former pattern (${r.text})`, !r.linear);
 }
 {
   const r = scaling((t) => findJwts(t, [1, 1, 0]), SHAPES[1][1], 1 << 12);
@@ -190,6 +190,76 @@ for (const rule of TOKEN_RULES) {
 {
   const r = scaling((t) => shortText(t, 200), SHAPES[0][1], 1 << 10);
   check(`cost of the outcome mask: linear (${r.text})`, r.linear);
+}
+
+// --- the one masker (mask-secrets.mjs), here because it stands on these shapes and both are checked with made-up tokens
+{
+  const texts = [
+    ["alone", (t) => t],
+    ["after other text", (t) => `request 12 failed: ${t}`],
+    ["before other lines", (t) => `${t}\nnext line`],
+    ["among a thousand lines", (t) => `${"a line of the log\n".repeat(500)}${t}\n${"a line of the log\n".repeat(500)}`],
+    ["with Windows line ends", (t) => t.replaceAll("\n", "\r\n")],
+  ];
+  for (const [where, place] of texts) {
+    const bad = shownSecrets((t) => maskSecrets(place(t)));
+    check(`mask: ${SECRET_TEXTS.length} spellings, ${where}: no value is left`, !bad.length, bad);
+    const again = SECRET_TEXTS.map(([, t]) => maskSecrets(place(t))).filter((t) => maskSecrets(t) !== t);
+    check(`mask: a masked text ${where} is not changed again`, !again.length, again);
+  }
+  check("mask: only the value goes: other lines and the end of the text stay", maskSecrets(texts[3][1]("password: a b")) === texts[3][1]("password: •••"));
+  const changed = changedTexts(maskSecrets);
+  check(`mask: ${PLAIN_TEXTS.length} ordinary texts stay as they are`, !changed.length, changed);
+  const tokens = unmasked(maskSecrets);
+  check("mask: no piece of a token is left, in any place or at any cut", !tokens.length, tokens);
+  const marked = maskSecrets(`token: abc ${APP_TOKEN} and password="a b"`, (id) => (id ? `[${id}]` : "[value]"));
+  check("mask: a caller's own mark, with the kind of the secret", marked === 'token: [value] [token-github] and password="[value]"', marked);
+  check("mask: a text with nothing to hide keeps its exact bytes", maskSecrets("caf\u00e9 \uff21 \u200b ok\u2026") === "caf\u00e9 \uff21 \u200b ok\u2026" && maskSecrets(null) === "");
+  const inexact = EXACT_TEXTS.filter(([t, want]) => maskSecrets(t) !== want).map(([t]) => maskSecrets(t));
+  check(`mask: ${EXACT_TEXTS.length} texts keep all but the secret`, !inexact.length, inexact);
+  const logged = (text) => maskSecrets(text, undefined, { ids: true });
+  check("mask: a page hides an id that only a log of work keeps", ID_TEXTS.every((t) => maskSecrets(t).includes("•••")), ID_TEXTS.map((t) => maskSecrets(t)));
+  check("mask: a log of work keeps the ids of commits and threads", ID_TEXTS.every((t) => logged(t) === t), ID_TEXTS.map(logged));
+  check("mask: a log of work hides an id that nothing names", BARE_ID_TEXTS.every((t) => logged(t).includes("•••")), BARE_ID_TEXTS.map(logged));
+  check("mask: a log of work hides all other secrets", !shownSecrets(logged).length, shownSecrets(logged));
+  // The marks are put in the place of the secrets one after another, and each pass reads the marks of the ones before.
+  const long = SECRET_TEXTS.map(([, t]) => t).join("\n½ և\n");
+  const whole = maskSecrets(long);
+  check("mask: many secrets in one text, and all between them as it was written", whole.split("½ և").length === SECRET_TEXTS.length && !/[“”‘]token|1⁄2/.test(whole), whole.length);
+  // Whatever the masker of a page or of the outcomes hid before is hidden now, but for the reasons that stand in the table.
+  const needed = new Set();
+  for (const [name, former, mask, every] of [["a page", formerPageMask, maskSecrets, 1], ["an outcome", formerOutcomeMask, (t) => shortText(t, 1000), 11]]) {
+    const { checked, lost, used } = lostSecrets(former, mask, every);
+    used.forEach((why) => needed.add(why));
+    check(`mask: ${name} hides what it hid before (${checked} texts)`, checked > 20_000 && !lost.length, [lost.length, ...lost.slice(0, 5)]);
+  }
+  const unneeded = Object.keys(LEFT_READABLE).filter((why) => !needed.has(why));
+  check("mask: each reason to leave a text readable is needed", !unneeded.length, unneeded);
+  for (const [name, text] of [["ligatures", "\ufb01".repeat(3e6)], ["letters", "a".repeat(8e6)], ["signs", "!".repeat(8e6)], ["letters and signs", `password is ${"1!".repeat(4e6)}`]]) {
+    let masked = null;
+    try { masked = maskSecrets(text); } catch (error) { masked = error; }
+    check(`mask: ${text.length / 1e6} million ${name} in one piece are no error`, typeof masked === "string", String(masked).slice(0, 80));
+  }
+  let calls = 0;
+  const fails = () => { if (!calls++) throw new RangeError("too much for a pattern"); return "[hidden]"; };
+  check("mask: a text that is too much for a pattern is hidden whole", maskSecrets("one password=abc two", fails) === "[hidden]");
+  // What it hides without need is pinned too, so that a change here is seen.
+  const more = [
+    ["secrets: still not tracked", "secrets: •••"], ["Authorization: decided by the owner", "Authorization: •••"], ["const token = readToken();", "const token = •••;"],
+    [`${"0123456789abcdef".repeat(4)} is its hash`, "••• is its hash"], ["token: abcdef, then more", "token: •••, then more"],
+    ["basic information about it", "basic ••• about it"], ["Bearer authentication", "Bearer •••"], ["password=$S3KEY", "password=•••"],
+  ];
+  check("mask: what is hidden without need", more.every(([t, want]) => maskSecrets(t) === want), more.map(([t]) => maskSecrets(t)));
+}
+for (const [name, make] of LONG_TEXTS) {
+  const r = scaling(maskSecrets, make, 1 << 16, 4);
+  check(`cost of the mask on a long text, ${name}: linear (${r.text})`, r.linear);
+}
+for (const [name, make] of HOSTILE_TEXTS) {
+  // Few rounds for the many texts. A busy machine can make one look slow: then the usual number decides.
+  let r = scaling(maskSecrets, make, 1 << 11, 4);
+  if (!r.linear) r = scaling(maskSecrets, make, 1 << 11);
+  check(`cost of the mask, ${name}: linear (${r.text})`, r.linear);
 }
 
 console.log(`\n${pass}/${total} passed`);

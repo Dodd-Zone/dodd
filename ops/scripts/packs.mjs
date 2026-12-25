@@ -35,21 +35,22 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { gatePacks, identityFiles, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
-import { moduleCandidates, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
+import { moduleCandidates, moduleRootProblems, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
 import { LOCK_FILE_NAME, TRUSTED_SOURCES, parsePacksLock } from '../../packages/core-lib/src/pack-host.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { defaultExec, verifyRelease } from './lib/pack-provenance.mjs';
 import { planLock } from './lib/pack-lock-plan.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { writeReceiptAtomic } from './lib/update-receipts.mjs';
-import { lockHolderGone, pendingTransaction } from './lib/update-transaction.mjs';
+import { lockHolderGone, pendingNotice, pendingTransaction } from './lib/update-transaction.mjs';
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
-import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
+import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
+import { addModuleRoot } from './lib/module-roots.mjs';
 import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
 import { clean, readRepository } from './lib/pack-trust-read.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { installRelease } from './lib/pnpm.mjs';
 import net from 'node:net';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { parseLaunchPort } from './lib/launch-port.mjs';
@@ -110,7 +111,7 @@ export function gatherPacks({ workspaceRoot, coreRoot = SELF_CORE, coreVersion =
     packs.push(p);
   }
   packs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.dir < b.dir ? -1 : 1));
-  return { packs, lock, lockPath, errors: gate.errors, notes: gate.notes ?? [] };
+  return { packs, lock, lockPath, errors: gate.errors, notes: gate.notes ?? [], rootProblems: moduleRoots ? [] : moduleRootProblems(ws) };
 }
 
 /** The plan for the current workspace, or { error } when the current lock cannot be read. */
@@ -174,7 +175,7 @@ export const writeLockFile = (ws) => path.join(stateDirOf(ws), 'updates', 'packs
 
 function writeUnderLock({ ws, adopt, remove, expectedPlan, afterWrite, gatherOptions }) {
   const txn = pendingTransaction(ws);
-  if (txn) return refuse('txn-pending', `an update transaction (${txn.id}, ${txn.state}) is not finished: run upgrade.mjs --recover first`);
+  if (txn) return refuse('txn-pending', pendingNotice(txn, ws));
   const { plan, error, gathered } = previewLock({ ...gatherOptions, adopt, remove });
   if (error) return refuse(error.code, error.message);
   if (plan.planId !== expectedPlan) return refuse('plan-changed', 'the plan changed since the preview (a pack, the lock or the flags differ): run dodd packs lock --preview again and confirm the new plan', { planId: plan.planId });
@@ -325,6 +326,7 @@ export function statusReport(g, trust) {
   const communityOf = (c) => (c && c.from !== 'elsewhere' ? { repository: c.repository, trustedOn: c.trustedOn, from: c.from } : null);
   return {
     lock: { present: g.lock.present, valid: g.lock.parsed ? g.lock.parsed.ok : null, schema: g.lock.parsed?.lock?.schema ?? null, pins: pins.size },
+    rootProblems: g.rootProblems ?? [],
     packs: g.packs.map((p) => {
       const pin = pins.get(p.id);
       return {
@@ -341,7 +343,8 @@ export function statusReport(g, trust) {
 
 function printStatus(r, out) {
   out(r.lock.present ? `Lock: ${LOCK_FILE_NAME} (${r.lock.valid ? `${r.lock.schema}, ${r.lock.pins} pin(s)` : 'invalid'})` : `Lock: none (dodd packs lock --preview plans the first one)`);
-  if (!r.packs.length) out('No pack folders in moduleRoots.');
+  for (const problem of r.rootProblems) out(problem);
+  if (!r.packs.length && !r.rootProblems.length) out('No pack folders in moduleRoots.');
   const line = (p) => {
     const release = !p.release ? 'no contract manifest' : p.release.ok ? `release of ${p.release.source}/${p.release.repo}` : `not a verified release (${p.release.code})`;
     const pin = p.pinned ? `pinned ${p.pinned.version} (${p.pinned.origin})` : 'not pinned';
@@ -536,22 +539,28 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   const coreRoot = options.coreRoot;
   const coreVersion = readCoreVersion(coreRoot);
   const plan = o.cmd === 'add' ? planAdd({ coreRoot, dir: path.resolve(o.rest[0]), ...(options.sources ? { sources: options.sources } : {}) })
-    : planInstall({ coreRoot, coreVersion, id: o.rest[0], url: o.url, ...(options.sources ? { sources: options.sources } : {}) });
+    : planInstall({ coreRoot, coreVersion, id: o.rest[0], url: o.url, preview: !o.yes, ...(options.sources ? { sources: options.sources } : {}) });
   if (!plan.ok) { err(`${plan.code}: ${plan.message}`); return 1; }
   out(`${o.cmd === 'add' ? 'Register' : 'Install'} ${plan.repo} ${plan.version} (pack '${plan.id}') at ${path.join(plan.root, `${plan.repo}@${plan.version}`)}`);
   out(plan.oldDir ? `  ${plan.oldDir} becomes a link; the folder there is kept as ${plan.repo}@${plan.oldVersion}-legacy` : '  a fresh install: nothing is replaced');
-  if (!o.yes) { out('Nothing changed. Run again with --yes.'); return 0; }
+  if (plan.kind === 'install' && !plan.oldDir) out('  its modules folder is added to moduleRoots in dodd.config.yaml');
+  // A preview, or a refusal before the move, keeps no store the plan cloned.
+  if (!o.yes) { out(`Nothing changed. Run again with --yes.${discardPlan(plan)}`); return 0; }
   let port;
-  try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535`); return 2; }
+  try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535${discardPlan(plan)}`); return 2; }
   const blocked = await dashboardBlocks({ port, org: plan.org });
-  if (blocked) { err(blocked); return 1; }
-  const install = (dir) => {
-    if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
-  };
-  const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
+  if (blocked) { err(`${blocked}${discardPlan(plan)}`); return 1; }
+  const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install: installRelease, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
   if (!r.ok) { err(`${r.code}: ${r.message}`); return 1; }
   out(r.message);
-  if (r.moduleRoot) out(`Add it to moduleRoots in the workspace's dodd.config.yaml:\n  - ${r.moduleRoot}`);
+  if (r.moduleRoot && fs.existsSync(path.join(r.dir, 'modules'))) {
+    try {
+      if (addModuleRoot(coreRoot, options.workspaceRoot, r.moduleRoot)) out(`Added ${r.moduleRoot} to moduleRoots in the workspace's dodd.config.yaml.`);
+    } catch (e) {
+      const why = e.failed === 'form' ? "Dodd can't change this form of moduleRoots in dodd.config.yaml" : `dodd.config.yaml could not be ${e.failed ?? 'read'}`;
+      out(`${why}, so it was not changed. Add this entry to moduleRoots; if it is empty or [], replace it:\nmoduleRoots:\n  - ${r.moduleRoot}`);
+    }
+  }
   return 0;
 }
 

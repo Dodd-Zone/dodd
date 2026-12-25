@@ -10,6 +10,13 @@ export function firstNames(names: readonly string[], most = 3): string {
   return more > 0 ? `${names.slice(0, most).join(", ")} and ${more} more` : names.join(", ");
 }
 
+/** What can't be read, for a sentence. Several records of one name are counted, "notes (2)": each has a line of its own in the fold. */
+export function namesOf(errors: readonly PageError[]): string {
+  const times = new Map<string, number>();
+  for (const { name, said, item } of errors) times.set(said ?? name, item ? (times.get(said ?? name) ?? 0) + 1 : 1);
+  return firstNames([...times].map(([name, n]) => (n > 1 ? `${name} (${n})` : name)));
+}
+
 const MEANS: Record<string, string> = {
   ENOSPC: "the disk is full", EDQUOT: "the disk is full", EROFS: "the disk can only be read", EBUSY: "another program holds the file",
   EACCES: "the system does not allow it", EPERM: "the system does not allow it", ENOENT: "a file or folder is missing", ENOTDIR: "a file stands where a folder should be", EISDIR: "a folder stands where a file should be",
@@ -22,8 +29,8 @@ export const isRefused = (reason: string | undefined): boolean => /^E[A-Z]{3,}: 
 
 /** The fault of the project files as the owner needs it: which ones, and what to do. The reader does not say whether a file is damaged or kept back. Any other text stays. */
 export function projectFileFault(reason: string): string {
-  const files = [...reason.matchAll(/Project manifest (.+?) is invalid\./g)].map(([, file]) => file);
-  if (files.length) return `${files.map((file) => `${file} can't be read or has a mistake in it.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
+  const files = [...reason.matchAll(/Project manifest (.+?) is invalid(?: \(line (\d+)\))?\./g)];
+  if (files.length) return `${files.map(([, file, line]) => `${file} can't be read or has a mistake in it${line ? ` (line ${line})` : ""}.`).join(" ")} Correct ${files.length === 1 ? "the file" : "these files"}, then retry.`;
   if (reason.startsWith("Project manifests must be valid")) return "This folder or a file in it can't be read. Check it, then retry.";
   return reason.replace(/^Duplicate project key (.+) in project manifests\.$/, "Two project files have the key $1. Give one of them another key, then retry.");
 }
@@ -51,13 +58,20 @@ export function eachOnce(unread: readonly PageError[]): PageError[] {
 export const answeredWith = (status: number): string => `The dashboard answered with an error (${status}).`;
 
 /** A record by its title, in a question or a message: of a long one the beginning. */
-export const named = (title: string): string => `“${title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title}”`;
+export function named(title: string): string {
+  if (title.length <= 80) return `“${title}”`;
+  // By what the eye counts: an emoji can be many of a string's units.
+  const letters = Array.from(new Intl.Segmenter("en").segment(title), (one) => one.segment);
+  return `“${letters.length > 80 ? `${letters.slice(0, 79).join("").trimEnd()}…` : title}”`;
+}
 
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** Why a change failed, beside what was pressed: "Not marked read: The file is locked. Try again." A reason that says what to do is left as it is. */
-export const notDone = (what: string, why: string): string => `${what}: ${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:try again|retry|undo it before|start Dodd again)\b/i.test(why) ? "" : " Try again."}`;
+/** A reason with what to do about it: "The file is locked. Try again." One that says so itself is left as it is. */
+export const withStep = (why: string): string => `${why.replace(/[\s.:;,]+$/, "")}.${/\b(?:try again|retry|undo it before|start Dodd again)\b/i.test(why) ? "" : " Try again."}`;
+/** Why a change failed, beside what was pressed: "Not marked read: The file is locked. Try again." */
+export const notDone = (what: string, why: string): string => `${what}: ${withStep(why)}`;
 
 /** A number that something may be missing from (`short`) reads "3+". A 0 like that is not known: "at least none" says nothing. */
 export const numberIn = (count: number | null, short: boolean | undefined) => ({ count: short && !count ? null : count, atLeast: short });
@@ -74,7 +88,7 @@ export function idOf(part: string): string {
   }
 }
 
-const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
+const NOUN: Record<WaitingKind, string> = { owner: "action", question: "question", round: "round", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
 /** What one item of a kind is called; "other" for a kind this version doesn't know. */
 export const nounOf = (kind: string): string => NOUN[kind as WaitingKind] ?? "other";
 /** "2 lessons", "2 feedback". */

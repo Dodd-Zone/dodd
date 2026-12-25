@@ -293,9 +293,18 @@ flow("library.document", desktop, async ({ page, go }) => {
   const mission = idOf.mission("2026-12-01-payout-audit");
   await go(url("?type=mission"));
   await audit(page).click();
-  await panel(page).locator("a.wiki-link").first().waitFor();
+  const link = panel(page).locator("a.wiki-link").first();
+  await link.waitFor();
   await settled(page);
-  await panel(page).locator("a.wiki-link").first().click();
+  // With the focus, as under the mouse, the link says what it leads to.
+  await link.focus();
+  const card = page.locator(".dodd-link-card");
+  await card.getByText("Why it is so.").waitFor();
+  assert.deepEqual([await card.locator("[data-part='facts'] > *").allInnerTexts(), await card.locator("[data-part='title']").innerText()], [["Decision", "1 Oct"], "Round payouts at the invoice, not at the line"]);
+  assert.equal(await link.getAttribute("aria-describedby"), await card.getAttribute("id"));
+  await page.keyboard.press("Escape");
+  await card.waitFor({ state: "detached" });
+  await link.click();
   await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
   assert.deepEqual([item(page), await rows(page).count()], [VAULT_ITEM, 4], "the filters stay");
   await page.goBack();
@@ -315,6 +324,48 @@ flow("library.document", desktop, async ({ page, go }) => {
   await go(url(at("vault/never/README.md")));
   await panel(page).getByText(GONE).waitFor();
   await expectAccessible(page);
+});
+
+// The card of a link stays inside the window wherever the link stands, also when its text comes after it and with a long title.
+flow("library.link-card", { server: "empty" }, async ({ page, go }) => {
+  const FROM = "vault/decisions/card-from/README.md", OLD = "vault/decisions/card-old/README.md", NEW = "vault/decisions/card-new/README.md";
+  const long = (words, letters) => `${words} `.repeat(20).slice(0, letters).trim();
+  try {
+    writeDocument(ws, FROM, { title: "Where the link stands", date: "2026-10-01" }, `${"It rounds at the line.\n\n".repeat(40)}See [the one before](../card-old/README.md).\n\n${"It rounds at the invoice.\n\n".repeat(40)}`);
+    writeDocument(ws, NEW, { title: long("Round at the invoice", 90), date: "2026-11-01", supersedes: "[[card-old]]" }, "Why it changed.");
+    writeDocument(ws, OLD, { title: long("Round payouts at the line", 240), date: "2026-10-02 14:30" }, long("The bank rounds each line on its own.", 700));
+    await eventually(async () => {
+      await go(url(at(OLD)));
+      await panel(page).getByText("Replaced by “Round at the invoice").waitFor({ timeout: 2000 });
+    }, { timeout: 45_000, every: 500 });
+    await go(url(at(FROM)));
+    const link = text(page).getByRole("link", { name: "the one before" });
+    await link.waitFor();
+    await settled(page);
+    const card = page.locator(".dodd-link-card");
+    const { width, height } = page.viewportSize();
+    for (const under of [60, 160, 215, 260, 350, 480]) {
+      await page.setViewportSize({ width, height });
+      await link.evaluate((e, room) => {
+        let box = e.parentElement;
+        while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+        (box ?? document.scrollingElement).scrollTop += e.getBoundingClientRect().bottom - (window.innerHeight - room);
+      }, under);
+      await page.waitForTimeout(100);
+      await link.evaluate((e) => e.focus({ preventScroll: true }));
+      await card.locator("[data-part='replaced']").waitFor();
+      const [at_, seen] = await Promise.all([card.evaluate((e) => e.getBoundingClientRect().toJSON()), link.evaluate((e) => ({ bottom: e.getBoundingClientRect().bottom, window: window.innerHeight }))]);
+      assert.ok(Math.abs(seen.window - seen.bottom - under) < 2, `the link stands ${seen.window - seen.bottom}px over the edge, not ${under}`);
+      assert.ok(at_.height > 300 && at_.top >= 0 && at_.bottom <= seen.window && at_.left >= 0 && at_.right <= width, `${under}px: ${JSON.stringify(at_)}`);
+      await page.keyboard.press("Escape");
+      await card.waitFor({ state: "detached" });
+      await link.evaluate((e) => e.blur());
+    }
+    await link.focus();
+    assert.equal(await card.locator(".dodd-time").innerText(), "2 Oct", "a time of day in the file doesn't take the day away");
+  } finally {
+    for (const id of [FROM, OLD, NEW]) fs.rmSync(path.dirname(fileOf(ws, id)), { recursive: true, force: true });
+  }
 });
 
 // Everything that one document can have: what replaced it, a table and a picture, its fields, its sessions, and what links it.
@@ -451,7 +502,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     // The dashboard hears of it a moment later.
     await eventually(async () => {
       await go(url());
-      await page.getByText("Some of this page can't be read: content/vault").waitFor({ timeout: 1000 });
+      await page.getByText("Some of this page can't be read: Vault").waitFor({ timeout: 1000 });
     }, { timeout: 45_000, every: 500 });
     assert.deepEqual(await expectCount(page), [ALL - IN_VAULT, ALL - IN_VAULT]);
     await page.getByText("Details").first().click();

@@ -1,6 +1,7 @@
 // Private lifecycle evidence for the stock launcher. A command name, health
 // response or old pid alone is never proof that a listener belongs to Dodd.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -47,6 +48,13 @@ export function processSnapshot() {
   return rows;
 }
 
+/** When the process with this row of processSnapshot was started, in ms since 1970. */
+export function startedAtMs(row, platform = process.platform) {
+  if (platform === 'win32') return row.born / 1e4 - 62_135_596_800_000; // .NET ticks
+  if (platform === 'linux') return Date.now() - os.uptime() * 1000 + row.born * 10; // 1/100 s since boot
+  return row.born;
+}
+
 /** Parse `netstat.exe -ano` output for TCP listeners on `port` (handles multi-word localized states). */
 export function parseNetstatListeners(text, port) {
   const pids = new Set();
@@ -65,6 +73,45 @@ export function parseNetstatListeners(text, port) {
   return { pids: [...pids], anyListening };
 }
 
+/**
+ * Linux, from /proc and without lsof: it may not be installed, and lsof 4.95 skips a process whose name has an
+ * unclosed bracket, as `next-server (v1` has, the name that Linux cuts off. A listener whose process can't be
+ * seen (another user's) is an error, never "nothing listens".
+ */
+function linuxListenerPids(port, tries = 5) {
+  const hex = port.toString(16).toUpperCase().padStart(4, '0');
+  const sockets = new Set();
+  let read = 0;
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); read += 1; } catch (e) { if (e.code === 'ENOENT') continue; throw new Error('cannot inspect dashboard listeners'); }
+    for (const line of text.split('\n').slice(1)) {
+      const row = line.trim().split(/\s+/); // 1: local address:port in hex, 3: state (0A listens), 9: inode
+      if (row[3] === '0A' && row[1].endsWith(`:${hex}`)) sockets.add(`socket:[${row[9]}]`);
+    }
+  }
+  if (!read) throw new Error('cannot inspect dashboard listeners');
+  const pids = [], seen = new Set();
+  for (const dir of sockets.size ? fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)) : []) {
+    let handles;
+    try { handles = fs.readdirSync(`/proc/${dir}/fd`); } catch { continue; } // another user's process, or gone
+    const before = pids.length;
+    for (const fd of handles) {
+      let target;
+      try { target = fs.readlinkSync(`/proc/${dir}/fd/${fd}`); } catch { continue; }
+      if (!sockets.has(target)) continue;
+      seen.add(target);
+      if (pids.length === before) pids.push(Number(dir));
+    }
+  }
+  if (seen.size !== sockets.size) { // it closed between the two reads, or another user's process has it: only that one stays
+    if (tries <= 1) throw new Error('cannot inspect dashboard listeners');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    return linuxListenerPids(port, tries - 1);
+  }
+  return pids;
+}
+
 /** All listeners matter (including separate IPv4/IPv6 owners). */
 export function listenerPids(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid dashboard port');
@@ -78,6 +125,7 @@ export function listenerPids(port) {
       return json ? [].concat(JSON.parse(json)).map(Number) : [];
     }
   }
+  if (process.platform === 'linux') return linuxListenerPids(port);
   try {
     return [...new Set(run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']).split(/\s+/).map(Number).filter(validPid))];
   } catch (e) {

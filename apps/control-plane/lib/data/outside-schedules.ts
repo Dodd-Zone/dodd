@@ -24,7 +24,8 @@ import { claudeSchedule, codexSchedule, firstLine, safeId, t3Schedule, type Foun
 import { readKeyValues, tomlHeaders } from "../../../../ops/scripts/lib/codex-toml.mjs";
 
 /** What one tool's reader gathers: the rows, what it couldn't read, and how many entries gave no row. */
-interface Read { found: Found[]; problems: Set<string>; odd: number; maxCopy: number }
+/** `prompts`: problems with a prompt alone, whose schedule is listed all the same. */
+interface Read { found: Found[]; problems: Set<string>; prompts: Set<string>; odd: number; maxCopy: number }
 
 /** A schedule's own file is a few KB: one far larger is something else. */
 const MAX_FILE = 1024 * 1024;
@@ -280,14 +281,14 @@ async function claudeCode(now: Date, read: Read): Promise<void> {
         }
         const { named, ...found } = one;
         for (const dir of homes) {
-          const skill = await fileText(path.join(dir, "scheduled-tasks", found.id, "SKILL.md"), read, "A prompt of Claude Code");
+          const skill = await fileText(path.join(dir, "scheduled-tasks", found.id, "SKILL.md"), { ...read, problems: read.prompts }, "A prompt of Claude Code");
           if (skill === null) continue;
           try {
             const { data, content } = parseFrontmatter(skill);
             found.prompt = content;
             if (!named) found.title = firstLine(data.name) ?? found.title;
           } catch {
-            read.problems.add("A prompt of Claude Code is damaged.");
+            read.prompts.add("A prompt of Claude Code is damaged.");
           }
           break;
         }
@@ -331,7 +332,7 @@ function automationFile(raw: string, read: Read): Record<string, unknown> {
   if (lines.some(riskyKey)) throw new Error("a key that could reach Object.prototype");
   // Only the keys before the first table are the automation's own.
   const { values, unreadable } = readKeyValues(lines, 0, tomlHeaders(lines)[0]?.index ?? lines.length);
-  if (unreadable.includes("prompt") || (values.prompt !== undefined && typeof values.prompt !== "string")) read.problems.add("A prompt of Codex can't be read.");
+  if (unreadable.includes("prompt") || (values.prompt !== undefined && typeof values.prompt !== "string")) read.prompts.add("A prompt of Codex can't be read.");
   return values;
 }
 
@@ -365,7 +366,7 @@ async function codex(now: Date, read: Read): Promise<void> {
       if (row.account_id && row.legacy_automation_id) all.delete(String(row.legacy_automation_id));
       if (!row.account_id && files.has(id)) all.set(id, { entry: files.get(id)!, next: row.next_run_at });
       else {
-        if (row.prompt !== null && typeof row.prompt !== "string") read.problems.add("A prompt of Codex can't be read.");
+        if (row.prompt !== null && typeof row.prompt !== "string") read.prompts.add("A prompt of Codex can't be read.");
         all.set(id, { entry: row, next: row.next_run_at });
       }
     });
@@ -386,7 +387,7 @@ async function t3(now: Date, read: Read): Promise<void> {
       read.odd++;
       return;
     }
-    if (row.prompt !== null && typeof row.prompt !== "string") read.problems.add("A prompt of T3 Code can't be read.");
+    if (row.prompt !== null && typeof row.prompt !== "string") read.prompts.add("A prompt of T3 Code can't be read.");
     read.found.push(found);
   });
 }
@@ -426,7 +427,7 @@ export async function loadOutsideSchedules(now = new Date(), maxCopy = MAX_COPY)
   if (shut) return { tools: TOOLS.map(([tool]) => ({ tool, ...shut, schedules: [] })) };
   const tools: OutsideSchedules["tools"] = [];
   for (const [tool, name, reader] of TOOLS) {
-    const read: Read = { found: [], problems: new Set(), odd: 0, maxCopy };
+    const read: Read = { found: [], problems: new Set(), prompts: new Set(), odd: 0, maxCopy };
     try {
       await reader(now, read);
     } catch (e) {
@@ -441,7 +442,8 @@ export async function loadOutsideSchedules(now = new Date(), maxCopy = MAX_COPY)
       taken.add(address);
       return { id: address, title: firstLine(title) ?? "", ...found, firstLine: firstLine(prompt), editIn: `Edit in ${name}` };
     });
-    tools.push({ tool, state: read.problems.size ? "unreadable" : schedules.length ? "ok" : "none", reason: [...read.problems].join(" ") || null, schedules });
+    const wrong = [...read.prompts, ...read.problems];
+    tools.push({ tool, state: wrong.length ? "unreadable" : schedules.length ? "ok" : "none", ...(wrong.length && !read.problems.size ? { whole: true } : {}), reason: wrong.join(" ") || null, schedules });
   }
   return { tools };
 }

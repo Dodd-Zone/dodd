@@ -3,9 +3,10 @@
 // Keyboard shortcuts: the keys of the dashboard and the off switch of the single-key ones (lib/shortcuts.ts), for this browser only.
 // It opens with "?" and from the search, in the middle of a wide window and as a sheet on a phone.
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Dialog, Switch } from "@dodd/ui";
 import { useShellUI } from "@/components/shell/shell-context";
+import { usePageLeft } from "@/components/shell/use-page-left";
 import { SHORTCUTS_EVENT, setShortcutsOn, shortcutsOn } from "@/lib/shortcuts";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
@@ -50,8 +51,6 @@ function follow(change: () => void) {
 
 export function ShortcutsDialog() {
   const { shortcutsOpen, closeShortcuts } = useShellUI();
-  // On until the browser's storage says otherwise: the server can't know.
-  const on = useSyncExternalStore(follow, () => shortcutsOn(), () => true);
 
   // A row of the search that opened it is gone by now: the focus goes back to what opened the search.
   const wasOpen = useRef(false);
@@ -68,15 +67,21 @@ export function ShortcutsDialog() {
     return () => clearTimeout(soon);
   }, [shortcutsOpen]);
 
-  if (!shortcutsOpen) return null;
+  return shortcutsOpen ? <Open close={closeShortcuts} /> : null;
+}
+
+function Open({ close }: { close: () => void }) {
+  // On until the browser's storage says otherwise: the server can't know.
+  const on = useSyncExternalStore(follow, () => shortcutsOn(), () => true);
+  const control = useId();
+  usePageLeft(close);
   return (
-    <Dialog id="shortcuts" className="dodd-shortcuts" title="Keyboard shortcuts" onClose={closeShortcuts}>
+    <Dialog id="shortcuts" className="dodd-shortcuts" title="Keyboard shortcuts" onClose={close}>
       <List rows={ALWAYS} />
       <h3>Single keys</h3>
       <div data-part="setting">
-        {/* For the eye: the switch has the same words as its name. */}
-        <span aria-hidden="true">Single-key shortcuts</span>
-        <Switch label="Single-key shortcuts" className="dodd-shortcuts-switch" checked={on} onChange={(e) => setShortcutsOn(e.target.checked)} />
+        <label htmlFor={control}>Single-key shortcuts</label>
+        <Switch label="Single-key shortcuts" id={control} className="dodd-shortcuts-switch" checked={on} onChange={(e) => setShortcutsOn(e.target.checked)} />
       </div>
       <p>They never act while you type. This is kept in this browser only.</p>
       <List rows={SINGLE} />

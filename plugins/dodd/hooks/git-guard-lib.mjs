@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
+import { innerCommands, namesSet, powershellStart, readable, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -399,9 +400,17 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
     }
     if (SHELLS.has(head) || POWERSHELLS.has(head)) {
       // bash -c "...", powershell -Command "...": parse the inner command too.
-      const i = words.findIndex((w, k) => k > 0 && /^(-c|-command|-Command|--command)$/i.test(w));
-      if (i > 0 && words[i + 1] !== undefined && depth < 3 && dir !== null) {
-        found.push(...findGitInvocations(words.slice(i + 1).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
+      const starts = new Set([words.findIndex((w, k) => k > 0 && /^(-c|-command|--command)$/i.test(w)) + 1]);
+      // PowerShell also runs what stands behind its options, but the arguments of a script are no commands: behind -File, and
+      // for PowerShell 7 behind a script as the first word. Bash and PowerShell read a backtick differently.
+      if (POWERSHELLS.has(head) && !command.includes("`")) {
+        const { start, file } = powershellStart(words.slice(1));
+        if (start >= 0 && !file && !(head.startsWith("pwsh") && /\.ps1$/i.test(words[start + 1] ?? ""))) starts.add(start + 1);
+      }
+      for (const i of starts) {
+        if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
+          found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
+        }
       }
       continue;
     }
@@ -517,15 +526,18 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
   } catch {
     // A workspace without project content can still use legacy profiles.
   }
-  const parse = files.length ? (parseYaml ?? yamlLib()?.parse) : null;
+  const yaml = parseYaml || !files.length ? null : yamlLib();
+  // Parsed as every reader of these files does.
+  const parse = files.length ? (parseYaml ?? (yaml && ((text) => yaml.parse(text, { logLevel: "error" })))) : null;
+  // The kind of error and its line.
+  const why = (e) => `${e.code ?? e.name ?? "unreadable"}${e.linePos?.[0]?.line ? `, line ${e.linePos[0].line}` : ""}`;
   const out = [];
   let machine;
   if (parse) {
     try {
       machine = parse(readFile(fl.p.join(fl.toNative(home), ".dodd", "machine.yaml")));
     } catch (e) {
-      // The parser's message can quote the file's private paths; name only the error kind.
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${e.code ?? e.name ?? "unreadable"})\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${why(e)})\n`);
     }
   }
   for (const { file, label } of files) {
@@ -534,7 +546,7 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
     try {
       doc = parse(readFile(file));
     } catch (e) {
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file}: ${e.message}\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file} (${why(e)})\n`);
       continue;
     }
     for (const repo of canonicalRepos(doc, machine) ?? profileRepos(doc)) out.push({ file: label, repo });
@@ -761,9 +773,9 @@ export function pushTargets(args, { current = null } = {}) {
   return { remote, branches, all };
 }
 
-/** git config/plumbing reads for the push check, in `dir`: stdout trimmed, or null. */
-function gitQueryReal(dir, args) {
-  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true });
+/** git config/plumbing reads for the push and branch checks, in `dir`: stdout trimmed, or null. */
+function gitQueryReal(dir, args, timeout = 3000) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout, windowsHide: true });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -907,15 +919,137 @@ export function denyReason(inv, entry) {
   ].filter(Boolean).join(" ");
 }
 
+// ---------------------------------------------------------------------------
+// Finished branches: what may be deleted in a base clone
+// ---------------------------------------------------------------------------
+
+const deletesBranch = (inv) => String(inv.sub ?? "").toLowerCase() === "branch" && inv.args.some((a) => /^(?:-[a-z]*d|--del)/i.test(a));
+/** Branches nobody deletes in a base clone, beside the default branch. */
+const KEPT_BRANCHES = ["main", "master", "stage"];
+/** All Git calls of one check together; the hook has 10 seconds for everything. */
+const BRANCH_CHECK_MS = 3000;
+
+/**
+ * The names in a call that does nothing but delete branches: `[cd <folder> &&] git [-C <folder>] branch -d <name> ...`;
+ * null for any other call. `full`: one of the folders has to be a full path, because the hook doesn't know the folder
+ * that the command runs in.
+ */
+function namesToDelete(command, { full, win }) {
+  const text = command.trim();
+  let known = !full;
+  if (/[\r\n]/.test(text)) return null;
+  const words = text.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? [];
+  // A folder is read as it stands: no variable, no `..` (behind a link the shell and Git go up from different places).
+  const folder = (word = "") => {
+    const place = /^(["'])(?!~)([^"'$`]+)\1$/.exec(word)?.[2] ?? (/^(?!~[^\\/])[\p{L}\p{N}_.:\\/+@~-]+$/u.test(word) ? word : "-");
+    known ||= (win ? /^["']?(?:[a-z]:[\\/]|\/[a-z]\/|~)/i : /^["']?[/~]/).test(word);
+    return !place.startsWith("-") && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(place);
+  };
+  if (words[0] === "cd") {
+    if (!folder(words[1]) || words[2] !== "&&") return null;
+    words.splice(0, 3);
+  }
+  if (!/^git(?:\.exe)?$/.test(words.shift() ?? "")) return null;
+  if (words[0] === "-C") {
+    if (!folder(words[1])) return null;
+    words.splice(0, 2);
+  }
+  if (words.shift() !== "branch") return null;
+  const names = words.filter((w) => !/^(?:-d|-D|--delete)$/.test(w));
+  if (!known || !names.length || names.some((w) => /^-|[;&|<>()]/.test(w))) return null;
+  return names.map((w) => /^(["'])(.*)\1$/.exec(w)?.[2] ?? w);
+}
+
+/**
+ * The branches that a worktree of this repository has checked out, or that a rebase or bisect there comes back to.
+ * Throws when that can't be said: a record without a readable HEAD, or old hand-made grafts, which change what is merged.
+ */
+function branchesInUse(common, { readDir = (d) => fs.readdirSync(d), readFile = (f) => fs.readFileSync(f, "utf8") }) {
+  const orNone = (read, none) => {
+    try {
+      return read();
+    } catch (e) {
+      if (e.code === "ENOENT" || e.code === "ENOTDIR") return none;
+      throw e;
+    }
+  };
+  const worktrees = path.join(common, "worktrees");
+  if (orNone(() => readFile(path.join(common, "info", "grafts")), "").trim()) throw new Error("grafts");
+  const places = [common, ...orNone(() => readDir(worktrees), []).map((name) => path.join(worktrees, name))];
+  const headOf = (place) => {
+    const head = readFile(path.join(place, "HEAD")).trim();
+    if (!/^(?:ref: \S+|[0-9a-f]{40}(?:[0-9a-f]{24})?)$/.test(head)) throw new Error("no HEAD");
+    return head;
+  };
+  return places.flatMap((place) => [headOf(place), ...["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"]
+    .flatMap((file) => orNone(() => readFile(path.join(place, file)), "").split(/\r?\n/))]
+    .map((line) => line.trim().replace(/^ref:\s*/, "").replace(/^refs\/heads\//, ""))).filter(Boolean);
+}
+
+/**
+ * Why this deletion in a base clone is refused, or null when the work of every branch in it is proven to be in the
+ * default branch: its commit is an ancestor of origin/<default>, as this clone knows it. What can't be read or asked
+ * is a refusal. Between this answer and the deletion a branch can still move; a hook can't hold it.
+ */
+function branchRefusal(command, dir, opts) {
+  const names = namesToDelete(command, { full: opts.folderKnown === false, win: opts.win ?? process.platform === "win32" });
+  if (!names) return "Dodd git guard: in a base clone a branch is deleted only in a call of its own. Run `git -C <folder> branch -d <branch> ...` alone, with the full folder and each name written out and no other option.";
+  const stays = (name, why) => `Dodd git guard: branch \`${name}\` in ${dir} stays, so nothing in this call is deleted: ${why}`;
+  const unread = names.find((n) => !/^\w[\w./+=#@-]*$/.test(n));
+  if (unread !== undefined) return stays(unread, "this name can't be read as it stands. Write each name out; one with a comma or a letter like \"ü\" only the user can delete.");
+  const until = Date.now() + BRANCH_CHECK_MS;
+  const git = (...args) => {
+    const left = until - Date.now();
+    const out = left > 0 ? (opts.gitQuery ?? gitQueryReal)(dir, ["--no-replace-objects", ...args], left) : null;
+    if (out === null) throw new Error("no answer");
+    return out;
+  };
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase(); // On Windows and macOS a branch answers to its name in any case.
+  try {
+    const refs = git("for-each-ref", "--format=%(refname) %(symref) %(worktreepath)", "refs/heads", "refs/remotes/origin/HEAD").split(/\r?\n/).map((line) => line.split(" "));
+    const target = refs.find(([ref]) => ref === "refs/remotes/origin/HEAD")?.[1] ?? "";
+    const into = /^refs\/remotes\/origin\/(.+)$/.exec(target)?.[1];
+    if (!into) return stays(names[0], "this clone doesn't know the default branch of origin. Run `git remote set-head origin --auto` there, then try again.");
+    const kept = names.find((n) => [into, ...KEPT_BRANCHES].some((k) => same(k, n)));
+    if (kept) return stays(kept, "this branch is never deleted here. Leave it out.");
+    const heads = refs.filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, , ...at]) => ({ name: ref.slice(11), at: at.join(" ") }));
+    const unknown = names.find((n) => heads.filter((h) => same(h.name, n)).map((h) => h.name).join() !== n);
+    if (unknown) return stays(unknown, "there isn't exactly one local branch with this name, capital letters included. `git branch --list` shows them.");
+    const used = [...heads.filter((h) => h.at).map((h) => h.name), ...branchesInUse(git("rev-parse", "--path-format=absolute", "--git-common-dir"), opts)];
+    const busy = names.find((n) => used.some((u) => same(u, n)));
+    if (busy) return stays(busy, "a worktree has it checked out, or a rebase or bisect there needs it. Finish that first (`git worktree list` shows where; `git worktree prune` forgets a folder that is gone).");
+    const merged = new Set(git("for-each-ref", `--merged=${target}`, "--format=%(refname)", "refs/heads").split(/\r?\n/));
+    const open = names.find((n) => !merged.has(`refs/heads/${n}`));
+    if (open) return stays(open, `its work isn't proven to be in origin/${into} (a squash or rebase merge is no proof). Run \`git fetch origin\` and try again; if it still stays, leave it to the user.`);
+    return null;
+  } catch {
+    return stays(names[0], "Git didn't say in time, or not without an error, whether its work is merged. Check the clone with `git status` and `git worktree list`, then try again.");
+  }
+}
+
+/** What changes a repository, in the text of a command that is too long to be read step by step. */
+const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
+/** Is a command too long for the git guard, without the texts it only saves? Every check of this file then goes by its text (decide). */
+const tooLong = (command) => typeof command === "string" && readable(command).long;
+
 /**
  * Decide one PreToolUse call. Returns { decision: "deny", reason } or null (allow).
- * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir }.
+ * opts: { env, home, win, exists, realpath, readDir, readFile, parseYaml, homeDir, folderKnown (false: the command may
+ * run in another folder than input.cwd) }.
  */
 export function decide(input, opts = {}) {
   const tool = input?.tool_name;
   if (tool !== "Bash" && tool !== "PowerShell") return null;
-  const command = input?.tool_input?.command;
-  if (typeof command !== "string" || !/git/i.test(command)) return null;
+  const whole = input?.tool_input?.command;
+  if (typeof whole !== "string") return null;
+  const { text: command, long } = readable(whole);
+  if (long) {
+    return !CHANGES_RE.test(command.replace(/[\\`]\r?\n/g, " ")) ? null : {
+      decision: "deny",
+      reason: "Dodd git guard: this command is too long to be checked in time, and it names git or gh with something that changes a repository. Write long texts with a file tool and run that command by itself.",
+    };
+  }
+  if (!/git/i.test(command)) return null;
   const env = opts.env ?? process.env;
   const win = opts.win ?? process.platform === "win32";
   const exists = opts.exists ?? fs.existsSync;
@@ -943,7 +1077,9 @@ export function decide(input, opts = {}) {
   for (const inv of risky) {
     // A protected path wins over a base clone at the same place.
     const hit = protectedMatch(inv.dir, prot, mopts) ?? (baseAllowed(inv.sub, inv.args) ? null : protectedMatch(inv.dir, bases, mopts));
-    if (hit) return { decision: "deny", reason: denyReason(inv, hit), dir: inv.dir, sub: inv.sub, entry: hit };
+    if (!hit) continue;
+    const refusal = hit.kind === "base" && deletesBranch(inv) ? branchRefusal(whole, inv.dir, opts) : denyReason(inv, hit);
+    if (refusal) return { decision: "deny", reason: refusal, dir: inv.dir, sub: inv.sub, entry: hit };
   }
   return null;
 }
@@ -952,28 +1088,104 @@ export function decide(input, opts = {}) {
 // The release hold (decision C-N3): no merge into stage while a release is being prepared
 // ---------------------------------------------------------------------------
 
+/** GitHub's API routes that merge, or that move stage or main. */
+const API_MERGE_RE = /(?:^|\/)repos\/(?:([^/\s"'`]+)\/([^/\s"'`?]+)|[$`{][^\n/]*)\/(?:pulls\/[^/\s"'`]+\/merge(?:-async)?|merges|git\/refs\/heads\/(?:stage|main|master))(?=$|[\s"'`?/)])/i;
+/** A GraphQL query that isn't in the command: from a file, the standard input or a variable. */
+const HIDDEN_QUERY_RE = /^query=(?:@|\$|`)/;
+const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch)\b/;
+/** A request of another program than gh that changes something. */
+export const SENDS_RE = /(?:^|\s)(?:-X|--request|-Method)[ =]*["']?(?:PUT|POST|PATCH|DELETE|\$)|(?:^|\s)(?:-d|--data(?:-\w+)?|--json|-Body|-InFile|-T)(?=$|[\s=@'"{])|\bmethod["']?\s*[:=]\s*["'`]?(?:PUT|POST|PATCH|DELETE)/i;
+
+/** What the words after `gh` say: { plain (the words that are no option), repo, method, sends }. */
+function ghWords(words) {
+  const r = { plain: [], repo: null, method: null, sends: false, query: "" };
+  for (let j = 0; j < words.length; j++) {
+    const repo = flagValue(words, j, ["--repo", "-R"]);
+    const method = flagValue(words, j, ["--method", "-X"]);
+    const field = flagValue(words, j, ["--field", "-F", "--raw-field", "-f", "--input"]);
+    if (repo) r.repo = repo.value;
+    if (method) r.method = method.value;
+    if (field) r.sends = true;
+    if (field && (HIDDEN_QUERY_RE.test(field.value ?? "") || /^--input/.test(words[j]))) r.query = field.value;
+    const used = (repo ?? method ?? field)?.used;
+    if (used) j += used - 1;
+    else if (!words[j].startsWith("-")) r.plain.push(words[j]);
+  }
+  return r;
+}
+
+/** The words of an address in one, a substitution in it as `$X`: `repos/$(gh repo view ...)/pulls/5/merge`. */
+const addressOf = (words) => words.join(" ").replace(/\$\([^()]*\)|`[^`]*`/g, "$X");
+
 /**
- * The `gh pr merge` calls in a command, each with the repo it names (`--repo` /
- * `-R`, else null: the repo of the directory gh runs in). [] when there are none.
+ * The merges in a command, each with the repo it names (`--repo` / `-R`, the API's address, else null: the repo of the
+ * directory it runs in): `gh pr merge`, a request to one of GitHub's API routes that merge, and a GraphQL merge, which
+ * doesn't say its repo (`any`). Also in the commands inside the command and with its plain variables filled in. [] when
+ * there are none, each repo once.
  */
 export function prMerges(command) {
-  const out = [];
-  for (const c of splitCommands(tokenize(String(command ?? "")))) {
-    const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
-    for (let i = 0; i + 2 < words.length; i++) {
-      const b = baseName(words[i]);
-      if ((b !== "gh" && b !== "gh.exe") || words[i + 1] !== "pr" || words[i + 2] !== "merge") continue;
-      let repo = null;
-      for (let j = i + 3; j < words.length; j++) {
-        const a = words[j];
-        if (a === "--repo" || a === "-R") repo = words[j + 1] ?? null;
-        else if (a.startsWith("--repo=")) repo = a.slice(7);
-        else if (/^-R\S/.test(a)) repo = a.slice(2);
+  const out = new Map();
+  const add = (repo, any = false) => out.set(`${repo} ${any}`, any ? { repo, any } : { repo });
+  const api = (at) => add(at[1] && /^[\w.-]+\/[\w.-]+$/.test(`${at[1]}/${at[2]}`) ? normRepo(`${at[1]}/${at[2]}`) : null);
+  // One that is too long names no merge: decide has stopped it otherwise.
+  if (tooLong(command)) return [];
+  const { text } = readable(String(command ?? ""));
+  // The plain text first: what it shows is kept when the commands inside it can't be read.
+  const texts = new Set([text]);
+  let cut = false;
+  try {
+    const filled = [text, ...more(text)];
+    for (const t of filled) texts.add(t);
+    for (const t of filled.flatMap((x) => innerCommands(x))) for (const x of [t, ...more(t)]) texts.add(x);
+  } catch {
+    cut = true;
+  }
+  function more(t) {
+    const list = withVariables(t);
+    cut ||= list.cut || innerCommands(t).cut;
+    return list;
+  }
+  if (cut && /\bgh\b|api\.github\.com/i.test(text) && /merge/i.test(text)) add(null, true);
+  const set = namesSet(text);
+  for (const t of texts) {
+    for (const c of splitCommands(tokenize(t))) {
+      const words = (c.words ?? []).map((w) => (typeof w === "string" ? w : w?.w)).filter((w) => typeof w === "string");
+      for (let i = 0; i + 2 < words.length; i++) {
+        const b = baseName(words[i]);
+        if (b !== "gh" && b !== "gh.exe") continue;
+        const { plain, repo, method, sends, query } = ghWords(words.slice(i + 1));
+        if (plain[0] === "pr" && plain[1] === "merge") add(normRepo(repo));
+        if (plain[0] !== "api") continue;
+        // The address may stand behind any option, so every word that is no field counts; a substitution in it may hold blanks.
+        const reads = /^(?:get|head)$/i.test(method ?? (sends ? "POST" : "GET"));
+        const at = reads ? null : [...words.slice(i + 2).filter((w) => !/^\w+=/.test(w)), addressOf(words.slice(i + 2))].map((w) => API_MERGE_RE.exec(w)).find(Boolean);
+        if (at) api(at);
+        if (words.some((w) => GRAPHQL_MERGE_RE.test(w))) add(null, true);
+        // A query from elsewhere can't be read; one from a variable that this command sets is read with it filled in.
+        const name = /^query=\$\{?(\w+)\}?$/.exec(query)?.[1];
+        if (query && plain.includes("graphql") && !(name && set.has(name))) add(null, true);
       }
-      out.push({ repo: normRepo(repo) });
+      const line = words.join(" ");
+      if (!/api\.github\.com/i.test(line)) continue;
+      const at = API_MERGE_RE.exec(line) ?? API_MERGE_RE.exec(addressOf(words));
+      if (at && SENDS_RE.test(line)) api(at);
+      if (GRAPHQL_MERGE_RE.test(line)) add(null, true);
     }
   }
-  return out;
+  return [...out.values()];
+}
+
+/** Does this MCP tool merge a pull request (T3's own, GitHub's, or one with such a name)? */
+export const mergesByTool = (tool) => /^mcp__.+__(?:\w*_)?(?:update_ref|merge_(?:pull_request|pr)|(?:pull_request|pr)_merge|(?:pull_request|pr)_auto_merge|enqueue_(?:pull_request|pr)|merge_branch)$/i.test(String(tool ?? ""));
+/** The merge that such a call asks for: { repo, number, later }. `later`: it merges more, or at another time. */
+function toolMerge(tool, input) {
+  const args = input && typeof input === "object" ? input : {};
+  const first = (...names) => names.map((n) => args[n]).find((v) => ["string", "number"].includes(typeof v) && String(v).trim());
+  const url = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(String(first("url", "pull_request_url", "pullRequestUrl") ?? ""));
+  const name = first("repository", "repo", "repositoryName");
+  const repo = url?.[1] ?? (first("owner") && name && !String(name).includes("/") ? `${first("owner")}/${name}` : name);
+  const number = String(url?.[2] ?? first("number", "pullNumber", "pull_number", "pullRequestNumber", "prNumber", "pr") ?? "");
+  return { repo: normRepo(repo), number: /^[1-9]\d{0,8}$/.test(number) ? number : "", later: Boolean(args.auto || args.stack) || /auto_merge|enqueue|merge_branch|update_ref/i.test(tool) };
 }
 
 /** The branch a pull request goes into, asked from GitHub with the `gh` that would merge it, or "" when that fails. */
@@ -987,7 +1199,8 @@ function pullRequestBase(repo, number) {
 /**
  * `gh pr merge` on a repo with a release hold in force. A merge into stage now adds unreviewed commits to the open
  * release PR, so it is denied; the session that prepares the release is asked instead. A merge into main is the release
- * itself: the user is asked. Both only for one exact command (exactCommand), because the branch is looked up for that
+ * itself: the user is asked. An MCP tool that merges is never asked about: it is denied, unless the branch is another one.
+ * Both questions only for one exact command (exactCommand), because the branch is looked up for that
  * one pull request; any other call with a merge in it is denied. A merge into another branch goes through, but not with
  * --auto (it merges later, when the branch may be another one) or --admin.
  * holdFor(repo) returns the release.hold notice or null; cwdRepo() the owner/name of the directory the hook runs in
@@ -995,9 +1208,12 @@ function pullRequestBase(repo, number) {
  */
 export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pullRequestBase }) {
   const tool = input?.tool_name;
-  if (tool !== "Bash" && tool !== "PowerShell") return null;
-  const merges = prMerges(input?.tool_input?.command);
-  for (const m of merges) {
+  // Moving a branch by hand counts for the two that a hold is about, as through GitHub's API.
+  if (/update_ref$/i.test(String(tool ?? "")) && !/^(?:refs\/)?(?:heads\/)?(?:stage|main|master)$/i.test(String(input.tool_input?.ref ?? input.tool_input?.branch ?? "stage").trim())) return null;
+  const byTool = mergesByTool(tool) ? toolMerge(tool, input.tool_input) : null;
+  if (!byTool && tool !== "Bash" && tool !== "PowerShell") return null;
+  const merges = byTool ? [byTool] : prMerges(input?.tool_input?.command);
+  for (const m of merges.flatMap((x) => (x.any ? [x, ...RELEASE_TAG_REPOS.map((repo) => ({ repo }))] : [x]))) {
     const repo = m.repo ?? cwdRepo();
     if (!repo) continue;
     const hold = holdFor(repo);
@@ -1006,6 +1222,11 @@ export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pu
     const why = `Dodd release hold: release${version} of ${repo} is being prepared${hold.session ? ` (session ${String(hold.session).slice(0, 8)})` : ""} since ${String(hold.at).slice(0, 16).replace("T", " ")} UTC`;
     const answer = (decision, reason) => ({ decision, reason, repo, hold: hold.id });
     const again = "`gh pr merge <number> --repo <owner>/<name> --merge` alone in one call";
+    if (byTool) {
+      const base = m.number && !m.later ? baseOf(repo, m.number) : "";
+      if (typeof base === "string" && /^[\w./-]+$/.test(base) && !/^(?:main|master|stage)$/.test(base)) return null;
+      return answer("deny", `${why}, and this tool ${base ? `would merge into ${base}` : "doesn't say plainly which one pull request it merges now, and into which branch"}. Run ${again}: that way the user or the release session is asked.`);
+    }
     const exact = exactCommand(input.tool_input.command);
     if (exact?.kind !== "merge") return answer("deny", `${why}, and this call doesn't say plainly which pull request it merges, or does more than that. Run ${again}: for a merge into main the user is asked once.`);
     const number = exact.words[2];
@@ -1168,7 +1389,7 @@ export function outwardDecision(input, { scan, repoOf = () => null, readFile = (
   const tool = input?.tool_name;
   if (tool !== "Bash" && tool !== "PowerShell") return null;
   const command = input?.tool_input?.command;
-  if (typeof command !== "string" || !/\bgh\b|git/i.test(command)) return null;
+  if (typeof command !== "string" || !/\bgh\b|git/i.test(command) || tooLong(command)) return null;
   const cwd = input.cwd || process.cwd();
   const fl = pathFlavor(win);
   const repos = outwardRepos(env);

@@ -2,17 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
 import { z } from "zod";
-import { writeFileAtomic } from "./fs-atomic.ts";
+import { writeFileAtomic } from "./fs-atomic.mjs";
 import { releaseLock, takeLock } from "./locks.mjs";
-import { patchYamlText } from "./yaml-patch.ts";
+import { patchYamlText, type YamlPatch } from "./yaml-patch.ts";
 
 export const PROJECT_KEY = /^[A-Z][A-Z0-9]{1,9}$/;
 export const MACHINE_FILE = ".dodd/machine.yaml";
 const MANIFEST = "project.yaml";
 const PROJECTS = "content/projects";
 const LIMIT = 256 * 1024;
+/** How every registry file is parsed: a problem comes back as an error, and the reader words the message. */
+export const QUIET_YAML = { logLevel: "error" } as const;
 const key = z.string().regex(PROJECT_KEY);
 const id = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/i);
 const namespace = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/).refine((s) => s !== "constructor" && s !== "prototype");
@@ -107,6 +110,8 @@ export interface InvalidProjectManifest {
   names: string[];
   aliases: string[];
   identityIncomplete: boolean;
+  /** Where the YAML mistake is. */
+  line?: number;
 }
 /** The registry as read: the known keys, strictly validated, plus any unknown top-level keys carried through unchanged. */
 export type MachineRegistryWithExtras = MachineRegistry & Record<string, unknown>;
@@ -141,14 +146,22 @@ export function parseMachineRegistry(data: unknown): { registry: MachineRegistry
   return { registry: Object.assign(Object.fromEntries(extra), registry) as MachineRegistryWithExtras, unknownKeys: extra.map(([name]) => name).sort() };
 }
 
-/** One stderr line per unknown key per process (doctor reports them too). */
+/** One stderr line for the unknown keys this process has not reported yet. Doctor lists them. */
 function warnUnknownKeys(keys: string[]) {
-  for (const key of keys) {
-    if (warnedUnknown.has(key)) continue;
-    warnedUnknown.add(key);
-    console.warn(`[dodd] ${MACHINE_FILE}: ignoring unknown top-level key '${key}' (kept when the file is written)`);
-  }
+  const fresh = keys.filter((key) => !warnedUnknown.has(key));
+  if (!fresh.length) return;
+  for (const key of fresh) warnedUnknown.add(key);
+  console.warn(`[dodd] ${MACHINE_FILE}: ignoring ${fresh.length} unknown top-level key${fresh.length === 1 ? "" : "s"} (kept when the file is written; doctor lists them)`);
 }
+
+/** Whether a message shows a name of a file as it stands: a project ID or a short word of letters. */
+export const isPlainName = (name: string) => /^(?:[A-Z][A-Z0-9]{1,9}|[A-Za-z][A-Za-z_-]{0,23})$/.test(name);
+/** A name of a file for a message: every reader of a registry file uses this one rule. */
+export const shownName = (name: string) => (isPlainName(name) ? name : "a name that isn't plain");
+
+/** The line of a YAML mistake, when the parser knows it. */
+const lineOf = (error: unknown) => (error as { linePos?: { line: number }[] } | undefined)?.linePos?.[0]?.line;
+
 export class ProjectRegistryError extends Error {
   /** `reason` says which kind of conflict: the file changed since it was read, a name would shadow another project's, or
    *  a project file that cannot be read might own the name. */
@@ -188,7 +201,7 @@ function readDocument(root: string, relative: string, legacyProfile = false, onP
   if (!stat.isFile() || stat.size > LIMIT) throw new Error("Registry needs a regular file within the size limit.");
   const bytes = fs.readFileSync(path.join(root, relative));
   if (bytes.length > LIMIT) throw new Error("Registry exceeds the size limit.");
-  const parsed = parseDocument(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  const parsed = parseDocument(new TextDecoder("utf-8", { fatal: true }).decode(bytes), QUIET_YAML);
   onParse?.(parsed);
   if (parsed.errors.length) throw parsed.errors[0];
   const legacy = legacyProfile && !parsed.has("version") && parsed.has("project") && !parsed.has("key");
@@ -208,11 +221,12 @@ function invalidManifest(file: string, decoded: boolean, doc?: ReturnType<typeof
     file, keys, names: strings(values("name")),
     aliases: strings(values("aliases").flatMap((node) => isSeq(node) ? node.items : [node])),
     identityIncomplete: !decoded || keys.length !== 1 || !PROJECT_KEY.test(keys[0]),
+    line: lineOf(doc?.errors[0]),
   };
 }
 
-export function invalidManifestMessage(file: string): string {
-  return `Project manifest ${file} is invalid.`;
+export function invalidManifestMessage(file: string, line?: number): string {
+  return `Project manifest ${file} is invalid${line ? ` (line ${line})` : ""}.`;
 }
 
 /** Also used by Worktrees, which owns validation of the unversioned profile. */
@@ -242,8 +256,8 @@ export function readProjectDocuments(workspaceRoot: string, onInvalid?: (manifes
         }
         if (!/^[a-z0-9][a-z0-9-]*$/.test(entry.name)) throw new Error("Canonical project folders need a lowercase slug.");
         record = { directory, manifest: ProjectManifestSchema.parse(doc.data), revision: doc.revision };
-      } catch {
-        if (!onInvalid) throw new ProjectRegistryError("invalid", invalidManifestMessage(file));
+      } catch (error) {
+        if (!onInvalid) throw new ProjectRegistryError("invalid", invalidManifestMessage(file, lineOf(error)));
         onInvalid(invalidManifest(file, decoded, parsed));
         continue;
       }
@@ -265,8 +279,9 @@ export function readMachineRegistry(workspaceRoot: string): MachineSnapshot {
     const { registry, unknownKeys } = parseMachineRegistry(doc.data);
     warnUnknownKeys(unknownKeys);
     return { registry, revision: doc.revision, unknownKeys };
-  } catch {
-    throw new ProjectRegistryError("invalid", "The private machine registry must be a valid, safe version 1 file.");
+  } catch (error) {
+    const line = lineOf(error);
+    throw new ProjectRegistryError("invalid", `The private machine registry (${MACHINE_FILE}${line ? `, line ${line}` : ""}) must be a valid, safe version 1 file.`);
   }
 }
 
@@ -291,8 +306,27 @@ function writeDocument(file: string, data: unknown, mode?: number) {
   writeFileAtomic(file, text, "utf8", mode);
 }
 
-/** Whole-registry compare-and-swap. Read and preserve sections owned by other callers. */
-export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRevision: string | null): MachineSnapshot {
+/** The file's own text with the patches applied one after the other to the lines they change, every other byte as it was. Null when that
+ *  isn't certain, or the text would not say exactly what `proposed` says (the whole file between braces): nothing is written then. */
+function patched(file: string, proposed: MachineRegistryWithExtras, patches: readonly YamlPatch[]): string | null {
+  try {
+    const bytes = fs.readFileSync(file);
+    const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    const text = patches.reduce((of, patch) => patchYamlText(of, patch, { strict: true }), new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (Buffer.byteLength(text) > LIMIT) return null;
+    const written = parseDocument(text, QUIET_YAML);
+    if (written.errors.length) return null;
+    const { registry } = parseMachineRegistry(written.toJS({ maxAliasCount: 0 }));
+    return isDeepStrictEqual(registry, proposed) ? (bom ? `\uFEFF${text}` : text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whole-registry compare-and-swap. Read and preserve sections owned by other callers.
+ *  `patches`: what of the document changed (YAML patches, patchYamlText), for a writer that changes those lines of the owner's file and
+ *  nothing else, or nothing at all. */
+export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRevision: string | null, patches?: readonly YamlPatch[]): MachineSnapshot {
   let proposed: MachineRegistryWithExtras;
   try {
     proposed = parseMachineRegistry(input).registry;
@@ -309,7 +343,12 @@ export function writeMachineRegistry(workspaceRoot: string, input: unknown, ifRe
     if (current.revision !== ifRevision) throw new ProjectRegistryError("conflict", "The machine registry changed since it was read.");
     // Unknown top-level keys are kept: the proposal's own, and any the file has that the proposal does not name.
     const keep = Object.fromEntries(current.unknownKeys.filter((name) => !(name in proposed)).map((name) => [name, current.registry[name]]));
-    writeDocument(path.join(workspaceRoot, MACHINE_FILE), Object.assign(keep, proposed), 0o600);
+    const file = path.join(workspaceRoot, MACHINE_FILE);
+    const whole = Object.assign(keep, proposed) as MachineRegistryWithExtras;
+    const text = patches && current.revision !== null ? patched(file, whole, patches) : null;
+    if (text === null && patches && current.revision !== null) throw new ProjectRegistryError("invalid", `Edit the file by hand: this can't be changed in ${MACHINE_FILE} without touching other lines.`);
+    if (text === null) writeDocument(file, whole, 0o600);
+    else writeFileAtomic(file, text, "utf8", 0o600);
     return readMachineRegistry(workspaceRoot);
   });
 }
@@ -354,7 +393,7 @@ export function updateProjectMetadata(workspaceRoot: string, projectKey: string,
     if (createHash("sha256").update(bytes).digest("hex") !== ifRevision) throw stale();
     const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
     const original = new TextDecoder("utf-8", { fatal: true }).decode(bytes); // the decoder drops the mark
-    const parsed = ProjectManifestSchema.safeParse(parseDocument(original).toJS({ maxAliasCount: 0 }));
+    const parsed = ProjectManifestSchema.safeParse(parseDocument(original, QUIET_YAML).toJS({ maxAliasCount: 0 }));
     if (!parsed.success || parsed.data.key !== projectKey) throw stale();
     const current = parsed.data;
     const renames = patch.data.name !== undefined || patch.data.aliases !== undefined;
@@ -373,7 +412,7 @@ export function updateProjectMetadata(workspaceRoot: string, projectKey: string,
     }
     const { aliases: _aliases, ...rest } = patch.data;
     const text = patchYamlText(original, { ...rest, ...(patch.data.aliases || oldName.length ? { aliases: nextAliases } : {}) });
-    const source = parseDocument(original).contents, edited = parseDocument(text);
+    const source = parseDocument(original, QUIET_YAML).contents, edited = parseDocument(text, QUIET_YAML);
     // The patch works on whole lines: a mapping written between braces would lose or break fields.
     if ((isMap(source) && source.flow) || edited.errors.length) throw new ProjectRegistryError("invalid", "This project.yaml can't be changed here, for example when it is written between braces. Edit the file by hand.");
     const next = ProjectManifestSchema.safeParse(edited.toJS({ maxAliasCount: 0 }));

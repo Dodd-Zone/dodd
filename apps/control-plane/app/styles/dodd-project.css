@@ -109,6 +109,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-overview [data-part='worktrees'] .dodd-row [data-part='note'] { flex: 0 1 auto; }
 .dodd-project-overview [data-part='worktrees'] .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); text-align: start; }
 .dodd-project-overview [data-part='worktrees'] [data-part='used'] .dodd-status > [data-part='label'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+/* As tall as a finger, as the same link in the rows of the agents and the missions. All keep that height as room of their own: over the line
+   above, the row's title would have too little left. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-project-overview [data-part='used'] { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .dodd-project-overview .dodd-rows .dodd-row .dodd-working-now[href] { margin-block: 0; }
+}
 @container (max-width: 750px) {
   .dodd-project-overview [data-part='worktrees'] .dodd-row > [data-part='main'] { flex: 1 1 0; }
   .dodd-project-overview [data-part='worktrees'] .dodd-row > [data-part='meta'] { order: 1; flex-basis: 100%; }
@@ -116,7 +122,9 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 /* A mission without checkpoints has no bar, and its title takes that room. */
 .dodd-project-overview [data-part='missions'] .dodd-rows { --row-gap: var(--dodd-space-md); }
 .dodd-project-overview [data-part='missions'] .dodd-row:not(:has(> [data-part='progress'])) > [data-part='main'] { grid-column: main / cell; }
-.dodd-project-overview .c-refresh { margin-top: var(--dodd-space-md); }
+/* How old the values of the feeds are, and their Refresh. */
+.dodd-project-feeds { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dodd-space-xs) var(--dodd-space-md); margin-top: var(--dodd-space-md); color: var(--dodd-color-text-muted); }
+.dodd-project-feeds > .dodd-alert { flex-basis: 100%; }
 .dodd-project-overview [data-part='bars'] { --progress-label-width: 200px; --progress-figure-width: 64px; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .dodd-project-overview [data-part='bars'] > li { display: flex; align-items: center; gap: var(--dodd-space-md); padding: var(--dodd-space-md) var(--dodd-space-lg); }
 .dodd-project-overview [data-part='bars'] > li > .dodd-progress { flex: 1; min-width: 0; }
@@ -238,8 +246,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @media (pointer: coarse), (max-width: 760px) {
   .dodd-project-document p[data-part='source'] > .dodd-link { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
-/* The line about a newer version stays in sight while the report is read. */
-.dodd-project-document > [data-part='newer'] { position: sticky; top: 0; z-index: 2; padding: var(--dodd-space-sm) var(--dodd-space-lg); background: var(--dodd-color-surface); }
+/* The line about a newer version, or about a file that is gone, stays in sight while the report is read. */
+.dodd-project-document > :is([data-part='newer'], [data-part='lost']) { position: sticky; top: 0; z-index: 2; padding: var(--dodd-space-sm) var(--dodd-space-lg); background: var(--dodd-color-surface); }
+.dodd-project-document > :is([data-part='newer'], [data-part='lost']) > .dodd-alert { margin: 0; }
+/* On a phone, too, the button stands beside the words: the line takes little of the report. */
+.dodd-project-document > :is([data-part='newer'], [data-part='lost']) .dodd-alert > [data-part='band'] { flex-wrap: nowrap; }
+.dodd-project-document > :is([data-part='newer'], [data-part='lost']) .dodd-alert > [data-part='band'] > [data-part='main'] { min-width: 0; }
 .dodd-project-document > [data-mode] { position: relative; min-width: 0; }
 /* Until it has started the document keeps its width, so that it measures its height, and nobody sees or presses anything of it. A report is
    transparent and lies behind what the page says meanwhile, which fills the place and takes the presses. An app is hidden, and has another

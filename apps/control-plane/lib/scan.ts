@@ -12,9 +12,10 @@ import {
   OPS_RUNS_DIR, ROOT, VAULT_DIRS, VIEWS_CONFIG_FILE, WORKSPACE_ROOT, itemRoot,
 } from "./config";
 import {
-  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
+  walkMarkdown, extractDateFromName, normalizeDate, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
+import { taskFileData } from "@dodd/tasks";
 import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
@@ -124,13 +125,6 @@ export interface View {
   // them `unknown` and forced a String() coercion at each call site.
   id: string;
   name: string;
-  description?: string;
-  /** Rail heading this view sits under. Views without one are not railed. */
-  group?: string;
-  /** Set false to keep the view resolvable by id but out of the rail. */
-  rail?: boolean;
-  /** Leave the view out of the rail while it holds nothing (a folder the workspace may not have yet). */
-  hideEmpty?: boolean;
   preset?: string;
   filter?: ViewFilter;
   [key: string]: unknown;
@@ -160,12 +154,6 @@ export interface SearchResult {
   snippet: string | null;
   score: number;
   matchCount?: number;
-}
-
-// A tag with its occurrence count.
-export interface TagCount {
-  tag: string;
-  count: number;
 }
 
 // ---------- Jobs ----------
@@ -496,6 +484,18 @@ export function extractSnippet(text: string, needle: string): Snippet | null {
   return { snippet, matchCount, firstIndex: idx };
 }
 
+/** Whether the page Tasks says that this file can't be read: then it has no status, whatever still stands in it. */
+function isDamagedTask({ id, kind }: Item): boolean {
+  if (kind !== "task") return false;
+  const file = safeResolveItem(id);
+  try {
+    taskFileData((file && readDoc(file)?.raw) ?? "");
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function searchItems(rawQuery: string | null | undefined): SearchResult[] {
   const { filters, needle } = parseQuery(rawQuery);
   const items = itemsList();
@@ -503,7 +503,7 @@ export function searchItems(rawQuery: string | null | undefined): SearchResult[]
 
   for (const it of items) {
     if (filters.kinds.length && !filters.kinds.includes(it.kind)) continue;
-    if (filters.statuses.length && !filters.statuses.includes((it.status || "").toLowerCase())) continue;
+    if (filters.statuses.length && (!filters.statuses.includes((it.status || "").toLowerCase()) || isDamagedTask(it))) continue;
     if (filters.jobs.length && !filters.jobs.includes((it.job || "").toLowerCase())) continue;
     if (filters.tags.length) {
       const itemTags = (it.tags || []).map((t) => String(t).toLowerCase());
@@ -543,18 +543,4 @@ export function searchItems(rawQuery: string | null | undefined): SearchResult[]
 
   results.sort((a, b) => b.score - a.score);
   return results;
-}
-
-export function tagCounts(): TagCount[] {
-  const counts = new Map<string, number>();
-  for (const it of itemsList()) {
-    for (const t of (it.tags || [])) {
-      const key = String(t).trim();
-      if (!key) continue;
-      counts.set(key, (counts.get(key) || 0) + 1);
-    }
-  }
-  return [...counts.entries()]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }

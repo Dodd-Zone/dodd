@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askDecision, listComments, openTaskStore, taskResolver, type TaskPatch } from "@dodd/tasks";
-import { ApiError, addTaskComment, getTask, patchTask } from "@/lib/tasks-client";
+import { ApiError, addTaskComment, patchTask } from "@/lib/tasks-client";
 
 const SESSION = "0f0e0d0c-0b0a-4908-8706-050403020100";
 
@@ -35,6 +35,8 @@ async function main() {
       if (!res.ok) throw new ApiError(data.error, res.status, data.issues ?? [], data.current);
       return data;
     };
+
+    const getTask = async (of: string) => (await fetch(`/api/tasks/${of}`, { method: "GET" })).json() as Promise<{ updated: string }>;
 
     const store = openTaskStore(at);
     const { id, path } = store.create({ title: "Mine" }, "First notes.\n");

@@ -199,12 +199,11 @@ async function main() {
 
   const taskMade = store.list().find((t) => t.title === "Idea task")!;
   const lesson = (id: string) => ({ label: id, href: "/library/lessons?tab=lessons" });
-  const job = { label: "nightly", href: "/system?job=nightly" };
   await check("every outcome with its title, detail, target, decider and project", () => {
     type Want = [id: string, title: string, outcome: string, detail: string | null, target: object | null, decidedBy: string | null, project: string | null, canRestore?: boolean];
     const wanted: Want[] = [
       [`question:${byTask.id}`, "Use the new port?", "answered", "Yes", { label: asking.key, href: `/tasks?task=${asking.id}` }, "me", "AA"],
-      [`question:${byJob.id}`, "Run it twice?", "withdrawn", "dismissed in Review", job, "me", null],
+      [`question:${byJob.id}`, "Run it twice?", "withdrawn", "dismissed in Review", null, "me", null], // no job of that name is there, so nothing leads to it
       [`question:${bySession.id}`, "Keep the log?", "answered", "Later", null, "me", null],
       [`question:${legacy.id}`, "Old client?", "answered", "No", null, null, null],
       ["candidate:c-take", "Check the port first", "approved", "into lesson check-the-port-first", lesson("check-the-port-first"), "me", null],
@@ -406,7 +405,7 @@ async function main() {
     const { restore: offer, ...two } = await panel(`update:BB/${set.id}`);
     assert.deepEqual([offer?.action, offer?.project, offer?.proposalId], ["propose-related-restore", "BB", set.id]);
     assert.deepEqual({ ...two, restore: null }, { ...none, summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })) });
-    assert.deepEqual(await panel(`question:${byTask.id}`), { ...none, texts: [said("Answer", "Yes")] });
+    assert.deepEqual(await panel(`question:${byTask.id}`), { ...none, facts: [{ label: "Task", value: "Which port", href: `/tasks?task=${asking.id}` }], texts: [said("Answer", "Yes")] });
     assert.deepEqual((await panel(`question:${byJob.id}`)).texts, [said("Why it was withdrawn", "dismissed in Review")]);
     assert.deepEqual((await panel("candidate:c-no")).texts, [said("Reason", "Not now")]);
     assert.deepEqual((await panel("proposal:p-reject")).texts, [said("Reason", "Not now")]);
@@ -418,6 +417,13 @@ async function main() {
     const beta = read("content/vault/lessons/beta/README.md");
     assert.deepEqual(await panel("lesson:beta"), { ...none, summary: "Summary for beta.", texts: [{ label: "The lesson as approved", value: beta, code: true }], gone: "A version from before this approval isn't kept." });
     assert.deepEqual(await panel("lesson:lessons-paused"), none);
+    // Under Waiting, such an address leads to what was decided, not to "Not found".
+    const { loadOpenedItem } = await import("../lib/pages/review");
+    for (const [id, at] of [["lesson:lessons-paused", DAY(20)], ["activation:activation-paused", DAY(21)]] as const) {
+      const opened = await loadOpenedItem(id);
+      assert.deepEqual([opened.missing, opened.item, opened.decided, opened.past?.id], [undefined, null, { at }, id]);
+    }
+    assert.equal((await loadOpenedItem("lesson:never-there")).missing, true);
     // Both texts of an idea and of a candidate, as while they waited.
     const more = (file: string, cid: string, change: (item: { draft: Record<string, unknown>; outcome?: object }) => void) => { const q = JSON.parse(read(file)); change(q.items.find((i: { cid: string }) => i.cid === cid)); put(file, q); };
     more(".dodd/proposals/queue.json", "p-done", (i) => { i.draft.detail = "The longer case."; i.outcome = { note: "Built in June.", ref: "#4711" }; });
@@ -444,13 +450,15 @@ async function main() {
     for (const [id, created] of [["Q-notime01", undefined], ["Q-before01", "2020-01-01T00:00:00.000Z"]] as const) {
       put(`.dodd/decisions/${id}.json`, { id, question: "Which way?", options: ["Yes", "No"], allow_other: false, asked_by: { kind: "task", ref: asking.id }, created, answer: { choice: "Yes", at: new Date().toISOString() } });
       assert.deepEqual(await from(`question:${id}`), ["task", asking.id, null], id);
+      assert.deepEqual((({ target, project }) => [target, project])((await loadReviewHistory()).rows.find((r) => r.id === `question:${id}`)!), [null, null], `${id}: its row in the list says the same`);
       fs.rmSync(at(`.dodd/decisions/${id}.json`));
     }
     assert.deepEqual(await from(`question:${byJob.id}`), ["source", "nightly", null]);
     assert.deepEqual(await from("candidate:c-take"), ["session", "x", null]);
     assert.deepEqual((await from("proposal:p-reject"))?.[1], "dodd-improve");
     assert.deepEqual(await from(`feedback:${keptReport}`), ["agent", "An agent", null]);
-    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two", "inbound:feed/deploy-1"]) assert.equal(await from(id), null, id);
+    for (const id of [`update:AA/${single.id}`, "lesson:beta", "activation:skill:claude/two"]) assert.equal(await from(id), null, id);
+    assert.deepEqual(await from("inbound:feed/deploy-1"), ["source", "The feed", "/inbound?tab=feed"]);
     // What the store keeps about a revision; a kind whose store keeps nothing has no such lines.
     const lines = async (id: string) => (await item(id)).revision.map((r) => r.label);
     assert.deepEqual(await lines(`update:AA/${single.id}`), ["Update", "Proposed", "File"]);
@@ -585,6 +593,10 @@ async function main() {
   await check("a damaged archive file is left as it is, and one broken entry stops nothing", () => alone(async () => {
     feedRows([feedRow("a", asks("Approve"))]);
     put(archiveFile, "{ torn");
+    // Under Waiting, an address that only the archive could know says why it can't be found, not that it isn't there.
+    const { loadOpenedItem } = await import("../lib/pages/review");
+    const lost = await loadOpenedItem("inbound:feed/no-longer-sent");
+    assert.deepEqual([lost.missing, lost.error?.reason], [undefined, "The Inbound archive can't be read."]);
     for (const more of [{}, { archived: false }]) {
       const refused = await click("a", more);
       assert.deepEqual([refused.status, /can't be read, so nothing was changed/.test(refused.body.error!), read(archiveFile)], [409, true, "{ torn"]);
@@ -633,6 +645,29 @@ async function main() {
     assert.deepEqual(await seen(), [null, 'A restore can\'t be proposed: the change back of "projects/orbit/README.md" is longer than a review shows. Put its old text back by hand.', 1, true]);
     fs.rmSync(at(`content/${far.path}`));
     assert.deepEqual(await seen(), [null, "A restore can't be proposed: a file or a project of this update can't be read here now.", 1, false], "a deleted file is said, too");
+  }));
+
+  await check("a question leads to its job while there is one, also when only the job came or went since the list was read", () => alone(async () => {
+    const jobs = ["nightly", "folder/nightly"].map((ref, i) => {
+      put(`.dodd/decisions/Q-job000${i}.json`, { id: `Q-job000${i}`, question: "Again?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "job", ref }, created: DAY(1), answer: { choice: `${"Long answer. ".repeat(40)}needle`, at: DAY(2) } });
+      return `question:Q-job000${i}`;
+    });
+    age();
+    const seen = async () => {
+      const { rows } = await loadReviewHistory(), page = (await loadHistoryPage()).rows;
+      // What the row cuts off is found all the same, by the route and by the page.
+      assert.deepEqual((await loadReviewHistory({ q: "NEEDLE" })).rows.map((r) => r.id).sort(), [...jobs].sort());
+      for (const id of jobs) assert.match(page.find((r) => r.id === id)!.words ?? "", /needle$/);
+      return Promise.all(jobs.map(async (id) => [rows.find((r) => r.id === id)!.target, (await loadReviewHistoryItem(id))!.askedBy!.href]));
+    };
+    const none = [null, null], there = [{ label: "nightly", href: "/system?job=nightly" }, "/system?job=nightly"];
+    assert.deepEqual(await seen(), [none, none], "no such job");
+    put("mods/night/dodd.module.yaml", "name: night\n");
+    put("mods/night/jobs/nightly/run.mjs", "");
+    put("mods/night/jobs/nightly/config.yaml", 'name: nightly\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "Nightly", label: "N", color: "#22d3ee" }\nrunner: node\nexec:\n  command: node\n  args: ["run.mjs"]\n  base: job\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/nightly.md\n');
+    assert.deepEqual(await seen(), [there, there], "it came");
+    fs.rmSync(at("mods/night"), { recursive: true });
+    assert.deepEqual(await seen(), [none, none], "it went");
   }));
 
   await check("the panel gives a question's whole answer, and q finds what the row cut off", () => alone(async () => {
@@ -687,9 +722,9 @@ async function main() {
     feedRows([feedRow("num", { title: 42, ...asks("Approve") }), feedRow("ok", asks("Approve"))]);
     await click("num");
     await click("ok");
-    assert.equal((kept("num").decision as { title: string }).title, "num");
+    assert.equal((kept("num").decision as { title: string }).title, "42");
     const listed = await inbound();
-    assert.deepEqual([listed.titles.sort(), listed.unread], [["Row ok", "num"], []]);
+    assert.deepEqual([listed.titles.sort(), listed.unread], [["42", "Row ok"], []]);
   }));
 
   await check("a damaged answer record is named, and its repair is seen at once", () => alone(async () => {

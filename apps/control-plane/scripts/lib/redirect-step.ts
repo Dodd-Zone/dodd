@@ -20,7 +20,7 @@ export function step(rules: Rule[], address: string): string | null {
     if (!params) continue;
     const { parsedDestination: d } = prepareDestination({ appendParamsToQuery: false, destination: r.destination, params, query });
     const q = new URLSearchParams(d.query as Record<string, string>).toString();
-    return d.pathname + (q ? `?${q}` : "");
+    return d.pathname + (q ? `?${q}` : "") + (d.hash ?? "");
   }
   return null;
 }

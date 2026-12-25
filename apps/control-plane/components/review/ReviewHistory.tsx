@@ -15,16 +15,15 @@ import { RecordContext } from "@/components/page/record-context";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { toast } from "@/components/shell/ToastHost";
-import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-history";
 import { counted } from "@/lib/pages/words";
 import { outcomeOf, send } from "@/lib/review-decision";
 import type { ReviewHistoryRow, ReviewOutcome, ReviewRestore } from "@/lib/review-history";
-import { KIND_NAMES, REVIEW_KINDS, type ReviewAskedBy } from "@/lib/review-queue";
+import { KIND_NAMES, kindChoice, REVIEW_KINDS, type ReviewAskedBy } from "@/lib/review-queue";
 import { Asking, MarkDone, NotMarked } from "./Asking";
-import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts } from "./parts";
+import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts, Words } from "./parts";
 
 const done = (label: string): StatusProps => ({ kind: "done", label }), no = (label: string): StatusProps => ({ kind: "failed", label }), off = (label: string): StatusProps => ({ kind: "off", label });
 const OUTCOME: Record<ReviewOutcome, StatusProps> = {
@@ -37,7 +36,7 @@ const WHO: Record<NonNullable<ReviewHistoryRow["decidedBy"]>, string> = { me: "M
 const projectOf = (r: HistoryRow) => r.project ?? NONE;
 const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
   q: search("Search decided items", (r) => [r.title, r.detail, r.words, r.project, r.target?.label, OUTCOME[r.outcome].label]),
-  kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), (r) => r.kind),
+  kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: kindChoice(value) })), (r) => r.kind),
   // Those there are. "Made a task" and "Sent as an issue" are the ideas that nobody has marked as done yet: a link asks for them also when none is left.
   outcome: several("Outcome", Object.entries(OUTCOME).filter(([value]) => value === "issue" || value === "task" || view?.rows.some((r) => r.outcome === value)).map(([value, { label }]) => ({ value, label: String(label) })), (r) => r.outcome),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
@@ -48,7 +47,7 @@ export const decidedHeader = (r: ReviewHistoryRow, askedBy?: ReviewAskedBy | nul
   title: r.title, recordKey: r.project ?? undefined, status: OUTCOME[r.outcome],
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[r.kind][0]} />,
-    r.posted ? <RiskMark key="risk" risk="public" /> : null,
+    r.posted ? <RiskMark key="risk" risk="posted" /> : null,
     askedBy ? <Asked key="asked" kind={r.kind} by={askedBy} /> : null,
     r.decidedAt ? <Since key="at" value={r.decidedAt} format="ago" /> : <span key="at" className="rq-by">When isn&apos;t recorded</span>,
     r.decidedBy ? <span key="by" className="rq-by">by {WHO[r.decidedBy]}</span> : null,
@@ -92,7 +91,7 @@ function Summary({ item: { row, text, facts, texts, files, gone, sent }, level }
   const line = texts.length || files.length || (row.kind === "proposal" && row.target && row.detail?.endsWith(row.target.href)) ? null : row.detail;
   return (
     <>
-      {text !== null ? <PanelSection title="What was asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} /></PanelSection> : null}
+      {text !== null ? <Words kind={row.kind} text={text} asked="What was asked" level={level} /> : null}
       <Facts facts={facts} />
       <Texts texts={texts} level={level} />
       {sent?.advised ? (
@@ -175,7 +174,7 @@ export function DecidedRow({ row: r, clock, ...link }: { row: HistoryRow; clock:
       {...link} title={r.title}
       lead={<span className="rq-outcome"><Status {...OUTCOME[r.outcome]} /><Tag kind="kind" label={KIND_NAMES[r.kind][0]} /></span>}
       meta={[
-        r.posted ? <RiskMark key="risk" risk="public" /> : null,
+        r.posted ? <RiskMark key="risk" risk="posted" /> : null,
         r.decidedBy ? <RowFact key="by" text={WHO[r.decidedBy]} /> : null,
         r.decidedAt ? <Time key="at" value={r.decidedAt} {...clock} format="ago" exact="row" /> : null,
         r.project ? <Key key="project" value={r.project} /> : null,

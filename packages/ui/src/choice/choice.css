@@ -1,5 +1,5 @@
 /* Checkbox and Radio: a 16px mark and its label, alone or in a group. Needs tokens.css and focus.css.
-   Knobs: --choice-gap (between the rows of a group). Parts: box, control, label. */
+   Knobs: --choice-gap (between the rows of a group). Parts: box, control, label; with a tag or more words: name, more. */
 .dodd-choices {
   display: flex;
   flex-direction: column;
@@ -20,6 +20,12 @@
 .dodd-choice:has(:checked) { color: var(--dodd-color-text); }
 .dodd-choice:has(:disabled) { color: var(--dodd-color-text-muted); cursor: not-allowed; }
 .dodd-choice > [data-part='label'] { overflow-wrap: anywhere; }
+.dodd-choice > [data-rich] { display: grid; gap: var(--dodd-space-xs); min-width: 0; }
+.dodd-choice [data-part='name'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); color: var(--dodd-color-text); font-weight: var(--dodd-type-row-title-weight); }
+/* A tag makes the first line no higher than the mark beside it. */
+.dodd-choice [data-part='name'] > .dodd-tag { margin-block: calc((var(--dodd-type-body-line) - var(--dodd-type-meta-line) - 2 * var(--dodd-space-xs)) / 2); }
+.dodd-choice [data-part='more'] { display: grid; gap: var(--dodd-space-xs); color: var(--dodd-color-text-secondary); }
+.dodd-choice [data-part='more'] svg { visibility: visible; }
 
 /* As high as one line, so the mark stays beside the first line of a long label. */
 .dodd-choice > [data-part='box'] {

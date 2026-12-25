@@ -46,10 +46,10 @@ import {
   restartReason,
   type JobsService,
 } from "./service.ts";
-import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
+import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS, SWEEP_INTERVAL_MS } from "./scheduler.ts";
 import { usageFromClaudeLog } from "./backfill.ts";
 import { askDecision, answerDecision, answerPreconditionOf, claimAnswer, getDecision } from "@dodd/tasks";
-import { isoWeekOf, shouldSkipWeek } from "./week-rules.ts";
+import { shouldSkipWeek } from "./week-rules.ts";
 import { diffSnapshots, type JobSnapshot, type Snapshot } from "./parity.ts";
 import { handoverChecks } from "./handover.selftest.ts";
 
@@ -423,6 +423,37 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     !failure && ran("a-first") === 1 && ran("zone-biweekly") === 0 && ran("zone-daily") === 0 && ran("zone-fine") === 1,
     JSON.stringify({ failure, runs: ["a-first", "zone-biweekly", "zone-daily", "zone-fine"].map(ran) }));
   await handle?.stop();
+
+  // The run lock is held elsewhere: the job is tried at each sweep, and the log says once that it waits.
+  define("waits", { cron: "0 0 1 1 *" });
+  writeFileSync(join(code, "job.mjs"), "\n");
+  const waits = openRunStore(join(ws, "waits.db"));
+  waits.setNextDue("waits", "2026-01-01T00:00:00.000Z");
+  waits.close();
+  let sweep = () => {};
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = ((fn: () => void, ms?: number) => {
+    if (ms === SWEEP_INTERVAL_MS) sweep = fn;
+    return realInterval(fn, ms);
+  }) as typeof setInterval;
+  const lock = join(ws, ".dodd", "jobs", "jobs.lock"), narration = join(ws, ".dodd", "jobs", "scheduler.log");
+  acquireLock(lock, "held-by-test");
+  try {
+    handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "waits.db"), cronSchedule: () => ({ stop() {} }) });
+    const lines = () => readFileSync(narration, "utf8").split("\n").filter((l) => /\bwaits\b/.test(l) && !l.includes("scheduled waits"));
+    const next = async () => { sweep(); await new Promise((r) => setTimeout(r, 50)); };
+    for (let i = 0; i < 3; i++) await next();
+    const said = lines();
+    check("a job that waits for the run lock is logged once, not at each try", said.length === 2 && said[1].includes("waits: busy"), said.join(" | "));
+    releaseLock(lock);
+    await next();
+    for (let i = 0; i < 100 && !lines().some((l) => l.includes("waits: success")); i++) await new Promise((r) => setTimeout(r, 50));
+    check("...and runs once the lock is free", ran("waits") === 2 && lines().some((l) => l.includes("waits: success")), lines().join(" | "));
+  } finally {
+    globalThis.setInterval = realInterval;
+    releaseLock(lock);
+    await handle?.stop();
+  }
   if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
 }
 
@@ -453,8 +484,8 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
 // --- 2b. the periodic sweep is strictly narrower than boot catch-up ---
 //
 // planRuns says "catchup" for a period that is not HANDLED, and handled means a
-// success or a skip. At boot that correctly retries a failed run. On a 15-minute
-// timer it would retry it four times an hour forever, which on a runner: claude
+// success or a skip. At boot that correctly retries a failed run. On a one-minute
+// timer it would retry it every minute forever, which on a runner: claude
 // job is money in a loop. So the sweep asks "was there ANY run for this period",
 // and these three cases are the whole difference.
 //
@@ -484,6 +515,19 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   //     from an earlier period being mistaken for an attempt at this one.
   sstore.startRun({ jobName: "old-job", trigger: "cron", startedAt: "2026-06-01T09:00:00.000Z" });
   check("sweep fires when the only run predates this period", sweepShouldFire(sstore, "old-job", prevFire) === true);
+
+  // (e) this job's own scheduled run went on over the time -> do NOT fire: a job slower than its interval would run without a pause.
+  const slot = Date.parse(prevFire), min = (n: number) => new Date(slot + n * 60_000).toISOString();
+  const over = (jobName: string, from: number, to: number, trigger: "cron" | "manual" = "cron", error?: string) => {
+    const id = sstore.startRun({ jobName, trigger, startedAt: min(from), ...(trigger === "cron" ? { scheduledAt: min(-5) } : {}) });
+    sstore.finishRun(id, { status: error ? "failed" : "success", endedAt: min(to), error });
+    return sweepShouldFire(sstore, jobName, prevFire);
+  };
+  check("sweep does NOT make up a time that passed while the job's own scheduled run went on", over("slow", -5, 2) === false && over("slow-fails", -5, 2, "cron", "exit 1") === false);
+  check("...but the next time, and one that no run of it covers", sweepShouldFire(sstore, "slow", min(5)) && over("quick", -5, -4));
+  check("...and one that passed during a Run now, or after its run was killed", over("by-hand", -5, 2, "manual") && over("killed", -5, 2, "cron", "interrupted: no finishRun (likely crash/reboot)"));
+  sstore.recordBusyRefusal({ jobName: "waits-for-another", trigger: "cron", scheduledAt: prevFire, at: min(0) });
+  check("a daily job that waited for another job is still made up", over("waits-for-another", -24 * 60, -24 * 60 + 5));
 
   sstore.close();
   rmSync(sdir, { recursive: true, force: true });
@@ -538,6 +582,16 @@ check("a run whose start cannot be recorded fails with the reason and starts not
 const lockFree = acquireLock(lockPath, "held-by-test");
 releaseLock(lockPath);
 check("...and the run lock is free again", lockFree === true);
+
+// a job that may run longer than the lock's usual hour says so in the lock, so no second job starts beside it
+let beside: boolean | null = null;
+await executeJob({ ...daily, timeoutMin: 90 }, "manual", { store, repoRoot, logDir, lockPath, runner: async (...args) => {
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  writeFileSync(lockPath, JSON.stringify({ ...lock, startedAt: new Date(Date.now() - 61 * 60_000).toISOString() }));
+  beside = (await executeJob(daily, "manual", { store, repoRoot, logDir, lockPath, runner: fakeOk })) !== null;
+  return fakeOk(...args);
+} });
+check("61 minutes into a job with a limit of 90, a second job is refused", beside === false, String(beside));
 
 // lock busy -> executeJob returns null and nothing runs; the refusal leaves one distinct record
 const runsBefore = store.recentRuns("daily-briefing", 100).length;
@@ -598,6 +652,18 @@ check("interpretNodeResult: cancellation after exit 0 still fails", interpretNod
 const nodeOk = { ...pulse, name: "node-ok-test", exec: { command: process.execPath, args: ["-e", "process.exit(0)"] } } as JobConfig;
 const okN = await executeJob(nodeOk, "manual", { store, repoRoot, logDir, lockPath });
 check("executeJob runs a REAL node command and records success", okN?.status === "success" && store.getLastRun("node-ok-test")?.status === "success");
+
+// A log that can't be written (here a file is in the place of the job's folder) says nothing about the work of the job:
+// recorded as failed, the job would do it all once more at the next start.
+{
+  const noLog = { ...nodeOk, name: "node-no-log-test" } as JobConfig;
+  writeFileSync(join(logDir, noLog.name), "");
+  const ended = await executeJob(noLog, "cron", { store, repoRoot, logDir, lockPath, scheduledAt: "2026-06-10T07:00:00.000Z" }).catch((e: Error) => e.message);
+  const row = store.getLastRun(noLog.name);
+  check("a run whose log can't be written keeps its outcome, and says that the log is missing",
+    typeof ended === "object" && ended?.status === "success" && row?.status === "success" && /log could not be written/.test(row.error ?? ""), JSON.stringify([ended, row?.status, row?.error]));
+}
+
 check("real node success has 0 tokens (no model)", store.getLastRun("node-ok-test")?.tokensEstimate === 0);
 const nodeFail = { ...pulse, name: "node-fail-test", exec: { command: process.execPath, args: ["-e", "process.exit(3)"] } } as JobConfig;
 const failN = await executeJob(nodeFail, "manual", { store, repoRoot, logDir, lockPath });
@@ -636,15 +702,33 @@ check("node job gets the workspace and core roots", wsN?.status === "success", `
 }
 
 // --- biweekly skip: pip runs even ISO weeks, records a skip on odd weeks ---
-check("isoWeekOf: 2026-01-01 (Thursday) -> ISO week 1", isoWeekOf(2026, 1, 1) === 1);
-check("consecutive Fridays have opposite ISO-week parity", isoWeekOf(2026, 6, 12) % 2 !== isoWeekOf(2026, 6, 19) % 2);
 check("shouldSkipWeek false for a job without runIsoWeeks", shouldSkipWeek(daily, new Date("2026-06-19T12:00:00+04:00")) === false);
 const pip = fxByName("biweekly-audit");
-const evenIsoWeek = isoWeekOf(2026, 6, 12) % 2 === 0;
-const evenFriday = new Date(evenIsoWeek ? "2026-06-12T12:00:00+04:00" : "2026-06-19T12:00:00+04:00");
-const oddFriday = new Date(evenIsoWeek ? "2026-06-19T12:00:00+04:00" : "2026-06-12T12:00:00+04:00");
+const evenFriday = new Date("2026-06-12T12:00:00+04:00"); // ISO week 24
+const oddFriday = new Date("2026-06-19T12:00:00+04:00");
 check("shouldSkipWeek: pip runs on an even ISO week", shouldSkipWeek(pip, evenFriday) === false);
 check("shouldSkipWeek: pip skips on an odd ISO week", shouldSkipWeek(pip, oddFriday) === true);
+{
+  // 2026 and 2032 have 53 weeks: by the calendar's number an odd job ran twice in a row at the New Year after them.
+  const fridays = Array.from({ length: 700 }, (_, i) => new Date(Date.UTC(2023, 0, 6 + 7 * i, 10)));
+  const off = (runIsoWeeks: "even" | "odd") => fridays.map((d) => shouldSkipWeek({ ...pip, timezone: "UTC", runIsoWeeks }, d));
+  const [even, odd] = [off("even"), off("odd")];
+  check("every other week stays every other week, for even and odd, over each New Year from 2023 to 2036",
+    even.every((skip, i) => skip !== odd[i] && (i === 0 || skip !== even[i - 1])), fridays.filter((_, i) => i > 0 && even[i] === even[i - 1]).map((d) => d.toISOString().slice(0, 10)).join());
+  check("this winter's rhythm stays: an even job runs on December 25 and January 8", !shouldSkipWeek(pip, new Date("2026-12-25T10:00:00Z")) && shouldSkipWeek(pip, new Date("2027-01-01T10:00:00Z")) && !shouldSkipWeek(pip, new Date("2027-01-08T10:00:00Z")));
+}
+{
+  // node-cron 4.2.1 loses nearly all fires of the day after clocks go forward. The sweep looks at the last time only, so it has to come
+  // as often as a job can. No fire is live here.
+  const often: JobConfig = { ...nodeOk, name: "often", cron: "*/5 * * * *", timezone: "Europe/Berlin" };
+  const seen = new Map<string, number>();
+  const from = Date.parse("2026-03-28T23:00:07Z"), to = from + 26 * 3_600_000;
+  for (let now = from; now < to; now += SWEEP_INTERVAL_MS) {
+    const slot = planRuns([often], store, new Date(now), on)[0].prevFire!;
+    if (!seen.has(slot)) seen.set(slot, now - Date.parse(slot));
+  }
+  check("missed times are looked for every minute: a job every 5 minutes gets each of its 312 times in 26 hours without a live fire", seen.size === 312 && Math.max(...seen.values()) <= 60_000, `${seen.size} times, up to ${Math.max(...seen.values()) / 1000} s late`);
+}
 
 const wdir = mkdtempSync(join(tmpdir(), "jobs-wk-"));
 const wstore = openRunStore(join(wdir, "rs.db"));
@@ -818,6 +902,22 @@ check(
     nextDueAfterDisabled !== nextDueBeforeDisabled,
 );
 setJobEnabled(svc, "daily-briefing", null);
+
+// Two schedulers on one workspace (`jobs start` beside the dashboard) both get the fire of one slot. The held lock makes a
+// second try visible: it would leave its refusal in the history.
+{
+  setJobEnabled(svc, "daily-briefing", true);
+  const slot = "2026-06-12T07:00:00.000Z";
+  svc.store.finishRun(svc.store.startRun({ jobName: "daily-briefing", trigger: "cron", scheduledAt: slot }), { status: "success" });
+  const before = svc.store.recentRuns("daily-briefing", 1000).length;
+  acquireLock(svc.lockPath, "held-by-test");
+  await runOne(svc, "daily-briefing", "cron", new Date(slot));
+  check("a fire whose slot another scheduler already ran is not run again", svc.store.recentRuns("daily-briefing", 1000).length === before);
+  await runOne(svc, "daily-briefing", "cron", new Date("2026-06-13T07:00:00.000Z"));
+  check("...and the fire of the next slot is tried", svc.store.recentRuns("daily-briefing", 1000).length === before + 1);
+  releaseLock(svc.lockPath);
+  setJobEnabled(svc, "daily-briefing", null);
+}
 
 // --- decisions queue: an answer reaches the asking job's next successful run ---
 {
@@ -1048,6 +1148,10 @@ rmSync(svcDir, { recursive: true, force: true });
   check("switching on records the passed fire as skipped", switched.enabled === true && switched.skippedCatchup === true, JSON.stringify(switched));
   check("switching on runs nothing", nonSkipped() === 0);
   check("the skip says why", (on.store.getLastRun(name)?.error ?? "").includes("switched on"), on.store.getLastRun(name)?.error ?? "");
+  check("switching on leaves no missed run", on.store.recentRuns(name, 1000).every((r) => runOutcome(r) !== "missed"), runOutcome(on.store.getLastRun(name)!));
+  // Switching a whole pack on records the same, with the pack in front (app/api/packs/[id]/enabled).
+  const why = on.store.getLastRun(name)!.error!.replace(/^switched on/, "pack sample switched on");
+  check("switching a pack on leaves no missed run", why.startsWith("pack sample switched on;") && runOutcome({ status: "skipped", error: why }) === "skipped", why);
   const [settled] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
   check("after switching on, boot catch-up sees nothing to run", settled.reason === "handled", settled.reason);
   check("after switching on, the sweep does not fire", !sweepShouldFire(on.store, name, pending.prevFire!));

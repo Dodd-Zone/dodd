@@ -15,7 +15,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
 import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf, hides, notThere } from "../lib/pages/list-spec";
-import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
+import { pageLoader, type PageView } from "../lib/pages/page-view";
 import { recordLoader, recordRoute } from "../lib/pages/record-view";
 import { idOf } from "../lib/pages/words";
 
@@ -71,11 +71,6 @@ test("a loader that reads without giving way starts once the page had its turns"
   assert.equal(at, -1);
   await view;
   assert.ok(at >= 30, `it began after ${at} turns`);
-});
-
-test("a number without an earlier one says so", () => {
-  assert.deepEqual(sinceYesterday(5, 3), { change: { by: 2, since: "since yesterday" } });
-  assert.deepEqual([sinceYesterday(5, null), sinceYesterday(null, 3)], [{ note: "No comparison yet" }, {}]);
 });
 
 test("a list says whether it is empty, filtered away, failed or read in part", async () => {

@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
 import { WORKSPACE_CONTENT_DIRS } from "@dodd/core-lib/content-model-defaults";
-import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
+import { HeaderTooLargeError, readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
 import { loadLessons, memoryDirFor } from "@dodd/lessons";
 import { localDate } from "@dodd/tasks/derive";
@@ -72,16 +72,17 @@ const OWN: Record<string, CheckId[]> = {
 /** Every folder the item scan reads: one added there is one here. */
 const FOLDERS = Object.fromEntries(WORKSPACE_CONTENT_DIRS.map((folder) => [folder, OWN[folder] ?? []]));
 const LINKS: CheckId[] = ["wiki-links", "file-links"];
-/** Front matter that was opened and can't be read; the readers treat such a file as if it had none. */
-function damaged(raw: string, data: unknown): boolean {
-  if (data && typeof data === "object" && Object.keys(data).length) return false;
-  if (!/^\uFEFF?---(?!-)/.test(raw)) return false;
+const DAMAGED = "The front matter of this file is damaged.";
+/** What is wrong with front matter that was opened and can't be read, or null; the readers treat such a file as if it had none. */
+function damaged(raw: string, data: unknown): string | null {
+  if (data && typeof data === "object" && Object.keys(data).length) return null;
+  if (!/^\uFEFF?---(?!-)/.test(raw)) return null;
   try {
     const parts = splitFrontmatter(raw);
     if (parts) readData(parts, true);
-    return !parts;
-  } catch {
-    return true;
+    return parts ? null : DAMAGED;
+  } catch (err) {
+    return err instanceof HeaderTooLargeError ? `Its text can be read, its fields can't: ${err.message}.` : DAMAGED;
   }
 }
 
@@ -128,8 +129,9 @@ function findGaps(): Gap[] {
     if (!doc) {
       closed.add(path.posix.dirname(rel));
       gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
-    } else if (readers.length && damaged(doc.raw, doc.data)) {
-      gaps.push({ source, reason: "The front matter of this file is damaged.", ids: readers, whole: false });
+    } else {
+      const reason = readers.length ? damaged(doc.raw, doc.data) : null;
+      if (reason) gaps.push({ source, reason, ids: readers, whole: false });
     }
   };
   for (const [folder, own] of Object.entries(FOLDERS)) {
@@ -344,7 +346,9 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
 async function fileLinks(texts: Texts | undefined, gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
   const { broken, unread } = await checkFileLinks({ texts });
   for (const u of unread) {
-    gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) ? path.posix.dirname(u.file) : u.file,
+    const folder = path.posix.dirname(u.file);
+    // "../README.md" lies in the workspace itself: its folder has no name.
+    gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) && path.posix.basename(folder) !== ".." ? folder : u.file,
       u.why === "too-large" ? "This file is over 2 MB and was not checked." : u.file.endsWith(".md") ? "This file can't be read." : "This folder can't be read.");
   }
   return broken.map((b) =>

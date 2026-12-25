@@ -137,6 +137,46 @@ test("a page that its pack doesn't name is listed once, and by its id only where
   }
 });
 
+test("the newest run of the release check is part of the state, in the list and in the open row alike", async () => {
+  const { getJobsService } = await import("../lib/jobs");
+  const store = getJobsService().store;
+  const checkedAt = new Date(Date.now() - 3_600_000).toISOString();
+  put(".dodd/cache/updates/release-check.json", JSON.stringify({ checkedAt, repos: [{ kind: "pack", name: "fx-linked", current: "1.0.0", latest: "1.0.0", newer: [], atTag: "1.0.0", fetchError: null }] }));
+  const both = async () => {
+    const listed = (await loadVersionsPage()).rows.find((r) => r.id === "fx-linked")!;
+    const open = (await loadVersion("fx-linked")).row;
+    assert.deepEqual(open, listed);
+    return [listed.state.label, listed.checking ?? false];
+  };
+  assert.deepEqual(await both(), ["Up to date", false]);
+  const failed = store.startRun({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Up to date", true], "while it runs, the last known state stays");
+  store.finishRun(failed, { status: "failed", error: "made up" });
+  assert.deepEqual(await both(), ["Not known", false]);
+  // A run that was refused because another job held the lock never ran.
+  store.recordBusyRefusal({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Not known", false]);
+  const good = store.startRun({ jobName: "release-check", trigger: "manual" });
+  store.finishRun(good, { status: "success" });
+  store.recordBusyRefusal({ jobName: "release-check", trigger: "manual" });
+  assert.deepEqual(await both(), ["Up to date", false]);
+  fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
+});
+
+test("a pack whose .git can't be read is not said to be no release checkout", async () => {
+  const git = path.join(ws, "packs", "fx-plain", ".git");
+  put("packs/fx-plain/package.json", '{ "name": "fx-plain", "version": "1.0.0" }\n');
+  assert.equal(fact(await loadVersion("fx-plain"), "Updates"), "Not by Dodd: its folder is not a release checkout");
+  fs.writeFileSync(git, "gitdir: nowhere\n");
+  try {
+    const record = await loadVersion("fx-plain");
+    assert.deepEqual([fact(record, "Code"), fact(record, "Updates")], ["Not known", "Not known"]);
+  } finally {
+    fs.rmSync(git);
+    fs.rmSync(path.join(ws, "packs", "fx-plain", "package.json"));
+  }
+});
+
 test("a pack behind a link is one row, and its address opens what it holds", async () => {
   const { rows } = await loadVersionsPage();
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);
@@ -174,10 +214,10 @@ test("the core, and one that is not there", async () => {
 
 test("the release of the core: a release folder, a checkout and the development copy", async () => {
   const { coreCheckout, coreRelease } = await import("../lib/pages/version");
-  const { versionRows } = await import("../lib/version-rows");
+  const { placedRows } = await import("../lib/version-rows");
   const said = (over: Partial<InstallStatus>) => {
     const s = { version: "0.65.0", instance: null, layout: "versions", branch: null, behind: null, ahead: null, newerRelease: null, uncommitted: 0, migrations: [], packProblems: [], packNotes: [], packs: [], atTag: "0.65.0", lastCheck: null, lastUpdate: null, lastCliUpgrade: null, staging: false, ...over } as unknown as InstallStatus;
-    return Object.fromEntries([...coreRelease(versionRows(s, [])[0]!, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
+    return Object.fromEntries([...coreRelease(placedRows(s, [])[0]!.row, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
   };
   assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Code: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
   const checkout = said({ layout: "single", branch: "main", ahead: 2, behind: 1, uncommitted: 3, atTag: null, instance: { name: "desk", kind: "personal" } as InstallStatus["instance"] });

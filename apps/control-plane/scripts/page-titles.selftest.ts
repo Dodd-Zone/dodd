@@ -211,7 +211,7 @@ check("every page file sets its title from lib/page-titles.ts or only redirects"
   for (const f of pages) {
     const src = fs.readFileSync(f, "utf8");
     const route = routeOf(f);
-    const redirectOnly = /\bredirect\(/.test(src) && !/PageHeading|<[A-Z]\w+ /.test(src.replace(/redirect\([^)]*\)/g, ""));
+    const redirectOnly = /\bredirect\(/.test(src) && !/PageTitle|<[A-Z]\w+ /.test(src.replace(/redirect\([^)]*\)/g, ""));
     if (redirectOnly) continue;
     if (!/from "@\/lib\/page-titles"/.test(src) || !/\b(page|record)Meta\(/.test(src) || !/export (const metadata|async function generateMetadata)/.test(src)) bad.push(`${route}: no metadata`);
     else if (!route.includes("[") && !src.includes(`pageMeta("${route}"`)) bad.push(`${route}: pageMeta is not called with its own address`);
@@ -246,10 +246,10 @@ check("the layout and the not-found pages carry titles", () => {
   assert.ok(/template: TITLE_TEMPLATE/.test(layout) && /default: SITE_TITLE/.test(layout), "layout title template");
   assert.ok(fs.readFileSync(path.join(APP, "not-found.tsx"), "utf8").includes("title: NOT_FOUND_TITLES.page"), "not-found.tsx");
   // A dynamic page answers its own metadata before its not-found page is read, so it picks the missing-page title itself.
-  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["tasks/[id]/page.tsx", "task"]] as const) {
+  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["tasks/[id]/page.tsx", "task"], ["missions/[slug]/page.tsx", "mission"]] as const) {
     assert.ok(fs.readFileSync(path.join(APP, file), "utf8").includes(`title: NOT_FOUND_TITLES.${key}`), file);
   }
-  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 5);
+  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 6);
 });
 
 console.log(`\npage titles selftest: ${passed} passed, ${failed.length} failed`);

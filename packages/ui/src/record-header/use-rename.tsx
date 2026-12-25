@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { useSavedWords } from '../use-saved-words.ts';
@@ -10,6 +10,8 @@ export interface RenameProps {
   renaming?: boolean;
   /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins, and pass it, like `renaming`, only for the record it is about: a save can fail after another record has come. */
   renameError?: string | null;
+  /** Told the typed title while it can't be saved, and null once that is over: the host asks before another record or a closing takes it away. */
+  onHeld?: (title: string | null) => void;
 }
 
 /** As high as its text, in the width that it has. */
@@ -21,7 +23,7 @@ const fit = (field: HTMLTextAreaElement) => {
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
-export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
+export function useRename({ title, record, blank, onRename, renaming = false, renameError, onHeld }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
   const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -32,11 +34,22 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const id = useId();
   const failed = textOf(renameError);
   const now = textOf(title);
-  const said = useSavedWords(renaming ? 'saving' : failed ? 'failed' : 'idle', renaming && sent.current !== null && sentFor.current === record ? `Title: ${sent.current}` : null, record);
+  // A save that was on its way when the record stopped taking titles has not ended well: nothing says that it has.
+  const going = renaming || (!onRename && edit?.saving === true);
+  const said = useSavedWords(going ? 'saving' : failed ? 'failed' : 'idle', renaming && sent.current !== null && sentFor.current === record ? `Title: ${sent.current}` : null, record);
 
   if (edit && edit.record !== record) setEdit(null);
-  else if (edit && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
+  // Only while the title can be saved: else `renaming` and `renameError` say nothing about it, and the field stays with what was typed.
+  else if (edit && onRename && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
   else if (edit && !failed && sent.current !== null && sent.current === now) setEdit(null);
+
+  const typed = oneLine(edit?.text ?? '');
+  const held = edit !== null && !onRename && typed !== '' && typed !== edit.before;
+  useEffect(() => {
+    if (!held) return;
+    onHeld?.(typed);
+    return () => onHeld?.(null);
+  }, [held, typed, onHeld]);
 
   const open = edit !== null;
   const text = edit?.text ?? '';
@@ -69,9 +82,10 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
-    if (!onRename || renaming || (!again && next === sent.current)) return;
+    if (renaming || (!again && next === sent.current)) return;
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
     if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
+    if (!onRename) return; // it can't be saved now: what was typed stays
     sent.current = next;
     sentFor.current = record;
     onRename(next);
@@ -87,11 +101,14 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
       setEdit(null);
     }
   };
-  if (!onRename) return undefined;
+  // An open field stays also where the record can't be renamed for a moment (its file can't be read, an agent has it): a field that is taken
+  // away and drawn again has lost the focus, and what is typed next goes to the page's keys.
+  if (!onRename && !edit) return undefined;
   // Under the title, not in its heading: what went wrong, and the line that says it has worked.
   const error = (
     <>
       {failed ? <p data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null}
+      {edit && !onRename ? <p data-part="held" id={`${id}-held`} role="status">The title can't be changed now. What you typed stays here.</p> : null}
       <span data-part="spoken" role="status">{said}</span>
     </>
   );
@@ -115,7 +132,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
         <textarea
           // A wide header makes room for as many letters as `cols` says, and without it for 20.
           ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
-          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : undefined}
+          aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : onRename ? undefined : `${id}-held`}
           onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.
           onBlur={(e) => { if (document.activeElement !== e.target) save(false); }}

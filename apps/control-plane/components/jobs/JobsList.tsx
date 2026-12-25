@@ -13,7 +13,7 @@ import { refreshWhenBack } from "@/components/page/use-refresh";
 import { purposeOf } from "@/lib/job-groups";
 import { jobRunner, jobStatus, jobSummary, RESTART_NEEDED, whyOff } from "@/lib/job-health";
 import { scheduleWords, wouldRun } from "@/lib/job-schedule";
-import { groupCount, groupLabel, groupOfTool, isOutside, mayHoldMore, outsideAnswers, outsideSearch, OUTSIDE_TOOLS, TOOL_NAMES } from "@/lib/outside-rows";
+import { groupCount, groupLabel, groupOfTool, isOutside, mayBeMore, mayHoldMore, outsideAnswers, outsideSearch, OUTSIDE_TOOLS, TOOL_NAMES } from "@/lib/outside-rows";
 import type { JobsView, ListedJob } from "@/lib/pages/jobs";
 import { pick, search, several, type ListFields } from "@/lib/pages/list-spec";
 import { counted, firstNames } from "@/lib/pages/words";
@@ -54,11 +54,11 @@ const groupsOf = (view: JobsView): ListGroups<Listed> => {
       of: sourceGroup,
       head: (id, [first], found) => {
         const tool = OUTSIDE_TOOLS.find((t) => groupOfTool(t) === id);
-        return tool ? { label: groupLabel(tool), ...groupCount(found.length, Boolean(unread(id))), level: 2 } : { label: (first as ListedJob).source.label, count: found.length, mono: true, level: 2 };
+        return tool ? { label: groupLabel(tool), ...groupCount(found.length, mayBeMore(unread(id))), level: 2 } : { label: (first as ListedJob).source.label, count: found.length, mono: true, level: 2 };
       },
       keep: "jobs:sources",
       last: OUTSIDE_TOOLS.map(groupOfTool),
-      stands: (id, values) => { const one = unread(id); return Boolean(one && mayHoldMore(one.tool, fieldsOf(view), values)); },
+      stands: (id, values) => { const one = unread(id); return Boolean(one && mayBeMore(one) && mayHoldMore(one.tool, fieldsOf(view), values)); },
       top: (id, alert) => { const one = unread(id); return one ? <UnreadToolAlert unread={one} {...alert} /> : null; },
     },
   };
@@ -134,7 +134,7 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
       groups={groupsOf}
       record={job.record}
       row={(j, clock, read) => (isOutside(j) ? <OutsideJobRow key={j.id} job={j} clock={clock} link={job.link(j.id)} /> : <JobRow key={j.id} job={j} view={read} clock={clock} link={job.link(j.id)} />)}
-      toolbar={(_, __, read) => ({ action: pause.button, atLeast: Boolean(read?.unread.length) })}
+      toolbar={(_, __, read) => ({ action: pause.button, atLeast: Boolean(read?.unread.some(mayBeMore)) })}
       notes={(read) => {
         const own = ownJobs(read.rows);
         return (

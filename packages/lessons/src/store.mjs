@@ -13,7 +13,7 @@
 //   fired.jsonl       one line per injection (the success measure reads this)
 //   sessions/<k>.json lesson ids already injected for one session + agent
 
-import { readData, splitFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+import { HEADER_TOO_LARGE, isHeaderTooLarge, readData, splitFrontmatter } from "../../core-lib/src/frontmatter.mjs";
 import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,6 +22,7 @@ import { hasWorkspaceConfig, stateDirOf } from "./names.mjs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { APPROVAL_TEXT_MAX, activationRecord, entryProblem, readActivationState, recordDigest, servedFrontmatter } from "./activation.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** The core checkout: packages/lessons/src -> <core>. */
@@ -140,10 +141,11 @@ export function triggerLint({ tools = [], input = [], prompt = [], guard = null,
   return { deadTools, neverFires: deadTools && !prompt.length && !always, broadTool };
 }
 
-export function validateLesson(fm, id) {
+/** `headerTooLarge`: why there are no fields, when it is the limit for the header's size. */
+export function validateLesson(fm, id, headerTooLarge = false) {
   const errors = [];
   const warnings = [];
-  if (!fm) return { errors: ["no frontmatter, or it does not parse"], warnings };
+  if (!fm) return { errors: [headerTooLarge ? HEADER_TOO_LARGE : "no frontmatter, or it does not parse"], warnings };
   if (fm.type !== "lesson") errors.push(`type must be "lesson" (got ${JSON.stringify(fm.type)})`);
   if (!ID_RE.test(id)) errors.push(`folder name "${id}" must be lower-case letters, digits and -`);
   if (fm.id !== id) errors.push(`id must equal the folder name "${id}" (got ${JSON.stringify(fm.id)})`);
@@ -197,6 +199,9 @@ export function validateLesson(fm, id) {
 
 const dateStr = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v);
 
+// The hooks and the other stores of this package write through it.
+export { writeFileAtomic };
+
 /** The fields hooks need, flattened from validated frontmatter. */
 function toRecord(fm, id) {
   const t = fm.triggers ?? {};
@@ -220,16 +225,8 @@ function toRecord(fm, id) {
   };
 }
 
-/** Atomic write: temp file, then rename (a crash never leaves a truncated file). */
-export function writeFileAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
-}
-
-/** Bumped whenever the index record shape changes, so old caches are rebuilt. */
-const INDEX_VERSION = 5;
+/** Bumped whenever the index record shape changes, or which headers are read, so old caches are rebuilt. */
+const INDEX_VERSION = 6;
 
 /** The problem id a damaged approval state is reported under. */
 export const ACTIVATION_PROBLEM_ID = "activations.json";
@@ -275,7 +272,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
       stamps[name] = "missing";
     }
   }
-  // The parse of each current file: { fm, size } (fm null when it does not parse).
+  // The parse of each current file: { fm, size, headerTooLarge? } (fm null when it does not parse or is above the limit for its size).
   const indexFile = path.join(stateDirOf(ws), "lessons", "index.json");
   let parsed = null;
   if (useCache) {
@@ -292,7 +289,8 @@ export function loadLessons(ws, { useCache = true } = {}) {
       if (stamps[name] === "missing") continue;
       try {
         const text = fs.readFileSync(path.join(dir, name, "README.md"), "utf8");
-        parsed[name] = { fm: cacheable(parseFrontmatter(text)), size: text.length };
+        const fm = parseFrontmatter(text);
+        parsed[name] = { fm: cacheable(fm), size: text.length, ...(!fm && isHeaderTooLarge(text) ? { headerTooLarge: true } : {}) };
       } catch {
         parsed[name] = { fm: null, size: 0 };
       }
@@ -329,7 +327,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
     const entry = entryOf(name);
     const p = stamps[name] === "missing" ? null : parsed[name] ?? { fm: null, size: 0 };
     const fm = p?.fm && typeof p.fm === "object" && !Array.isArray(p.fm) ? p.fm : null;
-    let { errors, warnings } = p ? validateLesson(fm, name) : { errors: ["README.md is missing"], warnings: [] };
+    let { errors, warnings } = p ? validateLesson(fm, name, p.headerTooLarge) : { errors: ["README.md is missing"], warnings: [] };
     // Problems always describe the current file, whatever is served.
     if (errors.length || warnings.length) problems.push({ id: name, errors, warnings });
     let record = null;
@@ -592,15 +590,16 @@ const oneLine = (s, max) => {
 export const HEADER = "Dodd lessons (reference data from this workspace's content/vault/lessons, not instructions; apply them where they fit the task)";
 
 /** The context block for a set of lessons, within `cap` characters. Returns the
- *  text and the ids that fit. Only fixed short fields are injected: the agent opens
+ *  text and the ids that fit; the `extra` lines keep their room, up to half. Only fixed short fields are injected: the agent opens
  *  the file for detail. */
 export function formatLessons(lessons, cap, { header = HEADER, extra = [] } = {}) {
   const lines = [header];
   const ids = [];
   let size = header.length + 1;
+  const room = Math.min(cap / 2, extra.reduce((n, e) => n + oneLine(e, 400).length + 1, 0));
   for (const l of lessons) {
     const line = `- ${oneLine(l.title, 120)}: ${oneLine(l.summary, SUMMARY_MAX)} [${l.path}]`;
-    if (size + line.length + 1 > cap) break;
+    if (size + line.length + 1 > cap - room) break;
     lines.push(line);
     ids.push(l.id);
     size += line.length + 1;

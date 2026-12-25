@@ -153,9 +153,25 @@ test("no folder of this PC stands in what a source says", async (t) => {
   try {
     const [letters] = (await loadPackPage("fx-mail", "letters")).sources;
     assert.match(letters!.error ?? "", /EACCES/);
+    assert.match(letters!.todo ?? "", /^Allow Dodd to open its cache file/);
     assert.ok(!letters!.error!.includes(ws), letters!.error!);
   } finally {
     fs.chmodSync(file, 0o600);
+  }
+});
+
+test("a cache in a folder that is closed is not one that was never fetched", async () => {
+  const cache = path.join(ws, ".dodd/cache"), aside = path.join(ws, ".dodd/cache-aside");
+  const letters = async () => (await loadPackPage("fx-mail", "letters")).sources[0]!;
+  fs.renameSync(cache, aside);
+  try {
+    assert.deepEqual([(await letters()).unfetched, (await letters()).failed], [true, true], "no folder: nothing was fetched yet");
+    fs.writeFileSync(cache, "a file where the folder belongs");
+    const shut = await letters();
+    assert.deepEqual([shut.unfetched, shut.failed, shut.error, shut.todo], [false, true, "The cache file, or a folder it is in, can't be opened.", "Allow Dodd to open its cache file and the folder it is in"]);
+  } finally {
+    fs.rmSync(cache, { force: true });
+    fs.renameSync(aside, cache);
   }
 });
 
@@ -170,7 +186,7 @@ test("nor in what its fetcher said about the last try", async () => {
     assert.match(place, /last fetch failed .+: cannot open the workspace/);
     assert.ok(!place.includes(ws), place);
     // What a parser says becomes words, and that the fetch failed still stands before them.
-    for (const before of ["", "SyntaxError: "]) assert.match(await said(`${before}Unexpected token 'm', "{"a": made-up-words}" is not valid JSON`), /last fetch failed .+: It is not valid JSON\.$/);
+    for (const before of ["", "Error: ", "SyntaxError: "]) assert.match(await said(`${before}Unexpected token 'm', "{"a": made-up-words}" is not valid JSON`), /last fetch failed .+: It is not valid JSON\.$/);
     for (const none of [42, ["a"], { a: 1 }, true, null]) assert.match(await said(none), /last fetch failed .+: unknown error$/, "what is no text takes nothing down");
     assert.match(await said("Unexpected text at line 3, column 4"), /last fetch failed .+: It can't be read at line 3, column 4\.$/);
   } finally {
@@ -197,4 +213,9 @@ test("a page that is not there is told from one that nobody could read", async (
 test("the open row of a pack names its cards for the old start page", async () => {
   assert.deepEqual((await loadVersion("fx-mail")).cards, ["Letters today", "Mail today"]);
   for (const id of ["fx-plain", "core"]) assert.deepEqual((await loadVersion(id)).cards, [], id);
+});
+
+test("a pack whose row can have no Update is not said to update alone", async () => {
+  const said = (await loadVersion("fx-plain")).release.find((d) => d.label === "Updates")?.value;
+  assert.equal(said, "Not by Dodd: its folder is not a release checkout");
 });

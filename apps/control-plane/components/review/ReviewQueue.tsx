@@ -18,7 +18,7 @@ import { choose, search, several, type ListFields } from "@/lib/pages/list-spec"
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
 import type { RecentDecisions } from "@/lib/pages/review-history";
 import { isGone } from "@/lib/review-decision";
-import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
+import { COUNTED, countOver, KIND_NAMES, kindChoice, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 import { forgetTyped, typedNames } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
@@ -34,7 +34,7 @@ const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> 
   held: { label: "Held back", level: 2 },
 };
 const ORDER = Object.keys(GROUPS) as ReviewGroup[];
-const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), { value: "owner", label: "Your step" }];
+const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: kindChoice(value) })), { value: "owner", label: "Your step" }];
 const counted = (r: ReviewRow) => COUNTED.includes(r.group);
 
 const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project) ?? NONE;
@@ -44,7 +44,7 @@ const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
-function ItemRow({ item, clock, link, pick }: { item: ReviewQueueItem; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "href" | "selected" | "linkProps">; pick: ReactNode }) {
+function ItemRow({ item, clock, link, pick }: { item: ReviewQueueItem; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "as" | "href" | "selected" | "linkProps">; pick: ReactNode }) {
   return (
     <Row
       {...link} title={item.title} note={item.where ? `${item.where} · ${item.note}` : item.note} lead={<>{pick}<Tag kind="kind" label={KIND_NAMES[item.kind][0]} /></>}
@@ -100,7 +100,7 @@ export function ReviewQueue({ view, recent }: { view?: Loading<ReviewPage>; rece
         skeleton={{ rows: 8, note: true }}
         counts={counted}
         groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
-        toolbar={(_, found, read) => ({ ...several.toolbar(found), atLeast: Boolean(read?.atLeast) })}
+        toolbar={(_, found, read, narrowed) => ({ ...several.toolbar(found), ...(read ? countOver({ narrowed, found: found.length, rows: read.rows.length, waiting: read.rows.filter(counted).length, atLeast: read.atLeast }) : {}) })}
         notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
@@ -110,10 +110,10 @@ export function ReviewQueue({ view, recent }: { view?: Loading<ReviewPage>; rece
             {rows.length && !atLeast && !rows.some(counted) ? <EmptyState text="Nothing waits for you" /> : null}
           </>
         )}
-        row={(r, clock) => (r.group === "owner" ? <OwnerRow key={r.id} action={r.action} /> : <ItemRow key={r.id} item={r.item} clock={clock} link={opened.link(r.id)} pick={several.pick(r.item)} />)}
+        row={(r, clock) => (r.group === "owner" ? <OwnerRow key={r.id} action={r.action} /> : <ItemRow key={r.id} item={r.item} clock={clock} link={r.item.page ? { as: Link, href: r.item.page } : opened.link(r.id)} pick={several.pick(r.item)} />)}
         after={(_, clock) => <RecentlyDecided view={recent} clock={clock} />}
-        // What stands there for information has no panel; the keys go past it.
-        record={{ ...opened.record, open: (id) => { if (!id.startsWith("owner:")) opened.record.open(id); } }}
+        // The owner's step and a round of questions have no panel; the keys go past them.
+        record={{ ...opened.record, open: (id) => { if (!/^(owner|round):/.test(id)) opened.record.open(id); } }}
         widePanel
         panel={opened.panel ? ({ atLeast }) => <AtLeast.Provider value={atLeast}>{opened.panel}</AtLeast.Provider> : undefined}
       />

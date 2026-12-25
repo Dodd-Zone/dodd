@@ -14,6 +14,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
+import { isRoundOpen, type Round, type RoundDrafts } from "@dodd/tasks/round-model";
+import { readDrafts } from "@dodd/tasks/round-owner";
+import { readRounds } from "@dodd/tasks/rounds";
 import { feedbackDigest, feedbackTitle, readFeedback } from "@dodd/tasks/feedback";
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
 import { broadPrompts, changesAskedOf, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
@@ -92,27 +95,28 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   const wants = (...kinds: ReviewUnread["source"][]) => !only || kinds.includes(only);
   let ownerActions: ReviewOwnerAction[] = [];
-  /** One store, or one record of it. What fails is named, and the others are still read. */
-  const read = (source: ReviewUnread["source"], reason: string, run: () => void, failed?: () => void) => {
-    if (!wants(source)) return;
+  /** One store, or one record of it. What fails is named, and the others are still read. False: it failed. */
+  const read = (source: ReviewUnread["source"], reason: string, run: () => void, failed?: () => void): boolean => {
+    if (!wants(source)) return true;
     try {
       run();
     } catch {
       unread.push({ source, reason });
       failed?.();
+      return false;
     }
+    return true;
   };
 
   const store = taskStore();
-  let tasks: Task[] = [];
+  let tasks: Task[] = [], tasksRead = false;
   let projectKey: (label: string | undefined) => string | null = () => null;
   try {
     const settings = store.settings();
     if (settings.error) unread.push({ source: "project", reason: "The projects' settings can't be read in full, so an item may show no project." });
-    const resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
-    // projectResolver gives back a label it doesn't know; here that is no project.
-    projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
+    projectKey = projectKeys(settings);
     tasks = store.list();
+    tasksRead = true;
   } catch {
     options.storeFailed?.();
     // A question then has no project and shows its plain ref.
@@ -125,18 +129,38 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     jobsUnread = found.errors.length > 0 || loadWorkspaceConfig(WORKSPACE_ROOT).error !== undefined; // the config names further module folders
   } catch { /* none is known then */ }
 
-  read("question", "The questions can't be read.", () => {
+  const asked = read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
     const resolveTask = taskResolver(store);
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
-        const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, project: projectKey(task?.project) } });
+        const byTask = q.asked_by.kind === "task", task = byTask ? taskOf(q, tasks, resolveTask) : undefined;
+        const lost = byTask && !task ? lostTask(q, tasksRead ? tasks : null, resolveTask, () => store.trashed()) : null;
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, lost, taskTitle: task?.title, project: projectKey(task?.project) } });
         if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   }, options.storeFailed);
+
+  const rounds = read("round", "The rounds of questions can't be read.", () => {
+    const { rounds, unread: skipped } = readRounds(STATE_ROOT), resolveTask = taskResolver(store);
+    for (const round of rounds.filter(isRoundOpen)) {
+      read("round", `The round ${round.id} can't be read.`, () => {
+        let drafts: RoundDrafts | null = null;
+        try {
+          drafts = readDrafts(STATE_ROOT, round.id);
+        } catch (e) {
+          unread.push({ source: "round", reason: `What you typed for the round ${round.id} can't be read: ${(e as Error).message}` });
+        }
+        const task = round.asked_by.kind === "task" ? taskOf(round, tasks, resolveTask) : undefined;
+        records.push({ kind: "round", record: { round, drafts, askedBy: askerOf(round, task, jobs, options.onSource && ((file) => options.onSource!(`round:${round.id}`, file))), project: projectKey(round.project ?? task?.project) } });
+      });
+    }
+    for (const u of skipped) unread.push({ source: "round", reason: `The round ${u.id} can't be shown: ${u.reason}` });
+  }, options.storeFailed);
+  // Both are files of one folder: when that can't be read, it is one fault with one name.
+  if (!asked && !rounds) unread.pop();
 
   const shared = wants("candidate", "update", "lesson", "activation") ? options.shared ?? readReviewInput(WORKSPACE_ROOT, !wants("update") ? NO_UPDATES : options.update === undefined ? openUpdates(WORKSPACE_ROOT) : onlyUpdate(WORKSPACE_ROOT, options.update), wants("update") && options.update !== undefined) : null;
   unread.push(...(shared?.unread ?? []).filter((u) => wants(u.source)));
@@ -178,6 +202,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   } else if (act && !options.itemsOnly) {
     read("activation", "The set of skills, checks and apps to approve can't be read.", () => {
       for (const { dir } of Object.values(SKILL_ROOTS)) mustOpen(path.join(WORKSPACE_ROOT, ...dir));
+      if (scanViews(WORKSPACE_ROOT).unread.length) throw new Error("a project's app can't be read");
       const set = activationSet(WORKSPACE_ROOT), expected = Object.fromEntries(set.approve.map((g) => [g.group, g.digest]));
       notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }, {
         remark: `${set.source === "head" ? "The skills as they are committed." : "The skills as their files are now: this workspace has no Git history."} The code of an app is never part of it: that gets its own approval.`,
@@ -228,17 +253,41 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   return { records, ownerActions, notices, unread, shared };
 }
 
-/** The task that asked: the one bound when the question was asked (null: none then), else the one its ref names. */
-export function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResolver>): Task | undefined {
-  let id = q.task_id;
-  if (id === undefined) {
-    try {
-      id = resolve(q.asked_by.ref, q.created ?? ""); // as the answer finds it: without a time, none
-    } catch {
-      id = null; // a broken task file leaves it open: say nothing rather than guess
-    }
+/** The canonical key of a project's label. projectResolver gives back a label it doesn't know; here that is no project. */
+function projectKeys(settings: Parameters<typeof projectResolver>[0] & { projects: { key: string }[] }): (label: string | undefined) => string | null {
+  const resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
+  return (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
+}
+
+type Resolve = ReturnType<typeof taskResolver>;
+/** Who asked, of a question or a round of them. */
+type Asking = Pick<Decision, "asked_by" | "task_id" | "created">;
+/** The id of the task that asked: the one bound when the question was asked (null: none then), else the one its ref names, as the answer finds it:
+ *  without a time, none. undefined: a broken task file leaves it open. */
+function askingId(q: Asking, resolve: Resolve): string | null | undefined {
+  if (q.task_id !== undefined) return q.task_id;
+  try {
+    return resolve(q.asked_by.ref, q.created ?? "");
+  } catch {
+    return undefined;
   }
+}
+/** The task that asked, where it can be opened. */
+export function taskOf(q: Asking, tasks: Task[], resolve: Resolve): Task | undefined {
+  const id = askingId(q, resolve);
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
+}
+/** Why the task that asked can't be opened, where its answer is kept for it all the same or can't be saved; null: there is none. `tasks`: null when they can't be read. */
+function lostTask(q: Decision, tasks: Task[] | null, resolve: Resolve, trashed: () => Task[]): "trash" | "unread" | "unsaved" | null {
+  const id = askingId(q, resolve);
+  if (id === undefined) return "unsaved";
+  if (!id) return null;
+  if (!tasks || tasks.some((t) => t.id === id)) return "unread";
+  try {
+    return trashed().some((t) => t.id === id) ? "trash" : null;
+  } catch {
+    return "unread";
+  }
 }
 
 const reachOf = (fm: Record<string, unknown>): ReviewReach => ({
@@ -281,7 +330,7 @@ export function lessonTarget(id: unknown): ReviewTarget | null {
   return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
 }
 
-export function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
+export function askerOf(q: Pick<Decision, "asked_by">, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by, name = lastPart(ref);
   if (kind === "job") return jobRef(name, jobs);
   if (kind === "task") return { kind, ref: name, label: task?.key ?? task?.id ?? name, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
@@ -305,6 +354,17 @@ export function jobNames(): Set<string> {
   }
 }
 
+/** Who asked a round, and its project, for its own page. What can't be read leaves a plain name. */
+export function askedOf(round: Pick<Round, "asked_by" | "created" | "project">): { askedBy: ReviewAskedBy; project: string | null } {
+  const store = taskStore();
+  let task: Task | undefined, project: string | null = null;
+  try {
+    task = round.asked_by.kind === "task" ? taskOf(round, store.list(), taskResolver(store)) : undefined;
+    project = projectKeys(store.settings())(round.project ?? task?.project);
+  } catch { /* said above */ }
+  return { askedBy: askerOf(round, task, round.asked_by.kind === "job" ? jobNames() : new Set()), project };
+}
+
 /** What stands behind the last "/" or "\": "asked by" never shows a path. */
 const lastPart = (ref: string) => ref.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 
@@ -320,7 +380,7 @@ export function sessionRef(file: string, id?: string): ReviewAskedBy | null {
   try {
     text = fs.readFileSync(path.join(CONTENT_ROOT, folder.rel, "summary.md"), "utf8");
   } catch { /* the folder's name stands for it */ }
-  const ids = sessionIdsInHead(text.slice(0, 4096)), where = parseFrontmatter(text)?.harness;
+  const ids = sessionIdsInHead(text), where = parseFrontmatter(text)?.harness;
   const ref = id ?? (ids.length === 1 ? ids[0] : undefined);
   return {
     kind: "session", ref: ref ?? folder.name, label: /^# (.+)$/m.exec(text)?.[1].trim() || folder.name,
@@ -356,12 +416,12 @@ function mustOpen(dir: string): void {
 
 function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: string, body: { expected: Record<string, string> } & Record<string, unknown>, set: ReviewSet): ReviewNotice {
   const n = set.approve.length;
-  // An empty set of skills can be approved, too: only then each later one waits here by itself. Lessons are paused only where there are some.
+  // An empty set can be approved, too: only then each later one waits here by itself, and each that was left out. Lessons are paused only where there are some.
   const effect = n ? `Approves the ${n === 1 ? "one shown and starts delivering it" : `${n} shown and starts delivering them`}.` : "Nothing is there to deliver yet. From then on each new one waits here for its own approval.";
   return {
     id: kind === "lesson" ? "lessons-paused" : "activation-paused", kind, ...pausedWords(kind, damaged), set,
     state: { word: damaged ? "Approval record damaged" : "Not approved yet", role: "warn" },
-    actions: n || kind === "activation" ? [{ id: "approve-current", label: "Approve current set", effect: `${effect}${damaged ? " The damaged record is kept beside the new one." : ""}`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
+    actions: n || kind === "activation" || set.waiting.length ? [{ id: "approve-current", label: "Approve current set", effect: `${effect}${damaged ? " The damaged record is kept beside the new one." : ""}`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
   };
 }
 

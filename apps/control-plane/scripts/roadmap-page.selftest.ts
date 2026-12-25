@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { countsHeld, progressOf } from "../lib/mission-checkpoints";
-import { barOf, driftTip, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+import { barOf, driftingSteps, driftTip, driftWords, lateDays, markOf, matches, prWords, sectionAfterClose, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
 import { wordsOf } from "../lib/roadmap-words";
 
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -50,9 +50,12 @@ function counting() {
   assert.ok(!matches(step("todo"), "open", "refunds"));
   assert.equal(totalWords([stream], 1), "1 stream · 1 open step");
   assert.equal(driftWords(3), "Drifting: 3 steps");
-  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: the tip says the way.
-  assert.equal(driftTip(1), "1 step says something else than its task. Choose Status: All, then the step says what.");
-  assert.equal(driftTip(3), "3 steps say something else than their tasks. Choose Status: All, then the step says what.");
+  // A drifting step counts as done or dropped, so the page as it opens doesn't show it: a press on the warning leads there.
+  assert.equal(driftTip(1), "1 step says something else than its task. Press to go to it.");
+  assert.equal(driftTip(3), "3 steps say something else than their tasks. Press to go through them.");
+  const drifts = (id: string, status: Step["status"]) => ({ ...step(status), title: id, drift: "It disagrees" });
+  const two = (id: string, ...steps: Step[]) => ({ ...stream, id, phases: [{ anchor: `phase-${id}-1`, title: "", steps }] });
+  assert.deepEqual(driftingSteps([two("a", step("todo"), drifts("first", "done")), two("b", drifts("second", "dropped"), step("done"))]).map((d) => [d.stream.id, d.step.title]), [["a", "first"], ["b", "second"]]);
   const now = Date.parse("2026-12-23T12:00:00Z");
   const ago = () => "2 days ago";
   const pr = { href: "x", number: 412, state: "open", checkedAt: "2026-12-21T11:00:00Z" };
@@ -60,6 +63,13 @@ function counting() {
   assert.equal(prWords({ ...pr, checkedAt: "2026-12-23T11:00:00Z" }, now, ago), "PR #412 open");
   assert.equal(prWords({ ...pr, state: "merged" }, now, ago), "PR #412 merged");
   assert.equal(prWords({ href: "x", number: 7 }, now, ago), "PR #7 not checked");
+
+  // A link of the task panel to a section of this page is followed when the task is closed; one that keeps the task open was followed at once.
+  const after = (href: string) => sectionAfterClose(`http://here${href}`, "/roadmaps/pay");
+  assert.deepEqual([after("/roadmaps/pay#stream-alpha"), after("/roadmaps/pay?status=all#phase-alpha-1")], ["stream-alpha", "phase-alpha-1"]);
+  assert.deepEqual([after("/roadmaps/pay?task=T-0001#stream-alpha"), after("/roadmaps/other#stream-alpha"), after("/roadmaps/pay#top")], [null, null, null]);
+  // A link without an address, or with one that is none, is followed by nobody.
+  assert.deepEqual([sectionAfterClose("", "/roadmaps/pay"), sectionAfterClose("http://[bad", "/roadmaps/pay")], [null, null]);
 }
 
 // The marks go; words, addresses and signs that only look like marks stay.
@@ -71,6 +81,7 @@ function counting() {
     ["**Done:** _all_ of *it*, ~~not~~ **`a*b*`**.", "Done: all of it, not a*b*."],
     ["`**kept**` and ``a`b``", "**kept** and a`b"],
     ["two\n  lines", "two lines"],
+    ["[section](plan.md#next) and [list](notes.txt#a.b)", "section (plan.md#next) and list (notes.txt#a.b)"],
     ["**.env** and **~60%**, *(maybe)*, [the plan](plan.txt)", ".env and ~60%, (maybe), the plan (plan.txt)"],
   ]) assert.equal(wordsOf(text!), words);
   for (const text of ["> 5 retries fail", "- 20% fee", "+ 3 days buffer", "# of open refunds: 4", "Call handlers[type](event) twice", "the [type](event)", "5 * 3 * 2", "a*b*c", "**/*.ts, *.js *", "*/5 * * * *", "Lint *.ts and src/*", "Delete *.log in tmp/* first", "Copy *.yaml, then check config/*.", "Lint **/*.ts and lib/**", "Move *tmp and src/*", "_app and pages/_", "snake_case_name, __init__.py", "a ` alone", "1. first", "x < 3 > y"]) assert.equal(wordsOf(text), text);
@@ -127,6 +138,12 @@ async function loading() {
   assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
 
+  // An active roadmap with no change for long says since when; one without a date says nothing.
+  put("content/roadmaps/still/README.md", "---\ntype: roadmap\ntitle: Still\nupdated: 2026-01-05\n---\n");
+  put("content/roadmaps/still/streams/one.yaml", 'stream: one\ntitle: One\nphases:\n  - { id: "1", title: Work, items: [{ step: "1.1", title: Open, status: doing }] }\n');
+  assert.equal((await loadRoadmapPage("still")).stalledSince?.slice(0, 10), "2026-01-05");
+  assert.equal(view.stalledSince, undefined);
+
   // All streams of one mission: the header says it once. One that names none: each says its own, because the header would speak for that one, too.
   put("content/roadmaps/twice/README.md", "---\ntype: roadmap\ntitle: Twice\n---\n");
   const one = (id: string, mission: string) => put(`content/roadmaps/twice/streams/${id}.yaml`, `stream: ${id}\ntitle: "The \`${id}\`"\n${mission}phases:\n  - { id: "1", title: "**Now**", items: [] }\n`);
@@ -154,6 +171,24 @@ async function loading() {
   assert.deepEqual(unreadWords("File can't be read (EACCES)"), { advice: "Check", reason: "The file can't be read (EACCES)." });
   assert.equal(toRepair("Could not parse roadmap.yaml: Flow sequence in block collection must end with a ] at line 1, column 10:\nmore"), "Correct the file, then retry. roadmap.yaml is not valid YAML at line 1, column 10.");
   assert.equal(toRepair("Stream file must be a mapping"), "Correct the file, then retry. Stream file must be a mapping.");
+  // What is no fault of YAML is not called one.
+  assert.deepEqual(unreadWords("File can't be read (UNKNOWN)"), { advice: "Check", reason: "The file can't be read (UNKNOWN)." });
+  assert.equal(toRepair("roadmap.yml must be a mapping"), "Correct the file, then retry. roadmap.yml must be a mapping.");
+  assert.equal(toRepair("Stream path escapes roadmap folder: ../other/x.yaml"), "Correct the file, then retry. Stream path escapes roadmap folder.");
+  // The store reads a .json file with its one parser, so the place is written as that parser writes it.
+  put("content/roadmaps/cut/README.md", "---\ntype: roadmap\ntitle: Cut\n---\n");
+  put("content/roadmaps/cut/roadmap.json", '{\n  "title": "x"\n');
+  const { loadRoadmapPage: cut } = await import("../lib/pages/roadmap");
+  assert.match((await cut("cut")).partial[0]!.reason, /^Correct the file, then retry\. roadmap\.json is not valid JSON at line \d+, column \d+\.$/);
+  // A section says what to do about it, too.
+  put("content/roadmaps/parts/README.md", "---\ntype: roadmap\ntitle: Parts\n---\n");
+  put("content/roadmaps/parts/roadmap.yaml", "sections:\n  - { title: Gone, file: gone.md }\n  - { title: Out, file: ../../out.md }\n");
+  const { loadRoadmapPage: parts } = await import("../lib/pages/roadmap");
+  // No "then retry": the alert of a section has no button, and the page reads again by itself.
+  assert.deepEqual((await parts("parts")).sections.map((s) => s.error), ["the system says ENOENT. Check the file.", "its path leads out of the roadmap's folder. Correct the path."]);
+  // A code that does not begin with E names no path either.
+  const { withoutPath } = await import("../lib/data/read-error");
+  assert.equal(withoutPath("UNKNOWN: unknown error, open 'C:\\x\\plan.md'"), "the system says UNKNOWN");
   // A damaged file is said in plain words, with the line: the roadmap's own file, and a stream in the list's rows.
   const { loadRoadmapsPage } = await import("../lib/pages/roadmaps");
   const rows = (await loadRoadmapsPage()).rows.flatMap((r) => r.streamErrors ?? []);

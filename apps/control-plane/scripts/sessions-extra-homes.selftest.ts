@@ -98,7 +98,7 @@ async function main() {
     fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
 
     const { GET } = await import("../app/api/sessions/route");
-    const { sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
+    const { sessionAgentOf, sessionResumeInfo, untrackedSessions } = await import("../lib/data/sessions");
     const get = (query = "") => GET(new Request("http://localhost/api/sessions" + query));
     const rows = async (query = "") => (await (await get(query)).json()) as Array<{ sessionId: string; root?: string; tracked?: boolean }>;
     const ids = async (query = "") => (await rows(query)).map((r) => r.sessionId).sort();
@@ -106,7 +106,6 @@ async function main() {
     // Key unset: today's behaviour. Only the primary home, and rows carry no root.
     assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort());
     assert.ok((await rows()).every((r) => r.root === undefined), "no root field while the key is unset");
-    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 2);
     // Which agent a session id belongs to (a task lists ids only; its resume command depends on the agent).
     assert.equal(sessionAgentOf(ID.onlyA), "claude");
     assert.equal(sessionAgentOf(ID.codexA), "codex");
@@ -133,6 +132,11 @@ async function main() {
     assert.equal(rootOf(ID.dup), claudeA, "a duplicate id keeps the primary root");
     assert.equal((await rows("?limit=2")).length, 2);
 
+    // The names that Providers writes beside the folders change nothing here: the same folders are read.
+    fs.appendFileSync(machine, `    names:\n      ${JSON.stringify(codexB)}: Second computer\n`);
+    assert.deepEqual((await rows()).map((r) => r.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
+    assert.deepEqual(await ids("?agent=codex&all=true"), [ID.codexA, ID.codexB].sort());
+
     // Search by title (deep) and by session id.
     assert.deepEqual(await ids("?filter=bravo"), [ID.onlyB], "a title search reaches the extra root");
     assert.deepEqual(await ids("?filter=alpha"), [ID.onlyA]);
@@ -143,8 +147,7 @@ async function main() {
     assert.equal((await (await get("?detail=" + ID.onlyA)).json()).root, claudeA);
     assert.equal((await get("?detail=c1aude00-0000-4000-8000-0000000000ff")).status, 404);
 
-    // Tabs and untracked detection count every root.
-    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 4, "tab counts files of every root");
+    // Untracked detection counts every root.
     assert.deepEqual((await untrackedSessions()).map((s) => s.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
 
     // A session log that names the extra root's session accounts for it (session_log_write only checks the id's shape).
@@ -195,9 +198,9 @@ async function main() {
     {
       const { loadFeed } = await import("../lib/data/feed");
       /** `kept`: the sessions of the home that fails are there from an earlier reading. */
-      const partly = async (kept: boolean) => {
+      const partly = async (kept: boolean, slow = false) => {
         const feed = await loadFeed({ type: ["session"], limit: 50 });
-        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", "Some sessions of Claude Code can't be read."]]);
+        assert.deepEqual(feed.unread.map((u) => [u.source, u.reason]), [["sessions", slow ? "Reading the sessions of Claude Code takes too long, so some may be missing." : "Some sessions of Claude Code can't be read."]]);
         const refs = feed.rows.map((r) => r.ref);
         assert.deepEqual([ID.onlyA, ID.onlyB, ID.codexB].map((id) => refs.includes(id)), [true, kept, true]);
       };
@@ -206,7 +209,7 @@ async function main() {
         const { forgetSessions } = await import("../lib/data/session-list");
         assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
         await hangingReader(workspace, claudeB, async (asked, later, repair) => {
-          const ask = async () => { forgetSessions(); await partly(true); };
+          const ask = async () => { forgetSessions(); await partly(true, true); };
           await ask();
           assert.equal(asked(true), 1);
           await ask();
@@ -216,6 +219,15 @@ async function main() {
           await until("asked beside the answer", () => asked(true) === 2);
           await ask();
           assert.equal(asked(true), 2, "one at a time");
+          const { sessionFamily } = await import("../lib/data/session-list");
+          // Without the further home that isn't there, which counts as one that can't be read.
+          const listed = fs.readFileSync(machine, "utf8");
+          fs.writeFileSync(machine, listed.replace(`, ${JSON.stringify(path.join(workspace, "missing"))}`, ""));
+          forgetSessions();
+          const { unread, slow } = await sessionFamily(ID.onlyA, null, false);
+          fs.writeFileSync(machine, listed);
+          forgetSessions();
+          assert.deepEqual([unread, slow], [false, true], "an open session says that it is slow, not damaged");
 
           // The list of one agent, the same: the other folder's sessions, and no second wait.
           const list = async (limitMs?: number) => assert.deepEqual((await untrackedSessions(limitMs)).map((s) => s.sessionId).sort(), [ID.onlyA, ID.dup].sort());
@@ -236,6 +248,18 @@ async function main() {
             assert.deepEqual(await ids("?limit=41"), [ID.onlyA, ID.onlyB, ID.dup].sort());
           }
           assert.deepEqual(await ids("?limit=42"), [ID.onlyA, ID.dup].sort());
+
+          // One session of that folder: waited for once, then it says so at once and is read beside the answer.
+          const { sessionDetail, SessionReaderTimeout } = await import("../lib/data/sessions");
+          const open = () => assert.rejects(sessionDetail(ID.onlyB, ["--detail", ID.onlyB, "--tree"], "claude"), SessionReaderTimeout);
+          const details = asked(true);
+          await open();
+          assert.equal(asked(true), details + 1);
+          await open();
+          assert.equal(asked(true), details + 1, "no second wait");
+          later(31_000);
+          await open();
+          await until("the session is read beside the answer", () => asked(true) === details + 2);
 
           repair();
           later(31_000);

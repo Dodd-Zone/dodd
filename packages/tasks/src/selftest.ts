@@ -54,6 +54,7 @@ import {
   slugsNamedBy,
   TaskSettingsConflictError,
   trashNote,
+  readTrashedNotes,
   trashedNotes,
   restoreNote,
   unarchiveNote,
@@ -358,6 +359,50 @@ try {
   const checked = readNotes(contentDir);
   check("an unreadable note is skipped per file and named; the others are listed", checked.notes.length === 2 && checked.skipped.length === 1 && checked.skipped[0].id === "inbox/2026-12-13-ledger.md" && listNotes(contentDir).length === 2, JSON.stringify(checked.skipped));
   unlinkSync(join(contentDir, "inbox", "2026-12-13-ledger.md"));
+  {
+    // A header has a limit of 100,000 characters when written out: no change leads a task or a note above it.
+    const at = { contentDir: join(ws, "limit", "content"), stateDir: join(ws, "limit", ".dodd") };
+    mkdirSync(join(at.contentDir, "inbox"), { recursive: true });
+    const st = openTaskStore(at);
+    const task = st.create({ title: "Nearly full" }, "Kept.\n");
+    const fill = (file: string) => writeFileSync(file, readFileSync(file, "utf8").replace("\n---\n", `\nfill: ${"f".repeat(99_500)}\n---\n`));
+    const note = captureNote(at.contentDir, "nearly full: kept");
+    const said = (change: () => unknown) => { try { change(); return "written"; } catch (e) { return (e as Error).message; } };
+    for (const [name, file, small, large] of [
+      ["task", join(at.contentDir, task.path), () => st.update(task.id, { priority: "p1" }), () => st.update(task.id, { labels: Array.from({ length: 20 }, (_, i) => `${"l".repeat(30)}${i}`) })],
+      ["note", join(at.contentDir, note.id), () => updateNote(at.contentDir, note.id, { fields: { a: "b" } }), () => updateNote(at.contentDir, note.id, { fields: { c: "d".repeat(500) } })],
+    ] as const) {
+      fill(file);
+      check(`a change below the limit of a ${name}'s header is written`, said(small) === "written", said(small));
+      const before = readFileSync(file, "utf8");
+      const answer = said(large);
+      check(`a change that leads a ${name}'s header above its limit is refused with the reason, and the file stays`, /too large.*100,000/.test(answer) && readFileSync(file, "utf8") === before, answer);
+    }
+    // A note that can't be archived for that: its task is made once, and the answer gives the reason and what to do.
+    const full = captureNote(at.contentDir, "full: kept"), fullFile = join(at.contentDir, full.id);
+    fill(fullFile);
+    const room = 99_990 - JSON.stringify(readNote(at.contentDir, full.id).fields).length;
+    const fullText = readFileSync(fullFile, "utf8").replace("\nfill: ", `\nfill: ${"r".repeat(room)}`);
+    writeFileSync(fullFile, fullText);
+    const left = triageNote(st, at.contentDir, full.id, [{ fields: { title: "From a full note" } }]);
+    check("a processed note that can't leave the inbox for its size says so, and stays as it was", left.tasks.length === 1 && /too large.*100,000.*Shorten its header first/.test(left.warning ?? "") && readFileSync(fullFile, "utf8") === fullText, left.warning);
+
+    // One file that can't be read hides no other note, in the trash and among the processed ones, and it is named.
+    const large = `---\ntitle: Large\nfill: ${"f".repeat(100_000)}\n---\nText.\n`, damaged = "---\ntitle: Ledger: ask\n---\nText.\n";
+    const gone = captureNote(at.contentDir, "gone: kept"), done = captureNote(at.contentDir, "done: kept");
+    trashNote(at.contentDir, gone.id);
+    const made = triageNote(st, at.contentDir, done.id, [{ fields: { title: "Done" } }]);
+    const processed = join(at.contentDir, ...made.archivedAs.split("/").slice(0, -1));
+    for (const dir of [join(at.contentDir, ".trash", "inbox"), processed]) {
+      writeFileSync(join(dir, "0-large.md"), large);
+      writeFileSync(join(dir, "0-damaged.md"), damaged);
+    }
+    const trash = readTrashedNotes(at.contentDir);
+    check("the trash lists its notes and names the ones that can't be read", trash.notes.map((n) => n.title).join() === "gone" && trash.skipped.map((s) => s.id).sort().join() === "inbox/0-damaged.md,inbox/0-large.md" && trash.skipped.some((s) => /too large.*100,000/.test(s.reason)), JSON.stringify(trash));
+    check("a processed note is found behind files that can't be read", triageNote(st, at.contentDir, done.id, [{ fields: { title: "Done" } }]).repeated === true);
+    const unknown = said(() => triageNote(st, at.contentDir, "inbox/other.md", []));
+    check("a note that is not found names the processed ones that can't be read", /no inbox note inbox\/other\.md.*inbox\/triaged\/\d{4}-\d{2}\/0-damaged\.md and 1 more/.test(unknown), unknown);
+  }
   check("empty capture is refused", (() => { try { captureNote(contentDir, "   "); return false; } catch { return true; } })());
   // Naming rules: "name: rest", long single lines, special characters.
   const at = new Date(2026, 9, 22, 9, 5);
@@ -728,9 +773,13 @@ try {
   const month = join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`);
   const line = (from: unknown, to: unknown) => `${JSON.stringify({ at: new Date().toISOString(), kind: "task.edited", ref: later.id, detail: "due", due: { from, to } })}\n`;
   writeFileSync(month, line("2026-12-20", "2026-02-30"), { flag: "a" });
+  // Two edits of one millisecond: the later line is the newer one.
+  const twice = store.create({ title: "Moved twice at once", due: "2026-12-20" }), moment = new Date().toISOString();
+  for (const [from, to] of [["2026-12-20", "2026-12-22"], ["2026-12-22", "2026-12-24"]]) writeFileSync(month, `${JSON.stringify({ at: moment, kind: "task.edited", ref: twice.id, detail: "due", due: { from, to } })}\n`, { flag: "a" });
   const moves = readActivity(stateDir, { kinds: ["task.edited"] });
   const dueOf = (ref: string) => JSON.stringify(moves.find((e) => e.ref === ref)?.due);
   check("a line says where a due date moved, over a burst from the first to the last", dueOf(dated.id) === '{"from":"2026-12-20","to":"2026-12-24"}' && dueOf(undated.id) === '{"from":"2026-12-20","to":null}', `${dueOf(dated.id)} ${dueOf(undated.id)}`);
+  check("two edits of one moment are joined in the order of their lines", dueOf(twice.id) === '{"from":"2026-12-20","to":"2026-12-24"}', dueOf(twice.id));
   check("a line of an edit that left the due date alone says nothing of it", !("due" in edits[0]));
   check("a due date that is no day is not in a line, nor read from one", !readFileSync(month, "utf8").includes('"soon"') && [soon, later].every(({ id }) => { const e = moves.find((m) => m.ref === id); return e?.detail === "due" && !("due" in e); }), `${dueOf(soon.id)} ${dueOf(later.id)}`);
   writeFileSync(join(stateDir, "activity", `${new Date().toISOString().slice(0, 7)}.jsonl`), "not json\n", { flag: "a" });
