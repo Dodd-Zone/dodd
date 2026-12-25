@@ -9,14 +9,12 @@ import { RecordContext } from "@/components/page/record-context";
 import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
 import { named } from "@/lib/pages/words";
-import { guards, holding, kept, type Guard } from "./not-saved";
+import { free, guards, holding, kept, type Guard } from "./not-saved";
 
 interface NavigateEventLike extends Event {
   navigationType: string;
   destination: { url: string; key: string };
 }
-/** After a yes the way is free: going back takes a moment, and comes by here again. */
-const FREE_MS = 3000;
 
 let asking = false;
 const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
@@ -32,10 +30,11 @@ export function leave(go: () => void, to?: URL): void {
   if (!held.length) return go();
   if (asking) return;
   asking = true;
+  for (const g of held) g.gone = undefined; // the last answer counts: a page that waits doesn't take the text any more
   void askDiscard(`Not saved: ${unsaved(held)}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
-    for (const g of held) g.freeUntil = performance.now() + FREE_MS;
+    held.forEach(free);
     setTimeout(go); // once the dialog is gone, and has given the focus back
   });
 }
@@ -73,15 +72,18 @@ function onUnload(e: BeforeUnloadEvent) {
 export function useKeptText(typed: boolean) {
   useEffect(() => {
     if (!typed) return;
-    const form = {};
+    let form = {};
     kept.add(form);
-    return () => { kept.delete(form); };
+    // Whoever writes on, in any field of the page, begins anew, for a page that was asked for before (page-asks.ts).
+    const more = () => { kept.delete(form); kept.add(form = {}); };
+    window.addEventListener("input", more, true);
+    return () => { window.removeEventListener("input", more, true); kept.delete(form); };
   }, [typed]);
 }
 
-/** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
-export function useLeaveGuard(what: string | null, param: string | readonly string[] = []) {
-  const names = [param].flat().join("&"), title = useContext(RecordContext)?.title;
+/** While `what` names something that is not saved ("name, notes"), leaving asks, with the title of the record around it. `param`: what in the address says which record it is, if it stands beside a list or in a tab. `text`: another one with each change of what is typed: a yes to "Discard changes" is only for what stood there then. */
+export function useLeaveGuard(what: string | null, param: string | readonly string[] | undefined, text: string | number) {
+  const names = [param ?? []].flat().join("&"), title = useContext(RecordContext)?.title;
   useEffect(() => {
     if (!what) return;
     const from = new URL(window.location.href);
@@ -98,5 +100,5 @@ export function useLeaveGuard(what: string | null, param: string | readonly stri
       window.removeEventListener("beforeunload", onUnload);
       navigation()?.removeEventListener("navigate", onNavigate);
     };
-  }, [what, title, names]);
+  }, [what, title, names, text]);
 }

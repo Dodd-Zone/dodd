@@ -488,7 +488,7 @@ try {
     check("B1: with all of .dodd deleted after an approval, nothing is served", wiped.activation.status === "none" && wiped.lessons.length === 0, JSON.stringify(wiped.activation));
     const wst = runHook("session-start", { session_id: "s-wiped", cwd: xw, source: "startup" });
     check("B1: session start after .dodd was deleted says lessons are paused, without the migration", /lessons are paused on this machine/.test(wst.context) && !/migrate\.mjs/.test(wst.context) && !wst.context.includes("Title kept"), wst.context);
-    check("B1: deleting all of .dodd is not blocked (it fails closed instead)", decisionIn(sw, "Bash", { command: "rm -rf .dodd" }) === undefined);
+    check("B1: deleting all of .dodd is blocked as well", decisionIn(sw, "Bash", { command: "rm -rf .dodd" }) === "deny");
 
     // B2: a file-tool path of any length is resolved.
     const longPath = "./".repeat(600) + ".dodd/lessons/activations.json";

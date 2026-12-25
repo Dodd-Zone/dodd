@@ -393,6 +393,9 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
     await settledAt(page, (at) => at.over === 0 && at.height > 1800);
     await inside(page).locator("summary").press("Enter");
     await settledAt(page, (at) => at.height === short.height);
+    // A field with the name of what measures an element: it is still measured.
+    await show(`<form style="position:absolute"><input name="getBoundingClientRect"><div style="height:1200px">In a form</div></form>`);
+    await settledAt(page, (at) => at.over === 0 && at.height > 1200);
     // One that uses its window has the height of the browser's window, less what stands over it, and scrolls inside. It does not grow.
     const room = Math.max(320, page.viewportSize().height - 160);
     for (const html of [
@@ -402,7 +405,6 @@ flow("packs.height", { server: "empty" }, async ({ page, phone, go }) => {
       `<p style="position:fixed;bottom:0">At the foot</p>`,
       // Fields with the names of what the rule asks an element for.
       `<form><input name="parentNode"><input name="nodeType"><p style="position:absolute;top:20%">In a form</p></form>`,
-      `<form style="position:absolute"><input name="getBoundingClientRect">In a form</form>`,
     ]) {
       await show(html);
       await settledAt(page, (at) => at.height === room);
