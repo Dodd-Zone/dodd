@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { listSessionFolders, parseSessionPath, sessionIdsInHead } from "./session-roots.mjs";
 import { stateDirOf } from "./names.mjs";
+import { headOf, readJson } from "./small.mjs";
 import { stripTrailingComment } from "../../core-lib/src/linear-text.mjs";
 
 /** The files whose frontmatter can name the session a folder belongs to. */
@@ -42,27 +43,6 @@ export const GENERAL_MISSION = "general";
 
 /** The README a workspace's general mission starts with (templates/workspace has the same file). */
 export const GENERAL_MISSION_README = "---\ntype: mission\nstatus: active\nslug: general\ntags: []\n---\n\n# General\n\nSessions with no other mission are filed here.\n";
-
-function head(file, n = 2000) {
-  let fd;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(n);
-    return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, n, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
 
 /** Is the folder reached through a link below content/? Nothing is written to such a folder.
  *  content/ itself may be a link. */
@@ -84,7 +64,7 @@ export function findSessionFolder(contentDir, sessionId, { home = null, noLinks 
   for (const s of listSessionFolders(contentDir)) {
     if (home && s.parent.home !== home) continue;
     for (const f of SESSION_FILES_WITH_ID) {
-      const h = head(path.join(s.abs, f));
+      const h = headOf(path.join(s.abs, f));
       if (!h || !sessionIdsInHead(h).includes(sessionId)) continue;
       if (!behindLink(contentDir, s)) return s;
       linked ??= s;
@@ -156,7 +136,7 @@ function taskListing(contentDir, sessionId) {
     return null;
   }
   for (const f of names.sort().reverse()) {
-    const fm = frontmatterOf(head(path.join(contentDir, "tasks", f), 6000));
+    const fm = frontmatterOf(headOf(path.join(contentDir, "tasks", f), 6000));
     if (fmList(fm, "sessions").includes(sessionId)) return f.replace(/^(T-\d{4,}).*$/, "$1");
   }
   return null;
@@ -177,7 +157,7 @@ export function resolveParentLink(contentDir, link) {
     const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
     let hit = lower === slug || bare === slug;
     if (!hit) {
-      const fm = frontmatterOf(head(path.join(contentDir, "missions", name, "README.md")));
+      const fm = frontmatterOf(headOf(path.join(contentDir, "missions", name, "README.md")));
       hit = [...fmList(fm, "aliases"), ...fmList(fm, "slug")].some((a) => a.toLowerCase() === slug);
     }
     if (hit) return { kind: "mission", home: `missions/${name}`, sessions: `missions/${name}/sessions` };
@@ -189,7 +169,7 @@ export function resolveParentLink(contentDir, link) {
 function homeOfTask(contentDir, taskId) {
   const file = taskFile(contentDir, taskId);
   if (!file) return null;
-  const fm = frontmatterOf(head(file, 6000));
+  const fm = frontmatterOf(headOf(file, 6000));
   for (const link of fmList(fm, "links")) {
     const h = resolveParentLink(contentDir, link);
     if (h) return { ...h, why: `task ${taskId} links ${link}` };

@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, ID_RE, SEVERITIES, SUMMARY_MAX, parseFrontmatter, yamlLib } from "./store.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
+import { headOf } from "./small.mjs";
 
 /** The friction-signal types of schema v2 (the v1 logs used 107 different values). */
 export const SIGNAL_TYPES = [
@@ -49,20 +50,6 @@ export function yamlBlocks(text) {
     open.lastIndex = close + 4;
   }
   return blocks;
-}
-
-/** The first 2000 characters of a file, or "" (a log's frontmatter fits). */
-function headOf(file) {
-  let fd;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(2000);
-    return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
 }
 
 /** Does a summary.md declare the lean log (`schema: 3` in its frontmatter)? */
@@ -301,8 +288,6 @@ export function extractFromLog(parsed) {
     candidates,
     recurrences,
     sessionId,
-    /** @deprecated the same value as sessionId; kept for callers written before it. */
-    claudeSession: sessionId,
     date: String(parsed.frontmatter.date ?? "").slice(0, 10) || null,
   };
 }

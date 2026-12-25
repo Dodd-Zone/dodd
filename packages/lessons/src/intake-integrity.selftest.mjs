@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
+import { mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
 import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
 import { withQueueLock } from "./queue-state.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
@@ -65,7 +65,7 @@ if (process.argv[2] === "--writer") {
     const revision = readQueue(ws).items.find((i) => i.draft.summary === "Revised draft");
     ok(revision?.status === "pending" && revision.revises === firstId && readQueue(ws).items.find((i) => i.cid === firstId).status === "rejected", "changed draft gets a visible revision without inherited rejection");
     const expired = readQueue(ws).items.find((i) => i.draft.title === b.title);
-    ok(expired?.expiresAt && expireCandidates(ws, { now: Date.parse(expired.expiresAt) + 1 }) === 1 && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
+    ok(expired?.expiresAt && runIntake(ws, { now: Date.parse(expired.expiresAt) + 1 }) && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
 
     const legacy = workspace("legacy");
     write(legacy, [b, a]);

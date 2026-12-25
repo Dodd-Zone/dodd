@@ -16,9 +16,10 @@ import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDig
 import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
-import { ActivationError, activationRecord, currentLesson, recordDigest } from "./activation.mjs";
+import { ActivationError, activationRecord, recordDigest } from "./activation.mjs";
 import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
+import { clip, suggestAll } from "./small.mjs";
 import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
@@ -363,15 +364,6 @@ function reopenItem(item, now, expiryDays, counts) {
   counts.reopened++;
 }
 
-/** Expire pending candidates whose review window has elapsed. */
-export function expireCandidates(ws, { now = Date.now() } = {}) {
-  return mutateQueue(ws, (q) => {
-    const before = q.items.filter((item) => item.status === "expired").length;
-    expirePending(q, now);
-    return q.items.filter((item) => item.status === "expired").length - before;
-  });
-}
-
 /** The session facts (facts.mjs) a failure must recur in, over this many days, to be offered. */
 export const FACTS_MIN_SESSIONS = 3;
 export const FACTS_WINDOW_DAYS = 30;
@@ -625,10 +617,6 @@ export function rejectionOutcomeOf(ws, cid) {
  * until it ships). "keep": leave it waiting, with a note on what decides it.
  */
 export const CANDIDATE_SUGGESTIONS = ["accept", "merge", "reject", "tool-fix", "keep"];
-const clip = (s, n) => {
-  const t = String(s ?? "").trim();
-  return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
-};
 
 function setCandidateSuggestion(q, cid, s, at) {
   const item = pendingItem(q, cid);
@@ -670,19 +658,7 @@ export function suggestCandidate(ws, cid, suggestion) {
 
 /** Several suggestions in one write. Returns { applied, errors: [{ cid, error }] }; a bad entry does not stop the rest. */
 export function suggestCandidates(ws, entries, { by } = {}) {
-  return mutateQueue(ws, (q) => {
-    const at = new Date().toISOString();
-    const out = { applied: 0, errors: [] };
-    for (const e of Array.isArray(entries) ? entries : []) {
-      try {
-        setCandidateSuggestion(q, e?.cid, e?.action === null ? null : { ...e, by: e?.by ?? by }, at);
-        out.applied++;
-      } catch (err) {
-        out.errors.push({ cid: e?.cid ?? null, error: err.message });
-      }
-    }
-    return out;
-  });
+  return mutateQueue(ws, (q) => suggestAll(q, entries, by, setCandidateSuggestion));
 }
 
 /** Set a lesson's last_verified to today. */
@@ -755,17 +731,15 @@ export function escalatedRecord(record, next) {
  * nothing when the file's activation fields are no longer those, so a concurrent
  * edit is never carried into an approval along with the escalation.
  */
-export function applyEscalation(ws, id, next, { expectedDigest, afterCheck } = {}) {
+export function applyEscalation(ws, id, next, { expectedDigest } = {}) {
   const lesson = loadLessons(ws, { useCache: false }).lessons.find((l) => l.id === id);
   if (!lesson) throw new Error(`no lesson "${id}"`);
   if (next !== 4 && next !== 5) throw new Error("only rungs 4 (always on) and 5 (guard) are applied automatically; add triggers by editing the lesson");
   if (next === 5 && !lesson.triggers.tools.length) throw new Error("a guard needs triggers.tools");
   const stale = () => new ActivationError("stale", "The lesson changed since this page was loaded; reload it before escalating.");
-  if (expectedDigest !== undefined && currentLesson(ws, id).digest !== expectedDigest) throw stale();
-  afterCheck?.(); // test seam: a concurrent edit landing between the check and the write
   const after = editFrontmatter(path.join(ws, LESSONS_DIR, id, "README.md"), (doc) => {
-    // Check again on the text this edit is made from, so an edit that landed after the
-    // check above is never merged into the escalation (and so never approved with it).
+    // Checked on the text this edit is made from, so an edit that landed since the page was
+    // loaded is never merged into the escalation (and so never approved with it).
     if (expectedDigest !== undefined) {
       let seen = null;
       try {

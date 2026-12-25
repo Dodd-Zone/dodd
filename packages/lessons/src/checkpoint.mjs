@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { stateDirOf } from "./names.mjs";
+import { readJson } from "./small.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
 import { checkpointFile, resolveSessionHome } from "./session-home.mjs";
@@ -110,14 +111,6 @@ export function latestCompactionSummary(transcriptPath) {
     }
   }
   return null;
-}
-
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
 }
 
 /** Split an existing checkpoint into its entries (each starts with "## Compaction"). */

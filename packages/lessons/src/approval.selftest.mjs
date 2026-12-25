@@ -521,21 +521,6 @@ try {
     check("NB6: a write in a pipeline is still blocked", decisionIn(sw, "Bash", { command: "echo {} | tee .dodd/lessons/activations.json" }) === "deny");
     check("NB6: a redirect into the state is still blocked", decisionIn(sw, "Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "deny");
 
-    // Non-blocker 7: an edit that lands between the escalation's check and its write is never merged.
-    const rw = makeWorkspace("escalate-seam");
-    writeLesson(rw, "esc", { always: false, triggers: { tools: ["^Bash$"], input: ["deploy"] } });
-    baseline(rw);
-    const seenDigest = act.currentLesson(rw, "esc").digest;
-    const agentEdit = text("esc", { always: false, summary: "Agent edit in the window.", triggers: { tools: ["^Bash$"], input: ["deploy"] } });
-    let raced;
-    try {
-      queue.applyEscalation(rw, "esc", 5, { expectedDigest: seenDigest, afterCheck: () => fs.writeFileSync(lessonFile(rw, "esc"), agentEdit) });
-      raced = "escalated";
-    } catch (e) {
-      raced = e.code;
-    }
-    check("NB7: an edit landing after the check is caught before the write (stale, nothing merged)", raced === "stale" && fs.readFileSync(lessonFile(rw, "esc"), "utf8") === agentEdit, raced);
-
     // ---- review round 4 (#238): the cheap guard items (the guard is a speed bump now)
     for (const [name, command] of [
       ["dodd.mjs with a quoted open", 'node ops/scripts/dodd.mjs "open" --ws .'],

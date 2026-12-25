@@ -395,7 +395,7 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("session ids: a list and a trailing comment", sessionIdsInHead(`---\nsession_ids: [${id}, 'efgh5678-x']\nclaude_session: ${id}   # same\n---\n`).join(",") === `${id},efgh5678-x`);
   check("session ids: none outside the frontmatter", sessionIdsInHead(`# t\nsession_id: ${id}\n`).length === 0);
   const ex = (await import("./logs.mjs")).extractFromLog((await import("./logs.mjs")).parseLog(`---\ntype: interaction-log\nschema: 2\ndate: 2026-10-23\nsession: x\ncodex_session: ${id}\n---\n`));
-  check("extractFromLog reads the id from any key (sessionId, claudeSession alias)", ex.sessionId === id && ex.claudeSession === id);
+  check("extractFromLog reads the id from any key", ex.sessionId === id);
 }
 
 // ---- interaction logs
@@ -414,7 +414,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("an unknown recurrence-of is a warning", validateLog(good, new Set()).warnings.some((w) => w.includes("not a lesson")));
   const withCand = parseLog(v2log(sig({ type: "workaround", severity: "low", what: "w", "root-cause": "r", improvement: "i", "lesson-candidate": { title: "New one", summary: "Do this.", category: "action" } }), "\n```yaml\nlesson-candidates:\n  - { title: Other, summary: Also this. }\n```\n"));
   const ex = extractFromLog(withCand);
-  check("candidates come from signals and the lesson-candidates block", ex.candidates.length === 2 && ex.claudeSession === "c-1", JSON.stringify(ex));
+  check("candidates come from signals and the lesson-candidates block", ex.candidates.length === 2 && ex.sessionId === "c-1", JSON.stringify(ex));
   const badCand = parseLog(v2log(sig({ type: "workaround", severity: "low", what: "w", "root-cause": "r", improvement: "i", "lesson-candidate": { title: "x", summary: "y".repeat(300) } })));
   check("an over-long candidate summary is an error and is not extracted", validateLog(badCand).errors.some((e) => e.includes("limit")) && extractFromLog(badCand).candidates.length === 0);
   check("a broken YAML block is reported, the rest still parses", parseLog("```yaml\nfriction-signals: [\n```\n```yaml\nskills-used: []\n```\n").errors.length === 1);

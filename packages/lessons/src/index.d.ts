@@ -305,7 +305,6 @@ export const FACTS_MIN_SESSIONS: number;
 export const FACTS_WINDOW_DAYS: number;
 export const FACTS_MAX_NEW: number;
 export const CANDIDATE_EXPIRY_DAYS: number;
-export function expireCandidates(ws: string, opts?: { now?: number }): number;
 export function lessonFromCandidate(item: QueueItem, edits?: Partial<CandidateDraft>): { id: string; fm: Record<string, unknown>; body: string };
 export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>, opts?: ExpectedItem): { lesson: string; file: string; memoryError?: string; digest: string };
 export function mergeCandidate(ws: string, cid: string, into: string, opts?: ExpectedMerge): { lesson: string; file: string; memoryError?: string };
@@ -322,7 +321,7 @@ export function suggestCandidates(
 export function verifyLesson(ws: string, id: string): { lesson: string };
 export function rungOf(lesson: Lesson): number;
 export function escalationReport(ws: string, opts?: { lessons?: Lesson[]; queue?: Queue }): Escalation[];
-export function applyEscalation(ws: string, id: string, next: number, opts?: { expectedDigest?: string; afterCheck?: () => void }): { lesson: string; rung: number; digest: string };
+export function applyEscalation(ws: string, id: string, next: number, opts?: { expectedDigest?: string }): { lesson: string; rung: number; digest: string };
 export function escalatedRecord(record: ActivationRecord, next: number): ActivationRecord;
 export function fireCounts(ws: string, days?: number): Record<string, number>;
 
@@ -464,7 +463,6 @@ export function listReports(ws: string): { file: string; rel: string; mtimeMs: n
 /** Every session folder's report.md. */
 export function listSessionReports(ws: string): { file: string; rel: string; session: string; mtimeMs: number }[];
 export type ProposalStatus = "pending" | "issue" | "task" | "lesson" | "merged" | "rejected" | "done";
-export const PROPOSAL_STATUSES: ProposalStatus[];
 export type ProposalSuggestionAction = "done" | "merge" | "issue" | "task" | "lesson" | "reject" | "keep";
 export const PROPOSAL_SUGGESTIONS: ProposalSuggestionAction[];
 /** Advice next to an open proposal (dodd:improve, proposals.mjs suggest): it decides nothing. */

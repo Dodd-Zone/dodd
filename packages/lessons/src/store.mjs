@@ -479,16 +479,9 @@ export function matchTool(lessons, toolName, toolInput, cwd) {
   const full = toolInputText(toolInput);
   const isShell = toolInput && typeof toolInput === "object" && typeof toolInput.command === "string";
   const skeleton = isShell ? commandSkeleton(full) : full;
-  const safe = (re, s) => {
-    try {
-      return new RegExp(re, "i").test(s);
-    } catch {
-      return false;
-    }
-  };
   return active(lessons, cwd)
-    .filter((l) => l.triggers.tools.some((re) => safe(re, name)))
-    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safe(re, l.guard ? full : skeleton)))
+    .filter((l) => l.triggers.tools.some((re) => safeTest(re, name)))
+    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safeTest(re, l.guard ? full : skeleton)))
     .sort(bySeverity);
 }
 
