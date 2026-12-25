@@ -59,8 +59,8 @@ const scan = g.behind(['web/tests/scan.test.mjs']);
 check('a test that lists a folder stands on every file below it, a new one too', reached(scan, 'docs/a/b.md') === 'docs/' && reached(scan, 'docs/new.md') === 'docs/');
 check('a single word that is also a folder is not taken for one', reached(scan, 'web/lib/store.ts') === null, [...scan.keys()]);
 check('the page behind an address, with [id]', g.pagesNamedIn(['web/tests/items.spec.mjs']).join() === 'web/app/items/[id]/page.tsx', g.pagesNamedIn(['web/tests/items.spec.mjs']));
-check('an address with a query glued to it', mentions('a.mjs', 'const url = (q) => `${base}/tasks${q}`;').urls.includes('/tasks'));
 check('an API that a component calls counts when asked for', behind('web/app/items/[id]/page.tsx', { apiCalls: true }).includes('web/lib/store.ts') && !behind('web/app/items/[id]/page.tsx').includes('web/lib/store.ts'));
+check('a folder with a name put behind it in a template', mentions('a.test.mjs', 'read(`../styles/${name}.css`)').built.join() === '../styles/');
 check('chain() says how a test gets to a file', chain(g.behind(['scripts/tool.test.mjs']), 'scripts/part.mjs').join(' > ') === 'scripts/tool.test.mjs > scripts/tool.mjs > scripts/part.mjs');
 {
   const { 'packages/kit/src/size.ts': _gone, ...left } = REPO;
@@ -93,6 +93,18 @@ check('a page leaves out the specs of other pages and of the component library',
 const frame = chooses('apps/control-plane/app/layout.tsx');
 check('the layout runs every spec that opens a page', ['e2e/12-inbound.spec.mjs', 'e2e/30-tasks-list.spec.mjs', 'e2e/36-health.spec.mjs'].every((n) => frame.why[n]), frame.run);
 check('a component of the library runs its specs', chooses('packages/ui/src/button/Button.tsx').why['e2e/20-ui-actions.spec.mjs'] !== undefined);
+for (const [file, ...names] of [
+  ['packages/view-kit/kit.css', 'scripts/project-documents.selftest.ts', 'e2e/42-report-lines.spec.mjs', 'e2e/42-pack-pages.spec.mjs'],
+  ['packages/view-kit/height.js', '@dodd/view-kit selftest', 'e2e/42-report-lines.spec.mjs'],
+  ['packages/core-lib/src/models.json', '../../packages/core-lib/src/quotas.selftest.mjs'],
+  ['apps/control-plane/app/inbox/page.tsx', 'e2e/32-inbox-list.spec.mjs'],
+  ['apps/control-plane/app/missions/page.tsx', 'e2e/36-missions-list.spec.mjs'],
+  ['apps/control-plane/app/packs/[pack]/[page]/page.tsx', 'e2e/42-pack-pages.spec.mjs'],
+  ['services/jobs/fixtures/modules/briefing/dodd.module.yaml', '@dodd/jobs selftest', '@dodd/claude-runner selftest'],
+  ['services/mcp/bin/dodd-mcp.mjs', 'e2e/36-health.spec.mjs'],
+  ['services/mcp/src/http.ts', '../parity/capabilities.selftest.mjs'],
+  ['apps/control-plane/app/styles/dodd-tasks.css', 'scripts/status-tones.selftest.ts'],
+]) check(`a file that code reads by its name runs the tests of that code: ${file}`, names.every((n) => chooses(file).why[n]), names.filter((n) => !chooses(file).why[n]));
 check('one spec file does not run the others', chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run.filter((n) => n.startsWith('e2e/')).length < 5, chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run);
 check('a fixture that spec files share runs them', chooses('apps/control-plane/e2e/fixtures/tasks.mjs').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('what starts the browser suite runs all of it', specs.every((t) => chooses('ops/scripts/lib/dashboard-harness.mjs').why[t.name]));

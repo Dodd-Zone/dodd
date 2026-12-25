@@ -27,18 +27,23 @@ const EVERYTHING = [
 /** Text for people. A test that lists or names such a file still runs; one that nobody names touches no test. */
 const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
 
-const CODE = /\.(?:[cm]?[jt]s|[jt]sx|css|sh|ps1|bat|cmd)$/;
-
 export const isEverything = (file) => EVERYTHING.some((re) => re.test(file)) && !PROSE.test(file);
 
 /** Files that only record paths: the rules and the old changes that the path map is checked with. They use none of them. */
 const RECORDS = /^ops\/scripts\/(?:lib\/path-map\.mjs|path-map\.selftest\.mjs|fixtures\/path-map-history\.json)$/;
 /** Files in which a name in a string is a real use: tests, their helpers, and scripts, which start each other by path. */
 const SPEAKS = (file) => !RECORDS.test(file) && (/selftest|\/fixtures?\//.test(file) || /^(?:ops|plugins|apps\/control-plane\/(?:e2e|scripts|gates)|services\/mcp\/bin)\//.test(file));
-/** Files whose named folders count: a test that lists "plugins" reads it, a script that knows the word mostly runs in a workspace. */
-const LISTS = (file) => /selftest|\/fixtures?\//.test(file);
+/**
+ * Whose named folders count: every one in a test that lists it. A script that knows the word "packages" mostly works in a
+ * workspace, so of its folders only the small ones count, three levels deep or more ("services/mcp/src").
+ */
+const LISTS = (file, folder) => /selftest|\/fixtures?\//.test(file) || (SPEAKS(file) && folder.split('/').length > 3);
 /** For a browser spec only the suite's own files: the scripts behind its harness are not what it tests. */
-const SPEAKS_IN_SPEC = (file) => file.startsWith(`${APP}/e2e/`) && file !== `${APP}/e2e/run.mjs`;
+const SPEAKS_IN_SPEC = (file) => file.startsWith(`${APP}/e2e/`) && ![`${APP}/e2e/run.mjs`, `${APP}/e2e/lib/chosen.mjs`].includes(file);
+/** The folder of the suite and the one of the spec files are only named to find a file in them: one spec does not stand on the others. */
+const LISTS_IN_SPEC = (file, folder) => SPEAKS_IN_SPEC(file) && ![`${APP}/e2e/`, `${APP}/e2e/specs/`].includes(folder);
+/** Product code that starts a program of another package by its path. */
+const STARTS = (file) => /^apps\/control-plane\/lib\/mcp-(?:bridge-)?launch\.ts$/.test(file);
 
 /**
  * Steps and self-tests whose files no import names. `build` is not here: it runs when something that stands on .next runs
@@ -72,10 +77,10 @@ export function repoGraph({ files, read, mention }) {
 
 /** The files behind one browser spec: itself with its helpers, the suite's runner and its workspaces, and the pages it opens. */
 export function behindSpec(graph, spec) {
-  const own = graph.behind([spec], { strings: SPEAKS_IN_SPEC });
+  const own = graph.behind([spec], { strings: SPEAKS_IN_SPEC, folders: LISTS_IN_SPEC });
   const set = new Map(own);
   const add = (entries, options) => { for (const [f, from] of graph.behind(entries, options)) if (!set.has(f)) set.set(f, from ?? spec); };
-  add([`${APP}/e2e/run.mjs`, `${APP}/e2e/fixtures/e2e-workspace.ts`], { strings: SPEAKS_IN_SPEC });
+  add([`${APP}/e2e/run.mjs`, `${APP}/e2e/fixtures/e2e-workspace.ts`], { strings: SPEAKS_IN_SPEC, folders: LISTS_IN_SPEC });
   // The component specs draw the examples of the kit on a page of their own; the lab opens every page.
   const text = graph.text(spec);
   const kit = own.has(`${APP}/e2e/lib/open-examples.mjs`);
@@ -85,7 +90,7 @@ export function behindSpec(graph, spec) {
   const pages = graph.pagesNamedIn([spec]);
   const all = pages.length && !/\/lab\//.test(text) ? pages : [...graph.files].filter((f) => f.startsWith(`${APP}/app/`) && /\/page(?:\.example)?\.tsx$/.test(f));
   const frame = FRAME.filter((f) => graph.files.has(f));
-  add([...all, ...all.flatMap((p) => siblings(graph, p)), ...frame], { strings: () => false, apiCalls: true });
+  add([...all, ...all.flatMap((p) => siblings(graph, p)), ...frame], { strings: STARTS, folders: () => false, apiCalls: true });
   return set;
 }
 /** loading.tsx, error.tsx and not-found.tsx beside a page and above it. */
@@ -110,6 +115,8 @@ export function listTests({ graph, suites }) {
   ];
 }
 
+/** Files that only a listing reaches by design. Any other file that no test reaches by its own name stays unknown: tools list whole trees ("packages/"). */
+const LISTED = /\/fixtures?\/|\/e2e\/lab\//;
 const sets = new WeakMap(); // graph -> test name -> its files: made once for a graph, whatever is asked
 function behind(graph, test) {
   if (!sets.has(graph)) sets.set(graph, new Map());
@@ -139,8 +146,8 @@ export function affectedTests({ graph, tests, changed }) {
       const own = /(?:^|\/)(?:package|tsconfig)\.json$/.test(f) ? path.posix.dirname(f) : null;
       if (at || (own && [...set.keys()].some((x) => x.startsWith(`${own}/`)))) {
         why[t.name] ??= f;
-        // Code that is only somewhere below a listed folder: that test runs, but who uses the file is still not known.
-        if (at === f || !CODE.test(f) || KIT.includes(at)) known.add(f);
+        // A file that is only somewhere below a listed folder: that test runs, but who uses the file is still not known.
+        if (at === f || own || KIT.includes(at) || LISTED.test(f)) known.add(f);
       }
     }
   }

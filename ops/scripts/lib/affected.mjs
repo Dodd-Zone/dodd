@@ -6,9 +6,13 @@
 //   - import, export from, require and import() of a relative file, of a workspace package (its "exports") or of an alias ("@/");
 //   - a string that names a tracked file, from the file's own folder, any folder above it, or the root: a script that is
 //     started, a fixture that is read. Neighbouring strings are also joined (path.join(ROOT, "a", "b.mjs"));
-//   - a string that names a folder, when the file lists folders (readdir, glob): then every file below that folder. A single
+//   - a string that names a folder, when the file lists folders (readdir, glob) or puts a name behind it in a template
+//     (`../styles/${name}.css`): then every file below that folder. A single
 //     word counts only behind a constant in capitals (path.join(ROOT, "docs")): "docs" alone is mostly a word of a fixture;
-//     the caller says in which files strings count (tests and their helpers): product code names files it only offers;
+//     the caller says in which files strings count (tests and their helpers): product code names files it only offers.
+//     A folder of fixtures counts without the listing: a test hands it to the code that lists it;
+//   - in product code, a string that names a file of its own package that is not text for people: the data and the scripts
+//     it reads or starts by path (a stylesheet it serves, a JSON catalog);
 //   - a web address ("/api/x", `${base}/tasks/${id}`) that a route file answers, for the callers that pass `routes`.
 // What it cannot see: a path put together from variables, and what a program outside the repository reads. The caller names
 // those by hand (`also`), and a changed file that no test reaches makes the caller run everything ("unknown file").
@@ -21,9 +25,9 @@ const LISTS_FOLDERS = /\b(?:readdir(?:Sync)?|opendir(?:Sync)?|glob(?:Sync)?|cpSy
 
 const join = (...parts) => path.posix.normalize(path.posix.join(...parts)).replace(/^\.\//, '').replace(/\/$/, '');
 
-/** What one source text mentions: { imports, words, rooted, folders, urls }. Pure, so a caller can keep it per content hash. */
+/** What one source text mentions: { imports, words, rooted, built, folders, urls }. Pure, so a caller can keep it per content hash. */
 export function mentions(file, text) {
-  const out = { imports: [], words: [], rooted: [], folders: false, urls: [] };
+  const out = { imports: [], words: [], rooted: [], built: [], folders: false, urls: [] };
   if (!TEXT.test(file)) return out;
   // Whole-line comments only: they name many files that the code never touches.
   const src = text.replace(/^[ \t]*(?:\/\/|\*|\/\*).*$/gm, '');
@@ -45,14 +49,12 @@ export function mentions(file, text) {
   // Template strings: the plain part after the last ${...}, and what a shell line names.
   for (const m of src.matchAll(/`([^`]*)`/g)) for (const p of m[1].split(/\$\{[^}]*\}/)) for (const w of p.split(/[\s"'=]+/)) if (w.includes('/') || w.includes('.')) words.add(w.replace(/^\/+/, ''));
   for (const w of [...words]) if (/\s/.test(w)) for (const x of w.split(/\s+/)) words.add(x);
+  // `../styles/${name}.css`: any file of that folder.
+  for (const m of src.matchAll(/["'`}\s]((?:\.{1,2}\/|[\w@.-]+\/)[\w@./-]*\/)\$\{/g)) out.built.push(m[1]);
   if (out.folders) for (const m of src.matchAll(/\b[A-Z][A-Z0-9_]*\s*,\s*["']([\w.-]+)["']/g)) out.rooted.push(m[1]);
   out.words = [...words].filter((w) => w.length > 1 && w.length < 200 && /^[\w@./()[\]-]+$/.test(w) && !/^[./]+$/.test(w));
   const urls = new Set();
-  for (const m of src.matchAll(/["'`}](\/[^"'`\s?#\\]*)/g)) {
-    const u = m[1].replace(/\$\{[^}]*\}?/g, '*');
-    urls.add(u);
-    if (/[\w\]-]\*$/.test(u)) urls.add(u.slice(0, -1)); // `/tasks${query}`: what is glued to the end can be a query
-  }
+  for (const m of src.matchAll(/["'`}](\/[^"'`\s?#\\]*)/g)) urls.add(m[1].replace(/\$\{[^}]*\}?/g, '*'));
   out.urls = [...urls].filter((u) => /^\/[\w*[\]-]*(?:\/[\w.*[\]-]+)*\/?$/.test(u));
   return out;
 }
@@ -81,6 +83,13 @@ function routePattern(file, folder) {
   const parts = file.slice(folder.length + 1).split('/').slice(0, -1).filter((p) => !/^\(.*\)$/.test(p));
   const re = parts.map((p) => (/^\[\[?\.\.\./.test(p) ? '(?:/.*)?' : /^\[/.test(p) ? '/[^/]+' : `/(?:${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')}|\\*)`)).join('');
   return new RegExp(`^${re || '/'}/?$`);
+}
+/** An address that ends in a variable ("/tasks*" for `/tasks${query}`, "/packs/*") can stand for that text alone or for any address that starts with it. */
+function startsLike(url, file, folder) {
+  const start = /^(\/[\w-]+.*?)\*+$/.exec(url)?.[1];
+  if (!start || start.includes('*')) return false;
+  const address = file.slice(folder.length).split('/').slice(0, -1).filter((p) => !/^\(.*\)$/.test(p)).join('/');
+  return address === start || address.startsWith(start.endsWith('/') ? start : `${start}/`);
 }
 
 /**
@@ -116,7 +125,13 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
     return target ? code(join(pkg.dir, target)) : null;
   };
   const known = new Map();
-  /** What <file> uses directly: { imports, named } with `named` the files and folders ("a/b/") its strings name. */
+  const roots = new Set([...packages.values()].map((p) => p.dir).filter(Boolean));
+  /** The folder of the package that <file> is in, with a "/" at the end; null outside every package. */
+  const packageOf = (file) => {
+    for (let d = path.posix.dirname(file); d !== '.'; d = path.posix.dirname(d)) if (roots.has(d)) return `${d}/`;
+    return null;
+  };
+  /** What <file> uses directly: { imports, named, own }: `named` the files and folders ("a/b/") its strings name, `own` those files of its own package. */
   const uses = (file) => {
     if (known.has(file)) return known.get(file);
     const imports = new Set();
@@ -125,10 +140,10 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
     for (const s of m.imports) { const f = fromImport(file, s); if (f) imports.add(f); }
     const above = [];
     for (let d = path.posix.dirname(file); ; d = path.posix.dirname(d)) { above.push(d === '.' ? '' : d); if (d === '.') break; }
-    for (const w of m.words) {
+    for (const w of [...m.words, ...(m.built ?? [])]) {
       const clean = w.replace(/^(?:\.\/)+/, '');
       const named = clean.includes('/') || /\.\w+$/.test(clean);
-      const folder = m.folders && (clean.includes('/') || m.rooted.includes(clean));
+      const folder = m.built?.includes(w) || /(?:^|\/)fixtures?(?:\/|$)/.test(clean) || (m.folders && (clean.includes('/') || m.rooted.includes(clean)));
       for (const base of above) {
         const p = join(base, clean);
         if (p.startsWith('..')) continue;
@@ -138,7 +153,9 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
     }
     imports.delete(file);
     out.delete(file);
-    known.set(file, { imports, named: out });
+    const home = CODE.test(file) ? packageOf(file) : null; // the script lines of a package.json start everything
+    const own = [...out].filter((f) => home && f.startsWith(home) && !f.endsWith('/') && !/(?:\.md|(?:^|\/)(?:package|tsconfig)\.json)$/.test(f));
+    known.set(file, { imports, named: out, own });
     return known.get(file);
   };
   const table = routes.map((r) => ({ ...r, list: [...has].filter((f) => f.startsWith(`${r.folder}/`) && (r.api.test(path.posix.basename(f)) || r.page.test(path.posix.basename(f)))).map((f) => ({ file: f, api: r.api.test(path.posix.basename(f)), re: routePattern(f, r.folder) })) }));
@@ -146,13 +163,13 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
   /** The route files that answer an address; `api` picks the kind. */
   const routeFiles = (url, api) => {
     const key = `${api} ${url}`;
-    if (!answered.has(key)) answered.set(key, table.flatMap((r) => r.list.filter((x) => x.api === api && x.re.test(url)).map((x) => x.file)));
+    if (!answered.has(key)) answered.set(key, table.flatMap((r) => r.list.filter((x) => x.api === api && (x.re.test(url) || startsLike(url, x.file, r.folder))).map((x) => x.file)));
     return answered.get(key);
   };
   /**
    * Every file and folder behind the entries, the entries included: a Map from each to the file that brought it in (null for an
    * entry), so that chain() can say why. `strings(file)`: whether the names in that file's strings count (default: in the
-   * entries only); `folders(file)`: the same for the names of folders. With `apiCalls`, an address that an API route answers
+   * entries only); `folders(file, folder)`: the same for the names of folders. With `apiCalls`, an address that an API route answers
    * adds that route's file: a page that calls /api/x stands on it.
    */
   const behind = (entries, { strings = (f) => entries.includes(f), folders: lists = strings, apiCalls = false } = {}) => {
@@ -162,7 +179,7 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
       const f = queue[i];
       if (f.endsWith('/') || !has.has(f)) continue;
       const u = uses(f);
-      const next = [...u.imports, ...[...u.named].filter((n) => (n.endsWith('/') ? lists(f) : strings(f))), ...(apiCalls ? mention(f).urls.flatMap((url) => routeFiles(url, true)) : [])];
+      const next = [...u.imports, ...[...u.named].filter((n) => (n.endsWith('/') ? lists(f, n) : strings(f))), ...(strings(f) ? [] : u.own), ...(apiCalls ? mention(f).urls.flatMap((url) => routeFiles(url, true)) : [])];
       for (const n of next) if (!seen.has(n)) { seen.set(n, f); queue.push(n); }
     }
     return seen;
