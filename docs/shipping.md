@@ -142,14 +142,9 @@ checks published installation and Doctor separately.
   `ci` workflow stays green. It never runs on feature PRs or pushes to `stage`.
   Setting or deleting it is a repository setting the owner or coordinator changes
   (`gh variable set MACOS_CI --repo Dodd-Zone/dodd --body 1`), not a PR.
-- **Cost.** On this private repo a hosted macOS minute is billed at about 10 Linux
-  minutes against the Actions allowance (about 2,000 a month on the Free plan).
-  Once the repository is public, standard hosted runners, macOS included, are free
-  and this cost no longer applies. Use the job duration from the run for the
-  cost of this baseline. With `MACOS_CI=1` there is one run per release PR
-  push and per push to `main`, plus each manual run.
-  When the allowance runs out GitHub refuses every job, `release.mjs` included
-  ([maintenance.md](maintenance.md), "CI cost and the runner").
+- **Cost.** The repository is public, so standard hosted runners, macOS included, are free
+  ([maintenance.md](maintenance.md), "CI cost and the runner"). With `MACOS_CI=1` there is
+  one run per release PR push and per push to `main`, plus each manual run.
 - **One-off check of a branch without the variable:** a manual run with the `macos`
   input, `gh workflow run ci.yml --repo Dodd-Zone/dodd --ref <branch> -f macos=true`
   (or Actions > ci > Run workflow, tick `macos`). It also runs the full Linux suite on
@@ -346,8 +341,8 @@ follows it.
      config key, a layout rule, a required file);
    - a renamed or removed name keeps working until the minor version after next,
      with fallbacks, so an install can update before it migrates.
-5. **Pull request** into `stage`, the repo's default branch (`gh pr create` and
-   `wt land` target it). CI runs the leak scan with the private denylist, the
+5. **Pull request** into `stage` (`gh pr create --base stage`, since the repo's default
+   branch is `main`; `wt land` targets `stage`). CI runs the leak scan with the private denylist, the
    typecheck and the self-tests the changed paths select, on Node 26
    ([maintenance.md](maintenance.md), "CI cost and the runner"; the full suite on
    Node 24 and 26 runs on the merge train and on `stage`, "Merge train" below); `pr-text.yml` leak-scans the PR's title and body

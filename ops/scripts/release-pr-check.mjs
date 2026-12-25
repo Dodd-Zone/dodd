@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // CI gate for pull requests into main (.github/workflows/release-pr.yml): main
 // takes only the release PR from stage, titled "Release x.y.z", which
-// release.mjs <version> --prepare opens (docs/shipping.md, "Releasing"). main's
-// ruleset does not require this check, so a red run alone does not block a merge
-// (docs/shipping.md, "Releasing", Enforcement).
+// release.mjs <version> --prepare opens (docs/shipping.md, "Releasing"). GitHub
+// branch protection is not available on this repo's plan, so this check and the
+// git guard are the enforcement.
 //
 //   BASE_REF=main HEAD_REF=stage HEAD_REPO=o/r REPO=o/r TITLE="Release 1.2.3" node ops/scripts/release-pr-check.mjs
 //
