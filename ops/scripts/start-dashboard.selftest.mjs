@@ -23,6 +23,9 @@ import { runPnpm } from './lib/pnpm.mjs';
 import { RELEASE_MANIFEST, coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { buildHealthReport, collectHealth } from '../../packages/core-lib/src/service-health.mjs';
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let passed = 0;
 let failed = 0;

@@ -15,6 +15,9 @@ import { flipLink } from './lib/versions.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { classifyPackFolder, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const entry = path.join(root, 'ops', 'scripts', 'dodd.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-action-'));

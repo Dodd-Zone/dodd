@@ -18,6 +18,9 @@ import { buildAgentsMd, flattenImports, readHeader } from './lib/codex-agents-md
 import { inspectInstructionImports } from './lib/instruction-imports.mjs';
 import { FOLDER_NAMES, ORDINARY_PATHS, POWERSHELLS, SCRIPT_FOLDER_NAMES, receivedArgs, runAsCodex, writeArgvStub } from '../../packages/core-lib/src/command-shells.mjs';
 
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
+
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(CORE, 'ops', 'scripts', 'codex-sync.mjs');
 let passed = 0;
