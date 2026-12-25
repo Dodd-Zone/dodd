@@ -62,6 +62,8 @@ if (process.platform !== 'win32' && process.execve && !V8_OPTIONS.every((o) => p
 }
 
 const argv = process.argv.slice(2);
+// Only from inside a core: the copy in the temp folder is never asked for help.
+if (argv.includes('--help') || argv.includes('-h')) { console.log((await import('./lib/command-options.mjs')).commandHelp('update')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
   const i = argv.indexOf(n);

@@ -36,6 +36,8 @@ dodd start --background
 
 **Update now** on System > Versions and updates does the same as `dodd update`. [shipping.md](shipping.md#upgrading) tells what happens inside.
 
+- **A mistyped option or command does nothing:** `dodd` says what it doesn't know, prints the help and ends with exit code 2.
+  `dodd <command> --help` lists a command's options.
 - **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.

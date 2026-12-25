@@ -25,6 +25,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { commandHelp } from './lib/command-options.mjs';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
@@ -67,6 +68,7 @@ const DIST = coreDist(CORE);
 // Only the local bridge health probe needs credentials, not doctor's child commands.
 const bridgeCredentials = takeMcpBridgeCredentials(process.env);
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('doctor')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
   const i = argv.indexOf(n);

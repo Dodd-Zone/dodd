@@ -24,6 +24,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-action-'));
 const ws = path.join(tmp, 'workspace with spaces');
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+// In a process of its own: it changes the folder and the environment it runs in.
+assert.equal(spawnSync(process.execPath, [path.join(root, 'ops/scripts/command-options.selftest.mjs')], { stdio: 'inherit' }).status, 0, 'command-options.selftest.mjs');
 
 function cli(...args) {
   return spawnSync(process.execPath, [entry, ...args], { cwd: tmp, encoding: 'utf8', env: { ...process.env, DODD_HOME: '', DODD_NO_BROWSER: '1' } });

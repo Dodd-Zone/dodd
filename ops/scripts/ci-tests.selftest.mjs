@@ -165,7 +165,7 @@ for (const f of ['ops/scripts/nobody-starts-this.selftest.mjs', 'apps/control-pl
 }
 check('near a page are the specs with its name', nearBy('apps/control-plane/app/tasks/page.tsx').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-review-list.spec.mjs').why['e2e/38-review-list.spec.mjs'] !== undefined);
-for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/pack-trust.selftest.mjs', 'packs.selftest.mjs'], ['ops/scripts/release-packs.selftest.mjs', 'release.selftest.mjs --part 1'], ['packages/ui/src/lists.selftest.ts', '@dodd/ui selftest']]) {
+for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/command-options.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/pack-trust.selftest.mjs', 'packs.selftest.mjs'], ['ops/scripts/release-packs.selftest.mjs', 'release.selftest.mjs --part 1'], ['packages/ui/src/lists.selftest.ts', '@dodd/ui selftest']]) {
   check(`a changed self-test that another one starts runs through it: ${file}`, nearBy(file).run.includes(starter), nearBy(file).run);
 }
 // One more self-test in the package must not push a file's own test out: they all share the package's name ("tasks").
