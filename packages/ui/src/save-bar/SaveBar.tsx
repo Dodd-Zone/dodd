@@ -129,6 +129,8 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     onDiscard?.();
   };
   const tooSoon = usePressGuard(state);
+  /** Enter on Save in the moment in which the conflict comes doesn't keep mine: nobody has seen yet what that is about. */
+  const unseen = usePressGuard(state === 'conflict', bar);
   const press = (then?: () => void) => (e: MouseEvent) => {
     if (tooSoon(e)) return e.preventDefault(); // nor submit the form
     refuseSecondPress(e.nativeEvent);
@@ -166,7 +168,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
           {/* One button through every state, so that it keeps focus. "Keep mine" turns into the button that submits while its press is still on the way: that must not save. */}
           {saves || keeps ? <Button
             key="main" aria-describedby={saves && line ? id : undefined} variant={failed ? 'secondary' : 'primary'} busy={state === 'saving'}
-            {...(saves ? { type: onSave ? 'button' : 'submit', form, onClick: press(onSave) } : { onClick: (e: MouseEvent) => { e.preventDefault(); press(onKeep)(e); } })}
+            {...(saves ? { type: onSave ? 'button' : 'submit', form, onClick: press(onSave) } : { onClick: (e: MouseEvent) => { e.preventDefault(); if (!unseen(e)) press(onKeep)(e); } })}
           >
             {state === 'conflict' ? 'Keep mine' : state === 'error' ? 'Retry' : textOr(saveLabel, 'Save')}
           </Button> : null}

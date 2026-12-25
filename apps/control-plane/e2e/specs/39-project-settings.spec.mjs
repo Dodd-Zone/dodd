@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-settings-")));
@@ -244,7 +244,7 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   assert.match(read(ORBIT), /Words of an agent/);
   const theirs = form(page).locator("pre").getByText("Words of an agent");
   assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
-  await press(page, "Keep mine");
+  await keepMine(bar(page));
   await says(bar(page), /Saving replaces the description “Words of an agent”/);
   assert.deepEqual([await about.inputValue(), await theirs.isVisible()], ["My next words", true], "both stay until one is saved");
   await press(page, "Save changes");

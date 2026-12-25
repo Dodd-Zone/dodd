@@ -588,7 +588,7 @@ const { toasts, show, dismiss } = useToasts();
 ```
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
-to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". After "Keep mine" the host sets `dirty` again; its next save goes over
+to `clean` after a moment. In a conflict the form shows what was changed elsewhere, and the bar offers "Discard mine" and "Keep mine". Enter on Save in the moment in which the conflict comes doesn't count for it. After "Keep mine" the host sets `dirty` again; its next save goes over
 the version that was shown, and the bar says so.
 
 ```tsx
