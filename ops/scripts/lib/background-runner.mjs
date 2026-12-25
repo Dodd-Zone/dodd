@@ -210,6 +210,7 @@ for (;;) {
   // A restart that found the port taken: by another program (exit 2), or by a dashboard that it did not start
   // (exit 0, "already runs"). Neither is a stop in good order.
   const taken = restarts > 0 && result.readyFor === null && !ended() && await listening(Number(port));
+  const holder = !taken ? null : result.code === 0 ? 'a dashboard of this workspace that this background start did not start' : 'another program';
   if (taken && result.code === 0) result.code = 2;
   const exited = `the start exited with ${result.code === 1 && result.signal ? result.signal : result.code}`;
   // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end
@@ -223,7 +224,7 @@ for (;;) {
     const why = await waitForUpdate();
     if (why) await (ended() ? finish : giveUp)(result.code, `${exited} (${why})`);
   }
-  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, taken, restarts, waits });
+  const next = afterExit({ code: result.code, ending: requested, stopped: stopAsked(ws, record.nonce), ready, taken: holder, restarts, waits });
   if (!next.restart && !next.gaveUp) await finish(result.code, next.why === 'the dashboard never came up' ? exited : `${exited} (${next.why})`);
   if (next.gaveUp) await giveUp(result.code, next.why);
   restarts++;

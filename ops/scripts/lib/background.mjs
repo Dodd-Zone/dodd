@@ -60,17 +60,19 @@ export const stopFile = (ws) => path.join(ws, '.dodd', 'run', 'background-stop.j
 export const endedFile = (ws) => path.join(ws, '.dodd', 'run', 'background-ended.json');
 
 /** `dodd stop` has asked the runner with this nonce to end: what ends now is no crash. */
-export const stopAsked = (ws, nonce) => readJson(stopFile(ws))?.nonce === nonce;
+export const stopAsked = (ws, nonce) => [nonce, '*'].includes(readJson(stopFile(ws))?.nonce);
 
 /** A claim file that is there and gives nothing to go by (cut short, not readable): its path, else null. */
 export const claimUnread = (ws) => (fs.existsSync(backgroundFile(ws)) && readJson(backgroundFile(ws))?.kind !== 'dodd-background' ? backgroundFile(ws) : null);
 
 /**
  * Before this workspace's dashboard is ended on purpose: tell its background start, so that it is not taken
- * for a crash. Null when none runs for `port`, or when this command is part of that very start.
+ * for a crash. Null when none runs for `port`, when this command is part of that very start, or when the claim
+ * cannot be read (the note then goes to whichever runner there is).
  * `noted: false`: the note could not be written, so the runner itself has to be ended first.
  */
 export function askBackgroundStop(ws, port) {
+  tellUnread(ws);
   let record = null;
   try {
     record = liveBackground(ws);
@@ -78,6 +80,12 @@ export function askBackgroundStop(ws, port) {
   } catch { return null; /* unproven: nothing is told and nothing ended */ }
   try { writeReceiptAtomic(stopFile(ws), { nonce: record.nonce }); return { record, noted: true }; }
   catch (e) { console.error(`The stop could not be noted for the background start (${e.code ?? 'error'}); it is ended itself.`); return { record, noted: false }; }
+}
+
+/** A claim that cannot be read names no runner: the stop note then speaks to whichever one runs. */
+function tellUnread(ws) {
+  if (!claimUnread(ws)) return;
+  try { writeReceiptAtomic(stopFile(ws), { nonce: '*' }); } catch { /* status names the claim */ }
 }
 
 /** End the runner `record` names, by its proven identity, and its claim. False when it still runs. */
@@ -113,7 +121,7 @@ export function afterExit({ code, ending = false, stopped = false, ready, taken 
   if (code === 0) return { restart: false, why: 'the dashboard was stopped in good order' };
   if (!ready) return { restart: false, why: 'the dashboard never came up' };
   if (restarts >= waits.length) {
-    const what = taken ? `could not start: the port is taken by another program, after ${restarts} restarts` : `crashed again after ${restarts} restarts`;
+    const what = taken ? `could not start: the port is taken by ${taken}, after ${restarts} restarts` : `crashed again after ${restarts} restarts`;
     return { restart: false, gaveUp: true, why: `the dashboard ${what} (last exit ${code}); Dodd stays off` };
   }
   return { restart: true, waitMs: waits[restarts] };
@@ -340,6 +348,7 @@ export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid =
  * whether there is one, and then returns non-zero for "nothing here I could ask".
  */
 export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
+  tellUnread(ws);
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: the strategy's own stop only */ }
   // A runner for another port, waiting to restart say, is not reached from here: never "nothing to stop".

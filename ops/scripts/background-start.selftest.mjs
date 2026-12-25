@@ -274,7 +274,13 @@ setTimeout(() => process.exit(3), 8000);
   try { code = await startBackground({ ws: gone, port: gonePort, strategy: 'standard', command: [], env, timeoutS: 60, stop: async () => 0, start: stand }); }
   finally { Object.assign(console, { log: print, error }); }
   check('a start that ends before its runner has noted it is a failed start', code === 3 && /did not start in the background: the start ended with 3/.test(said.join('\n')) && !/Dodd runs in the background/.test(said.join('\n')), { code, said });
-  check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: true, restarts: 3 }).why));
+  check('a port that stays taken is named, not called a crash', /could not start: the port is taken by another program/.test(afterExit({ code: 2, ready: true, taken: 'another program', restarts: 3 }).why));
+  // A staging copy whose background start runs without a dashboard (here: this process stands in as its runner).
+  const org = path.join(tmp, 'staging org'), copy = path.join(org, 'dev', 'dodd'), idle = await freePort();
+  for (const dir of [path.join(org, 'dodd', 'content'), path.join(org, 'dev', 'dodd-core'), copy]) fs.mkdirSync(dir, { recursive: true });
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: copy, port: idle, strategy: 'staging', runner: processSnapshot().get(process.pid), nonce: 'n', startedAt: new Date().toISOString() })));
+  const refresh = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/staging.mjs'), 'refresh', '--org', org, '--ws', path.join(org, 'dodd'), '--port', String(idle)], { encoding: 'utf8', env, timeout: 60_000, windowsHide: true });
+  check('staging refresh refuses at once while a background start of the copy runs', refresh.status === 1 && /a background start of the staging copy runs/.test(refresh.stderr), refresh);
   check('no crash: a stop, a good end, a signal, a start that never came up',
     [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
 
@@ -845,6 +851,22 @@ async function crash() {
   const asked = askBackgroundStop(a.ws, a.port);
   left = kill();
   check('a dashboard ended after telling the background start stays ended', asked?.noted === true && await runnerGone(a.ws, asked.record) && await gone(left) && !await listening(a.port), logText(a.ws).slice(-800));
+
+  // A damaged claim names no runner: a stop from outside still stays a stop.
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  const seenUp = tree(a.ws), launcher = a.launcher();
+  assert.ok(seenUp.rows.some((x) => x.pid === launcher), 'the process to kill is under the runner of this workspace');
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  askBackgroundStop(a.ws, a.port);
+  const count0 = count(a.ws, 'adapter start, mode');
+  process.kill(launcher, 'SIGKILL');
+  left = startedBy(seenUp, launcher);
+  await gone(left);
+  await sleep(3000);
+  check('a stop with a damaged claim starts nothing again', !await listening(a.port) && count(a.ws, 'adapter start, mode') === count0, logText(a.ws).slice(-800));
+  fs.rmSync(backgroundFile(a.ws), { force: true });
+  await orphans(left);
 
   // A restart that finds another program on the port.
   r = await a.run(['start', '-d'], waits('3000'));

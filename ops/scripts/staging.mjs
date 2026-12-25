@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { askBackgroundStop, endRunner, runnerGone } from './lib/background.mjs';
+import { askBackgroundStop, endRunner, liveBackground, runnerGone } from './lib/background.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
@@ -127,6 +127,10 @@ async function listenerOn(p, record) {
 }
 
 async function requireRefreshSafe() {
+  // Waiting to restart after a crash it holds no port, and would bring the old copy back during the refresh.
+  let background = null;
+  try { background = liveBackground(L.stagingWs); } catch { /* unproven: the port checks below */ }
+  if (background && !await portBusy(background.port)) throw new Error(`a background start of the staging copy runs (runner pid ${background.runner.pid}) although its dashboard does not. Run staging.mjs stop --port ${background.port}, then refresh.`);
   const record = readServing(L.stagingWs);
   const ports = [port];
   if (Number.isInteger(record?.port) && record.port > 0 && record.port <= 65535 && record.port !== PROD_PORT && record.port !== port) ports.push(record.port);
