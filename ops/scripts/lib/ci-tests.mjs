@@ -64,6 +64,19 @@ const ALSO = {
   // It serves the built dashboard and asks its pack pages.
   'scripts/pack-routes.selftest.mjs': (files) => files.filter((f) => f.startsWith(`${APP}/app/packs/`) || f.startsWith(`${APP}/app/api/packs/`)),
 };
+/**
+ * Self-tests that read whole folders of the source, or load a file by a name put together at run time: no graph sees which files.
+ * They always run. To find such a test, compare the files it opens (strace) with behind(). Four more are like that but take 12 to
+ * 53 seconds, so a pull request runs them only when they are near its change, and the merge queue always: `review-history`,
+ * `review-queue-route`, `e2e/fixtures/lab` and `pretool-equivalence`.
+ */
+export const ALWAYS = [
+  'scripts/gates.selftest.mjs', 'scripts/e2e-shard.selftest.mjs', 'scripts/state-outcomes.acceptance.selftest.ts',
+  ...['dashboard-startup', 'feed', 'feed-page', 'frontmatter-safety', 'outside-pictures', 'page-errors', 'page-kit', 'phone-install', 'project-branding', 'proposals-route',
+    'render-safety', 'review-old-addresses', 'round-routes', 'theme'].map((n) => `scripts/${n}.selftest.ts`),
+  '../../plugins/dodd/hooks/installed-claude.selftest.mjs', '../../packages/core-lib/src/pack-contributions.selftest.mjs',
+  '@dodd/jobs pack fire selftest', '@dodd/job-config pack acceptance selftest',
+];
 const BUILD = 'build';
 const NEEDS_BUILD = ['core-only-smoke', 'relocated-build-smoke', 'scripts/pack-routes.selftest.mjs', 'scripts/page-answer-build.selftest.mjs'];
 
@@ -126,7 +139,7 @@ export function listTests({ graph, suites }) {
  * The seconds of browser specs and of self-tests that one changed file brings, the nearest first; a direct user with a like name
  * always. The parts of the browser suite run side by side, three specs at a time, so four minutes of specs take little longer than one.
  */
-const NEAR = { spec: 240, script: 30 };
+const NEAR = { spec: 240, script: 60 };
 /** Self-tests that take 30 seconds or more; the others count as 5. Only the choice uses it: a stale figure changes how many come along. */
 const SLOW = {
   'background-start.selftest.mjs': 288,
@@ -220,6 +233,7 @@ export function affectedTests({ graph, tests, changed, nearest: near = false }) 
   const unknown = files.find((f) => !known.has(f) && ![PROSE, TYPES, OWN_STEP].some((re) => re.test(f)));
   if (unknown) return all(`no test is known to use ${unknown}`);
   for (const [f, list] of users) for (const t of near ? nearest(f, list) : list.map((u) => u.test)) why[t.name] ??= f;
+  for (const t of tests) if (ALWAYS.includes(t.name)) why[t.name] ??= 'always: it reads the source itself';
   // The self-test jobs build the dashboard only for a test that reads the build. A changed page is built by the browser jobs.
   const standing = NEEDS_BUILD.find((name) => why[name]);
   if (standing) why[BUILD] = why[standing];

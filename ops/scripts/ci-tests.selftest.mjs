@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chain, createGraph, mentions, reached } from './lib/affected.mjs';
 import { chosen, runChosen, skipList } from './lib/ci-skip.mjs';
-import { affectedTests, chainTo, listTests, readFrom, repoGraph, runnerSuites } from './lib/ci-tests.mjs';
+import { ALWAYS, affectedTests, chainTo, listTests, readFrom, repoGraph, runnerSuites } from './lib/ci-tests.mjs';
 import { partsWorth, shard } from '../../apps/control-plane/e2e/lib/shard.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -105,6 +105,10 @@ for (const [file, ...names] of [
   ['services/mcp/src/http.ts', '../parity/capabilities.selftest.mjs'],
   ['apps/control-plane/app/styles/dodd-tasks.css', 'scripts/status-tones.selftest.ts'],
 ]) check(`a file that code reads by its name runs the tests of that code: ${file}`, names.every((n) => chooses(file).why[n]), names.filter((n) => !chooses(file).why[n]));
+const notice = 'apps/control-plane/components/review/PausedNotice.tsx';
+for (const n of ALWAYS) check(`${n} reads the source itself, so it always runs`, tests.some((t) => t.name === n) && chooses(notice).run.includes(n) && affectedTests({ graph, tests, changed: [notice], nearest: true }).run.includes(n));
+for (const [spec, file] of [['28-roadmaps-list', 'components/review/ReviewPanel.tsx'], ['29-projects-list', 'app/tasks/page.tsx'], ['33-jobs-list', 'components/activity/Feed.tsx'], ['18-phone-shell', 'components/inbox/InboxList.tsx']]) check(`a page that a spec reaches by a click runs it: ${spec}`, chooses(`apps/control-plane/${file}`).why[`e2e/${spec}.spec.mjs`] !== undefined);
+check('a picture that a self-test measures runs it', !chooses('apps/control-plane/public/icons/icon-192.png').skip.includes('scripts/phone-install.selftest.ts'));
 check('one spec file does not run the others', chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run.filter((n) => n.startsWith('e2e/')).length < 5, chooses('apps/control-plane/e2e/specs/12-inbound.spec.mjs').run);
 check('a fixture that spec files share runs them', chooses('apps/control-plane/e2e/fixtures/tasks.mjs').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('what starts the browser suite runs all of it', specs.every((t) => chooses('ops/scripts/lib/dashboard-harness.mjs').why[t.name]));

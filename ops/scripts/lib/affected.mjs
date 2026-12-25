@@ -55,6 +55,9 @@ export function mentions(file, text) {
   out.words = [...words].filter((w) => w.length > 1 && w.length < 200 && /^[\w@./()[\]-]+$/.test(w) && !/^[./]+$/.test(w));
   const urls = new Set();
   for (const m of src.matchAll(/["'`}](\/[^"'`\s?#\\]*)/g)) urls.add(m[1].replace(/\$\{[^}]*\}?/g, '*'));
+  // The page that a click leads to: waitForURL("**/review?item=*"), or page.url() held against /\/activity\?type=job$/.
+  for (const m of src.matchAll(/["'`]\*\*(\/[^"'`\s?#\\*]+)/g)) urls.add(m[1]);
+  for (const m of src.matchAll(/(?:waitForURL\(|page\.url\(\),\s*)\/\^?((?:\\\/[\w-]+)+)/g)) urls.add(m[1].replaceAll('\\', ''));
   out.urls = [...urls].filter((u) => /^\/[\w*[\]-]*(?:\/[\w.*[\]-]+)*\/?$/.test(u));
   return out;
 }
