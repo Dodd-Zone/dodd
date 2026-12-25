@@ -70,7 +70,7 @@ test("each reason has its words and what to do", () => {
   assert.equal(cantWrite("The task's file", Object.assign(new Error("no"), { code: "EACCES", path: "/x/.dodd/tasks/ids/T-0003" })), state.replace("now.", "now, because Dodd isn't allowed to write there."));
   assert.ok(cantWrite("The task's file", Object.assign(new Error("no"), { code: "EACCES", path: "/x/.dodd/y/content/tasks/a.md" })).endsWith(folder));
   assert.equal(writeError("The list of ideas", Object.assign(new Error("Queue is locked: /x/.dodd/proposals/queue.json.lock; retry"), { code: "QUEUE_LOCKED" })),
-    "The list of ideas can't be written now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to.");
+    "The list of ideas can't be written now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to, and that no interrupted change left .dodd/proposals/queue.json.lock there.");
   assert.deepEqual([whyLeft("in use by another program (EBUSY)", "Try again."), whyLeft("content/tasks/a.md is not the file of the id it names; correct it by hand", "Try again.")],
     ["in use by another program. Try again.", "content/tasks/a.md is not the file of the id it names; correct it by hand."]);
 });
@@ -121,10 +121,11 @@ test("a task made from a note, a session or an idea that can't be written says s
   put("content/tasks/T-0001-there.md", task(1));
   put("content/inbox/b-note.md", "---\nkind: braindump\n---\nAnother note.\n");
   put(queue, JSON.stringify({ version: 1, seen: {}, backfilled: null, items: ["p-one", "p-two"].map((cid) => ({ cid, status: "pending", draft: { title: "Cache the brief", summary: "It is rebuilt on every call.", layer: "core" }, source: { path: "missions/general/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" }, mentions: [] })) }));
-  const [triage, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
+  const [triage, archive, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/inbox/archive/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
   const said = async (res: Response) => [res.status, (await res.json()).error];
   const req = (body: unknown) => new Request("http://localhost:38472/api/x", { method: "POST", headers: { host: "localhost:38472", origin: "http://localhost:38472" }, body: JSON.stringify(body) });
   const note = async (body: object) => said(await triage.POST(req({ noteId: "inbox/b-note.md", ...body })));
+  const away = async () => said(await archive.POST(req({ noteId: "inbox/b-note.md", reason: "Done" })));
   const from = async (body: object) => said(await track.POST(req(body), { params: Promise.resolve({ id: session }) }));
   const idea = async (action: string, cid = "p-one") => said(await proposals.POST(req({ action, cid, note: "No." })));
   const files = () => ["content/tasks", "content/inbox"].flatMap((dir) => fs.readdirSync(at(dir), { recursive: true }).map(String)).filter((name) => /\.\w+$/.test(name)).sort();
@@ -133,10 +134,10 @@ test("a task made from a note, a session or an idea that can't be written says s
   const inDodd = "now, because Dodd isn't allowed to write there. Check that the folder .dodd and what is in it can be written to, then try again.";
   const why = "now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again.";
   assert.deepEqual(await refused("EACCES", async () => ({
-    note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }),
+    note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }), button: await away(),
     session: await from({ action: "create", title: "New" }), linked: await from({ action: "link", taskId: "T-0001" }), idea: await idea("task"),
   })), {
-    note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`],
+    note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`], button: [500, `The note's file can't be archived ${why}`],
     session: [500, `The task's file can't be written ${why}`], linked: [500, `The task's file can't be written ${why}`], idea: [500, `The task's file can't be written ${why}`],
   });
   // What stands in .dodd: the list of ideas, and which sessions are put aside.
@@ -153,9 +154,9 @@ test("a task made from a note, a session or an idea that can't be written says s
   }) as typeof fs.readFileSync;
   syncBuiltinESMExports();
   try {
-    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" })], [
+    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" }), await away()], [
       [500, "The list of ideas can't be read: the system says EACCES. Check .dodd/proposals/queue.json, then try again."],
-      ...Array(2).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
+      ...Array(3).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
     ]);
   } finally {
     fs.readFileSync = readFileSync;
@@ -172,6 +173,11 @@ test("a task made from a note, a session or an idea that can't be written says s
   assert.ok(status === 500 && made, words);
   const again = await (await proposals.POST(req({ action: "task", cid: "p-one" }))).json();
   assert.deepEqual([again.status, again.outcome.ref, files().filter((name) => name.includes("cache-the-brief")).length], ["task", made, 1]);
+  // Two ideas whose long names differ only at the end are two tasks.
+  const list = JSON.parse(fs.readFileSync(at(queue), "utf8")), long = `p-${"x".repeat(220)}`;
+  put(queue, JSON.stringify({ ...list, items: [...list.items, ...["1", "2"].map((end) => ({ ...list.items[1], cid: long + end, draft: { ...list.items[1].draft, title: `Long ${end}` } }))] }));
+  for (const end of ["1", "2"]) assert.equal((await idea("task", long + end))[0], 200);
+  assert.equal(files().filter((name) => /long-[12]/.test(name)).length, 2);
   // The other ways work the second time, too.
   assert.equal((await note({ tasks: [{ title: "From the note" }] }))[0], 200);
   assert.equal((await from({ action: "create", title: "From the session" }))[0], 200);

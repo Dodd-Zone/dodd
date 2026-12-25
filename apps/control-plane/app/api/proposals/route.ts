@@ -23,6 +23,7 @@
 // docs/shipping.md, "Ideas from sessions".
 
 import { proposalDecided, recordingDecision } from "@/lib/review-record";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { assertShown, issueDigest, markProposalDone, mergeProposal, proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, rejectProposal, unansweredPosting } from "@dodd/lessons";
 import { parseSessionPath } from "@dodd/lessons/session-roots";
@@ -118,7 +119,7 @@ async function decide(req: Request) {
           // Made in the queue's lock, from the idea as it is stored then: one task, with the text that was checked.
           const decided = proposalToTask(WORKSPACE_ROOT, cid, (item) => {
             // Made by a try that could not write the list: no second one.
-            const source = `proposal:${cid}`.slice(0, 200);
+            const whole = `proposal:${cid}`, source = whole.length <= 200 ? whole : `proposal:${createHash("sha256").update(cid).digest("hex")}`;
             made = taskStore().list().find((task) => task.source === source)?.id;
             if (made) return made;
             // The task's project: the session's mission, else "dodd" (an idea from outside a

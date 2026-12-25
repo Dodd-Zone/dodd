@@ -64,7 +64,10 @@ const TO_DO: Record<string, string> = { EACCES: CHECK_FOLDER, EPERM: "Close what
 /** Why a file could not be written, and what to do, for the page. The whole message goes into the log. `done`: "moved to the trash". */
 export function cantWrite(what: string, err: unknown, done = "written"): string {
   // Also where Dodd may not write beside the queue: its lock waits for that to pass (packages/lessons/src/queue-state.mjs).
-  if (inTurn(err)) return `${what} can't be ${done} now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to.`;
+  if (inTurn(err)) {
+    const lock = /\.dodd[\\/][^;]*\.lock/.exec((err as Error).message)?.[0].replaceAll("\\", "/");
+    return `${what} can't be ${done} now, because another change is being written or one was interrupted. Try again in a moment. If it stays so, check that the folder .dodd and what is in it can be written to${lock ? `, and that no interrupted change left ${lock} there` : ""}.`;
+  }
   const code = ofSystem(err) ? codeOf(err)! : "";
   const why = Object.hasOwn(STOPPED, code) ? `, because ${STOPPED[code]}` : "";
   const todo = TO_DO[code] ?? "Try again.";
