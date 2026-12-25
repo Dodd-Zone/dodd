@@ -90,7 +90,7 @@ await check("every element builds from realistic markup, and author strings stay
   assert.equal(doc.querySelector("dodd-widget .dk-pill").textContent, "OK");
   const revoked = doc.querySelectorAll("dodd-widget")[1];
   assert.match(revoked.textContent, /Access revoked/);
-  assert.equal(revoked.querySelector(".dk-widget-value"), null, "a revoked widget shows no value");
+  assert.ok(revoked.querySelector(".dk-widget-value") === null, "a revoked widget shows no value");
 });
 
 await check("a status says a word: the report's own, else the kit's, never the name of the tone", async () => {
@@ -178,14 +178,14 @@ await check("tabs: one panel shown, roving focus, arrow keys, Home and End", asy
   tabs[1].focus();
   const press = (key) => doc.activeElement.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true }));
   press("ArrowRight");
-  assert.equal(doc.activeElement, tabs[2]);
+  assert.ok(doc.activeElement === tabs[2], "the focus moved to the third tab");
   assert.equal(tabs[2].getAttribute("aria-selected"), "true");
   press("ArrowRight");
-  assert.equal(doc.activeElement, tabs[0], "wraps");
+  assert.ok(doc.activeElement === tabs[0], "wraps");
   press("End");
-  assert.equal(doc.activeElement, tabs[2]);
+  assert.ok(doc.activeElement === tabs[2], "the focus went back to the third tab");
   press("Home");
-  assert.equal(doc.activeElement, tabs[0]);
+  assert.ok(doc.activeElement === tabs[0], "the focus is on the first tab");
   assert.equal(doc.querySelectorAll("[role=tabpanel]:not([hidden])").length, 1);
 });
 
@@ -195,7 +195,7 @@ await check("links: [[target|label]] and data-dodd-link post navigate; unsafe ta
   assert.deepEqual(links.map((a) => a.textContent), ["Renew library card", "/missions"]);
   assert.match(doc.querySelector("#links").textContent, /\[\[javascript:alert\(1\)\]\]/, "a javascript: target is left as text");
   assert.match(doc.querySelector("#links").textContent, /\[\[\/\/evil\.test\/x\]\]/, "a protocol-relative target is left as text");
-  assert.equal(doc.querySelector("#links code a"), null, "code is not linked");
+  assert.ok(doc.querySelector("#links code a") === null, "code is not linked");
   assert.equal(messages[0].type, "ready");
   links[0].click();
   doc.querySelector("#raw").click();

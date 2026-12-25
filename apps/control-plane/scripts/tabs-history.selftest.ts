@@ -116,7 +116,7 @@ test("a project: three tabs and a number card, and one Back leads to the page be
   const app = await browser(["/projects", "/projects/ATLAS"], await project());
   for (const name of ["Tasks", "Missions", "Overview", "Overdue"]) {
     await app.press(name);
-    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays`);
+    assert.ok(document.activeElement === app.link(name), `${name}: the focus stays`);
   }
   assert.deepEqual(app.went, ["replace /projects/ATLAS?tab=tasks", "replace /projects/ATLAS?tab=missions", "replace /projects/ATLAS?tab=overview", "replace /projects/ATLAS?tab=tasks&due=overdue"], "and nothing scrolls");
   assert.deepEqual(app.urls(), ["/projects", "/projects/ATLAS?tab=tasks&due=overdue"]);
@@ -152,7 +152,7 @@ test("a pack's pages: one Back leads to the page before, and a filter is an entr
   const pack = await browser(["/projects", "/packs/demo/board"], (at) => h(PackPage, { key: at.pathname, around: { ...pages.find((p) => p.href === at.pathname)!, description: null, pack: { id: "demo", label: "Demo" }, pages }, view, query: {} }));
   for (const name of ["Page list", "Page more"]) {
     await pack.press(name);
-    assert.equal(document.activeElement, pack.link(name), `${name}: the focus stays, though the page is a new one`);
+    assert.ok(document.activeElement === pack.link(name), `${name}: the focus stays, though the page is a new one`);
   }
   assert.deepEqual(pack.urls(), ["/projects", "/packs/demo/more"]);
   await close!();
@@ -212,10 +212,12 @@ test("typed text: a press on a tab asks first, and only a yes changes the tab", 
   await app.press("Tasks");
   assert.match(dialog()?.textContent ?? "", /Not saved: description/);
   await answer("Keep editing");
-  assert.deepEqual([dialog(), app.went], [null, []]);
+  assert.ok(dialog() === null, "the question is closed");
+  assert.deepEqual(app.went, []);
   await app.press("Tasks");
   await answer("Discard changes");
-  assert.deepEqual([dialog(), app.urls()], [null, ["/projects", "/projects/ATLAS?tab=tasks"]]);
+  assert.ok(dialog() === null, "the question is closed");
+  assert.deepEqual(app.urls(), ["/projects", "/projects/ATLAS?tab=tasks"]);
 });
 
 test("typed text of one record: a row of another list beside it asks nothing, one of its own list does", async () => {
@@ -298,7 +300,7 @@ for (const [what, start, tabs, first, second] of [
   for (const name of [second, first]) {
     await app.press(name);
     assert.deepEqual([limit(), keptPlaces()], [50, []], name);
-    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays on the tab`);
+    assert.ok(document.activeElement === app.link(name), `${name}: the focus stays on the tab`);
   }
 });
 
@@ -327,5 +329,6 @@ test("a list that was still being read when its tab was left keeps nothing for t
   assert.deepEqual(keptPlaces(), []);
   state.ready = true;
   await app.press("Tasks");
-  assert.deepEqual([app.place.scrollTop, document.activeElement], [0, app.link("Tasks")]);
+  assert.equal(app.place.scrollTop, 0);
+  assert.ok(document.activeElement === app.link("Tasks"), "the focus is on the Tasks tab");
 });

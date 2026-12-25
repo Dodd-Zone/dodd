@@ -136,7 +136,7 @@ test("a record that is not there is said by the panel's status line", async () =
   await draw("loading", "T-0009");
   const first = line();
   await draw("missing", "T-0009");
-  assert.equal(line(), first, "the line was there before its words");
+  assert.ok(line() === first, "the line was there before its words");
   assert.equal(line().textContent, "Record not found");
   assert.equal(panel.place.textContent!.split("No task called “T-0009”.").length - 1, 1, "the sentence of the notice stands once");
   await draw("loading", "T-0010");
@@ -167,11 +167,12 @@ test("a list drawn another way, such as the board, says how many were found, and
   const count = () => board.place.querySelector('.dodd-toolbar [data-part="count"]');
   await board.draw(h(ListPage, { ...list, fields: { q }, draw: () => h("div", null, "board") } as never));
   assert.equal(live(), "2 of 2 shown");
-  assert.equal(count(), null);
+  assert.ok(count() === null, "no count is drawn");
   await board.draw(h(ListPage, { ...list, fields: { q } } as never));
   assert.ok(count(), "a list that can be narrowed draws it");
   await board.draw(h(ListPage, { ...list, fields: {} } as never));
-  assert.deepEqual([live(), count()], ["", null], "nothing narrows it, so there is no \"2 of 2\"");
+  assert.equal(live(), "");
+  assert.ok(count() === null, "nothing narrows it, so there is no \"2 of 2\"");
 });
 
 const step = (title: string, more: object = {}) => ({ tie: `s:${title}`, title, status: "doing", ready: false, unproven: false, waitsOn: [], prs: [], links: [], files: [], ...more });
@@ -192,7 +193,7 @@ async function roadmap(address = "/roadmaps/year") {
 test("a roadmap's page says how many steps were found", async () => {
   const at = await roadmap("/roadmaps/year?q=notes");
   assert.equal(at.place.querySelector('.dodd-toolbar > [data-part="live"]')!.textContent, "1 of 3 shown");
-  assert.equal(at.place.querySelector('.dodd-toolbar [data-part="count"]'), null);
+  assert.ok(at.place.querySelector('.dodd-toolbar [data-part="count"]') === null, "the toolbar has no count");
 });
 
 // 10: saved, marked and checked.
@@ -454,7 +455,7 @@ test("a dialog that closes over an alert gives the focus back by itself", async 
   await draw(true);
   await press(button("Retry"));
   await draw(false);
-  assert.equal(focused(), null);
+  assert.ok(focused() === null, "nothing has the focus");
 });
 
 // 12: single keys and dialogs.
@@ -544,7 +545,7 @@ test("where the focus was on the open row, the row that takes it is the next one
     await at.draw(await listOf(rows, record));
     await act(() => link(id).focus());
     await at.draw(await listOf(rows.filter((one) => one !== id), record));
-    assert.equal(focused(), link(next), `the focus after ${id} left`);
+    assert.ok(focused() === link(next), `the focus after ${id} left`);
     // The same row takes the focus again when the reader comes back from another window; from another row they go on from there.
     await act(() => { link(next).blur(); link(next).focus(); if (moved) link("c").focus(); });
     await key(focused()!, pressed);
@@ -630,9 +631,9 @@ test("in a list whose rows lead to pages of their own, j and k move the focus an
   assert.equal(focused()!.textContent, "y", "the list with the focus moves, not the one above it");
   await key(focused()!, "/");
   const search = at.place.querySelector<HTMLInputElement>("input[type='search']")!;
-  assert.equal(focused(), search);
+  assert.ok(focused() === search, "the focus is in the search field");
   await key(search, "j");
-  assert.equal(focused(), search, "in a field it is a letter");
+  assert.ok(focused() === search, "in a field it is a letter");
 });
 
 test("the switch turns j, k and / off, and the arrow keys stay", async () => {
@@ -644,7 +645,7 @@ test("the switch turns j, k and / off, and the arrow keys stay", async () => {
   try {
     for (const one of ["j", "/"]) {
       await key(document.body, one);
-      assert.equal(focused(), null, one);
+      assert.ok(focused() === null, one);
     }
     await act(() => at.place.querySelector<HTMLElement>("a")!.focus());
     await key(focused()!, "ArrowDown");
@@ -774,7 +775,7 @@ test("the phone's More says that the page is one of its own, and what each numbe
 
 test("the panel draws eight tasks, and a link says where all of them are", async () => {
   await missionPanel(10);
-  assert.equal(button("Show all"), undefined, "no button that goes away under the focus");
+  assert.ok(button("Show all") === undefined, "no button that goes away under the focus");
   assert.match(document.querySelector('a[href="/missions/payouts#tasks"]')?.textContent ?? "nothing", /^All 10 on the mission page/);
 });
 
@@ -822,7 +823,8 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
     await back();
     assert.deepEqual([lists(), Boolean(sheet())], [0, true], "the options");
     await back();
-    assert.deepEqual([sheet(), watchers.length], [null, 0], "the sheet");
+    assert.ok(sheet() === null, "the sheet is closed");
+    assert.equal(watchers.length, 0, "the sheet");
     const beside = await open();
     await beside.draw(h(Sheet, { overlay: false }));
     assert.equal(watchers.length, 0, "beside the page there is nothing for Back to close");
@@ -853,5 +855,5 @@ test("the list of shortcuts: the words beside the switch turn it, and a step in 
   await act(() => [...document.querySelectorAll<HTMLElement>("#shortcuts label")].find((one) => one.textContent === "Single-key shortcuts")?.click());
   assert.equal(turned().checked, false);
   await act(() => { page.history.replaceState(null, "", "/tasks?task=T-1"); page.dispatchEvent(new page.PopStateEvent("popstate")); });
-  assert.equal(document.getElementById("shortcuts"), null);
+  assert.ok(document.getElementById("shortcuts") === null, "the list of shortcuts is closed");
 });
