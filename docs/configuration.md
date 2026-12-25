@@ -131,7 +131,7 @@ request.
 - A name that doesn't exist takes the job off the schedule, and its row says why. An offset such as `UTC+4` is not
   a name: write the place, `Asia/Dubai`.
 
-**`scheduler.paused`**: `true` stops every scheduled fire.
+**`scheduler.paused`**: `true` stops every scheduled fire, and the renewing of project pages every so many minutes.
 - Each skipped fire is recorded with the reason.
 - **Run now** still works.
 - Resuming does not run what the pause skipped.

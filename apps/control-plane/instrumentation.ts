@@ -124,7 +124,10 @@ export async function register(): Promise<void> {
       start: async (signal) => {
         const { startScheduler } = await import("@dodd/jobs");
         const { definitionProblem } = await import("@/lib/format/invalid-file");
-        return startScheduler({ signal, drainMs: 0, leaseOwned: true, describe: definitionProblem });
+        const { ROOT } = await import("@/lib/config");
+        const { renewDuePages } = await import("@dodd/project-context/page-renew");
+        const also = (ends: AbortSignal, log: (line: string) => void) => renewDuePages({ workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT, signal: ends, log });
+        return startScheduler({ signal, drainMs: 0, leaseOwned: true, describe: definitionProblem, also });
       },
     });
     g.__doddSchedulerStop = () => void controller.stop();

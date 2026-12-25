@@ -289,6 +289,8 @@ same state as `scheduler`. Neither one exposes paths or lease ids.
 - Every 15 minutes it sweeps for a fire that never happened: a period with no
   run row at all. A failed run is not retried by the sweep; that waits for the
   next start.
+- Beside the jobs, every 30 seconds, it renews the project pages that are due ([project-hub.md](project-hub.md#pages-that-dodd-renews)). They are no jobs: they
+  don't wait for a running job, have no run row, and stand still while the jobs are paused.
 - One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid, stale after 60
   minutes). A cron fire and Run now cannot double-run.
 - There are no automatic retries. After three failures in a row the brief (`dodd_brief`) names the job

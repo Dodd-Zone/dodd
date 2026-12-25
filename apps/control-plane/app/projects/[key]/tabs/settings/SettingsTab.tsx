@@ -16,6 +16,7 @@ import { AppAccess } from "./AppAccess";
 import { draftOf, NAMES, refusalOf, saveOf, shownAs, STATUS, typedFor, untouched, type Draft } from "./form";
 import { Folders } from "./Folders";
 import { LogoField } from "./LogoField";
+import { OwnPages } from "./OwnPages";
 import { Places } from "./Places";
 import { RemoveProject } from "./RemoveProject";
 import { ToAnchor } from "./ToAnchor";
@@ -29,7 +30,7 @@ const EFFECT: Record<string, string> = {
 };
 
 export function SettingsTab({ project, view }: { project: TabProject; view: PageView<SettingsView> }) {
-  const { hint, first, widgets, unused, access, removal } = view;
+  const { hint, first, widgets, unused, access, pages, removal } = view;
   const [form, setForm] = useNewest(view.form);
   const [wrong, setWrong] = useState<Partial<Draft>>({});
   const url = `/api/projects/${encodeURIComponent(project.key)}/settings`;
@@ -127,6 +128,12 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
         ) : null}
 
         {file ? <Places project={project} form={form} onSaved={setForm} /> : <Folders project={project} folders={form.folders ?? []} onSaved={setForm} />}
+        {pages.length ? (
+          <section id="pj-pages" className="dodd-pj-access dodd-focus" aria-label="Own pages" tabIndex={-1}>
+            <OwnPages project={project} pages={pages} />
+            <ToAnchor id="pj-pages" />
+          </section>
+        ) : null}
         {access ? (
           <section id="pj-access" className="dodd-pj-access dodd-focus" aria-label="App access" tabIndex={-1}>
             <AppAccess project={project} access={access} />

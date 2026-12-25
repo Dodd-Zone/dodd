@@ -188,6 +188,8 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings [data-part='pj-access-list'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-settings [data-part='what'] { display: grid; flex: 1 1 260px; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
 .dodd-project-settings [data-part='what'] > span:not([data-part]) { color: var(--dodd-color-text-secondary); }
+.dodd-project-settings [data-part='minutes'] { display: flex; gap: var(--dodd-space-sm); }
+.dodd-project-settings [data-part='minutes'] > .dodd-input { width: 96px; }
 
 /* ---- Context: the sources beside what the project is; one column under 1000px. An open source stands beside both. ---- */
 .dodd-project-context [data-part='columns'] { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
@@ -236,6 +238,11 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 
 /* ---- A report or app of the project in its frame (ProjectDocument.tsx, frame 0064) ---- */
 .dodd-project-document { display: grid; align-content: start; overflow-anchor: none; min-width: 0; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+/* Over a page that Dodd makes anew: when that was, with Refresh beside it, and what went wrong. */
+.dodd-page-renewal { display: grid; gap: var(--dodd-space-sm); min-width: 0; margin-bottom: var(--dodd-space-md); }
+.dodd-page-renewal > * { min-width: 0; margin: 0; }
+.dodd-page-renewal > [data-part='line'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); min-height: var(--dodd-size-control); }
+.dodd-page-renewal > [data-part='line'] > p { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 /* What it is, with Reload beside the first line; a fold under that is a strip from edge to edge. */
 .dodd-project-document > [data-part='about'] { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: var(--dodd-space-xs) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-document > [data-part='about'] > .dodd-button { grid-row: 1; grid-column: 2; }

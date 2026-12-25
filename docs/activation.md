@@ -1,8 +1,9 @@
 # Protected activation
 
-Dodd supplies three kinds of workspace code only at the revision the owner approved on this
+Dodd supplies four kinds of workspace code only at the revision the owner approved on this
 machine: workspace skills (`.claude/skills/<name>`, `.agents/skills/<name>`), the check commands
-the Stop hook runs for a project repo, and a project's trusted app. The working files are the
+the Stop hook runs for a project repo, a project's trusted app, and the scripts that make a
+project's own pages. The working files are the
 proposal; an edit by any tool waits in Review and the approved revision stays in effect.
 
 Lessons keep their own approval (`.dodd/lessons/activations.json`, [lessons.md](lessons.md)).
@@ -23,8 +24,8 @@ never tracked:
 ```
 
 A **group** is the unit of approval: a skill folder (`skill:claude/<name>`,
-`skill:agents/<name>`), a project repo's check commands (`check:<PROJECT>/<repo>`) or a project
-app (`view:<PROJECT>/app`). Its digest is the SHA-256 of the canonical JSON of its key, kind and
+`skill:agents/<name>`), a project repo's check commands (`check:<PROJECT>/<repo>`), a project
+app (`view:<PROJECT>/app`) or the script of a project's page (`view:<PROJECT>/page/<id>`). Its digest is the SHA-256 of the canonical JSON of its key, kind and
 members (path, SHA-256 of the raw bytes, size), or of its command list. Line endings are not
 normalised: the bytes are what runs.
 
@@ -33,6 +34,10 @@ has a top-level `key: <PROJECT>` line. An app folder that is a link is held (`ou
 two folders with the same key hold both (`duplicate-key`): neither is a group. `approvedView(ws,
 project)` reads an app's approved revision from `objects/` only; a working change waits in Review
 while the approved revision keeps serving ([project-hub.md](project-hub.md)).
+
+The script of a page (`renew` in `ui.nav[]`, [project-hub.md](project-hub.md#pages-that-dodd-renews)) is a group with the script, the `files` named with it and
+`how-it-starts.json`, which is no file on disk: Dodd makes it from the entry, so another argument or another page to write waits, too. This group has no earlier revision
+that goes on: while a change waits, the script doesn't run. Its kind is `view`; a Dodd from before it keeps the group in `state.json` and runs nothing of it.
 
 **Limits.** A group with a link anywhere, a member that is not UTF-8, a member over 64 KiB, more
 than 50 members, more than 512 KiB in total, two paths equal ignoring case, or a bad or Windows-
@@ -67,7 +72,7 @@ Only the dashboard approves, on an owner click; there is no CLI, MCP or pack pat
   approved as its working bytes. Git's status cache is not used, so an edit hidden with
   `assume-unchanged` or `skip-worktree` still waits.
   Without git the current files are approved. Checks are approved as last observed; app code
-  never is. `expected` must be exactly the set on disk.
+  and the script of a page never are. `expected` must be exactly the set on disk.
 - `requestRestore(ws, { group, toRevision })` records a request (anyone local) for a kept,
   earlier revision of an approved group (else `not-found` or `unavailable`); it approves nothing. `approveRestore(...)` makes a new revision with the target's members. The working files
   are not touched. The last 10 revisions are kept; an older one, or one whose objects are gone, is

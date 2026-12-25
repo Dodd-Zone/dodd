@@ -270,6 +270,9 @@ export interface SchedulerOptions extends JobsServiceOptions {
   /** Says why a job or module is not loaded, for the log. The dashboard and the launcher's scheduler pass the words of System > Jobs
    *  (lib/format/invalid-file.ts); `jobs start` has the place only. */
   describe?: (problem: { job: string; message: string }) => { job: string; words: string };
+  /** Starts at each look at the schedules (SCHEDULE_SYNC_MS), one at a time and beside the runs of the jobs, not while the jobs are paused: the
+   *  project pages that are due. Its signal ends it when the scheduler stops. */
+  also?: (signal: AbortSignal, log: (line: string) => void) => Promise<void>;
   /** Test seam: replaces node-cron's schedule(). */
   cronSchedule?: CronSchedule;
 }
@@ -287,7 +290,7 @@ function cancelled(): Error {
 }
 
 export async function startScheduler(opts: SchedulerOptions = {}): Promise<SchedulerHandle> {
-  const { signal, drainMs, cronSchedule, leaseOwned, describe = placeOnly, ...serviceOpts } = opts;
+  const { signal, drainMs, cronSchedule, leaseOwned, describe = placeOnly, also, ...serviceOpts } = opts;
   const schedule: CronSchedule = cronSchedule ?? ((expr, fn, o) => cron.schedule(expr, fn, o));
   if (signal?.aborted) throw cancelled();
   const svc = openJobsService(serviceOpts);
@@ -305,9 +308,18 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
   let sweep: ReturnType<typeof setInterval> | undefined;
   let closed = false;
 
+  let beside: { abort: AbortController; done: Promise<void> } | null = null;
+  function startBeside(): void {
+    if (!also || beside || schedulerPaused(svc)) return;
+    const abort = new AbortController();
+    const done = also(abort.signal, log).catch((e) => log(`beside the jobs: failed — ${(e as Error).message}`)).finally(() => { beside = null; });
+    beside = { abort, done };
+  }
+
   /** Stop accepting work: no cron task, timer or queued run dispatches after this. */
   function halt(): void {
     accepting = false;
+    beside?.abort.abort();
     clearInterval(sweep);
     clearInterval(sync);
     for (const r of registered.values()) {
@@ -356,6 +368,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // while we still hold the lease's SQLite lock. Leave release to the OS so
     // a contender cannot enter while synchronous exit handlers are still running.
     accepting = false;
+    beside?.abort.abort();
     active?.abort.abort();
     try {
       if (active?.id !== undefined) svc.store.interruptScheduledRun(active.id);
@@ -384,6 +397,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         log(`run failed while stopping — ${(e as Error).message}`);
       } finally {
         clearTimeout(timer);
+        await beside?.done;
         closeStore();
       }
     })();
@@ -520,6 +534,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // invalid is unregistered rather than left on its old time.
     sync = setInterval(() => {
       if (!canDispatch()) return;
+      startBeside();
       let jobs;
       try {
         jobs = ownedJobs(effectiveJobs(svc));

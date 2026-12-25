@@ -89,6 +89,8 @@ export const STATE_LAYOUT = Object.freeze([
   E("content-moves/", "core", "durable", "private", "optional", false, "Before-images from the content mover; a rollback source."),
   E("backups/", "core", "durable", "private", "optional", false, "Maintenance snapshots of queues."),
 
+  E("pages/", "core", "rebuildable", "private", "never", false, "The last run of each project page that Dodd renews (docs/project-hub.md), and the page as it was while a run is under way. The next run writes them again."),
+
   // Session and coordination state.
   E("sessions/dismissed/", "core", "durable", "local", "required", true, "Sessions the user dismissed; without it they return as untracked."),
   E("sessions/", "core", "durable", "private", "optional", false, "Per-session checkpoint.md and facts.jsonl. Local evidence: never tracked. The folder is optional as a whole; sessions/dismissed/ is required."),

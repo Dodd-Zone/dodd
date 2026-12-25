@@ -302,7 +302,9 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   try {
     process.env.DODD_HOME = ws;
     delete process.env.JARVIS_HOME;
-    handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: (_expr, _fn, opts) => (zones.push(opts.timezone), { stop() {} }) });
+    const beside: { signal: AbortSignal; end: () => void }[] = [];
+    let besideOver = false;
+    handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: (_expr, _fn, opts) => (zones.push(opts.timezone), { stop() {} }), also: (signal) => new Promise<void>((end) => beside.push({ signal, end })).then(() => { besideOver = true; }) });
     check("scheduler boot clears a run lock whose pid was reused by a later process", handle.svc.lockPath === reusedLock && !existsSync(reusedLock), `${handle.svc.lockPath === reusedLock} ${existsSync(reusedLock)}`);
     const actualCfg = handle.svc.jobs[0];
     check("actual scheduler startup refreshes a handled job's stale due metadata", handle.svc.errors.length === 0 && handle.svc.jobs.length === 1 && handle.svc.store.getJobState(cfg.name)?.nextDueAt === nextFireIso(actualCfg));
@@ -311,6 +313,16 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     syncSchedules?.();
     syncSchedules?.();
     check("a running scheduler registers a job again, once, when only its zone changed", JSON.stringify(zones) === '["Asia/Yerevan","Europe/London"]', JSON.stringify(zones));
+    check("what runs beside the jobs starts with a look at the schedules, one at a time", beside.length === 1, String(beside.length));
+    beside[0]?.end();
+    await new Promise((r) => setTimeout(r, 0));
+    writeFileSync(join(ws, "dodd.config.yaml"), `scheduler:\n  paused: true\njobs:\n  ${cfg.name}:\n    timezone: Europe/London\n`);
+    syncSchedules?.();
+    check("...not while the jobs are paused", beside.length === 1, String(beside.length));
+    writeFileSync(join(ws, "dodd.config.yaml"), `jobs:\n  ${cfg.name}:\n    timezone: Europe/London\n`);
+    syncSchedules?.();
+    check("...and again once the one before it is over", beside.length === 2, String(beside.length));
+    besideOver = false;
     check("...and starts no run for it", handle.svc.store.recentRuns(cfg.name, 100).filter((r) => r.status !== "skipped").length === 1);
 
     // A page opens its own service later than the scheduler, after an edit: it has read the new definition, the scheduler hasn't.
@@ -326,7 +338,11 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     define({});
     check("an edit that was taken back needs none, also when the page read it in between", why(early) === null, String(why(early)));
     define({ timeoutMin: 7 });
-    await handle.stop();
+    const stopped = handle.stop();
+    check("a scheduler that stops ends what runs beside the jobs, too", beside[1]?.signal.aborted === true);
+    setTimeout(() => beside[1]?.end(), 50);
+    await stopped;
+    check("...and waits for it", besideOver);
     check("a scheduler that stopped isn't asked any more", why(page()) === null, String(why(page())));
   } finally {
     globalThis.setInterval = realInterval;

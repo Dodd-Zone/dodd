@@ -3,7 +3,7 @@
 
 import { currentLesson, readProposals, readQueue } from "@dodd/lessons";
 import { recordActivity } from "@dodd/tasks";
-import { KIND_WORD, groupName } from "@/lib/activation-view";
+import { groupName, kindWord } from "@/lib/activation-view";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readStoredUpdate } from "@/lib/review-reader";
 
@@ -72,8 +72,7 @@ export const activationDecided: Describe<unknown> = (body, result) => {
   if (body.action === "approve-current") return { item: "activation:activation-paused", outcome: "approved", title: "The current set of skills, checks and apps" };
   if ((body.action !== "approve" && body.action !== "approve-restore") || result.alreadyApproved) return null;
   const group = String(body.group ?? "");
-  const word = pick<string>(KIND_WORD, group.split(":")[0]);
-  return { item: `activation:${group}${body.action === "approve-restore" ? "|restore" : ""}`, outcome: "approved", title: `${word ?? ""} ${groupName(group)}` };
+  return { item: `activation:${group}${body.action === "approve-restore" ? "|restore" : ""}`, outcome: "approved", title: `${kindWord(group)} ${groupName(group)}` };
 };
 
 /** One line for each item that is rejected now; a refused one has none. */

@@ -14,6 +14,7 @@ import {
   readActivation, readObject, readRequests, scanSkills, sha256, skillKey, stateFile, withLock, workspaceKey, writeRequests, writeState,
 } from "./store.mjs";
 import { scanViews } from "./views.mjs";
+import { scanPages } from "./pages.mjs";
 import { checkGroup, effectiveDigest, groupFolder, isTombstone, repairObjects, revisionDamage, workingGroup } from "./groups.mjs";
 import { collectGarbageLocked, materializeLocked } from "./materialize.mjs";
 
@@ -84,7 +85,7 @@ export function pendingGroups(ws, { withText = false } = {}) {
   if (read.status !== "ok") return { status: read.status, ...(read.error ? { error: read.error } : {}), groups: [], held };
   const groups = read.state.groups;
   const requests = readRequests(ws);
-  const keys = new Set([...scan.groups.map((g) => g.key), ...views.groups.map((g) => g.key), ...Object.keys(requests.checks), ...Object.keys(groups)]);
+  const keys = new Set([...scan.groups.map((g) => g.key), ...views.groups.map((g) => g.key), ...scanPages(ws), ...Object.keys(requests.checks), ...Object.keys(groups)]);
   const out = [];
   for (const key of [...keys].sort()) {
     const entry = groups[key];

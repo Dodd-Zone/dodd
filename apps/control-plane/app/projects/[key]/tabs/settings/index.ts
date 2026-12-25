@@ -9,7 +9,7 @@ import { whyUnread } from "@/lib/pages/unread";
 import { readCapabilities, type ReadCapabilities } from "@/lib/project-app-api";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
 import { customTabs } from "../custom";
-import { hasApp } from "../custom/load";
+import { hasApp, renewedPages, type PageRow } from "../custom/load";
 import { firstTabs, type FirstTab } from "./form";
 import { SettingsTab } from "./SettingsTab";
 
@@ -35,6 +35,8 @@ export interface SettingsView {
   /** What of the branding can't be used, so that the dashboard's own stands there. The logo says so in its field. */
   unused: string[];
   access: ReadCapabilities | null;
+  /** The project's own pages that name the script that makes them. */
+  pages: PageRow[];
   /** null: a project with a file of its own is not removed here. */
   removal: Removal | null;
 }
@@ -70,6 +72,7 @@ const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
     first: firstTabs(OWN_TABS, customTabs(project), form.values.defaultTab),
     widgets: (record?.manifest.ui?.widgets ?? []).map((w) => w.label),
     unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),
+    pages: renewedPages(record),
     access: record && hasApp(record) ? readCapabilities(WORKSPACE_ROOT, key) : null,
     removal: form.kind === "settings" && form.editable.length ? removalOf(key) : null,
     // The header names the folders of this PC, on every tab.

@@ -225,6 +225,71 @@ refreshing change nothing, a save, a confirmed trigger and a revocation, axe and
 1024 and 1440, and saves screenshots. Opt-in, like the acceptance runner; it never opens the
 owner's browser.
 
+## Pages that Dodd renews
+
+A page in `ui.nav[]` can name the script that makes it. Without `renew` a page is a file like any other, and nothing about renewing is shown.
+
+```yaml
+ui:
+  nav:
+    - id: pulls
+      label: Pull requests
+      path: reports/pulls.html
+      renew: { run: ops/pages/build.mjs, args: [pulls], files: [ops/pages/lib.mjs] }
+```
+
+| Key | What it is |
+| --- | --- |
+| `run` | The script, `.js`, `.mjs` or `.cjs`, by its path from the workspace's root. |
+| `args` | What it is started with: up to 20 texts, no absolute paths. |
+| `files` | Every other file of the workspace that the script imports, up to 20. One that isn't named here doesn't load. |
+
+**Update Dodd on every computer before you add `renew`.** A Dodd from before this entry doesn't know it, takes the whole `project.yaml` for not
+valid, and shows none of the project's own tabs until the entry is gone. A `project.yaml` without `renew` stays as it is.
+
+**Only what you approved runs.** The script, its `files` and how it is started (`how-it-starts.json` in Review: script, arguments, files, the
+page it writes) are one approval, `view:<KEY>/page/<id>` ([activation.md](activation.md)). When one of them changes, the script doesn't run until you approve it
+again, and the page says so. Node loads only these files, each with the approved bytes, and its own modules (`page-guard.mjs`), also in a thread or a
+`fork` of the script. So a script can't use npm packages. What the script reads as data isn't part of the approval, and neither is another program
+that it starts: look at both when you approve.
+
+**A run.** `node <script> <args>` in the workspace's root. Its environment holds only what a Node script needs: the search path, the home and temp folders,
+the language, the time zone and the system names of Windows, and Dodd's two folders, `DODD_HOME` (the workspace) and `DODD_CORE`. No other name of the
+dashboard's environment goes through, so no key and no token does; a script that needs one reads it from a file of its own. It writes the page's file (`path`) itself, best in one go at its end. After two minutes it is ended with
+everything it started. There is one run of a page at a time, in all of Dodd's processes: who asks meanwhile gets the result of that run.
+A run made the page when the script ended with 0, the file is newer than before, it isn't empty, it is at most 16 MB, and a page with `<html>` has
+its `</html>`. After any other run the page is again what it was, with its old time; where there was none, a half one is removed. When it can't be put back (no right to write there), the page says so.
+A page's path may not run through a link.
+
+**What is kept**, in `.dodd/pages/<KEY>/`: `<id>.json`, the last run with the time, the reason and the end of what the script printed (4000 characters,
+through the masker for secrets, without this computer's paths); during a run `<id>.lock` and `<id>.before`, the page as it was. When Dodd is ended in the middle, or
+the page couldn't be put back, that copy stays, and no other page takes its place: a later run that fails brings it back, a good one removes it. A record of the last run that can't be
+read shows as "When it was renewed can't be read".
+
+**When** is your choice in Settings, **Own pages**, kept in `.dodd/machine.yaml`, for this computer:
+
+```yaml
+pages:
+  ATLAS:
+    pulls: 30         # minutes, 5 to 10080; or never; or refresh, which is also the value of a page that isn't here
+```
+
+With minutes, the scheduler of the jobs looks every 30 seconds which pages are due: those whose last run, good or failed, on Refresh or not, ended so many minutes
+ago, or that never ran. It runs them one after the other, beside the jobs. So it happens only while Dodd runs and its scheduler with it
+(`DODD_SCHEDULER=0` turns it off), and not while the jobs are paused (`scheduler.paused`). A page whose time passed while Dodd was off is renewed once
+at the next start. What it did stands in `.dodd/jobs/scheduler.log`. A script that waits for your approval isn't started. When Dodd stops during such
+a run, the page is as before and is due again at the next start.
+
+A value that can't be used, or a file that can't be read, counts as `never`, and the page and Settings say so.
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/projects/<KEY>/pages/<id>` | Runs the script, or waits for the run that is under way. 200 with `{ at, ok, why?, output, renewedAt }`; `ok: false` left the page as it was. 404 for a page without a script, 409 `never` or `not-approved`: nothing ran. |
+| `PUT /api/projects/<KEY>/pages/<id>` | `{ every, was }`, `every` being the minutes, `refresh` or `never` (400 for anything else), `was` being what the page showed (null for one that can't be used). 409 `reason: "changed"` when it is another by now, 422 when `machine.yaml` can't be read, 503 while another writer holds it. |
+
+`<id>` is the id in `project.yaml`. Both take only the dashboard page's own request (403 `browser-only`), and the lessons-hook guard blocks an agent's
+tool call to this route and one that writes `.dodd/machine.yaml`.
+
 ## Actions a project view can be granted
 
 Beside `task.get`, `task.update` and `knowledge.propose`

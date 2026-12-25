@@ -64,6 +64,8 @@ const { definitionProblem } = await import(pathToFileURL(path.join(coreRoot, "ap
   return {};
 });
 
+const { renewDuePages } = await import(pathToFileURL(path.join(coreRoot, "packages", "project-context", "src", "page-renew.ts")).href);
+
 const workspace = process.env.DODD_HOME;
 if (!workspace) {
   console.error("DODD_HOME is not set; refusing to start");
@@ -91,7 +93,7 @@ const controller = startEmbeddedScheduler({
   start: async (signal) => {
     // Leave time to record cancellation and close the store before the
     // supervisor's default five-second force-stop deadline.
-    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true, describe: definitionProblem });
+    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true, describe: definitionProblem, also: (ends, line) => renewDuePages({ workspaceRoot: workspace, coreRoot, signal: ends, log: line }) });
     return handle;
   },
 });

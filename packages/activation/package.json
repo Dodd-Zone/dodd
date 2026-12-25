@@ -13,7 +13,10 @@
   },
   "scripts": {
     "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit -p tsconfig.json",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/store.selftest.mjs src/approve.selftest.mjs src/materialize.selftest.mjs src/checks.selftest.mjs"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/store.selftest.mjs src/approve.selftest.mjs src/materialize.selftest.mjs src/checks.selftest.mjs src/pages.selftest.mjs"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

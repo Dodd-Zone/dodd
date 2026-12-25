@@ -114,6 +114,15 @@ the folds that you opened or closed in the report stay so ([project-hub.md](../p
 the report stays. When the file goes missing or can't be shown, the open report stays, under a line that says so. A report
 is as tall as what is in it; an app, and a report with styles that use its window (`100vh`), has the height of the browser's window and scrolls inside. How reports and apps are isolated: [project-hub.md](../project-hub.md).
 
+**A page that Dodd renews** names the script that makes it (`renew` in `ui.nav[]`, [project-hub.md](../project-hub.md#pages-that-dodd-renews)).
+Over such a page stands "Renewed 12 minutes ago", or "Not renewed yet" (or that this can't be read), with **Change when**, which leads to its row in Settings, and
+**Refresh** in the place of Reload (`tabs/custom/Renewal.tsx`). Refresh runs the script, says "Renewing…" meanwhile, and then shows the new page without
+loading the tab again. When the run fails, the old page stays, one sentence says why, and what the script printed is in a fold below.
+With "Every … minutes" the line also says "every 30 minutes"; what the scheduler renews while the page is open waits behind **Show it**, like any
+newer version. The time is that of the last run that made the page, not of the last try. There is no Refresh, and a line says why, while the
+script waits for your approval (with a link to its item in Review), when it can't run, and with "Never". Any other page has
+none of this and keeps Reload.
+
 **A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
 name, what it reads and what draws it (`lib/pages/project-tab.ts`):
 
@@ -143,7 +152,8 @@ folder ("folder missing"). A project without a `project.yaml` has **Folders**, t
 `project.yaml`, its section has a path field for the folder of each repository on this computer (**Folder of core on this
 computer**; a project without repositories has **Folders of this project on this computer**), also saved at once. It is written to
 the private `.dodd/machine.yaml`, and a session in that folder then belongs to the project. `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
-[project-hub.md](../project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. `kind` and `fonts` are changed in `project.yaml`.
+[project-hub.md](../project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. **Own pages** (`#pj-pages`), only with a page
+that Dodd renews, has a row for each: **Every … minutes** (5 to 10080, with its own **Save**), **Only on refresh** (the first value) or **Never**; these two are saved at once. The choice is for this computer. `kind` and `fonts` are changed in `project.yaml`.
 
 **The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a
 project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).

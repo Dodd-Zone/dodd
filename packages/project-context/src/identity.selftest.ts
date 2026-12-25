@@ -140,6 +140,9 @@ try {
   assert(!ProjectManifestSchema.safeParse({ ...app, packs: { example: { command: "node C:/fixture/script.js" } } }).success);
   assert(!ProjectManifestSchema.safeParse({ ...app, branding: { logo: "../shared/logo.svg" } }).success);
   assert(!ProjectManifestSchema.safeParse({ ...app, version: 2 }).success);
+  const renews = (renew: unknown) => ProjectManifestSchema.safeParse({ ...app, ui: { nav: [{ id: "weekly", label: "Weekly", path: "reports/weekly.html", ...(renew ? { renew } : {}) }] } }).success;
+  assert.deepEqual([null, { run: "ops/build.mjs" }, { run: "ops/build.mjs", args: ["pulls"], files: ["ops/lib.mjs"] }].map(renews), [true, true, true]);
+  assert.deepEqual([{ run: "../build.mjs" }, { run: "/ops/build.mjs" }, { run: "ops/build.sh" }, { args: ["pulls"] }, { run: "ops/build.mjs", args: "pulls" }, { run: "ops/build.mjs", every: 5 }].map(renews), Array(6).fill(false));
 
   const overlap = writeMachineRegistry(root, { ...machine, projects: { ...machine.projects, DOC: { dirs: [documents, clone] } } }, reloaded.revision);
   assert.equal(service.resolveTarget({ project: "APP", localPath: clone }).status, "conflict");

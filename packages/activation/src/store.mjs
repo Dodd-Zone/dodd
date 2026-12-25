@@ -10,7 +10,7 @@
 //     out/             approved copies for delivery, rebuilt from objects
 //     staging/         work in progress
 //
-// Plain ESM with no dependency, so the plugin hooks can load it with no build step.
+// Plain ESM, and only `yaml` beside it (pages.mjs), so the plugin hooks can load it with no build step.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
