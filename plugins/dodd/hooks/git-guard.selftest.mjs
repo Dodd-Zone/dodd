@@ -693,6 +693,12 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
     return { status: r.status, out, stdout: r.stdout, stderr: r.stderr };
   };
 
+  // A long command is checked in a worker thread (guard-clock.mjs) with the same answers.
+  const longStart = "echo a; ".repeat(700);
+  const longPlain = runCombined(`${longStart}git -C ${JSON.stringify(ws)} status`, { session: "c-long" });
+  check("combined: a long command that is stopped", runCombined(`${longStart}git -C ${JSON.stringify(core)} reset --hard`, { session: "c-long" }).out?.hookSpecificOutput?.permissionDecision === "deny");
+  check("combined: a long command that goes through", longPlain.status === 0 && longPlain.out?.hookSpecificOutput?.permissionDecision === undefined, longPlain.stdout);
+
   // Deny + plain lesson context in one process (Bash & PowerShell)
   const combDenyCtx = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-deny-ctx" });
   check("combined: git deny skips lessons (the refused call gets no lesson context)",
