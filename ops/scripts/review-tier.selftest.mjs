@@ -860,6 +860,10 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   };
   const missed = Object.entries(T1_PLACES).flatMap(([rule, paths]) => paths.filter((p) => { const r = classifyPath(p); return r.tier !== 'T1' || r.rule !== rule; }));
   check('one path of every T1 place is T1 by its own rule', missed.length === 0, missed);
+  // Every tracked file of these folders, at any depth: a rule that reaches less, or one put ahead for a single file, would lighten it unseen.
+  const T1_FOLDERS = /^(?:services|migrations|packages\/activation|packages\/(?:tasks|lessons)\/src|plugins\/[^/]+\/hooks|apps\/control-plane\/app\/api)\//;
+  const lighterFiles = tracked2.filter((p) => T1_FOLDERS.test(p)).filter((p) => { const r = classifyPath(p); return r.tier !== 'T1' && !['test-only', 'fixture-data', 'instruction'].includes(r.rule); });
+  check('every tracked file of the T1 folders is T1, but tests, fixture data and instructions', lighterFiles.length === 0, lighterFiles.slice(0, 10));
   const unnamed = loadPathMap(ROOT).tiers.filter((t) => t.tier === 'T1' && t.id !== 'ci-workflow' && !T1_PLACES[t.id]).map((t) => t.id);
   check('every T1 rule of the map has its paths in this list', unnamed.length === 0, unnamed);
   const T2_PLACES = ['x/data.yml', 'packages/x/data.json', 'ops/x.toml', 'x.sh', 'packages/x/src/index.ts', 'apps/control-plane/app/x/page.tsx', 'LICENSE', 'docs/x.html', 'changelog/x.json'];
