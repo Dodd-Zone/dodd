@@ -85,6 +85,9 @@ const storedRows = (settings: TaskSettings, list: ListName): SettingRow[] => set
 /** Why a task kept what was removed, from the store's reason: without the system's code, and with what to do unless the reason says it. */
 export const whyLeft = (reason: string, todo: string): string => `${reason.replace(/ \(E[A-Z]+\)/, "").replace(/\.$/, "")}.${/by hand/.test(reason) ? "" : ` ${todo}`}`;
 
+/** After a save, when the tasks could not be listed: the settings are saved, and what became of the tasks nobody knows. */
+export const unlistedWords = (reason: string): string => `Saved, but the tasks can't be listed now, so one may still have what you removed: ${whyLeft(reason, "Load this page again. It names what is left.")}`;
+
 export const draftOf = (settings: TaskSettings): Draft => ({
   statuses: textOfRows(storedRows(settings, "statuses")),
   priorities: textOfRows(storedRows(settings, "priorities")),

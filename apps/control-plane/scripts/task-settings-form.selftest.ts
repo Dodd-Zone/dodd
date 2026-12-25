@@ -122,6 +122,11 @@ test("what a save did with the tasks is said with the number and the goal", () =
   ], stored), "4 tasks moved to To do, 1 task has no priority now");
 });
 
+test("a save whose tasks can't be listed is said as saved", async () => {
+  const { unlistedWords } = await import("../components/tasks/settings/draft");
+  assert.equal(unlistedWords("not allowed (EACCES)"), "Saved, but the tasks can't be listed now, so one may still have what you removed: not allowed. Load this page again. It names what is left.");
+});
+
 test("more entries than the file may hold are refused in words", () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ key: `+${i}`, id: `n${i}`, label: `Number ${i}` }));
   assert.equal(problemsIn(many, "priorities")[""], "Up to 10 priorities");

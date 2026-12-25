@@ -759,8 +759,9 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  other one. `notMoved` names every task that still holds a removed value and
    *  where it was to go; a save with the same remap finishes it. `dropComments`:
    *  see saveTaskSettings. Returns the
-   *  saved settings, how many tasks moved, and each kind of move with its count. */
-  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
+   *  saved settings, how many tasks moved, and each kind of move with its count. `unlisted`: why the tasks could not be listed afterwards, so
+   *  that `notMoved` is not known. */
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string, dropComments = false): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[]; unlisted?: string } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
@@ -772,26 +773,29 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
     if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");
     const plan = (t: Task) => planTask(t, old, saved, remap);
-    /** The settings are written by now, so a reading that fails must not sound as if they were not. */
-    const afterSave = <T>(read: () => T): T => {
+    /** The settings are written by now, so a listing that fails is no failed save: it is told beside what was saved. */
+    let refused: string | undefined;
+    const listing = <T>(read: () => T): T | null => {
       try {
         return read();
       } catch (e) {
-        throw new Error(`The settings are saved, but the tasks can't be listed now: ${plainReason(e)}. Open the task settings again: a removed value that a task still has is named there.`);
+        refused = plainReason(e);
+        return null;
       }
     };
-    // Listed after the save: from here on no writer can give a task a removed status.
-    const tasks = afterSave(listFromDisk);
     /** A write goes to the file that has the task's id in its name, so only that file's task may be written. */
-    const owners = () => afterSave(() => new Map(files().reverse().map((f) => [f.id, f.file])));
-    let ids = owners();
-    const ownFile = (t: Task) => ids.get(t.id) === basename(t.path);
+    const owners = () => new Map(files().reverse().map((f) => [f.id, f.file]));
+    // Listed after the save: from here on no writer can give a task a removed status.
+    const tasks = listing(listFromDisk);
+    let ids = tasks && listing(owners);
+    const early = refused;
+    const ownFile = (t: Task) => ids?.get(t.id) === basename(t.path);
     const failed = new Map<string, string>();
     const movedBy = new Map<string, TaskMove>();
     let moved = 0;
     let planned = 0;
     const nothing = new Error("nothing to move");
-    for (const t of tasks) {
+    for (const t of ids ? tasks! : []) {
       if (t.broken || !plan(t).moves.length) continue;
       planned += 1;
       if (!ownFile(t)) continue;
@@ -814,18 +818,18 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     // What is left is found by looking: locked, changed or made meanwhile, or in a file with another id.
     const touches = planned > 0 || removesAnything(old, saved, remap);
-    const left = afterSave(listFromDisk);
-    ids = owners();
-    const notMoved: TaskNotMoved[] = left.flatMap((t) => {
+    const left = listing(listFromDisk);
+    ids = left && listing(owners);
+    const notMoved: TaskNotMoved[] = (ids ? left! : []).flatMap((t) => {
       const id = FILE_RE.exec(basename(t.path))![1];
       if (t.broken) return touches ? [{ id, reason: `content/${t.path} can't be read: ${plainReason(t.broken)}`, moves: [] }] : [];
       const moves = plan(t).moves.map(({ kind, stored, to }) => ({ kind, from: stored, to }));
       if (!moves.length) return [];
-      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? "it was changed or made during the save";
+      const reason = !ownFile(t) ? `content/${t.path} is not the file of the id it names; correct it by hand` : failed.get(t.path) ?? (early ? `the tasks could not be listed: ${early}` : "it was changed or made during the save");
       return [{ id, reason, moves }];
     });
     recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
-    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
+    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved, ...(touches && !ids ? { unlisted: refused } : {}) };
   }
 
   /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */

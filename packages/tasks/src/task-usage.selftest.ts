@@ -194,17 +194,26 @@ try {
     assert.deepEqual([...new Set(open(ws).saveSettings(LESS, undefined, REMAP).notMoved.map((n) => n.reason))], ["Dodd can't write in its folder .dodd"]);
   });
 
-  check("tasks that can't be listed after the save don't sound like settings that were not saved", () => {
+  check("tasks that can't be listed after the save don't make it a failed one", () => {
     const { readdirSync } = fs;
-    for (const behind of ["settings.yaml", "T-0003-x.md"]) {
+    /** Every listing after the write of `behind` fails, or only the first `times`. */
+    const saved = (behind: string, times = Infinity, settings = LESS, remap: SettingsRemap | undefined = REMAP) => {
       const ws = workspace(USING);
-      const refuse = () => { throw Object.assign(new Error(`EACCES: permission denied, scandir '${ws}'`), { code: "EACCES" }); };
-      const said = attempt(() => duringWrites((to) => { if (to.endsWith(behind)) { fs.readdirSync = refuse as never; syncBuiltinESMExports(); } }, () => open(ws).saveSettings(LESS, undefined, REMAP)));
-      fs.readdirSync = readdirSync;
-      syncBuiltinESMExports();
-      assert.equal(said, "threw The settings are saved, but the tasks can't be listed now: not allowed (EACCES). Open the task settings again: a removed value that a task still has is named there.", behind);
-      assert.equal(loadTaskSettings(at(ws).contentDir).statuses.some((s) => s.id === "blocked"), false);
-    }
+      let left = times;
+      const list = ((...args: Parameters<typeof readdirSync>) => { if (left-- > 0) throw Object.assign(new Error(`EACCES: permission denied, scandir '${ws}'`), { code: "EACCES" }); return readdirSync(...args); }) as typeof readdirSync;
+      try {
+        const { settings: now, moved, notMoved, unlisted } = duringWrites((to) => { if (to.endsWith(behind)) { fs.readdirSync = list; syncBuiltinESMExports(); } }, () => open(ws).saveSettings(settings, undefined, remap));
+        return [now.statuses.some((s) => s.id === "blocked"), moved, notMoved.map((n) => [n.id, n.reason]), unlisted];
+      } finally {
+        fs.readdirSync = readdirSync;
+        syncBuiltinESMExports();
+      }
+    };
+    assert.deepEqual(saved("settings.yaml"), [false, 0, [], "not allowed (EACCES)"], "saved, and nobody knows which tasks are left");
+    assert.deepEqual(saved("T-0003-x.md"), [false, 3, [], "not allowed (EACCES)"], "nor after they were moved");
+    const why = "the tasks could not be listed: not allowed (EACCES)";
+    assert.deepEqual(saved("settings.yaml", 1), [false, 0, [["T-0001", why], ["T-0002", why], ["T-0003", why]], undefined], "listed again, they are named");
+    assert.deepEqual(saved("settings.yaml", Infinity, { ...BASE, defaultProject: "AA" }, undefined), [true, 0, [], undefined], "nothing was removed, so no task is left with it");
   });
 
   check("a project removed without a replacement is cleared by a second save that names it with an empty target", () => {
