@@ -33,8 +33,8 @@ name: ci
 # in a merge_group run the job definitions come from the group's own ci.yml, so a PR that edits this file
 # could approve itself, and the council does not enforce that CI changes are reviewed. It is posted by
 # ops/scripts/council-queue-reporter.mjs, a scheduled Dodd job outside the workflow, with the app's token
-# (council-status.mjs does the same on a PR head). Until the ruleset is applied nothing here changes
-# landing: it stays on ops/scripts/train.mjs.
+# (council-status.mjs does the same on a PR head). The ruleset is applied to stage, so PRs land
+# through the queue; ops/scripts/train.mjs is the fallback.
 on:
   push:
     branches: [main, stage, 'train/**']

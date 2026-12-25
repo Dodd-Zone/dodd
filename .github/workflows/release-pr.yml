@@ -1,9 +1,9 @@
 name: release-pr
 
 # main takes only the release PR from stage, titled "Release x.y.z" (opened by
-# release.mjs <version> --prepare; docs/shipping.md, "Releasing"). Branch
-# protection is not available on this repo's plan, so this check fails any other
-# PR into main. Its own workflow, so a retitle (edited) re-runs only this check,
+# release.mjs <version> --prepare; docs/shipping.md, "Releasing"). This check
+# fails any other PR into main; main's ruleset does not require it, so a red run
+# alone does not block a merge. Its own workflow, so a retitle (edited) re-runs only this check,
 # and release.mjs's wait for the "ci" workflow does not count it.
 on:
   pull_request:
