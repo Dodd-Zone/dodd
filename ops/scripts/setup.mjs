@@ -383,8 +383,8 @@ export async function setup(o, io) {
 
   // 8. Start the dashboard. DODD_NO_BROWSER=1 never opens a browser or starts a dashboard: print the URL.
   const launcher = platform === 'win32' ? path.join(L.ws, 'start.bat') : path.join(L.ws, 'start.sh');
-  if (!o.start) { out(`Done. Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return done; }
-  if (noBrowser(env)) { out(`Done. DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return done; }
+  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return done; }
+  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return done; }
   out(`Starting the dashboard (${PROD_URL}).`);
   return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status || done;
 }

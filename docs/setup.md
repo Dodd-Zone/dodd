@@ -595,7 +595,8 @@ claude mcp add --scope user dodd -e DODD_HOME=<workspace> -- node <core>/service
 
 A settings file of the harness that is there but can't be read, or is not a JSON object (an empty file,
 a missing bracket), is left as it is: the sync names it, writes the others and exits 1. Repair the file
-and run the sync again. The same holds for `codex-sync` and attach.
+and run the sync again. The same holds for `codex-sync` and attach, and for a file that isn't UTF-8.
+A `config.toml` in which something is left open (a string, a table header, a multi-line string or a list) is refused, named and left alone; with other faults your own lines all stay as they are and only Dodd's entries are added or changed.
 
 The server refuses to start in three cases:
 

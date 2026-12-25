@@ -37,7 +37,7 @@ import { pendingApprovals, readActivationState } from '../../packages/lessons/sr
 import { PAUSED_LINE, currentSetPreview, pendingGroups, readActivation, verifyOutputs } from '../../packages/activation/src/index.mjs';
 import { checkClaudeAttach, checkStatusline, claudeJsonPathFor } from './claude-sync.mjs';
 import { readAttachState } from './lib/attach.mjs';
-import { userFileTrouble } from './lib/user-file.mjs';
+import { readableByOthers, userFileTrouble } from './lib/user-file.mjs';
 import { comparePlugin } from './lib/plugin-drift.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
 import { isManagedMcpPort, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
@@ -543,6 +543,10 @@ section = 'Claude Code';
     else warn('MCP server', `dodd is not registered: no dodd_brief or task tools (${mcpFix})`);
   }
   const settingsPath = path.join(CLAUDE_DIR, 'settings.json');
+  // These files can hold access data.
+  for (const file of [cjPath, settingsPath, path.join(HOME, '.codex', 'config.toml'), path.join(HOME, '.codex', 'hooks.json')]) {
+    if (readableByOthers(file)) warn('file rights', `others on this computer can read ${file}: chmod 600 "${file}"`);
+  }
   const us = readJson(settingsPath);
   const usTrouble = userFileTrouble(settingsPath);
   if (usTrouble) warn('user settings', usTrouble);

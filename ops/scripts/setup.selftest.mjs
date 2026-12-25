@@ -219,6 +219,7 @@ async function main() {
   assert.deepEqual(oneLeft.calls.map((c) => c.args.at(-1)), ['--check', '--dry-run', '--yes'], 'what can be written still is');
   assert.match(oneLeft.text, /Not finished: claude-code\./);
   assert.equal(oneLeft.code, 1, 'a script sees that it is not finished');
+  assert.doesNotMatch(oneLeft.text, /^Done\./m);
   assert.doesNotMatch(oneLeft.text, /claude-code: done/);
   const named6 = await runSetup(['--yes', '--org', org6, '--sync', 'codex,antigravity'], { home: home6, runner: okPreview });
   assert.deepEqual(named6.calls.map((c) => `${c.script} ${c.args.slice(4).join(' ')}`.trim()),
