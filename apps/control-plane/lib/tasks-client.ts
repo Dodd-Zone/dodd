@@ -54,9 +54,10 @@ export function getTaskSessions(id: string): Promise<{ sessions: Record<string, 
   return send(`/api/tasks/${encodeURIComponent(id)}/sessions`, { method: "GET" });
 }
 
-/** `ifUpdated` goes out whenever the caller has one: a hand-written task without `updated` reads as "", which is a revision too. */
-export function patchTask(id: string, patch: TaskPatch, ifUpdated?: string): Promise<Task> {
-  return send<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...patch, ...(ifUpdated !== undefined ? { ifUpdated } : {}) }) });
+/** `ifUpdated` goes out whenever the caller has one: a hand-written task without `updated` reads as "", which is a revision too.
+ *  `ifValues`: what stood in the fields that change. An edit by hand leaves `updated` as it was. */
+export function patchTask(id: string, patch: TaskPatch, ifUpdated?: string, ifValues?: Partial<Record<keyof TaskPatch, unknown>>): Promise<Task> {
+  return send<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...patch, ...(ifUpdated !== undefined ? { ifUpdated } : {}), ...(ifValues ? { ifValues } : {}) }) });
 }
 
 /** Move a task to the trash (restore from Tasks, Settings). */
