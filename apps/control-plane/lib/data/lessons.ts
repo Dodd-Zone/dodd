@@ -6,17 +6,12 @@ import "server-only";
 // lesson index is cached by mtime in .dodd/lessons/index.json.
 
 import {
-  INTAKE_MAX_NEW_PER_WEEK,
-  RUNGS,
   escalationReport,
   fireCounts,
-  heldOrder,
   healthProblemCount,
   knowledgeHealth,
   loadLessons,
   pendingApprovals,
-  currentSetPreview,
-  CANDIDATE_EXPIRY_DAYS,
   readQueue,
   rungOf,
   type ActivationStatus,
@@ -34,7 +29,6 @@ import { resolveWikiLink } from "@/lib/links";
 
 export interface LessonRow extends Lesson {
   rung: number;
-  rungLabel: string;
   fired14: number;
   recurrences: number;
 }
@@ -43,22 +37,12 @@ export interface LessonsState {
   lessons: LessonRow[];
   problems: LessonProblem[];
   pending: QueueItem[];
-  /** Collected but not offered yet (the weekly budget), in the order they are offered. */
-  held: QueueItem[];
-  /** How many new candidates are offered per week, as the last intake run was set. */
-  maxNewPerWeek: number;
   decided: QueueItem[];
   escalations: Escalation[];
-  firedTotal14: number;
-  queueUpdated: string | null;
   intake?: IntakeStatus;
   /** Lesson changes waiting for approval in Review, and whether there is a baseline. */
   approvals: PendingReview[];
-  /** Days an untouched candidate waits before it expires (the queue's setting). */
-  expiryDays: number;
   activation: ActivationStatus;
-  /** With no approval (or a damaged one): the set "Approve current set" would approve, for the page to show. */
-  currentSet: { source: "head" | "files"; approve: { id: string; title: string; digest: string; uncommitted: boolean }[]; notInGit: string[]; tooLarge: string[]; invalid: string[] } | null;
 }
 
 export function getLessonsState(): LessonsState {
@@ -68,7 +52,6 @@ export function getLessonsState(): LessonsState {
   const rows: LessonRow[] = lessons.map((l) => ({
     ...l,
     rung: rungOf(l),
-    rungLabel: RUNGS[rungOf(l)],
     fired14: fired[l.id] ?? 0,
     recurrences: queue.recurrences[l.id]?.length ?? 0,
   }));
@@ -77,17 +60,11 @@ export function getLessonsState(): LessonsState {
     lessons: rows.sort((a, b) => a.id.localeCompare(b.id)),
     problems,
     pending: queue.items.filter((i) => i.status === "pending").sort((a, b) => b.created.localeCompare(a.created)),
-    held: heldOrder(queue.items),
-    maxNewPerWeek: queue.intake?.maxNewPerWeek ?? INTAKE_MAX_NEW_PER_WEEK,
     decided: queue.items.filter((i) => i.status !== "pending" && i.status !== "deferred").sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? "")).slice(0, 30),
     escalations: escalationReport(WORKSPACE_ROOT, { lessons, queue }),
-    firedTotal14: Object.values(fired).reduce((s, n) => s + n, 0),
-    queueUpdated: queue.updated ?? null,
     intake: queue.intake,
     approvals,
-    expiryDays: queue.intake?.expiryDays ?? CANDIDATE_EXPIRY_DAYS,
     activation,
-    currentSet: activation.status === "ok" ? null : (({ texts: _texts, ...shown }) => shown)(currentSetPreview(WORKSPACE_ROOT)),
   };
 }
 

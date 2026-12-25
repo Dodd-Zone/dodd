@@ -67,7 +67,7 @@ import {
   modelVendor,
   targetForModel,
 } from "../../../packages/core-lib/src/models.mjs";
-import { findWorkspace as workspace } from "../../../packages/lessons/src/store.mjs";
+import { findWorkspace as workspace } from "../../../packages/lessons/src/find-workspace.mjs";
 import { enrich, estimateWeight } from "./advisor-context.mjs";
 import { isT3Assignment } from "./t3-delegation.mjs";
 import { readStdin } from "./hook-input.mjs";

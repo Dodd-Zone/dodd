@@ -1,10 +1,11 @@
 // The registered PreToolUse command as a real process: its switches, malformed input, and that every
-// harness starts one Node process per call. What the guards decide is tested in their own suites.
+// harness starts one Node process per call, and how many files each hook may load. What the guards decide is tested in their own suites.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { appendNotice } from "../../../packages/core-lib/src/notices.mjs";
 
 const current = path.resolve(import.meta.dirname, "../../..");
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pretool-")));
@@ -32,6 +33,7 @@ try {
   fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/dodd-zone/dodd.git"]);
+  appendNotice(path.join(ws, ".dodd"), { kind: "release.hold", repo: "example/project", text: "hold" });
   const reset = "git reset --hard";
   const file = path.win32.join("C:/", "Users", "fixture", "tmp");
   const outward = `gh pr create -R dodd-zone/dodd --title test --body "${file}"`;
@@ -39,7 +41,13 @@ try {
     cwd: repo, hook_event_name: "PreToolUse", tool_name, tool_input: { command },
   });
   const cases = [
-    [reset, "deny"], ["git status", "allow"], ["", "allow", {}, ""], ["", "allow", {}, "{bad"], ["", "allow", {}, "{git"],
+    [reset, "deny"], ["git clean -fd", "deny"], ["git push origin HEAD:main", "deny"], ["git push origin v9.9.9", "deny"],
+    ["git checkout main", "deny"], [`cd "${repo}" && git commit -m x`, "deny"], ["gh pr merge 1 --repo example/project && echo ok", "deny"], [outward, "deny"],
+    ["git status", "allow"], ["git log --oneline -3", "allow"], ["git diff HEAD", "allow"], ["echo hello", "allow"], ["gh pr view 1", "allow"],
+    ['gh issue create -R dodd-zone/dodd --body "clean"', "allow"], ["dodd pack-grant tool acme read --yes --confirm 0123456789ab", "ask"],
+    [`git -C "${repo}" reset --hard`, "deny"], [`git -C "${repo}" clean -fd`, "deny"], [`git -C "${repo}" push origin HEAD:main`, "deny"], [`git -C "${repo}" status`, "allow"],
+    [`git -C "${repo}" reset --hard`, "deny", { DODD_LESSONS_TOOL: "0" }], [`git -C "${repo}" reset --hard`, "allow", { DODD_GIT_GUARD: "0" }],
+    ["", "allow", {}, ""], ["", "allow", {}, "{bad"], ["", "allow", {}, "{git"],
     [reset, "deny", { DODD_LESSONS_TOOL: "0" }], [reset, "deny", { DODD_LESSONS: "0" }],
     [reset, "deny", { DODD_OUTWARD_GUARD: "0" }], [reset, "allow", { DODD_GIT_GUARD: "0" }],
     [outward, "deny", { DODD_LESSONS: "0" }], [outward, "deny", { DODD_LESSONS_TOOL: "0" }],
@@ -50,6 +58,7 @@ try {
     [reset, "allow", {}, (raw) => raw.replace("git", "\\u0067it")],
   ];
   assert.deepEqual(registered("PowerShell"), registered("Bash"));
+  cases.push([reset, "deny", {}, (raw) => raw.replace('"Bash"', '"PowerShell"')]);
   for (const [command, decision, switches = {}, raw] of cases) {
     const json = payload(command, "Bash");
     const input = typeof raw === "function" ? raw(json) : raw ?? json;
@@ -57,6 +66,33 @@ try {
     const r = run(registered("Bash"), input, { DODD_PROTECTED_PATHS: repo, LEAK_SCAN_IDENTITY: "0", ...switches });
     assert.equal(r.status, 0, label);
     assert.equal(r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.permissionDecision ?? "allow" : "allow", decision, label);
+    // Input the git guard can't read is allowed, and said so; nothing else says it.
+    assert.equal(/dodd git-guard: unreadable hook input, allowed/.test(r.stderr), input === "{git" && switches.DODD_GIT_GUARD !== "0", `${label} stderr ${r.stderr}`);
+  }
+  // Files a hook may load beside itself. A hook runs at every step and does nothing when one of them
+  // is broken, so import only what it needs. Raise a number only when the hook needs the new file.
+  const mayLoad = {
+    "lessons-hook": 26, "checkpoint-hook": 19, "model-advisor": 8, "verify-hook": 4,
+    "git-guard": 11, "codex-hook": 44, "agy-hook": 38,
+  };
+  const registeredHooks = fs.readFileSync(path.join(plugin, "hooks/hooks.json"), "utf8").matchAll(/hooks\/([\w-]+)\.mjs/g);
+  for (const [, name] of registeredHooks) assert.ok(name in mayLoad, `${name} is registered: say how many files it may load`);
+  const imports = /^\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']/gm;
+  const load = (file, seen) => {
+    for (const [, fixed, later] of fs.readFileSync(file, "utf8").matchAll(imports)) {
+      const from = fixed ?? later;
+      if (from.startsWith("node:")) continue;
+      const next = from.startsWith(".") ? path.resolve(path.dirname(file), from) : from;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (next !== from) load(next, seen);
+    }
+    return seen;
+  };
+  for (const [name, most] of Object.entries(mayLoad)) {
+    const self = path.join(plugin, "hooks", `${name}.mjs`);
+    const files = [...load(self, new Set([self]))].slice(1).map((f) => path.relative(current, f));
+    assert.ok(files.length <= most, `${name} loads ${files.length} files, not ${most}:\n${files.join("\n")}`);
   }
   // Count actual Node starts, including any descendants of the adapter.
   // Use an approval guard so an adapter which silently skips lessons fails too.

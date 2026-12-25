@@ -622,6 +622,36 @@ try {
     const raceBefore = fs.readFileSync(lessonFile(ew, "esc"), "utf8");
     check("NB5: an escalation against a stale digest is refused and writes nothing", throws(() => queue.applyEscalation(ew, "esc", 5, { expectedDigest: seen }), "stale") && fs.readFileSync(lessonFile(ew, "esc"), "utf8") === raceBefore);
 
+    // Non-blocker 7: an edit that lands before any one of the escalation's reads of the file is never merged.
+    const rw = makeWorkspace("escalate-seam");
+    const readFile = fs.readFileSync;
+    const raced = [];
+    for (let at = 1, landed = true; landed && at < 20; at++) {
+      writeLesson(rw, "esc", { always: false, triggers: { tools: ["^Bash$"], input: ["deploy"] } });
+      if (at === 1) baseline(rw);
+      const seenDigest = act.currentLesson(rw, "esc").digest;
+      const agentEdit = text("esc", { always: false, summary: "Agent edit in the window.", triggers: { tools: ["^Bash$"], input: ["deploy"] } });
+      let reads = 0;
+      landed = false;
+      fs.readFileSync = (file, ...rest) => {
+        if (path.resolve(String(file)) === path.resolve(lessonFile(rw, "esc")) && ++reads === at) {
+          landed = true;
+          fs.writeFileSync(file, agentEdit);
+        }
+        return readFile(file, ...rest);
+      };
+      let outcome = "escalated";
+      try {
+        queue.applyEscalation(rw, "esc", 5, { expectedDigest: seenDigest });
+      } catch (e) {
+        outcome = e.code;
+      } finally {
+        fs.readFileSync = readFile;
+      }
+      if (landed) raced.push(outcome === "stale" && readFile(lessonFile(rw, "esc"), "utf8") === agentEdit ? "stale" : `read ${at}: ${outcome}`);
+    }
+    check("NB7: an edit landing before any read of the file is caught (stale, nothing merged)", raced.length > 0 && raced.every((r) => r === "stale"), raced);
+
     // Non-blocker 6: transient read errors (a rename in progress on Windows) are retried.
     let calls = 0;
     const flaky = () => {

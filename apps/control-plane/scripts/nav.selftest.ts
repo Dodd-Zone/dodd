@@ -21,8 +21,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  CORE_PAGES,
-  WORKSPACE_PAGES,
   activeDestinationId,
   activePageId,
   destinationForKey,
@@ -158,18 +156,15 @@ check("tab paths are titled by their destination; pages under a tab are not", ()
   assert.ok(!isTabPath(undefined, "/x"));
 });
 
-check("every page the menu shows has a page file; one that is not built shows nowhere", () => {
+check("every page the menu shows has a page file", () => {
   const { pages } = resolveNav();
   // A folder in brackets, a route group, is not in the address.
   const built = fs.globSync("**/page.tsx", { cwd: fileURLToPath(new URL("../app/", import.meta.url)) }).map((file) => `/${file.split(/[\\/]/).slice(0, -1).filter((part) => !part.startsWith("(")).join("/")}`);
   for (const p of pages) assert.ok(built.includes(p.href.split("?")[0]), `${p.href} has no page`);
-  const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
-  assert.deepEqual(waiting.map((p) => p.id), []);
-  assert.ok(waiting.every((w) => !pages.some((p) => p.id === w.id)));
   // Built, a `?tab=` page is found by the address with its query.
-  assert.equal(activePageId([...pages, ...waiting], "/system?tab=providers"), "providers");
+  assert.equal(activePageId(pages, "/system?tab=providers"), "providers");
   assert.equal(activePageId(pages, "/system?tab=versions"), "versions");
-  assert.equal(activePageId([...pages, ...waiting], "/system?tab=jobs"), activePageId(pages, "/system"));
+  assert.equal(activePageId(pages, "/system?tab=jobs"), activePageId(pages, "/system"));
 });
 
 check("a hidden page's URL still lands on its destination only when shown", () => {

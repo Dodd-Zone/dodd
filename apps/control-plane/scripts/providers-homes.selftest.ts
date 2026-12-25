@@ -187,7 +187,6 @@ async function page(root: string) {
   // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { loadProvidersPage, expectedHomes } = await import("../lib/pages/providers");
-  const { sessionAgentTabs } = await import("../lib/data/sessions");
   const checked = (view: PageView<ProvidersPage>) => {
     const said = JSON.stringify(view);
     assert.ok(!said.includes(JSON.stringify(root).slice(1, -1)) && !said.includes(path.basename(root)) && !said.includes("avery-lane"), `no full path: ${said}`);
@@ -219,7 +218,6 @@ async function page(root: string) {
   assert.deepEqual([view.skipped, view.settingsUnread, view.partial, new Set(view.rows.map((r) => r.id)).size], [{ notAbsolute: 1, repeated: 1 }, false, [], 6]);
   assert.deepEqual(view.recent.map((r) => [r.name, r.agent, r.kind, r.count]).sort(), [["Default", "claude", "new", 1], ["a/t3/claude", "claude", "new", 1]], "only the homes that were read say what is new");
   assert.deepEqual(expectedHomes(), { claude: 3, codex: 2, antigravity: 1 });
-  assert.deepEqual(sessionAgentTabs().map((t) => [t.id, t.count]), [["claude", 2]], "Sessions still reads only the homes that hold sessions");
   assert.deepEqual(fs.readdirSync(path.dirname(machine)), ["machine.yaml"], "reading writes nothing");
 
   if (process.platform !== "win32" && process.getuid?.() !== 0) {

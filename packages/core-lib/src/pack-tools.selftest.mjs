@@ -251,5 +251,15 @@ const byContribution = (r, cid) => r.tools.find((t) => t.contribution === cid);
   w.cleanup();
 }
 
+// The counter of the self-tests itself: only a true value passes, not a promise or a function nobody called.
+{
+  const own = await import("./selftest-check.mjs?own");
+  const log = console.log;
+  console.log = () => {};
+  for (const value of [true, undefined, Promise.resolve(true), () => true]) own.check("a value", value);
+  console.log = log;
+  check("the counter refuses a promise and a function that was not called", own.passed === 1 && own.failed === 3, { passed: own.passed, failed: own.failed });
+}
+
 console.log(`pack-tools selftest: ${pass}/${total} passed`);
 if (pass !== total) process.exit(1);

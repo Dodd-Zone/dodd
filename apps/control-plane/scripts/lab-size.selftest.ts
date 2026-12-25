@@ -40,7 +40,7 @@ test("the big workspace", { timeout: 180_000 }, async (t) => {
   const { getItems } = await import("../lib/data/server");
   const { getLessonsState } = await import("../lib/data/lessons");
   const { readInbox } = await import("../lib/data/inbox");
-  const { sessionAgentTabs } = await import("../lib/data/sessions");
+  const { sessionTreeHomes, sessionTrees } = await import("../lib/data/sessions");
   const { loadRoadmaps } = await import("../lib/data/roadmaps");
   const { streamsByMission } = await import("../lib/mission-checkpoints");
   const { loadRoadmap } = await import("../lib/data/roadmaps");
@@ -76,7 +76,7 @@ test("the big workspace", { timeout: 180_000 }, async (t) => {
     const nextSteps = written.reduce((n, text) => n + (/^## Next steps\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text)?.[1].match(/^- \[ \]/gm)?.length ?? 0), 0);
     assert.deepEqual({
       openTasks: open.filter((x) => x.id !== "T-0900").length, closedTasks: tasks.filter((x) => !isOpen(x)).length, nextSteps, proposals: proposals.filter((p) => p.status === "pending").length,
-      sessions: sessionAgentTabs().reduce((n, tab) => n + tab.count, 0), activeMissions: missions.filter((m) => m.status === "active").length, missions: missions.length,
+      sessions: (await sessionTrees(sessionTreeHomes())).reduce((n, tree) => n + tree.rows.length, 0), activeMissions: missions.filter((m) => m.status === "active").length, missions: missions.length,
       roadmaps: loadRoadmaps().length, notes: readInbox().notes.length, lessons: getLessonsState().lessons.length,
     }, COUNTS);
     assert.ok(items.length > 400, `${items.length} documents in the Library`);
