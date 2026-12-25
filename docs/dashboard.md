@@ -85,7 +85,7 @@ A page listens for changes only while you see it, and is read again when you com
 | `GET`, `POST /inbox`; `GET`, `PATCH`, `DELETE /inbox/note` | Notes: list, capture `{text, source?}`, edit with `ifMtime`, delete |
 | `POST /inbox/triage`, `/inbox/archive`, `/inbox/restore` | Makes tasks of a note; puts it away; brings it back |
 | `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one (only from the dashboard's own page) |
-| `GET`, `POST /tasks`; `GET`, `PATCH`, `DELETE /tasks/:id` | Tasks. PATCH with `ifUpdated`; `null` clears a field |
+| `GET`, `POST /tasks`; `GET`, `PATCH`, `DELETE /tasks/:id` | Tasks. PATCH with `ifUpdated` and `ifValues`, what you saw in the fields you change; `null` clears a field |
 | `GET`, `POST /tasks/:id/comments` | Comments |
 | `GET`, `PUT /tasks/settings` | Statuses, priorities, projects |
 | `GET`, `POST /tasks/trash` | What was deleted; brings one back |

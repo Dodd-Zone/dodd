@@ -187,7 +187,7 @@ if (process.argv[2] === "--writer") {
     ]) {
       fs.writeFileSync(lock, text);
       assert.throws(() => withQueueLock(list, () => {}, { waitMs: 60 }), { code: "QUEUE_LOCKED" }, `the lock of ${whose} stays`);
-      ok(fs.readFileSync(lock, "utf8") === text && !fs.existsSync(`${lock}.takeover`), `the lock of ${whose} stays as it is`);
+      ok(fs.readFileSync(lock, "utf8") === text && !fs.existsSync(`${lock}.takeover.lock`), `the lock of ${whose} stays as it is`);
     }
     fs.rmSync(lock);
     if (process.platform === "linux") ok(dead.on.endsWith(fs.readlinkSync("/proc/self/ns/pid")), "the lock says in which process namespace its writer runs");

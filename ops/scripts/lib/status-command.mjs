@@ -9,12 +9,13 @@
 // (dodd.mjs: no workspace, a held launch adapter). A component that is down does not change the 0; it is
 // in the list, and `healthy` is false in the JSON.
 import fs from 'node:fs';
-import os from 'node:os';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
 import { backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
-import { processSnapshot } from './dashboard-ownership.mjs';
+import { processSnapshot, startedAtMs } from './dashboard-ownership.mjs';
+
+export { startedAtMs };
 
 export const EXIT_NOT_RUNNING = 3;
 const OFF = new Set(['absent', 'disabled', 'not-probed', 'unknown']);
@@ -22,13 +23,6 @@ const GOOD = new Set(['ready', 'owner', 'standby', 'running', 'off']);
 const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 const row = (name, state, r = {}, detail = null) => ({ name, state, pid: int(r?.pid), port: int(r?.port), uptimeMs: int(r?.uptimeMs), detail });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
-
-/** When the process with this row of processSnapshot was started, in ms since 1970. */
-export function startedAtMs(row, platform = process.platform) {
-  if (platform === 'win32') return row.born / 1e4 - 62_135_596_800_000; // .NET ticks
-  if (platform === 'linux') return Date.now() - os.uptime() * 1000 + row.born * 10; // 1/100 s since boot
-  return row.born;
-}
 
 /**
  * Whether a part's pid is still its own process. A free number is gone; a number another process has got

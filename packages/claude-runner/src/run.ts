@@ -25,6 +25,8 @@ export interface SpawnResult {
   cleanupError?: string;
   cleanupWarning?: string;
   spawnError?: string;
+  /** The log could not be written: a note on the run, not its outcome. */
+  logWarning?: string;
   logPath: string;
 }
 
@@ -106,14 +108,26 @@ export interface SpawnOptions {
   logPath?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  /** Gets the number of the started process on macOS and Linux, where it leads a group of its own and outlives this process. */
+  onSpawn?: (pid: number) => void;
 }
 
-function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): string {
-  if (!logPath) return "";
-  mkdirSync(dirname(logPath), { recursive: true });
+/** Writes a run's log, for its owner only: it holds all that the job printed. Returns what went wrong and never throws: a job that
+ *  did its work must not count as failed, and run again, because the disk is full. */
+export function writeRunLog(logPath: string, text: string): string | undefined {
+  try {
+    mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
+    writeFileSync(logPath, text, { encoding: "utf8", mode: 0o600 });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return `the run's log could not be written${code ? ` (${code})` : ""}`;
+  }
+}
+
+function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): Pick<SpawnResult, "logPath" | "logWarning"> {
+  if (!logPath) return { logPath: "" };
   const cmd = `$ ${bin} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}\n\n`;
-  writeFileSync(logPath, `${cmd}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`, "utf8");
-  return logPath;
+  return { logPath, logWarning: writeRunLog(logPath, `${cmd}--- stdout ---\n${out}\n--- stderr ---\n${err}\n`) };
 }
 
 function signalGroup(pid: number, signal: 0 | "SIGKILL"): boolean {
@@ -165,7 +179,7 @@ export async function spawnCapture(bin: string, args: string[], opts: SpawnOptio
   }
   if (opts.signal?.aborted) {
     return { exitCode: null, stdout: "", stderr: "", durationMs: Date.now() - t0, timedOut: false, cancelled: true,
-      logPath: writeLog(opts.logPath, bin, args, "", "") };
+      ...writeLog(opts.logPath, bin, args, "", "") };
   }
 
   // Unattended jobs need EOF on stdin. Leaving the pipe open makes Claude wait
@@ -174,6 +188,7 @@ export async function spawnCapture(bin: string, args: string[], opts: SpawnOptio
   const child = spawn(bin, args, {
     cwd: opts.cwd, env, detached: !windows, windowsHide: windows, stdio: ["ignore", "pipe", "pipe"],
   });
+  if (!windows && child.pid) opts.onSpawn?.(child.pid);
   const tree = windows ? trackWindowsTree(child, beforeSpawn) : undefined;
   return (await capture(child, windows ? "windows-direct" : "posix", bin, args, opts, t0, tree))!;
 }
@@ -322,7 +337,7 @@ function capture(
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;
         resolve({ exitCode: started && child.pid ? exitCode : null, stdout: out, stderr: err, durationMs: Date.now() - t0,
-          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, logPath: writeLog(opts.logPath, bin, args, out, err) });
+          timedOut, cancelled, cleanupError, cleanupWarning, spawnError, ...writeLog(opts.logPath, bin, args, out, err) });
       } catch (error) {
         reject(error);
       } finally {
@@ -402,7 +417,7 @@ export function interpretSpawnResult(res: SpawnResult, harness: "claude-code" | 
     permissionDenials: p.denials,
     sessionId: p.sessionId,
     degraded,
-    warning: [warning, res.cleanupWarning].filter(Boolean).join("\n") || undefined,
+    warning: [warning, res.cleanupWarning, res.logWarning].filter(Boolean).join("\n") || undefined,
     cancelled: res.cancelled === true,
     cleanupError: res.cleanupError,
     error: res.cleanupError ?? res.spawnError ?? (ok
@@ -423,6 +438,7 @@ export interface RunJobOptions {
   /** Environment for a spawned node job (defaults to process.env). Claude jobs ignore it. */
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  onSpawn?: SpawnOptions["onSpawn"];
 }
 
 /** Build the invocation for a claude job, spawn it, and interpret the result. */
@@ -437,6 +453,7 @@ export async function runClaudeJob(cfg: JobConfig, ctx: RunContext, opts: RunJob
     timeoutMs: inv.timeoutMs,
     logPath: opts.logPath,
     signal: opts.signal,
+    onSpawn: opts.onSpawn,
   });
   const harness = (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex" ? "codex" : "claude-code";
   return interpretSpawnResult(res, harness);
