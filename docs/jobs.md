@@ -116,7 +116,8 @@ managedBy: jobs
 - `capabilities`: logical MCP tool names. They must be declared in the module
   manifest's `requires.capabilities`.
 - `timeoutMin` (default 20): the run fails at the limit. The runner attempts to
-  stop the process tree and verify cleanup before returning.
+  stop the process tree and verify cleanup before returning. A run keeps the run lock
+  for this long and ten minutes more, at least an hour, so no second job starts beside it.
 
 **Safety**
 - `ingestsExternalContent: true`: the job reads text from outside (Slack, email,
@@ -289,8 +290,9 @@ same state as `scheduler`. Neither one exposes paths or lease ids.
 - Every 15 minutes it sweeps for a fire that never happened: a period with no
   run row at all. A failed run is not retried by the sweep; that waits for the
   next start.
-- One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid, stale after 60
-  minutes). A cron fire and Run now cannot double-run.
+- One run at a time. The lock is `.dodd/jobs/jobs.lock` (pid). A lock whose process is
+  gone is free at once. One whose process still runs counts for 60 minutes, or for the
+  job's `timeoutMin` and ten minutes more when that is longer. A cron fire and Run now cannot double-run.
 - There are no automatic retries. After three failures in a row the brief (`dodd_brief`) names the job
   under "Needs you" as failing, until a later run ends well or is skipped.
 - A run still `running` after 30 minutes is named there as stuck.
