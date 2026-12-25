@@ -130,6 +130,13 @@ const say = (s = '') => {
   log(s);
   if (!flag('--check')) console.log(s);
 };
+// Ctrl+C or a closed terminal must not leave a half-made switch and a stopped dashboard. It ends the step that runs
+// (on Windows the step goes on, it has no window), never this process: before the switch the update stops there,
+// after it the step counts as failed, so the previous release comes back and the dashboard starts again.
+let signal = null;
+if (!flag('--check')) for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { signal ??= name; });
+/** "interrupted (SIGINT)", or null. A signal that came while a step ran is delivered only once this process waits. */
+const interrupted = async () => { await sleep(20); return signal && `interrupted (${signal})`; };
 // The commands `dodd` takes for this dashboard: the port only when it is not the default.
 const portHint = PORT === 38472 ? '' : ` --port ${PORT}`;
 
@@ -488,6 +495,11 @@ try { pruneRestartLogs(); } catch { /* the logs folder is best effort */ }
 console.log(`Dodd update: workspace ${WS}, port ${PORT}. Log: ${logFile}`);
 for (const w of p.warnings ?? []) log(`warning: ${w}`);
 if (waited) say(`This update ${waited}.`);
+if (await interrupted()) {
+  status('failed', { error: await interrupted() });
+  say(`Not updated, nothing was stopped: ${await interrupted()}`);
+  process.exit(1);
+}
 if (p.error) {
   status('failed', { error: p.error });
   say(`Not updated, nothing was stopped: no plan: ${p.error}`);
@@ -542,7 +554,9 @@ if (!flag('--restart-only')) {
   log(prep.output.trim());
   try { txn = JSON.parse(String(prep.stdout).trim().split('\n').at(-1)).txn ?? null; } catch { /* no transaction */ }
   if (prep.status !== 0 || !txn) {
-    const error = upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
+    const cut = await interrupted();
+    if (cut) log(phase(['--recover', '--yes']).output.trim()); // nothing was switched: abandon it
+    const error = cut || upgradeError(prep.output) || `upgrade.mjs --phase prepare exited ${prep.status}`;
     status('failed', { what, error, phase: 'prepare' });
     say(`\nNot updated; the dashboard was not stopped: ${error}`);
     process.exit(1);
@@ -552,6 +566,8 @@ let stopped = false;
 let committed = false;
 status('stopping', { what, txn });
 try {
+  const cut = txn && await interrupted();
+  if (cut) throw new Error(cut);
   // Repeat the workspace/port check at the shutdown boundary, before even pack
   // services are touched. The standalone copy asks the installed core for proof.
   inBackground = selectLaunchAdapter() === true;
@@ -571,7 +587,7 @@ try {
       const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
       if (said?.length) result = { ...result, codex: said };
     }
-    else result = { state: failedState(up.output), what, error: upgradeError(up.output) };
+    else result = { state: failedState(up.output), what, error: [await interrupted(), upgradeError(up.output)].filter(Boolean).join(': ') };
   }
 } catch (e) {
   result = { state: 'failed', what, error: e.message };

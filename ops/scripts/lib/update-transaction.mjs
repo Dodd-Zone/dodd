@@ -148,9 +148,9 @@ function rootPending(root) {
 
 function updateBlocker(root, workspace) {
   const pending = workspace && pendingTransaction(workspace);
-  if (pending) return refuse('txn-pending', `transaction ${pending.id} is ${pending.state}: run upgrade.mjs --recover first`, { pending: pending.id });
+  if (pending) return refuse('txn-pending', pendingNotice(pending, workspace), { pending: pending.id });
   const other = rootPending(root);
-  return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions: run upgrade.mjs --recover there first`, { pending: other.journal, workspace: other.workspace });
+  return other && refuse('txn-pending', `workspace ${other.workspace} has an unfinished transaction ${other.journal} on the same versions. Finish it first: ${recoverCommand(other.workspace)}`, { pending: other.journal, workspace: other.workspace });
 }
 
 function admitUpdate({ workspace, root, ownerPid, snapshot }, id) {
@@ -186,6 +186,20 @@ function checkLayout(repos, root, allowMissing = []) {
     }
   }
 }
+
+/** The command that finishes an interrupted update of this workspace, from any folder and without `dodd` on the PATH. */
+export const recoverCommand = (ws) => `node "${path.join(import.meta.dirname, '..', 'upgrade.mjs')}" --recover --ws "${ws}" --yes`;
+
+/** Whether another live process runs this unfinished transaction. */
+export const stillRun = (pending) => !!pending.pid && pending.state !== 'invalid' && pending.pid !== process.pid && !lockHolderGone({ pid: pending.pid, birth: pending.birth ?? null });
+
+/** What to say about an unfinished transaction: one that a live process still runs is waited for, never recovered. */
+export function pendingNotice(pending, ws) {
+  if (pending.state === 'invalid') return `the record of an earlier update can't be read (${pending.message}): ${unreadableJournal(ws, pending.id)}`;
+  if (stillRun(pending)) return `another update or rollback runs now (process ${pending.pid}, transaction ${pending.id}, ${pending.state}): wait until it has ended`;
+  return `an earlier update did not finish (transaction ${pending.id} is ${pending.state}). Finish it first: ${recoverCommand(ws)}`;
+}
+const unreadableJournal = (ws, id) => `check with dodd doctor that the core is whole, move the folder ${path.join(txnRoot(path.resolve(ws)), id)} to another place, then try again`;
 
 /** recover.cmd and recover.sh call the from-core by its real path: on Windows a crash can leave no core link. */
 function writeRecoverScripts(dir, ws, repos) {

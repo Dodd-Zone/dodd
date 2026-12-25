@@ -51,6 +51,7 @@ import { STATUS_TEXT as PRIVATE_STATE_TEXT } from './state-backup.mjs';
 /** MEMORY.md is loaded whole into every session: warn above this many chars. */
 const MEMORY_BUDGET = 6000;
 import { packRepos, releaseTagState, repoState } from './lib/releases.mjs';
+import { pendingNotice, pendingTransaction, stillRun } from './lib/update-transaction.mjs';
 import { isStagingWorkspace, sqliteRowCount } from './lib/staging.mjs';
 import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardPort } from './lib/doctor-dashboard.mjs';
 import { loadSqlite } from '../../packages/core-lib/src/scheduler-lease.mjs';
@@ -191,6 +192,8 @@ const ROLE = path.basename(path.dirname(CORE_PATH)).toLowerCase() === 'dev' ? 'd
 const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
 {
   info('version', `${version} at ${CORE}${VINFO ? ` (behind ${VINFO.link})` : ''}`);
+  const unfinished = WS ? pendingTransaction(WS) : null;
+  if (unfinished) (stillRun(unfinished) ? info : bad)('update', pendingNotice(unfinished, WS));
   // A release artifact has no git: its manifest is checked instead (lib/doctor-artifact.mjs).
   if (DIST === 'artifact') for (const r of artifactCoreRows(CORE)) add(r.result, r.check, r.detail);
   else {

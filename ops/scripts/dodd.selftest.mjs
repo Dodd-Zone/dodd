@@ -627,6 +627,7 @@ const receipt = path.join(ws, 'receipt');
 const failBuild = path.join(ws, 'fail-build');
 const blockUpgrade = path.join(ws, 'block-upgrade');
 const busyRollback = path.join(ws, 'busy-rollback');
+const holdIn = path.join(ws, 'hold-in');
 const reviewedPlan = 'fixture-plan';
 const layoutBlocker = 'pack fixture-pack is not in the versions layout';
 const asJS = JSON.stringify;
@@ -642,7 +643,21 @@ for (const [dir, version] of [[oldCore, '1.0.0'], [newCore, '2.0.0']]) {
 write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
   import fs from 'node:fs';
   import { flipLink } from './lib/versions.mjs';
-  if (process.argv.includes('--check')) {
+  // A step that takes long enough to be interrupted (the marker names it), and the recovery after it.
+  const txnJournal = (state) => { fs.mkdirSync(${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn'))}, { recursive: true }); fs.writeFileSync(${asJS(path.join(ws, '.dodd/updates/txn/fixture-txn/journal.json'))}, JSON.stringify({ state })); };
+  const hold = (step, state) => {
+    if (!process.argv.includes(step) || !fs.existsSync(${asJS(holdIn)}) || fs.readFileSync(${asJS(holdIn)}, 'utf8') !== step) return;
+    txnJournal(state);
+    if (step === 'commit') flipLink(${asJS(coreLink)}, ${asJS(newCore)});
+    fs.appendFileSync(${asJS(trace)}, 'held:' + step + '\\n');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+  };
+  hold('prepare', 'preparing'); hold('commit', 'switching');
+  if (process.argv.includes('--recover')) {
+    flipLink(${asJS(coreLink)}, ${asJS(oldCore)});
+    txnJournal('rolled-back');
+    fs.appendFileSync(${asJS(trace)}, 'recover\\n');
+  } else if (process.argv.includes('--check')) {
     const blockers = fs.existsSync(${asJS(blockUpgrade)}) ? [${asJS(layoutBlocker)}] : [];
     console.log(JSON.stringify({ core: { current: '1.0.0', target: '2.0.0' }, packs: [], layout: 'versions', blockers, planId: ${asJS(reviewedPlan)} }));
   } else if (process.argv.includes('prepare')) {
@@ -823,6 +838,36 @@ assert.deepEqual(fr.trace, ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.0.0
 assert.equal(fr.status.state, 'rollback-incomplete');
 assert.match(fr.status.error, /the rollback left files a migration changed \(.*changed since the migration ran, so left alone: notes\.md\): restore them and run .* --recover --ws ".*" --yes, or keep them: .* --recover --ws ".*" --yes --keep-changes/);
 assert.ok(!fr.onNew, 'the previous release is the selection');
+
+// Ctrl+C ends the step that runs, not the update: before the switch nothing is stopped, after it the previous
+// release comes back and its dashboard starts. (Windows: the step has no console, so Ctrl+C never reaches it.)
+if (process.platform !== 'win32') {
+  fs.unlinkSync(failBuild);
+  for (const [step, state, expected] of [
+    ['prepare', 'failed', ['held:prepare', 'recover']],
+    ['commit', 'rolled-back', ['stop:1.0.0', 'held:commit', 'recover', 'check:1.0.0', 'check:1.0.0', 'start:1.0.0']],
+  ]) {
+    flipLink(coreLink, oldCore);
+    write(trace, '');
+    write(holdIn, step);
+    // Its own process group, as in a terminal: the signal goes to the update and to the step.
+    const child = spawn(process.execPath, [updater, '--ws', ws, '--core', oldCore, '--port', String(port)], { cwd: tmp, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { out += data; });
+    const ended = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+    for (const end = Date.now() + 30000; !fs.readFileSync(trace, 'utf8').includes('held:') && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
+    process.kill(-child.pid, 'SIGINT');
+    assert.deepEqual(await ended, { code: 1, signal: null }, `${step}: ${out}`);
+    assert.deepEqual(readTrace(), expected, `${step}: ${out}`);
+    assert.equal(readStatus().state, state);
+    assert.match(out, step === 'prepare' ? /Not updated; the dashboard was not stopped: interrupted \(SIGINT\)/ : /Not updated: the update was rolled back: interrupted \(SIGINT\)/);
+    assert.ok(samePathOf(coreLink, oldCore), step);
+    fs.rmSync(path.join(ws, '.dodd/updates/txn'), { recursive: true, force: true });
+  }
+  fs.unlinkSync(holdIn);
+  write(failBuild, '');
+  await new Promise((r) => setTimeout(r, 2500)); // the fixture dashboard closes its port
+}
 
 flipLink(coreLink, oldCore);
 fs.unlinkSync(failBuild);

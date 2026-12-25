@@ -89,7 +89,7 @@ import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersio
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkPinsStay, checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
-import { pendingTransaction } from './lib/update-transaction.mjs';
+import { pendingNotice, pendingTransaction, recoverCommand } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
 import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
@@ -313,7 +313,7 @@ async function commitTxn(txn) {
     fail(`${e.message}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
       : back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
       : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
-        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes.`}`);
+        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run ${recoverCommand(WS)}`}`);
   }
 }
 
@@ -358,7 +358,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
       j = rollbackTxn(t.txn, { restoreSingle, fault });
     } catch (e) {
       if (e.code !== 'busy') throw e;
-      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes once the other installer has finished`);
+      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: once the other installer has finished, run ${recoverCommand(WS)}`);
     }
     say(`Transaction ${t.txn.id}: ${j.state}.`);
     if (j.result?.message) say(j.result.message);
@@ -441,7 +441,7 @@ if (ONLY && !bundle) {
 const VSTATE = VINFO ? readState(VINFO.root) : null;
 // 4.2 check 1: an unfinished transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
-if (pendingTxn) problem('txn-pending', `transaction ${pendingTxn.id} is ${pendingTxn.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+if (pendingTxn) problem('txn-pending', pendingNotice(pendingTxn, WS));
 if (VINFO) {
   // Nothing is installed over a checkout: only each moving repo must be part of the layout.
   for (const p of packMoves) {

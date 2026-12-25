@@ -175,11 +175,11 @@ before that.
 
 ### An update stopped halfway, or the next one says `txn-pending`
 
-In the core's folder (`<org>/dodd-core`), with Dodd stopped (`dodd stop`):
+`dodd doctor` names the unfinished update and prints the command. With Dodd stopped (`dodd stop`), from any folder:
 
 ```sh
-node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
-node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # goes back to the version before
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # goes back to the version before
 dodd start --background
 ```
 

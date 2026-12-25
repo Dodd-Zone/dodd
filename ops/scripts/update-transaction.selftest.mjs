@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  advance, begin, ensureSelection, loadSelection, lockHolderGone, recover, saveSelections, txnRoot, updateLockFile, LOCK_FILE_NAME,
+  advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingNotice, pendingTransaction, recover, saveSelections, txnRoot, updateLockFile, LOCK_FILE_NAME,
 } from './lib/update-transaction.mjs';
 import { linkTarget, readState, writeState } from './lib/versions.mjs';
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
@@ -239,6 +239,16 @@ try {
     const b = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: NOBODY, now: new Date(Date.now() + 1000) });
     check('T6 after a crash (stale lock, half-switched journal) a new begin refuses and names recovery',
       !b.ok && b.code === 'txn-pending' && /--recover/.test(b.message) && fs.readdirSync(txnRoot(f.ws)).length === 1 && fingerprint(f) === onDisk);
+    const said = /Finish it first: node "(.+)" --recover --ws "(.+)" --yes$/.exec(b.message);
+    check('its command works from any folder: a whole path to a script that is there, the workspace and --yes', !!said && path.isAbsolute(said[1] ?? '') && fs.existsSync(said[1]) && said[2] === f.ws, b.message);
+    const pending = pendingTransaction(f.ws);
+    const live = pendingNotice({ ...pending, pid: process.ppid, birth: processSnapshot().get(process.ppid)?.birth ?? null }, f.ws);
+    check('an update that still runs is waited for, never recovered', /runs now \(process \d+/.test(live) && !/--recover/.test(live), live);
+    const journal = path.join(txnRoot(f.ws), pending.id, 'journal.json'), kept = fs.readFileSync(journal);
+    fs.writeFileSync(journal, '');
+    const unread = pendingNotice(pendingTransaction(f.ws), f.ws);
+    check('a journal that can\'t be read: the folder to move away is named, not a recovery that refuses', unread.includes(path.dirname(journal)) && /dodd doctor/.test(unread) && !/--recover/.test(unread), unread);
+    fs.writeFileSync(journal, kept);
   }
 
   // ---------------------------------------------------------------- T7: a stale lock and a reused pid
