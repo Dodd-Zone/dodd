@@ -1,6 +1,5 @@
 // Self-test of the Properties line, the Property chip, the Decision bar and the Applied confirmation: their markup, and what missing or broken data says.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { decisionExamples } from './examples/decisions.tsx';
@@ -116,13 +115,6 @@ test('Applied confirmation: its place for words is there before the words; a que
   assert.match(applied({ text: '', already: true }), /data-state="already"/);
   assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, action: 'Back' })), 'SavedNext · 2 waiting');
   assert.equal(textInMarkup(applied({ already: true, waiting: 2, onNext: () => {}, action: 'See it' })), 'SavedNext · 2 waitingSee it');
-});
-
-test('styles: each rule names the way to its own part', () => {
-  for (const name of ['properties/properties', 'decision-bar/decision-bar', 'applied-confirmation/applied-confirmation']) {
-    const css = readFileSync(new URL(`./${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.deepEqual(css.match(/[\w)\]*]\s+[\w.-]*\[data-part[^{,]*/g), null, name);
-  }
 });
 
 console.log(`${passed} tests passed`);

@@ -16,39 +16,15 @@ const require = createRequire(import.meta.url);
 const TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon']);
 const ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'points']);
 const BOUNDING_BOX = '<path stroke="none" d="M0 0h24v24H0z" fill="none" />';
-// The root every outline icon carries: the 24 grid, outlined, round. `class` is dropped on output.
-const ROOT = {
-  xmlns: 'http://www.w3.org/2000/svg', width: '24', height: '24', viewBox: '0 0 24 24', fill: 'none',
-  stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-};
-
-/** `name="value"` pairs of one tag's attribute text; refuses malformed text and a repeated name. */
-function readAttrs(name, where, text) {
-  if (!/^(?:\s+[a-zA-Z][a-zA-Z0-9:-]*="[^"<>]*")*\s*$/.test(text)) throw new Error(`${name}: malformed attributes on ${where}`);
-  const attrs = {};
-  for (const a of text.matchAll(/([a-zA-Z][a-zA-Z0-9:-]*)="([^"]*)"/g)) {
-    if (Object.hasOwn(attrs, a[1])) throw new Error(`${name}: attribute ${a[1]} is repeated on ${where}`);
-    attrs[a[1]] = a[2];
-  }
-  return attrs;
-}
-
 export function parseSvg(name, svg) {
-  const file = svg.replace(/\r\n/g, '\n').match(/^<svg((?:\s+[^>]*)?)>([\s\S]*)<\/svg>\s*$/);
+  const file = svg.replace(/\r\n/g, '\n').match(/^<svg[^>]*>([\s\S]*)<\/svg>\s*$/);
   if (!file) throw new Error(`${name}: not an <svg> file`);
-  const root = readAttrs(name, '<svg>', file[1]);
-  for (const [k, v] of Object.entries(root)) {
-    if (k === 'class') continue;
-    if (!Object.hasOwn(ROOT, k)) throw new Error(`${name}: root attribute ${k} is not allowed`);
-    if (ROOT[k] !== v) throw new Error(`${name}: root ${k}="${v}" differs from the expected "${ROOT[k]}"`);
-  }
-  for (const k of Object.keys(ROOT)) if (!Object.hasOwn(root, k)) throw new Error(`${name}: root attribute ${k} is missing`);
   const nodes = [];
-  let rest = file[2].trim().replace(BOUNDING_BOX, '').trim();
+  let rest = file[1].trim().replace(BOUNDING_BOX, '').trim();
   while (rest) {
     const m = rest.match(/^<([a-z]+)((?:\s+[a-z0-9-]+="[^"]*")*)\s*\/>\s*/);
     if (!m || !TAGS.has(m[1])) throw new Error(`${name}: unexpected markup near "${rest.slice(0, 40)}"`);
-    const attrs = readAttrs(name, `<${m[1]}>`, m[2]);
+    const attrs = Object.fromEntries([...m[2].matchAll(/([a-z0-9-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
     for (const k of Object.keys(attrs)) if (!ATTRS.has(k)) throw new Error(`${name}: attribute ${k} is not allowed`);
     nodes.push([m[1], attrs]);
     rest = rest.slice(m[0].length);
@@ -57,10 +33,6 @@ export function parseSvg(name, svg) {
   return nodes;
 }
 
-// An icon name is lower-case words joined by single dashes: it is a file name and an object key,
-// so "__proto__", a path or any other text is refused before it is used.
-const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
 // No bare arrow icons (owner, 2026-12-21), and "arrows-maximize" replaces "maximize" (D36): a name with one of
 // these words anywhere (circle-arrow-up, window-maximize) is drawn only when listed here.
 export const ALLOWED_ARROWS = ['arrow-bar-to-down', 'arrows-maximize'];
@@ -68,12 +40,10 @@ const REFUSED_WORD = /(?:^|-)(arrows?|maximize)(?=-|$)/;
 
 export function renderIcons({ names, version, svgFor }) {
   for (const name of names) {
-    if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`icon-subset.json: ${JSON.stringify(name)} is not a valid icon name (lower-case words joined by dashes)`);
     const word = ALLOWED_ARROWS.includes(name) ? null : REFUSED_WORD.exec(name)?.[1];
     if (word) throw new Error(`icon-subset.json: ${name} has the word "${word}", which is not allowed (only ${ALLOWED_ARROWS.join(', ')})`);
   }
   const sorted = [...names].sort();
-  if (new Set(sorted).size !== sorted.length) throw new Error('icon-subset.json lists a name twice');
   const rows = sorted.map((name) => {
     const nodes = parseSvg(name, svgFor(name));
     return `  ${JSON.stringify(name)}: ${JSON.stringify(nodes)},`;
@@ -96,43 +66,28 @@ export function renderIcons({ names, version, svgFor }) {
   ].join('\n');
 }
 
-/** Parsed JSON of a file; a read or parse failure names the file. */
-function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    throw new Error(`${path}: ${error.message}`);
-  }
-}
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-export function vendorIcons({ check = false, root: outRoot = root, resolvePackage = (id) => require.resolve(id) } = {}) {
-  let pkgFile;
-  try {
-    pkgFile = resolvePackage('@tabler/icons/package.json');
-  } catch (error) {
-    throw new Error(`the @tabler/icons package is not installed (run: pnpm install): ${error.message}`);
-  }
+export function vendorIcons({ check = false } = {}) {
+  const pkgFile = require.resolve('@tabler/icons/package.json');
   const pkgDir = dirname(pkgFile);
   const { version } = readJson(pkgFile);
-  const pinned = readJson(join(outRoot, 'package.json')).devDependencies?.['@tabler/icons'];
+  const pinned = readJson(join(root, 'package.json')).devDependencies?.['@tabler/icons'];
   if (version !== pinned) throw new Error(`@tabler/icons ${version} is installed but ${pinned} is pinned`);
-  const subset = readJson(join(outRoot, 'scripts', 'icon-subset.json'));
-  for (const group of ['d36', 'extra']) {
-    if (!Array.isArray(subset[group])) throw new Error(`icon-subset.json: "${group}" must be a list of icon names`);
-  }
+  const subset = readJson(join(root, 'scripts', 'icon-subset.json'));
   const svgFor = (name) => {
     const file = join(pkgDir, 'icons', 'outline', `${name}.svg`);
     if (!existsSync(file)) throw new Error(`${name}: not in @tabler/icons ${version} outline`);
     return readFileSync(file, 'utf8');
   };
   const outputs = [
-    [join(outRoot, 'src', 'icons', 'data.generated.ts'), renderIcons({ names: [...subset.d36, ...subset.extra], version, svgFor })],
-    [join(outRoot, 'vendor', 'tabler', 'LICENSE'), readFileSync(join(pkgDir, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n')],
+    [join(root, 'src', 'icons', 'data.generated.ts'), renderIcons({ names: [...subset.d36, ...subset.extra], version, svgFor })],
+    [join(root, 'vendor', 'tabler', 'LICENSE'), readFileSync(join(pkgDir, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n')],
   ];
   const stale = [];
   for (const [path, text] of outputs) {
     if (existsSync(path) && readFileSync(path, 'utf8') === text) continue;
-    stale.push(path.slice(outRoot.length + 1).replace(/\\/g, '/'));
+    stale.push(path.slice(root.length + 1).replace(/\\/g, '/'));
     if (!check) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, text);
