@@ -313,7 +313,8 @@ about 20 seconds and says that it waited. On macOS and Linux the updater does no
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**
 Without git, `dodd update` does not see the packs and leaves them as they are, with
-no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml`;
+no warning. pnpm is needed only when a pack that changes has a `pnpm-lock.yaml` and npm
+packages that it runs with (`dependencies` in its `package.json`);
 when it is missing, the update fails while preparing, before anything is switched.
 
 `dodd rollback` runs `versions.mjs rollback` for the workspace `dodd` resolved, and
