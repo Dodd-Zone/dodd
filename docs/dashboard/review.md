@@ -23,6 +23,10 @@ Open an item to see its text, the files that would change and where it came from
 - **Ask for changes** sends a candidate, an idea or an update back to the agent with a note. It decides nothing.
 - **Select** lets you reject several candidates and ideas with one reason.
 - **An issue on GitHub is public.** You see the exact text and the result of the leak scan before you confirm. After a finding the button is **Post anyway**.
+- **An idea that was sent before without an answer from GitHub** may have its issue already. Look at the issues before you confirm it again.
+- **Rejecting a feedback report deletes it for good.**
+- An agent's text is shown as it was written. A reason or a note has at most 800 characters, the reason for a restore 2000.
+- A damaged store is named above the list and never written over.
 - What you type stays in this browser until the item is decided. If no answer came, press **Check again**; nothing is sent twice.
 - A warning that a lesson would go to every session, or that a guard would stop calls, asks for one more tick.
 - **Paused:** this computer has no approved set of lessons or activation yet. The notice has the button.
@@ -67,4 +71,5 @@ An action says what it `needs` (`confirm`, `reason`, `note`, `text`, `target`, `
 `outside` the workspace. A list that could not read a store says so in `unread`, with `partial: true`.
 
 A write carries the digest that the item was shown with (`expected`). If it no longer fits, the answer is 409 with `reason: "changed"` or `"decided"`, and nothing is
-written. The same call sent twice counts once. Writes work only from the dashboard's own page. `lib/review-queue.ts` has the shapes.
+written. The same call sent twice counts once. Approving, applying, declining, asking for changes, rejecting several, sending a round and
+posting an issue work only from the dashboard's own page. A program on this computer can still answer a question, and accept, merge or reject a lesson candidate or an idea. `lib/review-queue.ts` has the shapes.

@@ -75,6 +75,7 @@ instance:
 For authors of a pack that starts Dodd itself. The module declares `launchAdapter: { version: 1, entry: … }`, a Node script that answers `start`, `stop`, `open` and
 `check`, and refuses other words with an exit code. `check` prints `ready`, `busy`, `config-error`, `receipt-missing` or `receipt-stale`. Optional: `status` prints
 `{"schema":"dodd.adapter-status/1","components":[…]}`, and a `launch-adapter.json` with `"checksOnStart": true` saves the separate check for a pinned pack.
+Print no secrets. A background start runs the adapter again after a crash, so it must not restart itself. A staging copy refuses it.
 
 ## content.yaml
 
@@ -100,7 +101,7 @@ The folders that are read are fixed. A mistake brings the built-in rules back an
 
 ## Environment variables
 
-Set them where the program starts: `start.bat` or the shell for the dashboard, `~/.claude/settings.json` `env` for the hooks. Only jobs read `.env`.
+Set them where the program starts: `start.bat` or the shell for the dashboard, `~/.claude/settings.json` `env` for the hooks. The dashboard and the hooks don't read `.env`; jobs and packs do.
 
 ### Where things are
 

@@ -73,6 +73,7 @@ The brief (`dodd_brief`, `GET /api/brief`) tells an agent at the start of a sess
 
 Under `/api`. Everything except GET, HEAD and OPTIONS is a write. An id is a path below `content/`, for example `missions/2026-10-01-x/README.md`. A write that
 carries an old version gets 409. Routes named `…/record` and `…/events` serve the dashboard's own panels.
+A page listens for changes only while you see it, and is read again when you come back to it.
 
 | Route | Does |
 | --- | --- |
@@ -83,7 +84,7 @@ carries an old version gets 409. Routes named `…/record` and `…/events` serv
 | `GET /reports`, `POST /reports/read`, `POST /bulk-read` | Reports; marks them read |
 | `GET`, `POST /inbox`; `GET`, `PATCH`, `DELETE /inbox/note` | Notes: list, capture `{text, source?}`, edit with `ifMtime`, delete |
 | `POST /inbox/triage`, `/inbox/archive`, `/inbox/restore` | Makes tasks of a note; puts it away; brings it back |
-| `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one |
+| `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one (only from the dashboard's own page) |
 | `GET`, `POST /tasks`; `GET`, `PATCH`, `DELETE /tasks/:id` | Tasks. PATCH with `ifUpdated`; `null` clears a field |
 | `GET`, `POST /tasks/:id/comments` | Comments |
 | `GET`, `PUT /tasks/settings` | Statuses, priorities, projects |

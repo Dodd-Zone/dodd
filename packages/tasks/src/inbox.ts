@@ -10,6 +10,7 @@ import { join, resolve, sep } from "node:path";
 // MCP server has no use for.
 import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -233,7 +234,7 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
 function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
   const { name: oldName, file } = notePath(contentDir, noteId);
   if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
-  const { data, body: oldBody } = splitFrontmatter(readFileSync(file, "utf8"));
+  const { data, body: oldBody } = splitFrontmatter(readToWrite(file, `content/${noteId}`));
   const fields: Record<string, unknown> = { ...data };
   const changed: string[] = []; // the words of the log line, as older versions read them
   const what: string[] = []; // the same as a list that can't be misread
@@ -354,7 +355,7 @@ export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOpt
 }
 
 /** For the answer when the tasks or the document are made and the note could not follow. What to do comes after it. */
-export const whyNotMoved = (err: unknown): string => (err instanceof HeaderTooLargeError
+export const whyNotMoved = (err: unknown): string => (err instanceof NotUtf8Error ? `The note is still in the Inbox. ${err.message}` : err instanceof HeaderTooLargeError
   ? `The note is still in the Inbox, because it could not be moved: ${err.message}. Shorten its header first.`
   : `The note is still in the Inbox, because it could not be moved (${(err as NodeJS.ErrnoException).code ?? "unknown error"}).`);
 
@@ -362,7 +363,7 @@ export const whyNotMoved = (err: unknown): string => (err instanceof HeaderTooLa
 export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
   const { file } = notePath(contentDir, noteId);
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
-  const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
+  const { data, body } = splitFrontmatter(readToWrite(file, `content/${noteId}`));
   const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
   if (opts.became?.length) fields.became = opts.became;
   if (opts.filed) Object.assign(fields, { filed_as: opts.filed.as, filed_kind: opts.filed.kind });
@@ -446,6 +447,7 @@ export function unarchiveNote(contentDir: string, archivedId: string): string {
 
 function unarchiveLocked(contentDir: string, archivedId: string): string {
   const { name, file, data, body } = archivedNote(contentDir, archivedId);
+  readToWrite(file, `content/${archivedId}`); // written anew below; the trash only moves the file
   const { triaged: _when, triaged_from: from, triage_reason: _why, became: _tasks, ...fields } = data;
   const dir = join(contentDir, "inbox");
   const target = freeName(dir, (typeof from === "string" && NOTE_ID.exec(from)?.[1]) || name);

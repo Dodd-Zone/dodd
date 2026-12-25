@@ -284,7 +284,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
 | `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
-| `projects/{work,personal}/<slug>/` | Project pages. |
+| `projects/<slug>/` | Project pages. Older workspaces also keep them in `projects/work/` and `projects/personal/`. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
 | `tasks/T-0001-<slug>.md` | One file per task. Comments in `tasks/comments/<id>.jsonl`; answers to its questions as immutable records in `tasks/comments/<id>.answers/<Q>.r<rev>.json` ([tasks-and-mcp.md](tasks-and-mcp.md), "Task delivery"). |
 | `ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md` | Reports written by jobs. |
@@ -305,6 +305,14 @@ filing and processing a note, accepting, verifying, merging or moving a lesson,
 and writing a session log neither change such a file nor write a header above
 the limit. Not measured: links that are rewritten after a rename, content moved
 with `move-content.mjs`, and the report of a Codex job.
+A file that is changed and written back is read with `readToWrite`
+(`packages/core-lib/src/read-to-write.mjs`). One that isn't UTF-8, such as a
+note saved in Windows-1252 or UTF-16, is refused (`NotUtf8Error`) and stays byte
+for byte: written back, its letters would be lost. The page says to save it as
+UTF-8; Dodd doesn't guess the encoding. This holds for inbox notes, tasks,
+mission statuses, reports marked as read, links after a rename, lessons, Claude
+Code's `MEMORY.md` and `dodd.config.yaml`. Reading and deleting such a file
+work as before.
 An empty JSON header means empty metadata. JSON key edits preserve untouched
 source text, including integers beyond JavaScript's safe numeric range. The
 shared patcher uses JSON token offsets for JSON edits; lesson verification also

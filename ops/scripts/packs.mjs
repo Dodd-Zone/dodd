@@ -50,7 +50,7 @@ import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install
 import { addModuleRoot } from './lib/module-roots.mjs';
 import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
 import { clean, readRepository } from './lib/pack-trust-read.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { installRelease } from './lib/pnpm.mjs';
 import net from 'node:net';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { parseLaunchPort } from './lib/launch-port.mjs';
@@ -548,10 +548,7 @@ async function moveCommand(o, options, { out, err, env = process.env }) {
   try { port = o.port ?? parseLaunchPort([], env).port; } catch { err(`DODD_DASHBOARD_PORT ${env.DODD_DASHBOARD_PORT}: a port number from 1 to 65535${discardPlan(plan)}`); return 2; }
   const blocked = await dashboardBlocks({ port, org: plan.org });
   if (blocked) { err(`${blocked}${discardPlan(plan)}`); return 1; }
-  const install = (dir) => {
-    if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
-  };
-  const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
+  const r = await applyMove(plan, { ws: options.workspaceRoot, coreRoot, coreVersion, install: installRelease, ...(options.sources ? { sources: options.sources } : {}), ...(options.fault ? { fault: options.fault } : {}) });
   if (!r.ok) { err(`${r.code}: ${r.message}`); return 1; }
   out(r.message);
   if (r.moduleRoot && fs.existsSync(path.join(r.dir, 'modules'))) {

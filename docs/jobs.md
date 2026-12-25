@@ -19,14 +19,15 @@ System > Jobs shows all of them, switches them on and off, and has **Run now**. 
 | `maintenance-review` | node | on | monthly, 1st, 09:30 | Lists what is stale; only reads |
 | `dodd-improve-weekly` | claude | off | weekly 10:00 | Reads session logs, proposes lessons and changes ([settings](configuration.md#agent-settings-for-dodd-improve)) |
 | `scratch-sweep` | node | off | daily 04:40 | Deletes old folders under `<temp>/dodd-scratch` |
-| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)) |
+| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)). Leave it off without the review app and its rule on GitHub |
 
 Packs bring more.
 
 ## config.yaml
 
 A job is a folder in a module, `<module>/jobs/<job>/`, with `config.yaml` and a `prompt.md` or a script. The folder's name is the job's `name`. Schema:
-`packages/job-config/src/schema.ts`; check all with `pnpm --filter @dodd/job-config validate`.
+`packages/job-config/src/schema.ts`. Check all with `node --import tsx src/validate-cli.ts` in `<core>/packages/job-config`, with `DODD_HOME` set to the workspace, or with
+`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out).
 
 ```yaml
 name: inbox-digest
@@ -42,6 +43,7 @@ exec:
   command: node
   args: ["send-digest.mjs"]
   base: job                  # start in this folder; code = the core's folder (default)
+outputs: [.dodd/cache/inbox-digest/last-run.json]
 timeoutMin: 5
 enabled: true
 managedBy: jobs
@@ -67,20 +69,24 @@ ingestsExternalContent: true
 managedBy: jobs
 ```
 
+The first example runs as it stands once `send-digest.mjs` lies beside it. The second needs a `prompt.md` beside it, `requires: { capabilities: [slack.read_channel] }` in its module's
+`dodd.module.yaml` (else its definition is refused), and `slack.read_channel` under `capabilities` in `dodd.config.yaml` (else each run is refused).
+
 ### Fields
 
 | Field | Rule |
 | --- | --- |
 | `display` | `name`, `label`, `color`; optional `summary` (one sentence, at most 200 characters), `category` and `group` (at most 40) |
-| `frequency`, `time`, `day_of_week` | `hourly`, `daily`, `weekly`, …; `:MM` for hourly. `cron` goes before them |
+| `frequency`, `time`, `day_of_week` | `hourly` (with a `time` of `:MM`), `daily` or `weekly`. For everything else write `cron`, which goes before them |
 | `timezone` | A name such as `Europe/London`. Write the time you mean there |
 | `runIsoWeeks` | `even` or `odd`: every second week |
 | `graceMin` | When it counts as late (30) |
 | `timeoutMin` | When it is ended (20) |
+| `output` or `outputs` | One of them is required. `output`: the report's path from the workspace's top, with `YYYY-MM` and `YYYY-MM-DD` for the day. `outputs`: a list of the files it writes |
 | `allowedTools` | Everything a Claude job may use. Never empty; writing only with a path, `Edit(path/**)` |
 | `capabilities` | Outside tools by a neutral name, also listed in the module's `requires.capabilities` |
 | `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused |
-| `trustedFixedPrompt: true` | The only way to Bash without limits. Only for a fixed prompt that takes no outside text |
+| `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
 
@@ -95,18 +101,19 @@ You can change `cron`, `timezone`, `category` and `group` of any job in [dodd.co
 | `{{capability.<name>}}` | The real tool's id |
 | `{{date}}` | The day of the run |
 
-A value that is missing fails the run before Claude starts. The rendered prompt is kept in `.dodd/jobs/prompts/<job>.md`. Answers to questions that the job asked
+A value that is missing fails the run before Claude starts. A prompt with such values is kept, filled in, in `.dodd/jobs/prompts/<job>.md`. Answers to questions that the job asked
 are added to its next prompt. Write paths from the workspace's top, never from the job's folder.
 
 ## How a job runs
 
-**Claude:** `claude -p` in the workspace with exactly the allowed tools, and with the tool servers of your own Claude Code. A tool that was refused marks the
+**Claude:** `claude -p` in the workspace with only the allowed tools (all of them with `trustedFixedPrompt`), and with the tool servers of your own Claude Code. A tool that was refused marks the
 run **degraded**, even when it ended well. `DODD_CLAUDE_BIN` names another program.
 
 **Node:** the script gets `DODD_WORKSPACE_ROOT`, `DODD_CORE_ROOT`, `DODD_JOB_NAME`, `DODD_JOB_DIR`, `DODD_MODULE` and `DODD_MODULE_CONFIG` (JSON). It must read `.env`
 itself. Exit code 0 is success.
 
-One job runs at a time. At its time limit, the job and what it started are ended.
+One job runs at a time (`.dodd/jobs/jobs.lock`). The lock of a process that is gone is free at once; one that still runs keeps it for an hour, or for its
+`timeoutMin` and ten minutes when that is longer. At its time limit, the job and what it started are ended.
 
 ## The scheduler
 
@@ -118,7 +125,7 @@ It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated at once. The next start tries it once more. After three failures in a row the brief names it.
+- **It failed:** it is not repeated while Dodd runs. Each start of Dodd tries it again until it succeeds or its next time comes; a Claude job costs tokens each time. The brief names it from the first failure, and after three in a row says how many.
 - **Dodd was stopped during a run:** the run is `interrupted` and is not repeated.
 - **A new job** first runs at its next time, not at once.
 
@@ -131,9 +138,9 @@ It first runs at its next time. For now, use **Run now**. If you switch it on by
 | Outcome | Meaning | Again? |
 | --- | --- | --- |
 | `completed`, `running` | | |
-| `failed` | Exit code, time limit or start error | Once, at the next start |
+| `failed` | Exit code, time limit or start error | At each start, until it succeeds or its next time comes |
 | `interrupted` | Dodd ended before the job did | No |
-| `refused` | Nothing was started: a value was missing, or another job held the lock | Yes |
+| `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within 15 minutes; after a missing value at the next start |
 | `missed` | The jobs were paused at that time | No |
 | `skipped` | An off week, or its time had passed before it was switched on | No |
 
@@ -148,22 +155,33 @@ their own app.
 
 ## CLI
 
-From the core, with `DODD_HOME` set to the workspace (PowerShell: `$env:DODD_HOME = "<workspace>"`):
+In the folder `<core>/services/jobs`, with `DODD_HOME` set to the workspace (PowerShell: `$env:DODD_HOME = "<workspace>"`):
 
 ```sh
-pnpm --filter @dodd/jobs jobs list
-pnpm --filter @dodd/jobs jobs plan                  # what a start would do for each job, and why
-pnpm --filter @dodd/jobs jobs trigger <job> --dry   # shows the command and the prompt
-pnpm --filter @dodd/jobs jobs trigger <job>         # runs it; a Claude job costs tokens
-pnpm --filter @dodd/jobs jobs enable <job>          # or disable
+node --import tsx src/cli.ts list
+node --import tsx src/cli.ts plan                  # what a start would do for each job, and why
+node --import tsx src/cli.ts trigger <job> --dry   # shows the command and the prompt
+node --import tsx src/cli.ts trigger <job>         # runs it; a Claude job costs tokens
+node --import tsx src/cli.ts enable <job>          # or disable
+node --import tsx src/cli.ts start                 # the scheduler without a dashboard; it runs real jobs
 ```
+
+An agent starts a job with the tool `job_start` and reads its log with `job_log` ([tasks-and-mcp.md](tasks-and-mcp.md#jobs-missions-and-roadmaps)).
 
 ## Adding a job
 
-1. Pick a module or make one ([modules-and-packs.md](modules-and-packs.md)). Add the job's folder.
+1. Pick a module of yours or make one, outside the core. The smallest has three files, and the line `- ../my-jobs/modules` under `moduleRoots` in `dodd.config.yaml`:
+
+   ```text
+   my-jobs/modules/my/dodd.module.yaml         name: my
+   my-jobs/modules/my/jobs/hello/config.yaml   name: hello, and the fields above
+   my-jobs/modules/my/jobs/hello/run.mjs       the script
+   ```
+
+   With a pack lock it must be a [pack](modules-and-packs.md#write-your-own-pack).
 2. For a Claude job: list its capabilities in the module, map them in `dodd.config.yaml`, name tools as `{{capability.<name>}}`, and set `enabled: false`.
 3. In a core job use placeholders for everything personal.
-4. Run `pnpm --filter @dodd/job-config validate`, then `jobs trigger <job> --dry`.
+4. Check the definition ([above](#configyaml)), then `trigger <job> --dry` ([CLI](#cli)).
 5. Restart the dashboard. Press **Run now**, and read the output and the refused tools, not only the status.
 6. Switch it on.
 
