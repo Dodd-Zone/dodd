@@ -301,6 +301,17 @@ else is **adopted**: you confirm its hash. In the preview:
 A failed check has a code: `not-a-checkout`, `no-origin`, `untrusted-origin`, `tag-missing`, `tag-not-on-main`, `head-not-at-tag`, `tree-dirty` (a changed, extra
 or ignored file, or Windows line ends) or `manifest-mismatch`.
 
+**A pack from `Dodd-Zone` says `tree-dirty` on Windows, and you changed nothing:** earlier versions of Dodd wrote its files with Windows line endings.
+The pack's next update repairs that. Only if you have already confirmed its hash with `--adopt` do updates leave it alone. Then write its files
+again: `git status` in the pack's folder must show no changed file, because the second command deletes your own changes.
+
+```sh
+git -c core.autocrlf=false rm --cached -r -q .
+git -c core.autocrlf=false reset --hard -q
+```
+
+After that, `dodd packs lock` pins it as a release, and updates move it again.
+
 ### Lock schema `dodd.packs.lock/2`
 
 | Key | Rule |

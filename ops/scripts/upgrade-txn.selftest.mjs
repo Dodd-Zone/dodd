@@ -62,6 +62,8 @@ if (!partArg) {
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
 }
 const want = (p) => partArg === 'all' || partArg === p;
+// Part 2 pins packs as releases, which needs their exact bytes: it runs with the default of Git for Windows on every system.
+if (partArg === '2') Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' });
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `dodd-upgrade-txn-${partArg}-`)));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

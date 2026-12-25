@@ -9,7 +9,7 @@ import { launchStrategy } from './launch-strategy.mjs';
 import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';
 import { candidateLock } from './upgrade-txn.mjs';
-import { REDO_HINT, versionDirName } from './versions.mjs';
+import { RELEASE_BYTES, REDO_HINT, versionDirName } from './versions.mjs';
 import { RECEIPT_FILE } from './release-artifact.mjs';
 
 // The running core: its pack gate judges the planned files, as launch-strategy.mjs does.
@@ -91,7 +91,8 @@ function targetView({ core, packs }) {
       const args = [...(repo.install ? ['--git-dir', repo.install.store] : []), '--work-tree', output];
       try {
         git(repo.dir, [...args, 'read-tree', repo.revision], { env });
-        git(repo.dir, [...args, 'checkout-index', '--all', `--prefix=${output.split(path.sep).join('/')}/`], { env });
+        // As prepareVersion will write them; a single checkout gets what its own Git settings give.
+        git(repo.dir, [...(repo.install ? RELEASE_BYTES : []), ...args, 'checkout-index', '--all', `--prefix=${output.split(path.sep).join('/')}/`], { env });
         const gitDir = repo.install ? path.resolve(repo.install.store) : git(repo.dir, ['rev-parse', '--absolute-git-dir']);
         copies.set(realKey(output), { gitDir, indexFile: env.GIT_INDEX_FILE, revision: repo.revision });
       } catch (error) {

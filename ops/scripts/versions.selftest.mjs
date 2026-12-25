@@ -213,6 +213,15 @@ fs.rmSync(d110, { recursive: true, force: true });
 let again = null;
 try { again = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }); } catch (e) { again = e.message; }
 check('prepareVersion makes a folder again that was deleted by hand, as the hint after a rollback says', again === d110, again);
+// The default of Git for Windows: a release folder still has the release's own bytes, and Git calls it clean.
+fs.rmSync(d110, { recursive: true, force: true });
+const crlf = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' };
+Object.assign(process.env, crlf);
+try {
+  prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) });
+  const ignore = fs.readFileSync(path.join(d110, '.gitignore'), 'utf8');
+  check('prepareVersion keeps the release\'s line endings with core.autocrlf=true', ignore.includes('\n') && !ignore.includes('\r') && git(d110, 'status', '--porcelain') === '', JSON.stringify(ignore));
+} finally { for (const k of Object.keys(crlf)) delete process.env[k]; }
 const smokeStart = Date.now();
 const smoke = smokeMcp(d110, WS, { timeoutMs: 30000 });
 const smokeMs = Date.now() - smokeStart;
