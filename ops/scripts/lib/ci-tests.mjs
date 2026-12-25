@@ -74,7 +74,7 @@ export function repoGraph({ files, read, mention }) {
 export function behindSpec(graph, spec) {
   const own = graph.behind([spec], { strings: SPEAKS_IN_SPEC });
   const set = new Map(own);
-  const add = (entries, options) => { for (const [f, from] of graph.behind(entries, options)) if (!set.has(f)) set.set(f, from); };
+  const add = (entries, options) => { for (const [f, from] of graph.behind(entries, options)) if (!set.has(f)) set.set(f, from ?? spec); };
   add([`${APP}/e2e/run.mjs`, `${APP}/e2e/fixtures/e2e-workspace.ts`], { strings: SPEAKS_IN_SPEC });
   // The component specs draw the examples of the kit on a page of their own; the lab opens every page.
   const text = graph.text(spec);
