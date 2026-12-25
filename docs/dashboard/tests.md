@@ -65,6 +65,7 @@ From `e2e/lib/spec.mjs`; it runs once per size.
 
 - Open with `go(url)`: it waits until the page is ready. Save with `write(() => …)`: it waits for the answer. Wait for a condition (`eventually`), never a fixed time.
 - On `rw`, use records of your own. Find things by role and visible text.
+- Give a new file its seconds in `e2e/lib/shard.mjs`: the run prints them. A self-test asks for them, because a long file without an entry starts last and the whole run waits for it.
 - **Shared rules** in `e2e/lib/assertions.mjs`: `expectNotClipped`, `expectReachable` (nothing under a fixed bar), `expectTargets` (44 px on a phone), `expectDetailPattern` (a record has an address, closes with Escape and
   Back), `expectSingleFrame`, `expectPersisted`.
 - `await shot("name")` keeps a picture. A spec that only takes pictures stays on a branch of its own.
