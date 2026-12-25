@@ -211,6 +211,8 @@ try {
   // ---------------------------------------------------------------- no secret in a question
   put("org/ws/.dodd/machine.yaml", `${BEFORE}providers: { http: { feed: { token: first-one } } }\n`);
   check("a value whose name says that it is secret isn't shown", !/first-one|second-one/.test(row("a secret that changes", edit("first-one", "second-one"), "ask", "change providers.http.feed.token (its value isn't shown here)")));
+  put("org/ws/.dodd/machine.yaml", `${BEFORE}providers: { http: { feed: { headers: [{ token: first-one }] } } }\n`);
+  check("nor one inside a list", !/first-one|second-one/.test(row("a secret in a list that changes", edit("first-one", "second-one"), "ask", "change providers.http.feed.headers from")));
   put("org/ws/.dodd/machine.yaml", BEFORE);
 
   // ---------------------------------------------------------------- one question is one call
