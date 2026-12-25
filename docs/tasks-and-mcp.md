@@ -662,10 +662,11 @@ Pass the full `session_id` from the previous session's log or linked task.
 Optional `harness` and `provider_instance` filters distinguish saved logs when
 the same id appears in multiple records. Each match gives a workspace-relative
 path and the date, status and continuation fields present in the log. A folder
-gives one log: of its summary and handoff the one written last (by `date` and
-`next.date`, on the same day by when the file was saved), and the interaction log
-when neither names the session. Git doesn't keep file times: after a fresh checkout,
-two logs of the same day have no certain order. A log that names no `next` and isn't
+gives one log: of its summary and handoff the one whose file was saved
+last, and the interaction log when neither names the session. Git doesn't keep file
+times: for logs saved within five minutes of each other, as a fresh checkout leaves
+them, `date` and `next.date` decide first, and two logs of the same day have no
+certain order. A log that names no `next` and isn't
 `complete` keeps the next step of the older one. The legacy
 `claude_session`, `codex_session` and `antigravity_session` keys still identify
 their sessions. Logs with multiple ids retain their pointers. Per-session
