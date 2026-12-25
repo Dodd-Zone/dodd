@@ -360,7 +360,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/record?id=`, `GET /library/picture?id=` | One document, and a picture beside it ([library.md](dashboard/library.md)). |
-| `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
+| `GET /library/events` | An event stream: one message, at most every two seconds, after a document or the task settings changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
 **Reports**

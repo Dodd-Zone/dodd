@@ -6,7 +6,7 @@ import type { SessionAgentId } from "@/lib/session-agents";
 import { answeredWith } from "@/lib/pages/words";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
-export type { TaskMove, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
+export type { TaskMove, TaskNotMoved, Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef };
 
 export interface ApiIssue {
   field: string;

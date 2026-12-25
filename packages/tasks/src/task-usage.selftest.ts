@@ -188,10 +188,17 @@ try {
   });
 
   check("without a turn to write no task is called damaged", () => {
-    const ws = workspace(USING);
-    fs.rmSync(path.join(ws, ".dodd", "run"), { recursive: true, force: true });
-    fs.mkdirSync(path.join(ws, ".dodd", "run", "task-writes.sqlite"), { recursive: true });
-    assert.deepEqual([...new Set(open(ws).saveSettings(LESS, undefined, REMAP).notMoved.map((n) => n.reason))], ["Dodd can't write in its folder .dodd"]);
+    const reasons = (spoil: (run: string) => void) => {
+      const ws = workspace(USING), run = path.join(ws, ".dodd", "run"), store = open(ws);
+      fs.rmSync(run, { recursive: true, force: true });
+      spoil(run);
+      return [...new Set(store.saveSettings(LESS, undefined, REMAP).notMoved.map((n) => n.reason))];
+    };
+    const why = ["Dodd can't write in its folder .dodd"];
+    assert.deepEqual(reasons((run) => fs.mkdirSync(path.join(run, "task-writes.sqlite"), { recursive: true })), why, "a folder in place of the database");
+    assert.deepEqual(reasons((run) => fs.writeFileSync(run, "")), why, "a file in place of the folder run");
+    assert.deepEqual(reasons((run) => fs.symlinkSync(path.join(run, "..", "nowhere"), run, "junction")), why, "a link to nowhere");
+    assert.deepEqual(reasons((run) => { fs.mkdirSync(run); fs.writeFileSync(path.join(run, "task-writes.sqlite"), "no database, ".repeat(100)); }), why, "a damaged database");
   });
 
   check("tasks that can't be listed after the save don't make it a failed one", () => {

@@ -127,6 +127,16 @@ test("a save whose tasks can't be listed is said as saved", async () => {
   assert.equal(unlistedWords("not allowed (EACCES)"), "Saved, but the tasks can't be listed now, so one may still have what you removed: not allowed. Load this page again. It names what is left.");
 });
 
+// A review of #535: "0 tasks moved to To do" was said as a success.
+test("Move says that it isn't known when the tasks can't be listed, and names a task that stayed", async () => {
+  const { movedStrays } = await import("../components/tasks/settings/draft");
+  const by = (count: number) => [{ kind: "status" as const, from: "parked", to: "todo", count }, { kind: "priority" as const, from: "parked", to: "p1", count: 9 }];
+  const said = (answer: Parameters<typeof movedStrays>[0]) => movedStrays(answer, "statuses", "parked", "To do");
+  assert.deepEqual(said({ movedBy: [], notMoved: [], unlisted: "not allowed (EACCES)" }), { ok: false, text: "It is not known whether every task moved. The tasks can't be listed now: not allowed. Load this page again. It names what is left." });
+  assert.deepEqual(said({ movedBy: by(1), notMoved: [{ id: "T-0002", reason: "in use by another program (EBUSY)", moves: [{ kind: "status", from: "parked", to: "todo" }] }] }), { ok: false, text: "T-0002 could not be moved: in use by another program. Try again in a moment." });
+  assert.deepEqual(said({ movedBy: by(2), notMoved: [] }), { ok: true, text: "2 tasks moved to To do" });
+});
+
 test("more entries than the file may hold are refused in words", () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ key: `+${i}`, id: `n${i}`, label: `Number ${i}` }));
   assert.equal(problemsIn(many, "priorities")[""], "Up to 10 priorities");

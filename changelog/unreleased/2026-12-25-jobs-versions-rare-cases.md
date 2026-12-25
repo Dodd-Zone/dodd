@@ -11,7 +11,7 @@ summary: "Jobs, Versions and Task settings say what is so and what to do in rare
 - "Every hour at :05 on Mon, Fri" names its zone where that is another one than yours.
 - Closing an open job right after a key in its schedule always asks before the change is lost.
 - Versions: the button says "Restarting…" only after your yes, and an error without words says to try again.
-- Task settings: when a task could not be moved because Dodd can't write in its folder `.dodd`, it no longer says that the task is damaged. When the tasks can't be listed after a save, the page no longer says "Could not save": the settings are saved, and it says that a task may still have what was removed.
+- Task settings: when a task could not be moved because Dodd can't write in its folder `.dodd`, it no longer says that the task is damaged. When the tasks can't be listed after a save, the page no longer says "Could not save": the settings are saved, and it says that a task may still have what was removed. "Move" beside a status that is not in the list, and "Remove project", then say that it isn't known whether every task moved.
 - A pack whose part for the dashboard fails to start is tried again after a minute or when its file changes, not every two seconds.
 - Library: new names in the task settings show at once in an open Library.
 - On a phone, the last ten runs of an agent job stand on one line.
