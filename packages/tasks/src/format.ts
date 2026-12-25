@@ -20,20 +20,22 @@ export interface SplitDoc {
   body: string;
 }
 
-/** Split "---\n<yaml>\n---\n<body>". A file without frontmatter is all body. */
+/** Split "---\n<yaml>\n---\n<body>". A file without frontmatter is all body, and so is one that has words or a list between
+ *  its first two lines of ---: whoever writes the file again must not lose them. */
 export function splitFrontmatter(text: string): SplitDoc {
   const parts = split(text);
   if (!parts) return { data: {}, body: text.replace(/^\uFEFF/, "") };
   const data = readData(parts);
-  return { data: data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {}, body: parts.body };
+  if (data && typeof data === "object" && !Array.isArray(data)) return { data: data as Record<string, unknown>, body: parts.body };
+  return { data: {}, body: parts.yaml.trim() ? text.replace(/^\uFEFF/, "") : parts.body };
 }
 
-/** Frontmatter in a stable key order; undefined and null keys are left out. */
+/** Frontmatter in a stable key order. Undefined keys are left out; one without a value ("Shopping:") is somebody's words and stays. */
 export function joinFrontmatter(data: Record<string, unknown>, body: string): string {
   const keys = [...ORDER.filter((k) => k in data), ...Object.keys(data).filter((k) => !ORDER.includes(k))];
   const ordered: Record<string, unknown> = {};
-  for (const k of keys) if (data[k] !== undefined && data[k] !== null) ordered[k] = data[k];
-  const yaml = stringifyYaml(ordered, { lineWidth: 0 }).trimEnd();
+  for (const k of keys) if (data[k] !== undefined) ordered[k] = data[k];
+  const yaml = stringifyYaml(ordered, { lineWidth: 0, nullStr: "" }).trimEnd();
   readData({ open: "", yaml, close: "", body: "", language: "" }); // throws above the limit for a header, before anything is written
   const rest = body.replace(/^\r?\n/, "");
   return join(yaml, `${rest.length ? `\n${rest}` : ""}${rest.endsWith("\n") || !rest.length ? "" : "\n"}`);
