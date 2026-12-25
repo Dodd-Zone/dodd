@@ -302,6 +302,8 @@ const xh = path.join(tmp, 'profiles', 'codex');
   const inline = path.join(tmp, 'profiles', 'codex-inline');
   put(path.join(inline, 'config.toml'), '[shell_environment_policy]\nset = { A = "1" }\n');
   check('an inline set table is refused, not duplicated', !!planAttach({ harness: 'codex', ws, home: inline, userHome: user }).fail);
+  put(path.join(inline, 'config.toml'), 'shell_environment_policy = { inherit = "all" }\n');
+  check('an inline shell_environment_policy is refused: a table beside it is not valid TOML', /inline/.test(planAttach({ harness: 'codex', ws, home: inline, userHome: user }).fail ?? ''));
   applyAttach(planAttach({ harness: 'codex', ws, home: xh, userHome: user, detach: true }));
   const env2 = readTable(read(path.join(xh, 'config.toml')), ['shell_environment_policy', 'set']).values;
   check('Codex detach removes only the managed env key', env2.TEAMS === undefined && env2.OTHER === 'keep', env2);
@@ -337,19 +339,38 @@ const xh = path.join(tmp, 'profiles', 'codex');
   put(wsFile, wsText);
 
   attach('claude-code', home);
-  const state = path.join(home, 'dodd-attach.json');
-  const old = JSON.parse(read(state));
-  delete old.settings.before;
-  put(state, JSON.stringify(old));
+  fs.rmSync(path.join(home, 'dodd-attach-before.json'), { force: true });
   attach('claude-code', home, { detach: true });
-  check('own values: a record of an older core is still taken back', json().env.TEAMS === undefined && json().env.KEEP === 'me', json().env);
+  check('own values: an attach of an older core, without the note, is still taken back', json().env.TEAMS === undefined && json().env.KEEP === 'me', json().env);
+  check('own values: detach leaves no record behind', !fs.readdirSync(home).some((f) => f.startsWith('dodd-attach')), fs.readdirSync(home));
+
+  // A run that is killed after any of its writes can be taken back, also when attach ran again after it.
+  const newHome = (name) => {
+    const dir = path.join(tmp, 'cut', name);
+    put(path.join(dir, 'settings.json'), `${JSON.stringify(mine, null, 2)}\n`);
+    put(path.join(dir, 'CLAUDE.md'), '# Mine\n');
+    return dir;
+  };
+  const steps = (dir) => changes(planAttach({ harness: 'claude-code', ws, home: dir, userHome: user }));
+  const writes = steps(newHome('count')).length;
+  for (let n = 1; n < writes; n++) {
+    for (const again of [false, true]) {
+      const cut = newHome(`${n}-${again}`);
+      for (const s of steps(cut).slice(0, n)) s.apply();
+      if (again) attach('claude-code', cut);
+      attach('claude-code', cut, { detach: true });
+      const now = read(path.join(cut, 'settings.json')) + read(path.join(cut, 'CLAUDE.md'));
+      check(`own values: attach cut off after write ${n}${again ? ', then run again' : ''}: detach takes it back`, now === `${JSON.stringify(mine, null, 2)}\n# Mine\n`, now);
+    }
+  }
 
   for (const eol of ['\n', '\r\n']) {
     const xo = path.join(tmp, 'profiles', eol === '\n' ? 'codex-own' : 'codex-own-crlf');
-    const cfg = ['model = "m"', '', '[shell_environment_policy.set]', "TEAMS = 'mine' # why", 'OTHER = "keep"', ''].join(eol);
+    const cfg = ['model = "m"', '', '[shell_environment_policy.set]', 'TEAMS = """mine', 'too""" # why', 'OTHER = "keep"', '', '[x]', 'y = [', '  ["a"]', ']', ''].join(eol);
     put(path.join(xo, 'config.toml'), cfg);
     attach('codex', xo);
-    check('own values: Codex gets the workspace value', readTable(read(path.join(xo, 'config.toml')), ['shell_environment_policy', 'set']).values.TEAMS === '1');
+    const set = readTable(read(path.join(xo, 'config.toml')), ['shell_environment_policy', 'set']);
+    check('own values: Codex gets the workspace value, in place of one over several lines', set.values.TEAMS === '1' && set.values.OTHER === 'keep' && !set.unreadable.length, set);
     check('own values: a second Codex run changes nothing', changes(planAttach({ harness: 'codex', ws, home: xo, userHome: user })).length === 0);
     attach('codex', xo, { detach: true });
     check('own values: Codex detach gives config.toml back byte for byte', read(path.join(xo, 'config.toml')) === cfg, JSON.stringify(read(path.join(xo, 'config.toml'))));

@@ -73,8 +73,8 @@ node <core>/ops/scripts/codex-sync.mjs --ws <workspace> --only attach [--codex-h
 **Both:** `<home>/dodd-attach.json` records the managed keys and links. A later run
 removes what the workspace dropped; `--detach` removes only what is recorded and
 unchanged since (a key you changed by hand stays). Where you had a value of your own
-under a managed key, the record keeps it, and it comes back when attach lets go of the key.
-A record written before this holds no such values, so there the key is removed. A link of the same name that
+under a managed key, `<home>/dodd-attach-before.json` keeps it, and it comes back when attach lets go of the key.
+A home attached before this has no such file, so there the key is removed. A link of the same name that
 points elsewhere, or a real folder, is kept and reported. A link an older core made to the
 working skill folder shows as `legacy-link` in `--check`, and the next run re-points it.
 
