@@ -198,6 +198,18 @@ try {
   const inTheWay = rollback();
   check('--rollback stops where something newer stands at an old place, before it changes anything', inTheWay.status === 2 && inTheWay.stderr.includes(oldWs) && fs.existsSync(newWs) && read(path.join(oldWs, 'newer.md')) === 'made after the move\n' && read(newer).endsWith('written after the move\n'), inTheWay.stdout + inTheWay.stderr);
   fs.rmSync(oldWs, { recursive: true });
+  // Looked at before the first change: a moved folder that is gone, and a link at an old place that the move did not make.
+  fs.renameSync(newWs, `${newWs}-away`);
+  const missing = rollback();
+  check('--rollback stops when a moved folder is gone, and names it', missing.status === 2 && missing.stderr.includes(newWs) && read(newer).endsWith('written after the move\n'), missing.stdout + missing.stderr);
+  fs.renameSync(`${newWs}-away`, newWs);
+  fs.symlinkSync(newWs, oldWs, 'junction');
+  const linked = rollback();
+  check('--rollback stops at a link at an old place that the move did not make', linked.status === 2 && linked.stderr.includes(oldWs) && fs.existsSync(newWs) && read(newer).endsWith('written after the move\n'), linked.stdout + linked.stderr);
+  fs.unlinkSync(oldWs);
+  // A folder deleted since the move is made again for the file that goes back into it.
+  const lost = entries.find((f) => f.path.endsWith('local_1.json'));
+  fs.rmSync(path.dirname(lost.path), { recursive: true });
   // A database with a newer file beside it is kept with all its files.
   const database = entries.find((f) => /\.(sqlite|db)$/.test(f.path)).path;
   fs.writeFileSync(`${database}-wal`, 'newer rows');

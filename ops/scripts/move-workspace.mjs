@@ -156,7 +156,9 @@ function hashOf(p) {
 function looksWhole(backupFile, target) {
   const size = fs.statSync(backupFile).size;
   if (!size) return /-(wal|shm|journal)$/i.test(target) || !(fs.statSync(target, { throwIfNoEntry: false })?.size > 0);
-  if (/\.json$/i.test(target) && size < 1 << 27) { try { JSON.parse(fs.readFileSync(backupFile, 'utf8').replace(/^\uFEFF/, '')); } catch { return false; } }
+  // Some JSON files hold comments: the backup is in doubt only where the file of today can be parsed and it cannot.
+  const parses = (p) => { try { JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); return true; } catch { return false; } };
+  if (/\.json$/i.test(target) && size < 1 << 27 && !parses(backupFile) && parses(target)) return false;
   if (/\.(sqlite|db)$/i.test(target)) {
     const head = Buffer.alloc(16);
     const fd = fs.openSync(backupFile, 'r');
@@ -164,6 +166,14 @@ function looksWhole(backupFile, target) {
     return head.toString('latin1') === 'SQLite format 3\0';
   }
   return true;
+}
+
+/** A folder that is missing is made before something goes back into it: the nearest one above it has to allow that. */
+function folderFor(p) {
+  let dir = path.dirname(p);
+  while (!fs.lstatSync(dir, { throwIfNoEntry: false }) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  if (!fs.statSync(dir).isDirectory()) throw new Error(`${dir} is no folder`);
+  fs.accessSync(dir, fs.constants.W_OK);
 }
 
 /**
@@ -180,19 +190,22 @@ function lookAt(files, nowAt) {
   };
   const hashNow = (at) => {
     const st = fs.lstatSync(at, { throwIfNoEntry: false });
-    if (!st) return null;
+    if (!st) { folderFor(at); return null; }
     if (!st.isFile()) throw new Error(st.isSymbolicLink() ? 'a link stands where the file was' : 'something that is no file stands there');
     const hash = hashOf(at);
-    fs.accessSync(at, fs.constants.W_OK);
+    fs.closeSync(fs.openSync(at, 'r+')); // also not held by a program that shares it for reading only
     fs.accessSync(path.dirname(at), fs.constants.W_OK);
     return hash;
   };
   for (const f of files) {
     const at = nowAt(f.path);
+    let want;
     try {
-      if (!fs.lstatSync(f.backup).isFile()) throw new Error('its backup is no file');
-      const want = hashOf(f.backup);
-      if (f.hash ? want !== f.hash || fs.statSync(f.backup).size !== f.size : !looksWhole(f.backup, at)) throw new Error(`its backup is not whole: ${f.backup}`);
+      if (!fs.lstatSync(f.backup).isFile()) throw new Error('it is no file');
+      want = hashOf(f.backup);
+      if (f.hash ? want !== f.hash || fs.statSync(f.backup).size !== f.size : !looksWhole(f.backup, at)) throw new Error('it is not whole');
+    } catch (e) { problems.push(`${at}: its backup ${f.backup} cannot be used (${e.code || e.message})`); continue; }
+    try {
       groupOf(at).members.set(lower(at), { at, backup: f.backup, want, after: f.after, now: hashNow(at) });
     } catch (e) { problems.push(`${at}: ${e.code || e.message}`); }
   }
@@ -207,7 +220,11 @@ function lookAt(files, nowAt) {
 }
 
 if (opt('--rollback')) {
-  const mf = JSON.parse(fs.readFileSync(opt('--rollback'), 'utf8'));
+  let mf;
+  try { mf = JSON.parse(fs.readFileSync(opt('--rollback'), 'utf8')); }
+  catch (e) { fail(`nothing changed: the record ${opt('--rollback')} cannot be read (${e.code || e.message}).`); }
+  // What still goes wrong on the way ends as a sentence; everything before the first change was looked at.
+  process.on('uncaughtException', (e) => fail(`the rollback stopped (${e.code || 'error'}): ${e.message}\nPut that right, then run the same --rollback again.`));
   if (mf.rolledBack) {
     console.log('rolled back already: 0 file(s) restored, 0 junction(s) removed, 0 rename(s) undone; nothing was changed');
     process.exit(0);
@@ -224,8 +241,27 @@ if (opt('--rollback')) {
   // The renames back are looked at too: what stands at an old place now is newer, and a rename would replace it
   // or stop halfway. A place that an earlier step of the undo empties is free.
   const undo = mf.renames.filter((r) => !back.includes(r)).reverse();
-  const taken = undo.filter((r, i) => placeKind(r.src) === 'real' && !undo.slice(0, i).some((o) => under(r.src, o.dst)));
-  if (taken.length) fail(`nothing changed: something stands where these go back:\n${taken.map((r) => `  ${r.src}`).join('\n')}\nMove it somewhere else, then run --rollback again.`);
+  const links = new Set(mf.junctions.map((j) => lower(j.path)));
+  const blocked = [];
+  const gone = new Set();
+  undo.forEach((r, i) => {
+    const earlier = undo.slice(0, i);
+    // Where a path is now, when an earlier step of the undo is what brings it there.
+    const nowOf = (p) => earlier.reduceRight((q, o) => (under(q, o.src) ? o.dst + q.slice(o.src.length) : q), p);
+    if (!earlier.some((o) => under(r.src, o.dst))) {
+      const at = nowOf(r.src);
+      const kind = placeKind(at);
+      if (kind === 'real' || (kind === 'link' && !links.has(lower(at)))) blocked.push(`${at}: something stands where one goes back; move it somewhere else`);
+    }
+    if (placeKind(nowOf(r.dst)) === 'missing') {
+      // A moved folder has to be there. An entry that was renamed one by one and is gone since needs nothing.
+      if ((mf.moves || []).some((m) => under(r.dst, m.to))) blocked.push(`${r.dst}: it is gone; put it there again`);
+      else gone.add(r);
+    } else {
+      try { folderFor(nowOf(r.src)); } catch (e) { blocked.push(`${r.src}: its folder cannot be made (${e.code || e.message})`); }
+    }
+  });
+  if (blocked.length) fail(`nothing changed: these cannot go back:\n${blocked.map((b) => `  ${b}`).join('\n')}\nThen run the same --rollback again.`);
   if (!flag('--allow-running')) {
     const busy = running();
     if (busy) fail(`nothing changed: close these first (they write the files this puts back):\n${busy}\nThen run the same --rollback again from a plain terminal.`);
@@ -249,19 +285,32 @@ if (opt('--rollback')) {
       console.log(`changed since the move, kept: ${endsAt(copy)}${endsAt(copy) === copy ? '' : ` (until the folders are back: ${copy})`}`);
     }
   }
-  for (const m of restore.flatMap((g) => g.members)) {
-    if (m.backup) fs.copyFileSync(m.backup, m.at);
-    else if (m.now !== null) fs.rmSync(m.at);
-  }
+  // Every backup is written beside its place first, so a full disk replaces nothing.
+  const members = restore.flatMap((g) => g.members);
+  const beside = (m) => `${m.at}.rollback-${process.pid}`;
+  try {
+    for (const m of members.filter((x) => x.backup)) {
+      fs.mkdirSync(path.dirname(m.at), { recursive: true });
+      fs.copyFileSync(m.backup, beside(m));
+    }
+    for (const m of members) {
+      if (m.backup) fs.renameSync(beside(m), m.at);
+      else if (m.now !== null) fs.rmSync(m.at);
+    }
+  } finally { for (const m of members.filter((x) => x.backup)) fs.rmSync(beside(m), { force: true }); }
   writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true }, null, 2));
   // unlink takes away the link, never what it points at, and refuses a real folder.
-  const links = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
-  for (const j of links) fs.unlinkSync(j.path);
-  const renames = mf.renames.filter((r) => !back.includes(r)).reverse();
-  for (const r of renames) fs.renameSync(r.dst, r.src);
+  const made = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
+  for (const j of made) fs.unlinkSync(j.path);
+  for (const r of undo.filter((x) => gone.has(x))) console.log(`gone since the move, nothing to put back: ${r.dst}`);
+  const renames = undo.filter((x) => !gone.has(x));
+  for (const r of renames) {
+    fs.mkdirSync(path.dirname(r.src), { recursive: true });
+    fs.renameSync(r.dst, r.src);
+  }
   removeDirs(mf.dirs || []);
   writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true, rolledBack: true }, null, 2));
-  console.log(`rolled back: ${files.length} file(s) restored, ${links.length} junction(s) removed, ${renames.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
+  console.log(`rolled back: ${files.length} file(s) restored, ${made.length} junction(s) removed, ${renames.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
   process.exit(0);
 }
 
