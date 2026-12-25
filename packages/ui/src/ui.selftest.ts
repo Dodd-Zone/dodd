@@ -66,6 +66,9 @@ test('corners are 3 to 5 px: no corner token is larger', () => {
 
 test('token source: an alias to a token that does not exist is refused', () => {
   assert.throws(() => flatten({ a: { x: '{b.nope}' }, b: { y: '1px' } }), /--dodd-a-x refers to --dodd-b-nope, which does not exist/);
+  assert.throws(() => flatten({ a: '{b}', b: '{a}' }), /alias cycle/);
+  assert.throws(() => flatten({ s: { one: 4 } }), /--dodd-s-one must be a string or a group/);
+  assert.throws(() => flatten({ 'a-b': '1', a: { b: '2' } }), /--dodd-a-b is defined twice/);
   assert.deepEqual(flatten({ $comment: 'x', a: { b: '1px', c: '{a.b}' } }), { '--dodd-a-b': '1px', '--dodd-a-c': 'var(--dodd-a-b)' });
 });
 
@@ -92,6 +95,8 @@ test('vendored icons: pinned version, licence kept, safe markup only', () => {
   assert.throws(() => parseSvg('bad', `${root24}<script>alert(1)</script></svg>`), /unexpected markup/);
   assert.throws(() => parseSvg('bad', `${root24}<path d="M0 0" onload="x"/></svg>`), /not allowed/);
   assert.throws(() => parseSvg('bad', `${root24}<image href="x"/></svg>`), /unexpected markup/);
+  assert.throws(() => parseSvg('bad', `${root24.replace('fill="none"', 'fill="currentColor"')}</svg>`), /the root lacks fill/);
+  assert.throws(() => parseSvg('bad', `${root24.replace('0 0 24 24', '0 0 32 32')}</svg>`), /the root lacks viewBox/);
 });
 
 test('Icon: size, 1.5px stroke, currentColor, hidden unless labelled', () => {

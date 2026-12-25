@@ -14,21 +14,32 @@ function resolve(value) {
   return value.replace(/\{([a-z0-9.-]+)\}/g, (_, path) => `var(${PREFIX}${path.replace(/\./g, '-')})`);
 }
 
-/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order; refuses an alias to a token that does not exist. */
+/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order; refuses a leaf that is no string, two leaves with one name, and an alias to a missing token or back to itself. */
 export function flatten(source) {
   const vars = {};
   const walk = (node, path) => {
     for (const [key, value] of Object.entries(node)) {
       if (key.startsWith('$')) continue;
       const name = `${path}${key.replace(/\./g, '-')}`;
-      if (typeof value === 'string') vars[name] = resolve(value);
-      else walk(value, `${name}-`);
+      if (typeof value === 'string') {
+        if (Object.hasOwn(vars, name)) throw new Error(`tokens.json: ${name} is defined twice`);
+        vars[name] = resolve(value);
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, `${name}-`);
+      else throw new Error(`tokens.json: ${name} must be a string or a group, not ${JSON.stringify(value)}`);
     }
   };
   walk(source, PREFIX);
-  for (const [name, value] of Object.entries(vars)) {
-    for (const [, ref] of value.matchAll(/var\((--[a-z0-9-]+)\)/g)) if (!Object.hasOwn(vars, ref)) throw new Error(`tokens.json: ${name} refers to ${ref}, which does not exist`);
-  }
+  const done = new Set();
+  const visit = (name, trail) => {
+    if (done.has(name)) return;
+    if (trail.includes(name)) throw new Error(`tokens.json: alias cycle ${[...trail, name].join(' -> ')}`);
+    for (const [, ref] of vars[name].matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+      if (!Object.hasOwn(vars, ref)) throw new Error(`tokens.json: ${name} refers to ${ref}, which does not exist`);
+      visit(ref, [...trail, name]);
+    }
+    done.add(name);
+  };
+  for (const name of Object.keys(vars)) visit(name, []);
   return vars;
 }
 

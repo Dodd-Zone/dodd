@@ -17,10 +17,12 @@ const TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', '
 const ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'points']);
 const BOUNDING_BOX = '<path stroke="none" d="M0 0h24v24H0z" fill="none" />';
 export function parseSvg(name, svg) {
-  const file = svg.replace(/\r\n/g, '\n').match(/^<svg[^>]*>([\s\S]*)<\/svg>\s*$/);
+  const file = svg.replace(/\r\n/g, '\n').match(/^<svg([^>]*)>([\s\S]*)<\/svg>\s*$/);
   if (!file) throw new Error(`${name}: not an <svg> file`);
+  // The root is dropped on output and drawn again by us, so a filled icon or another grid must not get through.
+  for (const want of ['viewBox="0 0 24 24"', 'fill="none"']) if (!file[1].includes(` ${want}`)) throw new Error(`${name}: the root lacks ${want}`);
   const nodes = [];
-  let rest = file[1].trim().replace(BOUNDING_BOX, '').trim();
+  let rest = file[2].trim().replace(BOUNDING_BOX, '').trim();
   while (rest) {
     const m = rest.match(/^<([a-z]+)((?:\s+[a-z0-9-]+="[^"]*")*)\s*\/>\s*/);
     if (!m || !TAGS.has(m[1])) throw new Error(`${name}: unexpected markup near "${rest.slice(0, 40)}"`);
