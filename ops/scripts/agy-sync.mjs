@@ -31,6 +31,7 @@ import { forReport } from "./lib/user-file.mjs";
 import { DEFAULT_MCP_PORT } from "./lib/mcp-config.mjs";
 import { installPath } from "./lib/versions.mjs";
 import { delegateToPack } from "./lib/agent-integration-shim.mjs";
+import { noUninstall } from './lib/command-options.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CORE = installPath(path.resolve(HERE, "..", ".."));
@@ -52,6 +53,8 @@ if (flag("--help") || flag("-h")) {
 
 const delegated = await delegateToPack({ harness: "antigravity", argv });
 if (delegated !== null) process.exit(delegated);
+// The pack's own run of this script may pass it on.
+if (argv.includes('--uninstall') && process.env.DODD_AGENT_SYNC_BUILTIN !== '1') { console.error(noUninstall('antigravity')); process.exit(2); }
 
 if (flag("--agy-home") && !arg("--agy-home")) {
   console.error("agy-sync: --agy-home requires a directory");

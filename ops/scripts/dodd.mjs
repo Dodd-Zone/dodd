@@ -17,7 +17,7 @@ import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim } f
 import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
-import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem } from './lib/command-options.mjs';
+import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem, valueProblem } from './lib/command-options.mjs';
 import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
@@ -115,6 +115,8 @@ export async function main(input) {
   if (actions.includes(action) && (typed.includes('--help') || (typed.includes('-h') && !COMMANDS[name].passes))) { console.log(commandHelp(name)); return 0; }
   const problem = actions.includes(action) ? typedWrong(name, argv) : null;
   if (problem && !planned) return wrong(problem, commandHelp(name));
+  const badValue = actions.includes(action) && !planned ? valueProblem(name, argv) : null;
+  if (badValue) return wrong(badValue, commandHelp(name));
   const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
@@ -360,7 +362,12 @@ export async function main(input) {
     }
   }
   // A known option with a wrong value, or two that don't go together.
-  if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) return wrong(`dodd: an option is not valid here for \`dodd ${name}\` (${report.code}). Nothing was changed.`, commandHelp(name));
+  if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) {
+    // Every --port that was typed has been checked above: what is left of this code came from the shell.
+    if (report.code === 'invalid-port') { console.error(`dodd: DODD_DASHBOARD_PORT is not a port number from 1 to 65535. Nothing was changed.`); return 2; }
+    const why = report.code === 'invalid-open-path' ? '--path takes a dashboard page such as /review/lessons, so it' : 'an option';
+    return wrong(`dodd: ${why} is not valid here for \`dodd ${name}\` (${report.code}). Nothing was changed.`, commandHelp(name));
+  }
   if (options?.plan || report.status !== 'ready') {
     if (options?.json && options.plan) console.log(JSON.stringify(report));
     else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));

@@ -78,8 +78,14 @@ await refused(['update', ...at, '--dry-run'], 'update', /unknown option --dry-ru
 await refused(['sync', 'antigravity', ...at, '--chek'], 'sync antigravity', /Did you mean --check\?$/);
 await refused(['release', '1.2.3', '--prepare', '--dryrun', ...at], 'release', /Did you mean --dry-run\?$/);
 await refused(['doctor', ...at, `--home=${tmp}`], 'doctor', /Write it with a space: --home <value>\.$/);
-await refused(['start', ...at, '--timeout', '30'], 'start', /invalid-start-arguments/);
-await refused(['open', ...at, '--port', 'x'], 'open', /invalid-port/);
+await refused(['start', ...at, '--timeout', '30'], 'start', /--timeout goes with --background/);
+await refused(['open', ...at, '--port', 'x'], 'open', /--port takes a port number/);
+await refused(['upgrade', ...at, '--port', 'abc', '--yes'], 'upgrade', /--port takes a port number/);
+await refused(['sync', 'codex', ...at, '--mcp-port=0'], 'sync codex', /not valid/);
+await refused(['sync', 'cluade-code', ...at, '--yes'], 'sync', /unknown program cluade-code: .* Did you mean claude-code\?$/);
+// No script file, or a part of one, reads these: the comparison with the scripts below does not see them.
+for (const [name, typed] of Object.entries({ start: '--port 1 -d --background --restart --timeout 9', stop: '--port 1', open: '--port 1 --path /x', status: '--port 1 --json',
+  logs: '-f --follow --lines 5 --component web', rollback: '--port 1 --yes --revert-migrations --reextract' })) assert.equal(usageProblem(name, typed.split(' ')), null, name);
 await refused(['nosuch', ...at], null, /unknown command nosuch: /);
 await refused(['nosuch', '--help'], null, /unknown command nosuch: /);
 await refused(['sync', 'codex', 'extra', ...at], 'sync codex', /unexpected word extra/);
@@ -94,7 +100,7 @@ assert.match(JSON.parse(plan.out).reason, /unknown option --dry-run/);
 assert.equal(JSON.parse((await run('nosuch', '--plan', '--json')).out).code, 'unsupported-action');
 
 // What is known, and everything behind `--`, reaches the script as it was typed.
-const samples = { '<': 'x', '[': '7' };
+const samples = { '<': '7', '[': '7' };
 const bin = path.join(tmp, 'bin');
 for (const t of ['lsof', 'ss', 'ps', 'powershell.exe']) write(path.join(bin, t), '#!/bin/sh\nexit 0\n');
 process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
@@ -139,5 +145,10 @@ for (const [script, name] of [['update', 'update'], ['upgrade', 'upgrade'], ['ve
   assert.match(source(`ops/scripts/${script}.mjs`), /includes\(["']--help["']\)/);
   const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts', `${script}.mjs`), '-h'], { cwd: tmp, encoding: 'utf8' });
   assert.deepEqual([r.status, r.stdout.trim()], [0, commandHelp(name)], `${script}: ${r.stderr}`);
+}
+// Without the pack the built-in sync connects: --uninstall must stop it. Made-up homes and --dry-run, so a broken copy writes nothing.
+for (const [script, home] of [['claude-sync', '--claude-config-dir'], ['codex-sync', '--codex-home'], ['agy-sync', '--agy-home']]) {
+  const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts', `${script}.mjs`), '--uninstall', '--dry-run', home, path.join(tmp, script), '--ws', ws], { cwd: tmp, encoding: 'utf8' });
+  assert.deepEqual([r.status, /--uninstall needs the agent-integration pack/.test(r.stderr)], [2, true], `${script}: ${r.stdout}${r.stderr}`);
 }
 console.log(`command-options selftest: ${names.length} commands refuse what they don't know and start nothing`);

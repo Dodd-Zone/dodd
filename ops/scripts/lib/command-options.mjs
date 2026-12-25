@@ -65,7 +65,7 @@ export const COMMANDS = {
     '--json': 'as JSON', '--preview': 'with lock: show what a write would do', '--write': 'with lock and trust: do it', '--expected-plan <id>': 'with --write: the plan that was shown', '--yes': 'with add and install: do it',
     '--adopt <id@hash>': 'with lock', '--remove <id>': 'with lock', '--url <url>': 'with install and trust', '--stop': 'with untrust: stop it now', '--what-if <file>': 'with check', ...PORT } },
   sync: { about: 'Connect an agent program to this workspace', usage: '<claude-code|codex|antigravity>', words: 1, options: SYNC },
-  'sync claude-code': { about: 'Connect Claude Code; shows the change and asks first', options: { ...SYNC, ...ATTACH, ...UNINSTALL, '--yes': 'no questions', '--undo': 'one step back',
+  'sync claude-code': { about: 'Connect Claude Code; shows the change and asks first', options: { ...SYNC, '--json': 'with --check: the result as JSON', ...ATTACH, ...UNINSTALL, '--yes': 'no questions', '--undo': 'one step back',
     '--only <statusline|mcp|attach>': 'one piece', '--claude-config-dir <folder>': 'another home' }, inner: ['--claude-dir <folder>', '--claude-json <file>'] },
   'sync codex': { about: 'Connect Codex; writes at once', options: { ...SYNC, ...ATTACH, ...UNINSTALL, '--only <mcp|agents-md|hooks|attach>': 'one piece',
     '--raise-cap [bytes]': "raise Codex's limit for AGENTS.md", '--codex-home <folder>': 'another home' } },
@@ -78,7 +78,7 @@ const COMMON = { '--ws <folder>': 'the workspace', '--core <checkout>': 'another
 const rows = (options) => Object.entries(options).map(([k, text]) => `  ${k.padEnd(30)} ${text}`).join('\n');
 export const commandHelp = (name) => {
   const { about, usage, options } = COMMANDS[name];
-  return `dodd ${name}${usage ? ` ${usage}` : ''} [options]\n${about}.\n\n${Object.keys(options).length ? `${rows(options)}\n\n` : ''}Every command:\n${rows(COMMON)}`;
+  return `dodd ${name}${usage ? ` ${usage}` : ''} [options]\n${about}.\n\n${Object.keys(options).length ? `${rows(options)}\n\n` : ''}Every command:\n${rows(Object.fromEntries(Object.entries(COMMON).filter(([k]) => !(k in options))))}`; // staging's own --core means another thing
 };
 export const generalHelp = () => `dodd <command> [options]\n\n${Object.entries(COMMANDS).filter(([n]) => !n.includes(' ') && n !== 'hook').map(([n, c]) => `  ${n.padEnd(14)} ${c.about}`).join('\n')}\n`
   + '  setting-names  The names in a settings file, never a value\n\ndodd <command> --help shows its options.';
@@ -112,6 +112,29 @@ function nearest(typed, known) {
 const mean = (typed, known) => { const n = nearest(typed, known); return n ? ` Did you mean ${n}?` : ''; };
 export const unknownCommand = (typed) => `dodd: unknown ${typed.startsWith('-') ? 'option' : 'command'} ${typed}: it is not valid. Nothing was changed.${mean(typed, Object.keys(COMMANDS))}`;
 
+const port = (v) => /^\d+$/.test(v) && v >= 1 && v <= 65535;
+const VALUES = { '--port': [port, 'a port number from 1 to 65535'], '--mcp-port': [port, 'a port number from 1 to 65535'],
+  '--lines': [(v) => /^\d{1,6}$/.test(v), 'a number of lines'], '--timeout': [(v) => /^[1-9]\d{0,4}$/.test(v), 'whole seconds'],
+  '--ci-timeout': [(v) => Number(v) > 0, 'a number of minutes'] };
+
+/** A known option with a value that can't be right, in words; null when none. Not every script checks its own. */
+export function valueProblem(name, argv) {
+  const known = namesOf(Object.keys(COMMANDS[name].options));
+  const typed = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length);
+  const say = (text) => `dodd: ${text}, so it is not valid for \`dodd ${name}\`. Nothing was changed.`;
+  for (let i = 0; i < typed.length; i++) {
+    const [option, value = typed[i + 1]] = typed[i].split(/=(.*)/s);
+    if (!known.has(option) || !Object.hasOwn(VALUES, option)) continue;
+    const [right, takes] = VALUES[option];
+    if (!right(value)) return say(`${option} takes ${takes}, not "${value}"`);
+  }
+  if (name === 'start' && typed.includes('--timeout') && !typed.includes('--background') && !typed.includes('-d')) return say('--timeout goes with --background');
+  return null;
+}
+
+/** --uninstall is the agent-integration pack's: the built-in sync does not know it and would connect instead. */
+export const noUninstall = (program) => `dodd: --uninstall needs the agent-integration pack, which is not active here, so it is not valid for \`dodd sync ${program}\`. Nothing was changed.\n\n${commandHelp(`sync ${program}`)}`;
+
 /** What is wrong with the options and words of a command, in one line; null when nothing is. What follows `--` is never looked at. */
 export function usageProblem(name, argv) {
   const { options, inner = [], hints = {}, words = 0, equals, passes } = COMMANDS[name];
@@ -125,6 +148,8 @@ export function usageProblem(name, argv) {
     if (!argv[i].startsWith('-')) { if (left-- <= 0) return say(`unexpected word ${argv[i]}: it is not valid`); continue; }
     if (equals && option === '--port' && value !== undefined) continue;
     if (!known.has(argv[i])) {
+      // With a mistyped program the options are not judged: `--yes` is real, the word before it is not.
+      if (name === 'sync' && !argv[0].startsWith('-')) return say(`unknown program ${argv[0]}: it is not valid`, mean(argv[0], ['claude-code', 'codex', 'antigravity']));
       if (value !== undefined && known.has(option)) return say(`${argv[i]} is not valid`, known.get(option) ? ` Write it with a space: ${option} <value>.` : ` ${option} takes no value.`);
       return say(`unknown option ${option}: it is not valid`, hints[option] ? ` ${hints[option]}` : mean(option, known.keys()));
     }
