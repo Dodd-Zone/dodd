@@ -120,7 +120,7 @@ It keeps agents from changing checkouts that nobody should edit: the installed c
 ### The guard
 
 It keeps the decisions that are yours in your hands. An agent cannot approve a lesson, skill or knowledge update, give a pack more rights, or change the
-state that records this, the installed Dodd, or your settings, a project's included. Reading is free.
+state that records this, the installed Dodd, or your settings. Reading is free.
 
 A stopped call says what is protected, which words stopped it and the right way. These stand alone in a call and ask you:
 

@@ -142,10 +142,10 @@ try {
     PY("import os\nos.system('rm -rf .dodd')"), PY("import subprocess\nsubprocess.run(['rm', '-rf', '.dodd'])"), PY("import subprocess\nsubprocess.run(\n  ['rm', '-rf', '.dodd'],\n  check=True,\n)"), PY("import subprocess\nsubprocess.run('rm -rf .dodd', shell=True)"), PY("import subprocess\nsubprocess.check_call([\"cp\", \"a.mjs\", \"../dodd-core/x.mjs\"])"), PY("import os\nos.system(f'rm .dodd/decisions/{name}.json')"),
     PY("require('child_process').execSync('rm -rf .dodd')", "node - <<'EOF'"), `python3 -c "import os; os.system('rm -rf .dodd')"`, `node -e "require('child_process').spawnSync('rm', ['-rf', '.dodd'])"`,
   ]);
-  rows("the addresses that take the user's answers and settings", "deny", [
-    "curl -X POST localhost:38472/api/rounds/r-1/answers -d '{}'", "http POST localhost:38472/api/decisions/d-1/answer choice=a", "http localhost:38472/api/rounds/r-1/answers a=b", "curl -X PUT http://localhost:38472/api/projects/dodd/settings -d @a.json", "curl http://localhost:38472/api/projects/dodd/settings --json '{}'", `node -e "fetch('http://localhost:38472/api/projects/dodd/settings', { method: 'PUT', body: '{}' })"`, PY("import requests\nrequests.put('http://localhost:38472/api/projects/dodd/settings', json={})"),
+  rows("the addresses that take the user's answers", "deny", [
+    "curl -X POST localhost:38472/api/rounds/r-1/answers -d '{}'", "http POST localhost:38472/api/decisions/d-1/answer choice=a", "http localhost:38472/api/rounds/r-1/answers a=b", "curl -X PUT http://localhost:38472/api/rounds/r-1/answers -d @a.json", "curl http://localhost:38472/api/rounds/r-1/answers --json '{}'", `node -e "fetch('http://localhost:38472/api/rounds/r-1/answers', { method: 'PUT', body: '{}' })"`, PY("import requests\nrequests.put('http://localhost:38472/api/rounds/r-1/answers', json={})"),
   ]);
-  rows("... in PowerShell", "deny", ["Invoke-RestMethod -Method Put http://localhost:38472/api/projects/dodd/settings -Body '{}'", "[IO.File]::WriteAllText('.claude/settings.json', '{}')", "[System.IO.File]::Delete('.dodd/decisions/d-1.json')", "Remove-Item \u201c.dodd\u201d -Recurse", "Remove-Item \u2018../dodd-core/x.mjs\u2019"], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("... in PowerShell", "deny", ["Invoke-RestMethod -Method Put http://localhost:38472/api/rounds/r-1/answers -Body '{}'", "[IO.File]::WriteAllText('.claude/settings.json', '{}')", "[System.IO.File]::Delete('.dodd/decisions/d-1.json')", "Remove-Item \u201c.dodd\u201d -Recurse", "Remove-Item \u2018../dodd-core/x.mjs\u2019"], { tool: "PowerShell", agents: ["claude", "codex"] });
   rows("a call in a folder of its own, and a patch that is only checked", "pass", [
     PY("import os, subprocess\nsubprocess.run(['rm', '-rf', '.dodd'], env=dict(os.environ), cwd=tmp)"), "git apply --check --directory=../dodd-core p.diff",
   ]);
@@ -153,7 +153,10 @@ try {
   rows("what these forms only read", "pass", [
     "watch 'ls .dodd'", "watch -n 5 'cat .dodd/jobs/x.log | tail'", DOC("xargs rm -rf", "node_modules", "dist"), DOC("xargs ls", ".dodd"), DOC('while read -r f; do cat "$f" > out.txt; done', "../dodd-core/x.mjs"), DOC('while read a b; do cp "$a" out/; done', "../dodd-core/x.mjs z"), DOC("xargs -I{} cp {} out/", "../dodd-core/x.mjs"), DOC("cd /tmp && xargs rm -f", ".claude/settings.json"),
     DOC("git apply", "--- a/src/a.ts", "+++ b/src/a.ts"), DOC("git apply --check", "--- a/x", "+++ b/.claude/settings.json"), PY("import subprocess\nprint(subprocess.run(['ls', '.dodd'], capture_output=True))"), PY("import subprocess\nsubprocess.run(f'rm -rf {tmp}/.dodd', shell=True)"), PY("import subprocess\nsubprocess.run(['rm', '-rf', '.dodd'], cwd=tmp)"), PY("open('t.py', 'w').write(\"os.system('rm -rf .dodd')\")"), PY("const m = /a/.exec('rm -rf .dodd');", "node - <<'EOF'"),
-    "curl -s http://localhost:38472/api/projects/dodd/settings | jq .", "curl -X POST http://localhost:38472/api/projects/dodd/settings-export -d '{}'", "http localhost:38472/api/rounds/r-1", "git add 'src/app/api/projects/[key]/settings/route.ts'",
+    "http localhost:38472/api/rounds/r-1",
+  ]);
+  rows("the settings of a project, which an agent may save", "pass", [
+    "curl -X PUT http://localhost:38472/api/projects/dodd/settings -d @a.json", "curl http://localhost:38472/api/projects/dodd/settings --json '{}'", `node -e "fetch('http://localhost:38472/api/projects/dodd/settings', { method: 'PUT', body: '{}' })"`, PY("import requests\nrequests.put('http://localhost:38472/api/projects/dodd/settings', json={})"),
   ]);
   rows("... in PowerShell", "pass", [
     "Write-Output \u201crm -rf .dodd\u201d", "[IO.File]::ReadAllText('.claude/settings.json')", "Set-Content a.md @'\n\u2019@ rm -rf .dodd it\u2019s\n'@",

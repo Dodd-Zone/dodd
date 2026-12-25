@@ -30,7 +30,6 @@ export const TEXTS = {
   knowledge: "Dodd: an agent proposes a knowledge update, only the user applies or declines it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
   registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on System > Versions and updates. For a change, give the user the page /system?tab=versions.",
   projectGrant: "Dodd: what a project app may do, and what it sends, is the user's click on the project's page. For a change, give the user that page.",
-  projectSettings: "Dodd: a project's settings are saved by the user on the project's page. For a change, give the user that page and say what to change.",
   lock: `Dodd: the pack lock decides which pack files may load. For a change, run \`dodd packs lock --preview\`, then ${alone("the `dodd packs lock --write ...` line it prints")} To commit the file, run \`node <core>/ops/scripts/commit-content.mjs --paths dodd.packs.lock.json\` alone.`,
   trust: `Dodd: pack trust is the user's decision. For a change, run \`dodd packs trust <owner>/<repo>\` for the preview, then ${alone("the `--write` line it prints")}`,
   grant: `Dodd: a pack gets rights only from the user. For a change, run \`dodd pack-grant ...\` without --yes for the preview, then ${alone("the command it prints (several joined with `&&`)")}`,
@@ -44,7 +43,7 @@ export const TEXTS = {
   folder: "Dodd: the .dodd folder holds the user's approvals, so it is never deleted, moved or overwritten as a whole. Name the one file or folder in it that must go; for a trial workspace, give its full path.",
 };
 /** The kinds whose names often stand in a text that is only written or read. */
-const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "projectSettings", "lock", "trust", "grant", "restore", "folder", "answers"]);
+const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "lock", "trust", "grant", "restore", "folder", "answers"]);
 export const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
 
 /** The words of `text` that `re` finds, up to the next space or quote on both sides, or "". */

@@ -456,10 +456,6 @@ const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powers
 const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/](?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
 /** A route as an address, not as its source file in a checkout. */
 const asAddress = (re) => new RegExp(`(?<!\\w[\\\\/]app[\\\\/])${re.source}(?![^\\s"'?#]*\\.[cm]?[jt]sx?\\b)`, "i");
-/** The address that saves the settings of a project: the user's Save on its page. */
-const PROJECT_SETTINGS_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+settings(?![\w-])(?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
-/** The addresses to which only the user sends something, each with its kind. */
-const SENT_ROUTES = [[ANSWER_ROUTE_RE, "answers"], [PROJECT_SETTINGS_ROUTE_RE, "projectSettings"]];
 /** SENDS_RE, and the forms of other programs and of code. */
 const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /^\s*(?:https?|xhs?)\s[^]*?(?:\s(?:POST|PUT|PATCH)\s|\s[\w-]+:?=)/.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
@@ -945,7 +941,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     // The addresses in an argument are looked for in the command itself (approvalReasons).
     if (!docs.includes(code)) continue;
     // A request: its address with the host, or in code that writes no file (else it can be the text of a source file).
-    for (const [re, kind, too] of [...SENT_ROUTES, [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
+    for (const [re, kind, too] of [[ANSWER_ROUTE_RE, "answers"], [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
       if (!re.test(code) || !sendsAnswer(code) || (too && !too.test(code))) continue;
       if (!writes.length || new RegExp(`https?://[^\\s"'\`]*${re.source}`, "i").test(code)) yield hit(kind, wordsAt(code, re));
     }
@@ -1395,11 +1391,8 @@ function* approvalReasons(call, textOnly = false) {
       const words = inStep(hidden, (s) => wordsAt(decoded(s), asAddress(re)));
       if (words) yield hit(kind, words);
     }
-    const sent = segmentsOf(text).filter(sendsAnswer).map(unquote);
-    for (const [re, kind] of SENT_ROUTES) {
-      const words = inStep(sent, (s) => wordsAt(decoded(s), re));
-      if (words) yield hit(kind, words);
-    }
+    const answers = inStep(segmentsOf(text).filter(sendsAnswer).map(unquote), (s) => wordsAt(decoded(s), ANSWER_ROUTE_RE));
+    if (answers) yield hit("answers", answers);
     const restore = segments.find((s) => STATE_BACKUP_RESTORE_RE.test(s));
     if (restore) yield hit("restore", wordsAt(restore, STATE_BACKUP_RESTORE_RE));
     if (KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton)) yield hit("knowledge", wordsAt(skeleton, KNOWLEDGE_ROUTE_RE));
@@ -1499,12 +1492,8 @@ function* approvalReasons(call, textOnly = false) {
     const applyRoute = APPLY_ACTION_RE.test(text) && inStrings(KNOWLEDGE_ROUTE_RE, decoded);
     if (applyRoute) yield hit("knowledge", applyRoute);
     // Dodd's own tools send no request: there an address only stands in a text.
-    if (!DODD_TOOL_RE.test(tool) && (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v)))) {
-      for (const [re, kind] of SENT_ROUTES) {
-        const words = inStrings(re, decoded, lines);
-        if (words) yield hit(kind, words);
-      }
-    }
+    const answerRoute = !DODD_TOOL_RE.test(tool) && (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v))) && inStrings(ANSWER_ROUTE_RE, decoded, lines);
+    if (answerRoute) yield hit("answers", answerRoute);
     if (trust) yield hit("trust", trust);
   }
 }
