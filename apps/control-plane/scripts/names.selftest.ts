@@ -6,10 +6,10 @@
 //
 //   node --conditions=react-server --import tsx scripts/names.selftest.ts
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameRecord, type NameSearch } from "../lib/names";
@@ -41,6 +41,39 @@ const check = async (name: string, fn: () => unknown) => {
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Until nothing is in flight any more, so that a read beside an answer has ended: no child process, no file request, no
+ *  turn given away. Never longer than `most`, which is also what a wrong "still busy" costs. */
+async function idle(most: number) {
+  const end = performance.now() + most;
+  for (let still = 0; still < 5 && performance.now() < end; ) {
+    await pause(10);
+    still = process.getActiveResourcesInfo().some((r) => /^(Process|Immediate|FSReq)/.test(r)) ? 0 : still + 1;
+  }
+}
+/** How often a file watcher of this process has reported something: the product's own, seen as it starts them. */
+let news = 0;
+const open = new Set<fs.FSWatcher>();
+const realWatch = fs.watch;
+(fs as unknown as Record<string, unknown>).watch = (...args: Parameters<typeof fs.watch>) => {
+  const watcher = realWatch(...args);
+  const close = watcher.close.bind(watcher);
+  open.add(watcher);
+  watcher.close = () => { open.delete(watcher); close(); };
+  watcher.on("change", () => { news += 1; });
+  return watcher;
+};
+syncBuiltinESMExports();
+/** A file watcher's news travels: until it has arrived and no more follows, and 300 ms where none arrives at all.
+ *  With no watcher open there is none to wait for: the next question starts them and reads everything. */
+async function travelled() {
+  if (!open.size) return;
+  const from = news, end = performance.now() + 300;
+  for (let seen = from, at = 0; performance.now() < end; ) {
+    await pause(10);
+    if (news !== seen) [seen, at] = [news, performance.now()];
+    else if (seen !== from && performance.now() - at >= 30) return;
+  }
+}
 /** The sessions are kept by age, not by file dates: move the clock on, so that the next question reads them again. */
 const realNow = Date.now;
 let ahead = 0;
@@ -58,7 +91,7 @@ async function ask(kind: NameKind) {
   if (kind === "review" || kind === "session") {
     age();
     await loadNames({ q: "zebra", kind });
-    await pause(2_000);
+    await idle(2_000);
   }
   const three = await loadNames({ q: "zebra", kind });
   closeContentWatchers();
@@ -199,7 +232,7 @@ async function main() {
 
   /** The next question, a moment later: a file watcher's news travels. */
   const next = async (q = "zebra", kind?: NameKind, limit = 20) => {
-    await new Promise((r) => setTimeout(r, 300));
+    await travelled();
     return loadNames({ q, kind, limit });
   };
   const hits = (found: NameSearch, kind: NameKind) => found.groups.find((g) => g.kind === kind)?.hits ?? [];
@@ -334,7 +367,7 @@ async function main() {
     const later = async (q: string) => {
       age();
       await loadNames({ q, kind: "session" });
-      await pause(2_000);
+      await idle(2_000);
       return titles(await loadNames({ q, kind: "session" }), "session");
     };
     session(SESSION, "Quagga session");
@@ -422,7 +455,7 @@ async function main() {
     if (sessions) {
       age();
       await loadNames({ q: "zebra" });
-      await pause(2_000);
+      await idle(2_000);
     }
     return next();
   };
@@ -523,17 +556,26 @@ async function main() {
 
   // ---- not allowed: the calls on a path fail as they do without the right to it, then work again
   const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1])).href;
-  const faultLog = `${workspace}-faults.log`;
-  const refused = async (name: string, kind: NameKind, op: string, file: string, times: number, keeps: number) => {
-    await check(`not allowed: ${name}`, () => {
-      closeContentWatchers();
-      quiet();
-      fs.rmSync(faultLog, { force: true });
-      const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]], {
-        encoding: "utf8",
-        env: { ...process.env, NAMES_ASK: kind, DODD_FAULT_LOG: faultLog, DODD_FAULTS: JSON.stringify([{ op, match: at(file), code: "EACCES", times }]) },
-      });
-      assert.equal(run.status, 0, run.stderr);
+  // Each case is a process of its own with its own faults and log, and only reads: they run side by side, a few at a time.
+  const cases: { name: string; kind: NameKind; op: string; file: string; times: number; keeps: number }[] = [];
+  const refused = (name: string, kind: NameKind, op: string, file: string, times: number, keeps: number) => void cases.push({ name, kind, op, file, times, keeps });
+  const child = ({ kind, op, file, times }: (typeof cases)[number], faultLog: string) => new Promise<{ error: Error | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]], {
+      encoding: "utf8",
+      env: { ...process.env, NAMES_ASK: kind, DODD_FAULT_LOG: faultLog, DODD_FAULTS: JSON.stringify([{ op, match: at(file), code: "EACCES", times }]) },
+    }, (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+  });
+  const runRefused = async () => {
+    closeContentWatchers();
+    quiet();
+    const runs: ReturnType<typeof child>[] = [], free: Promise<unknown>[] = Array.from({ length: Math.min(4, availableParallelism()) }, () => Promise.resolve());
+    cases.forEach((of, i) => {
+      const slot = i % free.length;
+      free[slot] = runs[i] = free[slot].then(() => child(of, `${workspace}-faults-${i}.log`));
+    });
+    for (const [i, { name, kind, times, keeps }] of cases.entries()) await check(`not allowed: ${name}`, async () => {
+      const run = await runs[i];
+      assert.equal(run.error, null, run.stderr);
       const [one, two, calls, three] = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as [NameSearch, NameSearch, number, NameSearch];
       assert.equal(calls, times, "every planned fault fired at the first question");
       assert.ok(one.unread.some((u) => u.source === kind), JSON.stringify(one.unread));
@@ -543,33 +585,35 @@ async function main() {
       const after = kind === "review" || kind === "session" ? three : two;
       assert.deepEqual([after.unread, hits(after, kind).length], [[], 1], JSON.stringify(after));
     });
+    cases.forEach((_, i) => fs.rmSync(`${workspace}-faults-${i}.log`, { force: true }));
   };
-  await refused("a task file", "task", "readFileSync", `content/tasks/${task.id}`, 1, 1);
-  await refused("the tasks folder", "task", "readdirSync", "content/tasks", 2, 0);
-  await refused("the task settings", "project", "readFileSync", "content/tasks/settings.yaml", 1, 1);
-  await refused("a project file", "project", "readFileSync", "content/projects/zebra/project.yaml", 1, 1);
-  await refused("the projects folder", "project", "readdirSync", "content/projects", 2, 1);
+  refused("a task file", "task", "readFileSync", `content/tasks/${task.id}`, 1, 1);
+  refused("the tasks folder", "task", "readdirSync", "content/tasks", 2, 0);
+  refused("the task settings", "project", "readFileSync", "content/tasks/settings.yaml", 1, 1);
+  refused("a project file", "project", "readFileSync", "content/projects/zebra/project.yaml", 1, 1);
+  refused("the projects folder", "project", "readdirSync", "content/projects", 2, 1);
   // The roadmap is still found, by the name of its folder.
-  await refused("a roadmap's file", "roadmap", "readFileSync", "content/roadmaps/zebra-road/README.md", 1, 1);
-  await refused("the roadmaps folder", "roadmap", "readdirSync", "content/roadmaps", 2, 0);
-  await refused("a mission's file", "mission", "readFileSync", `content/missions/${MISSION}/README.md`, 1, 0);
+  refused("a roadmap's file", "roadmap", "readFileSync", "content/roadmaps/zebra-road/README.md", 1, 1);
+  refused("the roadmaps folder", "roadmap", "readdirSync", "content/roadmaps", 2, 0);
+  refused("a mission's file", "mission", "readFileSync", `content/missions/${MISSION}/README.md`, 1, 0);
   // On Linux, Node's recursive watcher lists a content folder itself as it starts, before the walk reads it.
   const listed = process.platform === "linux" ? 2 : 1;
-  await refused("the missions folder", "mission", "readdirSync", "content/missions", listed, 0);
-  await refused("a lesson's file", "lesson", "readFileSync", "content/vault/lessons/zebra-rule/README.md", 1, 0);
-  await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", listed, 0);
-  await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
+  refused("the missions folder", "mission", "readdirSync", "content/missions", listed, 0);
+  refused("a lesson's file", "lesson", "readFileSync", "content/vault/lessons/zebra-rule/README.md", 1, 0);
+  refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", listed, 0);
+  refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
   // The folder is listed for the dates here and for the counts, before the questions are read.
-  await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 3, 0);
+  refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 3, 0);
   // It is looked at first for the kept list, then to read it.
-  await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 2, 0);
+  refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 2, 0);
+
+  await runRefused();
 
   closeContentWatchers();
   closeNameWatchers();
   try {
     fs.rmSync(workspace, { recursive: true, force: true });
   } catch { /* Windows: a database of the dashboard is still open in it */ }
-  fs.rmSync(faultLog, { force: true });
   console.log(`\n${passed} passed, ${failed} failed`);
 }
 

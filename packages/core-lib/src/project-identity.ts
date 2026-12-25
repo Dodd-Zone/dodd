@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
 import { z } from "zod";
-import { writeFileAtomic } from "./fs-atomic.ts";
+import { writeFileAtomic } from "./fs-atomic.mjs";
 import { releaseLock, takeLock } from "./locks.mjs";
 import { patchYamlText, type YamlPatch } from "./yaml-patch.ts";
 

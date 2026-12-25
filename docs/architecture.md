@@ -86,7 +86,7 @@ A finished build must run from another folder than the one it was built in. Don'
 | `missions/<date-slug>/README.md` | A mission; its sessions in `sessions/<date-slug>/` |
 | `roadmaps/<slug>/` | `README.md` and `roadmap.yaml` ([Roadmaps](tasks-and-mcp.md#roadmaps)) |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | What you want to find again |
-| `projects/{work,personal}/<slug>/` | Project pages |
+| `projects/<slug>/` | Project pages; in older workspaces also in `projects/work/` and `projects/personal/` |
 | `inbox/<date>-<slug>.md` | Notes; processed ones move to `inbox/triaged/` |
 | `tasks/T-0001-<slug>.md` | One file per task; comments and answers in `tasks/comments/` |
 | `ops-runs/<job>/<month>/` | Reports of jobs |
@@ -118,6 +118,9 @@ Frontmatter is YAML. A file that starts with `---json` has JSON.
 **Writes are atomic.** `writeFileAtomic` (`@dodd/core-lib`) writes a temporary file and renames it. An edit that can meet another carries the version it
 was based on (`ifUpdated` for tasks, `ifMtime` for notes) and gets 409 when it is old. Processing a note and renaming one touch several files; each file is
 safe, the whole is not.
+
+**A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work.
+The code for it is `packages/core-lib/src/read-to-write.mjs`.
 
 **The disk is the truth.** Memory holds only caches that can be built again. The content folders are watched; a cached result lives at most 30 seconds.
 A list from GitHub is shown at once and refreshed behind it.

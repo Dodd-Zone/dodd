@@ -176,7 +176,9 @@ node ops/scripts/release.mjs <version> --finish
 - **`--prepare`** folds the fragments, sets the version, pushes `stage`, waits for CI and opens the pull request with its evidence. It can be run again
   after a stop. It refuses when the checkout is behind, a fragment is invalid, or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.
-- **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow.
+- **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow. When the same content
+  has passed the full CI already, it doesn't wait for the run on the merge and prints its address: look at it when it ends. If it turns red, the release is out
+  already, and the repair is the next patch version.
 - **A mistake in a release** is fixed in the next one. A missing upgrade step can be added to the old `changelog/<version>.md`.
 - `--gh-user <login>` picks the GitHub account for one release; else `DODD_GH_ACCOUNTS` does.
 - A pack is released with its own `ops/release.mjs`, if it has one. [Check the packs](pack-batch.md) before a minor of the core.

@@ -303,7 +303,8 @@ priorities:                       # highest first
 - A free-text project (one not in the settings, such as a mission slug from
   before the file existed) is kept and offered as "not in the settings" until the
   task moves to a real project. A project's `link` choices come from
-  `content/projects/{work,personal}/*` and active and draft missions.
+  `content/projects/<slug>` (a folder with a `README.md`), `content/projects/{work,personal}/*` and active and draft
+  missions.
 
 **Comments** are the task's conversation. They are stored in
 `content/tasks/comments/<id>.jsonl`, one JSON object per line. The author is:

@@ -52,6 +52,9 @@ invented jobs from running for real.
 
 **Time zone:** on Linux and macOS a run sets a zone where midnight is far away; a `TZ` you set stays. On Windows the computer's own applies, so a run near midnight can fail.
 
+**A second try in the merge queue:** when at most three files failed, each runs once more, alone. One that passes then leaves a warning with its name: repair it, it
+fails by chance. In a pull request and on your computer red stays red.
+
 ### Write a spec
 
 ```js

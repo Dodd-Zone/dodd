@@ -243,7 +243,8 @@ void (async () => {
     }
 
     // The same for a provider that can't be loaded, and for one that fails while it reads, also where no quotes stand around the path.
-    const provider = (code: string) => put("mods/late/provider.cjs", code), config = JSON.stringify(path.join(root, "mods/late/data.json"));
+    const provider = (code: string) => put("mods/late/provider.cjs", code), config = "globalThis.lateFile";
+    Object.assign(globalThis, { lateFile: path.join(root, "mods/late/data.json") });
     put("mods/late/package.json", "{}");
     put("mods/late/dodd.module.yaml", "name: late\ndashboardProvider: { version: 1, entry: provider.cjs }\ncontributes:\n  inbound:\n    - { id: late, label: Late, reader: provider, renderer: github }\n");
     provider(`throw new Error("Invalid config " + ${config} + ".");`);

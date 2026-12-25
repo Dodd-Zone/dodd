@@ -92,9 +92,9 @@ starts nothing), then `dodd start --port <free-port>`
 The installed core needs no git and no pnpm, to run or to update. Packs do in this
 release: a catalog pack installs with git ([§3](#3-create-a-workspace), step 5), and
 `dodd update` updates packs with git too. Without git it does not see them and leaves
-them as they are, with no warning. pnpm is needed only when a pack that an update
-changes has a `pnpm-lock.yaml` ([maintenance.md](maintenance.md#updating)). setup
-also offers `git init` for the workspace when it finds git.
+them as they are, with no warning. pnpm is needed only for a pack, new or
+updated, that has a `pnpm-lock.yaml` and names `dependencies` in its `package.json`
+([maintenance.md](maintenance.md#updating)). setup also offers `git init` for the workspace when it finds git.
 
 ## From source
 
@@ -107,7 +107,7 @@ and §3 runs setup from the clone. The dashboard then runs in development mode
 | Tool | Why | Check |
 | --- | --- | --- |
 | Node.js 24 or newer | Everything runs on Node. Node 22 and 23 still start, but `doctor.mjs` and `upgrade.mjs` warn and CI no longer tests them. | `node --version` |
-| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only when an update changes a pack that has a `pnpm-lock.yaml`. | `pnpm --version` in the core checkout |
+| pnpm 10.33.2, source installs | The monorepo package manager pinned in `package.json`. An installed release needs it only for a pack that runs with npm packages of its own (a `pnpm-lock.yaml`, and `dependencies` in its `package.json`). | `pnpm --version` in the core checkout |
 | Git, source installs and packs | To get and update a clone of the core. With an installed release, the core needs no git, but packs install and update with it in this release. | `git --version` |
 | Claude Code CLI | Claude jobs run `claude -p`. The MCP server and plugin are for Claude Code sessions. | `claude --version` |
 | GitHub CLI, optional | The [GitHub pack](modules-and-packs.md#a-pack) uses `gh` for reviews, assigned issues and PR drift. Sign in with `gh auth login`. | `gh auth status` |

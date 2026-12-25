@@ -432,7 +432,7 @@ export interface MaintenanceReview {
     deadPaths: { path: string; line: number; target: string }[];
     memLinks: { file: string; link: string }[];
   };
-  cleanup: { backups: { name: string; days: number; bytes: number }[]; noSummary: string[]; noReadme: string[]; empty: string[]; large: { path: string; bytes: number }[] };
+  cleanup: { backups: { name: string; days: number; bytes: number }[]; noSummary: string[]; noReadme: string[]; unreadable: string[]; empty: string[]; large: { path: string; bytes: number }[] };
 }
 export function maintenanceReview(
   ws: string,

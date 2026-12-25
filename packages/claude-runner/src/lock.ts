@@ -1,11 +1,11 @@
 // PID-aware lockfile for run serialization (architecture sec.5 control 4).
 //
-// PID-liveness is the PRIMARY signal: if the holder PID is alive, the lock is
-// held regardless of age. A timestamp staleness backstop (default 60 min, well
-// above the longest job's timeoutMin) guards only against PID reuse after a
-// hard crash. A pure time-based timeout would wrongly free the lock mid-run for
-// a long job — exactly when serialization matters — so it is the backstop, not
-// the primary check.
+// PID-liveness is the PRIMARY signal: a dead holder's lock is free at once. A
+// living one keeps it up to a staleness backstop, which guards against PID reuse
+// after a hard crash: 60 min, or as long as the holder said it may take
+// (`limitMs`, from the job's timeoutMin) when that is longer. Without the
+// holder's own limit a long job would lose the lock mid-run, exactly when
+// serialization matters.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
@@ -15,6 +15,8 @@ export interface LockInfo {
   pid: number;
   startedAt: string;
   label?: string;
+  /** How long the holder may take, when it said so: it keeps the lock at least that long. */
+  limitMs?: number;
 }
 
 const DEFAULT_STALE_MS = 60 * 60 * 1000;
@@ -79,12 +81,14 @@ export function isHeld(lockPath: string, staleMs: number = DEFAULT_STALE_MS, { v
     if (started !== null && Number.isFinite(taken) && started > taken + REUSED_PID_TOLERANCE_MS) return false;
   }
   const age = Date.now() - Date.parse(info.startedAt);
-  return age < staleMs; // alive AND within backstop -> held
+  const limit = typeof info.limitMs === "number" && Number.isFinite(info.limitMs) ? info.limitMs : 0;
+  return age < Math.max(staleMs, limit); // alive AND within backstop -> held
 }
 
-export function acquireLock(lockPath: string, label?: string, staleMs: number = DEFAULT_STALE_MS): boolean {
+/** `limitMs`: how long the caller may hold it. Whoever finds the lock later goes by that when it is longer than `staleMs`. */
+export function acquireLock(lockPath: string, label?: string, staleMs: number = DEFAULT_STALE_MS, limitMs?: number): boolean {
   mkdirSync(dirname(lockPath), { recursive: true });
-  const payload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), label } satisfies LockInfo);
+  const payload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), label, limitMs } satisfies LockInfo);
   try {
     writeFileSync(lockPath, payload, { flag: "wx" }); // atomic exclusive create
     return true;
