@@ -60,7 +60,7 @@ try {
   const plain = path.join(TMP, 'plain');
   fs.mkdirSync(plain);
 
-  // a listed file that cannot be read is a finding; one that is deleted in the folder is not
+  // a listed file that cannot be read is a finding; one deleted in the folder is read from Git's index
   {
     const repo = path.join(TMP, 'unread');
     fs.mkdirSync(repo);
@@ -72,7 +72,13 @@ try {
     fs.writeFileSync(preload, "const fs = require('node:fs'); const read = fs.readFileSync; fs.readFileSync = (f, ...a) => { if (String(f).endsWith('locked.txt')) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return read(f, ...a); };\n");
     const one = (...args) => spawnSync(process.execPath, [...args, SCRIPT, '--root', repo], { cwd: repo, env: ENV, encoding: 'utf8' });
     const clean = one(), locked = one('--require', preload);
-    check('a deleted listed file is no error', clean.status === 0, clean.stdout + clean.stderr);
+    check('a deleted listed file with nothing to find is no error', clean.status === 0, clean.stdout + clean.stderr);
+    fs.writeFileSync(path.join(repo, 'left.txt'), 'write to someone@' + 'corp-made-up.org\n');
+    git(repo, 'add', 'left.txt');
+    fs.rmSync(path.join(repo, 'left.txt'));
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},part`);
+    const gone = one();
+    check('a listed file that is gone from the folder is searched in the index; a missing submodule is no error', gone.status === 1 && /left\.txt:1\s/.test(gone.stdout) && !/part/.test(gone.stdout.split('denylist')[1] ?? ''), gone.stdout + gone.stderr);
     check('a file that cannot be read is named, and the scan is not clean', locked.status !== 0 && /locked\.txt\s+unreadable/.test(locked.stdout) && !/gone\.txt/.test(locked.stdout), locked.stdout + locked.stderr);
   }
 

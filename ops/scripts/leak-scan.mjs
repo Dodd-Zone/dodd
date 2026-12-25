@@ -217,21 +217,26 @@ try {
     files = git(['ls-files', '-z']).split('\0').filter(Boolean);
     if (argv.includes('--untracked')) files.push(...git(['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean));
     files = files.filter(keep);
-    entries = files.map((f) => ({ name: f, path: f, read: () => readListed(path.join(ROOT, f)) }));
+    entries = files.map((f) => ({ name: f, path: f, read: () => readListed(f) }));
   }
 } catch (e) {
   console.error(`[leak-scan] not a git checkout: ${ROOT}`);
   process.exit(2);
 }
-/** What Git has of a listed file: null when it is deleted here or a folder (a submodule), the target of a link. */
-function readListed(full) {
+/**
+ * The text of a listed file: the target of a link, and Git's index for a file that is gone from the folder (it is
+ * still committed, so it goes out with a push). Null for a submodule, and for what is in neither place.
+ */
+function readListed(file) {
+  const full = path.join(ROOT, file);
   try {
     const stat = fs.lstatSync(full);
     if (stat.isSymbolicLink()) return fs.readlinkSync(full);
     return stat.isDirectory() ? null : fs.readFileSync(full, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
-    throw e;
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+    const ids = git(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file]).split('\0').filter((l) => l && !l.startsWith('160000 ')).map((l) => l.split(' ')[1]);
+    return ids.length ? ids.map((id) => git(['cat-file', 'blob', id])).join('\n') : null;
   }
 }
 const findings = [];
