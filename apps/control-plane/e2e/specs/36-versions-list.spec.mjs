@@ -722,6 +722,7 @@ flow("versions.restart", desktop, async ({ page, go }) => {
   await press(button(page, "Restart"));
   await yes("Restart now").click();
   await dialog(page).getByText("weekly-review is still running. Restarting stops it.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Restarting…").count(), 0, "nor before the next yes");
   answer = { http: 409, json: { error: "x", running: { job: null } } };
   await yes("Restart now").click();
   await dialog(page).getByText("Dodd can't read whether a job is running. Restarting stops one that is.", { exact: true }).waitFor();
