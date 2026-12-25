@@ -39,7 +39,7 @@ npx @dodd-zone/dodd@latest setup
 
 In Windows PowerShell, type `npx.cmd` in place of `npx` when it says "running scripts is disabled".
 
-Setup asks before each step. It downloads and checks the release, creates your workspace in `~/dodd/dodd`, offers packs, offers to connect the agents it finds, and
+Setup asks before each step. It downloads and checks the release, creates your workspace in `~/dodd/dodd` (on Windows `C:\Users\<you>\dodd\dodd`), offers packs, offers to connect the agents it finds, and
 opens the dashboard at <http://localhost:38472>. Run it again at any time: it adds what is missing and never overwrites your files.
 
 **Then:**
@@ -52,6 +52,7 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 > **Dodd does not start by itself after a restart of the computer.** While it is off, no job runs and your agents have no Dodd tools. Start it with
 > `npx @dodd-zone/dodd@latest start --background`.
 
+- You said no to connecting an agent, or installed one later? Run setup again.
 - For the short command `dodd`, run `npm install -g @dodd-zone/dodd` once.
 - Jobs that would cost tokens are off until you switch them on.
 - Other ways to install, from source or without a network, and what to do if a step fails: [docs/setup.md](docs/setup.md).

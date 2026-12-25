@@ -134,6 +134,7 @@ node ops/scripts/scratch.mjs rm "$DIR"
 node ops/scripts/scratch-sweep.mjs            # what a crash left behind; --apply removes it
 ```
 
+`rm` refuses before the time of `--keep-until` (24 hours unless set), except from the shell that made the folder; `--force` removes it all the same.
 In a script use `createScratch(label)` from `lib/scratch.mjs`: it removes the folder when the process ends.
 
 ## Committing workspace content
@@ -147,6 +148,7 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 ```
 
 - It commits only the paths you name, or with `--machine` all of `content/` and `profiles/`. What another session staged stays staged.
+  `--machine` leaves files changed in the last 10 minutes (`--quiet-minutes`), and new ones in `_parts/`, `_tools/` or named `*.tmp`.
 - It scans for keys first and commits nothing if it finds one. It does not look for mail addresses or names: check before you publish a workspace.
 - It pushes only with `--push`, only its own commits that pass the same scan, and never with force. If the remote moved, it rebases once, and only
   in a clean folder. Else it says what blocks it.
@@ -190,7 +192,7 @@ The log is in `.dodd/updates/`. When the folder of the core is gone, or a file c
 4. Does it say "Runs elsewhere"? Then this scheduler doesn't start it.
 5. Is it new? Restart the dashboard.
 
-`DODD_HOME=<workspace> pnpm --filter @dodd/jobs jobs plan` says for each job what a start would do, and why.
+`jobs plan` ([the command line of the jobs](jobs.md#cli)) says for each job what a start would do, and why.
 
 ### A job fails or is degraded
 
