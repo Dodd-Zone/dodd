@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { shard } from '../e2e/lib/shard.mjs';
 import { isMainModule } from '../../../packages/core-lib/src/is-main.mjs';
 import { ciCommands } from '../../../ops/scripts/lib/ci-commands.mjs';
-import { runBatch } from '../../../ops/scripts/lib/parallel-runner.mjs';
+import { chosen, runChosen } from '../../../ops/scripts/lib/ci-skip.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_IN_REPO = 'apps/control-plane';
@@ -142,8 +142,9 @@ if (isMainModule(import.meta.url)) {
     const { values } = parseArgs({ options: { shard: { type: 'string' } } });
     const suites = buildSuites(APP, values.shard);
     console.log(`run-by-name: ${suites.length} self-tests found${values.shard ? ` in part ${values.shard}` : ''}`);
-    process.exitCode = await runBatch(suites, { label: 'run-by-name' });
-    if (process.exitCode === 0) console.log(`run-by-name: ${suites.length}/${suites.length} passed`);
+    process.exitCode = await runChosen(suites, { label: 'run-by-name' });
+    const ran = chosen(suites).run.length;
+    if (process.exitCode === 0) console.log(`run-by-name: ${ran}/${ran} passed`);
   } catch (e) {
     console.error(`run-by-name: ${e.message}`);
     process.exitCode = 1;

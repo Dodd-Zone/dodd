@@ -5,7 +5,7 @@
 //   - trashed, finished and moved tasks; an item with hostile text, a long title and a bad address;
 //   - an unknown item, a locked store, a caller that isn't the dashboard's own page, a source of another page;
 //   - every source missing, damaged and not allowed (ops/scripts/lib/fault-preload.mjs, in a child process).
-// What the item's text does to the notes' drawing: scripts/inbound-notes.selftest.ts.
+// What is taken out of the item's text: scripts/inbound-notes.selftest.ts.
 // Run: node --conditions=react-server --import tsx scripts/inbound-promote.selftest.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

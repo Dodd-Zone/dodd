@@ -74,8 +74,8 @@ Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md
 
 | Variable | Effect |
 | --- | --- |
-| `DODD_LESSONS=0` | No lessons and no guards, also not [the one for your approvals](#the-guard); no facts, no checkpoint. The Git guard stays on |
-| `DODD_LESSONS_TOOL=0` | Nothing before tool calls: no lessons, no guards, also not the one for your approvals. The Git guard stays on |
+| `DODD_LESSONS=0` | No lessons, no reminder at the end, no facts, no checkpoint, no presence, no notices |
+| `DODD_LESSONS_TOOL=0` | No lessons before tool calls, also none of your own guards among them; no presence or notices there |
 | `DODD_LESSONS_STOP=0` | No reminder at the end, no facts, no checkpoint |
 | `DODD_LESSONS_SELFCHECK=1` | The agent checks its claims once at the end |
 | `DODD_GIT_GUARD=0`, `DODD_OUTWARD_GUARD=0` | No git guard; no scan of public text |
@@ -246,3 +246,6 @@ Library > Health at any time.
 
 In `.dodd/lessons/`. `index.json` and `sessions/` can be deleted. `fired.jsonl` is the record of what was shown. Keep `queue.json` (your decisions) and
 `activations.json` (your approvals).
+
+`queue.json.lock` is there while a list is written. The next writer takes away the lock of a process that was killed on this system. If the error "Queue is locked"
+stays, make sure that no Dodd process writes, then delete the lock and a `queue.json.lock.takeover` beside it.

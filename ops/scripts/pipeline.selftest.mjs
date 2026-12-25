@@ -102,6 +102,10 @@ try {
     check('no DODD_GH_ACCOUNTS changes nothing', ghEnvFor(['issue', 'list', '--repo', 'dodd-zone/dodd'], {}, token).GH_TOKEN === undefined);
     check('an explicit GH_TOKEN wins', ghEnvFor(['--repo', 'dodd-zone/dodd'], { ...env, GH_TOKEN: 'mine' }, token).GH_TOKEN === 'mine');
     check('the token is asked for once per account', asked.length === 1, asked.join());
+    resetGhTokens();
+    const answers = ['', 'tok-later'];
+    const again = () => ghEnvFor(['--repo', 'dodd-zone/dodd'], env, () => answers.shift()).GH_TOKEN;
+    check('a lookup that failed once is made again, not remembered as no token', again() === undefined && again() === 'tok-later' && again() === 'tok-later');
     // The Proposals account (modules.dodd-improve.config.ghUser): fails closed. A retired exchange setting is no fallback.
     check('the Proposals account: its own key (trimmed), else null; a leftover exchange ghUser or DODD_EXCHANGE_GH_USER is ignored',
       proposalsGhUser({ modules: { 'dodd-improve': { config: { ghUser: ' cfg-me ' } } } }, {}) === 'cfg-me' && proposalsGhUser({ modules: { 'dodd-improve': { config: {} } } }, {}) === null && proposalsGhUser(undefined, {}) === null &&
@@ -273,11 +277,16 @@ try {
     const uncertain = identify(5678);
     const verified = identify(4244);
     const win = listenerProcesses(38473, { platform: 'win32', run: () => JSON.stringify({ pids: [4244, 4244], processes: [...processes.values()] }) });
-    const unix = listenerProcesses(38473, {
-      platform: 'linux',
+    const mac = listenerProcesses(38473, {
+      platform: 'darwin',
       run: (cmd) => cmd === 'lsof' ? '4244\n' : [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'),
     });
-    for (const [host, data] of [['Windows', win], ['macOS/Linux', unix]]) {
+    // Linux finds the listener without lsof: a call of it fails here.
+    const linux = listenerProcesses(38473, {
+      platform: 'linux', linuxPids: () => [4244],
+      run: (cmd) => { if (cmd !== 'ps') throw new Error(cmd); return [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'); },
+    });
+    for (const [host, data] of [['Windows', win], ['macOS', mac], ['Linux', linux]]) {
       check(`${host} process lookup preserves the listener's ancestry`, identifyListener({
         ...data, record: rec, port: 38473, workspace: sws,
       }).kind === 'staging');

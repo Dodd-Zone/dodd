@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
+import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), "..", "..");
@@ -48,40 +49,46 @@ function probe() {
 
 if (probe()) process.exit(0);
 
-let pkgDir;
-try {
-  pkgDir = path.dirname(fromRunState.resolve("better-sqlite3/package.json"));
-} catch {
-  console.error("[ensure-native] better-sqlite3 is not installed; run pnpm install first.");
-  process.exit(1);
-}
+// In an installed release the new binary goes into the install receipt, also when this is run by hand:
+// doctor takes a replaced binary only with its recorded digest.
+process.exit(ensureNativeRecorded(root, repair).status);
 
-console.log("[ensure-native] better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.");
-// pnpm hard-links the binary into every checkout; detach this one first so the
-// download writes a new file instead of replacing the store copy for all of them.
-const detached = detachSharedFiles(path.join(pkgDir, "build", "Release"));
-if (detached.moved.length) {
-  console.log(`[ensure-native] detached ${detached.moved.length} file(s) shared with other checkouts.`);
-}
-for (const f of detached.failed) {
-  console.error(`[ensure-native] could not detach ${f.file} (${f.error}); the repair may fail or affect other checkouts.`);
-}
-try {
-  const bin = createRequire(path.join(pkgDir, "package.json")).resolve("prebuild-install/bin.js");
-  execFileSync(process.execPath, [bin], { cwd: pkgDir, stdio: "inherit", env: childEnv });
-} catch (e) {
-  console.error(`[ensure-native] prebuild-install failed: ${e.message}`);
-}
+function repair() {
+  let pkgDir;
+  try {
+    pkgDir = path.dirname(fromRunState.resolve("better-sqlite3/package.json"));
+  } catch {
+    console.error("[ensure-native] better-sqlite3 is not installed; run pnpm install first.");
+    return 1;
+  }
 
-if (probe()) {
-  detached.done();
-  console.log("[ensure-native] better-sqlite3 is ready.");
-  process.exit(0);
+  console.log("[ensure-native] better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.");
+  // pnpm hard-links the binary into every checkout; detach this one first so the
+  // download writes a new file instead of replacing the store copy for all of them.
+  const detached = detachSharedFiles(path.join(pkgDir, "build", "Release"));
+  if (detached.moved.length) {
+    console.log(`[ensure-native] detached ${detached.moved.length} file(s) shared with other checkouts.`);
+  }
+  for (const f of detached.failed) {
+    console.error(`[ensure-native] could not detach ${f.file} (${f.error}); the repair may fail or affect other checkouts.`);
+  }
+  try {
+    const bin = createRequire(path.join(pkgDir, "package.json")).resolve("prebuild-install/bin.js");
+    execFileSync(process.execPath, [bin], { cwd: pkgDir, stdio: "inherit", env: childEnv });
+  } catch (e) {
+    console.error(`[ensure-native] prebuild-install failed: ${e.message}`);
+  }
+
+  if (probe()) {
+    detached.done();
+    console.log("[ensure-native] better-sqlite3 is ready.");
+    return 0;
+  }
+  detached.restore();
+  console.error(
+    "[ensure-native] better-sqlite3 still does not load. Build it from source in\n" +
+      `  ${pkgDir}\n` +
+      "with `npx node-gyp rebuild --release` (needs the C++ build tools), or allow install scripts and run pnpm install again.",
+  );
+  return 1;
 }
-detached.restore();
-console.error(
-  "[ensure-native] better-sqlite3 still does not load. Build it from source in\n" +
-    `  ${pkgDir}\n` +
-    "with `npx node-gyp rebuild --release` (needs the C++ build tools), or allow install scripts and run pnpm install again.",
-);
-process.exit(1);

@@ -126,7 +126,7 @@ export async function expectTargets(page, { min = 44, scope = "body", allow = ""
 }
 
 /** A dialog is one frame: no descendant with its own border fills it (a card inside a modal). */
-export async function expectSingleFrame(page, { scope = "[role=dialog],.c-inspector" } = {}) {
+export async function expectSingleFrame(page, { scope = "[role=dialog]" } = {}) {
   await settleAnimations(page, scope); // the dialog finishes its opening animation
   const found = await run(page, `
     const all = [...document.querySelectorAll(arg.scope)].filter(vis);
@@ -147,7 +147,7 @@ export async function expectSingleFrame(page, { scope = "[role=dialog],.c-inspec
  * page's own container to also catch a page that renders its own). `checks` limits what is asserted:
  * viewport, focus (phone only), url, escape (closes it), escape-url (and drops ?param=), back.
  */
-export async function expectDetailPattern(page, { open, reset, param, detail = ".c-inspector,[role=dialog]", phone, checks = ["viewport", "focus", "url", "escape", "escape-url", "back"] }) {
+export async function expectDetailPattern(page, { open, reset, param, detail = "[role=dialog]", phone, checks = ["viewport", "focus", "url", "escape", "escape-url", "back"] }) {
   const problems = [];
   const has = (c) => checks.includes(c);
   // A page that is navigating away has no context to read: that counts as no detail (the caller then checks where the page went).

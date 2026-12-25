@@ -61,7 +61,7 @@ function inertOutside(node: HTMLElement): () => void {
   for (let el: HTMLElement | null = node; el && el !== document.body; el = el.parentElement) {
     for (const sib of el.parentElement?.children ?? []) {
       if (sib === el || !(sib instanceof HTMLElement) || sib.inert) continue;
-      if (sib.matches("script,style,template,.c-scrim,[aria-live],next-route-announcer,nextjs-portal") || sib.matches(MODAL) || sib.querySelector(MODAL)) continue;
+      if (sib.matches("script,style,template,[aria-live],next-route-announcer,nextjs-portal") || sib.matches(MODAL) || sib.querySelector(MODAL)) continue;
       sib.inert = true;
       marked.push(sib);
     }

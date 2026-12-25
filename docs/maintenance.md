@@ -44,7 +44,7 @@ dodd start --background
 - **Open sessions** keep the tools they loaded. Start a new one for new tools.
 - **Another version:** stop the dashboard, then `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to <version>`.
 - **From a clone to downloaded releases:** the same with `--dist artifact`, in the versions layout only (first `versions.mjs adopt --ws <workspace> --yes`). The clone stays as the previous release, so a rollback works.
-- **After you changed the Node version:** `node ops/scripts/ensure-native.mjs`.
+- **After you changed the Node version:** `node ops/scripts/ensure-native.mjs`. In a release it records the SQLite file it put in, and `dodd doctor` reports any other.
 
 ## Backups
 
@@ -252,6 +252,11 @@ needs it as a library. At most two packages build at once; `TURBO_CONCURRENCY=6`
 GitHub's own runners are free for public repositories. A private fork has a monthly allowance, and a macOS minute counts about ten times.
 
 - `.github/path-map.json` maps paths to test groups. A changed path that no rule names runs everything. Only documentation runs almost nothing.
+- **A pull request runs only the tests nearest to its change:** for each changed file about four minutes of browser specs, side by side, and a minute of self-tests. A changed or new test runs, and so do
+  the quick self-tests that read the source itself. The log of the job `changes` names each chosen test with its reason; `node ops/scripts/ci-select.mjs --files <a>,<b>` shows it here.
+- **A doubt runs every test:** a code file that no test is known to use, a self-test that nobody starts, a file of the root, the workflows, the choice itself (`ops/scripts/lib/ci-tests.mjs`).
+- **The merge queue always runs every test, so a green pull request is not a full run.** Replayed on 353 failed runs with 236 real failures: 125 ran everything. Of the 111 with a choice, 34 left out at least
+  one real failure, and 12 (11%) would have been green on the pull request. The merge queue catches all of them.
 - A new push to a pull request cancels its older run.
 - Never add a self-hosted runner to a public repository: a pull request from a fork would run its code there.
 

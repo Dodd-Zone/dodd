@@ -58,9 +58,10 @@ export const harnessFits = (sessionId: string, harness: string): boolean => harn
 /**
  * The command that reopens a session, or null when it is not known. `harness` is what a record says the session
  * ran in. With no record the session is Claude Code's, as task_link_session has always assumed, unless its id
- * is version 7. A record that names Claude Code for such an id is passed over (harnessFits).
+ * is version 7. Only a well-formed session id gets a command. A record that names Claude Code for such an id is passed over (harnessFits).
  */
 export function resumeCommandFor(sessionId: string, harness?: string): string | null {
+  if (!/^[0-9a-z][\w-]*$/i.test(sessionId)) return null;
   if (!harnessFits(sessionId, harness ?? "claude-code")) return null;
   const agent = SESSION_AGENTS.find((a) => a.harness === (harness ?? "claude-code"));
   return agent ? agent.resume(sessionId) : null;
