@@ -305,6 +305,14 @@ filing and processing a note, accepting, verifying, merging or moving a lesson,
 and writing a session log neither change such a file nor write a header above
 the limit. Not measured: links that are rewritten after a rename, content moved
 with `move-content.mjs`, and the report of a Codex job.
+A file that is changed and written back is read with `readToWrite`
+(`packages/core-lib/src/read-to-write.mjs`). One that isn't UTF-8, such as a
+note saved in Windows-1252 or UTF-16, is refused (`NotUtf8Error`) and stays byte
+for byte: written back, its letters would be lost. The page says to save it as
+UTF-8; Dodd doesn't guess the encoding. This holds for inbox notes, tasks,
+mission statuses, reports marked as read, links after a rename, lessons, Claude
+Code's `MEMORY.md` and `dodd.config.yaml`. Reading and deleting such a file
+work as before.
 An empty JSON header means empty metadata. JSON key edits preserve untouched
 source text, including integers beyond JavaScript's safe numeric range. The
 shared patcher uses JSON token offsets for JSON edits; lesson verification also
