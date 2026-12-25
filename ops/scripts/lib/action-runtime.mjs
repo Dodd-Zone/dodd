@@ -13,7 +13,7 @@ export function hostTools(platform, arch) {
   if (!['win32', 'linux', 'darwin'].includes(platform) || !['arm64', 'x64'].includes(arch)) throw new Error('unsupported-platform');
   return platform === 'win32'
     ? { stop: ['powershell.exe'], opener: 'cmd.exe' }
-    : { stop: ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
+    : { stop: platform === 'linux' ? [] : ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
 }
 
 export function available(command, env) {

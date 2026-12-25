@@ -253,6 +253,42 @@ async function checkDescendant(reason: "timeout" | "abort", direct = false): Pro
   if (!gone && pids && alive(pids.descendant)) process.kill(pids.descendant, "SIGKILL");
 }
 for (const reason of ["timeout", "abort"] as const) await checkDescendant(reason);
+
+// A helper that leaves the job's process group (setsid, a shared ssh connection) and keeps its output open. On Windows
+// the Job Object holds it, so it ends with the job.
+{
+  const script = `
+    const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], {
+      detached: true, windowsHide: true, stdio: ["ignore", "ignore", "inherit"],
+    });
+    helper.unref();
+    console.log(helper.pid);
+  `;
+  const left = await spawnCapture(process.execPath, ["-e", script], { timeoutMs: 2000 });
+  check("a helper outside the job's group doesn't hold the runner past the timeout", left.timedOut && left.durationMs < 8000, `duration=${left.durationMs}ms`);
+  if (process.platform !== "win32") check("the run says that it timed out and that a process may still be running", /^timed out.*may still run/.test(interpretSpawnResult(left).error ?? ""), interpretSpawnResult(left).error);
+  const helper = Number(left.stdout);
+  if (helper > 0 && alive(helper)) process.kill(helper, "SIGKILL");
+}
+
+// A job that prints without end: what is kept has a limit, or the text outgrows what one string can hold and ends the scheduler.
+{
+  const many = `const mb = Buffer.alloc(1 << 20, "x"); for (let i = 0; i < 40; i++) require("node:fs").writeSync(Number(process.argv[1]), mb);`;
+  for (const [stream, fd] of [["stdout", "1"], ["stderr", "2"]] as const) {
+    const loud = await spawnCapture(process.execPath, ["-e", many, fd], { timeoutMs: 60_000 });
+    check(`of 40 MB on ${stream} at most 32 are kept, and the run says so`,
+      loud.exitCode === 0 && loud[stream].length < 33 * 2 ** 20 && loud.stderr.includes("[output cut]"), `exit=${loud.exitCode} kept=${loud[stream].length}`);
+  }
+  // Codex prints an event for each command, with its output, and its report last.
+  const codex = `const w = (o) => require("node:fs").writeSync(1, JSON.stringify(o) + "\\n");
+    w({ type: "thread.started" });
+    for (let i = 0; i < 70; i++) w({ type: "item.completed", item: { type: "command_execution", aggregated_output: "x".repeat(1 << 20) } });
+    w({ type: "item.completed", item: { type: "agent_message", text: "report" } }); w({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });`;
+  const ran = await spawnCapture(process.execPath, ["-e", codex], { timeoutMs: 60_000 });
+  const long = interpretSpawnResult(ran, "codex");
+  check("the report at the end of 70 MB of Codex events is kept", long.status === "success" && !long.degraded && long.outputText === "report" && long.tokensEstimate === 15, long.warning);
+  check("...and so is the start", ran.stdout.startsWith('{"type":"thread.started"}') && ran.stdout.split("[output cut]").length === 2);
+}
 // This is the same subprocess boundary used by runClaudeJob, with a local Node
 // probe in place of the model. It prints the presence of keys, never their values.
 {

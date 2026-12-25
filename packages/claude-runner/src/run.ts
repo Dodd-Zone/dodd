@@ -143,6 +143,11 @@ let windowsJobUnavailable = false;
 export const CANCELLED_AT_SHUTDOWN = "cancelled during scheduler shutdown";
 const unverifiedCleanup = "could not verify Windows job process tree cleanup";
 const guardianStopGraceMs = 250;
+/** After the job's group was killed, its output has this long to end before the runner lets go of it. */
+const leftGroupGraceMs = 1000;
+/** Of each stream at most this many characters are kept. Beyond it the middle goes, never the end, where Codex prints its report.
+ *  Without a limit a job that prints without end outgrows what one string can hold, and that error ends the whole scheduler. */
+const MAX_OUTPUT = 32_000_000;
 
 /** Low-level: spawn any binary, capture output, enforce timeout and cancellation. */
 export async function spawnCapture(bin: string, args: string[], opts: SpawnOptions = {}): Promise<SpawnResult> {
@@ -181,6 +186,13 @@ function capture(
     const decoder = new StringDecoder("utf8");
     let out = "";
     let err = "";
+    let cut = false;
+    const kept = (text: string, more: string) => {
+      text += more;
+      if (text.length <= MAX_OUTPUT) return text;
+      cut = true;
+      return `${text.slice(0, MAX_OUTPUT / 2)}\n[output cut]\n${text.slice(-MAX_OUTPUT / 4)}`;
+    };
     let timedOut = false;
     let cancelled = false;
     let authorized = mode !== "job-object";
@@ -226,6 +238,14 @@ function capture(
         } catch (error) {
           err += `\n[process group signal error] ${(error as Error).message}`;
         }
+        // A process that left the group (setsid, a shared ssh connection) lives on, and as long as it holds the output
+        // 'close' never comes. The run ends without it, or no other job would ever start.
+        guardianStopTimer = setTimeout(() => {
+          if (closed) return;
+          cleanupError = `${timedOut ? "timed out; " : ""}a process that the job started left its group and may still run`;
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }, leftGroupGraceMs);
       }
     }
     function forceGuardianStop(): void {
@@ -297,6 +317,7 @@ function capture(
           ? "Windows Job Object helper failed before confirming process assignment"
           : undefined;
         out += decoder.end();
+        if (cut) err += `\n[output cut] the job printed more than ${MAX_OUTPUT / 1e6} million characters; the middle is left out\n`;
         if (cleanupError) err += `\n[cleanup error] ${cleanupError}\n`;
         if (cleanupWarning) err += `\n[cleanup warning] ${cleanupWarning}\n`;
         if (spawnError) err += `\n[spawn error] ${spawnError}\n`;
@@ -325,9 +346,9 @@ function capture(
       } else if (authorized && !started && d[0] === 3) {
         commandSpawnFailed = true;
       }
-      if (started) out += decoder.write(d);
+      if (started) out = kept(out, decoder.write(d));
     });
-    child.stderr?.setEncoding("utf8").on("data", (d: string) => (err += d));
+    child.stderr?.setEncoding("utf8").on("data", (d: string) => (err = kept(err, d)));
     child.on("error", (e) => {
       err += `\n[spawn error] ${e.message}`;
     });

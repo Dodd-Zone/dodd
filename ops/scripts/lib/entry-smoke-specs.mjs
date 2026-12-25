@@ -140,6 +140,7 @@ export const ENTRY_SPECS = {
   },
   'ops/scripts/changelog-check.mjs': { cases: [{ name: 'no changes', args: ['--base', 'HEAD'], cwd: (e) => e.core, stdout: /changelog-check/ }] },
   'ops/scripts/ci-select.mjs': { cases: [{ name: 'files', args: ['--files', 'ops/scripts/doctor.mjs,docs/a.md'], stdout: /groups=/ }] },
+  'ops/scripts/ci-build.mjs': { cases: [{ name: 'left out', args: [], env: () => ({ CI_SKIP: '["build"]' }), stdout: /left out/ }] },
   'ops/scripts/session-usage.mjs': { cases: [{ name: 'no transcripts', args: (e) => ['--ws', e.ws, '--json'], exit: [0, 1] }] },
   'ops/scripts/statusline.mjs': { cases: [{ name: 'stdin', args: [], stdin: '{"model":{"display_name":"Fixture"},"workspace":{"current_dir":"."}}' }] },
   'ops/scripts/versions.mjs': { cases: [{ name: 'status', args: (e) => ['status', '--ws', e.ws], stdout: /checkout|versions/i }] },

@@ -40,7 +40,7 @@ It doesn't see a region that is cut off or scrolls inside, nor the Tab order of 
 | --- | --- |
 | `--skip-build` | Use `.next-e2e` of the last run |
 | `--only <words>` | Only files whose name has one of the words: `--only system,ui-rows` |
-| `--shard 2/4` | One part of the files |
+| `--shard 2/4` | One part of the files. In a pull request only the specs near the change count, in as many parts as they are worth |
 | `--list` | Print the files and stop; the first lines of a file say what it covers |
 | `--serve-only` | Build, serve, print the addresses, wait for Ctrl-C; `--examples` adds things to review |
 | `--keep`, `--out`, `--browser`, `--concurrency` | Keep the workspaces; folder for pictures and logs; the browser; files at once (2 to 6, by the number of processor cores) |
