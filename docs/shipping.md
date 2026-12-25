@@ -278,7 +278,10 @@ git -C <dev clone> worktree add --no-track -b feat/<slug> <worktrees>/<repo>/<sl
 - A repository without `stage` uses `origin/main`.
 - Run `pnpm install` in each worktree. The first push is `git push -u origin feat/<slug>`.
 - Keep the agent's session in the workspace and let it use the worktree's full path.
-- Remove the worktree after the merge ([worktrees.md](worktrees.md)).
+- Remove the worktree after the merge with `dodd wt cleanup --yes` ([worktrees.md](worktrees.md)). It takes every finished worktree that
+  `dodd wt create` made and that is old enough, and keeps unsaved work. One made with plain `git worktree add` it only lists: remove that
+  one, or any without the pack, with `git worktree remove <path>`. That command deletes ignored files without asking, and on Windows it
+  empties the folder that a link in the worktree points to: look for both first.
 
 **Trying a worktree branch on staging:** run `node <worktree>/ops/scripts/staging.mjs start`, with `--pack <worktree of a pack>` if needed. One staging
 dashboard runs at a time; `--replace` stops the other one.
