@@ -84,7 +84,7 @@ describe("expectPersisted", { concurrency: true }, () => {
 
 describe("expectDetailPattern", { concurrency: true }, () => {
   // A list with one row. `mode` picks which rule the detail breaks.
-  const detail = (mode) => doc(`<button id="row" onclick="openIt()">Row</button><div id="d" class="c-inspector" role="dialog" tabindex="-1" hidden style="position:fixed;inset:0;background:#222">detail</div>
+  const detail = (mode) => doc(`<button id="row" onclick="openIt()">Row</button><div id="d" role="dialog" tabindex="-1" hidden style="position:fixed;inset:0;background:#222">detail</div>
     <script>
     const d = document.getElementById("d");
     const mode = ${JSON.stringify(mode)};
