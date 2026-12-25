@@ -248,4 +248,4 @@ In `.dodd/lessons/`. `index.json` and `sessions/` can be deleted. `fired.jsonl` 
 `activations.json` (your approvals).
 
 `queue.json.lock` is there while a list is written. The next writer takes away the lock of a process that was killed on this system. If the error "Queue is locked"
-stays, make sure that no Dodd process writes, then delete the lock and a `queue.json.lock.takeover` beside it.
+stays, make sure that no Dodd process writes, then delete the lock and a `queue.json.lock.takeover.lock` beside it.
