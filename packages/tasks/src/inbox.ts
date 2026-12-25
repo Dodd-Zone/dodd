@@ -12,7 +12,8 @@ import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
-import { withStoreWrite } from "./write-lock.ts";
+import { madeFrom, noteKey, noteMoved } from "./unfinished.ts";
+import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 
 export interface InboxNote {
   /** Content-relative id, e.g. "inbox/2026-10-22-call-the-vendor.md". */
@@ -283,6 +284,7 @@ function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch,
   writeFileAtomic(target, joinFrontmatter(fields, body));
   if (newName !== oldName) {
     leaveOne(file, target);
+    noteMoved(contentDir, noteKey(`inbox/${oldName}`, data), noteKey(`inbox/${newName}`, fields));
     note("name", `renamed from ${oldName.replace(/\.md$/, "")}`);
   }
   if (changed.length) {
@@ -336,7 +338,7 @@ export function archivedIdFor(contentDir: string, noteId: string, now: Date = ne
 }
 
 export interface ArchiveOptions {
-  /** Task ids the note became; empty when it became nothing. */
+  /** Task ids the note became; empty when it became nothing. Those an earlier try made while the note could not leave are added. */
   became?: string[];
   /** The document of another kind it became: its id ("vault/learnings/x/README.md") and its kind. */
   filed?: { as: string; kind: string };
@@ -356,6 +358,7 @@ export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOpt
 /** For the answer when the tasks or the document are made and the note could not follow. What to do comes after it. */
 export const whyNotMoved = (err: unknown): string => (err instanceof HeaderTooLargeError
   ? `The note is still in the Inbox, because it could not be moved: ${err.message}. Shorten its header first.`
+  : err instanceof StoreBusyError ? "The note is still in the Inbox, because another program is writing tasks or notes now."
   : `The note is still in the Inbox, because it could not be moved (${(err as NodeJS.ErrnoException).code ?? "unknown error"}).`);
 
 /** The same for triage, which holds the lock already. */
@@ -364,17 +367,20 @@ export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveO
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
   const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
   const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
-  if (opts.became?.length) fields.became = opts.became;
+  const key = noteKey(noteId, data);
+  const became = [...new Set([...opts.became ?? [], ...madeFrom(contentDir, key)])];
+  if (became.length) fields.became = became;
   if (opts.filed) Object.assign(fields, { filed_as: opts.filed.as, filed_kind: opts.filed.kind });
   if (opts.reason) fields.triage_reason = opts.reason;
   const copy = join(contentDir, ...to.split("/"));
   writeFileAtomic(copy, joinFrontmatter(fields, body));
   leaveOne(file, copy);
+  noteMoved(contentDir, key);
   recordActivity(stateDirOf(contentDir), {
-    kind: opts.became?.length ? "inbox.triaged" : "inbox.archived",
+    kind: became.length ? "inbox.triaged" : "inbox.archived",
     ref: to,
     title: String(data.title ?? noteId),
-    detail: opts.became?.length ? `became ${opts.became.join(", ")}` : opts.reason,
+    detail: became.length ? `became ${became.join(", ")}` : opts.reason,
     captured: capturedOf(data),
   });
   return to;
@@ -467,12 +473,17 @@ export interface TrashedNote {
 /** Delete a note, one that waits or an archived one: it moves to content/.trash/inbox/ (a later note
  *  of the same name gets a numbered file there), where restoreNote finds it. */
 export function trashNote(contentDir: string, noteId: string): string {
+  return alone(contentDir, () => trashLocked(contentDir, noteId));
+}
+
+function trashLocked(contentDir: string, noteId: string): string {
   const { name, file } = ARCHIVED_ID.test(noteId) ? archivedNote(contentDir, noteId) : notePath(contentDir, noteId);
   const dir = join(contentDir, ".trash", "inbox");
   mkdirSync(dir, { recursive: true });
   const target = freeName(dir, name);
   const { data } = splitFrontmatter(readFileSync(file, "utf8"));
   renameSync(file, join(dir, target));
+  noteMoved(contentDir, noteKey(noteId, data), noteKey(`.trash/inbox/${target}`, data));
   recordActivity(stateDirOf(contentDir), { kind: "inbox.deleted", ref: `inbox/${target}`, title: String(data.title ?? noteId), detail: "moved to the trash", captured: capturedOf(data) });
   return `inbox/${target}`;
 }
@@ -498,6 +509,10 @@ export const trashedNotes = (contentDir: string): TrashedNote[] => readTrashedNo
 
 /** Put a trashed note back where it was: into the inbox, or among the archived ones. Returns its id there. */
 export function restoreNote(contentDir: string, trashedId: string): string {
+  return alone(contentDir, () => restoreLocked(contentDir, trashedId));
+}
+
+function restoreLocked(contentDir: string, trashedId: string): string {
   const m = NOTE_ID.exec(trashedId);
   const from = m ? join(contentDir, ".trash", "inbox", m[1]) : "";
   if (!m || !existsSync(from)) throw new InboxNoteNotFoundError(trashedId);
@@ -508,6 +523,7 @@ export function restoreNote(contentDir: string, trashedId: string): string {
   mkdirSync(dir, { recursive: true });
   const target = freeName(dir, m[1]);
   renameSync(from, join(dir, target));
+  noteMoved(contentDir, noteKey(`.trash/${trashedId}`, data), noteKey(`${folder}/${target}`, data));
   recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `${folder}/${target}`, title: String(data.title ?? target), detail: "restored from the trash", captured: capturedOf(data) });
   return `${folder}/${target}`;
 }

@@ -20,18 +20,21 @@ import {
   type InboxNotePatch,
 } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
+import { noteError } from "@/lib/data/note-error";
 import { getBacklinks, invalidateLinkCache } from "@/lib/links";
 import { relinkDocuments } from "@/lib/related-links";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("inbox");
 
-function errorResponse(e: unknown) {
+/** `done`: what the note's file could not be. */
+function errorResponse(id: string, e: unknown, done: string) {
   if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
   if (e instanceof InboxNoteConflictError) return NextResponse.json({ error: "The note changed since you opened it. Reopen it and edit again." }, { status: 409 });
   if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
   if (e instanceof InboxNoteInvalidError || e instanceof HeaderTooLargeError) return NextResponse.json({ error: e.message }, { status: 400 });
-  throw e;
+  log.error("refused", { id, done, error: (e as Error).message });
+  return NextResponse.json({ error: noteError(id, e, "The note's file", done) }, { status: 500 });
 }
 
 export async function GET(req: Request) {
@@ -39,7 +42,7 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json(readNote(CONTENT_ROOT, id));
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(id, e, "read");
   }
 }
 
@@ -53,7 +56,7 @@ export async function DELETE(req: Request) {
     log.info("deleted", { id, to: trashedAs });
     return NextResponse.json({ trashedAs });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(id, e, "deleted");
   }
 }
 
@@ -86,6 +89,6 @@ export async function PATCH(req: Request) {
     log.info("edited", { id, now: note.id, relinked: relinked.length, ...(notRelinked.length ? { notRelinked } : {}) });
     return NextResponse.json({ ...note, relinked, ...(notRelinked.length ? { notRelinked } : {}) });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(id, e, "changed");
   }
 }

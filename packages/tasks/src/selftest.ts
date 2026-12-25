@@ -40,6 +40,7 @@ import {
   localDate,
   openTaskStore,
   archiveNote,
+  whyNotMoved,
   triageNote,
   projectChoices,
   projectResolver,
@@ -683,6 +684,32 @@ try {
   const ofOwn = triageNote(store, contentDir, own.id, sourced);
   check("the task of a note with a similar name is not taken", ofOwn.tasks.map((t) => t.id).join() === once.tasks[0]!.id && !ofOwn.warning);
   check("and that note still knows its own", triageNote(store, contentDir, like, [{ fields: { title: "Of the other note" } }]).tasks[0]!.id === ofLike.tasks[0]!.id && !fs.existsSync(unfinished));
+
+  // The tasks of a note that could not leave are known wherever it goes, and a later note of its name, here one without a time, has its own.
+  const byHand = (id: string) => writeFileSync(join(contentDir, ...id.split("/")), "---\ntitle: Written by hand\n---\n");
+  const ofHand = [{ fields: { title: "Of the note by hand" } }];
+  const halfDone = (id: string) => { byHand(id); return heldFast(id, () => triageNote(store, contentDir, id, ofHand)).tasks[0]!.id; };
+  const processed = (id: string) => triageNote(store, contentDir, id, ofHand).tasks[0]!.id;
+  const beforeName = halfDone("inbox/old-name.md");
+  updateNote(contentDir, "inbox/old-name.md", { name: "new-name" });
+  byHand("inbox/old-name.md");
+  check("a note that got another name still knows its task", processed("inbox/new-name.md") === beforeName);
+  check("and a later note with its old name has its own", processed("inbox/old-name.md") !== beforeName);
+  const beforeArchive = halfDone("inbox/put-away.md");
+  const awayWith = archiveNote(contentDir, "inbox/put-away.md", { reason: "Done" });
+  check("a note that is archived after its task was made names it, and stays with the processed ones", textOf(awayWith).includes(`- ${beforeArchive}`) && refused(() => unarchiveNote(contentDir, awayWith), InboxNoteInvalidError));
+  byHand("inbox/put-away.md");
+  check("a later note with the name of an archived one has its own task", processed("inbox/put-away.md") !== beforeArchive);
+  const beforeTrash = halfDone("inbox/thrown-away.md");
+  const thrown = trashNote(contentDir, "inbox/thrown-away.md");
+  byHand("inbox/thrown-away.md");
+  check("a later note with the name of a deleted one has its own task", processed("inbox/thrown-away.md") !== beforeTrash);
+  check("the deleted one is restored with the task it had", processed(restoreNote(contentDir, thrown)) === beforeTrash && !fs.existsSync(unfinished));
+  byHand("inbox/one-at-a-time.md");
+  const inTrash = trashNote(contentDir, "inbox/one-at-a-time.md");
+  byHand("inbox/one-at-a-time.md");
+  check("a note is deleted and restored by one process at a time, too", withStoreWrite(stateDirOf(contentDir), "task", () => [() => trashNote(contentDir, "inbox/one-at-a-time.md"), () => restoreNote(contentDir, inTrash)].every((go) => refused(go, StoreBusyError))) && fs.existsSync(join(contentDir, "inbox", "one-at-a-time.md")));
+  check("a note that waits for another write says so", whyNotMoved(new StoreBusyError("task")) === "The note is still in the Inbox, because another program is writing tasks or notes now.", whyNotMoved(new StoreBusyError("task")));
   check("only a file of the archive can be brought back", ["inbox/x.md", "inbox/triaged/2026-12/../../../tasks/x.md", "inbox/triaged/../x.md", "tasks/x.md", ""].every((id) => refused(() => unarchiveNote(contentDir, id), InboxNoteNotFoundError)));
 
   // --- session tracking ---

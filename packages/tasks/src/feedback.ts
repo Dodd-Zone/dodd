@@ -1,4 +1,4 @@
-// Feedback reports, kept in the workspace (docs/dashboard.md, "Feedback"). One folder for each report,
+// Feedback reports, kept in the workspace (docs/dashboard/feedback.md). One folder for each report,
 // .dodd/feedback/<id>/, with report.json and the picture beside it. Nothing is sent anywhere. The technical
 // details are kept as the user left them, in that one file: never log them or put them in an error text.
 

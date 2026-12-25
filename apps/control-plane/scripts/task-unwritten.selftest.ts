@@ -1,7 +1,7 @@
 // @selftest react-server
 // Self-test: what a person reads when the system does not let Dodd write a task (lib/data/read-error.ts, app/api/tasks/).
 //   - creating, changing, deleting and restoring a task, restoring a note and saving the task settings: a sentence with what to do, no code and
-//     no path of this computer, and the file is as it was; the same for a task made from a note, a session or an idea;
+//     no path of this computer, and the file is as it was; the same for a task made from a note, a session or an idea, and for a note itself;
 //   - what a store says in words of its own stays.
 // Run: node --conditions=react-server --import tsx scripts/task-unwritten.selftest.ts
 import assert from "node:assert/strict";
@@ -122,12 +122,14 @@ test("a task made from a note, a session or an idea that can't be written says s
   put("content/inbox/b-note.md", "---\nkind: braindump\n---\nAnother note.\n");
   put("content/inbox/triaged/2026-12/c-note.md", "---\nkind: braindump\ntriaged: 2026-12-20T08:00:00Z\n---\nAn archived note.\n");
   put(queue, JSON.stringify({ version: 1, seen: {}, backfilled: null, items: ["p-one", "p-two"].map((cid) => ({ cid, status: "pending", draft: { title: "Cache the brief", summary: "It is rebuilt on every call.", layer: "core" }, source: { path: "missions/general/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" }, mentions: [] })) }));
+  const one = await import("../app/api/inbox/note/route");
   const [triage, archive, restore, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/inbox/archive/route"), import("../app/api/inbox/restore/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
   const said = async (res: Response) => [res.status, (await res.json()).error];
   const req = (body: unknown) => new Request("http://localhost:38472/api/x", { method: "POST", headers: { host: "localhost:38472", origin: "http://localhost:38472" }, body: JSON.stringify(body) });
   const note = async (body: object) => said(await triage.POST(req({ noteId: "inbox/b-note.md", ...body })));
   const away = async () => said(await archive.POST(req({ noteId: "inbox/b-note.md", reason: "Done" })));
   const back = async () => said(await restore.POST(req({ id: "inbox/triaged/2026-12/c-note.md" })));
+  const ofNote = async (method: "GET" | "DELETE" | "PATCH", body?: object) => said(await one[method](new Request("http://localhost:38472/api/inbox/note?id=inbox/b-note.md", { method, ...(body ? { body: JSON.stringify({ id: "inbox/b-note.md", ...body }) } : {}) })));
   const from = async (body: object) => said(await track.POST(req(body), { params: Promise.resolve({ id: session }) }));
   const idea = async (action: string, cid = "p-one") => said(await proposals.POST(req({ action, cid, note: "No." })));
   const files = () => ["content/tasks", "content/inbox"].flatMap((dir) => fs.readdirSync(at(dir), { recursive: true }).map(String)).filter((name) => /\.\w+$/.test(name)).sort();
@@ -137,9 +139,11 @@ test("a task made from a note, a session or an idea that can't be written says s
   const why = "now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again.";
   assert.deepEqual(await refused("EACCES", async () => ({
     note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }), button: await away(), back: await back(),
+    changed: await ofNote("PATCH", { body: "Other words." }), renamed: await ofNote("PATCH", { name: "other-name" }), deleted: await ofNote("DELETE"),
     session: await from({ action: "create", title: "New" }), linked: await from({ action: "link", taskId: "T-0001" }), idea: await idea("task"),
   })), {
     note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`], button: [500, `The note's file can't be archived ${why}`], back: [500, `The note's file can't be moved back to the Inbox ${why}`],
+    changed: [500, `The note's file can't be changed ${why}`], renamed: [500, `The note's file can't be changed ${why}`], deleted: [500, `The note's file can't be deleted ${why}`],
     session: [500, `The task's file can't be written ${why}`], linked: [500, `The task's file can't be written ${why}`], idea: [500, `The task's file can't be written ${why}`],
   });
   // What stands in .dodd: the list of ideas, and which sessions are put aside.
@@ -156,9 +160,9 @@ test("a task made from a note, a session or an idea that can't be written says s
   }) as typeof fs.readFileSync;
   syncBuiltinESMExports();
   try {
-    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" }), await away(), await back()], [
+    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" }), await away(), await ofNote("GET"), await ofNote("PATCH", { body: "Other words." }), await ofNote("DELETE"), await back()], [
       [500, "The list of ideas can't be read: the system says EACCES. Check .dodd/proposals/queue.json, then try again."],
-      ...Array(3).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
+      ...Array(6).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
       [500, "content/inbox/triaged/2026-12/c-note.md can't be read: the system says EACCES. Check the file, then retry."],
     ]);
   } finally {
@@ -167,6 +171,8 @@ test("a task made from a note, a session or an idea that can't be written says s
   }
 
   // Words of a store's own stay as they are.
+  assert.deepEqual(await ofNote("PATCH", { title: " " }), [400, "the title cannot be empty"]);
+  assert.equal((await ofNote("PATCH", { id: "inbox/no-note.md" }))[0], 404);
   assert.deepEqual(await idea("merge"), [400, "into (a proposal cid) is required"]);
   assert.equal((await from({ action: "link", taskId: "T-9999" }))[0], 404);
 

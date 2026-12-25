@@ -1,4 +1,4 @@
-// The Dodd feed: what changed, newest first, and who did it (docs/dashboard.md, "Feed"). Pure; the reads
+// The Dodd feed: what changed, newest first, and who did it (docs/dashboard/feed.md). Pure; the reads
 // are in apps/control-plane/lib/data/feed.ts.
 //
 // Every row's id and time come from the record it was made of, never from the window that was read, and the
