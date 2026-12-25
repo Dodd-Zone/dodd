@@ -128,6 +128,7 @@ export const secondsOf = (file, seconds = SECONDS) => {
 export function inPieces(files, seconds = SECONDS) {
   return files.flatMap((file) => {
     const figure = seconds[nameOf(file)];
+    if (Array.isArray(figure) && !figure.length) throw new Error(`lib/shard.mjs: ${nameOf(file)} has an empty list of seconds, so none of its steps would run`);
     return Array.isArray(figure) ? figure.map((_, i) => `${file}#${i + 1}/${figure.length}`) : [file];
   });
 }

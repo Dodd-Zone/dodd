@@ -29,6 +29,7 @@ test("run.mjs: the parts of CI are together all spec files, each once", () => {
   const pieces = new Map(specs.map((file) => [file, []]));
   for (const name of parts.flat()) pieces.get(pieceOf(name).file).push(pieceOf(name).piece ?? "1/1");
   for (const [file, own] of pieces) {
+    assert.ok(own.length, `${file} is in no part`);
     const count = Number(own[0]?.split("/")[1]);
     assert.deepEqual(own.sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10)), Array.from({ length: count }, (_, i) => `${i + 1}/${count}`), file);
   }
@@ -55,6 +56,7 @@ test("the figures of a file in pieces: each piece by its own, the whole file by 
   assert.deepEqual(inPieces(["a.spec.mjs", "b.spec.mjs", "new.spec.mjs"], seconds), ["a.spec.mjs#1/2", "a.spec.mjs#2/2", "b.spec.mjs", "new.spec.mjs"]);
   assert.deepEqual(byLength(["a.spec.mjs#2/2", "c.spec.mjs", "a.spec.mjs#1/2", "b.spec.mjs"], seconds), ["b.spec.mjs", "a.spec.mjs#1/2", "a.spec.mjs#2/2", "c.spec.mjs"]);
   assert.deepEqual(byLength(["b.spec.mjs", "a.spec.mjs"], seconds), ["a.spec.mjs", "b.spec.mjs"]);
+  assert.throws(() => inPieces(["a.spec.mjs"], { a: [] }), /a has an empty list of seconds/);
   assert.deepEqual([secondsOf("a.spec.mjs", seconds), secondsOf("b.spec.mjs", seconds), secondsOf("new.spec.mjs", seconds)], [70, 60, undefined]);
   // In a pull request a part starts for what three places do in the time of the longest piece: cut, a long file is worth more parts.
   assert.deepEqual([partsWorth(["a.spec.mjs"], 6, { a: 300 }), partsWorth(inPieces(["a.spec.mjs"], { a: Array(6).fill(50) }), 6, { a: Array(6).fill(50) })], [1, 2]);

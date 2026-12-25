@@ -26,7 +26,10 @@ export function describe(...args) {
   const body = args.pop();
   return nodeDescribe(...args, (...given) => {
     inside = true;
-    try { return body(...given); } finally { inside = false; }
+    try {
+      // A step added after an await would be counted as one of the file, and then be in no piece.
+      if (typeof body(...given)?.then === "function") throw new Error("describe() of lib/pieces.mjs takes no async function: a step could be left out");
+    } finally { inside = false; }
   });
 }
 

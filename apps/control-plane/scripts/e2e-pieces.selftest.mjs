@@ -73,6 +73,19 @@ test("a piece without a step is red, and so is a wrong E2E_PIECE", () => {
   }
 });
 
+test("a describe with an async function is red: a step after its await would be in no piece", () => {
+  const file = path.join(folder, "later.spec.mjs");
+  fs.writeFileSync(file, `import { describe, test } from ${JSON.stringify(pathToFileURL(path.join(E2E, "lib", "pieces.mjs")).href)};
+describe("later", async () => { await null; test("a", () => { throw new Error("planted"); }); });
+test("b", () => {}); test("c", () => {});`);
+  const status = [1, 2].map((n) => {
+    const env = { ...process.env, E2E_PIECE: `${n}/2` };
+    delete env.NODE_TEST_CONTEXT;
+    return spawnSync(process.execPath, ["--test", file], { encoding: "utf8", env, windowsHide: true, timeout: 60_000 }).status;
+  });
+  assert.deepEqual(status, [1, 0]);
+});
+
 test("a spec that runs in pieces has no test beside them (it would run in every piece) and does not write on the shared dashboard", () => {
   for (const name of Object.keys(SECONDS).filter((n) => Array.isArray(SECONDS[n]))) {
     const text = fs.readFileSync(path.join(E2E, "specs", `${name}.spec.mjs`), "utf8");
