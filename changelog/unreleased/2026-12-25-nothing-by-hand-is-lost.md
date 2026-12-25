@@ -8,6 +8,7 @@ summary: "Session logs and texts no longer disappear without a word: two session
 - Two sessions that save under the same topic at the same moment both keep their log.
 - A session log with a long header, or saved by an editor that puts a byte-order mark first, counts for its session. Before,
   the session was listed as unsaved, and its next log went into another folder.
-- `task_create` refuses a field it doesn't know. Before, it left the text out and reported success.
+- `task_create` and the tasks of `inbox_triage` refuse a field they don't know. Before, they left the text out and
+  reported success, and `inbox_triage` archived the note.
 - `inbox_list` names the notes it can't read, with the reason.
 - A task can hold 500 linked sessions instead of 50.

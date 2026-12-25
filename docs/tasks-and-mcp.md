@@ -225,7 +225,7 @@ breaks no session. `--stdio` runs it without the dashboard.
 | Tool | Does |
 | --- | --- |
 | `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs of the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of that session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers that no session has read, for 14 days. "Not checked" names what it couldn't read. |
-| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create` refuses a field it doesn't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
+| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create` and `inbox_triage` refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
 | `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
 | `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. `inbox_list` names the notes it can't read in `not_read`. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |

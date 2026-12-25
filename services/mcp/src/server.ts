@@ -519,7 +519,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       inputSchema: {
         note_id: z.string().describe("The note id from inbox_list, e.g. inbox/2026-10-22-call-the-vendor.md."),
         tasks: z
-          .array(z.object({ ...createShape }))
+          .array(z.strictObject(createShape)) // refused like task_create's: the note is archived, so a dropped text is gone
           .max(20)
           .describe("The tasks to create; each takes the same fields as task_create (source defaults to the archived note)."),
         reason: z.string().max(200).optional().describe("Why no task, when tasks is empty (e.g. 'duplicate of T-0012', 'done already')."),

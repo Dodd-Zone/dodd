@@ -174,9 +174,9 @@ export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, no
   if (a.kind === "summary" || a.kind === "handoff") {
     const data = parsed.frontmatter as Record<string, unknown>;
     if (data.next !== undefined || data.provider_instance !== undefined) {
-      const trackedIds = sessionIdsInHead(Buffer.from(text).subarray(0, 8192).toString("utf8"));
+      const trackedIds = sessionIdsInHead(text);
       if (trackedIds.length !== 1 || trackedIds[0] !== a.session_id) {
-        return fail("continuity metadata requires one session id and frontmatter within the first 8192 bytes");
+        return fail("continuity metadata requires one session id");
       }
       const invalid = sessionContinuityError(join(workspaceRoot, "content"), data);
       if (invalid) return fail(invalid);

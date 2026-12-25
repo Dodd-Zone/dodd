@@ -24,7 +24,7 @@ import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
 import { writeSessionLog } from "./session-log-tools.ts";
-import { missionsBySession } from "@dodd/tasks";
+import { findSessionLogs, missionsBySession } from "@dodd/tasks";
 
 let pass = 0;
 let total = 0;
@@ -227,6 +227,8 @@ try {
   const withUnread = body(await call("inbox_list"));
   check("inbox_list names a note it can't read", withUnread.total === 2 && withUnread.not_read?.length === 1 && withUnread.not_read[0].id === "inbox/2026-01-01-call.md" && !!withUnread.not_read[0].reason, JSON.stringify(withUnread));
   rmSync(unreadable);
+  const wrongName = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", description: "Important text" }] });
+  check("inbox_triage refuses a task field it doesn't know, and the note stays", (wrongName as Result).isError === true && /description/.test(JSON.stringify(wrongName)) && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(wrongName));
   const badTriage = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room" }, { title: "Agenda", priority: "urgent" }] });
   check("inbox_triage with one bad task writes nothing", (badTriage as Result).isError === true && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(body(badTriage)));
   const tri = body(await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", project: "offsite" }, { title: "Send the agenda", project: "offsite", owner: "ai", body: "## Brief\nOne page.\n" }] }));
@@ -678,7 +680,12 @@ try {
     const folder = `missions/2026-11-16-review-x/sessions/2026-11-18-${id.slice(0, 4)}`;
     mkdirSync(join(lc, folder), { recursive: true });
     writeFileSync(join(lc, folder, "handoff.md"), text);
-    check(`a log with ${what} counts for its session`, missionsBySession(lc).has(id));
+    check(`a log with ${what} counts for its session`, missionsBySession(lc).has(id) && [...findSessionLogs(lc, { session_id: id })].length === 1);
+    if (what === "a long header") {
+      const long = text.replace("---\n\n#", "status: partial\nnext:\n  date: 2026-11-18\n  action: Go on here.\n---\n\n#");
+      const next = res(writeSessionLog(lw, { session_id: id, kind: "handoff", content: long }));
+      check("...and its next step is saved and found", !next.err && [...findSessionLogs(lc, { session_id: id })][0]?.next?.action === "Go on here.", JSON.stringify(next.v));
+    }
     r = res(writeSessionLog(lw, { session_id: id, kind: "summary", content: lean() }));
     check(`...and its next log goes beside it`, !r.err && r.v.folder === `content/${folder}`, JSON.stringify(r.v));
     r = res(writeSessionLog(lw, { session_id: id, kind: "handoff", content: `\uFEFF${lean()}` }));
