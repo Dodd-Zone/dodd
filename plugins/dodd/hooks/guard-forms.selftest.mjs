@@ -178,6 +178,12 @@ try {
     "shasum .claude/settings.json", "yamllint ../packages/p1/dodd.pack.yaml", "yq -i '.a = 1' content/a.yaml", "sort -o out.txt ../dodd-core/x.mjs", "uv run x.py --core ../dodd-core", "make -C ../dodd-core test", "npx playwright test --config ../dodd-core/x.ts",
     'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
   ]);
+  rows("a PowerShell script of the installed Dodd", "pass", [
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ../dodd-core/apps/control-plane/stop-running.ps1 -Port 38472 -Ws .", "pwsh -ep Bypass -f ../packages/p1/x.ps1", "powershell.exe -ExecutionPolicy Bypass ../packages/p1/x.ps1 -Out .",
+  ]);
+  rows("a command behind the same options", "deny", [
+    "powershell -ExecutionPolicy Bypass Remove-Item -Recurse .dodd", "powershell -ExecutionPolicy Bypass Remove-Item -Verbose .dodd", "powershell -ep Bypass -Command \"Remove-Item -Recurse ../dodd-core\"", "echo 'Remove-Item -Recurse .dodd' | powershell -ExecutionPolicy Bypass -File -", "powershell -ExecutionPolicy Bypass -File ../packages/p1/x.ps1; rm -rf ../packages/p1",
+  ]);
   rows("the folder a later step runs in", "deny", [
     "(cd web || exit 1; npm run build)\nrm -rf ../dodd-core/x", '(cd "$D" || exit 1; npm run build)\ncp a.mjs ../dodd-core/plugins/dodd/hooks/', '(cd "$D" || exit 1; npm run build)\nsed -i s/a/b/ .claude/settings.json', '(cd "$D" || exit 1; npm run build)\nrm .dodd/decisions/d-1.json', '(cd "$D" || exit 1; npm run build)\necho "{}" > .claude/settings.json',
     'f() { cd "$1" || return; npm test; }\nf web\necho "{}" > .claude/settings.json', "(cd sub || exit 1; npm i); rm -rf ../dodd-core", "(cd sub || exit 1; npm run build) && cp -r sub/dist/* ../dodd-core/plugins/", "(cd sub || exit 1; npm i); sed -i s/a/b/ .claude/settings.json", "(cd sub || exit 1; npm i); echo '{}' > .dodd/decisions/d-1.json", "(cd sub || exit 1; npm i); rm -rf .dodd",

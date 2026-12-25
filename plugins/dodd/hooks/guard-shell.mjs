@@ -325,6 +325,8 @@ export const codeDocs = (text, powershell = false) => (text.includes("<<") ? rea
 
 const POSIX_SHELL_RE = /^(?:ba|z|da|k|a)?sh$/;
 const POWERSHELL_RE = /^(?:powershell|pwsh)$/;
+/** Its options that take a value, also cut short. */
+const POWERSHELL_VALUE_RE = /^-(?:ep|ex\w*|v\w*|inp\w*|o\w*|w\w*|settings\w*|config\w*)$/i;
 /** The text that a simple command gives to a shell to run, or "". `piped`: what the step before it prints into it. */
 function textForShell(words, piped) {
   let [first, ...rest] = words;
@@ -345,6 +347,8 @@ function textForShell(words, piped) {
   if (!posix && !POWERSHELL_RE.test(name)) return "";
   const at = rest.findIndex((w) => (posix ? /^-[A-Za-z]*c$/ : /^-c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/i).test(w));
   if (at >= 0) return posix ? rest[at + 1] ?? "" : rest.slice(at + 1).join(" ");
+  // What runs begins behind PowerShell's own options and their values: `-ExecutionPolicy Bypass -File x.ps1`.
+  while (!posix && /^-/.test(rest[0] ?? "")) rest = rest.slice(POWERSHELL_VALUE_RE.test(rest[0]) ? 2 : 1);
   const here = rest.findIndex((w) => w.startsWith("<<<"));
   if (here >= 0) return rest[here].slice(3) || rest[here + 1] || "";
   // A shell without a script reads its commands from the pipe.
