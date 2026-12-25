@@ -177,10 +177,10 @@ a partly approved group never exists, a change after the page loaded cannot ride
 state activates nothing. What it does not hold: a process running as the user can write the
 store directly or call the functions (the owner click binds an approval to the dashboard page,
 not to a person); and a session started inside the workspace loads `.claude/skills` and
-`.agents/skills` natively from the working files, which Dodd does not supply. For v0.52 that
+`.agents/skills` natively from the working files, which Dodd does not supply. That
 difference is reported, not closed: session start, Review and doctor name the skill changes that
 are live there while attached homes keep the approved copies. Moving skill sources to a folder
-no harness reads would close it and needs a consent migration (a v0.53 question).
+no harness reads would close it and needs a consent migration.
 
 Other accepted limits: the guard is a speed bump (shell indirection, a script written then run,
 a browser that clicks through from another page); a Codex home without trusted Dodd hooks has no

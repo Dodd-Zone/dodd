@@ -1,5 +1,9 @@
 # Launcher stop ownership (v0.51 D4 first slice)
 
+> **Historical.** The plan and evidence of one change (v0.51), as recorded then. Its test plan is not
+> a current checklist, and later releases changed some of this. For how it works now, see
+> [setup.md](setup.md#5-start-the-dashboard).
+
 ## Pre-work declaration — 2026-12-11
 
 Core owns the stock launcher and fallback stop in `Dodd-Zone/dodd`. Publication
