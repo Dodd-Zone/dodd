@@ -153,7 +153,7 @@ export function usageProblem(name, argv) {
       // With a mistyped program the options are not judged: `--yes` is real, the word before it is not.
       if (name === 'sync' && !argv[0].startsWith('-')) return say(`unknown program ${argv[0]}: it is not valid`, mean(argv[0], ['claude-code', 'codex', 'antigravity']));
       if (value !== undefined && known.has(option)) return say(`${argv[i]} is not valid`, known.get(option) ? ` Write it with a space: ${option} <value>.` : ` ${option} takes no value.`);
-      return say(`unknown option ${option}: it is not valid`, hints[option] ? ` ${hints[option]}` : mean(option, known.keys()));
+      return say(`unknown option ${option}: it is not valid`, hints[option] ? ` ${hints[option]}` : mean(option, namesOf([...Object.keys(options), '--ws <folder>', '--core <checkout>']).keys())); // never a hidden one
     }
     const next = argv[i + 1];
     if (known.get(option) === '<' && (!next || next.startsWith('--'))) return say(`${option} needs a value, so it is not valid`);

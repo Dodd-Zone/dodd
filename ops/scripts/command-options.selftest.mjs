@@ -76,6 +76,7 @@ for (const name of names) {
   }
 }
 await refused(['update', ...at, '--dry-run'], 'update', /unknown option --dry-run: .* Did you mean --check\?$/);
+await refused(['update', ...at, '--jsn'], 'update', /unknown option --jsn: .* Nothing was changed\.$/); // --json is not in the help, so it is never suggested
 await refused(['sync', 'antigravity', ...at, '--chek'], 'sync antigravity', /Did you mean --check\?$/);
 await refused(['release', '1.2.3', '--prepare', '--dryrun', ...at], 'release', /Did you mean --dry-run\?$/);
 await refused(['doctor', ...at, `--home=${tmp}`], 'doctor', /Write it with a space: --home <value>\.$/);
