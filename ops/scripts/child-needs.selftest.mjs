@@ -87,6 +87,12 @@ try {
   found = said(installed('links', 'FX_IMPORTED_TOKEN', 'STRAY_API_TOKEN'));
   check('a file that is only imported from outside the module', found === 'FX_IMPORTED_TOKEN', found);
 
+  module('dev', 'alone', requires('FX_ALONE_TOKEN'));
+  write('dev/shop/server.mjs', 'process.env.FX_SHOP_TOKEN;\n');
+  link(at('dev/alone'), 'links/modules/alone', 'junction');
+  const alone = env('FX_ALONE_TOKEN', 'FX_SHOP_TOKEN');
+  check('a linked module that lies in no pack: its neighbours there do not count', [installed('links', 'FX_ALONE_TOKEN', 'FX_SHOP_TOKEN'), moduleNeeds(at('links/modules/alone'), { env: alone })].every((n) => said(n) === 'FX_ALONE_TOKEN'));
+
   // ---- declared and configured names first, then the files up to a limit ----
   write('many/dodd.config.yaml', 'moduleRoots: [../big/modules, ../small/modules]\njobs:\n  one: { secrets: [FX_LISTED_TOKEN] }\n');
   write('many/.dodd/machine.yaml', 'providers:\n  http:\n    deploy: { kind: trigger, headers: { Authorization: { env: FX_DEPLOY_TOKEN } } }\n');
@@ -134,17 +140,21 @@ try {
   const fill = spawnSync('git', ['credential', 'fill'], { cwd: at('work'), encoding: 'utf8', input: 'protocol=https\nhost=x.example\n\n', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   check('git credential fill finds the password as before', /^password=made-up-value$/m.test(fill.stdout ?? ''), fill.stderr);
   check('nothing is said about a program that ends well', errors.length === 0, errors);
-  spawnSync('git', ['no-such-command'], { cwd: at('work') });
-  spawnSync('git', ['no-such-command'], { cwd: at('work') });
-  spawnSync('git', ['-C', at('repo'), 'no-such-command'], { cwd: at('work'), env: { ...process.env, FX_REPO_TOKEN: 'other' } });
+  spawnSync('git', ['config', '--get', 'no.such'], { cwd: at('work') });
+  check('nor about git answering no', errors.length === 0, errors);
+  spawnSync('git', ['--no-such-option'], { cwd: at('work'), stdio: 'ignore' });
+  spawnSync('git', ['--no-such-option'], { cwd: at('work'), stdio: 'ignore' });
+  spawnSync('git', ['-C', at('repo'), '--no-such-option'], { stdio: 'ignore', cwd: at('work'), env: { ...process.env, FX_REPO_TOKEN: 'other' } });
   console.error = error;
   check('a program that fails: what was kept back is said once, by name', errors.length === 1 && /not handed to git, which failed.*STRAY_API_TOKEN/.test(errors[0]) && !errors[0].includes('made-up-value'), errors);
+  spawnSync('git', ['init', '-q', at('real')], { cwd: at('work') });
+  fs.appendFileSync(at('real/.git/config'), helper('FX_REPO_TOKEN'));
   process.env.FX_REPO_TOKEN = 'made-up-value';
-  const alias = spawnSync('git', ['-C', at('tree'), '-c', `alias.names=!node -p "'FX_REPO_TOKEN' in process.env"`, 'names'], { cwd: at('work'), encoding: 'utf8' });
+  const alias = spawnSync('git', ['-c', `alias.names=!node -p "'FX_REPO_TOKEN' in process.env"`, '-C', at('real'), 'names'], { cwd: at('work'), encoding: 'utf8' });
   delete process.env.FX_REPO_TOKEN;
   delete process.env.FX_WORK_TOKEN;
   delete process.env.STRAY_API_TOKEN;
-  check('git -C: the settings of that folder', alias.stdout?.trim() === 'true' || /dubious|not a git repository/.test(alias.stderr), alias.stderr);
+  check('git -C: the settings of that folder', alias.stdout?.trim() === 'true', alias.stderr || alias.stdout);
 
   // ---- pnpm, npm ----
   const rc = write('other.npmrc', '//registry.example/:_authToken=${FX_USER_TOKEN}\n');

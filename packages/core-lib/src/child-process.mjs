@@ -20,7 +20,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { BRIDGE, holdsSecret, installedNeeds, programNeeds, reserved, TOOLS } from "./child-needs.mjs";
 
-export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, RESERVED_PREFIXES } from "./child-needs.mjs";
+export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, reserved, RESERVED_PREFIXES } from "./child-needs.mjs";
 /** Set for the dashboard and the scheduler: the names that were taken out when Dodd started, for a run's log. */
 export const WITHHELD = "DODD_WITHHELD_NAMES";
 
@@ -118,24 +118,36 @@ function say(line) {
   console.error(`[dodd] ${line}`);
 }
 
-/** The options for node, and `failed`, which names what was kept back once the program has failed. */
+/** The folder git works in: `git -C <folder>`, also behind other options. */
+function gitFolder(args, cwd) {
+  let folder = cwd;
+  for (let i = 0; i < args.length && String(args[i]).startsWith("-"); i++) {
+    if (args[i] === "-C" && args[i + 1]) folder = path.resolve(String(folder ?? "."), args[i + 1]);
+    if (/^(?:-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)$/.test(args[i])) i++;
+  }
+  return folder;
+}
+
+/** The options for node, and `failed`, which names what was kept back once the program has failed; undefined when there is nothing to say. */
 function prepared(command, args, options) {
   const { program, needs, ...rest } = options ?? {};
-  if (rest.env && finished.has(rest.env)) return { options: rest, failed: () => {} };
+  if (rest.env && finished.has(rest.env)) return { options: rest };
   const name = program ?? (command === process.execPath ? "dodd" : programOf(command));
-  // `git -C <folder>` works in that folder, and with its settings.
-  const cwd = name === "git" && args[0] === "-C" && args[1] ? path.resolve(String(rest.cwd ?? "."), args[1]) : rest.cwd;
+  const cwd = name === "git" ? gitFolder(args, rest.cwd) : rest.cwd;
   const made = childEnv({ env: rest.env ?? process.env, program: name, needs, cwd, inherited: process.env });
   const who = name === "dodd" ? "a script of Dodd" : name;
   for (const line of settingsNotes(who, { ...made, removed: [] })) say(line);
   // Only for programs that sign in somewhere: for `ps` it would say nothing.
   const tells = made.removed.length > 0 && (name === "dodd" || Object.hasOwn(TOOLS, name) || needs !== undefined);
-  return { options: { ...rest, env: made.env }, failed: () => { if (tells) for (const line of settingsNotes(`${who}, which failed`, { removed: made.removed })) say(line); } };
+  return { options: { ...rest, env: made.env }, failed: tells ? (code) => {
+    // git ends with 1 as a plain answer, such as "there is a difference" or "no such setting".
+    if (name !== "git" || code !== 1) settingsNotes(`${who}, which failed`, { removed: made.removed }).forEach(say);
+  } : undefined };
 }
 const split = (args, options) => (Array.isArray(args) ? [args, options] : [[], args ?? options]);
-/** Listens for a bad end of a program that runs beside this one. */
+/** Listens for a bad end of a program that runs beside this one. Only a message hangs on it, so a stand-in in a test, which has no events, is fine too. */
 function watched(child, failed) {
-  child.once("exit", (code) => { if (code) failed(); });
+  if (failed) child?.once?.("exit", (code) => { if (code) failed(code); });
   return child;
 }
 
@@ -148,7 +160,7 @@ export function spawnSync(command, args, options) {
   const [list, opts] = split(args, options);
   const p = prepared(command, list, opts);
   const result = cp.spawnSync(command, list, p.options);
-  if (result.status) p.failed();
+  if (result.status) p.failed?.(result.status);
   return result;
 }
 export function execFileSync(command, args, options) {
@@ -157,7 +169,7 @@ export function execFileSync(command, args, options) {
   try {
     return cp.execFileSync(command, list, p.options);
   } catch (e) {
-    p.failed();
+    p.failed?.(e.status);
     throw e;
   }
 }

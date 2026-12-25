@@ -383,6 +383,9 @@ program's own settings files. If one of these places can't be read or understood
 holds more than 5000 files, Dodd can't know what is missing: then it hands the other names on
 too, and a line in the log says why. What a module declares in `requires.secrets` always counts.
 
+Names of Dodd's own (`DODD_SERVICE_...`, `DODD_MCP_...` and the like) never go to a job, a module
+or a pack's tool, also when they are declared or listed.
+
 The role's log in `.dodd/logs` names what was kept back, and so does the window when git, gh
 or a script of Dodd fails. A command you type yourself
 (`dodd <pack command>`, a wrapped status line) runs in the environment of your shell.

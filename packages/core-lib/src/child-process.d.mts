@@ -13,6 +13,8 @@ export interface Needs {
   names: string[];
   open: string[];
   why: string[];
+  /** Dodd's own names that a setting lists for a job: they stay out, and the job's log says so. */
+  refused?: string[];
 }
 
 type Sync = {
@@ -42,6 +44,8 @@ export const execFile: ExecFile;
 export const execFileSync: ExecFileSync;
 
 export const RESERVED_PREFIXES: readonly string[];
+/** Whether it is one of Dodd's own names, which no module, pack or job gets. */
+export function reserved(name: string): boolean;
 /** The variable that tells a run which names were taken out when Dodd started. */
 export const WITHHELD: string;
 export function holdsSecret(name: string, value?: string): boolean;

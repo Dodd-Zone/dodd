@@ -118,7 +118,7 @@ export interface SpawnOptions {
 const namesIn = (list: string | undefined) => (list ?? "").split(",").filter(Boolean);
 
 /** What the log says about the names that were kept back: a job that misses one must not have to guess. */
-function withheldNote({ removed, opened, why }: ChildEnv, needs: string[]): string {
+function withheldNote({ removed, opened, why }: ChildEnv, needs: string[], refused: string[] = []): string {
   const atStart = namesIn(process.env[WITHHELD]);
   const wanted = new Set(needs.map((n) => n.toUpperCase()));
   const restart = atStart.filter((n) => wanted.has(n.toUpperCase()));
@@ -126,6 +126,7 @@ function withheldNote({ removed, opened, why }: ChildEnv, needs: string[]): stri
   return [
     opened.length ? `Handed to this job although nothing was found that names them, because ${why.join("; ")}: ${opened.join(", ")}.` : "",
     all.length ? `Not handed to this job, because it does not name them: ${all.join(", ")}. If it needs one, add the name to requires.secrets in the module's dodd.module.yaml, or to jobs.<job>.secrets in dodd.config.yaml.` : "",
+    refused.length ? `Not handed to this job, although jobs.<job>.secrets in dodd.config.yaml lists it: ${refused.join(", ")}. Names of this kind are for Dodd itself; take it out of the list.` : "",
     restart.length ? `This job names it, but Dodd started without it: ${restart.join(", ")}. Close Dodd and start it again to hand it over.` : "",
   ].filter(Boolean).join("\n");
 }
@@ -175,7 +176,7 @@ export async function spawnCapture(bin: string, args: string[], options: SpawnOp
   });
   const { env } = made;
   delete env[WITHHELD];
-  const opts = { ...options, note: withheldNote(made, Array.isArray(options.needs) ? options.needs : options.needs?.names ?? []) };
+  const opts = { ...options, note: Array.isArray(options.needs) ? withheldNote(made, options.needs) : withheldNote(made, options.needs?.names ?? [], options.needs?.refused) };
   if (windows && !windowsJobUnavailable && !opts.signal?.aborted) {
     const guardian = spawnWindowsJob(bin, args, opts.cwd, env);
     const result = await capture(guardian, "job-object", bin, args, opts, t0);

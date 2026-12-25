@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { andNames, moduleNeeds, WITHHELD, type Needs } from "@dodd/core-lib/child-process";
+import { andNames, moduleNeeds, reserved, WITHHELD, type Needs } from "@dodd/core-lib/child-process";
 import { loadWorkspaceConfig, MODULE_MANIFEST_FILE, type JobConfig } from "@dodd/job-config";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, INTERRUPTED_SCHEDULED_RUN, type RunStore, type Trigger } from "@dodd/run-state";
 import {
@@ -115,7 +115,8 @@ function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { 
     unsure: workspace?.error ? [`${workspace.path} can't be read, and it can list this job's secrets`] : [],
     texts: [moduleConfig, ...(cfg.exec ? [[cfg.exec.command, ...cfg.exec.args].map((a) => JSON.stringify(a)).join(" ")] : [])],
   });
-  return { needs: andNames(needs, workspace?.config.jobs?.[cfg.name]?.secrets ?? []), secret };
+  const listed = workspace?.config.jobs?.[cfg.name]?.secrets ?? [];
+  return { needs: { ...andNames(needs, listed.filter((name) => !reserved(name))), refused: listed.filter(reserved) }, secret };
 }
 
 /** The error prefix of a run whose preparation refused before anything was spawned (outcome "refused"). */

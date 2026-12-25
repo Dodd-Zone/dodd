@@ -393,8 +393,8 @@ function inside(dir, look) {
   }
 }
 
-/** The folder of the pack around a module root, or the root itself for modules outside a pack. Never a workspace or the core. */
-function packAround(root) {
+/** The folder of the pack around a module root, or `alone` for modules outside a pack. Never a workspace or the core. */
+function packAround(root, alone = path.resolve(root)) {
   let dir = path.resolve(root);
   for (let i = 0; i < 4; i++) {
     if (fs.existsSync(path.join(dir, "dodd.config.yaml")) || fs.existsSync(path.join(dir, "ops", "scripts", "dodd.mjs"))) break;
@@ -402,7 +402,7 @@ function packAround(root) {
     if (fs.existsSync(path.join(dir, "dodd.pack.yaml")) || (i < 2 && fs.existsSync(path.join(dir, "package.json")))) return dir;
     dir = path.dirname(dir);
   }
-  return path.resolve(root);
+  return alone;
 }
 
 /** What a module and its jobs declare, and the scripts its jobs start, wherever they lie. */
@@ -443,7 +443,8 @@ export function moduleNeeds(moduleDir, { env = process.env, names = [], files = 
   declaredBy(look, dir, null, yamlReader());
   for (const text of texts) look.source(text, "settings", also);
   for (const file of files) look.script(file);
-  look.tree([dir, ...roots.map(packAround)], { skip: siblings, also });
+  // Where a linked module lies in no pack, its neighbours there are strangers.
+  look.tree([dir, packAround(roots[0]), ...roots.slice(1).map((root) => packAround(root, at))], { skip: siblings, also });
   for (const folder of reached) look.tree([folder]);
   return look.answer();
 }
@@ -467,8 +468,8 @@ export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) 
   for (const root of roots) {
     for (const dir of inside(root, look).filter(isModule)) {
       declaredBy(look, dir, coreRoot, reader);
-      const at = path.dirname(real(dir));
-      if (at !== real(root)) packs.add(real(packAround(at)));
+      const at = real(dir);
+      if (path.dirname(at) !== real(root)) packs.add(real(packAround(path.dirname(at), at)));
     }
     packs.add(real(packAround(root)));
   }
