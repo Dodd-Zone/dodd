@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./fs-atomic": "./src/fs-atomic.ts",
     "./write-whole": "./src/write-whole.mjs",
+    "./read-to-write": "./src/read-to-write.mjs",
     "./is-main": "./src/is-main.mjs",
     "./project-identity": "./src/project-identity.ts",
     "./legacy-names": "./src/legacy-names.ts",

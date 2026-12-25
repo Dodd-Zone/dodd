@@ -5,6 +5,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { CONTENT_ROOT } from "@/lib/config";
 import { safeResolveItem } from "@/lib/fs-utils";
 
@@ -52,6 +53,7 @@ export function relinkDocuments(
       return `${open}${rel}${title})`;
     });
     if (next !== raw) {
+      readToWrite(file); // one that would lose letters stays, and is named
       writeFileAtomic(file, next);
       changed.push(id);
     }
