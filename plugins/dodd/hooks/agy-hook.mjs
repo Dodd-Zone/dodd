@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStdin } from "./hook-input.mjs";
 import { decide as decideGitGuard, holdDecision, mergesByTool, repoOfOrigin } from "./git-guard-lib.mjs";
-import { runLessons } from "./lessons-hook.mjs";
+import { runLessons, sessionOffLine } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
@@ -135,11 +135,11 @@ export function toClaudeInput(mode, input = {}, fallbackCwd = process.cwd()) {
   return base;
 }
 
-function runLessonsHook(args, payload, env) {
+function runLessonsHook(args, payload, env, offLine) {
   try {
     const mode = args[0];
     const guardsOnly = args.includes("--guards-only");
-    return runLessons(mode, payload, { env, guardsOnly });
+    return runLessons(mode, payload, { env, guardsOnly, offLine });
   } catch {
     return null;
   }
@@ -240,13 +240,10 @@ function toolAnswer(claudeInput, env, folderKnown) {
   return null;
 }
 
-export function runAgyHook(mode, rawInput, baseEnv = process.env) {
-  const wsArg = parseWsArg(process.argv);
-  const env = {
-    ...baseEnv,
-    DODD_HARNESS: "antigravity",
-    ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}),
-  };
+const envFor = (baseEnv, wsArg = parseWsArg(process.argv)) => ({ ...baseEnv, DODD_HARNESS: "antigravity", ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}) });
+
+export function runAgyHook(mode, rawInput, baseEnv = process.env, { offLine } = {}) {
+  const env = envFor(baseEnv);
   const resolvedMode = normalizeMode(mode, rawInput?.hookEventName);
   if (!resolvedMode) return null;
 
@@ -258,7 +255,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   }
 
   if (resolvedMode === "session-start") {
-    const out = runLessonsHook(["session-start"], claudeInput, env);
+    const out = runLessonsHook(["session-start"], claudeInput, env, offLine);
     const ctx = out?.hookSpecificOutput?.additionalContext ?? "";
     // The lessons hook names the session as `session_id: <id> with harness: antigravity` when
     // the workspace has lessons; otherwise say it here, with the same key.
@@ -336,7 +333,9 @@ async function main() {
   } catch {
     return;
   }
-  const result = runAgyHook(modeArg, input, process.env);
+  const started = normalizeMode(modeArg, input?.hookEventName);
+  const offLine = started === "session-start" ? await sessionOffLine(started, toClaudeInput(started, input).cwd, envFor(process.env)) : "";
+  const result = runAgyHook(modeArg, input, process.env, { offLine });
   if (result) process.stdout.write(JSON.stringify(result));
 }
 

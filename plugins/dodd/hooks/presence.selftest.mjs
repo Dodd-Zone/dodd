@@ -6,6 +6,7 @@
 //
 //   node plugins/dodd/hooks/presence.selftest.mjs
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -147,6 +148,33 @@ try {
   hook(wsA, "session-start", { session_id: "eeeeeeee-5555-4555-8555-555555555555", cwd: wt, source: "startup" }, { DODD_HARNESS: "codex" });
   check("DODD_HARNESS names the harness (codex)", readPresence(stA, "eeeeeeee-5555-4555-8555-555555555555")?.harness === "codex");
   check("siblingLine names a codex session's harness", /\(codex\)/.test(siblingLine(stA, readPresence(stA, S2)) ?? ""));
+
+  // ---------------------------------------------------------------- Dodd is off
+  const wsO = mkWs("off");
+  const run = path.join(wsO, ".dodd", "run");
+  const server = net.createServer();
+  const port = await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
+  const harnesses = { "lessons-hook.mjs": "session_id", "codex-hook.mjs": "session_id", "agy-hook.mjs": "conversationId" };
+  const said = (script) => {
+    const r = spawnSync(process.execPath, [path.join(HERE, script), "session-start", "--ws", wsO], {
+      input: JSON.stringify({ [harnesses[script]]: S1, cwd: wsO, source: "startup" }), encoding: "utf8", env: { ...process.env, DODD_HOME: wsO, DODD_PRESENCE: "0" } });
+    return r.stdout;
+  };
+  const OFF = `Dodd is off: nothing answers on port ${port}`;
+  check("a workspace whose dashboard never ran: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, "dashboard-owner.json"), JSON.stringify({ port }));
+  check("the dashboard's port answers: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  await new Promise((resolve) => server.close(resolve));
+  for (const script of Object.keys(harnesses)) {
+    const out = said(script);
+    check(`${script}: after a restart the session start says that Dodd is off, and the command`, out.includes(OFF) && out.includes(`dodd start --background --port ${port}`), out);
+  }
+  fs.rmSync(path.join(run, "dashboard-owner.json"));
+  fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port } } }));
+  check("after an ordinary shutdown the port comes from the last status", said("lessons-hook.mjs").includes(OFF));
+  fs.writeFileSync(path.join(wsO, ".dodd", "staging.json"), "{}");
+  check("a staging copy: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
