@@ -114,6 +114,26 @@ try {
       x.save(); error(() => x.service.get("AA"), "registry_invalid");
     }
   });
+  test("an unusable registry names the place and the key, never a value", () => {
+    const said = (change: (x: ReturnType<typeof fixture>) => void) => { const x = fixture(`named-${++named}`); change(x); x.save(); return error(() => x.service.get("AA"), "registry_invalid").message; };
+    let named = 0;
+    assert.equal(said((x) => { profile(x).ZZ = { purpose: "never-echo" }; profile(x).YY = {}; }), 'project-context.yaml describes a project that doesn\'t exist, under "projects": "ZZ", "YY".');
+    assert.equal(said((x) => { (profile(x).AA as Record<string, unknown>).owner = "never-echo"; }), 'project-context.yaml has a key that Dodd doesn\'t know in projects > AA: "owner".');
+    assert.equal(said((x) => { (profile(x).AA as Record<string, unknown>).kind = ["never-echo"]; }), "project-context.yaml has a wrong or missing value in projects > AA > kind.");
+    assert.equal(said((x) => { (sources(x)[1] as Record<string, unknown>)["never-echo this text"] = 1; }), "project-context.yaml has a key that Dodd doesn't know in sources > 2: a name that isn't plain.");
+    for (const name of ["neverecho2secret", "NEVERECHO2SECRETNEVERECHO", "neverechoneverechoneverecho"]) assert.equal(said((x) => { (sources(x)[1] as Record<string, unknown>)[name] = 1; }), "project-context.yaml has a key that Dodd doesn't know in sources > 2: a name that isn't plain.");
+    assert.equal(said((x) => { (sources(x)[1] as Record<string, unknown>).neverecho = null; }), "project-context.yaml has a key that Dodd doesn't know in sources > 2: a word with nothing after it (in { ... }, put a text with a comma in quotes).");
+    assert.equal(said((x) => { profile(x).ghost = {}; }), 'project-context.yaml has something under "projects" that isn\'t a project ID: "ghost".');
+    assert.equal(said((x) => { profile(x)["never-echo this text"] = {}; }), 'project-context.yaml has something under "projects" that isn\'t a project ID: a name that isn\'t plain.');
+  });
+  test("a warning of the YAML parser prints no line of the registry or of a note", () => {
+    const x = fixture("quiet-yaml"), emit = process.emitWarning, warned: string[] = [];
+    put(x.root, "content/missions/m1/README.md", "---\nproject: !never-echo AA\n---\n# Mission one\n");
+    put(x.root, "project-context.yaml", "version: 1\ndiscover: { frontmatter: true }\nprojects:\n  AA: { purpose: !never-echo Plan }\n");
+    process.emitWarning = ((warning: string | Error) => { warned.push(String(warning)); }) as typeof process.emitWarning;
+    try { const got = x.service.get("AA"); assert.equal(got.project.purpose, "Plan"); assert(got.sources.some((s) => s.path.endsWith("m1/README.md"))); } finally { process.emitWarning = emit; }
+    assert.deepEqual(warned, []);
+  });
   test("malformed YAML and oversized registry expose no source content", () => {
     const x = fixture("bad-yaml"); put(x.root, "project-context.yaml", "version: [\nprivate-note: never-echo-this\n");
     const e = error(() => x.service.get("AA"), "registry_invalid"); assert(!e.message.includes("never-echo"));
