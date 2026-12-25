@@ -324,7 +324,16 @@ const readAll = (text, powershell) => {
   read(text, 0, "", found, powershell);
   return found;
 };
-const without = (text, places) => places.sort((a, b) => b[0] - a[0]).reduce((kept, [from, to]) => kept.slice(0, from) + kept.slice(to), text);
+/** The text without these places. In one pass: a copy of the text for each place takes seconds when there are thousands. */
+function without(text, places) {
+  let kept = "";
+  let at = 0;
+  for (const [from, to] of places.sort((a, b) => a[0] - b[0])) {
+    kept += text.slice(at, from);
+    at = Math.max(at, to);
+  }
+  return kept + text.slice(at);
+}
 
 /** The command without the texts of its here-documents; the rest of the line that begins one stays. */
 export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
