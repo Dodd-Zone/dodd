@@ -165,7 +165,7 @@ export function collectGarbage(ws: string): { removed: number };
 export function viewKey(project: string): string;
 export function viewProject(key: string): string | null;
 export function viewFolder(ws: string, key: string): string | null;
-export function scanViews(ws: string): { groups: { key: string; project: string; dir: string }[]; held: { key: string; name: string; reason: string }[] };
+export function scanViews(ws: string): { groups: { key: string; project: string; dir: string }[]; held: { key: string; name: string; reason: string }[]; unread: string[] };
 export type ApprovedView =
   | { status: "none" | "corrupt" | "unapproved" | "damaged" }
   | { status: "ok"; digest: string; bytes: number; members: Member[]; read(path: string): Buffer | null };
