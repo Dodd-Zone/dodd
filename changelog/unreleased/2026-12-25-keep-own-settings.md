@@ -6,6 +6,8 @@ summary: "Codex's config.toml stays valid with settings of your own in it, and y
 ## What changed
 
 - **Codex, `config.toml`:** when `mcp_servers` or `shell_environment_policy` is written on one line (`mcp_servers = { ... }`), sync added a second table and Codex could no longer read the file. Sync now stops and says how to write it.
+- **Codex, `config.toml` with Windows line endings and no line break at the end:** after a change at the end of the file, Codex could no longer read it. It can now.
 - **Codex, your own keys under `[mcp_servers.dodd]`:** a list over several lines, for example `enabled_tools`, is kept whole, and so is the approval of each tool (`[mcp_servers.dodd.tools.<name>]`).
-- **Attach:** a run that was cut off halfway can be taken back. Your earlier values are in a file of their own, `dodd-attach-before.json` in the same home, readable for you alone.
+- **Attach:** a run that was cut off halfway can be taken back, the first one and every later one. Your earlier values are in a file of their own, `dodd-attach-before.json` in the same home, readable for you alone. When another program writes your settings at the same moment, attach stops before it changes anything.
+- **Detach** stops when it can't find its keys in `config.toml` because the table was written another way since. It says how to write it, and your earlier values stay noted.
 - **Claude Code's status line:** `--undo` leaves one alone that you chose after the sync. When the core moves to another folder, your own line stays inside Dodd's.
