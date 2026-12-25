@@ -10,7 +10,7 @@ import { configFile, definition, modulesOf, openRuns, writeJobs, writeLease, wri
 import { outsideEnv } from "../fixtures/outside.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
-import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { afterWrite, eventually, keepMine, settle } from "../lib/page.mjs";
 import { expectRecord, heading, openRow, panel, settled, whileFailing } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -346,7 +346,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await panel(page).getByText("The note is now “From the other window”").waitFor();
     const theirs = panel(page).locator("pre").getByText("From the other window");
     assert.deepEqual([await theirs.isVisible(), await button(page, "Discard mine").isVisible()], [true, true]);
-    await button(page, "Keep mine").press("Enter");
+    await keepMine(panel(page).getByRole("group", { name: "Save changes" }));
     await panel(page).getByText("Saving replaces the note “From the other window”").waitFor();
     assert.equal(await theirs.isVisible(), true, "it stays in view until one is saved");
     await kept("after the choice");

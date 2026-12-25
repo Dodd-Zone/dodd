@@ -62,7 +62,7 @@ const ADDRESSES: [string, string, string][] = [
   ["/review/activation", "", ""],
   ["/review/activation?group=skill%3Aagents%2Fatlas", "", ""],
   ["/library/next", "/tasks", "/tasks"],
-  ["/library/knowledge", "/library/health", "/library/health"],
+  ["/library/knowledge", "/library/health#health-knowledge", "/library/health#health-knowledge"],
   // Its own route answers, since only the workspace says which project is meant: no row may take it first.
   ["/library/project-context", "", ""],
   ["/library/project-context?project=ATLAS&sourceId=s1", "", ""],

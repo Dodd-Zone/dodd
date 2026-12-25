@@ -215,15 +215,24 @@
     });
   }
 
+  var started = false;
   define("dodd-header", function (el) {
-    var lede = el.textContent.trim();
+    // Built again for an attribute that a script sets later: the lede stays the element it is, with its links, and a text beside it joins it.
+    var lede = h("p", "dk-lede"), text = "";
+    Array.prototype.forEach.call(el.childNodes, function (node) {
+      var isElement = node instanceof Element;
+      if (isElement && fits.call(node, ".dk-lede")) lede = node;
+      else if (isElement ? !fits.call(node, ".dk-eyebrow, .dk-header-row") : node instanceof Text) text += textOf.call(node);
+    });
+    if (text.trim()) lede.appendChild(textNode(lede.firstChild ? text : text.trim()));
+    if (started) linkify(lede);
     el.textContent = "";
     if (attr(el, "eyebrow")) el.appendChild(h("p", "dk-eyebrow", attr(el, "eyebrow")));
     var row = el.appendChild(h("div", "dk-header-row"));
     row.appendChild(h("h1", "dk-title", attr(el, "title") || ofDocument("title")));
     if (tone(attr(el, "status"))) row.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
-    if (lede) el.appendChild(h("p", "dk-lede", lede));
-  });
+    if (lede.textContent.trim()) el.appendChild(lede);
+  }, ["title", "eyebrow", "status", "status-label"]);
 
   define("dodd-stats", function (el) {
     var tiles = Array.prototype.slice.call(el.children);
@@ -233,26 +242,28 @@
       var box = list.appendChild(h("div", "dk-stat"));
       if (tone(attr(tile, "data-tone"))) box.setAttribute("data-tone", attr(tile, "data-tone"));
       box.appendChild(h("dt", "dk-stat-label", attr(tile, "data-label")));
-      box.appendChild(h("dd", "dk-stat-value", attr(tile, "data-value")));
+      var value = attr(tile, "data-value");
+      box.appendChild(h("dd", value.length > 9 ? "dk-stat-value dk-long" : "dk-stat-value", value));
       if (attr(tile, "data-note")) box.appendChild(h("dd", "dk-stat-note", attr(tile, "data-note")));
     });
   });
 
   define("dodd-progress", function (el) {
     var max = Math.max(number(attr(el, "max"), 100), 1);
-    var value = Math.min(Math.max(number(attr(el, "value"), 0), 0), max);
+    var given = number(attr(el, "value"), null), known = given !== null;
+    var value = Math.min(Math.max(given || 0, 0), max);
     var label = attr(el, "label") || "Progress";
     el.textContent = "";
     if (tone(attr(el, "tone"))) el.setAttribute("data-tone", attr(el, "tone"));
     var head = el.appendChild(h("div", "dk-progress-head"));
     head.appendChild(h("span", "dk-progress-label", label));
-    head.appendChild(h("span", "dk-progress-count", value + " of " + max));
+    head.appendChild(h("span", "dk-progress-count", known ? value + " of " + max : "Not known"));
     var bar = el.appendChild(h("div", "dk-bar"));
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-label", label);
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", String(max));
-    bar.setAttribute("aria-valuenow", String(value));
+    if (known) bar.setAttribute("aria-valuenow", String(value));
     bar.appendChild(h("div", "dk-bar-fill")).style.setProperty("--dk-pct", (value / max) * 100 + "%");
   });
 
@@ -295,7 +306,7 @@
     Array.prototype.forEach.call(all("pre, table"), function (box) {
       if (box.closest(".dk-table-wrap")) return;
       if (box.nodeName === "TABLE") fit(box);
-      var scrolls = box.scrollWidth > box.clientWidth + 1;
+      var scrolls = box.scrollWidth > box.clientWidth + 1 && /auto|scroll/.test(window.getComputedStyle(box).overflowX);
       if (scrolls && !box.hasAttribute("tabindex")) { box.setAttribute("tabindex", "0"); reached.add(box); }
       else if (!scrolls && reached.delete(box)) box.removeAttribute("tabindex");
     });
@@ -636,6 +647,7 @@
       Array.prototype.forEach.call(all(name), ensure);
     });
     linkify(ofDocument("body"));
+    started = true;
     reach();
     window.addEventListener("resize", reach);
     on("toggle", reach, true); // a table in a fold has a width only once the fold is open

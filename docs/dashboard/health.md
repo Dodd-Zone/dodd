@@ -18,8 +18,8 @@ header says how many could not run. One that read only a part says "May be incom
 concerns. While the page is open it follows what changes in `content/` (`GET /api/health/events`), the open check too. A
 change elsewhere, such as in `CLAUDE.md`, shows on Retry, when a check is opened or closed, or when the page is opened.
 
-`/library/next` and `?tab=next` lead to [Tasks](tasks.md), `/library/knowledge` and `?tab=knowledge` to Health and
-`?tab=install` to System > Versions and updates. The list of open next steps and the Repair button of a broken link are gone: a step that
+`/library/next` and `?tab=next` lead to [Tasks](tasks.md), `/library/knowledge` and `?tab=knowledge` to
+`/library/health#health-knowledge`, the first row about lessons and session logs, and `?tab=install` to System > Versions and updates. The list of open next steps and the Repair button of a broken link are gone: a step that
 is to be done is a task, and an agent repairs a link when you ask.
 
 The monthly `maintenance-review` report covers the checks of sessions and lessons too: session logs, vault sources,

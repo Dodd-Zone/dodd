@@ -104,6 +104,45 @@ await check("a status says a word: the report's own, else the kit's, never the n
   assert.equal(widget.querySelector(".dk-pill").textContent, "Quiet", "a word that comes later");
 });
 
+await check("a header follows its status and words that a script sets later, and keeps its lede", async () => {
+  const { doc } = await frame(`<dodd-header title="Atlas" status="ok" status-label="Active">What this is about.</dodd-header>`);
+  const header = doc.querySelector("dodd-header");
+  header.setAttribute("status-label", "Late by a day");
+  header.setAttribute("status", "warn");
+  header.setAttribute("title", "Atlas, week 2");
+  assert.equal(header.querySelector(".dk-pill").textContent, "Late by a day");
+  assert.equal(header.querySelector(".dk-pill").dataset.tone, "warn");
+  assert.equal(header.querySelector("h1").textContent, "Atlas, week 2");
+  assert.deepEqual([...header.querySelectorAll(".dk-lede")].map((p) => p.textContent), ["What this is about."]);
+  header.textContent = "Something else.";
+  header.setAttribute("status", "ok");
+  assert.equal(header.querySelector(".dk-lede").textContent, "Something else.");
+  // What stands in the lede by then stays as it is: a link, and what a script changed or added.
+  const { doc: later } = await frame(`<dodd-header title="T">See [[/tasks?task=T-1|the card]] now.</dodd-header>`);
+  const head = later.querySelector("dodd-header"), again = (status) => { head.setAttribute("status", status); return head.querySelector(".dk-lede"); };
+  assert.equal(again("warn").textContent, "See the card now.");
+  assert.equal(head.querySelector(".dk-lede a").getAttribute("data-dodd-link"), "/tasks?task=T-1");
+  head.append(" And [[/missions|more]].");
+  assert.equal(again("ok").textContent, "See the card now. And more.");
+  assert.equal(head.querySelectorAll(".dk-lede a").length, 2, "a link in a new text too");
+  head.querySelector(".dk-lede").textContent = "New";
+  assert.equal(again("warn").textContent, "New");
+  head.querySelector(".dk-lede").textContent = "";
+  assert.ok(again("ok") === null, "an emptied lede stays empty");
+  assert.deepEqual([...head.children].map((e) => e.className), ["dk-header-row"], "nothing twice");
+});
+
+await check("a long number in a card is marked, so that it gets smaller type before a short one does", async () => {
+  const { doc } = await frame(`<dodd-stats><div data-label="a" data-value="1,234,567,890"></div><div data-label="b" data-value="12"></div></dodd-stats>`);
+  assert.deepEqual([...doc.querySelectorAll(".dk-stat-value")].map((e) => e.classList.contains("dk-long")), [true, false]);
+});
+
+await check("a progress without a value, or with one that is no number, says that it isn't known, never 0", async () => {
+  const { doc } = await frame(`<dodd-progress label="a"></dodd-progress><dodd-progress label="b" value="soon" max="9"></dodd-progress><dodd-progress label="c" value="0"></dodd-progress>`);
+  assert.deepEqual([...doc.querySelectorAll(".dk-progress-count")].map((e) => e.textContent), ["Not known", "Not known", "0 of 100"]);
+  assert.deepEqual([...doc.querySelectorAll("[role=progressbar]")].map((e) => e.getAttribute("aria-valuenow")), [null, null, "0"]);
+});
+
 await check("table sorts numerically and by text, and filters rows", async () => {
   const { doc } = await frame(full);
   const body = doc.querySelector("tbody");
@@ -304,7 +343,7 @@ await check("empty and broken markup builds without throwing", async () => {
   const { doc, messages } = await frame(`<dodd-stats></dodd-stats><dodd-table></dodd-table><dodd-tabs></dodd-tabs><dodd-steps></dodd-steps>
     <dodd-table sortable filter><table><thead><tr><th>A</th></tr></thead><tbody></tbody></table></dodd-table><dodd-progress></dodd-progress><dodd-widget></dodd-widget>`);
   assert.equal(doc.querySelectorAll(".dk-stat").length, 0);
-  assert.equal(doc.querySelector("[role=progressbar]").getAttribute("aria-valuenow"), "0");
+  assert.ok(doc.querySelector("[role=progressbar]"));
   assert.equal(doc.querySelector("dodd-widget .dk-widget-value").textContent, "—");
   assert.equal(doc.querySelector(".dk-table-count").textContent, "");
   assert.equal(messages[0].type, "ready");
@@ -396,12 +435,19 @@ await check("a plain table or pre takes the focus only while it scrolls sideways
     for (const [name, value] of [["scrollWidth", () => 600], ["clientWidth", () => width]]) Object.defineProperty(win.HTMLElement.prototype, name, { configurable: true, get: value });
   };
   width = 300;
-  const { doc, win } = await frame('<pre>x</pre><pre tabindex="-1">own</pre><table><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
+  const { doc, win } = await frame('<pre style="overflow-x: auto">x</pre><pre tabindex="-1">own</pre><pre style="overflow: visible">runs over</pre><table style="overflow-x: auto"><tbody><tr><td>x</td></tr></tbody></table>', { before: wide });
   const focusable = () => [...doc.querySelectorAll("pre, table")].map((e) => e.getAttribute("tabindex"));
-  assert.deepEqual(focusable(), ["0", "-1", "0"], "the report's own tabindex stays");
+  assert.deepEqual(focusable(), ["0", "-1", null, "0"], "the report's own tabindex stays, and what only runs over can't be moved");
   width = 900;
   win.dispatchEvent(new win.Event("resize"));
-  assert.deepEqual(focusable(), [null, "-1", null]);
+  assert.deepEqual(focusable(), [null, "-1", null, null]);
+});
+
+await check("a table for the layout has no lines, and one that asks for a border has upright ones too", () => {
+  const { window } = new JSDOM(`<!doctype html><style>${css}</style><body><table role="presentation"><tr><td></table><table border="1"><tr><td></table><table><tr><td></table>`);
+  const lines = [...window.document.querySelectorAll("td")].map((td) => { const s = window.getComputedStyle(td); return [s.borderBottomStyle, s.borderLeftWidth]; });
+  assert.notEqual(lines[0][0], "solid", "the layout's");
+  assert.deepEqual([lines[1][1], lines[2][1]].map((width) => /^0/.test(width)), [false, true], `upright lines only where the report asks for them: ${lines}`);
 });
 
 await check("text has 4.5:1 on every surface it stands on", () => {
@@ -417,7 +463,7 @@ await check("text has 4.5:1 on every surface it stands on", () => {
 await check("an app's button: its ground is that of the tokens under a light text, and light under a dark one", () => {
   const value = new Map(declared(block));
   const lightness = (hex) => { const y = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0); return 116 * Math.cbrt(y) - 16; };
-  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  const grounds = [...css.matchAll(/background: lab\(from currentColor clamp\((\d+), \(50 - l\) \* 999999, (\d+)\)/g)].map((m) => m.slice(1).map(Number));
   assert.equal(grounds.length, 3, "as it is, under the pointer, disabled");
   ["raised", "selected", "surface"].forEach((token, i) => {
     const [dark, light] = grounds[i];
@@ -795,7 +841,7 @@ await check("folds: names inside the report don't stop the kit, also a field tha
 await check("names inside the report stand for no property the kit reads: not of a form, not of the document", async () => {
   // As a browser does it: form.setAttribute is then the field of that name, document.body the image of that name. By hand, as above.
   const field = (names) => names.map((name) => `<input name="${name}">`).join("");
-  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect"];
+  const ofForm = ["parentNode", "parentElement", "nodeName", "nodeType", "replaceChild", "insertBefore", "firstChild", "childNodes", "getAttribute", "setAttribute", "hasAttribute", "closest", "matches", "scrollIntoView", "hidden", "tabIndex", "id", "style", "offsetParent", "getBoundingClientRect", "classList", "className", "textContent"];
   const ofDocument = ["body", "documentElement", "title", "readyState", "activeElement", "styleSheets", "querySelectorAll", "getElementById", "getElementsByName", "createElement", "createElementNS", "createTextNode", "createDocumentFragment", "createTreeWalker", "addEventListener"];
   const clobber = (win) => {
     const doc = win.document;
@@ -805,12 +851,14 @@ await check("names inside the report stand for no property the kit reads: not of
     for (const name of ofDocument) Object.defineProperty(doc, name, { configurable: true, value: image });
     win.Element.prototype.getBoundingClientRect = () => ({ height: 120, bottom: 120 }); // jsdom lays nothing out
   };
-  const report = `<dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
+  const report = `<dodd-header title="T" status="ok">A lede.</dodd-header><dodd-header title="F">With <form>${field(ofForm)}a form</form></dodd-header><dodd-tabs><form data-tab="One">${field(ofForm)}<p>[[/missions|in a tab]]</p></form><form data-tab="Two">two</form></dodd-tabs>
     <dodd-steps><form data-state="done">${field(ofForm)}<b>step</b></form></dodd-steps><form name="place">${field(ofForm)}[[/tasks|in a form]]</form>
     <form data-dodd-link="/review" id="raw">${field(ofForm)}</form><a id="to" href="#place">to the place</a>`;
   const { win, messages } = await frame(report, { before: clobber });
   const all = (selector) => [...win.Document.prototype.querySelectorAll.call(win.document, selector)];
   const get = (node, name) => win.Element.prototype.getAttribute.call(node, name);
+  assert.deepEqual(all(".dk-lede").map((p) => p.textContent), ["A lede.", "With a form"]);
+  assert.deepEqual(all(".dk-title").map((title) => title.textContent), ["T", "F"]);
   assert.deepEqual(all("form[data-tab]").map((panel) => [get(panel, "role"), get(panel, "hidden") !== null]), [["tabpanel", false], ["tabpanel", true]]);
   assert.deepEqual(all(".dk-step-body b").map((b) => b.textContent), ["step"]);
   assert.deepEqual(all("a.dk-link").map((a) => a.textContent), ["in a tab", "in a form"]);

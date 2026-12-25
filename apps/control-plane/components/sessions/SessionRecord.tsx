@@ -97,7 +97,7 @@ function Session({ session, level }: { session: RecordView<SessionRecord>; level
       )}
       <div className="dodd-session-transcript">
         <Transcript
-          key={session.id} label={session.title} entries={entries} live={session.live} link={Link}
+          key={session.id} label={`Transcript of ${session.title}`} entries={entries} live={session.live} link={Link}
           query={typed?.under === q ? typed.words : words} onQueryChange={(next) => setTyped({ under: q, words: next })}
         />
       </div>
