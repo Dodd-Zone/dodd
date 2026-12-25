@@ -147,9 +147,11 @@ function agentInHead(head: string, ids: string[]): string | undefined {
   return typeof named === "string" && named.trim() ? named.trim() : undefined;
 }
 
-/** When a log was written: the newer of its two dates, and for logs of one day the time the file was saved. */
+/** When a log was written: the newer of its two dates, and the time the file was saved. */
 interface Written { day: string; saved: number }
-const later = (a: Written, b: Written) => a.day > b.day || (a.day === b.day && a.saved > b.saved);
+/** The file times say which log came later. A checkout writes all files within moments: then the days decide. */
+const later = (a: Written, b: Written) =>
+  a.day === b.day || Math.abs(a.saved - b.saved) > 5 * 60_000 ? a.saved > b.saved : a.day > b.day;
 
 /** What a folder says of one session. `step`: the log that names the next step, which can be older than `match`. */
 interface FolderLog { session: string; alone: boolean; match: SessionLogMatch; agent?: string; written: Written; step?: { path: string; written: Written } }

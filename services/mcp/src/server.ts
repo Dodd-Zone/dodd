@@ -473,7 +473,8 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
             // Unsaid, it never takes the task from another session, whose worker entry can be all that names its agent.
             // It may also link a session of another agent: what is on record for that one counts.
             const recorded = t?.worker && t.worker.session !== sid ? "" : recordedHarness(ws, t, sid) ?? sessionLogHarnesses(ws.contentDir, [sid]).get(sid) ?? defaultHarness;
-            if (recorded === defaultHarness) harness = defaultHarness;
+            // Version 7 ids are Codex's: no other program's connection claims one.
+            if (recorded === defaultHarness && (defaultHarness === "codex" || resumeCommandFor(sid))) harness = defaultHarness;
           }
           const task = store().linkSession(ref, sid, { harness });
           return ok({ ...summary(task), updated: task.updated });

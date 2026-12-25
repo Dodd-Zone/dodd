@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { ago, listPresence } from "@dodd/core-lib/presence";
 import type { BriefNextAction } from "./brief.ts";
+import { isOpen } from "./derive.ts";
 import { readDecisions } from "./decisions.ts";
 import { readRounds } from "./rounds.ts";
 import type { Task } from "./schema.ts";
@@ -56,17 +57,17 @@ const CLOSED_DAYS = 4;
 /** `live` (presenceNextActions) and what the saved logs leave open, newest first. All of them: the brief shows a few and counts the rest. Of two next steps of
  *  one session the one written later counts, and a log that says `complete` ends the note before it. Whether a closed
  *  task means that the step is done, no record says. So the row names it, behind the others and for CLOSED_DAYS. */
-export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly Pick<Task, "id" | "sessions" | "done_at">[] = []): BriefNextAction[] {
+export function withSavedNextActions(live: BriefNextAction[], contentDir: string, now: Date = new Date(), tasks: readonly (Pick<Task, "id" | "sessions" | "done_at" | "category"> & { status?: string })[] = []): BriefNextAction[] {
   const { open, finished } = savedNextActions(contentDir, now);
   const saved = open.map((s): BriefNextAction => {
     const linked = tasks.filter((t) => t.sessions?.includes(s.session));
-    const closed = linked.length > 0 && linked.every((t) => t.done_at);
+    const closed = linked.length > 0 && linked.every((t) => t.done_at || (t.status && !isOpen({ status: t.status, category: t.category })));
     const warning = !closed ? "" : `; its ${linked.length === 1 ? `task ${linked[0]!.id} is` : "tasks are"} closed, check first`;
     return {
       session: s.session.slice(0, 8),
       id: s.session,
       at: s.saved,
-      ...(closed ? { closed: Math.max(s.saved, ...linked.map((t) => Date.parse(t.done_at!) || 0)) } : {}),
+      ...(closed ? { closed: Math.max(s.saved, ...linked.map((t) => (t.done_at ? Date.parse(t.done_at) || 0 : Infinity))) } : {}), // closed by hand in its file: nobody knows when
       ...(s.harness ? { harness: s.harness } : {}),
       next: s.next,
       path: s.path,

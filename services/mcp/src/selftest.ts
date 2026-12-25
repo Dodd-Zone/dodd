@@ -1112,6 +1112,12 @@ try {
       const kept = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
       check("...and a Claude Code session on record keeps Claude Code's", kept.resume.includes(`claude --resume ${claudes}`) && kept.worker?.harness === "claude-code", JSON.stringify([kept.worker, kept.resume]));
 
+      const codexs = "01977777-0000-7000-8000-000000000019";
+      const foreign = body(await consumer.callTool({ name: "task_create", arguments: { title: "A Codex session over Antigravity" } }));
+      await consumer.callTool({ name: "task_link_session", arguments: { id: foreign.id, session_id: codexs } });
+      const unclaimed = body(await consumer.callTool({ name: "task_get", arguments: { id: foreign.id } }));
+      check("...and a version 7 id gets no command of Antigravity's", !unclaimed.resume?.length && unclaimed.resume_unknown?.includes(codexs), JSON.stringify([unclaimed.resume, unclaimed.resume_unknown]));
+
       // The next day a new session is told what a saved handoff left open.
       const today = localDate(new Date());
       put(`content/missions/example/sessions/${today}-export/handoff.md`, `---\ntype: session\nsession_id: 66660000-0000-4000-8000-000000000008\nharness: codex\ndate: ${today}\nstatus: partial\nnext:\n  date: ${today}\n  action: Build the export.\n---\n\n# Export\n`);

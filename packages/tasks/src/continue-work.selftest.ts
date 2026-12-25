@@ -111,6 +111,36 @@ try {
     assert.deepEqual(nexts(), ["Write the tests"]);
   }
 
+  // A log that says complete ends the step, whatever days the two name: the file saved later counts. After a checkout,
+  // which writes both at once, the days do.
+  for (const [handoff, summary] of [["2026-12-26", "2026-12-25"], ["2026-12-25", "2026-12-24"]] as const) {
+    const { log, nexts } = fresh();
+    log("2026-12-24-one", "handoff.md", A, handoff, "Build the export", { at: "2026-12-25T09:00:00Z" });
+    assert.deepEqual(nexts(), ["Build the export"]);
+    log("2026-12-24-one", "summary.md", A, summary, null, { status: "complete", at: "2026-12-25T10:00:00Z" });
+    assert.deepEqual(nexts(), [], `finished: handoff ${handoff}, summary ${summary}`);
+    log("2026-12-24-one", "summary.md", A, summary, null, { status: "complete", at: "2026-12-25T09:00:02Z" });
+    assert.deepEqual(nexts(), ["Build the export"]);
+    log("2026-12-24-one", "summary.md", A, "2026-12-23", "Old step", { at: "2026-12-25T09:00:02Z" });
+    assert.deepEqual(nexts(), ["Build the export"]);
+  }
+
+  // The same when the log that says complete is in a later folder.
+  {
+    const { log, nexts } = fresh();
+    log("2026-12-24-one", "handoff.md", A, "2026-12-26", "Build the export", { at: "2026-12-25T09:00:00Z" });
+    log("2026-12-25-two", "summary.md", A, "2026-12-25", null, { status: "complete", at: "2026-12-25T10:00:00Z" });
+    assert.deepEqual(nexts(), []);
+  }
+
+  // A task closed by hand in its file has no time of closing: the row warns as long as the log counts.
+  {
+    const { contentDir, log } = fresh();
+    log("2026-12-24-one", "handoff.md", A, "2026-12-24", "Build the export");
+    const [row] = withSavedNextActions([], contentDir, now, [{ id: "T-0012", sessions: [A], status: "done" }]);
+    assert.match(JSON.stringify(row), /its task T-0012 is closed, check first/);
+  }
+
   // A closed task doesn't hide the step: its row says so, behind the open ones, until four days after the close.
   {
     const { contentDir, log } = fresh();
