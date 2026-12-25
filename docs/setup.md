@@ -37,7 +37,8 @@ The command line tool ([Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cl
    Git, pnpm or a build: `<org>/dodd-core` is a link to `<org>/versions/dodd-core@X.Y.Z`;
 4. notes the org in `~/.dodd/installs.json` and runs the core's own setup ([§3](#3-create-a-workspace)).
 
-`--yes` takes the default answers. Options that the tool doesn't know go to the core's setup.
+`--yes` takes the default answers. The options in [§3](#3-create-a-workspace) work here too; `--core` is only for
+a clone.
 
 **`dodd` as a command.** `npx` doesn't put it on your PATH: run `npm install -g @dodd-zone/dodd` once, or type
 `npx @dodd-zone/dodd@latest <command>`. It works on the org you are in, or on `--org`.
