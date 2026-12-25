@@ -17,21 +17,13 @@ import { readTable, readTopLevel, replaceTable, setTopLevel, tableRange, tomlHea
 import { buildAgentsMd, flattenImports, readHeader } from './lib/codex-agents-md.mjs';
 import { inspectInstructionImports } from './lib/instruction-imports.mjs';
 import { FOLDER_NAMES, ORDINARY_PATHS, POWERSHELLS, SCRIPT_FOLDER_NAMES, receivedArgs, runAsCodex, writeArgvStub } from '../../packages/core-lib/src/command-shells.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
 for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(CORE, 'ops', 'scripts', 'codex-sync.mjs');
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
 
 const realConfig = path.join(os.homedir(), '.codex', 'config.toml');
 const realBefore = fs.existsSync(realConfig) ? fs.statSync(realConfig).mtimeMs : null;

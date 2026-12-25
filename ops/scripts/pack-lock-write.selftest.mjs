@@ -13,13 +13,8 @@ import { main, savedLockFile, writeLock, writeLockFile } from './packs.mjs';
 import { gatePacks } from '../../packages/core-lib/src/pack-gate.mjs';
 import { moduleCandidates, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
 import { installRelease, makeOrigin } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '../..');
 const FIXTURE = path.join(HERE, 'fixtures', 'two-module-pack');

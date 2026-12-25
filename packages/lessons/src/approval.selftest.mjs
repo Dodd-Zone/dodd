@@ -14,6 +14,7 @@ import { activationsFile, approveLesson, createBaseline, pendingApprovals, readA
 import { loadLessons } from "./store.mjs";
 import { addCandidate, mergeCandidate, verifyLesson } from "./queue.mjs";
 import * as queueApi from "./queue.mjs";
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..", "..");
@@ -27,13 +28,6 @@ if (process.argv[2] === "--approve") {
   process.exit(0);
 }
 
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 400)})` : ""}`);
-}
 const throws = (fn, code) => {
   try {
     fn();
@@ -475,7 +469,6 @@ try {
     check("B3: a commit message about activation is not blocked", decisionIn(sw, "Bash", { command: "git commit -m \"Explain lesson activation records\"" }) === undefined);
     check("B3: listing other .dodd state is not blocked", decisionIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
 
-
     // ---- review round 3 (#238)
     // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed:
     // the baseline record is outside the workspace.
@@ -542,7 +535,6 @@ try {
       raced = e.code;
     }
     check("NB7: an edit landing after the check is caught before the write (stale, nothing merged)", raced === "stale" && fs.readFileSync(lessonFile(rw, "esc"), "utf8") === agentEdit, raced);
-
 
     // ---- review round 4 (#238): the cheap guard items (the guard is a speed bump now)
     for (const [name, command] of [

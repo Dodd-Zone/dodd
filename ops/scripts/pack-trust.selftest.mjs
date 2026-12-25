@@ -18,13 +18,8 @@ import { defaultExec } from './lib/pack-provenance.mjs';
 import { scratchRoot } from './lib/scratch.mjs';
 import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '../..');
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-pack-trust-'));

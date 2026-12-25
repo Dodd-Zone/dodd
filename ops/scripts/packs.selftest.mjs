@@ -11,13 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gatherPacks, main } from './packs.mjs';
 import { installRelease, makeOrigin } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '../..');
 const FIXTURE = path.join(HERE, 'fixtures', 'two-module-pack');
