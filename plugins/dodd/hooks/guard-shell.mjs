@@ -685,7 +685,10 @@ const outsideOf = (places) => (m) => {
 
 /** Code that starts a command: `os.system('...')`, `subprocess.run([...])`, `execSync('...')`, `spawn('rm', [...])`. */
 const STARTS_RE = /\bos\.(?:system|popen)\(|\bsubprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\(|(?<![\w.])exec\(|\b(?:execSync|(?:execFile|spawn)(?:Sync)?)\(/;
-const STARTED_RE = new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(\[[^\]]*\]))?|(\[[^\]]*\]))([^)]{0,400})`, "g");
+const startedRe = (list) => new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(${list}))?|(${list}))([^)]{0,400})`, "y");
+const STARTED_RE = startedRe(String.raw`\[[^\]]*\]`);
+/** For the code behind its last `]`: no list ends there, and looking for its end from each start would take too long. */
+const STARTED_NO_LIST_RE = startedRe("(?!)");
 /**
  * The commands that a piece of code starts with a text or a list that is written out. What is filled into a text becomes
  * a path of its own (`f'rm -rf {tmp}/x'`); a call that names its folder is left out, because that isn't read here.
@@ -694,7 +697,17 @@ function startedByCode(code) {
   if (!STARTS_RE.test(code)) return [];
   const isCode = outsideOf(textPlaces(code));
   const list = (s) => [...(s ?? "").matchAll(STRING_RE)].map((m) => (/^[\w./:=@\\-]+$/.test(m[2]) ? m[2] : `'${m[2].replaceAll("'", "")}'`)).join(" ");
-  return [...code.matchAll(STARTED_RE)].filter((m) => isCode(m) && !/\bcwd\b/.test(m[6])).map(([, form, quote, text, args, alone]) => {
+  const found = [];
+  const lastList = code.lastIndexOf("]");
+  const starts = new RegExp(STARTS_RE.source, "g");
+  for (let s; (s = starts.exec(code)); ) {
+    const re = s.index < lastList ? STARTED_RE : STARTED_NO_LIST_RE;
+    re.lastIndex = s.index;
+    const m = re.exec(code);
+    if (m) found.push(m);
+    starts.lastIndex = m ? re.lastIndex : s.index + 1;
+  }
+  return found.filter((m) => isCode(m) && !/\bcwd\b/.test(m[6])).map(([, form, quote, text, args, alone]) => {
     const filled = form === "f" ? /\{[^{}]*\}/g : quote === "`" ? /\$\{[^{}]*\}/g : null;
     return text === undefined ? list(alone) : `${(filled ? text.replace(filled, "/made-up") : text).replace(/\\(["'`\\])/g, "$1")} ${list(args)}`.trim();
   });

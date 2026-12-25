@@ -308,6 +308,8 @@ try {
     ["a script of 150 plain steps", "pass", Array.from({ length: 150 }, (_, i) => `D${i}=out/${i}; mkdir -p "$D${i}" && cp a.txt "$D${i}/b.txt"`).join("\n")],
     ["a loop with 60 commands inside", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 60 }, (_, i) => `echo "$(git log -${i + 1} pr-$n | cat)"`).join("; ")}; done`],
     ["loops inside loops", "pass", `for n in 1 2 3 4 5 6 7 8; do ${Array.from({ length: 70 }, (_, i) => `$(for m in 1 2 3 4 5 6 7 8;do a${i} $m $n;done)`).join(" ")}; done`],
+    ["280 KB of lists in code that don't end", "deny", `rm -rf .dodd; git status; python3 - <<E\na = []\n${"subprocess.run([".repeat(18000)}\nE`],
+    ["280 KB of texts with a list that doesn't end", "deny", `rm -rf .dodd; git status; python3 - <<E\n${"exec('a',[)".repeat(25000)}\nE`],
     ["200 KB of steps", "pass", "cd a; ls b; D=x; cp $D y; ".repeat(8000)],
   ]) {
     const from = performance.now();
