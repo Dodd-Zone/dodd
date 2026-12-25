@@ -71,9 +71,10 @@ try {
   }
   // Files a hook may load beside itself. A hook runs at every step and does nothing when one of them
   // is broken, so import only what it needs. Raise a number only when the hook needs the new file.
+  // The three hooks for shell commands need guard-clock.mjs: it answers a very long one in time.
   const mayLoad = {
-    "lessons-hook": 26, "checkpoint-hook": 19, "model-advisor": 8, "verify-hook": 4,
-    "git-guard": 11, "codex-hook": 44, "agy-hook": 38,
+    "lessons-hook": 27, "checkpoint-hook": 19, "model-advisor": 8, "verify-hook": 4,
+    "git-guard": 11, "codex-hook": 45, "agy-hook": 39,
   };
   const registeredHooks = fs.readFileSync(path.join(plugin, "hooks/hooks.json"), "utf8").matchAll(/hooks\/([\w-]+)\.mjs/g);
   for (const [, name] of registeredHooks) assert.ok(name in mayLoad, `${name} is registered: say how many files it may load`);

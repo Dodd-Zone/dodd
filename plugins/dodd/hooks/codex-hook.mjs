@@ -62,6 +62,8 @@ import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { TOO_LONG } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -379,7 +381,9 @@ async function main() {
   }
   const home = ws ? findWorkspace(ws, { DODD_HOME: ws }) ?? null : null;
   const offLine = await lessons?.sessionOffLine(mode, input.cwd, home ? { ...process.env, DODD_HOME: home } : process.env);
-  const out = runCodexHook(mode, input, { ws: home, started, offLine });
+  const how = { ws: home, started, offLine };
+  const answer = mode === "tool" && needsClock(commandText(input.tool_input)) ? answerInTime(import.meta.url, "runCodexHook", [mode, input, how]) : null;
+  const out = answer?.late ? toolOutput({ decisions: [{ decision: "deny", reason: TOO_LONG }] }) : answer ? answer.value : runCodexHook(mode, input, how);
   if (out) process.stdout.write(out);
 }
 

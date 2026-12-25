@@ -113,6 +113,8 @@ It keeps agents from changing checkouts that nobody should edit: the installed c
 - **Protected branches:** a push to a repository's protected `main`, or of a release tag, is stopped from any folder.
 - **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned for keys, addresses and personal paths
   first.
+- **It reads Git** also behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A wildcard behind `cd` stands for the
+  folder it matches. A spelling that can be read in two ways, such as `cd /d x`, is judged both ways.
 - **It does not see** Git inside a script or behind a Git alias. A command it cannot read passes, with a note. It protects against mistakes, not against intent.
 
 ### The guard
@@ -132,6 +134,8 @@ A stopped call says what is protected, which words stopped it and the right way.
 
 - **It stopped something harmless?** Put text that only mentions a protected name into a file (`git commit -F`, `--body-file`), and edit sources with the
   editor.
+- **A very long command** (over 4000 characters) is checked for 5.5 seconds at most. Without an answer by then it is stopped: save its text in a file
+  first. (`DODD_GUARD_CLOCK_MS` makes this shorter, for the self-tests.)
 - **To test on a copy,** use a workspace under the temporary folder or a worktree, with plain full paths.
 - **The whole `.dodd` folder** may not be deleted, moved or overwritten, also not from above it or with `git clean -fdx`.
 - It is a barrier against mistakes, not a sandbox. An alias, or a path put together at run time, gets past it, and a program that runs as you can do what you can. If the approval record is lost, no lesson is shown.
