@@ -6,8 +6,8 @@ import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData 
 
 /** From this length on a command is checked against the clock. A shorter one is checked faster than a worker starts. */
 const LONG = 4000;
-/** Under the time limit of the hook in each program (10 s and more), with room for the start. */
-const ANSWER_MS = 7000;
+/** Under the time limit of the hook in each program (10 s and more), with room for the start and for a question to GitHub that is still open. */
+const ANSWER_MS = 5500;
 
 /** Is this the text of a command that is checked against the clock? */
 export const needsClock = (command) => typeof command === "string" && command.length > LONG;

@@ -9,7 +9,7 @@ summary: "Dodd's guards read more spellings of the same commands, and a very lon
   also reads Git behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A wildcard behind `cd` stands
   for the folder it matches, and a spelling that can be read in two ways is judged both ways (docs/lessons.md, "The git
   guard").
-- A command longer than 4000 characters is checked for 7 seconds at most. Without an answer by then it is blocked with
+- A command longer than 4000 characters is checked for 5.5 seconds at most. Without an answer by then it is blocked with
   the advice to save its text in a file first.
 - In Antigravity a commit message and the text of a pull request, issue or release are checked before they go out, as in
   Claude Code and Codex. The repository of the command's own folder counts.

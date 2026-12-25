@@ -134,7 +134,7 @@ A stopped call says what is protected, which words stopped it and the right way.
 
 - **It stopped something harmless?** Put text that only mentions a protected name into a file (`git commit -F`, `--body-file`), and edit sources with the
   editor.
-- **A very long command** (over 4000 characters) is checked for 7 seconds at most. Without an answer by then it is stopped: save its text in a file
+- **A very long command** (over 4000 characters) is checked for 5.5 seconds at most. Without an answer by then it is stopped: save its text in a file
   first. (`DODD_GUARD_CLOCK_MS` makes this shorter, for the self-tests.)
 - **To test on a copy,** use a workspace under the temporary folder or a worktree, with plain full paths.
 - **The whole `.dodd` folder** may not be deleted, moved or overwritten, also not from above it or with `git clean -fdx`.
