@@ -249,7 +249,7 @@ flow("review.round.note", both, async ({ page, phone, go }) => {
   const back = one.getByRole("button", { name: /^Bring the note back/ });
   await back.scrollIntoViewIfNeeded();
   const { y } = await one.boundingBox();
-  await back.click();
+  await back.press("Enter"); // by key: the same press must not also type into the note
   await eventually(() => assert.equal(readDrafts(ws, id)["1"]?.note, "Only if it works offline."));
   assert.equal(await note.inputValue(), "Only if it works offline.");
   // The focus is in the note that came back, the next Tab goes on from there, and the page stays where it was.
