@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { applyContentMove, normalizeMoves, planContentMove, rewriteText } from './lib/content-move.mjs';
 import { markdownTargets, relativeMarkdownTarget } from '../../packages/core-lib/src/content-links.mjs';
 import { readQueue, runIntake } from '../../packages/lessons/src/queue.mjs';
@@ -217,8 +217,226 @@ try {
     check('the lesson intake reads nothing again and adds nothing', li.logsRead === 0 && lessonsAfter.items.length === 1 && lessonsAfter.items[0].source.path.startsWith('projects/work/'), JSON.stringify({ li, items: lessonsAfter.items }));
     check('the proposals intake adds no item or mention', pi.read === 0 && proposalsAfter.items.length === 1 && proposalsAfter.items[0].mentions.length === 0, JSON.stringify({ pi, items: proposalsAfter.items }));
     const back = /--rollback "([^"]+)"/.exec(run.out)?.[1];
-    const rb = script(['--rollback', back]);
+    const rb = script(['--rollback', back, '--allow-running']);
     check('--rollback puts the folder back', rb.status === 0 && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && !fs.existsSync(c('projects')), rb.out);
+  }
+
+  // ---- going back after work went on: what was written since the move is kept
+  {
+    const ws = workspace('later');
+    const c = (...p) => path.join(ws, 'content', ...p);
+    const other = c('missions', '2026-02-02-other', 'README.md');
+    const inside = c('projects', 'work', '2026-01-01-dodd-tasks', 'README.md');
+    const move = () => /--rollback "([^"]+)"/.exec(script(['--ws', ws, '--move', 'missions/2026-01-01-dodd-tasks=projects/work/2026-01-01-dodd-tasks', '--apply', '--allow-running']).out)?.[1];
+    const copies = () => fs.readdirSync(ws, { recursive: true }).map(String).filter((f) => f.includes('.changed-since-move-'));
+    const before = read(other);
+    let back = move();
+    fs.appendFileSync(other, 'Written later.\n');
+    fs.appendFileSync(inside, 'Written later, inside.\n');
+    fs.mkdirSync(c('missions', '2026-01-01-dodd-tasks'));
+    const taken = script(['--rollback', back, '--allow-running']);
+    check('rollback: a folder at the old place is refused before anything changes', taken.status === 2 && /is there again/.test(taken.out) && read(other).endsWith('Written later.\n') && fs.existsSync(inside), taken.out);
+    fs.rmdirSync(c('missions', '2026-01-01-dodd-tasks'));
+    const rb = script(['--rollback', back, '--allow-running']);
+    const kept = copies();
+    check('rollback: the old text is back, and each later one is kept and named', rb.status === 0 && read(other) === before && kept.length === 2 && kept.every((f) => read(path.join(ws, f)).includes('Written later') && rb.out.includes(path.basename(f))), `${rb.out}\n${kept.join('\n')}`);
+    const again = script(['--rollback', back, '--allow-running']);
+    check('rollback: a second one changes nothing and says so', again.status === 2 && /rolled back already/.test(again.out) && read(other) === before, again.out);
+    for (const f of kept) fs.rmSync(path.join(ws, f));
+
+    // Cut off halfway, as by a file that a program holds open: the next try ends it.
+    back = move();
+    fs.appendFileSync(other, 'Written later.\n');
+    const saved = JSON.parse(read(back)).files.at(-1).backup;
+    fs.renameSync(saved, `${saved}.away`);
+    const cut = script(['--rollback', back, '--allow-running']);
+    fs.renameSync(`${saved}.away`, saved);
+    const next = script(['--rollback', back, '--allow-running']);
+    check('rollback: one that was cut off can be ended by the next', cut.status === 2 && next.status === 0 && read(other) === before && !fs.existsSync(c('projects')) && fs.existsSync(c('missions', '2026-01-01-dodd-tasks', 'README.md')) && copies().length === 1, `${cut.out}\n${next.out}\n${copies().join('\n')}`);
+    for (const f of copies()) fs.rmSync(path.join(ws, f));
+
+    // One move into a folder that another move of the same call takes away.
+    const list = () => fs.readdirSync(c(), { recursive: true }).map(String).sort().join('\n');
+    const whole = list();
+    const cross = (inner, outer) => script(['--ws', ws, '--move', `${inner}=${outer}/inside`, '--move', `${outer}=projects/work`, '--apply', '--allow-running']);
+    const failed = cross('missions/2026-01-01-dodd-tasks', 'missions/2026-02-02-other');
+    check('moves through each other\'s folders that fail halfway are put back', failed.status === 2 && /was put back/.test(failed.out) && list() === whole && read(other) === before, `${failed.out}\n${list()}`);
+    const both = cross('missions/2026-02-02-other', 'missions/2026-01-01-dodd-tasks');
+    const apart = list();
+    const joined = script(['--rollback', /--rollback "([^"]+)"/.exec(both.out)?.[1], '--allow-running']);
+    check('rollback: moves through each other\'s folders come back', both.status === 0 && apart !== whole && joined.status === 0 && list() === whole && read(other) === before, `${both.out.slice(-300)}\n${joined.out}\n${list()}`);
+
+    // A manifest of an older core has no hashes: the time of the content tells.
+    back = move();
+    const manifest = JSON.parse(read(back));
+    for (const f of manifest.files) delete f.after;
+    put(back, JSON.stringify(manifest));
+    fs.appendFileSync(other, 'Written later.\n');
+    const old = script(['--rollback', back, '--allow-running']);
+    check('rollback: also with a manifest of an older core', old.status === 0 && read(other) === before && copies().some((f) => f.includes('2026-02-02-other')), `${old.out}\n${copies().join('\n')}`);
+  }
+
+  // ---- going back when the folders went on, a move was cut off, or a copy is hard to make
+  {
+    const roll = (back) => script(['--rollback', back, '--allow-running']);
+    const move = (ws, from, to) => /--rollback "([^"]+)"/.exec(script(['--ws', ws, '--move', `${from}=${to}`, '--apply', '--allow-running']).out)?.[1];
+    const tasks = 'missions/2026-01-01-dodd-tasks';
+    const other = 'missions/2026-02-02-other';
+    {
+      const ws = workspace('went-on');
+      const first = move(ws, tasks, 'missions/b');
+      move(ws, 'missions/b', 'missions/d');
+      move(ws, other, tasks);
+      const before = snapshot(ws);
+      const rb = roll(first);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: another folder at the old place is not taken for the one that moved on', rb.status === 2 && /missions\/b is gone/.test(rb.out) && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+    }
+    {
+      const ws = workspace('new-place');
+      const first = move(ws, tasks, 'missions/b');
+      move(ws, 'missions/b', 'missions/d');
+      move(ws, other, 'missions/b');
+      const before = snapshot(ws);
+      const rb = roll(first);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: another folder at the new place is not taken for the one that moved on', rb.status === 2 && /missions\/b is another folder now.*missions\/d/.test(rb.out) && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+      const copy = path.join(TMP, 'copied');
+      const one = workspace('to-copy');
+      const back = move(one, tasks, 'missions/b');
+      fs.cpSync(one, copy, { recursive: true, preserveTimestamps: true });
+      fs.rmSync(one, { recursive: true });
+      fs.renameSync(copy, one);
+      check('rollback: a workspace that came back from a copy, with other numbers, can be undone', roll(back).status === 0 && fs.existsSync(path.join(one, 'content', ...tasks.split('/'))));
+    }
+    // The same after an undo that failed halfway, for one move and for two through each other's folders.
+    for (const [name, moves] of [['one move', [[tasks, 'missions/b']]], ['two moves through each other\'s folders', [[tasks, 'projects/work/tasks'], [other, `${tasks}/inside`]]]]) {
+      const ws = workspace(`went-on-${moves.length}`);
+      const { manifest } = applyContentMove(ws, planContentMove(ws, moves.map(([from, to]) => ({ from, to }))), { allowRunning: true });
+      const saved = JSON.parse(read(manifest)).files.at(-1).backup;
+      fs.renameSync(saved, `${saved}.away`);
+      const failed = roll(manifest);
+      fs.renameSync(`${saved}.away`, saved);
+      move(ws, tasks, 'missions/d');
+      move(ws, other, tasks);
+      const before = snapshot(ws);
+      const rb = roll(manifest);
+      const diff = differences(before, snapshot(ws));
+      check(`rollback: also not after an undo that failed halfway (${name})`, failed.status === 2 && rb.status === 2 && /Nothing was changed/.test(rb.out) && diff.length === 0, `${failed.out}\n${rb.out}\n${diff.join('\n')}`);
+    }
+    {
+      const ws = workspace('went-on-inside');
+      const { manifest } = applyContentMove(ws, planContentMove(ws, [{ from: tasks, to: 'projects/work/tasks' }, { from: other, to: `${tasks}/inside` }]), { allowRunning: true });
+      move(ws, 'projects/work/tasks', 'missions/d');
+      const before = snapshot(ws);
+      const rb = roll(manifest);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: of two moves through each other\'s folders, one that went on is seen before anything changes', rb.status === 2 && /projects\/work\/tasks is gone/.test(rb.out) && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+    }
+    {
+      const ws = workspace('by-hand');
+      const first = move(ws, tasks, 'missions/b');
+      fs.renameSync(path.join(ws, 'content', 'missions', 'b'), path.join(ws, 'content', ...tasks.split('/')));
+      const rb = roll(first);
+      check('rollback: a folder that somebody put back by hand is known again', rb.status === 0 && !/missions\/b/.test(read(path.join(ws, 'content', ...other.split('/'), 'README.md'))), rb.out);
+    }
+    {
+      const ws = workspace('long');
+      // 213 characters, 228 bytes: the file fits on every system (255 of them), its copy's name of 44 more on none.
+      const long = path.join(ws, 'content', 'missions', `${'n'.repeat(195)}${'ü'.repeat(15)}.md`);
+      put(long, `${tasks}/README.md\n`);
+      const back = move(ws, tasks, 'missions/b');
+      fs.appendFileSync(long, 'Written later.\n');
+      const rb = roll(back);
+      const kept = fs.readdirSync(path.dirname(long)).filter((f) => f.includes('.changed-since-move-'));
+      check('rollback: a copy of a file with a long name can be made', rb.status === 0 && read(long) === `${tasks}/README.md\n` && kept.length === 1 && read(path.join(path.dirname(long), kept[0])).endsWith('Written later.\n'), `${rb.out}\n${kept}`);
+    }
+    {
+      const ws = workspace('made');
+      const c = (...p) => path.join(ws, 'content', ...p);
+      const edits = [{ file: c('missions', 'b', 'index.md'), text: 'made\n' }, { file: c('missions', 'same.md'), text: 'made\n' }];
+      const { manifest } = applyContentMove(ws, planContentMove(ws, [{ from: tasks, to: 'missions/b' }]), { edits, allowRunning: true });
+      fs.appendFileSync(edits[0].file, 'Written later.\n');
+      const rb = roll(manifest);
+      const copy = /kept: (.*index\.md\.changed-since-move-.*)/.exec(rb.out)?.[1];
+      check('rollback: a file that the move made is kept only when it was changed', rb.status === 0 && copy && read(copy) === 'made\nWritten later.\n' && !fs.existsSync(c('missions', 'same.md')) && !/same\.md/.test(rb.out), rb.out);
+    }
+    {
+      const ws = workspace('cut');
+      const before = snapshot(ws);
+      const { renameSync } = fs;
+      // As a kill right after the folder's rename: nothing later reaches the disk, the record neither.
+      const saved = {};
+      fs.renameSync = (a, b) => {
+        renameSync(a, b);
+        if (path.basename(b) !== 'b') return;
+        const dir = path.join(ws, '.dodd', 'content-moves');
+        saved.file = path.join(dir, fs.readdirSync(dir)[0], 'manifest.json');
+        saved.text = read(saved.file);
+        throw new Error('cut off');
+      };
+      try {
+        applyContentMove(ws, planContentMove(ws, [{ from: tasks, to: 'missions/b' }]), { allowRunning: true });
+      } catch { /* the kill */ } finally {
+        fs.renameSync = renameSync;
+      }
+      if (!fs.existsSync(path.join(ws, 'content', 'missions', 'b'))) renameSync(path.join(ws, 'content', ...tasks.split('/')), path.join(ws, 'content', 'missions', 'b'));
+      fs.writeFileSync(saved.file, saved.text);
+      const rb = roll(saved.file);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: a move that was cut off right after a rename is put back whole', rb.status === 0 && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+    }
+    // A move cut off after it made the folder for the next one, where another one stood: its undo is not in its own way.
+    {
+      const ws = workspace('cut-made');
+      const before = snapshot(ws);
+      const { mkdirSync, renameSync } = fs;
+      let file;
+      let text;
+      fs.mkdirSync = (dir, o) => {
+        const r = mkdirSync(dir, o);
+        if (!text && String(dir).endsWith(path.join('2026-01-01-dodd-tasks', 'deep'))) {
+          const all = path.join(ws, '.dodd', 'content-moves');
+          file = path.join(all, fs.readdirSync(all)[0], 'manifest.json');
+          text = read(file);
+        }
+        return r;
+      };
+      try {
+        applyContentMove(ws, planContentMove(ws, [{ from: tasks, to: 'projects/work/tasks' }, { from: other, to: `${tasks}/deep/inside` }]), { allowRunning: true });
+      } finally {
+        fs.mkdirSync = mkdirSync;
+      }
+      // Numbers go with the folders, so the cut state is made again by hand: the second folder at its old place, an empty one made.
+      renameSync(path.join(ws, 'content', ...tasks.split('/'), 'deep', 'inside'), path.join(ws, 'content', ...other.split('/')));
+      for (const f of JSON.parse(text).files) fs.cpSync(f.backup, path.join(ws, ...f.rel.replace(`content/${tasks}`, 'content/projects/work/tasks').split('/')), { preserveTimestamps: true });
+      fs.writeFileSync(file, text);
+      const rb = roll(file);
+      const diff = differences(before, snapshot(ws));
+      check('rollback: a move cut off after it made a folder for the next one is put back whole', rb.status === 0 && diff.length === 0, `${rb.out}\n${diff.join('\n')}`);
+    }
+    // An undo that stops at any of its writes and is started again ends where one that was not stopped does.
+    {
+      const stop = path.join(TMP, 'stop.mjs');
+      put(stop, `import fs from 'node:fs';\nlet n = 0;\nfor (const k of ['renameSync', 'rmdirSync', 'mkdirSync', 'copyFileSync', 'rmSync']) {\n  const real = fs[k];\n  fs[k] = (...a) => {\n    const r = real(...a);\n    if (++n === Number(process.env.STOP_AT)) process.exit(77);\n    return r;\n  };\n}\n`);
+      const wrong = [];
+      let stops = 0;
+      for (let at = 1; at < 60; at++) {
+        const ws = workspace(`stop-${at}`);
+        fs.mkdirSync(path.join(ws, 'content', ...tasks.split('/'), 'empty'));
+        const before = snapshot(ws);
+        // The second folder goes to a place inside the one that the first left.
+        const moves = [{ from: tasks, to: 'projects/work/tasks' }, { from: other, to: `${tasks}/inside` }];
+        const { manifest } = applyContentMove(ws, planContentMove(ws, moves), { edits: [{ file: path.join(ws, 'content', 'projects', 'work', 'tasks', 'empty'), remove: true }], allowRunning: true });
+        const run = spawnSync(process.execPath, ['--import', pathToFileURL(stop).href, path.join(CORE, 'ops', 'scripts', 'move-content.mjs'), '--rollback', manifest, '--allow-running'], { encoding: 'utf8', env: { ...process.env, DODD_HOME: '', STOP_AT: String(at) } });
+        if (run.status !== 77) break;
+        stops++;
+        const next = roll(manifest);
+        const diff = differences(before, snapshot(ws));
+        if ((next.status !== 0 && !/rolled back already/.test(next.out)) || diff.length) wrong.push(`${at}: ${next.out.trim()} ${diff.join('; ')}`);
+      }
+      check('rollback: stopped at any point, the next one ends it', stops > 8 && !wrong.length, `${stops} stops\n${wrong.join('\n')}`);
+    }
   }
 
   // ---- refusals and a failure part-way

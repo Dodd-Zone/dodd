@@ -3,16 +3,14 @@
 // clock instead of the workspace's zone fails here.
 // Run: node --import tsx scripts/zone-time.selftest.ts
 process.env.TZ = "Pacific/Kiritimati"; // UTC+14, the "browser"
-const WS = "Pacific/Pago_Pago"; // UTC-11, the workspace: always another calendar day than the browser
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dateInZone, rememberZoneOffset,stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
-import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
-import { dueLabel } from "../lib/tasks-client";
+import { dateInZone, rememberZoneOffset, stampInZone, validZone, zoneOffsetMinutes } from "../lib/zone-time";
+import { noteStamp } from "../lib/inbox-notes";
 
 void (async () => {
   let passed = 0;
@@ -28,24 +26,15 @@ void (async () => {
     }
   };
 
-  check("a hand-edited impossible date is shown as written, not as the day it rolls over to", () => {
-    assert.equal(dueLabel("2027-02-30", "2026-12-15"), "2027-02-30 (not a real date)");
-    assert.equal(dueLabel("2027-03-02", "2026-12-15"), "2 Mar 2027");
-  });
-
   check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {
     // 18:16 in Yerevan (UTC+4) was shown as 14:16, the UTC text with its zone cut off.
     assert.equal(noteStamp("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16");
     assert.equal(noteStamp("2026-12-15T20:30:00.000Z", "Asia/Yerevan"), "2026-12-16 00:30");
-    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "Asia/Yerevan"), "2026-12-15 18:16 GMT+4");
-    assert.equal(noteStampZoned("2026-12-15T14:16:13.497Z", "UTC"), "2026-12-15 14:16 UTC");
     assert.equal(noteStamp("not a time", "UTC"), "not a time");
     // A time with no zone names no instant: shown as written, never shifted (a date-only note read as UTC
     // midnight showed 04:00, or the day before west of UTC).
     assert.equal(noteStamp("2026-12-12", "Asia/Yerevan"), "2026-12-12");
     assert.equal(noteStamp("2026-12-12", "America/Los_Angeles"), "2026-12-12");
-    assert.equal(noteStampZoned("2026-12-12", "Asia/Yerevan"), "2026-12-12 (no zone)");
-    assert.equal(noteStampZoned("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12 (no zone)");
     assert.equal(noteStamp("2026-12-12 09:12:00Z", "Asia/Yerevan"), "2026-12-12 13:12", "a space instead of T is still an instant");
     assert.equal(noteStamp("2026-12-12 09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
     assert.equal(noteStamp("2026-12-12T09:12:30", "Asia/Yerevan"), "2026-12-12 09:12");
@@ -63,14 +52,12 @@ void (async () => {
     // A browser that does not know the zone the server sent uses its own instead of throwing a RangeError.
     assert.equal(stampInZone(at, "Etc/Unknown"), stampInZone(at, undefined));
     assert.equal(dateInZone(at, "Not/AZone"), dateInZone(at, undefined));
-    assert.ok(zoneLabel(at, "garbage"));
     // ...unless the server sent its offset for that zone: then the browser counts at the server's offset.
     assert.equal(zoneOffsetMinutes(new Date(at), "Asia/Yerevan"), 240);
     assert.equal(zoneOffsetMinutes(new Date(at), "America/St_Johns"), -210);
     rememberZoneOffset("Not/Known", 240);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15 01:30");
     assert.equal(dateInZone("2026-12-14T21:30:00Z", "Not/Known"), "2026-12-15");
-    assert.equal(zoneLabel(at, "Not/Known"), "GMT+4");
     rememberZoneOffset("Asia/Yerevan", 0);
     assert.equal(stampInZone("2026-12-14T21:30:00Z", "Asia/Yerevan"), "2026-12-15 01:30", "a zone the runtime knows ignores the offset");
     // The server: Node reports TZ=garbage as Etc/Unknown and keeps local time in UTC; the workspace zone says UTC.

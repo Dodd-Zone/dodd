@@ -67,7 +67,7 @@ for (const [concern, words] of Object.entries(T1_TOKENS)) {
   for (const w of words) check(`T1 token ${concern}/${w}`, tierOf(`packages/x/src/${w}-thing.mjs`) === 'T1', classifyPath(`packages/x/src/${w}-thing.mjs`));
 }
 for (const w of WEAK_TOKENS) check(`T1 weak token ${w} in a library`, tierOf(`packages/x/src/${w}-thing.mjs`) === 'T1');
-for (const p of ['apps/control-plane/lib/inbox-notes.ts', 'apps/control-plane/lib/attention-actions.ts', 'apps/control-plane/lib/decision-claims.ts', 'packages/tasks/src/schema.ts', 'packages/lessons/src/names.mjs', 'packages/roadmaps/src/store.ts', 'packages/core-lib/src/actions.ts', 'apps/control-plane/app/api/health/route.ts', 'apps/control-plane/app/api/tasks/[id]/route.ts']) check(`T1 data or API layer: ${p}`, tierOf(p) === 'T1', classifyPath(p));
+for (const p of ['apps/control-plane/lib/inbox-notes.ts', 'apps/control-plane/lib/project-app-actions.ts', 'apps/control-plane/lib/decision-claims.ts', 'packages/tasks/src/schema.ts', 'packages/lessons/src/names.mjs', 'packages/roadmaps/src/store.ts', 'packages/core-lib/src/actions.ts', 'apps/control-plane/app/api/health/route.ts', 'apps/control-plane/app/api/tasks/[id]/route.ts']) check(`T1 data or API layer: ${p}`, tierOf(p) === 'T1', classifyPath(p));
 // ... but the dashboard's own views are not writes: an Inbox page is a page
 for (const p of ['apps/control-plane/components/inbox/InboxView.tsx', 'apps/control-plane/components/tasks/TaskActions.tsx', 'apps/control-plane/app/inbox/page.tsx', 'apps/control-plane/app/decisions/loading.tsx']) check(`T2 dashboard view: ${p}`, tierOf(p) === 'T2', classifyPath(p));
 check('a strong token still counts in a dashboard page', tierOf('apps/control-plane/app/review/activation/page.tsx') === 'T1');

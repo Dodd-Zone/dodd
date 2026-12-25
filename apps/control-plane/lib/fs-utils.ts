@@ -57,7 +57,7 @@ export function deriveCard(content: string): Card {
   return { h1, lead };
 }
 
-// OPS_RUNS_DIR-relative resolver for /api/reports paths. Report ids are now
+// OPS_RUNS_DIR-relative resolver for the ids of reports. Report ids are now
 // "<job>/<YYYY-MM>/<file>.md" (content/ops-runs/<job>/...) — no "runs/" segment.
 export function safeResolve(id: string): string | null {
   const filePath = path.resolve(OPS_RUNS_DIR, id);
@@ -82,15 +82,15 @@ export function safeResolveItem(id: string): string | null {
   return filePath;
 }
 
-/** True when `p` names a Markdown file by extension (the render routes serve nothing else). */
+/** True when `p` names a Markdown file by extension ("Mark as read" changes nothing else). */
 export function isMarkdownPath(p: string): boolean {
   return path.extname(p).toLowerCase() === ".md";
 }
 
 /**
- * The render routes' last guard, run on a path that exists: its real location (symlinks and
+ * The last guard before a file is read or changed, run on a path that exists: its real location (symlinks and
  * junctions followed) must still be inside one of `roots`, so a link inside content/ cannot
- * point a render at a file elsewhere. False when the real path cannot be resolved.
+ * lead to a file elsewhere. False when the real path cannot be resolved.
  */
 export function realPathInside(p: string, roots: string[]): boolean {
   let real: string;

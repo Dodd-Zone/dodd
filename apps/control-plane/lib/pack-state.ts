@@ -32,7 +32,6 @@ import { settingsUnwritten } from "@/lib/data/read-error";
 import { makeLogger } from "@/lib/logger";
 import { readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { discoverJobDefinitions, jobSources, listModules, type JobDefinition } from "@dodd/jobs";
-import { isPackOff } from "./pack-row";
 import { readableRoots } from "./readable-roots";
 
 export const RESTART_NOTE = "Scheduled jobs and dashboard startup hooks follow at the next Dodd start.";
@@ -90,17 +89,6 @@ export function packStates(coreRoot: string, workspaceRoot: string): PackStateRo
     });
   }
   return [...rows.values()].sort((a, b) => a.id.localeCompare(b.id));
-}
-
-/** The pack of this id when the owner has turned it off (its only reason is the switch), else null: such a pack is
- *  installed, so its pages say so instead of "not found". */
-export function turnedOffPack(coreRoot: string, workspaceRoot: string, id: string): PackStateRow | null {
-  try {
-    const row = packStates(coreRoot, workspaceRoot).find((p) => p.id === id);
-    return row && isPackOff(row) ? row : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The lock's portable default for a pack: on unless the lock says `enabled: false`. */

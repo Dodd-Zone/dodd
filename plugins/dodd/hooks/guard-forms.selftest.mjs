@@ -178,6 +178,21 @@ try {
     "shasum .claude/settings.json", "yamllint ../packages/p1/dodd.pack.yaml", "yq -i '.a = 1' content/a.yaml", "sort -o out.txt ../dodd-core/x.mjs", "uv run x.py --core ../dodd-core", "make -C ../dodd-core test", "npx playwright test --config ../dodd-core/x.ts",
     'echo x > ".dodd/notes-$(date +%F).md"', "echo x >> .dodd/notes-$(date +%F).md", "rm linked_modules", "rm -f linked_modules", "cmd //c rmdir //s //q node_modules", "cmd //c del out.txt", `cmd //c rmdir //s //q "${T}"`,
   ]);
+  rows("a PowerShell script of the installed Dodd", "pass", [
+    "powershell -NoProfile -ExecutionPolicy Bypass -File ../dodd-core/apps/control-plane/stop-running.ps1 -Port 38472 -Ws .", "pwsh -ep Bypass -f ../packages/p1/x.ps1", "powershell.exe -ExecutionPolicy Bypass ../packages/p1/x.ps1 -Out .",
+    "powershell /ep Bypass -File ../packages/p1/x.ps1", "pwsh -w Hidden -f ../packages/p1/x.ps1",
+  ]);
+  rows("a reading command behind PowerShell's options", "pass", ["-if Text", "/nop", "\u2013nop", "$OPTS", "-ea x", "-wd ."].map((o) => `powershell ${o} -c "Get-Content ../dodd-core/x.mjs"`));
+  rows("a command behind the same options", "deny", [
+    "powershell -ExecutionPolicy Bypass Remove-Item -Recurse .dodd", "powershell -ExecutionPolicy Bypass Remove-Item -Verbose .dodd", "powershell -ep Bypass -Command \"Remove-Item -Recurse ../dodd-core\"", "echo 'Remove-Item -Recurse .dodd' | powershell -ExecutionPolicy Bypass -File -", "powershell -ExecutionPolicy Bypass -File ../packages/p1/x.ps1; rm -rf ../packages/p1",
+    "powershell -ExecutionPolicy Bypass sed -i s/a/b/ ../dodd-core/x.mjs", "powershell -ep Bypass find ../dodd-core -delete", "pwsh -NoProfile -ep Bypass perl -pi -e s/a/b/ ../dodd-core/x.mjs", "pwsh -ep Bypass sort -o ../dodd-core/x.mjs a", 'powershell -ep Bypass "git -C ../dodd-core checkout main"',
+    "powershell git -C ../dodd-core checkout main", "powershell -NoProfile -ep Bypass git -C ../dodd-core reset --hard", "echo 'Remove-Item -Recurse .dodd' | powershell -ep Bypass -Command -", "powershell -PSConsoleFile a.psc1 sed -i s/a/b/ ../dodd-core/x.mjs",
+    ...["/ep Bypass", "//NoProfile", "\u2013NoProfile", "\u2014ep Bypass", "--ep Bypass", "2>/dev/null", "-ep Bypass 2> /dev/null", "< /dev/null", "$(opts)", "$OPTS", '""', "-if Text", "-in Text", "-ea x", "-wd .", "-other"]
+      .flatMap((o) => ["Remove-Item -Recurse .dodd", '"git -C ../dodd-core reset --hard"'].map((c) => `powershell ${o} -Command ${c}`)),
+    "powershell -ep Bypass '<# n #> Remove-Item -Recurse .dodd'", "powershell -ep Bypass '>$null; Remove-Item -Recurse .dodd'", "powershell -ep Bypass . Remove-Item -Recurse .dodd", "powershell -w Hidden @o sed -i s/a/b/ ../dodd-core/x.mjs",
+    "powershell -ep Bypass Start-Process cmd '/c del ../dodd-core/x.mjs'", "powershell -ep Bypass 'Start-Process cmd /c del ../dodd-core/x.mjs x.ps1'", "powershell -ep Bypass -File ../packages/p1/x.ps1 ../dodd-core/x.mjs",
+    ...["/ep Bypass", "\u2013NoProfile", "-if Text"].map((o) => `powershell ${o} Remove-Item -Recurse .dodd`), 'pwsh -ep Bypass "git -C ../dodd-core reset --hard"',
+  ]);
   rows("the folder a later step runs in", "deny", [
     "(cd web || exit 1; npm run build)\nrm -rf ../dodd-core/x", '(cd "$D" || exit 1; npm run build)\ncp a.mjs ../dodd-core/plugins/dodd/hooks/', '(cd "$D" || exit 1; npm run build)\nsed -i s/a/b/ .claude/settings.json', '(cd "$D" || exit 1; npm run build)\nrm .dodd/decisions/d-1.json', '(cd "$D" || exit 1; npm run build)\necho "{}" > .claude/settings.json',
     'f() { cd "$1" || return; npm test; }\nf web\necho "{}" > .claude/settings.json', "(cd sub || exit 1; npm i); rm -rf ../dodd-core", "(cd sub || exit 1; npm run build) && cp -r sub/dist/* ../dodd-core/plugins/", "(cd sub || exit 1; npm i); sed -i s/a/b/ .claude/settings.json", "(cd sub || exit 1; npm i); echo '{}' > .dodd/decisions/d-1.json", "(cd sub || exit 1; npm i); rm -rf .dodd",
@@ -269,6 +284,12 @@ try {
       else if (process.argv.includes("--times")) console.log(`       28,000 steps, ${agent}: ${got}, ${ms} ms`);
     }
     check("28,000 steps are answered in time in each agent", slow);
+  }
+  {
+    const scripts = [Array.from({ length: 199 }, (_, i) => `powershell -ep Bypass -File a${i}.ps1 -x`).join("; "), `powershell -ep Bypass -File a.ps1 ${"-Item src/a.ts ".repeat(18_600)}`];
+    const steps = ["echo 'sed -i s/a/b/ ../dodd-core/x.mjs' | bash", "echo 'cp a.mjs ../dodd-core/x.mjs' | sh"];
+    rows("a step behind many scripts, or behind a long one", "deny", scripts.flatMap((s) => steps.map((step) => `${s}; ${step}`)));
+    rows("the same scripts alone", "pass", scripts);
   }
   rows("long and harmless", "pass", [SAVED, `${SAVED}ls content`, `${SAVED}node x.mjs && npm test`, STEPS, `python3 - <<'E'\n${BIG}print(x)\nE`]);
 
