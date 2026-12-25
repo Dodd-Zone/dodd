@@ -16,7 +16,7 @@
 | Installed Claude plugin | Claude Code keeps a cached copy of the `dodd` plugin. Its skills, agents, hook list (`hooks.json`) and `run-hook.mjs` come from that copy, so a core upgrade changes them only after `claude plugin update dodd@dodd --scope <scope>`. The hook code itself runs from the core ([Where the hooks run](lessons.md#where-the-hooks-run)). `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
-| Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
+| Entry points | `node ops/scripts/entry-smoke.mjs` ("Entry-point smoke", below): every CLI, hook and MCP entry point, run for real in a temporary workspace. |
 | Upgrade and rollback | `node ops/scripts/update-acceptance.mjs --faults` (docs/shipping.md, "Upgrade and rollback fault injection"): the update transaction under injected disk faults, a missing history, a damaged previous release and a machine without git or pnpm. |
 | Paths and secrets | `node ops/scripts/hostile-harness.mjs` ("Hostile-input harness", below): the commands that take a path or print configuration, run against awkward folder names, junctions and secret-shaped values. |
 | Code | `pnpm -r typecheck` and the self-tests, below. |
@@ -151,16 +151,10 @@ temp folder; `hostile-harness.selftest.mjs` aims the detectors at planted leaks 
 
 ### Entry-point smoke
 
-Run `node ops/scripts/entry-smoke.mjs --base origin/stage` before opening a PR that changes code under `ops/`,
-`packages/`, `services/` or `plugins/`. A unit test imports a module; a user runs the command, and a missing import, a
-renamed export, a registry row without an action or a script that exits silently only shows up then (core #21 shipped a
-full `doctor` that crashed on a missing import with both reviewers at 9/10). It is also in CI as `entry-smoke.selftest.mjs`.
+`node ops/scripts/entry-smoke.mjs` runs every entry point, `--entry <path>[,<path>]` only the named ones. A unit test imports a
+module; a user runs the command, and a missing import, a renamed export, a registry row without an action or a script that exits
+silently only shows up then. CI runs all of them as `entry-smoke.selftest.mjs`; before opening a PR, run the ones your change touches.
 
-- **Which entry points.** The files changed since `--base` (plus uncommitted and untracked files), `--files a,b`, or `--all`.
-  A static import graph over `ops/`, `packages/`, `services/`, `plugins/` and the control-plane scripts maps each changed
-  file to the entry points that import it, directly or through other modules; a changed workspace package selects whoever imports
-  it. A change to `lib/action-registry.json` selects `dodd.mjs`; a change to the smoke itself selects all. A changed file no
-  entry point reaches is listed ("no entry point reaches"): say in the PR which command reaches it and run that.
 - **What runs.** `ops/scripts/lib/entry-smoke-specs.mjs` holds one spec per entry point: the real arguments, the exit codes it may
   end with and the output shape (JSON keys, a pattern). Each case gets a fresh workspace, home and temp folder under one temporary
   folder, with no network and no port. Every case also fails on a stack trace, a missing-module error, a secret value in the output
@@ -169,7 +163,7 @@ full `doctor` that crashed on a missing import with both reviewers at 9/10). It 
   every hook is fed an event and must exit 0 without a crash.
 - **Adding an entry point.** A new script under `ops/scripts`, a hook in the action registry or a file in `services/mcp/bin` needs a
   spec, or a row in `SKIPPED` that says why it is not smoked and what covers it; `entry-smoke.selftest.mjs` fails otherwise.
-- Options: `--list`, `--entry <path>[,<path>]`, `--json`. Exit 0 when all selected entry points pass, 1 when one fails.
+- Options: `--list`, `--entry <path>[,<path>]`, `--json`. Exit 0 when all entry points pass, 1 when one fails.
 
 ## Checking an install
 
