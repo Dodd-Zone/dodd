@@ -53,7 +53,7 @@ const short = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0
 /** A lesson id from a title: lower-case words joined by -, at most 6 words. A title that is mostly in another script than
  *  Latin gets a short mark of its whole text, or all such lessons would have the same id. */
 export function slugify(title) {
-  const text = String(title);
+  const text = String(title).trim();
   const words = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")

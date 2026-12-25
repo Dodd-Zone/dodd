@@ -1791,12 +1791,13 @@ export function indexedNonmatches(root: string, paths: string[], terms: string[]
 }
 
 /** The words of a query. Punctuation inside one ("auth.ts", "feat/login", "Don't") parts it into a phrase, as it does in the
- *  indexed text; left out, it would make a word that stands nowhere. */
+ *  indexed text; left out, it would make a word that stands nowhere. An accent written as a mark of its own (\p{M}, as in
+ *  macOS file names) belongs to its letter. */
 const queryTerms = (query: string) =>
   query
     .trim()
     .split(/\s+/)
-    .map((term) => term.replace(/[^\p{L}\p{N}_-]+/gu, " ").trim())
+    .map((term) => term.replace(/[^\p{L}\p{N}\p{M}_-]+/gu, " ").trim())
     .filter(Boolean);
 /** A day starts at midnight where Dodd runs; the index keeps times in UTC. */
 function startOfDay(day: string): string {

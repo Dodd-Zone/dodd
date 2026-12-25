@@ -281,6 +281,11 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   const cj = path.join(tmpRoot, "claude.json");
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp.replace(/\\/g, "/")]: { hasClaudeMdExternalIncludesApproved: false } } }));
   check("unapproved external imports are detected", externalImportsUnapproved(imp, { claudeJson: cj }));
+  for (let i = 0; i < 12; i++) writeLesson(imp, `always-${i}`, { category: "behaviour", always: true, triggers: {}, summary: "s".repeat(230) });
+  const said = runHook("session-start", { session_id: "imp-1", cwd: imp, source: "startup" }, { DODD_CLAUDE_JSON: cj }).out?.hookSpecificOutput?.additionalContext ?? "";
+  const shown = said.match(/^- Title always-/gm)?.length ?? 0;
+  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: this workspace's CLAUDE.md") && said.indexOf("Warning: this workspace's CLAUDE.md") < said.indexOf("session_id: imp-1"), said);
+  check("a session start says how many always-on lessons didn't fit, and where they are", shown > 0 && said.includes(`(Always-on lessons that didn't fit here: ${12 - shown}. They are in content/vault/lessons`), said);
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp]: { hasClaudeMdExternalIncludesApproved: true } } }));
   check("approved imports are fine", !externalImportsUnapproved(imp, { claudeJson: cj }));
   fs.writeFileSync(path.join(imp, "CLAUDE.md"), "# ws\n\n@./local.md\n");
@@ -1335,6 +1340,9 @@ await import("./intake-admission.selftest.mjs");
     const text = fs.readFileSync(file, "utf8");
     check(`a long summary of "${letter}" leaves room for the files the session touched`, /### Touched\n- files: .*plan\.md/.test(text) && !text.includes("\uFFFD"), text.slice(-200));
   }
+  const whole = `${"ж".repeat(5400)} последнее указание`; // over 8000 bytes, and the file has room for it
+  const kept = fs.readFileSync(writeCheckpoint(ws, { sessionId: "script-whole", summary: whole, transcriptPath }).file, "utf8");
+  check("a summary that fits into the checkpoint beside the facts stays whole", kept.includes(whole) && kept.includes("plan.md"), kept.slice(-200));
   const ids = ["Проверяй резервную копию", "Не трогай чужие файлы", "Проверяй API", "Не меняй API", "先にテストを書く"].map(slugify);
   check("lessons with titles in other scripts have ids of their own", new Set(ids).size === ids.length && ids.every((id) => ID_RE.test(id)), ids.join());
   check("Latin titles keep their ids", ["Quote the path: it has spaces", "Prüfe die Tests", "404"].map(slugify).join() === "quote-the-path-it-has-spaces,pr-fe-die-tests,404");

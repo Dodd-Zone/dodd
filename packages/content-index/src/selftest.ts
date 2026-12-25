@@ -55,6 +55,11 @@ try {
   writeFileSync(named, "# Names\nChanged auth.ts on feat/login-page after /api/brief of 1.42.0. Don't merge. Next: src/app.\n");
   for (const query of ["auth.ts", "feat/login-page", "/api/brief", "1.42.0", "Don't", "\"auth.ts\"", "Next: ... merge."])
     assert.equal(searchContent(root, { query, ...policy }).hits[0]?.path, "content/missions/one/names.md", query);
+  // An accent as a mark of its own (macOS file names) is part of the word, in the query as in the text.
+  writeFileSync(named, "# Names\nLe résumé de Zürich.\n");
+  for (const query of ["résumé", "Zürich"].flatMap((word) => [word.normalize("NFC"), word.normalize("NFD")]))
+    assert.equal(searchContent(root, { query, ...policy }).hits[0]?.path, "content/missions/one/names.md", JSON.stringify(query));
+  writeFileSync(named, "# Names\nChanged auth.ts.\n");
   assert.equal(searchContent(root, { query: "ts.auth", ...policy }).hits.length, 0, "the parts in another order are another name");
   // `since` starts at the user's midnight: a file changed that night counts, one from the evening before doesn't.
   const zone = process.env.TZ;
