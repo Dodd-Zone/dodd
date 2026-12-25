@@ -141,6 +141,9 @@ check('a far test is left out, not unknown', store.everything === null && store.
 check('types and a self-test with a step of its own are no doubt', nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything === null, nearBy('packages/lessons/src/index.d.ts', 'packages/lessons/src/selftest.mjs').everything);
 check('near a page are the specs with its name', nearBy('apps/control-plane/app/tasks/page.tsx').why['e2e/30-tasks-list.spec.mjs'] !== undefined);
 check('a changed test always runs', nearBy('apps/control-plane/e2e/specs/38-review-list.spec.mjs').why['e2e/38-review-list.spec.mjs'] !== undefined);
+for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.selftest.mjs'], ['ops/scripts/pack-trust.selftest.mjs', 'packs.selftest.mjs'], ['ops/scripts/release-packs.selftest.mjs', 'release.selftest.mjs --part 1'], ['packages/ui/src/lists.selftest.ts', '@dodd/ui selftest']]) {
+  check(`a changed self-test that another one starts runs through it: ${file}`, nearBy(file).run.includes(starter), nearBy(file).run);
+}
 check('a doubt still means every test', nearBy('pnpm-lock.yaml').skip.length === 0 && nearBy('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
 check('without `nearest` nothing is far away', affectedTests({ graph, tests, changed: ['packages/tasks/src/store.ts'] }).far.length === 0);
 

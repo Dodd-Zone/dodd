@@ -167,7 +167,9 @@ function nearest(file, users) {
   const out = [];
   for (const kind of ['spec', 'script']) {
     let left = NEAR[kind];
-    const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
+    // What starts a changed self-test is as near as that test itself (dodd.selftest.mjs imports setting-names.selftest.mjs).
+    const starts = (u) => OWN_STEP.test(file) && u.steps <= 1;
+    const list = users.filter((u) => u.test.kind === kind).map((u) => ({ ...u, far: starts(u) ? -2 : u.steps - ([...words(u.test.name)].some((w) => about.has(w)) ? 1.5 : 0) }));
     for (const u of list.sort((a, b) => a.far - b.far || secondsOf(a.test) - secondsOf(b.test) || (a.test.name < b.test.name ? -1 : 1))) {
       if (left <= 0 && u.far > 0) break;
       out.push(u.test);
