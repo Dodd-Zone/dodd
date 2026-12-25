@@ -419,7 +419,7 @@ const PACK_ROUTE_RE = /api[\\/]+packs[\\/]+[^\s"'\\/]+[\\/]+enabled\b/i;
  * configuration, lead there).
  */
 const SHELL_PROJECT_GRANT_RES = [/\bproject-grants(\.json|\.j\*|\*)/i, /\bPROJEC~\d/i];
-const PROJECT_GRANT_ROUTE_RE = /api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+app[\\/]+grants\b/i;
+const PROJECT_GRANT_ROUTE_RE = /api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+(?:app[\\/]+grants\b|pages[\\/])/i;
 const PROJECT_ACCESS_PAGE_RE = /\/projects\/[^\s"'?#/]+\?(?:[^\s"'#]*&)?tab=(?:access|settings|configuration)\b/i;
 /**
  * A project app's action route: the page's own request acts with the app's grant, and its second
@@ -1631,7 +1631,7 @@ function activationLine(ws) {
     const MEANS = {
       skill: "attached homes keep the approved copy; a session started in this workspace loads the working files",
       check: "the Stop hook runs the approved list, or nothing for a new one",
-      view: "the project page serves the approved app, or its native Overview",
+      view: "the project page serves the approved app, or its native Overview; a page's own script doesn't run",
     };
     const kinds = Object.keys(MEANS)
       .map((kind) => [kind, p.groups.filter((g) => g.kind === kind).map((g) => `${g.group.slice(kind.length + 1)} (${g.state})`)])

@@ -1,8 +1,9 @@
 // Working and approved versions of one group, shared by approval and delivery.
 import { CHECK_LABEL, LIMITS, captureFolder, commandBytes, groupDigest, putObject, readObject, readRequests, skillFolder } from "./store.mjs";
 import { viewFolder } from "./views.mjs";
+import { capturePage, isPage } from "./pages.mjs";
 
-/** The folder a file group's working copy lives in, or null for a kind this core cannot scan. */
+/** The folder a file group's working copy lives in (a page's script: the folder of its project), or null for a kind this core cannot scan. */
 export function groupFolder(ws, key) {
   return key.startsWith("skill:") ? skillFolder(ws, key) : key.startsWith("view:") ? viewFolder(ws, key) : null;
 }
@@ -25,6 +26,7 @@ export function workingGroup(ws, key, requests = readRequests(ws), capture = {})
     const seen = requests.checks[key];
     return seen ? checkGroup(key, seen.commands) : null;
   }
+  if (isPage(key)) return capturePage(ws, key);
   const dir = groupFolder(ws, key);
   const g = dir ? captureFolder(key.split(":")[0], key, dir, capture) : null;
   return g && !g.problem && !g.members.length ? null : g;

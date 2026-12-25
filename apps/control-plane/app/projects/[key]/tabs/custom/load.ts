@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { workingGroup } from "@dodd/activation";
+import { pageRenewal, type Every, type PageRenewal } from "@dodd/project-context/page-renew";
 import { approvedApp, viewCapabilities } from "@dodd/project-context/project-views";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { pageLoader } from "@/lib/pages/page-view";
@@ -17,6 +18,8 @@ export interface Report {
   path: string;
   reason?: string;
   missing?: boolean;
+  /** Of a page that names the script that makes it. `page`: its id in project.yaml, which the tab may not have. */
+  renewal?: PageRenewal & { page: string };
   shown?: Pick<ReportDocument, "version" | "stamp" | "provenance" | "ownScript" | "kitNotice"> & { file: string };
 }
 /** `version`: of the approved app; an app that may not run has none. `newer`: another version of it waits for approval, null: nobody can tell now. */
@@ -32,8 +35,9 @@ export const loadReport = pageLoader("This page", {} as Report, (key: string, id
   const record = recordOf(key);
   const mount = record && projectMounts(WORKSPACE_ROOT, record).mounts.find((m) => m.id === id);
   if (!mount) throw new Error("It is not in the project any more");
-  const { label, path: at, reason } = mount;
-  const file = { id, label, path: at };
+  const { label, path: at, reason } = mount, page = mount.was ?? id;
+  const renewal = record.manifest.ui?.nav?.some((n) => n.id === page && n.path === at) ? pageRenewal(WORKSPACE_ROOT, record, page) : null;
+  const file = { id, label, path: at, ...(renewal ? { renewal: { ...renewal, page } } : {}) };
   if (mount.state !== "ok") return { ...file, reason, missing: mount.missing };
   const document = reportDocument(WORKSPACE_ROOT, record, id);
   if (!document.ok) return { ...file, reason: document.reason };
@@ -69,6 +73,14 @@ export const loadApp = pageLoader("The app", {} as App, (key: string) => {
   if (!document.ok) throw new Error(document.reason);
   // Its address names the approval, which also covers what the document doesn't show, such as the actions in view.yaml.
   return { access, version: versionOf(digest + document.html), newer: newerWaits(key, digest) };
+});
+
+/** `every`: when the page is renewed; null where what is saved can't be used, and `problem` says so. */
+export interface PageRow { id: string; label: string; path: string; every: Every | null; problem?: string }
+/** The pages that name the script that makes them, for Settings. */
+export const renewedPages = (record: OpenProject["record"]): PageRow[] => (record?.manifest.ui?.nav ?? []).flatMap(({ id, label, path: file }) => {
+  const renewal = pageRenewal(WORKSPACE_ROOT, record!, id);
+  return renewal ? [{ id, label, path: file, every: renewal.problem ? null : renewal.every, problem: renewal.problem }] : [];
 });
 
 /** One that can't be looked at is there: its approved copy goes on. */

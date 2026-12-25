@@ -42,6 +42,10 @@ try {
     ["an encoded route", "curl -X POST http://127.0.0.1:3000/api%2Fprojects%2FATLAS%2Fapp%2Fgrants"],
   ]) check(`blocks: ${name}`, blocks("Bash", { command }), command);
   check("blocks: a fetch tool posting to the grant route", blocks("mcp__web__fetch", { url: "http://127.0.0.1:3000/api/projects/ATLAS/app/grants", method: "POST" }));
+  // A project's own page: running its script and saying when it is renewed are one route.
+  for (const method of ["POST", "PUT"]) check(`blocks: ${method} to a page that Dodd renews`, decide("Bash", { command: `curl -X ${method} -H 'sec-fetch-site: same-origin' http://127.0.0.1:3000/api/projects/ATLAS/pages/weekly -d '{"every":"refresh","was":"never"}'` }).reason.includes("when a project's own page is renewed"));
+  check("blocks: a fetch tool on that route", blocks("mcp__web__fetch", { url: "http://127.0.0.1:3000/api/projects/ATLAS/pages/weekly", method: "POST" }));
+  check("blocks: writing the file with that setting", blocks("Write", { file_path: path.join(ws, ".dodd", "machine.yaml"), content: "version: 1\npages: { ATLAS: { weekly: refresh } }\n" }, true));
   check("blocks: a browser tool on the Access tab", blocks("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=access" }));
   check("blocks: a browser tool on the Settings tab, which holds App access", blocks("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=settings#access" }));
   check("blocks: a browser tool on the Settings tab's old name", blocks("mcp__playwright__browser_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=configuration" }));

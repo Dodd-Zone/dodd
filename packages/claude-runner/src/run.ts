@@ -106,6 +106,8 @@ export interface SpawnOptions {
   logPath?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  /** Of each stream only the last so many characters are kept. */
+  maxOutput?: number;
 }
 
 function writeLog(logPath: string | undefined, bin: string, args: string[], out: string, err: string): string {
@@ -179,6 +181,7 @@ function capture(
 ): Promise<SpawnResult | null> {
   return new Promise((resolve, reject) => {
     const decoder = new StringDecoder("utf8");
+    const kept = (text: string) => (opts.maxOutput && text.length > opts.maxOutput ? text.slice(-opts.maxOutput) : text);
     let out = "";
     let err = "";
     let timedOut = false;
@@ -325,9 +328,9 @@ function capture(
       } else if (authorized && !started && d[0] === 3) {
         commandSpawnFailed = true;
       }
-      if (started) out += decoder.write(d);
+      if (started) out = kept(out + decoder.write(d));
     });
-    child.stderr?.setEncoding("utf8").on("data", (d: string) => (err += d));
+    child.stderr?.setEncoding("utf8").on("data", (d: string) => (err = kept(err + d)));
     child.on("error", (e) => {
       err += `\n[spawn error] ${e.message}`;
     });

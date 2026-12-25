@@ -18,7 +18,7 @@ import type { ReviewRole } from "@/lib/review-state";
 import { isOpen, LESSON_WORD } from "@/lib/review-index";
 import { streamAnchor } from "@/lib/roadmap-view";
 import type { PausedKind } from "@/lib/review-paused";
-import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
+import { approvalOf, groupName, kindWord, STATE_WORD } from "@/lib/activation-view";
 
 /** What an effect promises and the answer may take back: the confirmation then doesn't repeat it (lib/review-decision.ts). */
 export const PROMISED = {
@@ -501,7 +501,7 @@ const activation: Adapter<ActivationRecord> = {
   // A group can wait twice: its files changed, and a restore of it was requested.
   id: ({ group: g }) => (g.state === "restore" ? `${g.group}|restore` : g.group),
   toItem: ({ group: g, project }) => {
-    const name = `${KIND_WORD[g.kind].toLowerCase()} ${groupName(g.group)}`;
+    const name = `${kindWord(g.group).toLowerCase()} ${groupName(g.group)}`;
     const ask = { new: `Start using the ${name}?`, change: `Use the changed ${name}?`, removal: `Stop using the ${name}?`, restore: `Return the ${name} to revision ${g.restore?.toRevision}?`, damaged: `Approve the ${name} again?`, invalid: `Approve the ${name}?` };
     return {
       // Only a restore request has a date: nothing records when a group's files changed.

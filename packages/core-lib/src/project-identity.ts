@@ -30,6 +30,12 @@ export function isMachinePath(value: string): boolean {
 }
 const localPath = z.string().max(1000).refine(isMachinePath);
 const relativePath = z.string().min(1).max(500).refine((s) => !/[:\\\x00]/.test(s) && s.split("/").every((part) => part && part !== "." && part !== ".."));
+/** The script that makes a page, its arguments and the other files it uses, from the workspace's root (docs/project-hub.md). */
+const renew = z.object({
+  run: relativePath.refine((s) => /\.[cm]?js$/.test(s)),
+  args: z.array(z.string().max(200).refine(portable)).max(20).optional(),
+  files: z.array(relativePath).max(20).optional(),
+}).strict();
 const portableValue: z.ZodType<unknown> = z.lazy(() => z.union([
   z.null(), z.boolean(), z.number().finite(), z.string().refine(portable),
   z.array(portableValue), z.record(portableField, portableValue),
@@ -56,7 +62,7 @@ export const ProjectManifestSchema = z.object({
   }).strict().optional(),
   ui: z.object({
     defaultTab: id.optional(),
-    nav: z.array(z.object({ id, label: title, path: relativePath }).strict()).optional(),
+    nav: z.array(z.object({ id, label: title, path: relativePath, renew: renew.optional() }).strict()).optional(),
     widgets: z.array(z.object({ id, label: title, source: portableValue, refreshSec: z.number().int().positive().optional() }).strict()).optional(),
   }).strict().optional(),
   knowledge: z.object({
@@ -95,6 +101,8 @@ export const MachineRegistrySchema = z.object({
   providers: privateSettings.optional(),
   agentHomes: privateSettings.optional(),
   packs: privateSettings.optional(),
+  /** When a project's own pages are renewed: { <KEY>: { <id>: "never" } }. Loose, so that one wrong value only counts for its page. */
+  pages: privateValue.optional(),
   /** This machine's pack host overrides; `enabled` wins over the lock's portable default. */
   packOverrides: z.record(namespace, z.object({ enabled: z.boolean() }).strict()).optional(),
 }).strict();

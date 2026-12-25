@@ -94,7 +94,11 @@ interface Shown<T> {
  * document and `notices` over its card, both said of the version in the frame. `lost`: the latest reading has no document; a report that is
  * being read stays under that line (`below`), and else only the line stands there.
  */
-export function ProjectDocument<T extends object>({ version, read, fileOf, about, notices, lost, ...document }: DocumentProps & {
+export function ProjectDocument<T extends object>({ version, read, fileOf, about, notices, lost, fresh = 0, reload = true, ...document }: DocumentProps & {
+  /** Goes up when the owner has had the file made anew: the new one is shown without another press. */
+  fresh?: number;
+  /** False: another button stands for it. */
+  reload?: boolean;
   /** Of a report: its file. The same tab with another file is another report. */
   fileOf?: (read: T) => string;
   version: string; read: T; about?: (read: T) => ReactNode; notices?: (read: T) => ReactNode; lost?: (below: boolean) => ReactNode;
@@ -197,6 +201,12 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     second.current = version;
     setShown((was) => ({ ...was, tries: was.tries + 1 }));
   }, [read, version]);
+  const brought = useRef(fresh);
+  useEffect(() => {
+    if (brought.current === fresh) return;
+    brought.current = fresh;
+    ask();
+  }, [fresh]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each new file
   const show = () => {
     root.current?.focus({ preventScroll: true }); // at the press: the button goes with the line it stands in
     whenThere(ask);
@@ -215,7 +225,7 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
       <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
         <div data-part="about">
           <div data-part="words">{about?.(said)}</div>
-          <Button variant="secondary" icon="refresh" busy={busy} busyLabel="Reloading…" onClick={again}>Reload</Button>
+          {reload ? <Button variant="secondary" icon="refresh" busy={busy} busyLabel="Reloading…" onClick={again}>Reload</Button> : null}
         </div>
         {lost ? <div data-part="lost">{lost(true)}</div> : newer ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
         <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={busy} focusAfter={root} />

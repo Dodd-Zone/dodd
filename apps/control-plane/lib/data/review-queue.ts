@@ -21,7 +21,7 @@ import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots"
 import { currentSetPreview as activationSet, requestsFile, scanViews, SKILL_ROOTS, stateFile } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { groupName, KIND_WORD, PROBLEM_WORD } from "@/lib/activation-view";
+import { groupName, kindWord, PROBLEM_WORD } from "@/lib/activation-view";
 import { contributions, SOURCE_GAPS, sourcesShut } from "@/lib/data/contributions";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
@@ -185,7 +185,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
       notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }, {
         remark: `${set.source === "head" ? "The skills as they are committed." : "The skills as their files are now: this workspace has no Git history."} The code of an app is never part of it: that gets its own approval.`,
         approve: set.approve.map((g) => ({
-          id: g.group, kind: KIND_WORD[g.kind], name: visible(groupName(g.group)), commands: (g.commands ?? []).map((c) => ({ label: visible(c.label), command: visible(c.command) })),
+          id: g.group, kind: kindWord(g.group), name: visible(groupName(g.group)), commands: (g.commands ?? []).map((c) => ({ label: visible(c.label), command: visible(c.command) })),
           note: [counted(g.count, g.kind === "check" ? "command" : "file"), g.uncommitted ? "changed since the commit, and that waits for its own approval" : ""].filter(Boolean).join(" · "),
         })),
         waiting: set.waiting.map((w) => ({ name: visible(groupName(w.group)), reason: w.reason === "not-committed" ? "isn't committed yet" : Object.hasOwn(PROBLEM_WORD, w.reason) ? PROBLEM_WORD[w.reason]! : "can't be read" })),

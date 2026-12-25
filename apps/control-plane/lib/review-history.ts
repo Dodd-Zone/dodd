@@ -11,7 +11,7 @@ import type { Outcome } from "@dodd/core-lib/outcomes";
 import type { ProposalItem, QueueItem } from "@dodd/lessons";
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
-import { groupName, KIND_WORD } from "@/lib/activation-view";
+import { groupName, kindWord } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewAskedBy, type ReviewKind } from "@/lib/review-queue";
 import { visible } from "@/lib/unseen";
 
@@ -144,7 +144,7 @@ export function activationRow(r: Receipt, project: string | null): ReviewHistory
   if (r.action === "baseline") return null;
   const name = groupName(r.group);
   return row("activation", r.action === "restore" ? `${r.group}|restore` : r.group, {
-    title: `${KIND_WORD[r.kind]} ${name}${r.to ? `, revision ${r.to.revision}` : ""}`, project,
+    title: `${kindWord(r.group)} ${name}${r.to ? `, revision ${r.to.revision}` : ""}`, project,
     outcome: "approved", detail: !r.to ? "Removal approved" : r.action === "restore" ? `Restored as revision ${r.to.revision}` : `Revision ${r.to.revision} approved`,
     decidedAt: r.at, decidedBy: "me",
   });

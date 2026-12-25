@@ -12,42 +12,51 @@ import { TabLink } from "@/components/projects/TabLink";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, actionRights, appReviewHref, closedApp, type AccessRow } from "@/lib/project-access";
+import { mayRenew } from "@/lib/page-renewal";
 import type { App, Report } from "./load";
+import { Renewal } from "./Renewal";
 
-export function ReportTab({ project, view: { id, label, path, reason, missing, shown } }: { project: TabProject; view: PageView<Report> }) {
+export function ReportTab({ project, view: { id, label, path, reason, missing, shown, renewal } }: { project: TabProject; view: PageView<Report> }) {
   const { clock, refresh, refreshing } = useProjectPage();
   // The last reading that had the report: an open one stays where a later reading finds its file missing or unreadable.
   const [last, setLast] = useState(shown);
   if (shown && shown !== last) setLast(shown);
   const kept = shown ?? last;
+  /** Of the files that Refresh has brought. Each is shown at once. */
+  const [fresh, setFresh] = useState(0);
+  const renewed = renewal ? <Renewal projectKey={project.key} renewal={renewal} onRenewed={() => { if (kept) setFresh(fresh + 1); else refresh(); }} /> : null;
   /** `below`: the report as it was last read stands under the line. */
   const lost = shown ? undefined : (below: boolean) => {
-    const words = missing ? `This report file is missing: ${path}` : `${label} can't be shown`;
+    const words = missing && renewal ? `This page isn't there yet: ${path}` : missing ? `This report file is missing: ${path}` : `${label} can't be shown`;
     return <InlineAlert tone="error" text={below ? `${words}. Below is the report as it was last read.` : words} sources={missing ? undefined : [{ name: path, reason }]} onRetry={refresh} retrying={refreshing} />;
   };
-  if (!kept) return lost!(false);
+  if (!kept) return <>{renewed}{lost!(false)}</>;
   return (
-    <ProjectDocument
-      projectKey={project.key} tab={id} mode="report" label={label} fileOf={(read) => read.file} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
-      notices={({ kitNotice, ownScript }) => (
-        <>
-          {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
-          {ownScript ? <InlineAlert tone="info" text="This report has a script of its own, and no report runs one here. What the script draws is missing." /> : null}
-        </>
-      )}
-      about={({ provenance: { sha256, bytes, modifiedAt } }) => (
-        <>
-          <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
-          <Disclosure label="File" detail={<>Changed <Time value={modifiedAt} {...clock} format="ago" exact={false} /></>}>
-            <dl data-part="facts">
-              <dt>Changed</dt><dd><Time value={modifiedAt} {...clock} format="ago" /></dd>
-              <dt>Size</dt><dd>{bytes.toLocaleString("en-US")} bytes</dd>
-              <dt>SHA-256</dt><dd><code>{sha256}</code></dd>
-            </dl>
-          </Disclosure>
-        </>
-      )}
-    />
+    <>
+      {renewed}
+      <ProjectDocument
+        fresh={fresh} reload={!renewal || !mayRenew(renewal)}
+        projectKey={project.key} tab={id} mode="report" label={label} fileOf={(read) => read.file} version={kept.version} read={kept} lost={lost} src={`/api/projects/${encodeURIComponent(project.key)}/documents/${id}?v=${kept.stamp}`}
+        notices={({ kitNotice, ownScript }) => (
+          <>
+            {kitNotice ? <InlineAlert tone="warning" text={kitNotice} /> : null}
+            {ownScript ? <InlineAlert tone="info" text="This report has a script of its own, and no report runs one here. What the script draws is missing." /> : null}
+          </>
+        )}
+        about={({ provenance: { sha256, bytes, modifiedAt } }) => (
+          <>
+            <p data-part="source"><span><b>{label}</b> ·</span> <span>report from the project folder</span> <Path path={path} /></p>
+            <Disclosure label="File" detail={<>Changed <Time value={modifiedAt} {...clock} format="ago" exact={false} /></>}>
+              <dl data-part="facts">
+                <dt>Changed</dt><dd><Time value={modifiedAt} {...clock} format="ago" /></dd>
+                <dt>Size</dt><dd>{bytes.toLocaleString("en-US")} bytes</dd>
+                <dt>SHA-256</dt><dd><code>{sha256}</code></dd>
+              </dl>
+            </Disclosure>
+          </>
+        )}
+      />
+    </>
   );
 }
 

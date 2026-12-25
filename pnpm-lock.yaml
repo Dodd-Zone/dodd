@@ -115,6 +115,10 @@ importers:
         version: typescript@7.1.2
 
   packages/activation:
+    dependencies:
+      yaml:
+        specifier: ^2.6.1
+        version: 2.9.0
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
@@ -256,6 +260,9 @@ importers:
       '@dodd/activation':
         specifier: workspace:*
         version: link:../activation
+      '@dodd/claude-runner':
+        specifier: workspace:*
+        version: link:../claude-runner
       '@dodd/content-index':
         specifier: workspace:*
         version: link:../content-index

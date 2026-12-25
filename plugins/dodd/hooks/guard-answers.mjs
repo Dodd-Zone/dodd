@@ -29,7 +29,7 @@ export const TEXTS = {
   activation: "Dodd: approvals of skills, checks and apps (.dodd/activation) change only by the user's click on Review (/review/activation). For a change, run `activation.mjs approve --print` and give the user the link.",
   knowledge: "Dodd: an agent proposes a knowledge update, only the user applies or declines it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
   registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on System > Versions and updates. For a change, give the user the page /system?tab=versions.",
-  projectGrant: "Dodd: what a project app may do, and what it sends, is the user's click on the project's page. For a change, give the user that page.",
+  projectGrant: "Dodd: what a project app may do, what it sends, and when a project's own page is renewed, is the user's click on the project's page. For a change, give the user that page.",
   lock: `Dodd: the pack lock decides which pack files may load. For a change, run \`dodd packs lock --preview\`, then ${alone("the `dodd packs lock --write ...` line it prints")} To commit the file, run \`node <core>/ops/scripts/commit-content.mjs --paths dodd.packs.lock.json\` alone.`,
   trust: `Dodd: pack trust is the user's decision. For a change, run \`dodd packs trust <owner>/<repo>\` for the preview, then ${alone("the `--write` line it prints")}`,
   grant: `Dodd: a pack gets rights only from the user. For a change, run \`dodd pack-grant ...\` without --yes for the preview, then ${alone("the command it prints (several joined with `&&`)")}`,

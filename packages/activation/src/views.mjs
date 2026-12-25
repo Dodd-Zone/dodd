@@ -1,7 +1,7 @@
 // Project app groups (gh-contract 4.4): `view:<KEY>/app` is the whole folder
 // content/projects/<slug>/app/ of the project whose manifest names <KEY>. It is approved,
 // served and returned to Review as one unit, and an app runs only from its approved
-// objects. Plain ESM with no dependency, like the rest of the package: the manifest key is
+// objects. Plain ESM with no dependency: the manifest key is
 // read with a strict line match, and a manifest it cannot read this way has no app.
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +24,7 @@ export const viewProject = (key) => VIEW_KEY.exec(key)?.[1] ?? null;
  * { byKey: Map<KEY, slug>, held: [{ key, name, reason }], unread: [path] }. Two folders with one key hold both.
  * `unread`: what is there and can't be read, so an app may be there that nothing here names.
  */
-function projectFolders(ws) {
+export function projectFolders(ws) {
   const base = path.join(ws, "content", "projects");
   const seen = new Map();
   const held = [];
@@ -62,11 +62,11 @@ function projectFolders(ws) {
   return { byKey, held, unread };
 }
 
-/** The app folder a view key names (it may not exist), or null when no single project has the key. */
+/** The app folder a view key names (it may not exist), of a page's script the project's folder, or null when no single project has the key. */
 export function viewFolder(ws, key) {
-  const project = viewProject(key);
+  const page = /^view:([A-Z0-9]+)\/page\//.exec(key)?.[1], project = page ?? viewProject(key);
   const slug = project && projectFolders(ws).byKey.get(project);
-  return slug ? path.join(ws, "content", "projects", slug, "app") : null;
+  return slug ? path.join(ws, "content", "projects", slug, ...(page ? [] : ["app"])) : null;
 }
 
 /**

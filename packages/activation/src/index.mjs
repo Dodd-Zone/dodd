@@ -8,3 +8,4 @@ export * from "./approve.mjs";
 export * from "./materialize.mjs";
 export * from "./checks.mjs";
 export * from "./views.mjs";
+export * from "./pages.mjs";

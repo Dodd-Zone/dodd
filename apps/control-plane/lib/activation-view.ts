@@ -22,15 +22,20 @@ export const PROBLEM_WORD: Record<string, string> = {
   "case-collision": "two file names differ only in upper and lower case",
   "bad-path": "a path is not allowed",
   "bad-command": "a command is not valid",
+  "missing-member": "a file it names isn't there",
+  "bad-entry": "what project.yaml says about it can't be used",
   changing: "it was changing while it was read",
   alias: "it is a second link to another skill",
   "outside-root": "it is a link that leads out of its folder",
 };
 
-export const KIND_WORD = { skill: "Skill", check: "Check", view: "App" } as const;
+const KIND_WORD: Record<string, string> = { skill: "Skill", check: "Check", view: "App" };
+/** The script that makes a page of a project has a key of the kind `view`, too: `view:ATLAS/page/weekly`. */
+const PAGE = /^view:[^/]+\/page\//;
+export const kindWord = (key: string) => (PAGE.test(key) ? "Page script" : Object.hasOwn(KIND_WORD, key.split(":")[0]!) ? KIND_WORD[key.split(":")[0]!]! : "");
 
 /** The text of a group's key: `skill:agents/metron` is "agents/metron". */
-export const groupName = (key: string) => key.slice(key.indexOf(":") + 1);
+export const groupName = (key: string) => (PAGE.test(key) ? key.replace("/page/", "/") : key).slice(key.indexOf(":") + 1);
 
 /** The row an old address means (app/review/activation/route.ts). A group can wait twice, its working files changed and a restore
  *  of it requested, so the address names the state too: ?group=<key>|<state>, or an older ?group=<key>&state=<state>, or a group
@@ -67,15 +72,15 @@ export function approvalOf(g: PendingGroup): Approval {
       blocked,
     };
   }
-  const gone = g.current === null;
+  const gone = g.current === null, page = PAGE.test(g.group);
   const label = g.state === "removal" || (g.state === "damaged" && gone) ? "Approve removal" : "Approve revision";
   const blocked = g.state === "invalid" ? `${PROBLEM_WORD[g.current?.problem ?? ""] ?? "it cannot be read"}. Fix this first.` : null;
   return {
     action: "approve", label,
     effect: g.state === "removal" || (g.state === "damaged" && gone)
-      ? `${STOPS[g.kind]} The files it held are not touched.`
+      ? `${page ? "This script no longer runs." : STOPS[g.kind]} The files it held are not touched.`
       : g.state === "damaged" ? (g.kind === "check" ? "Replaces the damaged approval: from now on these commands run each time an agent finishes its work." : "Replaces the damaged approval with exactly the files shown here, from now on, on this machine.")
-      : g.kind === "check" ? "From now on these commands run each time an agent finishes its work." : "Delivers exactly the files shown here, from now on, on this machine.",
+      : g.kind === "check" ? "From now on these commands run each time an agent finishes its work." : page ? "From now on Dodd runs exactly the files shown here to renew the page, on this machine." : "Delivers exactly the files shown here, from now on, on this machine.",
     body: { action: "approve", group: g.group, expectedCurrentDigest: g.current?.digest ?? null, expectedApprovedDigest: approvedDigest, confirmed: true },
     blocked,
   };

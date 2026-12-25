@@ -1,7 +1,7 @@
 // Types for @dodd/activation (the implementation is plain ESM in the .mjs files). See docs/activation.md.
 
 export type GroupKind = "skill" | "check" | "view";
-export type ProblemCode = "linked-member" | "binary-member" | "member-too-large" | "too-many" | "too-large" | "case-collision" | "bad-path" | "bad-command";
+export type ProblemCode = "linked-member" | "binary-member" | "member-too-large" | "too-many" | "too-large" | "case-collision" | "bad-path" | "bad-command" | "missing-member" | "bad-entry";
 export type ErrorCode = "browser-only" | "stale" | "paused" | "exists" | "invalid" | "busy" | "unavailable" | "not-found" | "bad-request";
 
 export class ActivationError extends Error {
@@ -166,6 +166,12 @@ export function viewKey(project: string): string;
 export function viewProject(key: string): string | null;
 export function viewFolder(ws: string, key: string): string | null;
 export function scanViews(ws: string): { groups: { key: string; project: string; dir: string }[]; held: { key: string; name: string; reason: string }[]; unread: string[] };
+/** `view:<KEY>/page/<id>`: the script that makes a project's own page (ui.nav[].renew), with how it is started in the member START. */
+export function pageKey(project: string, id: string): string;
+export function isPage(key: string): boolean;
+export const START: string;
+export function capturePage(ws: string, key: string): CapturedGroup | null;
+export function scanPages(ws: string): string[];
 export type ApprovedView =
   | { status: "none" | "corrupt" | "unapproved" | "damaged" }
   | { status: "ok"; digest: string; bytes: number; members: Member[]; read(path: string): Buffer | null };
