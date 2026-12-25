@@ -25,21 +25,41 @@ import path from "node:path";
 import { parseSimpleYaml } from "./models.mjs";
 import { gatePacks } from "./pack-gate.mjs";
 
+const HOW = 'Write "moduleRoots:" on a line of its own and each folder below it as "  - ../packages/<pack>/modules"';
+/** The `moduleRoots` of the workspace's settings: { roots: [{ named, dir }], problem } (`problem`: what of it can't be read, or null). */
+function configuredRoots(workspaceRoot) {
+  const file = path.join(workspaceRoot, "dodd.config.yaml");
+  const none = (problem = null) => ({ roots: [], problem });
+  if (!fs.existsSync(file)) return none();
+  let text, cfg;
+  try {
+    text = fs.readFileSync(file, "utf8");
+    cfg = parseSimpleYaml(text);
+  } catch (e) {
+    return none(`dodd.config.yaml can't be read (${e.code ?? "damaged"})`);
+  }
+  const holds = !Array.isArray(cfg) && Object.keys(cfg ?? {}).length > 0;
+  if (!holds && text.split("\n").some((l) => !/^\s*(?:#.*|---|\.\.\.|\{\s*\})?\s*$/.test(l))) return none(`dodd packs can't read dodd.config.yaml in this form. Save it as UTF-8. ${HOW}`);
+  const list = cfg?.moduleRoots ?? [];
+  if (!Array.isArray(list)) {
+    // The key alone, with nothing under it, names no folder.
+    const alone = typeof list === "object" && !/^moduleRoots:(?:[ \t]*(?:#.*)?\r?\n)*[ \t]+[^\s#]/m.test(text);
+    return none(alone ? null : `dodd packs can't read moduleRoots of dodd.config.yaml in this form. ${HOW}`);
+  }
+  const named = list.filter((r) => typeof r === "string" && r.trim()).map((r) => r.trim());
+  return { roots: named.map((r) => ({ named: r, dir: path.resolve(workspaceRoot, r) })), problem: named.length < list.length ? "moduleRoots in dodd.config.yaml has an entry that is not a path" : null };
+}
+
 /** The module roots discovery uses: the core's own `modules/` and the workspace's `moduleRoots`. */
 export function moduleRootsOf(workspaceRoot, coreRoot) {
-  const roots = coreRoot ? [path.join(coreRoot, "modules")] : [];
-  const file = path.join(workspaceRoot, "dodd.config.yaml");
-  if (fs.existsSync(file)) {
-    try {
-      const cfg = parseSimpleYaml(fs.readFileSync(file, "utf8"));
-      if (Array.isArray(cfg?.moduleRoots)) {
-        for (const r of cfg.moduleRoots) if (typeof r === "string" && r.trim()) roots.push(path.resolve(workspaceRoot, r.trim()));
-      }
-    } catch {
-      // a malformed config declares no roots
-    }
-  }
+  const roots = [...(coreRoot ? [path.join(coreRoot, "modules")] : []), ...configuredRoots(workspaceRoot).roots.map((r) => r.dir)];
   return [...new Set(roots)].filter((r) => fs.existsSync(r));
+}
+
+/** What of `moduleRoots` can't be used and why, a line for each: the settings, the list, an entry, or a folder that isn't there. */
+export function moduleRootProblems(workspaceRoot) {
+  const { roots, problem } = configuredRoots(workspaceRoot);
+  return [...(problem ? [problem] : []), ...roots.filter((r) => !fs.existsSync(r.dir)).map((r) => `moduleRoots names a folder that isn't there: ${r.named}`)];
 }
 
 /** Every module folder under the roots, as the gate takes them. */

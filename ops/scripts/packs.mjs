@@ -35,7 +35,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { gatePacks, identityFiles, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
-import { moduleCandidates, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
+import { moduleCandidates, moduleRootProblems, moduleRootsOf, readCoreVersion } from '../../packages/core-lib/src/pack-commands.mjs';
 import { LOCK_FILE_NAME, TRUSTED_SOURCES, parsePacksLock } from '../../packages/core-lib/src/pack-host.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { defaultExec, verifyRelease } from './lib/pack-provenance.mjs';
@@ -111,7 +111,7 @@ export function gatherPacks({ workspaceRoot, coreRoot = SELF_CORE, coreVersion =
     packs.push(p);
   }
   packs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.dir < b.dir ? -1 : 1));
-  return { packs, lock, lockPath, errors: gate.errors, notes: gate.notes ?? [] };
+  return { packs, lock, lockPath, errors: gate.errors, notes: gate.notes ?? [], rootProblems: moduleRoots ? [] : moduleRootProblems(ws) };
 }
 
 /** The plan for the current workspace, or { error } when the current lock cannot be read. */
@@ -326,6 +326,7 @@ export function statusReport(g, trust) {
   const communityOf = (c) => (c && c.from !== 'elsewhere' ? { repository: c.repository, trustedOn: c.trustedOn, from: c.from } : null);
   return {
     lock: { present: g.lock.present, valid: g.lock.parsed ? g.lock.parsed.ok : null, schema: g.lock.parsed?.lock?.schema ?? null, pins: pins.size },
+    rootProblems: g.rootProblems ?? [],
     packs: g.packs.map((p) => {
       const pin = pins.get(p.id);
       return {
@@ -342,7 +343,8 @@ export function statusReport(g, trust) {
 
 function printStatus(r, out) {
   out(r.lock.present ? `Lock: ${LOCK_FILE_NAME} (${r.lock.valid ? `${r.lock.schema}, ${r.lock.pins} pin(s)` : 'invalid'})` : `Lock: none (dodd packs lock --preview plans the first one)`);
-  if (!r.packs.length) out('No pack folders in moduleRoots.');
+  for (const problem of r.rootProblems) out(problem);
+  if (!r.packs.length && !r.rootProblems.length) out('No pack folders in moduleRoots.');
   const line = (p) => {
     const release = !p.release ? 'no contract manifest' : p.release.ok ? `release of ${p.release.source}/${p.release.repo}` : `not a verified release (${p.release.code})`;
     const pin = p.pinned ? `pinned ${p.pinned.version} (${p.pinned.origin})` : 'not pinned';

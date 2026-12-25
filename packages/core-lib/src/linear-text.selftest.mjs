@@ -128,6 +128,9 @@ for (const [part, address] of [["local part", ["JO.Doe", "example.org"]], ["doma
 
 // --- the sites themselves, through the real functions
 check("patchFrontmatter still edits a key and leaves the rest alone", patchFrontmatter("---\ntitle: One\nstatus: draft\ntags:\n  - a\n---\nbody\n", { status: "done" }) === "---\ntitle: One\nstatus: done\ntags:\n  - a\n---\nbody\n");
+const lists = [["a: [x/y, 'b c', \"d\", 3]\nz: 1", { a: ["x/y", "b c", "d", 3], z: 1 }], ["a: [\n  x,\n  y, # why\n]\nz: 1", { a: ["x", "y"], z: 1 }], ["a:\n- x\n- y\nz: 1", { a: ["x", "y"], z: 1 }], ["a:\n  b:\n  - x\n  c: 2\nz: 1", { a: { b: ["x"], c: 2 }, z: 1 }], ["a: []\nz: 1", { a: [], z: 1 }], ["a: [x\nz: 1", { a: "[x", z: 1 }], ["a: [x, [y]]\nz: 1", { a: "[x, [y]]", z: 1 }], ["a:\nz: 1", { a: {}, z: 1 }],
+  ["\ufeffa:\n- x\nz: 1", { a: ["x"], z: 1 }], ["a: [Al's/x, Bo's/y]\nz: 1", { a: ["Al's/x", "Bo's/y"], z: 1 }], ["t: |\n  range: [0, 1)\na:\n  - x\nu: |\n  rest: (0, 1]\nz: 1", { t: "|", range: "[0, 1)", a: ["x"], u: "|", rest: "(0, 1]", z: 1 }]];
+check("parseSimpleYaml reads a list in brackets, over several lines, and right under its key", lists.every(([text, want]) => JSON.stringify(parseSimpleYaml(text)) === JSON.stringify(want)), lists.map(([text]) => JSON.stringify(parseSimpleYaml(text))).join(" "));
 check("parseSimpleYaml reads a flow mapping with bare and quoted keys", JSON.stringify(parseSimpleYaml("k: { a: 1, 'b-c': 2, \"d\": 3 }\n")) === '{"k":{"a":1,"b-c":2,"d":3}}', JSON.stringify(parseSimpleYaml("k: { a: 1, 'b-c': 2, \"d\": 3 }\n")));
 check("shortText masks an address and keeps the words around it", shortText(`write  to  jo.doe${"@"}example.org   please`, 100) === "write to [redacted:email] please");
 
