@@ -73,8 +73,8 @@ const MOST = 240;
 const ROOM = 720;
 const widthOf = (cells: readonly DashboardCell[]) => Math.min(MOST, Math.max(LEAST, cells.reduce((sum, c) => sum + roomOf(c), 8 * Math.max(0, cells.length - 1))));
 
-/** Its records, and where its rows have columns. */
-export function sourceRows({ id: source, table }: { id: string; table?: DashboardTable }, given: InboundRow[]): SourceRow[] {
+/** Its records, and where its rows have columns. `most`: how many cells a row has room for. */
+export function sourceRows({ id: source, table }: { id: string; table?: DashboardTable }, given: InboundRow[], most = MOST_CELLS): SourceRow[] {
   const rows = inOrder(given, table);
   const columns = table?.columns ?? [];
   const items = rows.map((r) => table?.items[r.key]);
@@ -82,9 +82,7 @@ export function sourceRows({ id: source, table }: { id: string; table?: Dashboar
   // A column that says the same of every record says nothing in a row.
   const says = (at: number) => new Set(items.map((item) => JSON.stringify(item?.cells[at] ?? []))).size > 1;
   const all = columns.map((_, at) => at).filter((at) => at !== first);
-  let room = ROOM;
-  const drawn = all.filter((at) => !columns[at]!.hideWhenConstant || rows.length < 2 || says(at)).slice(0, MOST_CELLS)
-    .filter((at) => (room -= items.reduce((most, item) => Math.max(most, widthOf(item?.cells[at] ?? [])), LEAST)) >= 0);
+  const drawn = all.filter((at) => !columns[at]!.hideWhenConstant || rows.length < 2 || says(at)).slice(0, most);
   return rows.map((r, n) => {
     const item = items[n];
     const [name, ...beside] = item?.cells[first] ?? [];
@@ -111,4 +109,13 @@ export function columnsOf(rows: readonly SourceRow[]): number[] {
   const widths: number[] = [];
   for (const { cells } of rows) cells.forEach((cell, at) => { widths[at] = Math.max(widths[at] ?? 0, widthOf(cell)); });
   return widths;
+}
+
+/** The rows of all sources on a page, with as many cells as leave the title its room. */
+export function rowsOf(sources: readonly { tab: { id: string; table?: DashboardTable }; rows: InboundRow[] }[]): { rows: SourceRow[]; widths: number[] } {
+  const make = (most?: number) => sources.flatMap((s) => sourceRows(s.tab, s.rows, most));
+  const rows = make(), widths = columnsOf(rows);
+  let room = ROOM;
+  const wide = widths.findIndex((w) => (room -= w) < 0);
+  return wide < 0 ? { rows, widths } : { rows: make(wide), widths: widths.slice(0, wide) };
 }

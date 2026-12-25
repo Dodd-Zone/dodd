@@ -16,11 +16,11 @@ void (async () => {
 (globalThis as { React?: unknown }).React = await import("react");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
-const { columnsOf, sourceRows } = await import("../lib/pages/source-rows");
+const { columnsOf, rowsOf, sourceRows } = await import("../lib/pages/source-rows");
 const { healthOf } = await import("../lib/pages/source-health");
 const { Cell } = await import("../components/inbound/ProviderParts");
 const { HealthSources } = await import("../components/pulse/HealthSources");
-const { markOf } = await import("../components/inbound/InboundRecordPanel");
+const { markOf, offers } = await import("../components/inbound/InboundRecordPanel");
 const { safeExternalHref } = await import("../lib/safe-href");
 
 let passed = 0;
@@ -135,6 +135,12 @@ check("record marks: a decision, a returned, an archived and an open record each
   assert.equal(word("returned"), "Returned");
   assert.equal(word("archived", "Review requested"), "Archived");
 });
+check("record: one that no source sends any more can only be restored", () => {
+  const of = (state: string, more: object = {}) => ({ state, archivable: true, task: null, ...more }) as never;
+  assert.deepEqual([offers(of("open"), false), offers(of("open"), true)], [{ task: true, archive: true }, { task: false, archive: false }]);
+  assert.deepEqual(offers(of("archived"), true), { task: false, archive: true }, "its entry in the archive is still there");
+  assert.deepEqual([offers(of("open", { task: {} }), false), offers(of("open", { archivable: false }), false)], [{ task: false, archive: true }, { task: false, archive: false }]);
+});
 check("cells: a chip in a record carries a word and an icon, and what still runs is no warning", () => {
   const cell = (more: object) => renderToStaticMarkup(h(Cell, { cell: { text: "Running", kind: "chip", ...more } as never }));
   assert.match(cell({ text: "Checked", tone: "ok" }), /class="s-chip" data-tone="ok"><svg[^>]*>.*?<\/svg>Checked</);
@@ -189,7 +195,8 @@ check("page of sources: one that was never read is no empty one, and its number 
     [{ rows: [], cached: false, unfetched: true, hint, producer, fetchStatus: { state: "off", at, reason: "MAIL_KEY is not set" } }, yet, "Give its fetcher what it lacks, then retry"],
     [{ rows: [], cached: false, fetchStatus: failed }, cant, wait],
     [{ rows: [], cached: true, fetchedAt: at, producer, fetchStatus: failed }, cant, run],
-    [{ rows: [], cached: false, producer, error: "Dashboard table is missing a source row." }, cant, "Look for a newer version of its pack under System &gt; Versions"],
+    ...["Dashboard table is missing a source row.", "This source's dashboard provider is unavailable.", "This cached source's dashboard presenter is unavailable.", "This cached source did not supply a dashboard table."]
+      .map((error) => [{ rows: [], cached: false, producer, error }, cant, "Look for a newer version of its pack under System &gt; Versions"] as const),
   ] as const) {
     for (const query of ["", "q=nothing"]) {
       const m = draw([read(src), { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } }], query);
@@ -209,6 +216,7 @@ check("page of sources: only what is chosen says that something is missing, and 
   assert.doesNotMatch(draw([source(two), torn], "tab=fixture"), /\d\+/, "one that was read in full has no more");
   assert.doesNotMatch(draw([source(two), torn], "tab=torn"), /None of the records|match these filters/, "the alert has said it, and no filter hides anything");
   assert.match(draw([source(two), torn], "tab=torn&q=beta"), /None of the records that could be read match these filters/);
+  assert.match(draw([source(two), torn], "tab=torn&filter=mine"), /None of the records that could be read match these filters/);
 });
 check("page of sources: a source without records says so in its own words, beside how it was read", () => {
   const m = draw([source(two, { rows: [], freshness: { text: "fetched 4m ago", tone: "muted" } })]);
@@ -253,9 +261,14 @@ check("columns: one that says the same of every record is left out, and what has
   assert.ok(columnsOf([first!]).every((w) => w >= 48 && w <= 240));
   // Columns that would leave the title no room stand in the record, too.
   const broad = { ...wide, items: Object.fromEntries(["alpha", "beta"].map((key) => [key, { ...wide.items[key]!, cells: wide.items[key]!.cells.map((cell, at) => (at < 2 ? cell : [{ text: `${key} ${"long ".repeat(12)}${at}` }])) }])) } as DashboardTable;
-  const [full] = sourceRows({ id: "fixture", table: broad }, rows);
-  assert.ok(columnsOf([full!]).reduce((sum, w) => sum + w, 0) <= 720, "the cells leave the title its room");
+  const { rows: [full], widths } = rowsOf([{ tab: { id: "fixture", table: broad }, rows }]);
+  assert.ok(widths.length && widths.reduce((sum, w) => sum + w, 0) <= 720, "the cells leave the title its room");
   assert.equal(full!.cells.length + full!.detail.facts!.length, 9 + 2, "and none is lost");
+  // Two sources share the widths: one is wide where the other is narrow.
+  const uneven = (wideAt: (at: number) => boolean) => ({ ...wide, columns: wide.columns.slice(0, 8), items: Object.fromEntries(["alpha", "beta"].map((key) => [key, { ...wide.items[key]!, cells: wide.items[key]!.cells.slice(0, 8).map((cell, at) => (at < 2 ? cell : [{ text: wideAt(at) ? `${key} ${"long ".repeat(12)}${at}` : `${key} ${at}` }])) }])) }) as DashboardTable;
+  const both = rowsOf([{ tab: { id: "a", table: uneven((at) => at < 5) }, rows }, { tab: { id: "b", table: uneven((at) => at >= 5) }, rows }]);
+  assert.ok(both.widths.length && both.widths.reduce((sum, w) => sum + w, 0) <= 720, `together ${both.widths}`);
+  for (const r of both.rows) assert.equal(r.cells.length + r.detail.facts!.length, 6 + 2, `${r.id}: none is lost`);
   // A tooltip that only repeats its text is no second value.
   const same = sourceRows({ id: "fixture", table: { ...two, items: { ...two.items, alpha: { ...two.items.alpha!, cells: [[{ text: "alpha" }], [{ text: "3d", kind: "age", title: "3d" }]] } } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
   assert.deepEqual(same.detail.facts!.flatMap((f) => f.cells.map((c) => c.text)), ["3d"]);

@@ -8,8 +8,8 @@ import { describeFreshness } from "@/lib/format/freshness";
 
 /** What can be done about a source that is not read as it should be. */
 function todoOf(src: SourceResult | undefined): string {
-  // The pack's own code or table is refused (lib/dashboard-provider.ts, lib/dashboard-table.ts): no fetch repairs that.
-  if (/^Dashboard (provider|table) /.test(src?.error ?? "")) return "Look for a newer version of its pack under System > Versions";
+  // The pack's own code or table is refused (lib/dashboard-provider.ts, lib/dashboard-table.ts, lib/data/inbound.ts): no fetch repairs that.
+  if (/\bdashboard (provider|presenter|table)\b/i.test(src?.error ?? "")) return "Look for a newer version of its pack under System > Versions";
   if (src?.fetchStatus?.state === "off") return "Give its fetcher what it lacks, then retry";
   const p = src?.producer;
   if (!p || p.missing) return "Retry, or wait until it is fetched again";

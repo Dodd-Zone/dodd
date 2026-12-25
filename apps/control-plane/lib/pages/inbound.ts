@@ -195,7 +195,8 @@ export function inboundRecordOf(feed: InboundFeed, id: string, word: (status: st
       const why = source.error ?? (source.rows.length ? undefined : source.hint);
       if (why) throw new Error(`${tab.label} can't be read: ${why}`);
       // Its rows are from before: this record can be newer than they are.
-      if (source.fetchStatus?.state === "failed") throw new Error(`The last fetch of ${tab.label} failed, so what it sends now is not known. ${source.fetchStatus.reason ?? ""}`.trim());
+      const now = source.fetchStatus;
+      if (now && now.state !== "ok") throw new Error(`The ${now.state === "off" ? `fetcher of ${tab.label} is off` : `last fetch of ${tab.label} failed`}, so what it sends now is not known. ${now.reason ?? ""}`.trim());
       return null;
     }
     const item = tab.table?.items[row.key];

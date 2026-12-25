@@ -14,7 +14,7 @@ import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import type { InboundRow } from "@/lib/data/inbound";
 import type { FreshnessLine } from "@/lib/format/freshness";
 import { hides, pick, search, type ListFields } from "@/lib/pages/list-spec";
-import { columnsOf, filterNames, INSTANT, isRunning, sourceRows, type SourceRow } from "@/lib/pages/source-rows";
+import { filterNames, INSTANT, isRunning, rowsOf, type SourceRow } from "@/lib/pages/source-rows";
 
 export interface PulseHealthSource {
   tab: SourceTab;
@@ -67,8 +67,10 @@ const isWorktree = (r: InboundRow) => r.type === "worktree" || "worktree" in r;
 /** `alone`: the list is the page, with a search and the source in its address. Under another list it has neither: those are that one's. */
 export function HealthSources({ health, asOf, alone }: { health: PulseHealthSource[]; asOf: string; alone?: true }) {
   const { record, link, panel } = useRecordPanel(RECORD);
-  const view = useMemo(() => ({ rows: health.flatMap((h) => sourceRows(h.tab, h.rows)), partial: [], counts: {}, asOf }), [health, asOf]);
-  const widths = useMemo(() => columnsOf(view.rows), [view]);
+  const { view, widths } = useMemo(() => {
+    const { rows, widths } = rowsOf(health);
+    return { view: { rows, partial: [], counts: {}, asOf }, widths };
+  }, [health, asOf]);
   const sources = new Map(health.map((h) => [h.tab.id, h]));
   const filters = filterNames(health.map((h) => h.tab));
   const fields: ListFields<SourceRow> = !view.rows.length ? {} : {

@@ -78,6 +78,7 @@ void (async () => {
     assert.equal(source("still").warns, true);
     assert.match(said("shut"), /switched off/, "and above the list where there is no group");
     for (const id of ["mail", "never", "gone"]) assert.throws(() => inboundRecordOf(feed({ [id]: { rows: [], cached: false, hint: "Not read." } }), `${id}:x`), /can't be read: Not read/, "a record of a source that was never read is not gone");
+    for (const rows of [[], [row("mail", "old")]]) assert.throws(() => inboundRecordOf(feed({ mail: { ...read(rows), fetchStatus: { state: "off", at: hourAgo, reason: "MAIL_KEY is not set" } } }), "mail:newer"), /The fetcher of Support mail is off, so what it sends now is not known\. MAIL_KEY is not set/, "nor one of a source that is not fetched now");
 
     // Its rows are there, and the last fetch failed: a record that isn't among them may be newer.
     const failing = feed({ late: read([row("late", "l")], { fetchStatus: { state: "failed", at: hourAgo, reason: "offline" } }) });
