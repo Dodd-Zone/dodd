@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, type ChangeEvent, type ComponentPropsWithRef, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, type ChangeEvent, type ComponentPropsWithRef, type ReactElement, type ReactNode } from 'react';
 import { useField } from '../field/Field.tsx';
 import { useMergedRef } from '../host-events.ts';
 import { textOr } from '../text.ts';
@@ -9,6 +9,24 @@ export interface Option {
   value: string;
   label: string;
   disabled?: boolean;
+  /** Stands beside the label and belongs to the name, such as a Tag. */
+  tag?: ReactNode;
+  /** What there is to know about it, under the label. It is read out after the name. No control: a press on it chooses the option. */
+  more?: ReactNode;
+}
+
+/** The label of one choice, and the names for its input. Without a `tag` or `more` it is the plain text, and the label around both names the input. */
+export function choiceLabel(id: string, text: string, { tag, more }: Pick<Option, 'tag' | 'more'>): { label: ReactElement; names: { 'aria-labelledby'?: string; 'aria-describedby'?: string } } {
+  if (!tag && !more) return { label: <span data-part="label" dir="auto">{text}</span>, names: {} };
+  return {
+    label: (
+      <span data-part="label" data-rich="">
+        <span id={`${id}-name`} data-part="name"><span dir="auto">{text}</span>{tag ? <> {tag}</> : null}</span>
+        {more ? <span id={`${id}-more`} data-part="more">{more}</span> : null}
+      </span>
+    ),
+    names: { 'aria-labelledby': `${id}-name`, 'aria-describedby': more ? `${id}-more` : undefined },
+  };
 }
 
 export interface OptionsProps extends Omit<ComponentPropsWithRef<'div'>, 'children' | 'defaultValue' | 'role'> {
@@ -55,15 +73,17 @@ export function Options({ component, option, options, value, defaultValue, onVal
   const seen = new Map<string, number>();
   return (
     <div {...rest} {...names} ref={groupRef} role="radiogroup">
-      {options.map((o) => {
+      {options.map((o, i) => {
         const v = o.value ?? '';
         const nth = (seen.get(v) ?? 0) + 1;
         seen.set(v, nth);
+        const { label, names: said } = choiceLabel(`${own}-${i}`, textOr(o.label, textOr(o.value, 'Unnamed')), o);
         return (
           // The value is the key: the browser holds the choice in the input, which has to stay with its option when the list changes.
           <label key={`${nth} ${v}`} className={option}>
             <span data-part="box">
               <input
+                {...said}
                 type="radio"
                 className="dodd-focus"
                 data-part="control"
@@ -79,7 +99,7 @@ export function Options({ component, option, options, value, defaultValue, onVal
                 }}
               />
             </span>
-            <span data-part="label" dir="auto">{textOr(o.label, textOr(o.value, 'Unnamed'))}</span>
+            {label}
           </label>
         );
       })}

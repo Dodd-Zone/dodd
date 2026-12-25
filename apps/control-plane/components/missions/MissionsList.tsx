@@ -19,7 +19,7 @@ const COLUMNS = { ...ROW_LAYOUTS.mission, statusFirst: true };
 /** While no mission has a project there is no column for it. */
 const WITHOUT_KEYS = { ...ROW_LAYOUTS.mission, key: undefined };
 /** Where the agents and the decisions of a mission come from. The page's own read names its tasks, missions and roadmaps. */
-const TIED = ["presence", "review", "question", "candidate", "proposal"];
+const TIED = ["presence", "review", "question", "round", "candidate", "proposal"];
 
 const anyProject = (view?: MissionsView) => !view || view.rows.some((m) => m.project);
 

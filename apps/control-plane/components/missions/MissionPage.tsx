@@ -33,7 +33,7 @@ interface Clock {
 }
 
 /** The sources of what waits for the owner; `TIED`: those and the one of the agents. */
-const ASKS = ["review", "question", "candidate", "proposal"];
+const ASKS = ["review", "question", "round", "candidate", "proposal"];
 const TIED = ["presence", ...ASKS];
 /** Without one of these, something that waits can be missing here: it is placed at a mission through its task. */
 const WAITS = [...ASKS, "mission", "tasks", "roadmap"];
@@ -160,7 +160,7 @@ function waitingWords(waiting: Tie["waiting"]): string | null {
   if (!waiting.length) return null;
   const kinds = [...new Set(waiting.map((w) => w.kind))];
   // What a question asks for is a decision, as on the list of missions.
-  const [one, many] = kinds.length !== 1 || kinds[0] === "owner" ? ["", ""] : kinds[0] === "question" ? ["decision", "decisions"] : KIND_NAMES[kinds[0] as keyof typeof KIND_NAMES];
+  const [one, many] = kinds.length !== 1 || kinds[0] === "owner" ? ["", ""] : kinds[0] === "question" ? ["decision", "decisions"] : kinds[0] === "round" ? ["round of questions", "rounds of questions"] : KIND_NAMES[kinds[0] as keyof typeof KIND_NAMES];
   const what = (waiting.length === 1 ? one : many).toLowerCase();
   return `${waiting.length}${what ? ` ${what}` : ""} in Review`;
 }
