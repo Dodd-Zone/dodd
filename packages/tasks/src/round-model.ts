@@ -120,6 +120,8 @@ const Draft = z.looseObject({
   taken: z.boolean().optional(),
   /** The answer that stood beside a wish to discuss: only the note was sent, and this stays for the decision. */
   beside: z.boolean().optional(),
+  /** The note of the sent answer that goes back into discussion: `note` is what the owner wants to discuss, and this returns with the answer. */
+  answer_note: z.string().optional(),
 });
 export const DraftsSchema = z.looseObject({ schema: z.literal(ROUND_SCHEMA), id: z.string().regex(ROUND_ID), drafts: z.record(z.string(), Draft) });
 export type RoundDraft = z.infer<typeof Draft>;
@@ -156,8 +158,8 @@ export const draftOf = (q: RoundQuestion, drafts: RoundDrafts): RoundDraft | nul
   if (d.discuss && q.sent_key === key) return null; // what was left of it is sent as well
   if (d.key !== q.sent_key) return d;
   if (!d.discuss || !(d.choices?.length || d.text)) return null;
-  const { note: _sent, discuss: _done, taken: _taken, ...left } = d;
-  return { ...left, key, beside: true };
+  const { note: _sent, discuss: _done, taken: _taken, answer_note: note, ...left } = d;
+  return { ...left, ...(note ? { note } : {}), key, beside: true };
 };
 export const holdsAnswer = (d: DraftInput | null) => Boolean(d && (d.choices?.length || d.text?.trim()));
 /** An answer that waits for the agent's reply: until then it isn't one. */

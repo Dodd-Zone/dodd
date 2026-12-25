@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDecisions } from "./decisions.ts";
-import { countsOf, draftOf, isRoundOpen, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
+import { countsOf, draftOf, holdsAnswer, isRoundOpen, nextOpen, stateOf, type DraftInput, type Round } from "./round-model.ts";
 import { lookDigest, readDrafts, saveDraft, sendAnswers, takeRecommendations, undoRecommendations } from "./round-owner.ts";
 import { askRound, getRound, readAnswers, readRounds, replyInRound, RoundError, roundFile, withdrawFromRound } from "./rounds.ts";
 
@@ -171,6 +171,23 @@ try {
     assert.equal(draftOf(q(decided, "3"), readDrafts(s, id)), null, "sent once, and not open again");
   }
 
+  { // The note of a sent answer comes back with it, whatever the owner's wish to discuss says, tidied or not
+    const s = fresh(), { id } = askRound(s, ASK), file = roundFile(s, id, ".draft");
+    for (const x of ["1", "4"]) typed(s, id, x, { choices: ["B"], note: "Not on Sundays" });
+    typed(s, id, "3", { text: "Shelf", note: "Short" });
+    sendAnswers(s, id, looked(s, id, "1", "3", "4"));
+    typed(s, id, "1", { discuss: true, note: "Why B?" });
+    typed(s, id, "3", { discuss: true, note: "Short" });
+    typed(s, id, "4", { discuss: true, choices: ["A"] });
+    const untidy = JSON.parse(readFileSync(file, "utf8")), r = sendAnswers(s, id, looked(s, id, "1", "3", "4"));
+    assert.deepEqual(["1", "3", "4"].map((x) => q(r, x).talk!.at(-1)!.text), ["Why B?", "Short", ""]);
+    const left = (...ids: string[]) => ids.map((x) => { const d = draftOf(q(r, x), readDrafts(s, id))!; return [d.choices ?? d.text, d.note]; });
+    assert.deepEqual(left("1", "3", "4"), [[["B"], "Not on Sundays"], ["Shelf", undefined], [["A"], "Not on Sundays"]]);
+    untidy.drafts["1"] = { ...untidy.drafts["1"], choices: ["B"], answer_note: "Not on Sundays" }; // as it stands when only the tidying failed
+    writeFileSync(file, JSON.stringify(untidy));
+    assert.deepEqual(left("1"), [[["B"], "Not on Sundays"]]);
+  }
+
   { // A wish to discuss in a round that was withdrawn meanwhile: refused, and the sent answer stays
     const s = fresh(), { id } = askRound(s, ASK);
     typed(s, id, "1", { choices: ["A"] });
@@ -179,6 +196,7 @@ try {
     const early = looked(s, id, "1");
     withdrawFromRound(s, id, { reason: "Plan changed", by: "agent" });
     refuses("refused", "withdrawn", () => sendAnswers(s, id, early));
+    assert.throws(() => sendAnswers(s, id, early), /The round was withdrawn, so nothing can be discussed any more, and nothing was sent\./);
     refuses("refused", "withdrawn", () => typed(s, id, "1", { discuss: true }));
     assert.deepEqual(q(getRound(s, id), "1").answer!.choices, ["A"]);
     typed(s, id, "1", { choices: ["B"] });
@@ -286,6 +304,13 @@ try {
     kept("1", "2", "3", "4");
     undoRecommendations(s, id);
     kept("1", "2", "3", "4");
+    typed(s, id, "2", { discuss: true });
+    const bare = read(), { discuss: _discuss, ...rest } = bare.drafts["2"] as { discuss?: boolean };
+    writeFileSync(file, JSON.stringify({ ...bare, drafts: { ...bare.drafts, 2: rest } }));
+    assert.deepEqual(takeRecommendations(s, id), ["2"]);
+    undoRecommendations(s, id);
+    kept("1", "2", "3", "4");
+    assert.equal(holdsAnswer(readDrafts(s, id)["2"]!), false, "undone, and without a note only the later field is left");
     sendAnswers(s, id, looked(s, id, "3", "4"));
     kept("1", "2", "3");
     typed(s, id, "1", {});
