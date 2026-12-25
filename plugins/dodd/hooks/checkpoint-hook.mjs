@@ -22,22 +22,11 @@ import { CHECKPOINT_INSTRUCTION, writeCheckpoint } from "../../../packages/lesso
 import { checkpointFile } from "../../../packages/lessons/src/session-home.mjs";
 import { findWorkspace } from "../../../packages/lessons/src/store.mjs";
 import fs from "node:fs";
+import { readStdin } from "./hook-input.mjs";
 import path from "node:path";
 
 // Never hold up the harness: whatever is still running after 3 s is abandoned.
 setTimeout(() => process.exit(0), 3000).unref();
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = "";
-    const done = () => resolve(data);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => (data += c));
-    process.stdin.on("end", done);
-    process.stdin.on("error", done);
-    setTimeout(done, 2000).unref();
-  }).finally(() => process.stdin.destroy());
-}
 
 const off = () => process.env.DODD_CHECKPOINT === "0" || process.env.DODD_LESSONS === "0" || process.env.DODD_LESSONS_STOP === "0";
 const harness = () => process.env.DODD_HARNESS || "claude-code";
