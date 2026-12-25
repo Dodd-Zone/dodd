@@ -7,6 +7,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { isMachinePath, readMachineRegistry, readProjectDocuments, writeMachineRegistry, type MachineRegistry } from "@dodd/core-lib/project-identity";
+import { createProjectContextService } from "@dodd/project-context";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { isNetworkOrDevicePath } from "@/lib/data/fs-browse";
 import { invalid, ProjectSettingsError } from "@/lib/project-settings-form";
@@ -15,6 +16,8 @@ import { invalid, ProjectSettingsError } from "@/lib/project-settings-form";
 export interface FolderChange { revision: string | null; repo: string | null; add: string | null; remove: string | null }
 
 const MAX_FOLDERS = 100;
+/** The longest path the registry holds. */
+const MAX_PATH = 1000;
 const changed = () => new ProjectSettingsError(409, "The settings of this computer changed since this page was read. Reload it.", undefined, "changed");
 const refuse = (message: string) => invalid([{ field: "folder", message }]);
 
@@ -32,6 +35,8 @@ export function readFolderChange(body: unknown): FolderChange {
 /** A typed folder as the whole path of a folder that is there, on this computer. */
 function folderAt(typed: string): string {
   const text = typed.trim().replace(/^"([^"]*)"$/, "$1");
+  if (/[\r\n\u0085\u2028\u2029]/.test(text)) throw refuse("A path with a line break in it can't be set.");
+  if (text.length > MAX_PATH) throw refuse(`A path longer than ${MAX_PATH} characters can't be set.`);
   if (isNetworkOrDevicePath(text)) throw refuse("A folder on a network share or a device path can't be set.");
   if (!isMachinePath(text)) throw refuse("Write the whole path of a folder on this computer.");
   let there = false;
@@ -49,6 +54,42 @@ const same = (a: string, b: string) => {
   return fold(a) === fold(b);
 };
 
+/** The folder behind a path, as the lookup by path compares it; null when it isn't there. */
+function behind(dir: string): string | null {
+  try {
+    const real = fs.realpathSync.native(dir);
+    return process.platform === "win32" ? real.toLowerCase() : real;
+  } catch {
+    return null;
+  }
+}
+const within = (outer: string, inner: string) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+
+/**
+ * A path in a folder of two projects, or of two repositories, finds neither. So a new folder is refused when it is the
+ * folder of another project, lies inside one or lies around one, and when another repository of this project has
+ * exactly it. A repository inside another one's folder of the same project stays as it was.
+ */
+function free(key: string, repo: string | null, folder: string): void {
+  let roots: ReturnType<ReturnType<typeof createProjectContextService>["localRoots"]>;
+  try {
+    roots = createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).localRoots();
+  } catch {
+    throw refuse("The folders of the other projects can't be read now, so nothing was saved.");
+  }
+  const mine = behind(folder)!;
+  for (const other of roots) {
+    const theirs = behind(other.dir);
+    if (!theirs) continue;
+    if (other.key === key) {
+      if (repo !== null && other.repoId && other.repoId !== repo && theirs === mine) throw refuse(`The repository ${other.repoId} has this folder already. Each repository needs its own.`);
+      continue;
+    }
+    const how = theirs === mine ? "is a folder of" : within(theirs, mine) ? "lies inside a folder of" : within(mine, theirs) ? "has inside it a folder of" : null;
+    if (how) throw refuse(`This folder ${how} the project ${other.name} (${other.key}). A session there could belong to either, so nothing was saved.`);
+  }
+}
+
 export function setProjectFolder(key: string, change: FolderChange): void {
   const record = readProjectDocuments(WORKSPACE_ROOT, () => {}).canonical.find(({ manifest }) => manifest.key === key);
   if (!record) throw new ProjectSettingsError(404, `No project ${key} with a file of its own.`);
@@ -65,13 +106,17 @@ export function setProjectFolder(key: string, change: FolderChange): void {
   const project = (projects[key] ??= {});
   const repo = change.repo;
   const folder = change.add === null ? null : folderAt(change.add);
+  if (folder !== null) free(key, repo, folder);
   if (repo !== null) {
-    const binding = ((project.repos ??= {})[repo] ??= {});
+    // An id such as "constructor" is a name of every object: only what the file itself holds counts.
+    const repos = (project.repos ??= {});
+    if (!Object.hasOwn(repos, repo)) repos[repo] = {};
+    const binding = repos[repo]!;
     if (folder !== null) binding.base = folder;
     else if (binding.base !== undefined && same(binding.base, change.remove!)) delete binding.base;
     else throw changed();
-    if (!Object.keys(binding).length) delete project.repos[repo];
-    if (!Object.keys(project.repos).length) delete project.repos;
+    if (!Object.keys(binding).length) delete repos[repo];
+    if (!Object.keys(repos).length) delete project.repos;
   } else {
     const dirs = project.dirs ?? [];
     if (folder !== null) {
@@ -91,7 +136,7 @@ export function setProjectFolder(key: string, change: FolderChange): void {
   const before = snapshot.registry.projects?.[key];
   const after = registry.projects?.[key];
   const value = repo !== null
-    ? !after?.repos ? (after ? { repos: null } : null) : !after.repos[repo] ? { repos: { [repo]: null } } : { repos: { [repo]: { base: after.repos[repo]!.base ?? null } } }
+    ? !after?.repos ? (after ? { repos: null } : null) : !Object.hasOwn(after.repos, repo) ? { repos: { [repo]: null } } : { repos: { [repo]: { base: after.repos[repo]!.base ?? null } } }
     : after ? { dirs: after.dirs ?? null } : null;
   const patch = !registry.projects ? { projects: null } : value === null && !before ? null : { projects: { [key]: value } };
   if (!patch) return;

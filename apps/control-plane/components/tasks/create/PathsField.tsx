@@ -7,7 +7,12 @@ import { Button, Field, PathPicker } from "@dodd/ui";
 import { whyNot } from "@/components/page/away";
 import { listFolder, type FsListing } from "@/lib/tasks-client";
 
-export function PathsField({ label, help, error, foldersOnly, value, onChange }: { label: string; help?: string; error?: string; foldersOnly?: boolean; value: readonly string[]; onChange: (paths: string[]) => void }) {
+export function PathsField({ label, help, error, foldersOnly, value, draft, onDrop, onChange }: {
+  label: string; help?: string; error?: string; foldersOnly?: boolean; value: readonly string[];
+  /** A path that was chosen and not saved: it stays in the field. `onDrop`: the field was emptied. */
+  draft?: string; onDrop?: () => void;
+  onChange: (paths: string[]) => void;
+}) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [failed, setFailed] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
@@ -27,8 +32,8 @@ export function PathsField({ label, help, error, foldersOnly, value, onChange }:
     <div className="dodd-paths-field">
       <Field label={label} help={help} error={error}>
         <PathPicker
-          ref={picker} value="" foldersOnly={foldersOnly} listing={listing} browseError={failed} onBrowse={(folder) => void browse(folder)}
-          onValueChange={(path) => { if (path && !value.includes(path)) onChange([...value, path]); }}
+          ref={picker} value={draft ?? ""} foldersOnly={foldersOnly} listing={listing} browseError={failed} onBrowse={(folder) => void browse(folder)}
+          onValueChange={(path) => { if (!path) onDrop?.(); else if (!value.includes(path)) onChange([...value, path]); }}
         />
       </Field>
       {value.length ? (

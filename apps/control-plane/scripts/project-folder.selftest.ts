@@ -10,7 +10,8 @@ import path from "node:path";
 
 const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-folder-")));
 const workspace = path.join(temp, "ws"), clone = path.join(temp, "clone"), other = path.join(temp, "other");
-for (const dir of [workspace, clone, other]) fs.mkdirSync(dir, { recursive: true });
+const inner = path.join(clone, "inner"), second = path.join(temp, "second");
+for (const dir of [workspace, clone, other, inner, second]) fs.mkdirSync(dir, { recursive: true });
 Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
 for (const key of ["DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_WORKSPACE", "DODD_STAGING"]) delete process.env[key];
 
@@ -30,7 +31,7 @@ let passed = 0;
 const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`  ok  ${name}`); };
 
 async function main() {
-  put("content/projects/atlas/project.yaml", "version: 1\nkey: ATL\nname: Atlas\nrepos:\n  - id: app\n    remote: sample/app\n");
+  put("content/projects/atlas/project.yaml", "version: 1\nkey: ATL\nname: Atlas\nrepos:\n  - id: app\n    remote: sample/app\n  - id: web\n    remote: sample/web\n  - id: constructor\n    remote: sample/odd\n");
   put("content/projects/bare/project.yaml", "version: 1\nkey: BARE\nname: Bare\n");
   const { PATCH } = await import("../app/api/projects/[key]/settings/route");
   const { loadProjectSettings } = await import("../lib/data/project-settings-form");
@@ -92,6 +93,50 @@ async function main() {
     assert.equal((await send("ATL", { revision: revision(), repo: "app", add: null, remove: clone })).status, 200);
     assert.doesNotMatch(machine(), /ATL|projects/);
     assert.equal(found(clone), "project_unknown");
+  });
+
+  /** A change that must be refused with a sentence, the file staying as it is. */
+  const refused = async (key: string, repo: string | null, add: string, words: RegExp) => {
+    const before = fs.existsSync(at(MACHINE)) ? machine() : null;
+    const answer = await send(key, { revision: revision(), repo, add, remove: null });
+    assert.equal(answer.status, 422, `${key} ${add}: ${JSON.stringify(answer.body)}`);
+    assert.match(answer.body.error!, words);
+    assert.equal(fs.existsSync(at(MACHINE)) ? machine() : null, before);
+  };
+  const saved = async (key: string, repo: string | null, add: string) => {
+    const answer = await send(key, { revision: revision(), repo, add, remove: null });
+    assert.equal(answer.status, 200, `${key} ${add}: ${JSON.stringify(answer.body)}`);
+  };
+
+  await check("the folder of another project is refused, and one inside or around it", async () => {
+    await saved("ATL", "app", clone);
+    await refused("BARE", null, clone, /is a folder of the project Atlas \(ATL\)/);
+    await refused("BARE", null, inner, /lies inside a folder of the project Atlas/);
+    await refused("BARE", null, temp, /has inside it a folder of the project/);
+    const link = path.join(temp, "link");
+    fs.symlinkSync(clone, link, "junction");
+    await refused("BARE", null, link, /is a folder of the project Atlas/);
+    await saved("BARE", null, other);
+    await refused("ATL", "web", other, /is a folder of the project Bare/);
+  });
+
+  await check("two repositories of a project can't have one folder, a folder inside another one's stays possible", async () => {
+    await refused("ATL", "web", clone, /The repository app has this folder already/);
+    await saved("ATL", "web", inner);
+    await saved("ATL", "web", second);
+  });
+
+  await check("a path with a line break or too long is answered with a sentence about the path", async () => {
+    await refused("ATL", "app", `${clone}\nmore`, /line break/);
+    await refused("ATL", "app", path.join(temp, "x".repeat(1100)), /longer than 1000 characters/);
+  });
+
+  await check("a repository called constructor gets its folder like any other", async () => {
+    const odd = path.join(temp, "odd");
+    fs.mkdirSync(odd);
+    await saved("ATL", "constructor", odd);
+    assert.match(machine(), /constructor:/);
+    assert.equal(found(odd), "ATL");
   });
 
   console.log(`project folder: ${passed} checks passed`);

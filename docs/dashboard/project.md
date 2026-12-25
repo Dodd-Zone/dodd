@@ -168,7 +168,11 @@ Only the dashboard page's own request may write.
 project also gives `local`: `revision` of `.dodd/machine.yaml` and `dirs`, the folders bound to the project as a whole (absent while
 the file can't be read). The request is `{ revision, repo, add, remove }`: `repo` is an id of `repos`, or `null` for `dirs`. `add`
 is a whole path of an existing folder, not on a network share. One change is one patch: the other lines of the file keep their
-bytes. A changed file is 409 `reason: "changed"`, and nothing is written. Only the dashboard page's own request may write. In
+bytes. A changed file is 409 `reason: "changed"`, and nothing is written. A path in a folder of two projects finds neither, so a
+folder that is another project's, lies inside one or lies around one (compared by real path) is refused with that project's name, and so
+is a folder that another repository of the same project has; a repository inside another one's folder of the same project is allowed.
+A folder that can't be set is 422 with a sentence, and on the page the chosen path stays in its field with **Retry**. While
+`.dodd/machine.yaml` can't be read, the section says so and offers no field. Only the dashboard page's own request may write. In
 Claude Code and Antigravity the lessons hook also blocks an agent's tool call that writes the file. A process that forges the
 browser headers, and a Codex session's direct write, are accepted gaps, as for the pack switch
 ([modules-and-packs.md](../modules-and-packs.md)).
