@@ -45,12 +45,12 @@ export function relinkDocuments(
       const shown = label ?? (idForms.has(key) ? "" : `|${target.trim()}`);
       return `[[${newBase}${shown}]]`;
     });
-    next = next.replace(/(\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (whole, open: string, link: string, title = "") => {
+    next = next.replace(/(\]\()([^)\s#]+)(#[^)\s]*)?(\s+"[^"]*")?\)/g, (whole, open: string, link: string, heading = "", title = "") => {
       const norm = (p: string) => path.posix.normalize(p.replace(/^\.\//, ""));
       const abs = link.startsWith("/") ? norm(link.slice(1)) : norm(dir === "." ? link : `${dir}/${link}`);
       if (norm(link) !== move.oldId && abs !== move.oldId) return whole;
       const rel = norm(link) === move.oldId ? move.newId : path.posix.relative(dir, move.newId);
-      return `${open}${rel}${title})`;
+      return `${open}${rel}${heading}${title})`;
     });
     if (next !== raw) {
       readToWrite(file); // one that would lose letters stays, and is named

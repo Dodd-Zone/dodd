@@ -112,7 +112,7 @@ function buildLinkIndex(): LinkIndex {
     }
 
     while ((m = mdLinkRe.exec(body)) !== null) {
-      const link = m[1].trim();
+      const link = m[1].trim().replace(/(?!^)#.*$/, ""); // a link to a heading is one to the document
       if (!link || /^https?:|^mailto:|^#/.test(link)) continue;
       const candidates = [link];
       const dir = path.posix.dirname(it.id);
