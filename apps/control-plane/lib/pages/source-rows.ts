@@ -92,8 +92,11 @@ export function sourceRows({ id: source, table }: { id: string; table?: Dashboar
     // A link of a row stands in its record too, where the keys reach it: in the row it is no stop of its own. So does the whole value of a cell
     // that shows a short one: its tooltip needs a mouse.
     const missing = (at: number) => !item?.detail || (at !== first && !drawn.includes(at)) || item.cells[at]!.some((c) => (c.href && !linked.has(c.href)) || (c.title && c.title !== c.text && !said.has(c.title)));
+    // Of a column without room only what the detail doesn't say under the same name, or as the same link.
+    const names = (label: string) => (item?.detail?.facts ?? []).filter((f) => f.label.trim().toLowerCase() === label.trim().toLowerCase()).flatMap((f) => f.cells.flatMap((c) => [c.text, c.title]));
+    const twice = (header: string, c: DashboardCell) => (c.href ? linked.has(c.href) : names(header).includes(c.title || c.text));
     const facts = columns.flatMap((c, at) => {
-      const cells = item?.cells[at] ?? [];
+      const cells = (item?.cells[at] ?? []).filter((cell) => at === first || drawn.includes(at) || !twice(c.header, cell));
       return cells.length && missing(at) && (at !== first || cells.length > 1 || name?.href || name?.title) ? [{ label: c.header || "Also", cells: cells.flatMap(whole) }] : [];
     });
     return {

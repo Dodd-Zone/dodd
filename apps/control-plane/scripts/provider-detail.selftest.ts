@@ -193,6 +193,8 @@ check("page of sources: one that was never read is no empty one, and its number 
     [{ rows: [], cached: false, unfetched: true, hint }, yet, wait], [{ rows: [], cached: false, unfetched: true, hint, producer }, yet, run],
     [{ rows: [], cached: false, unfetched: true, hint, producer: { ...producer, enabled: false } }, yet, "Turn the job fixture-fetch on under System &gt; Jobs and run it, then retry"],
     [{ rows: [], cached: false, unfetched: true, hint, producer, fetchStatus: { state: "off", at, reason: "MAIL_KEY is not set" } }, yet, "Give its fetcher what it lacks, then retry"],
+    ...[undefined, producer, { ...producer, enabled: false }].map((p) => [{ rows: [], cached: false, shut: true, error: "The cache file, or a folder it is in, can't be opened.", producer: p, fetchStatus: failed }, cant, "Allow Dodd to open its cache file and the folder it is in, then retry"] as const),
+    [{ rows: [], cached: false, unfetched: true, hint, producer: { ...producer, enabled: false, managedBy: null, missing: true } }, yet, "Its job fixture-fetch is not installed here: look for the pack that has it under System &gt; Versions, then retry"],
     [{ rows: [], cached: false, fetchStatus: failed }, cant, wait],
     [{ rows: [], cached: true, fetchedAt: at, producer, fetchStatus: failed }, cant, run],
     ...["Dashboard table is missing a source row.", "This source's dashboard provider is unavailable.", "This cached source's dashboard presenter is unavailable.", "This cached source did not supply a dashboard table."]
@@ -270,6 +272,12 @@ check("columns: one that says the same of every record is left out, and what has
   const both = rowsOf([{ tab: { id: "a", table: uneven((at) => at < 5) }, rows }, { tab: { id: "b", table: uneven((at) => at >= 5) }, rows }]);
   assert.ok(both.widths.length && both.widths.reduce((sum, w) => sum + w, 0) <= 720, `together ${both.widths}`);
   for (const r of both.rows) assert.equal(r.cells.length + r.detail.facts!.length, 6 + 2, `${r.id}: none is lost`);
+  // What the source's own detail says already is not added to it. The same text under another name is another fact.
+  const own = (facts: object[]) => rowsOf([{ tab: { id: "fixture", table: { ...broad, items: { ...broad.items, alpha: { ...broad.items.alpha!, detail: { title: "alpha", facts } } } } as DashboardTable }, rows }]).rows.find((r) => r.title === "alpha")!;
+  const last = { label: "C8", cells: broad.items.alpha!.cells.at(-1)! };
+  assert.equal(own([]).detail.facts!.filter((f) => f.label === "C8").length, 1);
+  assert.equal(own([last]).detail.facts!.filter((f) => f.label === "C8").length, 1, "once");
+  assert.deepEqual(own([{ ...last, label: "Other" }]).detail.facts!.map((f) => f.label).filter((l) => l === "C8" || l === "Other"), ["Other", "C8"]);
   // A tooltip that only repeats its text is no second value.
   const same = sourceRows({ id: "fixture", table: { ...two, items: { ...two.items, alpha: { ...two.items.alpha!, cells: [[{ text: "alpha" }], [{ text: "3d", kind: "age", title: "3d" }]] } } } as DashboardTable }, rows).find((r) => r.title === "alpha")!;
   assert.deepEqual(same.detail.facts!.flatMap((f) => f.cells.map((c) => c.text)), ["3d"]);

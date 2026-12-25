@@ -8,11 +8,14 @@ import { describeFreshness } from "@/lib/format/freshness";
 
 /** What can be done about a source that is not read as it should be. Null: nothing but to wait. */
 function todoOf(src: SourceResult | undefined): string | null {
+  // Neither a job nor waiting gives a right back.
+  if (src?.shut) return "Allow Dodd to open its cache file and the folder it is in";
   // The pack's own code or table is refused (lib/dashboard-provider.ts, lib/dashboard-table.ts, lib/data/inbound.ts): no fetch repairs that.
   if (/\bdashboard (provider|presenter|table)\b/i.test(src?.error ?? "")) return "Look for a newer version of its pack under System > Versions";
   if (src?.fetchStatus?.state === "off") return "Give its fetcher what it lacks";
   const p = src?.producer;
-  if (!p || p.missing) return null;
+  if (!p) return null;
+  if (p.missing) return `Its job ${p.job} is not installed here: look for the pack that has it under System > Versions`;
   return p.managedBy === "jobs" && !p.enabled ? `Turn the job ${p.job} on under System > Jobs and run it` : `Run the job ${p.job} under System > Jobs`;
 }
 

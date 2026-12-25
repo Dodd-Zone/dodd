@@ -153,6 +153,7 @@ test("no folder of this PC stands in what a source says", async (t) => {
   try {
     const [letters] = (await loadPackPage("fx-mail", "letters")).sources;
     assert.match(letters!.error ?? "", /EACCES/);
+    assert.match(letters!.todo ?? "", /^Allow Dodd to open its cache file/);
     assert.ok(!letters!.error!.includes(ws), letters!.error!);
   } finally {
     fs.chmodSync(file, 0o600);
@@ -167,7 +168,7 @@ test("a cache in a folder that is closed is not one that was never fetched", asy
     assert.deepEqual([(await letters()).unfetched, (await letters()).failed], [true, true], "no folder: nothing was fetched yet");
     fs.writeFileSync(cache, "a file where the folder belongs");
     const shut = await letters();
-    assert.deepEqual([shut.unfetched, shut.failed, shut.error], [false, true, "The cache file, or a folder it is in, can't be opened."]);
+    assert.deepEqual([shut.unfetched, shut.failed, shut.error, shut.todo], [false, true, "The cache file, or a folder it is in, can't be opened.", "Allow Dodd to open its cache file and the folder it is in"]);
   } finally {
     fs.rmSync(cache, { force: true });
     fs.renameSync(aside, cache);

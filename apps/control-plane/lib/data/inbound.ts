@@ -30,7 +30,7 @@ import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract"
 import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { closed, contributions } from "@/lib/data/contributions";
-import { messageOf } from "@/lib/data/read-error";
+import { codeOf, messageOf } from "@/lib/data/read-error";
 import { bare, withoutFolders } from "@/lib/data/version-sources";
 import { getJobsService, jobsWithState } from "@/lib/jobs";
 import { isArchived, isReturned, readArchive, type ArchiveStore } from "@/lib/data/inbound-archive";
@@ -106,6 +106,8 @@ export interface SourceResult {
   hint?: string;
   /** Its cache was never written. */
   unfetched?: true;
+  /** Its cache, or a folder the cache is in, may not be opened. */
+  shut?: true;
   summary?: unknown;
   producer?: SourceProducer;
   /** Rows hidden because they are archived (see lib/data/inbound-archive.ts). */
@@ -132,7 +134,7 @@ function cachePath(src: InboundSource): string {
 
 function noCache(src: InboundSource, fp: string): SourceResult {
   // Windows and Linux say "not there" of a file in a folder that is closed to us.
-  if (closed(fp)) return { rows: [], cached: false, error: "The cache file, or a folder it is in, can't be opened." };
+  if (closed(fp)) return { rows: [], cached: false, shut: true, error: "The cache file, or a folder it is in, can't be opened." };
   const run = src.producer ? ` Run the ${src.producer} job (System, Jobs, Run now).` : "";
   return {
     rows: [],
@@ -184,7 +186,7 @@ function readRowsFile(src: InboundSource): SourceResult {
   } catch (err) {
     const error = err instanceof SyntaxError ? "The cache file is not valid JSON." : bare((err as Error).message);
     log.warn("cache read failed", { source, error });
-    return { rows: [], cached: false, error };
+    return { rows: [], cached: false, error, ...(["EACCES", "EPERM"].includes(codeOf(err) ?? "") && { shut: true }) };
   }
 }
 
