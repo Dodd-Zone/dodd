@@ -346,6 +346,35 @@ try {
   r = cli([], { EVENT: 'pull_request' });
   check('CLI, a PR without SHAs is a usage error', r.status === 2, r);
 
+  // The whole pull request counts, not its last push: red code followed by a commit of text must never run nothing and be green.
+  const here = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const chooses = (from, to) => cli([], { EVENT: 'pull_request', BASE: from, HEAD: to });
+  const migration = (r) => r.status === 0 && /groups=scripts dashboard\ncode=true/.test(r.file);
+  git('checkout', '-q', '-b', 'code-then-text', docs);
+  put('migrations/a.mjs', 'red\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'code');
+  const code = git('rev-parse', 'HEAD');
+  put('docs/a.md', 'c\n');
+  git('commit', '-q', '-am', 'text');
+  check('CLI, a commit of text after one of code: the groups of the code', migration(chooses(docs, git('rev-parse', 'HEAD'))), chooses(docs, git('rev-parse', 'HEAD')));
+  // A forced push: another history with the same code, and the base has moved on meanwhile.
+  git('reset', '-q', '--soft', docs);
+  git('commit', '-q', '-m', 'one commit, pushed over the two');
+  const forced = git('rev-parse', 'HEAD');
+  put('docs/a.md', 'd\n');
+  git('commit', '-q', '-am', 'text again');
+  check('CLI, after a forced push: the groups of the code', migration(chooses(docs, git('rev-parse', 'HEAD'))) && git('merge-base', forced, code) === docs);
+  // On top of another pull request's branch: its own change, and all of both once the base is stage.
+  git('checkout', '-q', '-b', 'on-top', code);
+  put('docs/b.md', 'b\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'text on top');
+  const top = git('rev-parse', 'HEAD');
+  check('CLI, a pull request of text on top of a branch with code: nothing against that branch, the groups of the code against stage',
+    chooses(code, top).file === 'groups=none\ncode=false\n' && migration(chooses(docs, top)), [chooses(code, top), chooses(docs, top)]);
+  git('checkout', '-q', here);
+
   // A train landing on stage: stub gh answers the train run (DODD_GH_BIN).
   put('.github/workflows/ci.yml', 'jobs:\n  checks:\n    steps:\n      - run: node ok.mjs\n');
   git('add', '-A');
