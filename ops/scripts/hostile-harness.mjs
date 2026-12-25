@@ -205,7 +205,7 @@ export const CASES = [
       const manifest = mv.out.match(/--rollback "([^"]+)"/)?.[1];
       ctx.expect(!!manifest, 'move did not name a rollback manifest');
       if (manifest) {
-        const rb = ctx.runChecked('move rollback', 'move-content.mjs', ['--rollback', manifest]);
+        const rb = ctx.runChecked('move rollback', 'move-content.mjs', ['--rollback', manifest, '--allow-running']);
         ctx.expect(rb.status === 0, `rollback exited ${rb.status}`);
         ctx.expect(treeHash(path.join(ws, 'content')) === before, 'rollback did not restore the content tree byte for byte');
       }
@@ -289,7 +289,7 @@ export const CASES = [
       const moved = path.join(home, '.claude', 'projects', claudeKey(newWs), 's1.jsonl');
       ctx.expect(fs.existsSync(moved) && JSON.parse(fs.readFileSync(moved, 'utf8').trim()).cwd === newWs, 'the transcript cwd is not the new path, character for character');
       ctx.expect(fs.existsSync(newWs) && fs.readFileSync(path.join(newWs, 'CLAUDE.md'), 'utf8') === `Workspace at ${newWs}\n`, 'a path written in a file inside the moved folder is not the new path, character for character');
-      const rb = ctx.runChecked('move-workspace --rollback', 'move-workspace.mjs', ['--rollback', path.join(ctx.tmp, 'backup', 'manifest.json')]);
+      const rb = ctx.runChecked('move-workspace --rollback', 'move-workspace.mjs', ['--rollback', path.join(ctx.tmp, 'backup', 'manifest.json'), '--allow-running']);
       ctx.expect(rb.status === 0 && fs.existsSync(oldWs) && !fs.existsSync(newWs), `rollback exited ${rb.status} or left the folder at the new path`);
       ctx.expect(fs.existsSync(transcript) && JSON.parse(fs.readFileSync(transcript, 'utf8').trim()).cwd === oldWs, 'rollback did not restore the transcript');
     },

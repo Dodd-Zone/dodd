@@ -13,4 +13,4 @@ summary: "Dodd's guards read more spellings of the same commands, and a very lon
   the advice to save its text in a file first.
 - In Antigravity a commit message and the text of a pull request, issue or release are checked before they go out, as in
   Claude Code and Codex. The repository of the command's own folder counts.
-- The Dodd plugin is version 0.17.8.
+- The Dodd plugin is version 0.17.9.

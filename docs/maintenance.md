@@ -101,7 +101,10 @@ node <core>/ops/scripts/move-content.mjs --ws <workspace> --move "missions/a/ses
 ```
 
 Without `--apply` it only shows the plan. With it, stop the dashboard first; links, tasks and queues are corrected, and
-`--rollback <state>/content-moves/<time>/manifest.json` undoes it. Reports in `ops-runs/` are never rewritten.
+`--rollback <state>/content-moves/<time>/manifest.json` undoes it. Reports in `ops-runs/` are never rewritten. The undo
+also needs a stopped dashboard. A file that you changed since the move is kept beside the one that comes back, as
+`<name>.changed-since-move-<time>` (a very long name is cut). For a move made by an older version, every file that it
+rewrote is kept once. If the folder has moved on since, undo that later move first.
 
 ## Old workspace layouts
 

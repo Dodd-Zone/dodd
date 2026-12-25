@@ -12,6 +12,102 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.66.1 (2026-12-25)
+
+- **Added:** Agent homes on System > Providers — add, name and remove the folders where Claude Code and Codex keep their sessions.
+- **Added:** Agents can start a job and read its log, and create a mission or a roadmap, so you don't have to click for it.
+- **Added:** Dodd comes back after a crash — a background start is restarted up to three times, and dodd status says what really runs.
+- **Added:** Names without values — `dodd setting-names <file>` shows which settings an env, compose, JSON, YAML or TOML file has.
+- **Added:** Update one pack alone — a pack row in Versions and updates has its own Update button, and the core and the other packs stay.
+- **Added:** A project's Settings tab sets where its repositories are on this computer, so a session in such a folder belongs to the project
+- **Added:** An agent can ask several questions at once: one row in Review, answered on one page, looked through and then sent.
+- **Added:** The Roadmaps list and a roadmap's page say when a roadmap stands still.
+- **Added:** After a restart of the computer, your agent says that Dodd is off, and how to start it
+- **Changed:** Forms: Discard goes back to the choice it took back, a second change from elsewhere no longer hides the first, and the smaller words of Tasks and settings say what to do next.
+- **Changed:** The folds you opened or closed in a project report stay so after Reload and Show it.
+- **Changed:** The card of a link in an open Library document, and Refresh on a project's Overview, look and speak like the rest of the dashboard.
+- **Changed:** A pull request runs the tests nearest to its change — the merge queue still runs the whole suite.
+- **Changed:** Agents ask once, when they open a pull request, whether it may merge by itself, and no longer a second time when it is ready
+- **Changed:** Browser tests: one that fails by chance no longer puts a change out of the merge queue
+- **Changed:** README and guides are about a quarter as long and say what Dodd does today: the way that works first, then the special cases.
+- **Changed:** Four slow self-tests take about a quarter to half of the time they took
+- **Changed:** `release.mjs --finish` no longer waits for a third test run of the same content — when the release commit passed on `stage` and in the release pull request, it tags the merge while the run on `main` is still going, and prints where to look at that run. A run on `main` that has failed still stops it.
+- **Changed:** Agents can delete a finished branch — the git guard allows it in a base clone when the branch's work is proven to be in the default branch.
+- **Changed:** One table says what `DODD_LESSONS=0` and `DODD_LESSONS_TOOL=0` turn off, and the hook follows it.
+- **Changed:** The guard's list of reading programs holds only programs that are widely known.
+- **Fixed:** While Dodd isn't answering: a link opens after "Discard changes" however long it takes, and a page on which you have begun a new form stays.
+- **Fixed:** Tasks: comments that an earlier version left behind in the trash when it restored a task are shown on the task again.
+- **Fixed:** Small repairs in the hooks: Dodd's guard judges more calls like their plain form, and it answers long calls sooner.
+- **Fixed:** Notes: the header at the top of a note has a limit for its size, 100,000 characters when written out.
+- **Fixed:** A pack can be added after `npx @dodd-zone/dodd setup` with `dodd packs install <id>`.
+- **Fixed:** Release checks work with a downloaded core — the pack and prod checks before a release no longer skip a folder without .git.
+- **Fixed:** Roadmaps: two programs that change one at the same moment both keep their change, and your comments in its files stay.
+- **Fixed:** A roadmap's "Drifting" warning leads to its steps, and a mission's bar counts a waiting step the same in the list and beside it.
+- **Fixed:** A stop with a damaged background claim stays a stop, and staging refresh refuses at once while a background start of the copy still runs.
+- **Fixed:** Undoing a move inside content/ keeps what you wrote after the move.
+- **Fixed:** A damaged search index is made anew by itself.
+- **Fixed:** Detaching Claude Code or Codex puts your own settings back instead of deleting them.
+- **Fixed:** The setup guide, the README and the agents' guides say what Dodd does today: the first steps on Windows, starting after a restart, the names of commands and pages.
+- **Fixed:** The guard answers a command with a long default value for a variable at once.
+- **Fixed:** Many open tabs no longer block the dashboard — a page that isn't seen gives its connection back, and is read again when you return to it.
+- **Fixed:** Ctrl+C during `dodd update` no longer leaves the dashboard down, and an unfinished update says how to finish it
+- **Fixed:** Scheduled jobs keep their times over a clock change and New Year, and a killed Dodd's job is ended at the next start.
+- **Fixed:** Jobs, Versions and Task settings say what is so and what to do in rare cases: a file in use, a full disk, a tool that can't be read.
+- **Fixed:** The syncs no longer replace a settings file of Claude Code or Codex that they can't read with Dodd's entry alone
+- **Fixed:** A file that isn't saved as UTF-8 keeps its letters — Dodd no longer writes it back with é or ü replaced, and says how to save it instead.
+- **Fixed:** Enter on Save no longer answers a conflict that came in the same moment.
+- **Fixed:** Codex's config.toml stays valid with settings of your own in it, and your status line survives an undo and a move of the core
+- **Fixed:** Changing a task, or renaming, archiving or restoring a note, keeps the labels, numbers and comments you typed into its header.
+- **Fixed:** Words you wrote by hand stay: a line added to a task's file, a note that begins between two lines of ---, and two notes captured at the same moment.
+- **Fixed:** Texts in other scripts than Latin keep their facts and get ids of their own, and long lesson lists no longer push out the session's own lines.
+- **Fixed:** Review names the steps left after a lesson is accepted; the model advisor no longer stops small requests; switching a job on leaves no Missed run
+- **Fixed:** Lessons are saved safely — the monthly review checks project pages, and applying a knowledge update reads the content fewer times.
+- **Fixed:** On Linux, Dodd recognises its own dashboard, and needs no lsof
+- **Fixed:** Ideas and lesson candidates: a full disk no longer leaves a lock behind that stops every later decision.
+- **Fixed:** A job that may run longer than an hour keeps its lock while it runs, and a broken request no longer clears a job's switch or note.
+- **Fixed:** Moving a workspace no longer stops halfway at a Claude settings file that isn't plain JSON.
+- **Fixed:** A workspace move rollback keeps what was written since the move and checks everything before it changes anything.
+- **Fixed:** A new session continues at the right place: it sees the newest next step, also days later, and answers that no session has read yet.
+- **Fixed:** `dodd rollback` and the recovery of an update refuse while the dashboard runs, on whatever port
+- **Fixed:** Session logs and texts no longer disappear without a word: two sessions saving at once, a log with a long header, a field with a wrong name, a note that can't be read.
+- **Fixed:** dodd open and dodd setup say what has the dashboard's port, and how to go on
+- **Fixed:** Inbound stays open when a source fails in an unexpected way, Overview shows every dated step, and a pack's source says what is wrong and what to do
+- **Fixed:** The pack builder accepts a pack that runs its leak scan as a workflow of its own
+- **Fixed:** On Windows, a pack keeps its release's line endings, so `dodd packs lock` can pin it
+- **Fixed:** A pack that brings everything it needs, such as GitHub, installs and updates without pnpm
+- **Fixed:** A typo in `dodd.config.yaml` no longer blocks `dodd stop`, and a full disk no longer ends `dodd update` halfway
+- **Fixed:** An agent can run a PowerShell script of Dodd or of a pack with `-ExecutionPolicy Bypass` again.
+- **Fixed:** A project's missions are counted as its Missions tab lists them, and on a phone the links of working agents are easier to press.
+- **Fixed:** Providers: "Recently read" lines up with the lists above it, and on a phone each line shows its mark beside the name.
+- **Fixed:** Clearer messages for a wrong project.yaml or machine.yaml — with the file and the line of the mistake; and the `ship` skill says how to remove a finished worktree.
+- **Fixed:** A press on Reload of a project report or app is no longer lost while the page reads by itself.
+- **Fixed:** An open project report keeps its place and stays readable when its file changes, goes missing or Dodd isn't answering.
+- **Fixed:** Review no longer says "0 of 0+", finds what only History has, and Inbound names a file or service it can't read without a full path.
+- **Fixed:** Review says where an answer is kept when its task is in the trash or damaged, and one item reads more clearly.
+- **Fixed:** A run log that can't be written no longer makes a job fail and run again.
+- **Fixed:** A scheduled job that fails is tried once more, not at every start of Dodd.
+- **Fixed:** The leak scan names what it could not read instead of calling it clean, and the upgrade sees running processes in any folder.
+- **Fixed:** One stuck or killed run no longer stops all scheduled jobs.
+- **Fixed:** Search finds file names, paths, versions and words with an apostrophe, and a day starts at your midnight.
+- **Fixed:** An open session says which tool calls were refused, and a slow session folder no longer reads as damaged
+- **Fixed:** Settings that can't be used say so: `dodd packs status` names the reason, and a mistake in `project-context.yaml` comes with its place.
+- **Fixed:** Capture, the search, Feedback and the shortcuts list behave in rare moments too: a note that is never answered no longer blocks Capture, and a name with two spaces is found as a whole name.
+- **Fixed:** A stop that was in doubt counts as sure only when no background start of the workspace runs.
+- **Fixed:** Tasks: when a task made from a note, a session or an idea can't be written, the page says why and what to do, without a path of the computer; the form of a task stays while another program writes its file.
+- **Fixed:** Instructions and docs pages match the program again — the dodd:admin, dodd:ship and dodd:run prompts, the pack lock, widget, architecture, jobs and shipping pages, and the workspace template README.
+- **Fixed:** An open title field stays, with the focus, when its record can't be renamed for a moment — what is typed no longer goes to the page's keyboard shortcuts.
+- **Fixed:** Two browser tests no longer fail by chance: a capture saved twice, and a press on a link in a project's report.
+- **Fixed:** A typing error in dodd.config.yaml no longer reads as "no packs installed", and a folder that is busy for a moment no longer costs the link to the release.
+- **Fixed:** Updates and doctor say what to do — a mismatched release folder, two services on one port, a failed git status, Codex settings that no longer fit and a backup beside a running Dodd are named.
+- **Fixed:** Versions says "Up to date" only when it knows — a check that failed, never ran or is older than the installed release says "Not known", with "Check now".
+- **Fixed:** Reports and apps of a project: a progress without a value says "Not known" instead of 0, and a header follows a status that a script sets later.
+- **Security:** The masking of secrets in texts covers more spellings, and every page, report and log uses the same masker
+- **Removed:** Nine routes of the dashboard's API that no page asks — a script of yours that reads one of them gets a 404.
+
+### Upgrade notes
+
+See [`changelog/0.66.1.md`](https://github.com/Dodd-Zone/dodd/blob/v0.66.1/changelog/0.66.1.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.66.0 (2026-12-24)
 
 - **Added:** For people who work on Dodd: named browser tests, with the pictures they take, run on GitHub with one command.
