@@ -8,6 +8,6 @@ const isNote = (err: unknown, id: string) => {
   return ofSystem(err) && (syscall === "open" || syscall === "read") && at.replaceAll("\\", "/").endsWith(`/${id}`);
 };
 
-/** `tasks`: it was to become tasks, not only to be archived. */
-export const noteError = (id: string, err: unknown, tasks = false): string =>
-  isNote(err, id) ? cantRead(id, err) : tasks ? writeError("The task's file", err) : writeError("The note's file", err, "archived");
+/** `what` could not be `done`, unless the note itself could not be read. */
+export const noteError = (id: string, err: unknown, what = "The note's file", done = "archived"): string =>
+  isNote(err, id) ? cantRead(id, err) : writeError(what, err, done);

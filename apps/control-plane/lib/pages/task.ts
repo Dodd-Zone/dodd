@@ -63,7 +63,7 @@ const log = makeLogger("tasks");
 const ID = /^T-\d{4,}$/;
 /** Other programs empty a file before they write it. One that was written so short ago is read again after AGAIN_MS before it is called damaged. */
 const FRESH_MS = 1000, AGAIN_MS = 150;
-const isFresh = (file: string) => { try { return Date.now() - (statOf(file)?.mtimeMs ?? 0) < FRESH_MS; } catch { return false; } };
+const isFresh = (file: string) => { try { return Math.abs(Date.now() - (statOf(file)?.mtimeMs ?? 0)) < FRESH_MS; } catch { return false; } };
 const at = (file: string) => path.join(CONTENT_ROOT, file);
 const NAMES: Record<string, string> = { roadmap: "Roadmaps", presence: "Working agents" };
 

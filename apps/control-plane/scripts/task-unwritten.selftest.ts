@@ -120,12 +120,14 @@ test("a task made from a note, a session or an idea that can't be written says s
   put("dodd.config.yaml", "moduleRoots: []\n");
   put("content/tasks/T-0001-there.md", task(1));
   put("content/inbox/b-note.md", "---\nkind: braindump\n---\nAnother note.\n");
+  put("content/inbox/triaged/2026-12/c-note.md", "---\nkind: braindump\ntriaged: 2026-12-20T08:00:00Z\n---\nAn archived note.\n");
   put(queue, JSON.stringify({ version: 1, seen: {}, backfilled: null, items: ["p-one", "p-two"].map((cid) => ({ cid, status: "pending", draft: { title: "Cache the brief", summary: "It is rebuilt on every call.", layer: "core" }, source: { path: "missions/general/sessions/2026-12-15-fixture/summary.md", date: "2026-12-15" }, mentions: [] })) }));
-  const [triage, archive, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/inbox/archive/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
+  const [triage, archive, restore, track, proposals] = await Promise.all([import("../app/api/inbox/triage/route"), import("../app/api/inbox/archive/route"), import("../app/api/inbox/restore/route"), import("../app/api/sessions/[id]/track/route"), import("../app/api/proposals/route")]);
   const said = async (res: Response) => [res.status, (await res.json()).error];
   const req = (body: unknown) => new Request("http://localhost:38472/api/x", { method: "POST", headers: { host: "localhost:38472", origin: "http://localhost:38472" }, body: JSON.stringify(body) });
   const note = async (body: object) => said(await triage.POST(req({ noteId: "inbox/b-note.md", ...body })));
   const away = async () => said(await archive.POST(req({ noteId: "inbox/b-note.md", reason: "Done" })));
+  const back = async () => said(await restore.POST(req({ id: "inbox/triaged/2026-12/c-note.md" })));
   const from = async (body: object) => said(await track.POST(req(body), { params: Promise.resolve({ id: session }) }));
   const idea = async (action: string, cid = "p-one") => said(await proposals.POST(req({ action, cid, note: "No." })));
   const files = () => ["content/tasks", "content/inbox"].flatMap((dir) => fs.readdirSync(at(dir), { recursive: true }).map(String)).filter((name) => /\.\w+$/.test(name)).sort();
@@ -134,10 +136,10 @@ test("a task made from a note, a session or an idea that can't be written says s
   const inDodd = "now, because Dodd isn't allowed to write there. Check that the folder .dodd and what is in it can be written to, then try again.";
   const why = "now, because Dodd isn't allowed to write there. Check that its folder can be written to, then try again.";
   assert.deepEqual(await refused("EACCES", async () => ({
-    note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }), button: await away(),
+    note: await note({ tasks: [{ title: "New" }] }), archived: await note({ tasks: [], reason: "Done" }), button: await away(), back: await back(),
     session: await from({ action: "create", title: "New" }), linked: await from({ action: "link", taskId: "T-0001" }), idea: await idea("task"),
   })), {
-    note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`], button: [500, `The note's file can't be archived ${why}`],
+    note: [500, `The task's file can't be written ${why}`], archived: [500, `The note's file can't be archived ${why}`], button: [500, `The note's file can't be archived ${why}`], back: [500, `The note's file can't be moved back to the Inbox ${why}`],
     session: [500, `The task's file can't be written ${why}`], linked: [500, `The task's file can't be written ${why}`], idea: [500, `The task's file can't be written ${why}`],
   });
   // What stands in .dodd: the list of ideas, and which sessions are put aside.
@@ -149,14 +151,15 @@ test("a task made from a note, a session or an idea that can't be written says s
   // What can't be read is not called unwritten.
   const { readFileSync } = fs;
   fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...how: []) => {
-    if (/queue\.json$|b-note\.md$/.test(String(file))) throw Object.assign(new Error(`EACCES: permission denied, open '${String(file)}'`), { code: "EACCES", syscall: "open", path: String(file) });
+    if (/queue\.json$|[bc]-note\.md$/.test(String(file))) throw Object.assign(new Error(`EACCES: permission denied, open '${String(file)}'`), { code: "EACCES", syscall: "open", path: String(file) });
     return readFileSync(file, ...how);
   }) as typeof fs.readFileSync;
   syncBuiltinESMExports();
   try {
-    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" }), await away()], [
+    assert.deepEqual([await idea("reject"), await note({ tasks: [{ title: "New" }] }), await note({ tasks: [], reason: "Done" }), await away(), await back()], [
       [500, "The list of ideas can't be read: the system says EACCES. Check .dodd/proposals/queue.json, then try again."],
       ...Array(3).fill([500, "content/inbox/b-note.md can't be read: the system says EACCES. Check the file, then retry."]),
+      [500, "content/inbox/triaged/2026-12/c-note.md can't be read: the system says EACCES. Check the file, then retry."],
     ]);
   } finally {
     fs.readFileSync = readFileSync;

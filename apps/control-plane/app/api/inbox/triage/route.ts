@@ -40,6 +40,6 @@ export async function POST(req: Request) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     log.error("triage failed", { error: (e as Error).message });
-    return NextResponse.json({ error: noteError(body.noteId, e, inputs.length > 0) }, { status: 500 });
+    return NextResponse.json({ error: inputs.length ? noteError(body.noteId, e, "The task's file", "written") : noteError(body.noteId, e) }, { status: 500 });
   }
 }

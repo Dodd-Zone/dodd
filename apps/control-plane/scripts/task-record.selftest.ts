@@ -119,11 +119,14 @@ test("each source that can't be read is named, and only a missing one is empty",
   setTimeout(() => put("content/tasks/T-0001-task.md", whole), 20);
   assert.equal((await reading).task.broken, undefined, "it is read once more before it is called damaged");
   put("content/tasks/T-0001-task.md", "");
-  fs.utimesSync(at("content/tasks/T-0001-task.md"), new Date(Date.now() - 5000), new Date(Date.now() - 5000));
-  const old = load("T-0001");
-  const written = new Promise<void>((done) => setTimeout(() => done(put("content/tasks/T-0001-task.md", whole)), 20));
-  assert.ok((await old).task.broken, "one that has been so for longer costs no wait");
-  await written;
+  for (const [ms, which] of [[-5000, "one that has been so for longer"], [60_000, "one with a date in the future"]] as const) {
+    put("content/tasks/T-0001-task.md", "");
+    fs.utimesSync(at("content/tasks/T-0001-task.md"), new Date(Date.now() + ms), new Date(Date.now() + ms));
+    const old = load("T-0001");
+    const written = new Promise<void>((done) => setTimeout(() => done(put("content/tasks/T-0001-task.md", whole)), 20));
+    assert.ok((await old).task.broken, `${which} costs no wait`);
+    await written;
+  }
   // Kept back by the system is not damaged: there is nothing to repair in the file.
   workspace();
   fs.rmSync(at("content/tasks/T-0001-task.md"));
