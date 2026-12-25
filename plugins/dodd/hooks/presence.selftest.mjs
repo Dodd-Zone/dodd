@@ -174,6 +174,18 @@ try {
   fs.writeFileSync(path.join(stA, "run", "dashboard-owner.json"), JSON.stringify({ port }));
   const both = JSON.stringify(hook(wsA, "session-start", { session_id: S2, cwd: wt, source: "startup" }).out ?? "");
   check("the line stands before the other session's, so it is not the one that falls out when the room is short", both.includes(OFF) && both.indexOf(OFF) < both.indexOf("also on"), both);
+  check("the command names the workspace", JSON.parse(said("lessons-hook.mjs")).hookSpecificOutput.additionalContext.includes(`--ws "${wsO}"`));
+  const record = (fields) => fs.writeFileSync(path.join(run, "dashboard-owner.json"), JSON.stringify({ port, ...fields }));
+  record({ owner: { pid: process.pid } });
+  check("the launcher runs and is still starting: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  record({ workspace: "/somewhere/else" });
+  check("the record of another system (WSL, a shared folder): no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  record({});
+  const other = net.createServer();
+  const otherPort = await new Promise((resolve) => other.listen(0, "127.0.0.1", () => resolve(other.address().port)));
+  fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port: otherPort } } }));
+  check("an old record, and the port of the last status answers: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  await new Promise((resolve) => other.close(resolve));
   fs.rmSync(path.join(run, "dashboard-owner.json"));
   fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port } } }));
   check("after an ordinary shutdown the port comes from the last status", said("lessons-hook.mjs").includes(OFF));
