@@ -251,12 +251,12 @@ try {
   test("concurrent source growth is rejected and consumed bytes stay in the aggregate budget", () => {
     const x = fixture("concurrent-growth");
     const target = path.join(x.root, "content/projects/personal/atlas/README.md");
-    const inode = Number(fs.statSync(target).ino);
+    const inode = fs.statSync(target, { bigint: true }).ino;
     const original = fs.fstatSync;
     let grew = false;
     fs.fstatSync = ((fd: number, options?: any) => {
       const stat = original(fd, options);
-      if (!grew && Number(stat.ino) === inode) { grew = true; fs.appendFileSync(target, "new concurrent content"); }
+      if (!grew && original(fd, { bigint: true }).ino === inode) { grew = true; fs.appendFileSync(target, "new concurrent content"); }
       return stat;
     }) as typeof fs.fstatSync;
     try {
