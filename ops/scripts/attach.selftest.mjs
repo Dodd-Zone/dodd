@@ -16,17 +16,9 @@ import { readTable, resolveWriteTarget, writeFileAtomic } from './lib/codex-toml
 import { buildAgentsMd } from './lib/codex-agents-md.mjs';
 import { runCodexSync } from './codex-sync.mjs';
 import { approveCurrentGroups, approveGroup, currentSetPreview, outDir, pendingGroups } from '../../packages/activation/src/index.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
 const real = ['.claude', '.codex'].map((d) => path.join(os.homedir(), d, d === '.claude' ? 'settings.json' : 'config.toml'));
 const realBefore = real.map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : null));
 

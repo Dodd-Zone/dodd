@@ -11,17 +11,11 @@ import {
 } from "./inbound-contract.mjs";
 import { detectInboundState, packCachePath, packStateFile } from "./inbound-state.mjs";
 import { classifyStatePath } from "./state-layout.mjs";
+import { check, pass, total } from "./selftest-check.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const legacy = JSON.parse(fs.readFileSync(path.join(here, "fixtures", "inbound", "legacy.json"), "utf8"));
 
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${detail}` : ""}`);
-}
 const throws = (fn) => {
   try {
     fn();

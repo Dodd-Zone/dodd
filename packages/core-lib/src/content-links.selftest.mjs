@@ -3,14 +3,7 @@
 // rules didn't change, and linear cost on hostile text.
 
 import { markdownTargets, relativeMarkdownTarget, rewriteMarkdownTargets, wikiLinkTargets } from "./content-links.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 400)})` : ""}`);
-}
+import { check, pass, total } from "./selftest-check.mjs";
 
 // The pattern this module used before the scanner. Where a text has no "(", "'" or "<", nothing changed.
 const FORMER_INLINE = /(\]\()(<?)([^)\s>]+)(>?)((?:\s+"[^"]*")?\))/g;

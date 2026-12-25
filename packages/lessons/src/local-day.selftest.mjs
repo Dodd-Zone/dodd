@@ -14,14 +14,7 @@ import { createBaseline } from "./activation.mjs";
 import { FACTS_VERSION, factsDir } from "./facts.mjs";
 import { readQueue, runIntake } from "./queue.mjs";
 import { loadLessons } from "./store.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-local-day-"));
 const cli = fileURLToPath(new URL("../../../ops/scripts/lessons.mjs", import.meta.url));

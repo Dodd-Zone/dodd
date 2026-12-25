@@ -4,16 +4,7 @@
 //
 //   node ops/scripts/changelog.selftest.mjs
 import { collectUpgradeNotes, cutRelease, freshUnreleased, localDate, pointerBlock, sections, sectionsBetween, shippedChanges, stampRelease, stepsProblem, stepsShapeWarnings, stepsUnfilled, unreleasedAdded, upgradeNotes, upgradeSteps, withPointer } from './lib/changelog.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const LOG = '# Changelog\n\nIntro.\n\n## Unreleased\n\n### Features\n\n- A thing.\n\n### Upgrade notes\n\n1. Do this.\n\n### Fixes\n\n- A fix.\n\n## 0.1.0 (2026-01-01)\n\n- First.\n';
 
