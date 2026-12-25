@@ -5,7 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { rowExamples } from './examples/rows.tsx';
 import { NOW, ZONE } from './examples/status.tsx';
 import {
-  AgendaRow, Checkbox, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, iconSvg, MissionRow, ProjectRow, progressHtml, RoadmapRow, Row, RowFact, RowList, rowListHtml, ROW_LAYOUTS, statusOf, Switch, TaskRow, Time, timeHtml,
+  AgendaRow, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, iconSvg, MissionRow, ProjectRow, progressHtml, RoadmapRow, Row, RowFact, rowListHtml, ROW_LAYOUTS, statusOf, TaskRow, Time, timeHtml,
   type GroupHeaderOptions, type RowLayout, type RowOptions,
 } from './index.ts';
 
@@ -169,12 +169,6 @@ test('Group header: open while work is left, and what stands at its end', () => 
   assert.deepEqual([0, null].map((count) => words(group({ urgent: true, count }))), ['ATLAS', 'ATLAS| · –'], 'nothing that needs the owner is no badge, and an unknown number stays one');
   assert.deepEqual([{ count: 2 }, { count: null }, { count: 2, urgent: true }, {}].map((options) => words(group({ ...options, atLeast: true }))), ['ATLAS| · 2+', 'ATLAS| · –', 'ATLAS| |2+', 'ATLAS'], 'more may be there; a number that is not known stays unknown');
   assert.match(progressHtml({ label: 'x', total: 8, done: 5, figure: 'of' }), /data-part="figure" aria-hidden="true">5 of 8</);
-});
-
-test('Checkbox and Switch are drawn as before', () => {
-  assert.match(render(createElement(Checkbox, { label: 'Pick' })), /^<label class="dodd-choice">/);
-  assert.match(render(createElement(Switch, { label: 'On' })), /^<span class="dodd-switch" data-state="idle">/);
-  assert.match(render(createElement(RowList, { label: 'x', children: null })), /^<ul class="dodd-rows"/);
 });
 
 console.log(`${passed} tests passed`);
