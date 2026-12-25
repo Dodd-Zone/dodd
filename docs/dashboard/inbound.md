@@ -1,6 +1,6 @@
 # Inbound `/inbound`
 
-`/inbound` lists what the installed sources report (frames `0045`, `0047`), a list page of the page kit
+`/inbound` lists what the installed sources report, a list page of the page kit
 (`components/inbound/InboundList.tsx`, `lib/pages/inbound.ts`). The core ships no source: a module adds one
 ([modules-and-packs.md](../modules-and-packs.md), "Inbound identity and actions"), and a source that a pack page lists is on that
 page, not here. With no source at all the page says "No sources are connected yet" and that a pack adds one; a module connects one by declaring it under

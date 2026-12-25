@@ -1,7 +1,7 @@
 # Sessions `/sessions`
 
-The sessions of every agent on this computer in one list, newest first, built with the page kit (frame `0056`,
-`components/sessions/SessionsList.tsx`, `lib/pages/sessions.ts`). The rows come from the same list as `GET /api/sessions/list`.
+The sessions of every agent on this computer in one list, newest first, with
+the page kit (`components/sessions/SessionsList.tsx`, `lib/pages/sessions.ts`). The rows come from the same list as `GET /api/sessions/list`.
 
 **Whose sessions.** The list begins with your own: the ones you started, in Claude Code, Codex or T3 Code. A session that an agent or a
 job started stands only under **Started by**: Agents, or All. An agent started it when its first message says so (T3 Code marks a
