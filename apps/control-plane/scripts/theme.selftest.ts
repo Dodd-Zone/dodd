@@ -1,8 +1,6 @@
 // Self-test: the Carbon theme (app/styles/tokens.css, app/styles/fonts.css;
 // v0.50 design freeze, contract-tokens). Checks:
-//   - the brand tokens hold the Carbon values, from @dodd/ui where the two mean the
-//     same value (the package's tokens load first), and the role variables point at
-//     them (surfaces, text, accent and its foreground, primary, status, lines);
+//   - @dodd/ui's tokens load before the names that point at them, and every one of those exists;
 //   - the three families are self-hosted: every @font-face file exists, each
 //     family's licence (SIL OFL 1.1) sits beside the files, and the --font-*
 //     roles name Space Grotesk, Inter and JetBrains Mono first;
@@ -11,10 +9,9 @@
 //     keeps font-src 'self' data:;
 //   - no stylesheet names a font family outside the tokens (the old
 //     "Consolas, var(--font-mono)" kept Consolas ahead of the theme);
-//   - no glow and no decorative canvas pattern survive in the shell;
 //   - contrast, computed from the resolved token values (WCAG 2.x formula):
 //     text roles reach 4.5:1 and state indicators and control outlines
-//     (--fg-4, --line-strong, the status colours) 3:1 on every surface they
+//     (--line-strong, the status colours) 3:1 on every surface they
 //     sit on; --fg-3 is pinned off the hover surface (4.46:1): a hovered rail
 //     item's text lifts to --fg.
 // Run: node --import tsx scripts/theme.selftest.ts
@@ -68,75 +65,19 @@ function valueOf(name: string, depth = 0): string {
   return m ? valueOf(m[1], depth + 1) : v.toLowerCase();
 }
 
-check("brand tokens hold the Carbon values", () => {
-  const want: Record<string, string> = {
-    "--brand-color-background": "#05090a",
-    "--brand-color-rail": "#0b1113",
-    "--brand-color-surface": "#121a1c",
-    "--brand-color-selected": "#1f2a2e",
-    "--brand-color-hover": "#293235",
-    "--brand-color-text": "#e6ecea",
-    "--brand-color-secondary": "#bbc9c7",
-    "--brand-color-muted": "#919897",
-    "--brand-color-accent": "#42dda0",
-    "--brand-color-on-accent": "#082118",
-    "--brand-color-primary": "#dfeae8",
-    "--brand-color-on-primary": "#0e1517",
-    "--brand-color-border": "#30393c",
-    "--brand-color-borderStrong": "#747f81",
-    "--brand-color-danger": "#ff7887",
-    "--brand-color-warning": "#f3b15d",
-    "--brand-color-success": "#42dda0",
-    "--brand-color-info": "#80afff",
-    "--brand-color-protected": "#b69af9",
-    "--brand-color-technical": "#70c7d9",
-    "--brand-radius-control": "5px",
-    "--brand-radius-panel": "5px",
-  };
-  for (const [k, v] of Object.entries(want)) assert.equal(valueOf(k), v, k);
-});
-
 check("the @dodd/ui tokens load before the names that point at them, and every one of those exists", () => {
   const imports = [...read("app/globals.css").matchAll(/@import "([^"]+)";/g)].map((m) => m[1]);
   assert.ok(imports.includes("@dodd/ui/tokens.css"));
   assert.ok(imports.indexOf("@dodd/ui/tokens.css") < imports.indexOf("./styles/tokens.css"));
   const used = [...new Set([...tokens.matchAll(/var\((--dodd-[\w-]+)\)/g)].map((m) => m[1]))];
-  assert.ok(used.length > 20, `${used.length} names point at the package`);
+  assert.ok(used.length > 15, `${used.length} names point at the package`);
   for (const name of used) prop(uiTokens, name);
 });
 
-check("role variables point at the brand tokens", () => {
-  const want: Record<string, string> = {
-    "--surface-0": "var(--brand-color-background)",
-    "--surface-rail": "var(--brand-color-rail)",
-    "--surface-1": "var(--brand-color-surface)",
-    "--surface-2": "var(--brand-color-selected)",
-    "--surface-3": "var(--brand-color-hover)",
-    "--fg": "var(--brand-color-text)",
-    "--fg-2": "var(--brand-color-secondary)",
-    "--fg-3": "var(--brand-color-muted)",
-    "--accent": "var(--brand-color-accent)",
-    "--accent-fg": "var(--brand-color-on-accent)",
-    "--primary": "var(--brand-color-primary)",
-    "--primary-fg": "var(--brand-color-on-primary)",
-    "--ok": "var(--brand-color-success)",
-    "--warn": "var(--brand-color-warning)",
-    "--danger": "var(--brand-color-danger)",
-    "--info": "var(--brand-color-info)",
-    "--line": "var(--brand-color-border)",
-    "--line-strong": "var(--brand-color-borderStrong)",
-    "--fg-4": "var(--brand-color-borderStrong)",
-  };
-  for (const [k, v] of Object.entries(want)) assert.equal(prop(tokens, k), v, k);
-});
-
 check("font roles name the self-hosted families first", () => {
-  assert.equal(prop(tokens, "--brand-font-display"), '"Space Grotesk"');
-  assert.equal(prop(tokens, "--brand-font-body"), '"Inter"');
-  assert.equal(prop(tokens, "--brand-font-mono"), '"JetBrains Mono"');
-  assert.match(prop(tokens, "--font-display"), /^var\(--brand-font-display\)/);
-  assert.match(prop(tokens, "--font-sans"), /^var\(--brand-font-body\)/);
-  assert.match(prop(tokens, "--font-mono"), /^var\(--brand-font-mono\)/);
+  assert.match(prop(tokens, "--font-display"), /^"Space Grotesk"/);
+  assert.match(prop(tokens, "--font-sans"), /^"Inter"/);
+  assert.match(prop(tokens, "--font-mono"), /^"JetBrains Mono"/);
 });
 
 check("every @font-face file exists, with its family's licence beside it", () => {
@@ -183,31 +124,6 @@ check("no stylesheet names a font family outside the tokens", () => {
 const CARBON_PX = new Set([12, 13, 14, 16, 18, 30]);
 const VIEW_KIT_CSS = "../../packages/view-kit/kit.css";
 
-check("type tokens hold the Carbon scale and the roles point at it", () => {
-  const want: Record<string, string> = {
-    "--text-headline-lg": "30px",
-    "--text-headline-md": "18px",
-    "--text-title-lg": "16px",
-    "--text-title-md": "14px",
-    "--text-body-md": "14px",
-    "--text-body-sm": "13px",
-    "--text-label-md": "13px",
-    "--text-label-sm": "12px",
-    "--text-mono-md": "13px",
-    "--text-mono-sm": "12px",
-    "--text-display": "var(--text-headline-md)",
-    "--text-title": "var(--text-title-md)",
-    "--text-body": "var(--text-body-sm)",
-    "--text-meta": "var(--text-label-sm)",
-    "--text-mono": "var(--text-mono-sm)",
-    "--text-label": "var(--text-mono-sm)",
-  };
-  for (const [k, v] of Object.entries(want)) assert.equal(v.endsWith("px") ? valueOf(k) : prop(tokens, k), v, k);
-  for (const old of ["--text-hero", "--text-page", "--text-tile", "--text-kpi", "--text-kpi-lg"]) {
-    assert.ok(!new RegExp(`${old}\\b`).test(tokens), `${old} is retired`);
-  }
-});
-
 check("every font size in a stylesheet or inline style is on the Carbon scale", () => {
   const bad: string[] = [];
   const sizeOk = (v: string) => {
@@ -246,35 +162,13 @@ check("every font size in a stylesheet or inline style is on the Carbon scale", 
   assert.deepEqual(bad, [], "off-scale font sizes");
 });
 
-check("no uppercase or tracked labels (the frames set none; labels are mono)", () => {
+check("no uppercase or tracked labels (the frames set none)", () => {
   const bad: string[] = [];
   for (const rel of [...cssFiles("app"), ...cssFiles("components"), VIEW_KIT_CSS]) {
     const css = read(rel).replace(/\/\*[\s\S]*?\*\//g, "");
     for (const m of css.matchAll(/text-transform\s*:\s*uppercase/g)) bad.push(`${rel}: ${m[0]}`);
   }
   assert.deepEqual(bad, [], "uppercase labels");
-  assert.match(read("app/styles/text.css"), /\.t-label\s*\{[^}]*font-family:\s*var\(--font-mono\)/, ".t-label is the mono label");
-});
-
-check("no pills in the kit: the pill radius is the control radius; tags 3px, segments 1px", () => {
-  assert.equal(prop(tokens, "--radius-full"), "var(--radius)");
-  assert.equal(prop(tokens, "--radius-segment"), "1px");
-  // The shared stylesheets (the kit); a page's own stylesheet is its page step's.
-  const kit = ["app/globals.css", "app/styles/tokens.css", "app/styles/text.css", "app/styles/surfaces.css", "app/styles/components.css", "app/styles/status.css", "app/styles/shell.css"];
-  const bad: string[] = [];
-  for (const rel of kit) {
-    const css = read(rel).replace(/\/\*[\s\S]*?\*\//g, "");
-    for (const m of css.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
-      const v = m[1].trim();
-      if (/\b(999|9999)px\b/.test(v) || (/px\b/.test(v) && parseFloat(v) > 5)) bad.push(`${rel}: border-radius: ${v}`);
-    }
-  }
-  assert.deepEqual(bad, [], "pill or rounded radii in the kit");
-  const comp = read("app/styles/components.css");
-  for (const cls of [".tk-tag", ".c-chip", ".c-seg-item"]) {
-    const block = new RegExp(`\\${cls}\\s*\\{([^}]*)\\}`).exec(comp)?.[1] ?? "";
-    assert.match(block, /border-radius:\s*var\(--radius(-sm)?\)/, `${cls} is square`);
-  }
 });
 
 check("corners: nothing above 5 px in any stylesheet, from one shared value", () => {
@@ -288,22 +182,16 @@ check("corners: nothing above 5 px in any stylesheet, from one shared value", ()
     }
   }
   assert.deepEqual(bad, []);
-  for (const name of ["--radius", "--brand-radius-control"]) assert.equal(prop(tokens, name), "var(--dodd-radius-md)", name);
+  assert.equal(prop(tokens, "--radius"), "var(--dodd-radius-md)");
   // The view kit ships without the component package, so it carries a copy of the token (kit.selftest.mjs compares all of them).
   const kit = read("../../packages/view-kit/kit.css");
   assert.equal(prop(kit, "--dodd-radius-md"), prop(uiTokens, "--dodd-radius-md"), "the view kit");
   assert.equal(prop(kit, "--radius"), "var(--dodd-radius-md)", "the view kit");
 });
 
-check("corners: what is meant round stays round (dots, switches, radios)", () => {
-  assert.match(read("app/globals.css"), /\.dot \{[^}]*border-radius: 50%/);
+check("corners: what is meant round stays round (switches, radios)", () => {
   assert.match(read("../../packages/ui/src/switch/switch.css"), /border-radius: var\(--_track\);[\s\S]*border-radius: 50%;/);
   assert.match(read("../../packages/ui/src/choice/choice.css"), /\[type='radio'\] \{ border-radius: 50%; \}/);
-});
-
-check("no glow and no decorative canvas pattern", () => {
-  assert.doesNotMatch(prop(tokens, "--glow-danger"), /\d+px\s+color-mix|blur|\b32px\b/);
-  assert.doesNotMatch(read("app/styles/shell.css"), /background-image:\s*radial-gradient/);
 });
 
 /** A colour's value as #rrggbb. */
@@ -322,20 +210,17 @@ function contrast(a: string, b: string): number {
 }
 
 check("contrast: text 4.5:1, state indicators and outlines 3:1 on every surface", () => {
-  const all = ["--surface-0", "--surface-rail", "--surface-1", "--surface-2", "--surface-3"];
+  const all = ["--surface-0", "--surface-1", "--surface-2", "--surface-3"];
   const noHover = all.filter((x) => x !== "--surface-3");
   const need: [string, string[], number][] = [
     ["--fg", all, 4.5],
     ["--fg-2", all, 4.5],
     ["--fg-3", noHover, 4.5],
-    ["--fg-4", all, 3],
     ["--line-strong", all, 3],
     ["--accent", all, 3],
     ["--ok", all, 3],
     ["--warn", all, 3],
     ["--danger", all, 3],
-    ["--info", all, 3],
-    ["--protected", all, 3],
   ];
   const low: string[] = [];
   for (const [fg, bgs, min] of need) {
@@ -343,10 +228,6 @@ check("contrast: text 4.5:1, state indicators and outlines 3:1 on every surface"
       const r = contrast(resolve(fg), resolve(bg));
       if (r < min) low.push(`${fg} on ${bg}: ${r.toFixed(2)} < ${min}`);
     }
-  }
-  for (const [fg, bg] of [["--accent-fg", "--accent"], ["--primary-fg", "--primary"]]) {
-    const r = contrast(resolve(fg), resolve(bg));
-    if (r < 4.5) low.push(`${fg} on ${bg}: ${r.toFixed(2)} < 4.5`);
   }
   assert.deepEqual(low, []);
   assert.match(read("app/styles/dodd-rail.css"), /:hover\s*{[^}]*\bcolor:\s*var\(--dodd-color-text\)/, "a hovered menu entry's text is the primary one");

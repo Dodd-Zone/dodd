@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { scopeHref } from "@dodd/tasks/selectors";
 import { ProjectsList } from "@/components/projects/ProjectsList";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { attentionWords, loadProjectsPage } from "@/lib/pages/projects";
 import { counted } from "@/lib/pages/words";
 import { pageMeta } from "@/lib/page-titles";
@@ -23,7 +23,7 @@ async function Counts() {
 export default function ProjectsPage() {
   return (
     <>
-      <PageHeading title="Projects" sub={<Suspense fallback={"\u00a0"}><Counts /></Suspense>} />
+      <PageTitle title="Projects" sub={<Suspense fallback={"\u00a0"}><Counts /></Suspense>} />
       <ProjectsList view={loadProjectsPage()} />
     </>
   );
