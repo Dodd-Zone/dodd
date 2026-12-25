@@ -26,6 +26,7 @@ import {
   jobPackHeld,
   liveRunJob,
   noteScheduledJobs,
+  runOutcome,
   scheduleRefusal,
   type JobsService,
   type JobsServiceOptions,
@@ -97,14 +98,18 @@ export function createSerialQueue(): { enqueue(task: () => Promise<void>): Promi
 
 /** How often the running daemon re-plans to recover fires it missed.
  *
- *  Bounds a missed fire to this interval instead of "until someone restarts". */
-export const SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+ *  Bounds a missed fire to this interval instead of "until someone restarts". It sees a job's last time only, so it comes as
+ *  often as a job can: node-cron loses nearly all fires of the day after clocks go forward, and all of them while the PC sleeps. */
+export const SWEEP_INTERVAL_MS = 60 * 1000;
 
 /** How often the scheduler compares each job's effective schedule (definition +
  *  dodd.config.yaml override) with what it registered, so a Pulse edit or a
  *  hand edit takes effect without a restart. The file is mtime-cached, so a
  *  check that finds nothing changed costs one stat. */
 export const SCHEDULE_SYNC_MS = 30 * 1000;
+
+/** job -> the fire that found the run lock busy. The sweep tries it each minute; the log says it once. */
+const waiting = new Map<string, string>();
 
 /**
  * Should a periodic sweep re-fire this job's missed period?
@@ -113,10 +118,10 @@ export const SCHEDULE_SYNC_MS = 30 * 1000;
  * whole safety argument for running it on a timer.
  *
  * planRuns says "catchup" whenever the period is not HANDLED, and handled means
- * a `success` or `skipped` run (see store.isHandledForPeriod). That is right at
+ * a `success` or `skipped` run, or two failed ones (see store.isHandledForPeriod). That is right at
  * boot: an ordinary failed run should be retried once, on the next
- * start. It is badly wrong every 15 minutes — a job whose run failed would be
- * retried four times an hour, forever, which for a runner: claude job is real
+ * start. It is badly wrong every minute — a job whose run failed would be
+ * retried at once, forever, which for a runner: claude job is real
  * money on a loop.
  *
  * So the sweep asks a different question: was there ANY run for this period, in
@@ -126,14 +131,17 @@ export const SCHEDULE_SYNC_MS = 30 * 1000;
  *   - a RUNNING run this period -> in flight; re-firing would duplicate it
  *
  * and lets through the only case a sweep exists for: no row at all, because the
- * fire never happened.
- *
+ * fire never happened. One exception: it passed while the job's own scheduled run
+ * went on. A job slower than its interval would else run without a pause; its next
+ * time comes anyway. (A killed run ends in the history only at the next start.)
  */
 export function sweepShouldFire(
-  store: Pick<JobsService["store"], "isAttemptedForPeriod">,
+  store: Pick<JobsService["store"], "isAttemptedForPeriod" | "getLastRun">,
   jobName: string,
   prevFireIso: string,
 ): boolean {
+  const last = store.getLastRun(jobName), fire = Date.parse(prevFireIso);
+  if (last?.scheduledAt && last.endedAt && runOutcome(last) !== "interrupted" && Date.parse(last.startedAt) < fire && fire <= Date.parse(last.endedAt)) return false;
   return !store.isAttemptedForPeriod(jobName, prevFireIso);
 }
 
@@ -201,12 +209,17 @@ export async function runOne(
   // Use the scheduled date so even a catch-up days later judges the right week.
   if (shouldSkipWeek(cfg, fireDate)) {
     try {
-      svc.store.recordSkip({ jobName: name, trigger, at: fireDate.toISOString(), scheduledAt, reason: "biweekly off-week (ISO week parity)" });
+      svc.store.recordSkip({ jobName: name, trigger, at: fireDate.toISOString(), scheduledAt, reason: "biweekly off-week" });
       svc.store.setNextDue(name, nextFireIso(cfg));
     } catch (e) {
       log(`${name}: skip-record error ${(e as Error).message}`);
     }
     log(`${name}: skipped (biweekly off-week)`);
+    return;
+  }
+  // A second scheduler on this workspace (`jobs start` beside the dashboard) had this fire too and was first.
+  if (trigger === "cron" && scheduledAt && svc.store.isAttemptedForPeriod(name, scheduledAt)) {
+    log(`${name}: not run, the fire at ${scheduledAt} was already taken`);
     return;
   }
   let res;
@@ -230,7 +243,8 @@ export async function runOne(
   }
   if (res === null) {
     // cross-process busy: do NOT advance next_due, so catch-up can retry.
-    log(`${name}: busy (lock held by another process), not run`);
+    if (!scheduledAt || waiting.get(name) !== scheduledAt) log(`${name}: busy (lock held by another process), not run`);
+    if (scheduledAt) waiting.set(name, scheduledAt);
     return;
   }
   const note = res.error ?? res.warning;
@@ -404,6 +418,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
       logFile = null; // stdout only; still better than refusing to boot
     }
 
+    waiting.clear();
     log(`boot: pid ${process.pid}, ${svc.jobs.length} definition(s) discovered`);
     for (const e of svc.errors) {
       const { job, words } = describe(e);
@@ -583,8 +598,8 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         if (inFlight.has(p.job)) continue;
         if (!sweepShouldFire(svc.store, p.job, p.prevFire)) continue;
         // Quiet unless it actually recovers something — a sweep that logged every
-        // 15 minutes would bury the one line that matters.
-        log(`sweep: recovering missed ${p.reason} ${p.job} (fire ${p.prevFire})`);
+        // minute would bury the one line that matters.
+        if (waiting.get(p.job) !== p.prevFire) log(`sweep: recovering missed ${p.reason} ${p.job} (fire ${p.prevFire})`);
         enqueueRun(p.job, "catchup", new Date(p.prevFire));
       }
     }, SWEEP_INTERVAL_MS);

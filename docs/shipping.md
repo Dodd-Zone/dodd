@@ -323,13 +323,15 @@ node ops/scripts/fetch-release.mjs --org <org> [--tag v<version>] [--from <folde
 | commit | stopped | Switches the links and the pack lock, runs migrations, checks. Any failure undoes all of it |
 | finalize | runs | Saves the result and removes releases nothing uses |
 
-If the new dashboard does not start in time, the update goes back by itself. Don't press Ctrl+C in a terminal
-where an update runs: the dashboard can stay off. After that, a crash or a power cut the next update says `txn-pending`. Run `dodd stop` first, since recovery
-does not stop a running dashboard. (Only when the new version already runs and is good, leave it running: recovery then keeps the update, else it goes back.) Then, in the core's folder (`<org>/dodd-core`):
+If the new dashboard does not start in time, the update goes back by itself. Ctrl+C or a closed terminal ends it in order:
+before the switch nothing was stopped, after it the version before comes back and its dashboard starts. (On Windows the running step ends first.)
+
+After a crash or a power cut the next update says `txn-pending` and prints the command that finishes it. `dodd doctor` prints it too, and it works from
+any folder. Run `dodd stop` first: recovery refuses while the dashboard runs, and names its port. (Only when the new version already runs and is good, leave it running: recovery then keeps the update.)
 
 ```sh
-node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
-node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
+node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace> --yes    # does it
 ```
 
 If you changed a file in between, it stops and shows it; `--keep-changes` keeps yours. If the core's link is gone, run `recover.cmd` or `recover.sh`

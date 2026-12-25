@@ -79,7 +79,7 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | `display` | `name`, `label`, `color`; optional `summary` (one sentence, at most 200 characters), `category` and `group` (at most 40) |
 | `frequency`, `time`, `day_of_week` | `hourly` (with a `time` of `:MM`), `daily` or `weekly`. For everything else write `cron`, which goes before them |
 | `timezone` | A name such as `Europe/London`. Write the time you mean there |
-| `runIsoWeeks` | `even` or `odd`: every second week |
+| `runIsoWeeks` | `even` or `odd`: every second week. In 2026 these are the calendar's week numbers; from there it is counted on, also over New Year |
 | `graceMin` | When it counts as late (30) |
 | `timeoutMin` | When it is ended (20) |
 | `output` or `outputs` | One of them is required. `output`: the report's path from the workspace's top, with `YYYY-MM` and `YYYY-MM-DD` for the day. `outputs`: a list of the files it writes |
@@ -125,28 +125,31 @@ It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated while Dodd runs. Each start of Dodd tries it again until it succeeds or its next time comes; a Claude job costs tokens each time. The brief names it from the first failure, and after three in a row says how many.
-- **Dodd was stopped during a run:** the run is `interrupted` and is not repeated.
+- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. The brief names it from the first failure, and after three in a row says how many.
+- **The computer slept, or a time was lost when clocks went forward:** the job's last time is made up within a minute. A time that the day doesn't have, such as 02:30 when clocks go from 02:00 to 03:00, is not run.
+- **The job was still running at its next time:** that time is left out.
+- **Dodd was stopped during a run:** the run is `interrupted` and is not repeated. If Dodd was killed on macOS or Linux, the job works on until the next start ends it.
 - **A new job** first runs at its next time, not at once.
 
 ### Switching a job on
 
-It first runs at its next time. For now, use **Run now**. If you switch it on by editing `dodd.config.yaml`, a time that just passed can still run within 15 minutes.
+It first runs at its next time. For now, use **Run now**. If you switch it on by editing `dodd.config.yaml`, a time that just passed can still run within a minute.
 
 ### Run outcomes
 
 | Outcome | Meaning | Again? |
 | --- | --- | --- |
 | `completed`, `running` | | |
-| `failed` | Exit code, time limit or start error | At each start, until it succeeds or its next time comes |
+| `failed` | Exit code, time limit or start error | Once more, at the next start |
 | `interrupted` | Dodd ended before the job did | No |
-| `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within 15 minutes; after a missing value at the next start |
+| `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within a minute; after a missing value at the next start |
 | `missed` | The jobs were paused at that time | No |
 | `skipped` | An off week, or its time had passed before it was switched on | No |
 
 ### State and logs
 
 In `.dodd/jobs/`: `run-state.db` (all runs, costs, next times), `logs/<job>/<runId>.log`, `scheduler.log`.
+Each job keeps its newest 500 logs and everything of the last 30 days.
 
 ### Schedules of other tools
 

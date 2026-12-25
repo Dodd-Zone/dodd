@@ -69,13 +69,13 @@ export const JobConfigSchema = z
     day_of_week: z.string().optional(),
     cron: z.string().optional(),
     // Biweekly cadence: a weekly cron fires every week, but a job with
-    // runIsoWeeks only RUNS on weeks of this ISO parity; the off-weeks are
-    // recorded as deliberate skips (pip-review-audit: even ISO weeks).
+    // runIsoWeeks only RUNS every other week (services/jobs/src/week-rules.ts);
+    // the off-weeks are recorded as deliberate skips.
     runIsoWeeks: z.enum(["even", "odd"]).optional(),
     timezone: z.string().min(1),
     // How long past its scheduled fire a switched-on job may go without a run
-    // before Pulse calls it late. The scheduler re-plans every 15 minutes, so
-    // the default leaves room for one sweep plus a queue wait; raise it for a
+    // before Pulse calls it late. The scheduler looks for missed fires every
+    // minute, so the default leaves room for a queue wait; raise it for a
     // job that routinely waits behind long runs.
     graceMin: z.number().int().positive().default(30),
 

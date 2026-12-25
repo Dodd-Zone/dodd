@@ -8,8 +8,9 @@
 // serialization matters.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { writeFileAtomic } from "@dodd/core-lib";
 
 export interface LockInfo {
   pid: number;
@@ -17,6 +18,8 @@ export interface LockInfo {
   label?: string;
   /** How long the holder may take, when it said so: it keeps the lock at least that long. */
   limitMs?: number;
+  /** The job's process (macOS and Linux), so that it can be ended when its scheduler was killed. */
+  child?: { pid: number; startMs: number };
 }
 
 const DEFAULT_STALE_MS = 60 * 60 * 1000;
@@ -64,6 +67,22 @@ export function processStartMs(pid: number): number | null {
 /** A holder that started this much after it took the lock is another process (pid reuse). */
 const REUSED_PID_TOLERANCE_MS = 2_000;
 
+/** The process that took the lock is gone; with `verify` also when its number belongs to another one now. */
+function holderGone(info: LockInfo, verify: boolean): boolean {
+  if (!pidAlive(info.pid)) return true;
+  if (!verify) return false;
+  const started = processStartMs(info.pid);
+  const taken = Date.parse(info.startedAt);
+  return started !== null && Number.isFinite(taken) && started > taken + REUSED_PID_TOLERANCE_MS;
+}
+
+function held(info: LockInfo, staleMs: number, verify: boolean): boolean {
+  if (holderGone(info, verify)) return false; // -> reclaimable
+  const age = Date.now() - Date.parse(info.startedAt);
+  const limit = typeof info.limitMs === "number" && Number.isFinite(info.limitMs) ? info.limitMs : 0;
+  return age < Math.max(staleMs, limit); // alive AND within backstop -> held
+}
+
 /**
  * verifyHolder (boot-time callers): a lock whose pid now belongs to a process the OS
  * started after the lock was taken is stale (the holder died and its pid was reused).
@@ -73,16 +92,65 @@ const REUSED_PID_TOLERANCE_MS = 2_000;
  */
 export function isHeld(lockPath: string, staleMs: number = DEFAULT_STALE_MS, { verifyHolder = false }: { verifyHolder?: boolean } = {}): boolean {
   const info = readLock(lockPath);
-  if (!info) return false;
-  if (!pidAlive(info.pid)) return false; // holder dead -> reclaimable
-  if (verifyHolder) {
-    const started = processStartMs(info.pid);
-    const taken = Date.parse(info.startedAt);
-    if (started !== null && Number.isFinite(taken) && started > taken + REUSED_PID_TOLERANCE_MS) return false;
+  return info !== null && held(info, staleMs, verifyHolder);
+}
+
+/** Records the job's process in the lock this process holds. Without it a killed scheduler's job can't be found again, no more. */
+export function noteChild(lockPath: string, pid: number): void {
+  if (process.platform === "win32") return; // there the job ends with its scheduler
+  try {
+    const info = readLock(lockPath), startMs = processStartMs(pid);
+    if (info?.pid === process.pid && startMs !== null) writeFileAtomic(lockPath, JSON.stringify({ ...info, child: { pid, startMs } } satisfies LockInfo));
+  } catch { /* a full disk doesn't stop the job */ }
+}
+
+/** Ends the job of a scheduler that was killed: it would work on, without a time limit and beside the next job. */
+function endLeftJob({ child, label }: LockInfo): void {
+  if (process.platform === "win32" || !child || !Number.isInteger(child.pid) || child.pid <= 1) return;
+  const startMs = processStartMs(child.pid);
+  if (startMs === null || Math.abs(startMs - child.startMs) > REUSED_PID_TOLERANCE_MS) return; // it ended, or the number is another's now
+  try {
+    process.kill(-child.pid, "SIGKILL");
+    console.warn(`[jobs] ended ${label ?? "a job"} (pid ${child.pid}): the scheduler that ran it was killed`);
+  } catch { /* it ended in this moment */ }
+}
+
+/** A lock without readable content is being written: so long it stays. */
+const WRITING_MS = 5_000;
+/** A takeover asks the system once at most, 15 seconds. One that is older was killed. */
+const TAKEOVER_MS = 60_000;
+
+/**
+ * Removes a lock that nobody holds. Two who see the same dead lock could otherwise take away the new one of a third, so only
+ * the holder of `.takeover.lock` removes it, and judges the lock once more first.
+ */
+function removeUnheld(lockPath: string, staleMs: number, verify = false): boolean {
+  // Either way: a file from the future was written before the clock was put back, and would else stay until that time comes.
+  const older = (path: string, ms: number) => Math.abs(Date.now() - statSync(path).mtimeMs) > ms;
+  const unheld = (): LockInfo | true | null => {
+    const text = readFileSync(lockPath, "utf8");
+    let info: LockInfo | null = null;
+    try { info = JSON.parse(text) as LockInfo | null; } catch { /* not written yet, or never */ }
+    if (!info) return older(lockPath, WRITING_MS) || null;
+    return held(info, staleMs, verify) ? null : info;
+  };
+  const turn = `${lockPath}.takeover.lock`;
+  let fd: number | undefined;
+  try {
+    if (!unheld()) return false;
+    try { if (older(turn, TAKEOVER_MS)) rmSync(turn, { force: true }); } catch { /* nobody is at it */ }
+    fd = openSync(turn, "wx");
+    const info = unheld();
+    if (!info) return false;
+    // Only when no process has the holder's number: on macOS a clock that was put back makes a living holder look like another process.
+    if (info !== true && !pidAlive(info.pid)) endLeftJob(info);
+    rmSync(lockPath);
+    return true;
+  } catch {
+    return false; // it is gone already, or another process is at it
+  } finally {
+    if (fd !== undefined) try { closeSync(fd); rmSync(turn, { force: true }); } catch { /* given up after TAKEOVER_MS */ }
   }
-  const age = Date.now() - Date.parse(info.startedAt);
-  const limit = typeof info.limitMs === "number" && Number.isFinite(info.limitMs) ? info.limitMs : 0;
-  return age < Math.max(staleMs, limit); // alive AND within backstop -> held
 }
 
 /** `limitMs`: how long the caller may hold it. Whoever finds the lock later goes by that when it is longer than `staleMs`. */
@@ -94,8 +162,7 @@ export function acquireLock(lockPath: string, label?: string, staleMs: number = 
     return true;
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") throw e;
-    if (isHeld(lockPath, staleMs)) return false;
-    rmSync(lockPath, { force: true }); // stale (dead holder / PID reuse) -> reclaim
+    if (!removeUnheld(lockPath, staleMs)) return false;
     try {
       writeFileSync(lockPath, payload, { flag: "wx" });
       return true;
@@ -123,10 +190,7 @@ export function releaseLock(lockPath: string): void {
  */
 export function clearStaleLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS, opts: { verifyHolder?: boolean } = {}): LockInfo | null {
   const info = readLock(lockPath);
-  if (!info) return null;
-  if (isHeld(lockPath, staleMs, opts)) return null;
-  rmSync(lockPath, { force: true });
-  return info;
+  return info && removeUnheld(lockPath, staleMs, opts.verifyHolder) ? info : null;
 }
 
 export async function withLock<T>(lockPath: string, fn: () => Promise<T> | T, label?: string): Promise<T> {

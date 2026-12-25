@@ -21,7 +21,7 @@ import { HOST_PACK_APIS, TRUSTED_SOURCES } from '../../../packages/core-lib/src/
 import { satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { parseOriginUrl, trustedOrigin, verifyRelease } from './pack-provenance.mjs';
 import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
-import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
+import { advance, begin, ensureSelection, loadSelection, recoverCommand, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
 import { MANIFEST_FILE, readManifest } from './release-artifact.mjs';
 import { gitStatusFailure } from './git-status.mjs';
@@ -307,7 +307,7 @@ function switchMove({ ws, root, repo, id, version, store, link, dir, plan, toLoc
     advance(txn, 'committed', { result: { code: 'committed' } });
   } catch (e) {
     let back;
-    try { back = rollback(txn, { restore: restoreMoved }).state; } catch (r) { back = `not finished (${r.message}): run upgrade.mjs --recover`; }
+    try { back = rollback(txn, { restore: restoreMoved }).state; } catch (r) { back = `not finished (${r.message}): run ${recoverCommand(ws)}`; }
     return refuse(e.code ?? 'move-failed', `${e.message}; the move was rolled back (${back})`);
   }
   return { ok: true, code: plan.kind === 'add' ? 'added' : 'installed', dir, moduleRoot: plan.oldDir ? null : path.relative(ws, path.join(link, 'modules')).split(path.sep).join('/'),
