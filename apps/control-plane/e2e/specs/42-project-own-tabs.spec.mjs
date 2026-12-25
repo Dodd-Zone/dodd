@@ -487,16 +487,9 @@ flow("own.links-real", { server: "empty" }, async ({ page, phone, go, shot }) =>
   // The frame grew with the fold. A press within a few hundredths of a second of that can still go to the page (counted: none from 50 ms on).
   await eventually(async () => assert.ok((await heights(page)).view > 4000, "the frame has grown"));
   await page.waitForTimeout(200);
-  // On a failure: whether the report got the press says whose fault it is.
-  await inside(page).locator("html").evaluate((e) => e.addEventListener("click", () => { e.dataset.pressed = "yes"; }, true));
-  await press("Missions by address");
-  await page.waitForURL(`${dashboard.base}/missions`).catch(async (error) => {
-    const side = await inside(page).locator("html").getAttribute("data-pressed", { timeout: 1000 }).then(
-      (got) => (got ? "the report got the press and the dashboard did not follow it" : "the report did not get the press"),
-      () => `the report is gone, the page is at ${page.url()}`,
-    );
-    throw new Error(`${side}: ${error.message}`, { cause: error });
-  });
+  // The press that moves the page up by the whole fold: as every press that must get in, it allows the frame that got none (see presser).
+  const followed = () => page.waitForURL(`${dashboard.base}/missions`, { timeout: 20_000 }).then(() => true, () => false);
+  await presser(page)({ click: () => press("Missions by address") }, followed, "Missions by address");
 });
 
 // The file changes and nothing tells the page: what stands in the frame and what the page says about it are of one version all the same.
