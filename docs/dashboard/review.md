@@ -27,7 +27,11 @@ one that was changed or decided meanwhile doesn't, so it is read before it is ch
 and is kept in this browser. Under **Can't be applied**, **Decline all 3** closes the updates that the filter shows after a
 question, each with its own request; one that fails is named and stays.
 
-**Paused.** While lessons or activation have no approved set on this machine, or the record of it is damaged, an alert says so. **Look
+**Paused.** While lessons or activation have no approved set on this machine, or the record of it is damaged, an alert says so. For
+activation it stays away while there is no skill, check or app to approve; a skill folder, the projects folder, a project's folder or
+its `project.yaml` that can't be read is never taken for none, and a line says that the set can't be read. A lesson that was accepted
+and isn't committed is left out of the set: the alert then names the two approvals that are left, the set and then that lesson, which
+opens after the first one. **Look
 at the set** lists what would be approved, a check with its commands in full, and only there, with the box ticked, is **Approve current
 set**. It approves exactly the texts that were listed; a set that changed meanwhile is listed again and needs a new tick. Every page that
 names this fault takes its words from `apps/control-plane/lib/review-paused.ts`.

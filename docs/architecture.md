@@ -376,7 +376,8 @@ repeated reads cheap.
   them.
 - **Read ahead after a start** (`lib/data/read-ahead.ts`, not in `next dev`): the
   documents of the lists, then what Health needs, the tasks, the notes whole and
-  their links. In short pieces while no page is waited for.
+  their links. In short pieces while no page is waited for; only the task list is
+  read in one piece, as a page would read it.
 - **GitHub Inbound**: stale-while-revalidate.
   - Fresh results are kept for 60 seconds.
   - After that the last result is served at once and refreshed in the background.

@@ -79,6 +79,25 @@ async function main() {
     });
     assert.ok(attention.some(item => item.title === "Package attention check failed"));
 
+    // One that fails while it starts is not started with every look, but after a minute, and at once when its file has changed.
+    const failing = (how: string) => fs.writeFileSync(path.join(workspace, "missing.cjs"), `exports.version = 1; exports.createDashboardProvider = () => { globalThis.starts = (globalThis.starts ?? 0) + 1; ${how} };`);
+    const starts = () => { const problem = contributions().problems.inbound.find(message => message.startsWith("broken: ")); return [(globalThis as { starts?: number }).starts, problem?.split(": ").at(-1)]; };
+    fs.writeFileSync(path.join(workspace, "package.json"), '{"name":"example"}');
+    failing("throw new Error('not today');");
+    fs.writeFileSync(path.join(modules, "broken/dodd.module.yaml"), manifest("broken", "../../../missing.cjs"));
+    fs.rmSync(path.join(pack, "package.json"));
+    now += 3000;
+    assert.deepEqual(starts(), [1, "not today"]);
+    now += 3000;
+    assert.deepEqual(starts(), [1, "not today"], "still named, and not started again");
+    now += 60_000;
+    assert.deepEqual(starts(), [2, "not today"], "it may work by now");
+    failing("return { presentRows: (id, source) => source };  ");
+    now += 3000;
+    assert.deepEqual(starts(), [3, undefined], "its file has changed");
+    fs.writeFileSync(path.join(pack, "package.json"), '{"name":"example"}');
+    fs.writeFileSync(path.join(modules, "broken/dodd.module.yaml"), manifest("broken", "../../missing.cjs"));
+
     // A contract pack (dodd.pack.yaml with schema dodd.pack/1) loads its provider through the pack host,
     // turns off through the private override without touching its data, and comes back unchanged.
     const feedPack = path.join(workspace, "feed-pack");

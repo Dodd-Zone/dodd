@@ -153,6 +153,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
     await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
     await list.getByRole("button", { name: "Show 50 more" }).waitFor();
     assert.equal(await page.locator("main table").count(), 0, "the same rows as in the other lists");
+    const waiting = await list.locator(".dodd-source-mark").filter({ hasText: /^Waiting$/ }).evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)));
+    assert.ok(waiting.length > 1 && new Set(waiting).size === 1, `the word stays whole beside a long name, too: ${waiting}`);
     await expectNotClipped(page);
     await expectAccessible(page);
 
@@ -230,6 +232,10 @@ flow("packs.jobs", desktop, async ({ page, go }) => {
   const bills = page.locator(".dodd-jobs-health");
   await bills.getByText("The bill for water").waitFor();
   assert.equal(await bills.getByRole("searchbox").count(), 0, "the search is the jobs' own");
+  // j in what stands around these rows is no step in the jobs.
+  await bills.locator("[data-part='list']").first().evaluate((e) => { e.tabIndex = -1; e.focus(); });
+  await page.keyboard.press("j");
+  assert.equal(await page.evaluate(() => document.activeElement?.closest(".dodd-jobs-health") !== null), true, "the focus stays with this list");
   await bills.getByRole("link", { name: "The bill for water" }).press("Enter");
   await heading(page).filter({ hasText: "The bill for water" }).waitFor();
   await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));

@@ -152,7 +152,7 @@ with its reason.
 - **Denied:** `switch`, `checkout` (including `checkout -- <file>`), `merge`,
   `rebase`, `reset`, `commit`, `push`, `pull`, `cherry-pick`, `revert`, `stash`,
   `clean`, `am`, `apply`, `restore`, tag mutations, and `branch` with a delete, rename,
-  copy, upstream or force flag or a new branch name.
+  copy, upstream or force flag or a new branch name (a finished branch: see below).
 - **Tag listings:** `git tag`, `git tag --list`, and explicit read-only selectors
   such as `git tag --contains HEAD` can run in protected checkouts.
 - **Base vs protected:** a base clone (a profile repo's `base`) may also do
@@ -161,6 +161,21 @@ with its reason.
   A protected path gets none of these. Releases go through the release script
   (core: `ops/scripts/release.mjs <version> --prepare`, then `--finish`), not hand
   commits on `main`, and the base clone's deny message says so.
+- **Finished branches:** in a base clone, a local branch can be deleted when its work is proven merged: its commit is
+  an ancestor of the default branch of `origin` (what `origin/HEAD` names), as this clone knows it. An old state only
+  makes this stricter, and a squash or rebase merge is no proof.
+  - The deletion is a call of its own: `git -C <folder> branch -d <branch> ...` (or `-D`, `--delete`), with several
+    names if you like and at most one `cd <folder> &&` in front. The full folder (no `..`) and each name are written
+    out: no variable, wildcard or other option. In Codex the command must name a full folder, because the hook isn't
+    told in which folder the command runs.
+  - Refused: the default branch, `main`, `master`, `stage`, a branch that a worktree has checked out (also one whose
+    folder is gone, until `git worktree prune`), and one that a rebase or bisect needs. One such name refuses the
+    whole call, and the reason names it.
+  - Without `origin/HEAD` it is refused; `git remote set-head origin --auto` sets it. In a clone that has only
+    fetched one other branch, fetch the default branch first. It is also refused when Git
+    fails or doesn't answer within 3 seconds, when a worktree's record is damaged, and in a clone with `info/grafts`.
+  - Limits: a branch can still move between the check and the deletion, because a hook can't hold it. The check trusts
+    this clone's own record of `origin`. A protected path gets none of this.
 - **Protected branches, from any checkout:** a `git push` that would update `main`
   of Dodd-Zone/dodd is denied wherever it runs, worktrees included: `main`,
   `HEAD:main`, `x:refs/heads/main`, `+x:main`, `:main` and `--delete main`,
@@ -198,7 +213,7 @@ with its reason.
   - Never the workspace itself: it commits to `main` by rule.
   - A checkout nested inside a protected one (a linked worktree with its own
     `.git` below the protected root) is a different checkout and is allowed.
-- **Failing open:** bad input, a command it cannot parse, a variable it cannot
+- **Failing open** (not for a finished branch, above): bad input, a command it cannot parse, a variable it cannot
   expand or a missing workspace allows the call, with a note on stderr. Commands
   without `git` or `gh` in them return at once.
 - **Outward text:** before a call posts text to Dodd-Zone/dodd (or a repo in
@@ -301,11 +316,20 @@ in Claude Code, `ask_question` in Antigravity), offering:
     `rate_limits.primary` (5h) / `secondary` (7d) from the newest
     `~/.codex/sessions/**/rollout-*.jsonl`, falling back to
     `~/.codex/config.toml`.
-- **Quota & scarce-pool redirects:** warns when the current harness's 5-hour
-  limit (`>= 80%` for medium/long tasks, `>= 90%` for short edits) or 7-day
-  limit (`>= 85%`) is near exhaustion and recommends a harness with healthy
-  headroom. Also flags scarce pools (`Fable` usage credits, `Argon` /
-  `Orchestrator` 7-day quota) on light or small-edit tasks.
+- **Small requests are not stopped:** a `lookup` or a `small-edit` gets no
+  question. The one exception is a model that spends a scarce pool (`Fable` usage
+  credits, `Argon` / `Orchestrator` 7-day quota): a cheaper one is offered. A short
+  request to write one record
+  (propose a lesson, make a roadmap, a handoff or a task) counts as a small edit,
+  unless it also orders work (implement, build, fix, refactor, investigate,
+  research), design or a root cause. "Add a task scheduler" is a thing to
+  build, not a record.
+- **Quota redirects:** warns when the current harness's 5-hour limit (`>= 80%`)
+  or 7-day limit (`>= 85%`) is near exhaustion for medium or long work and
+  recommends a harness with healthy headroom.
+- **Claude Code's picker** is named only in Claude Desktop
+  (`CLAUDE_CODE_ENTRYPOINT=claude-desktop`); elsewhere the advice gives the
+  commands alone.
 - **Cadence & stopping:** the first prompt, then every 6 prompts (staying armed
   across unclear prompts up to the next scheduled check). At most 2 suggestions
   a session, never the same one twice. Saying `"keep this model"` or switching
@@ -771,7 +795,10 @@ files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
 lesson with no committed version (never committed, or the workspace sits inside
 a larger repository that does not hold it) stays pending and is not injected; a
-lesson over 64 KB is withheld. The button posts `POST
+lesson over 64 KB is withheld. When a lesson waits only because it isn't
+committed, such as one that was just accepted, the notice names the two steps
+left: approve the set, then approve that lesson (with one such lesson its page
+opens after the first). Neither needs a commit. The button posts `POST
 /api/lessons` with `{ action: "approve-current", expected: { <id>: <digest> },
 confirmed: true }`: a same-origin browser request only (403 otherwise), 409 when
 the set on disk is not exactly what the page showed (nothing written) or when

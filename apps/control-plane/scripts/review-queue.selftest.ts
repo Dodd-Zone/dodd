@@ -293,7 +293,7 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
   assert.deepEqual(ids(candidate()), ["accept", "merge", "reject"]);
   assert.deepEqual(ids(candidate({}, { valid: false })), ["merge", "reject"]);
   assert.match(reviewItem(candidate()).effect, /approves it/);
-  for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once lessons are switched on.");
+  for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once you approve it in Review.");
   for (const a of reviewItem(candidate()).actions.slice(0, 3)) assert.deepEqual(bodyOf(a), { cid: "c1", action: a.id, expected: D("2") });
   const merge = action(candidate({}, { exists: true, target: ALPHA }), "merge");
   assert.deepEqual([merge.primary, merge.target, merge.effect, bodyOf(merge).into], [true, ALPHA, 'Adds the source to the lesson "Alpha", without a new lesson.', undefined], "the target is named, and the click still has to give it");

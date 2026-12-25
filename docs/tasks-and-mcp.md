@@ -31,6 +31,8 @@ A task that can't be moved stops no other one. After the moves the tasks are rea
 once more, and every task that still holds a removed value is named in
 `notMoved` with where it was to go: the file is in use or damaged, the task was
 changed or made during the save, or the file is not the one of the id it names.
+When the tasks can't be listed then, the settings are saved all the same, and
+`unlisted` says why: `notMoved` is not known.
 Nothing is stored for later: **send the same `remap` again** to finish. The remap
 may name ids and labels no setting has any more; a project or priority entry with
 `""` as its target clears it. Add an entry for each `notMoved` value that the first

@@ -22,7 +22,7 @@ import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-vi
 import { counted, firstNames, projectFileFault } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, getTaskUsage, type LoadedSettings } from "@/lib/tasks-client";
 import { useTyped } from "@/lib/typed-text";
-import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyLeft, type Draft, type ListName, type Made } from "./draft";
+import { CATEGORY, changesOf, draftOf, madeOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unlistedWords, unusable, untouched, whyLeft, type Draft, type ListName, type Made } from "./draft";
 import { COLOURS, Entries } from "./Entries";
 import { KEPT, saveSettings } from "./save-settings";
 import { Strays } from "./Strays";
@@ -133,7 +133,7 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
       if (e instanceof TypeError) {
         // No answer: it may be saved.
         const read = await getTaskSettings().catch(() => null);
-        if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
+        if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [], unlisted: undefined } };
       }
       else if (e instanceof ApiError || (e instanceof Error && e.message === KEPT)) dropMade(sent.made); // refused: nothing of it is saved
       if (!(e instanceof ApiError) || !e.issues.length) throw e;
@@ -159,7 +159,8 @@ function SettingsForm({ page, usage: read, locked, children }: { page: Readable;
     setWrong(RIGHT);
     setNow(answer);
     const left = answer.notMoved.filter((task) => task.moves.length);
-    if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${whyLeft(left[0]!.reason, "Press Move in the list to try again.")}`, { tone: "error" });
+    if (answer.unlisted) toast(unlistedWords(answer.unlisted), { tone: "error" });
+    else if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${whyLeft(left[0]!.reason, "Press Move in the list to try again.")}`, { tone: "error" });
     else if (answer.movedBy?.length) toast(`Saved, and ${movedWords(answer.movedBy, answer.settings)}`);
     else if (!answer.movedBy && Object.keys(sent.remap).length) toast("Saved. The answer was lost, so look at the numbers whether each task moved.");
     return draftOf(answer.settings);

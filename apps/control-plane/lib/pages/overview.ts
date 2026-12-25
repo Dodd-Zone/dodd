@@ -94,7 +94,7 @@ const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedb
 /** Interrupted updates of a project that is gone. No file is damaged, so an alert with Retry has nothing to offer: the number says it, after what
  *  can't be read. One with a damaged record has its alert. */
 const ofGone = (u: CountsUnread) => u.source === "update" && Boolean(u.elsewhere) && !/ damaged\.$/.test(u.reason);
-const goneWords = ({ reason }: CountsUnread) => { const n = parseInt(reason, 10); return `${counted(n, "update")} of ${n === 1 ? "a removed project" : "removed projects"}`; };
+const goneWords = ({ reason }: CountsUnread) => `${counted(parseInt(reason, 10), "interrupted update")} without a project`;
 /** The names that Review, Jobs and the page of a project have for these. Of a roadmap this page misses more than your steps. */
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "Waiting", roadmap: "Roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
@@ -188,9 +188,10 @@ function mayRead(rel: string): boolean {
   }
 }
 
-/** The projects in which something is overdue, due today or to decide, in the order of the Projects list. */
+/** The projects in which something is overdue, due today or to decide, in the order of the Projects list. The others are the ones that its
+ *  first look has: no paused and no archived ones. */
 function projectsOf(read: ProjectsRead, unsure: boolean): NonNullable<OverviewPage["projects"]> {
   const known = read.ok ? read.model.projects.map(listedProject) : [];
   const rows = known.filter((p) => p.weight > 0).sort((a, b) => b.weight - a.weight || (b.lastActivity ?? 0) - (a.lastActivity ?? 0));
-  return { rows: rows.slice(0, MOST_PROJECTS), more: Math.max(0, rows.length - MOST_PROJECTS), quiet: known.length - rows.length, unsure: unsure || !read.ok };
+  return { rows: rows.slice(0, MOST_PROJECTS), more: Math.max(0, rows.length - MOST_PROJECTS), quiet: known.filter((p) => p.status === "active" && p.weight <= 0).length, unsure: unsure || !read.ok };
 }

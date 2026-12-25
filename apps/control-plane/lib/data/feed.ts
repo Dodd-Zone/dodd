@@ -22,7 +22,7 @@ import { displayTitle } from "@/lib/format/display";
 import { getJobsService, runsBySessionId } from "@/lib/jobs";
 import { directChild } from "@/lib/safe-slug";
 import { everySession } from "@/lib/data/session-list";
-import { cachedSessionList, sessionAgentOf, unreadableAgents } from "@/lib/data/sessions";
+import { cachedSessionList, sessionAgentOf, SessionReaderTimeout, unreadableAgents } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 
@@ -254,7 +254,7 @@ async function sessionRows(): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] 
   const unread: FeedUnread[] = [];
   const rows: FeedSession[] = [];
   // Agents with something that can't be read, and those with sessions all the same.
-  const [short, some] = [new Set<SessionAgentId>(), new Set<SessionAgentId>()];
+  const [short, some, slow] = [new Set<SessionAgentId>(), new Set<SessionAgentId>(), new Set<SessionAgentId>()];
   const add = (agent: SessionAgentId, s: ListedSession) => {
     const at = s.startTime || s.mtime;
     if (!s.sessionId || !at) return;
@@ -266,19 +266,23 @@ async function sessionRows(): Promise<{ rows: FeedDraft[]; unread: FeedUnread[] 
     everySession().then((found) => {
       for (const s of found.rows) add(s.tool, s);
       for (const tool of found.unread) short.add(tool);
+      for (const tool of found.slow) slow.add(tool);
     }).catch(() => { short.add("claude").add("codex"); }),
     // That page has none of these. With the short ones, which are left out: they still name a start in the log.
     cachedSessionList(["--limit", "100000", "--all"], undefined, "antigravity").then((list) => {
       for (const s of (Array.isArray(list) ? list : []) as ListedSession[]) add("antigravity", s);
       if (unreadableAgents().includes("antigravity")) short.add("antigravity");
-    }).catch(() => { short.add("antigravity"); }),
+    }).catch((err: unknown) => { (err instanceof SessionReaderTimeout ? slow : short).add("antigravity"); }),
   ]);
-  const of = (whole: boolean) => {
-    const names = SESSION_AGENTS.filter((a) => short.has(a.id) && some.has(a.id) !== whole).map((a) => a.label);
+  const of = (which: (agent: SessionAgentId) => boolean) => {
+    const names = SESSION_AGENTS.filter((a) => which(a.id)).map((a) => a.label);
     return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   };
-  const [all, part] = [of(true), of(false)];
-  const said = [all && `The sessions of ${all} can't be read.`, part && `Some sessions of ${part} can't be read.`].filter(Boolean).join(" ");
+  const [all, part, late] = [of((a) => short.has(a) && !some.has(a)), of((a) => short.has(a) && some.has(a)), of((a) => slow.has(a))];
+  const said = [
+    all && `The sessions of ${all} can't be read.`, part && `Some sessions of ${part} can't be read.`,
+    late && `Reading the sessions of ${late} takes too long, so some may be missing.`,
+  ].filter(Boolean).join(" ");
   if (said) cannot(unread, "sessions", said);
   return { rows: feedSessionRows(rows), unread };
 }

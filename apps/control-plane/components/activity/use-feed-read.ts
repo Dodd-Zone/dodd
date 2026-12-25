@@ -18,14 +18,17 @@ export function useFeedRead(query: string, wanted: string | undefined, have: str
   /** Rows that are there at once are the ones Next kept for Back: what happened since is missing. */
   const kept = useRef(have !== undefined);
 
+  /** Whether the dashboard answered. */
   const read = async () => {
     try {
       await fetch("/icon.svg", { method: "HEAD", cache: "no-store" });
     } catch {
-      return setLost(wanted);
+      setLost(wanted);
+      return false;
     }
     setLost(undefined);
     if (latest.current === query) refresh();
+    return true;
   };
   // By the address as it stands, also when its values are the same as before (a space typed): Next drops a read on its way when it changes.
   useEffect(() => {
@@ -39,5 +42,5 @@ export function useFeedRead(query: string, wanted: string | undefined, have: str
   }, [query, wanted, have]); // eslint-disable-line react-hooks/exhaustive-deps -- a new address or a new answer, nothing else
 
   const failed = Boolean(have) && lost !== undefined && lost === wanted && wanted !== have;
-  return { reading: Boolean(have) && wanted !== have && !failed, failed, retry: () => void read() };
+  return { reading: Boolean(have) && wanted !== have && !failed, failed, retry: read };
 }

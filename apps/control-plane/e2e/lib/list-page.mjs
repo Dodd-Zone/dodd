@@ -90,10 +90,17 @@ export async function expectKeyboard(page, own) {
   assert.equal(page.url(), list, "and types nothing into it");
 }
 
-/** The page's own part: the menu and the top bar have specs of their own. A dialog is asked about by its `scope`. */
-export async function expectAccessible(page, scope = "main") {
+/** The page's own part: the menu and the top bar have specs of their own. A dialog is asked about by its `scope`. `more`: rules that axe leaves out by itself. */
+export async function expectAccessible(page, scope = "main", more = []) {
   await page.evaluate(axe.source);
-  const { violations } = await page.evaluate((part) => globalThis.axe.run(part, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }), scope);
+  const { violations } = await page.evaluate(([part, rules]) => globalThis.axe.run(part, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"], rules }), [scope, Object.fromEntries(more.map((id) => [id, { enabled: true }]))]);
+  assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`), []);
+}
+
+/** The whole window: it has a first heading that a screen reader can reach, and no level is left out on the way down. */
+export async function expectHeadings(page) {
+  await page.evaluate(axe.source);
+  const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: { type: "rule", values: ["page-has-heading-one", "heading-order"] } }));
   assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`), []);
 }
 

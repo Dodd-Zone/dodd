@@ -14,7 +14,7 @@ import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, r
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually, settle, visit } from "../lib/page.mjs";
+import { eventually, inTime, settle, visit } from "../lib/page.mjs";
 import { VIEWPORTS, flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
@@ -534,7 +534,7 @@ flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
     await route.continue();
   });
   await page.getByRole("button", { name: "Reload" }).click();
-  await asked;
+  await inTime("own.report-version: Reload was pressed and the browser asked for no new document", asked, 15_000);
   await eventually(async () => assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0));
   put(REPORT, report("Payments audit, final"));
   release();
@@ -1028,4 +1028,52 @@ flow("own.links-presses", desktop, async ({ page, go }) => {
   await go(url("audit"));
   await inside(page).locator("#mission").click();
   await page.waitForURL("**/missions");
+});
+
+// The page reads by itself after a change. A press on Reload in that time is a press: the reader gets the new frame.
+flow("own.reload-while-reading", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  let arrived, release;
+  const asked = new Promise((r) => { arrived = r; }), held = new Promise((r) => { release = r; });
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) {
+      arrived();
+      await held;
+    }
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await asked;
+  await page.waitForTimeout(500); // the reading is on its way
+  assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0, "a reading of the page's own makes nothing busy");
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
+  release();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
+});
+
+// Each press first asks who answers. Where that takes long and the page's own reading ends meanwhile, the button is busy for the press's reading.
+flow("own.reload-slow-answer", desktop, async ({ page, go }) => {
+  put(REPORT, report("Payments audit, December"));
+  await go(url("audit"));
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, December"));
+  const readings = [];
+  await page.route("**/projects/ATLAS**", async (route) => {
+    if (route.request().headers().rsc) await new Promise((read) => readings.push(read));
+    await route.fallback();
+  });
+  put(REPORT, report("Payments audit, read by itself"));
+  await eventually(() => assert.equal(readings.length, 1));
+  await page.route("**/api/health?scope=web*", async (route) => {
+    await page.waitForTimeout(1500);
+    await route.fallback();
+  });
+  await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  readings[0](); // the page's own reading ends before the answer is there
+  await eventually(() => assert.equal(readings.length, 2));
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
+  readings[1]();
+  await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
 });

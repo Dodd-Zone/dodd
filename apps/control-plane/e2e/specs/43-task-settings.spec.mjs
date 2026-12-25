@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-settings-")));
@@ -214,7 +214,7 @@ flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({
   const inBar = (name) => form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name });
   const theirList = form(page).locator("pre").getByText("Review · Running · not on the board");
   assert.deepEqual([await theirList.isVisible(), await inBar("Discard mine").isVisible()], [true, true]);
-  await inBar("Keep mine").press("Enter");
+  await keepMine(form(page).getByRole("group", { name: "Save changes" }));
   await says(page, "Saving puts yours in the place of what was changed elsewhere");
   assert.deepEqual([await theirList.isVisible(), await names(page, "Status").nth(1).inputValue()], [true, "Next"], "both stay until one is saved");
   await save(page);

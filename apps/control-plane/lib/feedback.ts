@@ -23,7 +23,7 @@ export function feedbackRefusal(e: unknown): NextResponse {
   const status = { invalid: 400, full: 409, changed: 409, decided: 409, unavailable: 500 }[e.code];
   const why = e.code === "changed" ? { reason: e.code } : e.code === "decided" ? { reason: e.code, at: e.at } : {};
   // The code of the system is for the log.
-  if (e.code === "unavailable") makeLogger("feedback").error("not written", { error: e.message });
+  if (e.code === "unavailable") makeLogger("feedback").error("not read or not written", { error: e.message });
   return NextResponse.json({ error: inWords(e.message), ...why }, { status });
 }
 

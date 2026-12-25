@@ -502,7 +502,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     // The dashboard hears of it a moment later.
     await eventually(async () => {
       await go(url());
-      await page.getByText("Some of this page can't be read: content/vault").waitFor({ timeout: 1000 });
+      await page.getByText("Some of this page can't be read: Vault").waitFor({ timeout: 1000 });
     }, { timeout: 45_000, every: 500 });
     assert.deepEqual(await expectCount(page), [ALL - IN_VAULT, ALL - IN_VAULT]);
     await page.getByText("Details").first().click();

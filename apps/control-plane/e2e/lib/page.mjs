@@ -29,10 +29,21 @@ export async function settle(page) {
   }
 }
 
+/**
+ * A wait that has no time limit of its own, such as a script in the page or a request that a test expects: after `ms` it fails and
+ * says which step it was. Without this the whole test runs out of time and names none.
+ */
+export function inTime(step, waited, ms) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no end after ${ms / 1000} s: ${step}`)), ms); });
+  return Promise.race([waited, late]).finally(() => clearTimeout(timer));
+}
+
 async function settleOnce(page) {
   await page.waitForLoadState("load");
   await page.waitForFunction(HYDRATED, null, { timeout: 20_000 }).catch(() => {});
-  await page.evaluate(async () => {
+  // The script waits 2 s at most for the height; the rest of the limit is for the fonts on a slow machine, as long as a page may take to load.
+  await inTime(`settle: the fonts and a steady height of ${page.url()}`, page.evaluate(async () => {
     await document.fonts?.ready;
     const height = () => document.documentElement.scrollHeight + (document.querySelector("main")?.getBoundingClientRect().height ?? 0);
     let last = height();
@@ -43,7 +54,7 @@ async function settleOnce(page) {
       same = h === last ? same + 1 : 0;
       last = h;
     }
-  });
+  }), 45_000);
 }
 
 /** Navigate and settle. */
@@ -65,6 +76,13 @@ export async function eventually(fn, { timeout = 10_000, every = 50 } = {}) {
     }
   }
 }
+
+/** Enter on "Keep mine", once the bar takes it: right after the conflict has come, a key may still be meant for Save. */
+export const keepMine = (bar) => eventually(async () => {
+  const button = bar.getByRole("button", { name: "Keep mine" });
+  if (await button.count()) await button.press("Enter");
+  if (await button.count()) throw new Error("the bar still asks");
+}, { every: 100 });
 
 /**
  * Run `action` (a click that saves) and wait for the server's answer to the write it makes: the first

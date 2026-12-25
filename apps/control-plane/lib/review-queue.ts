@@ -412,7 +412,7 @@ const candidate: Adapter<CandidateRecord> = {
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
     const pointer = memory ? [PROMISED.memory] : [];
     const writes = (reach: ReviewReach, wording: string[]) => [
-      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once lessons are switched on.",
+      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once you approve it in Review.",
       ...(reach.always ? ["It goes to every session."] : []), ...(reach.guard ? [reach.guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(reach.prompts.length ? [`Its trigger ${quote(reach.prompts[0]!, 80)} fits nearly every message.`] : []),
       ...pointer, ...wording,

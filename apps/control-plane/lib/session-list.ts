@@ -59,8 +59,8 @@ export interface SessionList {
   all: number;
   /** What could not be read; the rest is shown. */
   sources: { where: SessionWhere | "logs" | "tasks"; reason: string }[];
-  /** "Searched N of M sessions", over the sessions the filters show. Null without a search. */
-  search: { searched: number; of: number; building: boolean; reason: string | null } | null;
+  /** "Searched N of M sessions", over the sessions the filters show. Null without a search. `retry`: to ask again can help. */
+  search: { searched: number; of: number; building: boolean; reason: string | null; retry: boolean } | null;
 }
 
 export interface SessionListQuery {
