@@ -2,6 +2,8 @@
 // `dodd start --background`, `dodd logs`, `dodd status` and what `dodd stop` and a second `dodd start` do with it.
 //   node ops/scripts/background-start.selftest.mjs [--only unit|adapter|crash|stock]
 //
+// Without --only the four parts run side by side, each in a process of its own: most of their time is waiting.
+//
 // The real entry point on disposable workspaces and free ports outside 38472-38476, with no browser and no
 // scheduler. The adapter fixture behaves like a remote-access pack: it stays in the foreground, prints to the
 // terminal, runs the dashboard and a helper as children and ends when its dashboard ends.
@@ -26,6 +28,15 @@ import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+if (!only) {
+  const parts = await Promise.all(['unit', 'crash', 'adapter', 'stock'].map((part) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [fileURLToPath(import.meta.url), '--only', part], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    for (const stream of [c.stdout, c.stderr]) stream.on('data', (d) => { out += d; });
+    c.once('close', (code) => { console.log(`--- ${part}: exit ${code}\n${out.trimEnd()}`); resolve(code); });
+  })));
+  process.exit(parts.every((code) => code === 0) ? 0 : 1);
+}
 const tmp = fs.realpathSync.native(createScratch('background-start').dir);
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 let passed = 0;
@@ -1030,10 +1041,10 @@ async function stock() {
 }
 
 try {
-  if (!only || only === 'unit') { await unit(); await faults(); }
-  if (!only || only === 'crash') await crash();
-  if (!only || only === 'adapter') await adapter();
-  if (!only || only === 'stock') await stock();
+  if (only === 'unit') { await unit(); await faults(); }
+  if (only === 'crash') await crash();
+  if (only === 'adapter') await adapter();
+  if (only === 'stock') await stock();
   console.log(`background-start selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {
   // Whatever a failed check left: only trees whose runner this run's own workspaces name.
