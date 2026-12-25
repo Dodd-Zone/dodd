@@ -319,8 +319,8 @@ node ops/scripts/fetch-release.mjs --org <org> [--tag v<version>] [--from <folde
 | finalize | runs | Saves the result and removes releases nothing uses |
 
 If the new dashboard does not start in time, the update goes back by itself. Don't press Ctrl+C in a terminal
-where an update runs: the dashboard can stay off. After that, a crash or a power cut the next update says `txn-pending`. Run `dodd stop` first, since recovery does
-not look for a running dashboard. Then, in the core's folder (`<org>/dodd-core`):
+where an update runs: the dashboard can stay off. After that, a crash or a power cut the next update says `txn-pending`. Run `dodd stop` first, since recovery
+does not stop a running dashboard. (Only when the new version already runs and is good, leave it running: recovery then keeps the update, else it goes back.) Then, in the core's folder (`<org>/dodd-core`):
 
 ```sh
 node ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do
@@ -359,7 +359,8 @@ node ops/scripts/versions.mjs gc --yes          # remove releases nothing uses
 ```
 
 - `gc --include-legacy` also deletes the `-legacy` folders. After that there is no `undo`.
-- A second rollback right after the first is refused: it would go forward again. Choose a release with `--to <version>`.
+- A second rollback right after the first is refused: it would go forward again. To go forward, update: `node ops/scripts/upgrade.mjs --ws <workspace> [--to <version>]`. `--to` never goes to an older
+  version.
 
 - `dodd packs add <org>/packages/<repo>` brings a pack's clone into the layout; `dodd packs install <id>` gets one from the catalog. Both show a preview
   without `--yes`.
@@ -393,7 +394,7 @@ then change to a new install by hand, with the dashboard stopped. **Update now**
 
 ## Checking an install
 
-`dodd doctor`, or `node ops/scripts/doctor.mjs --ws <workspace>`. It changes nothing ([maintenance.md](maintenance.md)).
+`node ops/scripts/doctor.mjs --ws <workspace>`, or `dodd doctor` for the same without the slow checks. It changes nothing ([maintenance.md](maintenance.md)).
 
 ## Without the remote
 
