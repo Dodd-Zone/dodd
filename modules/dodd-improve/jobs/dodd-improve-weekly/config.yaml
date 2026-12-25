@@ -1,15 +1,12 @@
 name: dodd-improve-weekly
 description: >
   Reviews recent local session friction and stalled improvement ideas, then writes a delta report with lesson and proposal candidates.
-platform: claude-cowork
 frequency: weekly
 day_of_week: monday
 time: "10:00"
 timezone: UTC
 model: default
 output: content/ops-runs/dodd-improve-weekly/YYYY-MM/YYYY-MM-DD-dodd-improve-weekly.md  # workspace-root-relative
-required_connectors: []
-created: 2026-05-12
 
 display:
   name: "Dodd Improve"

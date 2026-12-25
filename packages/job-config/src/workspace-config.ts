@@ -257,33 +257,17 @@ export function effectiveEnabled(cfg: JobConfig, ws: LoadedWorkspaceConfig): boo
   return override ?? cfg.enabled;
 }
 
-/** The schedule override for one job (jobs.<name>.cron), or null. Ignored when the file is broken. */
-export function scheduleOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.cron;
-  return typeof v === "string" && v.trim() ? v.trim() : null;
+/** One text setting of a job (jobs.<name>.<key>), or null. Ignored when the file is broken. */
+function jobText(name: string, ws: LoadedWorkspaceConfig, key: "cron" | "timezone" | "category" | "group" | "note", max?: number): string | null {
+  const v = ws.error ? null : ws.config.jobs?.[name]?.[key];
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 }
-
-/** The zone override for one job (jobs.<name>.timezone), or null. Ignored when the file is broken. */
-export function timezoneOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.timezone;
-  return typeof v === "string" && v.trim() ? v.trim() : null;
-}
-
-/** The category override for one job (jobs.<name>.category), or null. Ignored when the file is broken. */
-export function categoryOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.category;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : null;
-}
-
-/** The group override for one job (jobs.<name>.group), or null. Ignored when the file is broken. */
-export function groupOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.group;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : null;
-}
+export const scheduleOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "cron");
+export const timezoneOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "timezone");
+export const categoryOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "category", 40);
+export const groupOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "group", 40);
+/** Why a job is off, say. */
+export const jobNote = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "note", 300);
 
 /** scheduler.paused in dodd.config.yaml. A broken file does not pause (Claude jobs are off then anyway). */
 export function isSchedulerPaused(ws: LoadedWorkspaceConfig): boolean {
@@ -349,13 +333,6 @@ export function writeJobSchedule(workspaceRoot: string, name: string, schedule: 
       doc.setIn(["jobs", name, "timezone"], schedule.timezone);
     }
   });
-}
-
-/** The note for one job (jobs.<name>.note: why it is off, say), or null. Ignored when the file is broken. */
-export function jobNote(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.note;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null;
 }
 
 /** Set or clear (null or "") jobs.<name>.note in dodd.config.yaml. */
