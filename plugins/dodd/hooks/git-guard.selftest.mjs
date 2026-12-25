@@ -203,6 +203,13 @@ check("win: incident with DODD_PROTECTED_PATHS", wdecide("cd C:/work/nope/x; git
 check("win: $env: variable expands in Set-Location", wdecide("Set-Location $env:CORE; git commit -m x", W.home, { CORE: "C:\\work\\dodd-core" }, "PowerShell")?.decision === "deny");
 check("win: unknown variable makes the dir unknown, allowed", wdecide("cd $NOPE && git commit -m x") === null);
 check("win: /mnt/c path", wdecide("git -C /mnt/c/work/dodd-core reset --hard")?.decision === "deny");
+for (const c of ["! git -C C:/work/dodd-core reset --hard", "timeout 60s git -C C:/work/dodd-core reset --hard", "xargs -n 1 git -C C:/work/dodd-core branch -D", "xargs -I {} git -C C:/work/dodd-core branch -D {}", "cmd /c git -C C:/work/dodd-core reset --hard", 'cmd //c "cd /d C:\\work\\dodd-core && git reset --hard"', "bash -lc 'git -C C:/work/dodd-core reset --hard'", "cd /d C:/work/dodd-core && git merge x", "cd C:/work/dodd-core/ap* && git merge x"]) {
+  check(`win: another spelling is denied: ${c}`, wdecide(c)?.decision === "deny");
+}
+check("win: curly quotes count in PowerShell", wdecide("cd \u201cC:\\work\\dodd-core\u201d; git merge x", W.home, {}, "PowerShell")?.decision === "deny");
+for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
+  check(`win: still allowed: ${c}`, wdecide(c) === null);
+}
 check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);
 
 // Unit checks on the pieces.

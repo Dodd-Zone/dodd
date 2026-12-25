@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
-import { innerCommands, namesSet, readable, withVariables } from "./guard-shell.mjs";
+import { innerCommands, namesSet, readable, straightQuotes, withVariables } from "./guard-shell.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -304,9 +304,11 @@ export function expandWord(word, env, home) {
 
 const CD_COMMANDS = new Set(["cd", "chdir", "pushd", "set-location", "sl", "push-location"]);
 const POP_COMMANDS = new Set(["popd", "pop-location"]);
-const WRAPPERS = new Set(["command", "builtin", "exec", "nohup", "time", "sudo", "env", "nice"]);
+const WRAPPERS = new Set(["command", "builtin", "exec", "nohup", "time", "sudo", "env", "nice", "!", "timeout", "xargs", "watch", "winpty", "stdbuf", "setsid"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "bash.exe", "sh.exe"]);
 const POWERSHELLS = new Set(["powershell", "pwsh", "powershell.exe", "pwsh.exe"]);
+
+const CMDS = new Set(["cmd", "cmd.exe"]);
 
 const baseName = (w) => w.replace(/^.*[\\/]/, "").toLowerCase();
 const isGit = (w) => {
@@ -363,7 +365,8 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       }
       if (WRAPPERS.has(baseName(words[0])) && words.length > 1) {
         words.shift();
-        while (words.length && /^-/.test(words[0])) words.shift();
+        // Their options, a time or a count (`timeout 60s`, `xargs -n 1`) and the place that xargs fills.
+        while (words.length && /^(?:-|[\d.]+[smhd]?$|\{\}$)/.test(words[0])) words.shift();
         continue;
       }
       break;
@@ -373,7 +376,10 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
 
     if (CD_COMMANDS.has(head)) {
       // Skip flags: bash `cd -L/-P/-e/-@`, PowerShell `-Path`/`-LiteralPath`/`-PassThru`.
-      const target = words.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? null;
+      const targets = words.slice(1).filter((a) => a === "-" || !a.startsWith("-"));
+      // cmd writes `cd /d <folder>`. Behind a wildcard the folder isn't known; the one that holds it is judged.
+      const named = (/^\/{1,2}d$/i.test(targets[0]) ? targets[1] : null) ?? targets[0] ?? null;
+      const target = named && /[*?[]/.test(named) ? named.replace(/[^\\/]*[*?[][^]*$/, "") || "." : named;
       const before = dir;
       let next;
       if (target === null) next = home;
@@ -398,9 +404,9 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       if (stack.length) dir = stack.pop();
       continue;
     }
-    if (SHELLS.has(head) || POWERSHELLS.has(head)) {
-      // bash -c "...", powershell -Command "...": parse the inner command too.
-      const i = words.findIndex((w, k) => k > 0 && /^(-c|-command|-Command|--command)$/i.test(w));
+    if (SHELLS.has(head) || POWERSHELLS.has(head) || CMDS.has(head)) {
+      // bash -lc "...", powershell -Command "...", cmd /c "...": parse the inner command too.
+      const i = words.findIndex((w, k) => k > 0 && (SHELLS.has(head) ? /^(?:-[A-Za-z]*c|--command)$/ : CMDS.has(head) ? /^\/{1,2}[ck]$/i : /^--?c(?:ommand)?$/i).test(w));
       if (i > 0 && words[i + 1] !== undefined && depth < 3 && dir !== null) {
         found.push(...findGitInvocations(words.slice(i + 1).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
       }
@@ -1031,7 +1037,7 @@ export function decide(input, opts = {}) {
   if (tool !== "Bash" && tool !== "PowerShell") return null;
   const whole = input?.tool_input?.command;
   if (typeof whole !== "string") return null;
-  const { text: command, long } = readable(whole);
+  const { text: command, long } = readable(tool === "PowerShell" ? straightQuotes(whole) : whole);
   if (long) {
     return !CHANGES_RE.test(command.replace(/[\\`]\r?\n/g, " ")) ? null : {
       decision: "deny",

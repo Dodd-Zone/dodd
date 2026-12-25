@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, powershellForm, programName, readable, segmentsOf, simpleCommands, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, simpleCommands, straightQuotes, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -449,8 +449,12 @@ const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powers
 const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/](?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
 /** A route as an address, not as its source file in a checkout. */
 const asAddress = (re) => new RegExp(`(?<!\\w[\\\\/]app[\\\\/])${re.source}(?![^\\s"'?#]*\\.[cm]?[jt]sx?\\b)`, "i");
+/** The address that saves the settings of a project: the user's Save on its page. */
+const PROJECT_SETTINGS_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+settings\b(?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
+/** The addresses to which only the user sends something, each with its kind. */
+const SENT_ROUTES = [[ANSWER_ROUTE_RE, "answers"], [PROJECT_SETTINGS_ROUTE_RE, "projectSettings"]];
 /** SENDS_RE, and the forms of other programs and of code. */
-const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
+const sendsAnswer = (text) => SENDS_RE.test(text) || HIDDEN_BODY_RE.test(text) || /^\s*(?:https?|xhs?)\s[^]*?(?:\s(?:POST|PUT|PATCH)\s|\s[\w-]+:?=)/.test(text) || /--post-data|\b(?:post|put|patch)\(|["'](?:POST|PUT|PATCH)["']/i.test(text);
 /** The lessons API (with or without a trailing slash) and the words that change approval. */
 const APPROVE_ROUTE_RE = /api[\\/]+lessons\b/i;
 const APPROVE_WORD_RE = /approve|rebaseline/i;
@@ -772,7 +776,7 @@ const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
 const NAMED_PART_RE = /\bpackages\/activation(?=\/(?:package\.json|node_modules)\b(?!\/\.\.))/g;
 /** Code that deletes, moves or writes a path that is written out in it. */
-const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move)|writeFile|appendFile)(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
+const CODE_WRITES_RE = /\b(?:(rm|rmdir|unlink|rename|rmtree|removedirs|move|(?<=::)(?:Delete|Move))|writeFile|appendFile|(?<=::)(?:WriteAll|AppendAll)(?:Text|Lines|Bytes))(?:Sync)?\(\s*(["'`])([^"'`\n]+)\2/g;
 /** Claude Code's own command that switches the plugin off. */
 const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|uninstall|remove|rm)\b[^;&|\n]*\bdodd(?:@\S*)?(?![\w-])/i;
 /** Programs that delete or move, in a text that couldn't be read to its end. */
@@ -862,6 +866,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
+  const patched = patchedFiles(command);
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
@@ -893,6 +898,11 @@ function* writtenReasons(call, command, textOnly, filled) {
       for (const { word, how, into } of writes) {
         const kind = reached(word, how, dots, into, false, single);
         if (kind) yield hit(kind, shown(step));
+      }
+      const patches = patched.length ? patchFolder(words) : "";
+      for (const word of patches ? patched : []) {
+        const kind = reached(patches === "." ? word : `${patches}/${word}`, "write", dots);
+        if (kind) yield hit(kind, shown(word));
       }
       for (const word of namedWords(words)) {
         const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
@@ -928,7 +938,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     // The addresses in an argument are looked for in the command itself (approvalReasons).
     if (!docs.includes(code)) continue;
     // A request: its address with the host, or in code that writes no file (else it can be the text of a source file).
-    for (const [re, kind, too] of [[ANSWER_ROUTE_RE, "answers"], [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
+    for (const [re, kind, too] of [...SENT_ROUTES, [asAddress(APPROVE_ROUTE_RE), "lessons", APPROVE_WORD_RE], [asAddress(ACTIVATION_ROUTE_RE), "activation", APPROVE_WORD_RE], [asAddress(KNOWLEDGE_ROUTE_RE), "knowledge", APPLY_ACTION_RE]]) {
       if (!re.test(code) || !sendsAnswer(code) || (too && !too.test(code))) continue;
       if (!writes.length || new RegExp(`https?://[^\\s"'\`]*${re.source}`, "i").test(code)) yield hit(kind, wordsAt(code, re));
     }
@@ -969,7 +979,9 @@ function* givenReasons(call, command, filled, textOnly) {
   let room = GIVEN_TEXT_MAX;
   if (cut || inner.length > GIVEN_MAX) yield* cutReasons(command);
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
-  for (const [texts, inside] of [[filled, false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
+  // The words of a here-document where xargs or a loop takes them.
+  const fed = withDocWords(command, powershell);
+  for (const [texts, inside] of [[filled, false], [fed ? [fed, ...filledOf(fed)] : [], false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
     for (const text of texts) {
       if (seen.has(text)) continue;
       seen.add(text);
@@ -1300,7 +1312,7 @@ function* approvalReasons(call, textOnly = false) {
   const { tool, input, ws, cwd, env, long } = call;
   const args = input && typeof input === "object" ? input : {};
   if (SHELL_TOOLS.test(tool)) {
-    let full = toolInputText(input);
+    let full = tool === "PowerShell" ? straightQuotes(toolInputText(input)) : toolInputText(input);
     // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
     const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
     // Q53, worked out once: a literal file command on a temp or worktree copy, clear of the live workspace.
@@ -1368,8 +1380,11 @@ function* approvalReasons(call, textOnly = false) {
       const words = inStep(hidden, (s) => wordsAt(decoded(s), asAddress(re)));
       if (words) yield hit(kind, words);
     }
-    const answers = inStep(segmentsOf(text).filter(sendsAnswer).map(unquote), (s) => wordsAt(decoded(s), ANSWER_ROUTE_RE));
-    if (answers) yield hit("answers", answers);
+    const sent = segmentsOf(text).filter(sendsAnswer).map(unquote);
+    for (const [re, kind] of SENT_ROUTES) {
+      const words = inStep(sent, (s) => wordsAt(decoded(s), re));
+      if (words) yield hit(kind, words);
+    }
     const restore = segments.find((s) => STATE_BACKUP_RESTORE_RE.test(s));
     if (restore) yield hit("restore", wordsAt(restore, STATE_BACKUP_RESTORE_RE));
     if (KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton)) yield hit("knowledge", wordsAt(skeleton, KNOWLEDGE_ROUTE_RE));
@@ -1469,8 +1484,12 @@ function* approvalReasons(call, textOnly = false) {
     const applyRoute = APPLY_ACTION_RE.test(text) && inStrings(KNOWLEDGE_ROUTE_RE, decoded);
     if (applyRoute) yield hit("knowledge", applyRoute);
     // Dodd's own tools send no request: there an address only stands in a text.
-    const answerRoute = !DODD_TOOL_RE.test(tool) && (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v))) && inStrings(ANSWER_ROUTE_RE, decoded, lines);
-    if (answerRoute) yield hit("answers", answerRoute);
+    if (!DODD_TOOL_RE.test(tool) && (sendsAnswer(text) || strings.some((v) => /^\s*(?:POST|PUT|PATCH)\s*$/i.test(v)))) {
+      for (const [re, kind] of SENT_ROUTES) {
+        const words = inStrings(re, decoded, lines);
+        if (words) yield hit(kind, words);
+      }
+    }
     if (trust) yield hit("trust", trust);
   }
 }
@@ -1495,7 +1514,7 @@ function isLong(tool, input) {
 }
 
 /** How long the search for what comes after the first hit may take, and the whole check of a long call: with what else
- *  the hook does, both end well inside its timeout (10 s). */
+ *  the hook does, both end well inside its timeout (10 s, 15 s in Codex). */
 const MORE_MS = 1000;
 const LONG_MS = 4500;
 /**

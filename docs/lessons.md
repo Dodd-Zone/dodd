@@ -196,7 +196,8 @@ with its reason.
 - **Where a command runs:** the hook's `cwd`, then each `cd`, `pushd`/`popd`,
   `Set-Location`/`Push-Location`, `git -C`, `--work-tree`/`--git-dir` and
   `GIT_DIR`/`GIT_WORK_TREE` prefix, with quoted paths, either slash, git-bash
-  `/c/...` paths, `~` and simple `$VAR`/`$env:VAR`. A `cd` to a folder that does
+  `/c/...` paths, `~` and simple `$VAR`/`$env:VAR`. Behind a wildcard (`cd app*`) the folder that
+  holds it counts. Git behind `timeout`, `xargs`, `!`, `cmd /c` or `bash -lc` is read too. A `cd` to a folder that does
   not exist followed by `;`, `||` or a newline leaves the directory where it was;
   followed by `&&` it stops the chain. `bash -c` and `powershell -Command`
   strings are read too; heredoc and here-string bodies are skipped as data, and
@@ -879,10 +880,14 @@ command as it stands, the guard judges:
   command sets itself (`DODD_HOME`, `HOME`) has that value, and a new temporary folder is
   outside;
 - the commands inside it: in `$( )` and backticks, also in a message or an `echo`, and a
-  text that a shell gets as a string, a here-document or through a pipe. Text that is only
-  saved, printed or committed is none;
+  text that a shell gets as a string, a here-document or through a pipe. `watch '<command>'`
+  counts as such a string, and so does a command that Python or Node code starts with a text or
+  a list that is written out (`subprocess.run([...])`, `execSync('...')`), unless the call
+  names its folder. Text that is only saved, printed or committed is none;
+- the words of a here-document that feeds `xargs` or a `while read` loop, as if they stood in
+  the command;
 - the paths it writes, moves or deletes, from the folder it is in at that step (`cd`
-  included), also by a wildcard. A program such as `timeout`, `sudo` or `npx` is skipped, and
+  included), also by a wildcard, and the files that a patch in a here-document changes. A program such as `timeout`, `sudo` or `npx` is skipped, and
   the one behind it counts;
 - each block of a PowerShell command, also when it is written on one line, and each name of a
   list with commas;
@@ -903,7 +908,8 @@ above it, by a wildcard, `git clean -fdx` or `git stash --all`. One file or fold
 is not protected stays free. The user's answers (`.dodd/decisions/`) and the reports of
 problems (`.dodd/feedback/`) are not written by hand, and an agent doesn't send an answer to
 `/api/decisions/...` or `/api/rounds/...`: `decision_ask` and `feedback_report` are the ways.
-Reading both stays free.
+In the same way `/api/projects/<key>/settings` takes only the user's own Save on the project's
+page. Reading all of them stays free.
 
 **The installed Dodd** (`plugins/dodd/hooks/guard-program.mjs`) changes only by an update:
 `dodd-core`, the packs and `versions/` beside the workspace, and the copy of the plugin that a
@@ -988,7 +994,7 @@ guard answers in time on long commands: a call longer than 4000 characters that 
 be checked within 4.5 seconds is blocked. A command longer than 300,000 characters is read without
 the here-documents it only saves. If it is still longer than that, it is stopped as soon as it names `.dodd`,
 the installed Dodd or a settings file, and in the git guard when it names a git or gh command that changes
-something. A hook that runs into its time limit (10 seconds) doesn't stop the call, so the answer has to come
+something. A hook that runs into its time limit (10 seconds, 15 in Codex) doesn't stop the call, so the answer has to come
 before. Once a first reason is found, it looks for more for
 one second at most. A long call that names the trust record names it
 first, a read included.
