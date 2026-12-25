@@ -2,72 +2,53 @@
 # `/library?view=<id>` becomes the filters that show the same (lib/pages/library-fields.ts). `today` and `stale`
 # have no such filters: there the Library shows everything and says so. See docs/configuration.md.
 #
-# Each entry: id, name, optional description, group, rail, preset, filter spec.
+# Each entry: id, name, optional preset, filter spec.
 # Filter keys (combined with AND): kind, kindIn, status, statusIn, reviewed, job, tag, under.
 # Presets handled in code: `today` (modified today), `activity` (recent changes),
 # `stale` (over-age items, thresholds from content.yaml).
-# `group` and `rail` are from the menu of before; `GET /api/views` still returns them.
 
 views:
   - id: today
     name: Today
-    group: When
-    description: Modified today.
     preset: today
 
   - id: activity
     name: Activity
-    group: When
-    description: Touched in the last 14 days.
     preset: activity
 
   - id: stale
     name: Stale watch
-    group: When
-    description: Active missions untouched 14d+, drafts 30d+, inbox 7d+.
     preset: stale
 
   - id: reading
     name: Reading queue
-    group: Needs action
-    description: Unread scheduled-job reports.
     filter:
       kind: report
       reviewed: false
 
   - id: inbox
     name: Inbox
-    group: Needs action
-    description: Captured notes not yet filed.
     filter:
       kind: inbox-item
 
   # Its status is also what the link "Active missions" above the Library's list filters by.
   - id: missions-active
     name: Active missions
-    group: Needs action
-    description: Missions with status active.
     filter:
       kind: mission
       status: active
 
   - id: all
     name: All items
-    group: Everything
-    description: Every item the dashboard can see. Narrow it with the kind filter.
     filter: {}
 
   - id: missions-all
     name: All missions
-    rail: false
-    description: Missions across all statuses.
     filter:
       kind: mission
 
   - id: vault
     name: Vault
-    rail: false
-    description: Decisions and learnings.
     filter:
       kindIn:
         - decision
@@ -75,7 +56,5 @@ views:
 
   - id: projects
     name: Projects
-    rail: false
-    description: Cross-project dashboards (work + personal).
     filter:
       kind: project

@@ -15,8 +15,9 @@ import { jobsWithState } from "@/lib/jobs";
 import type { JobState } from "@/lib/types";
 import type { PackFacts } from "@/lib/version-rows";
 
-export interface PackJob extends Pick<JobState, "cron" | "timezone" | "nextDueAt"> {
+export interface PackJob extends Pick<JobState, "cron" | "nextDueAt"> {
   name: string;
+  timezone?: string;
   /** Null: the scheduler doesn't know it yet. */
   enabled: boolean | null;
   last: { status: string; at: string } | null;

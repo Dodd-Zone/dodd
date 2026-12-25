@@ -9,7 +9,7 @@ import "server-only";
 import { execFileSync, spawnSync } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import path from "node:path";
-import { readProposals, repoFromRemote, type GhResult, type ProposalItem, type IntakeStatus, type IssueLookup } from "@dodd/lessons";
+import { readProposals, repoFromRemote, type GhResult, type ProposalItem } from "@dodd/lessons";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { runProposalsGh } from "@/lib/proposals-gh";
@@ -18,13 +18,8 @@ export interface ProposalsState {
   pending: ProposalItem[];
   /** Sent to an issue or a task and not marked done yet. */
   sent: ProposalItem[];
-  decided: ProposalItem[];
   repo: string | null;
   instance: { name?: string; kind?: string } | null;
-  updated: string | null;
-  backfilled: string | null;
-  intake?: IntakeStatus;
-  issueLookup?: IssueLookup;
 }
 
 function workspaceConfig(): Record<string, unknown> {
@@ -60,13 +55,8 @@ export function getProposalsState(): ProposalsState {
   const pending = q.items
     .filter((i) => i.status === "pending")
     .sort((a, b) => (b.mentions?.length ?? 0) - (a.mentions?.length ?? 0) || String(b.source.date ?? "").localeCompare(String(a.source.date ?? "")));
-  const byDecided = (a: ProposalItem, b: ProposalItem) => String(b.decided ?? "").localeCompare(String(a.decided ?? ""));
-  const sent = q.items.filter((i) => i.status === "issue" || i.status === "task").sort(byDecided);
-  const decided = q.items
-    .filter((i) => i.status !== "pending")
-    .sort(byDecided)
-    .slice(0, 30);
-  return { pending, sent, decided, repo: proposalsRepo(), instance: instanceOf(), updated: q.updated ?? null, backfilled: q.backfilled, intake: q.intake, issueLookup: q.issueLookup };
+  const sent = q.items.filter((i) => i.status === "issue" || i.status === "task").sort((a, b) => String(b.decided ?? "").localeCompare(String(a.decided ?? "")));
+  return { pending, sent, repo: proposalsRepo(), instance: instanceOf() };
 }
 
 /**

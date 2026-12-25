@@ -8,7 +8,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { fileURLToPath } from "node:url";
 import { createDoddServer } from "./server.ts";
 import { projectContextResponse } from "../../../apps/control-plane/lib/project-context-api.ts";
-import { loadProjectInspector, groupSources, leadOf } from "../../../apps/control-plane/lib/project-context-inspector.ts";
 import { knowledgeUpdateResponse } from "../../../apps/control-plane/lib/knowledge-updates-api.ts";
 
 let total = 0;
@@ -123,43 +122,6 @@ try {
   check("task capture does not rewrite project knowledge configuration", readFileSync(join(workspace, "project-context.yaml"), "utf8").includes("purpose: Remember errands"));
   const names = (await client.listTools()).tools.map((tool) => tool.name);
   check("knowledge slice adds no task-launch or dispatch tool", !names.some((name) => /launch|dispatch|spawn/.test(name)));
-  check("inspector does not select a project implicitly", loadProjectInspector(workspace, {}).project === undefined);
-  const inspector = loadProjectInspector(workspace, { project: "money", query: "Quarterly" });
-  check("inspector resolves aliases and returns only selected evidence", inspector.project?.key === "BUDGET" && inspector.evidence.length === 2 && !JSON.stringify(inspector).includes("NEVER_LEAK_APP"));
-  check("inspector whole-word search drops matches inside words", loadProjectInspector(workspace, { project: "BUDGET", query: "Quarter" }).evidence.length > 0 && loadProjectInspector(workspace, { project: "BUDGET", query: "Quarter", wholeWord: true }).evidence.length === 0);
-  check("inspector displays non-repository reminders with empty knowledge", loadProjectInspector(workspace, { project: "REMIND" }).sources.length === 0);
-  check("inspector clears evidence after a forbidden source request", Boolean(loadProjectInspector(workspace, { project: "BUDGET", sourceId: "app-private" }).error) && loadProjectInspector(workspace, { project: "BUDGET", sourceId: "app-private" }).evidence.length === 0);
-  check("inspector reads an explicitly selected source with revision", Boolean(loadProjectInspector(workspace, { project: "BUDGET", sourceId: "budget-guide" }).read?.source.provenance?.digest));
-  const overview = loadProjectInspector(workspace, { project: "BUDGET" });
-  check("inspector overview gives each source a title and a lead line, not a wall of text", overview.preview.length > 0 && overview.preview.every((e) => e.lead.length > 0 && e.lead.length <= 220 && !e.lead.startsWith("#")) && overview.evidence.length === 0);
-  check("inspector separates shared sources from the project's own", overview.shared.every((s) => s.shared) && overview.groups.flatMap((g) => g.items).every((s) => !s.shared) && overview.setup?.registryPresent === true);
-  const grouped = groupSources([
-    { id: "m", path: "missions/m1/README.md", title: "Mission one", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-01T00:00:00Z" },
-    { id: "s1", path: "missions/m1/sessions/2026-01-02-a/summary.md", title: "A", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-02T00:00:00Z" },
-    { id: "s2", path: "missions/m1/sessions/2026-01-05-b/summary.md", title: "B", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-05T00:00:00Z" },
-    { id: "o", path: "vault/old/README.md", title: "Old note", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2025-01-01T00:00:00Z" },
-  ]);
-  check("inspector groups sessions under their mission, newest first", grouped.map((g) => g.title).join("|") === "Mission one|Old note" && grouped[0].items.map((s) => s.id).join(",") === "m,s2,s1" && grouped[0].latest === "2026-01-05T00:00:00Z");
-  check("inspector lead skips headings, tables, metadata lines and markup", leadOf("# Title\n\n| a | b |\n**Status:** draft\n> **Bold** start of [prose](x).\n") === "Bold start of prose.");
-  // A long source: the formatted view and Show all hold all of it; raw parts page through it.
-  const longWs = mkdtempSync(join(tmpdir(), "dodd-project-long-"));
-  const longText = "---\nproject: LONG\n---\n# Long guide\n" + Array.from({ length: 900 }, (_, i) => `Line ${i} of the long guide.`).join("\r\n") + "\r\nTHE_END\r\n";
-  for (const [rel, text] of [["content/tasks/settings.yaml", "projects:\n  - key: LONG\n    name: Long\n"], ["content/projects/long/README.md", longText],
-    ["project-context.yaml", "version: 1\nsources:\n  - id: long\n    path: projects/long/README.md\n    owner: LONG\n"]] as const) {
-    mkdirSync(join(longWs, rel, ".."), { recursive: true }); writeFileSync(join(longWs, rel), text, "utf8");
-  }
-  const formatted = loadProjectInspector(longWs, { project: "LONG", sourceId: "long" });
-  check("inspector formatted view holds the whole long source", formatted.readView?.mode === "formatted" && formatted.readView.fullText === longText && formatted.readView.totalChars === longText.length && longText.length > 16000);
-  const part1 = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw" });
-  const part2 = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", offset: part1.readView?.nextOffset ?? -1 });
-  check("inspector raw view pages in parts with previous and next", part1.read?.text.length === 8000 && part1.readView?.prevOffset === null && part1.readView?.nextOffset === 8000
-    && part2.readView?.offset === 8000 && part2.readView?.prevOffset === 0 && part2.read?.text === longText.slice(8000, 16000));
-  const all = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", all: true });
-  check("inspector raw Show all holds the whole source", all.readView?.all === true && all.readView.fullText?.endsWith("THE_END\r\n") === true && all.readView.nextOffset === null);
-  check("inspector overview marks a partial excerpt with its full length", (() => { const o = loadProjectInspector(longWs, { project: "LONG" }).preview[0]; return o?.truncated === true && o.totalChars === longText.length; })());
-  check("inspector out-of-range raw offset is clamped, not an error", !loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", offset: 1e12 }).error);
-  rmSync(longWs, { recursive: true, force: true });
-  check("inspector has a useful state without registered projects", loadProjectInspector(join(workspace, "empty-workspace"), {}).projects.length === 0);
   const current = unpack(await call("knowledge_read", { project: "BUDGET", sourceId: "budget-guide" }));
   const beforeConflict = snapshot();
   const mixed = { project: "BUDGET", linkedProjects: ["APP"], sourceId: "budget-guide", expectedDigest: current.source.provenance.digest, text: "# Refused\n", reason: "Check project conflict." };

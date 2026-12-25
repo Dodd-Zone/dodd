@@ -5,7 +5,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { marked } from "marked";
 import "./marked-safe"; // side effect: raw HTML as text, safe link addresses
 

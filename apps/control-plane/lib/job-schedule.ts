@@ -3,6 +3,9 @@
 
 import { cronDays, describeCron } from "@/lib/format/display";
 import type { JobState } from "@/lib/types";
+
+/** What a schedule's words need. The scheduler may not know the job, and so its timezone, yet. */
+type ScheduleState = Pick<JobState, "cron" | "nextDueAt"> & { timezone?: string };
 import { validZone, zoneOffsetMinutes } from "@/lib/zone-time";
 
 /** A cron expression, `minutes` later on the clock. Null where that has no expression of the same kind, such as the last day of a month. */
@@ -23,7 +26,7 @@ export function shiftCron(cron: string, minutes: number): string | null {
 }
 
 /** "Daily at 07:00". Where the time can't be told in the workspace's zone, it is the job's own, with its zone. */
-export function scheduleWords(st: Pick<JobState, "cron" | "timezone" | "nextDueAt"> | null | undefined, timeZone: string | undefined, now: number): string | null {
+export function scheduleWords(st: ScheduleState | null | undefined, timeZone: string | undefined, now: number): string | null {
   if (!st?.cron) return null;
   const own = validZone(st.timezone);
   const due = Date.parse(st.nextDueAt ?? "");
@@ -36,7 +39,7 @@ export function scheduleWords(st: Pick<JobState, "cron" | "timezone" | "nextDueA
 
 /** "23:00 UTC · 03:00 your time": the time of a schedule on the job's own clock, in UTC and where the workspace is; each once. Null where it has no
  *  one time of the day, such as every 15 minutes. */
-export function clockWords(st: Pick<JobState, "cron" | "timezone" | "nextDueAt">, timeZone: string | undefined, now: number): string | null {
+export function clockWords(st: ScheduleState, timeZone: string | undefined, now: number): string | null {
   const [min = "", hour = "", ...rest] = st.cron?.trim().split(/\s+/) ?? [];
   const own = validZone(st.timezone);
   if (!own || rest.length !== 3 || !/^\d+$/.test(min) || !/^\d+$/.test(hour)) return null;
