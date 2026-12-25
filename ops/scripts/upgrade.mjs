@@ -525,11 +525,11 @@ const warnings = [
   ...(coreMoves && !WS ? ['no workspace: pack ranges not checked (pass --ws <workspace>)'] : []),
   ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
   ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
-  // The versions layout moves to a new folder, so an edit in this one is neither lost nor in the way: it only stops working.
+  // The versions layout moves to a new folder, so an edit in this one stops working, and gc removes it with the folder at a later update.
   // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
   ...(VINFO ? packMoves : []).filter((p) => p.dirty.length)
     .map((p) => ({ p, own: git('-C', p.dir, '-c', 'core.autocrlf=input', '-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD').split('\n').filter(Boolean) })).filter(({ own }) => own.length)
-    .map(({ p, own }) => `you changed files of pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): your changes stay in ${fs.realpathSync.native(p.dir)} and are not in ${p.target}`),
+    .map(({ p, own }) => `you changed files of pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): your changes are not in ${p.target}. Copy them out of ${fs.realpathSync.native(p.dir)}: a later update removes that folder`),
 ];
 
 if (JSON_OUT && flag('--check')) {

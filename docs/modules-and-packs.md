@@ -307,7 +307,7 @@ again: `git status` in the pack's folder must show no changed file, because the 
 
 ```sh
 git -c core.autocrlf=false rm --cached -r -q .
-git -c core.autocrlf=false reset --hard -q
+git -c core.autocrlf=false -c core.eol=lf reset --hard -q
 ```
 
 After that, `dodd packs lock` pins it as a release, and updates move it again.
