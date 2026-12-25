@@ -5,10 +5,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { appendNotice } from "../../../packages/core-lib/src/notices.mjs";
 import { runAgyHook } from "./agy-hook.mjs";
 import { runCodexHook } from "./codex-hook.mjs";
 import { evaluateGitGuard } from "./git-guard.mjs";
+import { answerInTime } from "./guard-clock.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-forms-")));
@@ -101,6 +104,8 @@ try {
     "cd ../dodd-core && sed -i s/a/b/ x.mjs", "cd ../dodd-core && sed -i -e s/a/b/ x.mjs", "sed -i s/a/b/ ../dodd-core/x.mjs", "perl -pi -e s/a/b/ ../dodd-core/x.mjs", "run() { echo $1; shift; \"$@\" | head; }; run a rm ../dodd-core/x.mjs", "$TOOL ../dodd-core/x.mjs", "ls; (cat <<'E'; echo) | bash\nrm -rf ../dodd-core\nE",
     "mkdir ../dodd-core/new", "cp -r plugins ../dodd-core/", "mv x.mjs ../dodd-core/plugins/dodd/hooks/", "chmod -R u+w ../dodd-core", "sed -i s/a/b/ ../packages/p1/*.yaml", "echo x>.dodd/decisions/d.json", "cp d-1.json .dodd/decisions/", "mv settings.json .claude/",
   ]);
+  rows("what only looks like a read", "deny", ["mv = .dodd /tmp/z", "chmod = .dodd/decisions/d-1.json", "cmake -E remove_directory -S .dodd", "ug --save-config=.dodd/decisions/d-1.json x", "certutil -encode a .dodd/decisions/d-1.json -hashfile", "uvx --index-strategy cat rimraf .dodd"]);
+  rows("a PowerShell table whose path is changed", "deny", ["$p = @{\n  Path = '.dodd'\n  Recurse = $true\n}\nRemove-Item @p", "$t = @{\n  a = '.dodd/decisions/d-1.json'\n}\nRemove-Item $t.a", "$t = @{\n  a = '../dodd-core/x.mjs'\n}\n'x' | Out-File $t.a"], { tool: "PowerShell", agents: ["claude", "codex"] });
   rows("... in PowerShell", "deny", ["Get-ChildItem .dodd | Remove-Item -Recurse -Force", "Get-Item .dodd | Remove-Item -Recurse", "$d = Join-Path . .dodd; Remove-Item -Recurse .dodd", "Copy-Item -Recurse plugins ../dodd-core", "Copy-Item x -Destination .dodd/decisions/", "powershell -NoProfile -Command \"Remove-Item -Recurse .dodd\""], { tool: "PowerShell", agents: ["claude", "codex"] });
   rows("PowerShell on one line, and its lists", "deny", [
     "if (Test-Path .dodd) { Remove-Item -Recurse -Force .dodd }", "if (Test-Path .dodd) {\n  Remove-Item .dodd -Recurse -Force\n}", "$p = '.dodd'\nif (Test-Path $p) { Remove-Item -Recurse -Force $p }", "if (Test-Path .dodd/lessons) { Remove-Item .dodd/lessons -Recurse }", "if (Test-Path .dodd/decisions) { Remove-Item .dodd/decisions -Recurse }",
@@ -310,6 +315,12 @@ try {
     ["280 KB of lists in code that don't end", "deny", `rm -rf .dodd; git status; python3 - <<E\na = []\n${"subprocess.run([".repeat(18000)}\nE`],
     ["280 KB of texts with a list that doesn't end", "deny", `rm -rf .dodd; git status; python3 - <<E\n${"exec('a',[)".repeat(25000)}\nE`],
     ["290 KB of options before a program", "deny", `rm -rf .dodd; git status; watch ${"-n 5 ".repeat(58000)}`],
+    ["280 KB of watch that never gets its text", "deny", `rm -rf .dodd; git status; ${"(watch -".repeat(35000)}`],
+    ["a folder name of 280 KB with a wildcard", "deny", `rm -rf .dodd; git status; cd ${"a".repeat(280000)}/*`],
+    ["280 KB of loops that never end", "deny", `rm -rf .dodd; git status; ${"while read a ".repeat(21000)}; do rm $a; done <<E\nx\nE`],
+    ["280 KB of loops, each with its here-document", "deny", `rm -rf .dodd; git status; ${"while read d; do rm $d; done <<E\na\nE\n".repeat(7000)}`],
+    ["280 KB of xargs, each with its here-document", "deny", `rm -rf .dodd; git status; ${"xargs rm <<E\na\nE\n".repeat(15000)}`],
+    ["a loop with 60,000 names", "deny", `rm -rf .dodd; git status; while read ${"n ".repeat(60000)}; do rm $n; done <<E\n${"a ".repeat(60000)}\nE`],
     ["200 KB of steps", "pass", "cd a; ls b; D=x; cp $D y; ".repeat(8000)],
   ]) {
     const from = performance.now();
@@ -319,6 +330,23 @@ try {
     else if (process.argv.includes("--times")) console.log(`       ${name}: ${got}, ${ms} ms`);
   }
   check("long calls are answered in time", slow);
+
+  {
+    // The clock around the check of a long call, in the real hook of each program. One millisecond is never enough.
+    const HERE = path.dirname(fileURLToPath(import.meta.url));
+    const [long, stops] = [`${"echo a; ".repeat(700)}git status`, `${"echo a; ".repeat(700)}rm -rf .dodd`];
+    const shell = (command) => ({ session_id: "gf", hook_event_name: "PreToolUse", cwd: ws, tool_name: "Bash", tool_input: { command } });
+    const wrong = [];
+    for (const [script, mode, payload] of [["lessons-hook.mjs", "tool", shell], ["codex-hook.mjs", "tool", shell], ["agy-hook.mjs", "pre-tool-use", (command) => ({ conversationId: "gf", workspacePaths: [ws], toolCall: { name: "run_command", args: { CommandLine: command, Cwd: ws } } })]]) {
+      const said = (command, more = {}) => spawnSync(process.execPath, [path.join(HERE, script), mode, "--ws", ws], { input: JSON.stringify(payload(command)), encoding: "utf8", env: { ...env, ...more }, timeout: 30_000 }).stdout;
+      const late = { DODD_GUARD_CLOCK_MS: "1" };
+      for (const [name, out, want] of [["a long call", said(long), false], ["a long call that is stopped", said(stops), /state folder|\.dodd folder/], ["a long call without an answer in time", said(long, late), /too long to be checked in time/], ["a short call", said("git status", late), false]]) {
+        if (want ? !/"deny"/.test(out) || !want.test(out) : /"deny"/.test(out)) wrong.push(`${script}: ${name}: ${out.slice(0, 200)}`);
+      }
+    }
+    if (answerInTime(new URL("./guard-answers.mjs", import.meta.url).href, "noSuchCheck", []) !== null) wrong.push("a check that can't be worked out there is left to the caller");
+    check("a long call without an answer in time is stopped, in each program", wrong);
+  }
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

@@ -45,7 +45,7 @@ export const TEXTS = {
 };
 /** The kinds whose names often stand in a text that is only written or read. */
 const NAMED_IN_TEXT = new Set(["lessons", "activation", "knowledge", "registry", "projectGrant", "projectSettings", "lock", "trust", "grant", "restore", "folder", "answers"]);
-const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
+export const TOO_LONG = "Dodd: this call is too long to be checked in time. Save its text with Write and make a short call.";
 
 /** The words of `text` that `re` finds, up to the next space or quote on both sides, or "". */
 export function wordsAt(text, re) {

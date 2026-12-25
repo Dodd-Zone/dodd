@@ -197,7 +197,8 @@ with its reason.
   `Set-Location`/`Push-Location`, `git -C`, `--work-tree`/`--git-dir` and
   `GIT_DIR`/`GIT_WORK_TREE` prefix, with quoted paths, either slash, git-bash
   `/c/...` paths, `~` and simple `$VAR`/`$env:VAR`. Behind a wildcard (`cd app*`) the folder that
-  holds it counts. Git behind `timeout`, `xargs`, `!`, `cmd /c` or `bash -lc` is read too. A `cd` to a folder that does
+  holds it counts, and the one the command stood in, because that `cd` can fail. A `cd /d` outside `cmd` and a `cd`
+  behind `timeout` are read both ways too. Git behind `timeout`, `xargs`, `!`, `cmd /c` or `bash -lc` is read too. A `cd` to a folder that does
   not exist followed by `;`, `||` or a newline leaves the directory where it was;
   followed by `&&` it stops the chain. `bash -c` and `powershell -Command`
   strings are read too; heredoc and here-string bodies are skipped as data, and
@@ -1006,8 +1007,9 @@ guard answers in time on long commands: a call longer than 4000 characters that 
 be checked within 4.5 seconds is blocked. A command longer than 300,000 characters is read without
 the here-documents it only saves. If it is still longer than that, it is stopped as soon as it names `.dodd`,
 the installed Dodd or a settings file, and in the git guard when it names a git or gh command that changes
-something. A hook that runs into its time limit (10 seconds, 15 in Codex) doesn't stop the call, so the answer has to come
-before. Once a first reason is found, it looks for more for
+something. A hook that runs into its time limit (10 seconds, 15 in Codex) gives no answer, so the whole check of a
+command longer than 4000 characters has a clock of 7 seconds, and without an answer by then the command is blocked
+(`guard-clock.mjs`; `DODD_GUARD_CLOCK_MS` makes it shorter, for the self-tests). Once a first reason is found, it looks for more for
 one second at most. A long call that names the trust record names it
 first, a read included.
 

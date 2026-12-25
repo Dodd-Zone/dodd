@@ -66,7 +66,8 @@ import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
-import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { REASON_MAX, TOO_LONG, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
 import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
@@ -282,7 +283,9 @@ async function main() {
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
 
-  const result = preToolUse(input, { env, guardsOnly: guardsOnlyFlag, gitGuardOn, mode });
+  const how = { guardsOnly: guardsOnlyFlag, gitGuardOn, mode };
+  const answer = mode === "tool" && needsClock(input.tool_input?.command) ? answerInTime(import.meta.url, "preToolUse", [input, how]) : null;
+  const result = answer?.late ? combinePreToolUse({ decision: "deny", reason: TOO_LONG }, null) : answer ? answer.value : preToolUse(input, { env, ...how });
   if (result) emit(result);
 }
 

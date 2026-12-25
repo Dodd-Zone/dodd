@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { readStdin } from "./hook-input.mjs";
 import { scan } from "./git-guard.mjs";
 import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { TOO_LONG } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -344,7 +346,9 @@ async function main() {
   } catch {
     return;
   }
-  const result = runAgyHook(modeArg, input, process.env);
+  const args = input?.toolCall?.args ?? input?.tool_input;
+  const answer = needsClock(args?.CommandLine ?? args?.command) ? answerInTime(import.meta.url, "runAgyHook", [modeArg, input]) : null;
+  const result = answer?.late ? { decision: "deny", reason: TOO_LONG } : answer ? answer.value : runAgyHook(modeArg, input, process.env);
   if (result) process.stdout.write(JSON.stringify(result));
 }
 
