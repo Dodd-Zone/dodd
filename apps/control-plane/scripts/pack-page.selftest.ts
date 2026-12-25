@@ -198,3 +198,8 @@ test("the open row of a pack names its cards for the old start page", async () =
   assert.deepEqual((await loadVersion("fx-mail")).cards, ["Letters today", "Mail today"]);
   for (const id of ["fx-plain", "core"]) assert.deepEqual((await loadVersion(id)).cards, [], id);
 });
+
+test("a pack whose row can have no Update is not said to update alone", async () => {
+  const said = (await loadVersion("fx-plain")).release.find((d) => d.label === "Updates")?.value;
+  assert.equal(said, "Not by Dodd: its folder is not a release checkout");
+});
