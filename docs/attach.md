@@ -11,7 +11,7 @@ node <core>/ops/scripts/claude-sync.mjs --ws <workspace> --only attach --dry-run
 node <core>/ops/scripts/codex-sync.mjs --ws <workspace> --only attach --dry-run
 ```
 
-Without `--dry-run` it writes. `--check` exits 1 when something differs. `--detach` takes out exactly what attach put in. Once a home is attached, an ordinary sync keeps it current.
+Without `--dry-run` it writes. `--check` exits 1 when something differs. `--detach` takes out exactly what attach put in, and puts back a value of your own that attach had replaced. Once a home is attached, an ordinary sync keeps it current.
 Antigravity needs no attach: its plugin already works in every folder.
 
 | Text | Who reads it |
@@ -30,6 +30,7 @@ Antigravity needs no attach: its plugin already works in every folder.
 
 - What is outside the block, and every other key, stays. Edits inside the block are replaced.
 - `<home>/dodd-attach.json` records what it wrote. A key you changed by hand, a folder or a link that points elsewhere stays.
+- `<home>/dodd-attach-before.json` keeps your own earlier values under those keys. A home attached before this file existed has none: there the key is removed.
 - It enables plugins and doesn't install them; Claude Code does that at the next start.
 - Links are folder junctions on Windows, and symbolic links elsewhere. A settings file that is itself a link stays one.
 - It writes no core path, so it may run from a development checkout. The other parts of a sync do: run only `--only attach` from there.
