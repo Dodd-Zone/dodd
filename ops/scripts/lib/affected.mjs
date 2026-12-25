@@ -48,7 +48,11 @@ export function mentions(file, text) {
   if (out.folders) for (const m of src.matchAll(/\b[A-Z][A-Z0-9_]*\s*,\s*["']([\w.-]+)["']/g)) out.rooted.push(m[1]);
   out.words = [...words].filter((w) => w.length > 1 && w.length < 200 && /^[\w@./()[\]-]+$/.test(w) && !/^[./]+$/.test(w));
   const urls = new Set();
-  for (const m of src.matchAll(/["'`}](\/[^"'`\s?#\\]*)/g)) urls.add(m[1].replace(/\$\{[^}]*\}?/g, '*'));
+  for (const m of src.matchAll(/["'`}](\/[^"'`\s?#\\]*)/g)) {
+    const u = m[1].replace(/\$\{[^}]*\}?/g, '*');
+    urls.add(u);
+    if (/[\w\]-]\*$/.test(u)) urls.add(u.slice(0, -1)); // `/tasks${query}`: what is glued to the end can be a query
+  }
   out.urls = [...urls].filter((u) => /^\/[\w*[\]-]*(?:\/[\w.*[\]-]+)*\/?$/.test(u));
   return out;
 }
@@ -147,18 +151,18 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
   };
   /**
    * Every file and folder behind the entries, the entries included: a Map from each to the file that brought it in (null for an
-   * entry), so that chain() can say why. `strings(file)`: whether the names in that file's strings
-   * count (default: in the entries only). With `apiCalls`, an address that an API route answers adds that route's file: a page
-   * that calls /api/x stands on it.
+   * entry), so that chain() can say why. `strings(file)`: whether the names in that file's strings count (default: in the
+   * entries only); `folders(file)`: the same for the names of folders. With `apiCalls`, an address that an API route answers
+   * adds that route's file: a page that calls /api/x stands on it.
    */
-  const behind = (entries, { strings = (f) => entries.includes(f), apiCalls = false } = {}) => {
+  const behind = (entries, { strings = (f) => entries.includes(f), folders: lists = strings, apiCalls = false } = {}) => {
     const seen = new Map(entries.map((f) => [f, null])); // each file with the one that brought it in
     const queue = [...seen.keys()];
     for (let i = 0; i < queue.length; i++) {
       const f = queue[i];
       if (f.endsWith('/') || !has.has(f)) continue;
       const u = uses(f);
-      const next = [...u.imports, ...(strings(f) ? u.named : []), ...(apiCalls ? mention(f).urls.flatMap((url) => routeFiles(url, true)) : [])];
+      const next = [...u.imports, ...[...u.named].filter((n) => (n.endsWith('/') ? lists(f) : strings(f))), ...(apiCalls ? mention(f).urls.flatMap((url) => routeFiles(url, true)) : [])];
       for (const n of next) if (!seen.has(n)) { seen.set(n, f); queue.push(n); }
     }
     return seen;

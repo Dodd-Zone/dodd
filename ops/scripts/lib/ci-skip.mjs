@@ -17,7 +17,7 @@ export function skipList(env = process.env) {
       names = JSON.parse(text);
       if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw new Error('not a list of names');
     } catch (e) {
-      console.log(`ci-skip: CI_SKIP cannot be read (${e.message}), so nothing is left out`);
+      console.error(`ci-skip: CI_SKIP cannot be read (${e.message}), so nothing is left out`);
       names = [];
     }
   }

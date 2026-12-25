@@ -385,11 +385,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
-          cache: pnpm
       # In a pull request a part can be left without specs: it then ends here, before the install.
       - name: Has this part anything to do?
         id: part
         run: node apps/control-plane/e2e/part.mjs "${GITHUB_JOB##*-}/6" >> "$GITHUB_OUTPUT"
+      # The pnpm cache only for a part that installs: without a store the action's last step fails the job.
+      - name: Dependency cache
+        if: steps.part.outputs.work == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          cache: pnpm
       - name: Install
         if: steps.part.outputs.work == 'true'
         run: pnpm install --frozen-lockfile

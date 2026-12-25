@@ -416,7 +416,7 @@ for (const [name, bad] of [['always() && false', '${{ always() && false }}'], ['
 }
 check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [leak-scan')).length === 0);
 check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [leak-scan')).some((x) => /exactly if: always\(\)/.test(x)));
-const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    steps: &e2e-steps";
+const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    env:\n      CI_SKIP: ${{ needs.changes.outputs.skip }}\n    steps: &e2e-steps";
 const E2E_GATE = "contains(needs.changes.outputs.groups, 'dashboard')";
 for (const [name, tail] of [['gate && false', ' && false'], ['gate && push only', " && github.event_name == 'push'"], ['gate && !x', " && !contains(github.ref, 'x')"], ['gate || always()', ' || always()']]) {
   check(`lint: a heavy job gated as "${name}" is reported`, wf(edit(E2E_GATE + E2E_TAIL, E2E_GATE + tail + E2E_TAIL)).some((x) => /job "dashboard-e2e-1" is neither gated.*not a canonical term/.test(x)));

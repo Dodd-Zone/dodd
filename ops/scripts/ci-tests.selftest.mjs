@@ -59,6 +59,7 @@ const scan = g.behind(['web/tests/scan.test.mjs']);
 check('a test that lists a folder stands on every file below it, a new one too', reached(scan, 'docs/a/b.md') === 'docs/' && reached(scan, 'docs/new.md') === 'docs/');
 check('a single word that is also a folder is not taken for one', reached(scan, 'web/lib/store.ts') === null, [...scan.keys()]);
 check('the page behind an address, with [id]', g.pagesNamedIn(['web/tests/items.spec.mjs']).join() === 'web/app/items/[id]/page.tsx', g.pagesNamedIn(['web/tests/items.spec.mjs']));
+check('an address with a query glued to it', mentions('a.mjs', 'const url = (q) => `${base}/tasks${q}`;').urls.includes('/tasks'));
 check('an API that a component calls counts when asked for', behind('web/app/items/[id]/page.tsx', { apiCalls: true }).includes('web/lib/store.ts') && !behind('web/app/items/[id]/page.tsx').includes('web/lib/store.ts'));
 check('chain() says how a test gets to a file', chain(g.behind(['scripts/tool.test.mjs']), 'scripts/part.mjs').join(' > ') === 'scripts/tool.test.mjs > scripts/tool.mjs > scripts/part.mjs');
 {
@@ -113,6 +114,11 @@ check('a short list takes only the parts it is worth', partsWorth(['e', 'f'], 6,
 const short = (names, part) => shard(names, `${part}/6`, seconds, { short: true });
 check('every file of a short list is in exactly one part', [1, 2, 3, 4, 5, 6].flatMap((n) => short(files, n)).sort().join() === files.join());
 check('a part without a file is empty, not an error, only for a short list', short(['a'], 2).length === 0 && short([], 1).length === 0 && (() => { try { shard(['a'], '2/6', seconds); return false; } catch { return true; } })());
+
+// setup-node saves the pnpm store when the job ends and fails the job when there is none, so a part that ends before the install must not ask for that.
+const e2eSteps = readFrom(ROOT)('.github/workflows/ci.yml').split('steps: &e2e-steps')[1].split(/\n {2}\S/)[0].split(/\n {6}- /);
+const caching = e2eSteps.filter((s) => /^\s+cache: pnpm$/m.test(s));
+check('a browser part without specs asks for no pnpm cache', caching.length === 1 && caching[0].includes("if: steps.part.outputs.work == 'true'"), caching);
 
 console.log(`ci-tests selftest: ${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;
