@@ -60,7 +60,7 @@ export async function GET(req: Request) {
       ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
-    nextActions: withSavedNextActions(presenceNextActions(STATE_ROOT), CONTENT_ROOT),
+    nextActions: withSavedNextActions(presenceNextActions(STATE_ROOT, new Date(), 50), CONTENT_ROOT, new Date(), ny.tasks.status === "fulfilled" ? ny.tasks.value : []),
     projectOf: (() => {
       try {
         return projectResolver(taskStore().settings());

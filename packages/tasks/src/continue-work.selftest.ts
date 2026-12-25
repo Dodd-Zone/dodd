@@ -53,13 +53,22 @@ try {
     log("2026-12-01-old", "handoff.md", C, "2026-12-01", "Long ago");
     assert.deepEqual(nexts(), ["Check the port", "Build the export"]);
     const text = buildBrief({ now, tasks: [], decisions: [], missions: [], jobs: null, paused: null, untracked: null, needsYou: null, nextActions: withSavedNextActions([], contentDir, now), source: "test" });
-    assert.match(text, /## Next actions \(2\)\n- Check the port \(session bbbbbbbb, codex, saved 2026-12-24 in content\/missions\/alpha\/sessions\/2026-12-24-other\/handoff\.md\)/);
+    assert.match(text, /## Next actions \(2\)\n- Check the port \(codex, content\/missions\/alpha\/sessions\/2026-12-24-other\/handoff\.md\)/);
 
     // Of two next steps of one session, the note and the log, the one written later counts.
     setPresenceNote(stateDir, A, { next: "Write the tests" }, { now: Date.parse("2026-12-25T11:00:00Z") });
     assert.deepEqual(nexts(), ["Write the tests", "Check the port"]);
     log("2026-12-23-late", "handoff.md", A, "2026-12-25", "Open the pull request", { at: "2026-12-25T11:30:00Z" });
     assert.deepEqual(nexts(), ["Open the pull request", "Check the port"]);
+
+    // A log that says complete ends the session's older note, not one written after it. A checkout gives an old log a
+    // new file time; the day it names still counts.
+    log("2026-12-23-late", "handoff.md", A, "2026-12-25", null, { status: "complete", at: "2026-12-25T11:30:00Z" });
+    assert.deepEqual(nexts(), ["Check the port"]);
+    setPresenceNote(stateDir, A, { next: "Answer the review" }, { now: Date.parse("2026-12-25T11:40:00Z") });
+    assert.deepEqual(nexts(), ["Answer the review", "Check the port"]);
+    log("2026-12-23-late", "handoff.md", A, "2026-12-23", null, { status: "complete", at: "2026-12-25T11:50:00Z" });
+    assert.deepEqual(nexts(), ["Answer the review", "Check the port"]);
 
     // The same session finished elsewhere, and another session that finished the work in the same folder.
     log("2026-12-25-later", "summary.md", B, "2026-12-25", null, { status: "complete" });
@@ -68,13 +77,66 @@ try {
     assert.deepEqual(nexts(), []);
   }
 
+  // Two Codex sessions of the same minute: their ids begin alike, and each keeps its next step.
+  {
+    const { stateDir, log, nexts } = fresh();
+    const [X, Y] = ["019b5555-1111-7000-8000-0000000000a1", "019b5555-9999-7000-8000-0000000000b2"];
+    setPresenceNote(stateDir, X, { next: "Finish the export" }, { now: Date.parse("2026-12-25T10:00:00Z") });
+    log("2026-12-25-port", "handoff.md", Y, "2026-12-25", "Check the port", { at: "2026-12-25T11:00:00Z" });
+    assert.deepEqual(nexts(), ["Check the port", "Finish the export"]);
+    log("2026-12-25-port", "handoff.md", Y, "2026-12-25", "Check the port", { at: "2026-12-25T09:00:00Z" });
+    assert.deepEqual(nexts(), ["Finish the export", "Check the port"]);
+  }
+
+  // A handoff as 0.66.0 wrote it says nothing about a next step, so the one of the summary still counts.
+  {
+    const { contentDir, log, found, nexts } = fresh();
+    const old = join(contentDir, "missions/alpha/sessions/2026-12-24-old/handoff.md");
+    log("2026-12-24-old", "summary.md", A, "2026-12-24", "Build the export");
+    writeFileSync(old, `---\naliases:\n  - 2026-12-24-old-handoff\ntype: session\nsession_id: ${A}\ndate: 2026-12-24\nstatus: in-progress\n---\n\n# Handoff\n`);
+    utimesSync(old, new Date("2026-12-24T11:00:00Z"), new Date("2026-12-24T11:00:00Z"));
+    assert.deepEqual([found(A), nexts()], [[["handoff.md", "Build the export"]], ["Build the export"]]);
+    log("2026-12-24-old", "summary.md", A, "2026-12-24", null, { status: "complete", at: "2026-12-24T12:00:00Z" });
+    assert.deepEqual([found(A), nexts()], [[["summary.md", undefined]], []]);
+  }
+
+  // A summary after the handoff that names no next step keeps the handoff's, with its path and its time.
+  {
+    const { contentDir, stateDir, log, found, nexts } = fresh();
+    log("2026-12-25-two", "handoff.md", A, "2026-12-25", "Build the export", { at: "2026-12-25T08:00:00Z" });
+    log("2026-12-25-two", "summary.md", A, "2026-12-25", null, { at: "2026-12-25T10:00:00Z" });
+    assert.deepEqual([found(A), nexts()], [[["summary.md", "Build the export"]], ["Build the export"]]);
+    assert.match(withSavedNextActions([], contentDir, now)[0]!.path!, /two\/handoff\.md$/);
+    setPresenceNote(stateDir, A, { next: "Write the tests" }, { now: Date.parse("2026-12-25T09:00:00Z") });
+    assert.deepEqual(nexts(), ["Write the tests"]);
+  }
+
+  // A step is over once every task of its session was closed by going on with it. The session's own close, right after the
+  // handoff, doesn't count.
+  {
+    const { contentDir, log } = fresh();
+    log("2026-12-24-task", "handoff.md", A, "2026-12-24", "Build the export", { at: "2026-12-24T11:00:00Z" });
+    const left = (sessions: string[], ...done: (string | undefined)[]) => withSavedNextActions([], contentDir, now, done.map((done_at) => ({ sessions, done_at }))).length;
+    const [before, soon, late] = ["10:00", "11:10", "12:30"].map((t) => `2026-12-24T${t}:00Z`);
+    assert.deepEqual([left([A]), left([A], before), left([A], soon), left([B, A], soon), left([A], late, undefined), left([A, B], undefined)], [1, 1, 1, 1, 1, 1]);
+    assert.deepEqual([left([A], late), left([A, B], soon), left([A, B], late, soon), left([A, B], before)], [0, 0, 0, 1]);
+  }
+
+  // The newest five, also when older notes of sessions are many.
+  {
+    const { stateDir, log, nexts } = fresh();
+    for (let i = 1; i <= 6; i++) setPresenceNote(stateDir, `dddddddd-0000-4000-8000-00000000000${i}`, { next: `Note ${i}` }, { now: Date.parse(`2026-12-25T0${i}:00:00Z`) });
+    log("2026-12-25-now", "handoff.md", A, "2026-12-25", "Build the export", { at: "2026-12-25T09:00:00Z" });
+    assert.deepEqual(nexts(), ["Build the export", "Note 6", "Note 5", "Note 4", "Note 3"]);
+  }
+
   // An answer that came after the session ended is in the brief until someone reads it.
   {
     const { stateDir } = fresh();
     mkdirSync(stateDir, { recursive: true });
     const line = () => unreadAnswersLine(stateDir);
     const ask = (question: string, asked_by: { kind: "session" | "job"; ref: string }) => askDecision(stateDir, { question, options: ["CSV", "Parquet"], asked_by });
-    const q = ask("Which export format do we use for the reports?", { kind: "session", ref: A });
+    const q = ask("Which export\nformat do we use for the reports?", { kind: "session", ref: A });
     assert.equal(line(), "", "still open: it waits for the user, not for a session");
     answerDecision(stateDir, q.id, "Parquet");
     answerDecision(stateDir, ask("Of a job?", { kind: "job", ref: "nightly" }).id, "CSV");

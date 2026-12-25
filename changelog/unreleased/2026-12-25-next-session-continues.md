@@ -9,7 +9,8 @@ summary: "A new session continues at the right place: it sees the newest next st
   next step.
 - `dodd_brief` also names the next steps that summaries and handoffs of the last 14 days leave open, with their path.
   Before, a next step was gone from it 24 hours after the session. The handoff skill now saves that step where the brief
-  finds it.
+  finds it. A step is gone from the brief once a log says `complete` or its tasks were closed by going on with it.
+- `dodd_brief` shows the newest next steps first. Two Codex sessions that started within a minute no longer count as one.
 - `dodd_brief` names answers to questions and rounds that a session asked and none has read, for 14 days.
 - A session that is linked to a task over the connection of Codex or Antigravity gets that program's command for
-  reopening it. The reopen command is offered only for a well-formed session id.
+  reopening it, unless another session is at work on the task or the session is on record as another program's. The reopen command is offered only for a well-formed session id.

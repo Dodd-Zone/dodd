@@ -537,6 +537,11 @@ try {
     const before = readNotices(stateDir).length;
     const bad = [await x("notice_send", { session_id: A, to: "a/b/c", text: "x" }), await x("notice_send", { session_id: A, to: "not valid!", text: "x" }), await x("notice_send", { session_id: A, to: "dddddddd", text: "x" }), await x("notice_send", { session_id: A, to: "aaaaaaaa", text: "x" })];
     check("notice_send refuses a bad to, an unknown session and the sender itself", bad.every((r) => (r as Result).isError === true) && readNotices(stateDir).length === before, bad.map((r) => body(r).error).join(" | "));
+    // Codex sessions of the same minute begin alike, and presence_list shows only that beginning.
+    const twins = ["019b5555-1111-7000-8000-0000000000a1", "019b5555-9999-7000-8000-0000000000b2"];
+    for (const id of twins) setPresenceNote(stateDir, id, { doing: "x" }, { harness: "codex" });
+    const which = await x("notice_send", { session_id: A, to: "019b5555", text: "x" });
+    check("notice_send names the sessions that a short id could mean", (which as Result).isError === true && twins.every((id) => body(which).error.includes(id)) && readNotices(stateDir).length === before, JSON.stringify(body(which)));
     const leak = await x("notice_send", { session_id: A, to: "all", text: "the key is SECRET-TERM" });
     check("notice_send: a leak-scan finding refuses, nothing appended", (leak as Result).isError === true && /leak scan/.test(body(leak).error) && readNotices(stateDir).length === before, JSON.stringify(body(leak)));
     rmSync(join(stateDir, "presence"), { recursive: true, force: true });
@@ -1048,15 +1053,25 @@ try {
         JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
       // A session linked over another agent's connection is that agent's, also when the call doesn't say so.
       const linked = "66660000-0000-4000-8000-000000000007";
-      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: linked } });
-      const relinked = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
+      const own = body(await consumer.callTool({ name: "task_create", arguments: { title: "Linked over a connection" } }));
+      for (const id of [own.id, made.id]) await consumer.callTool({ name: "task_link_session", arguments: { id, session_id: linked } });
+      const [relinked, held] = [body(await consumer.callTool({ name: "task_get", arguments: { id: own.id } })), body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }))];
       check("a session linked over Antigravity's connection gets Antigravity's command", relinked.resume.includes(`agy --resume ${linked}`), JSON.stringify(relinked.resume));
+
+      check("...and doesn't take the task, or the command, from the session at work on it", held.worker?.session === worker && held.resume.includes(`codex resume ${worker}`), JSON.stringify([held.worker, held.resume]));
+
+      // The connection of one agent may link a session of another: its record stays, and so does its command.
+      const claudes = "66660000-0000-4000-8000-000000000009";
+      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: claudes, harness: "claude-code" } });
+      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: claudes } });
+      const kept = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
+      check("...and a Claude Code session on record keeps Claude Code's", kept.resume.includes(`claude --resume ${claudes}`) && kept.worker?.harness === "claude-code", JSON.stringify([kept.worker, kept.resume]));
 
       // The next day a new session is told what a saved handoff left open.
       const today = localDate(new Date());
       put(`content/missions/example/sessions/${today}-export/handoff.md`, `---\ntype: session\nsession_id: 66660000-0000-4000-8000-000000000008\nharness: codex\ndate: ${today}\nstatus: partial\nnext:\n  date: ${today}\n  action: Build the export.\n---\n\n# Export\n`);
       const nextDay = ((await consumer.callTool({ name: "dodd_brief", arguments: {} })) as Result).content[0].text ?? "";
-      check("dodd_brief names the next step of a saved handoff", nextDay.includes(`- Build the export. (session 66660000, codex, saved ${today} in content/missions/example/sessions/${today}-export/handoff.md)`), nextDay);
+      check("dodd_brief names the next step of a saved handoff", nextDay.includes(`- Build the export. (codex, content/missions/example/sessions/${today}-export/handoff.md)`), nextDay);
 
       // Claude Code gives out version 4 ids, so a worker or presence record that names it for a version 7 id is passed over: the log decides, else nothing.
       const [loggedV7, wrongV7, workerV7] = ["01977777-0000-7000-8000-000000000011", "01977777-0000-7000-8000-000000000012", "01977777-0000-7000-8000-000000000013"];

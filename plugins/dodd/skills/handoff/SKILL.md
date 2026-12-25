@@ -93,6 +93,7 @@ tags:
 **Status:** <in-progress | blocked | paused>
 **Priority:** <P0 | P1 | P2>
 **Next session should start by:** <one concrete sentence — the first thing to do>
+**When that is done:** set `status: complete` at the top of this file, so the brief stops offering it
 
 ## Mission
 

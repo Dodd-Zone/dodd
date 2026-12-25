@@ -123,15 +123,18 @@ const createShape = {
 };
 const patchShape = described(TaskPatchSchema.shape);
 
+/** The agent that the task's worker or the presence record names for a session. */
+function recordedHarness(ws: Workspace, t: Task | null | undefined, id: string): string | undefined {
+  const said = [t?.worker?.session === id ? t.worker.harness : undefined, readPresence(ws.stateDir, id)?.harness];
+  return said.find((h) => h && harnessFits(id, h));
+}
+
 /** How to reopen each session of a task. Its harness comes from the task's worker, then its presence record,
  *  then the session's log (the slow one, so only for what is left). A record that cannot be right for the id is passed over.
  *  A session with no known command goes to `resume_unknown`, never to a wrong command. */
 function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: string[] } {
   const sessions = t.sessions ?? [];
-  const known = new Map(sessions.map((id) => {
-    const said = [t.worker?.session === id ? t.worker.harness : undefined, readPresence(ws.stateDir, id)?.harness];
-    return [id, said.find((h) => h && harnessFits(id, h))];
-  }));
+  const known = new Map(sessions.map((id) => [id, recordedHarness(ws, t, id)]));
   const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !known.get(id)));
   const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, known.get(id) ?? logged.get(id)) }));
   const unknown = rows.filter((r) => !r.command).map((r) => r.id);
@@ -462,9 +465,17 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         runAct(() => {
           const sid = a.session_id.trim();
           if (!isSessionId(sid)) return fail(`not a session id: ${a.session_id}`);
+          const ref = a.id.trim().toUpperCase();
+          let harness = a.harness;
           // Another agent's connection says which agent it is; Claude Code's is also the one of clients that don't say.
-          const harness = a.harness ?? (defaultHarness === "claude-code" ? undefined : defaultHarness);
-          const task = store().linkSession(a.id.trim().toUpperCase(), sid, { harness });
+          if (!harness && defaultHarness !== "claude-code") {
+            const t = store().get(ref);
+            // Unsaid, it never takes the task from another session, whose worker entry can be all that names its agent.
+            // It may also link a session of another agent: what is on record for that one counts.
+            const recorded = t?.worker && t.worker.session !== sid ? "" : recordedHarness(ws, t, sid) ?? sessionLogHarnesses(ws.contentDir, [sid]).get(sid) ?? defaultHarness;
+            if (recorded === defaultHarness) harness = defaultHarness;
+          }
+          const task = store().linkSession(ref, sid, { harness });
           return ok({ ...summary(task), updated: task.updated });
         }),
       ),
@@ -673,8 +684,9 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       } catch {
         /* omit if unreadable, as the dashboard does */
       }
+      const tasks = read("tasks", () => store().list());
       const text = buildBrief({
-        tasks: read("tasks", () => store().list()),
+        tasks,
         projectOf: projectOrStored(() => store().settings()),
         decisions: read("decisions", () => {
           const found = readDecisions(ws.stateDir, { open: true });
@@ -686,7 +698,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         paused: null,
         untracked: null,
         needsYou: null,
-        nextActions: withSavedNextActions(presenceNextActions(ws.stateDir), ws.contentDir),
+        nextActions: withSavedNextActions(presenceNextActions(ws.stateDir, new Date(), 50), ws.contentDir, new Date(), tasks),
         dashboardUnavailable: true,
         extras: [unreadAnswersLine(ws.stateDir), roadmapsLine].filter(Boolean),
         unread,
