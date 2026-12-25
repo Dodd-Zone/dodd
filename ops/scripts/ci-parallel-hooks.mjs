@@ -17,6 +17,7 @@ const suites = [
   '../../plugins/dodd/hooks/codex-hook.selftest.mjs',
   '../../plugins/dodd/hooks/notices.selftest.mjs',
   '../../plugins/dodd/hooks/guard-answers.selftest.mjs',
+  '../../plugins/dodd/hooks/guard-forms.selftest.mjs',
   '../../plugins/dodd/hooks/agy-hook.selftest.mjs',
   '../../plugins/dodd/hooks/presence.selftest.mjs',
   '../../plugins/dodd/hooks/verify-hook.selftest.mjs',

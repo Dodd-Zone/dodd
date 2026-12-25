@@ -13,7 +13,11 @@ export function refusedLink(href: string, mode: "report" | "app", origin: string
   const cant = `This link can't be opened from ${mode === "report" ? "a report" : "an app"}.`;
   let url: URL | null = null;
   try { url = new URL(href); } catch { /* a path, or nothing */ }
-  if (href.startsWith("/") || (url && isDodd(url, origin))) return { text: `${cant} Open that page of Dodd from the menu.` };
+  const file = { text: `${cant} ${mode === "report" ? "To follow it, open the report's file in a browser." : "An app can only open pages of Dodd and addresses in the web."}` };
+  if (href.startsWith("/") || (url && isDodd(url, origin))) {
+    // No page of Dodd ends like a file name: a link from the root to such a name means a file.
+    return /\.[a-z0-9]{1,8}$/i.test(url ? url.pathname : href.split(/[?#]/)[0]!) ? file : { text: `${cant} Open that page of Dodd from the menu.` };
+  }
   if (url?.protocol === "http:" && !url.username && !url.password) return { address: url.href };
-  return { text: `${cant} ${mode === "report" ? "To follow it, open the report's file in a browser." : "An app can only open pages of Dodd and addresses in the web."}` };
+  return file;
 }
