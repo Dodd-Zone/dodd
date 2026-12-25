@@ -221,6 +221,11 @@ if (opt('--rollback')) {
   // Only the links this script made are removed. A real folder now at such a place holds someone's files.
   const real = mf.junctions.filter((j) => placeKind(j.path) === 'real' && !back.some((r) => lower(r.src) === lower(j.path)));
   if (real.length) fail(`nothing changed: these are no longer the links this move made:\n${real.map((j) => `  ${j.path}`).join('\n')}\nMove them somewhere else, then run --rollback again.`);
+  // The renames back are looked at too: what stands at an old place now is newer, and a rename would replace it
+  // or stop halfway. A place that an earlier step of the undo empties is free.
+  const undo = mf.renames.filter((r) => !back.includes(r)).reverse();
+  const taken = undo.filter((r, i) => placeKind(r.src) === 'real' && !undo.slice(0, i).some((o) => under(r.src, o.dst)));
+  if (taken.length) fail(`nothing changed: something stands where these go back:\n${taken.map((r) => `  ${r.src}`).join('\n')}\nMove it somewhere else, then run --rollback again.`);
   if (!flag('--allow-running')) {
     const busy = running();
     if (busy) fail(`nothing changed: close these first (they write the files this puts back):\n${busy}\nThen run the same --rollback again from a plain terminal.`);

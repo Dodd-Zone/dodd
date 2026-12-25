@@ -194,6 +194,10 @@ try {
   check('--rollback stops where no ordinary file stands, and names the place', folder.status === 2 && folder.stderr.includes(record.path) && fs.existsSync(newWs), folder.stdout + folder.stderr);
   fs.rmdirSync(record.path);
   fs.writeFileSync(record.path, content);
+  put(path.join(oldWs, 'newer.md'), 'made after the move\n');
+  const inTheWay = rollback();
+  check('--rollback stops where something newer stands at an old place, before it changes anything', inTheWay.status === 2 && inTheWay.stderr.includes(oldWs) && fs.existsSync(newWs) && read(path.join(oldWs, 'newer.md')) === 'made after the move\n' && read(newer).endsWith('written after the move\n'), inTheWay.stdout + inTheWay.stderr);
+  fs.rmSync(oldWs, { recursive: true });
   // A database with a newer file beside it is kept with all its files.
   const database = entries.find((f) => /\.(sqlite|db)$/.test(f.path)).path;
   fs.writeFileSync(`${database}-wal`, 'newer rows');
