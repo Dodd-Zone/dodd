@@ -388,12 +388,14 @@ export function withDocWords(command, powershell = false) {
 
 /** The files that a patch in a here-document changes, by the lines that name them. */
 export const patchedFiles = (command) => (/\b(?:apply|patch)\b/.test(command) && command.includes("<<") ? [...new Set([...command.matchAll(/^(?:---|\+\+\+) (?:[abiwco]\/)?([^\t\n]+)/gm)].map((m) => m[1].trim()))].filter((w) => w !== "/dev/null") : []);
+/** Does `git apply` with these options only look at the patch? `--apply`, also cut short, applies it all the same. */
+const onlyShows = (args) => args.some((w) => /^--(?:check|stat|numstat|summary)$/.test(w)) && !args.some((w) => /^--ap/.test(w));
 /** The folder in which a simple command applies a patch ("." where it stands), or "" for one that applies none. */
 export function patchFolder(words) {
   const program = programName(words[0]);
   if (program === "patch") return words.includes("--dry-run") ? "" : ".";
   const git = program === "git" ? gitOf(words) : null;
-  return /^(?:apply|am)$/.test(git?.sub ?? "") && !git.args.some((w) => /^--(?:check|stat|numstat|summary)$/.test(w)) ? git.dir || "." : "";
+  return /^(?:apply|am)$/.test(git?.sub ?? "") && !onlyShows(git.args) ? git.dir || "." : "";
 }
 
 /** A longer command isn't read step by step: the answer would come after the time limit of the hook. */
@@ -775,7 +777,7 @@ const outsideOf = (places) => (m) => {
 
 /** Code that starts a command: `os.system('...')`, `subprocess.run([...])`, `execSync('...')`, `spawn('rm', [...])`. */
 const STARTS_RE = /\bos\.(?:system|popen)\(|\bsubprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\(|(?<![\w.])exec\(|\b(?:execSync|(?:execFile|spawn)(?:Sync)?)\(/;
-const startedRe = (list) => new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(${list}))?|(${list}))([^)]{0,400})`, "y");
+const startedRe = (list) => new RegExp(String.raw`(?:${STARTS_RE.source})\s*(?:([rf]?)(["'\`])((?:\\[^]|(?!\2)[^\\])*)\2\s*(?:,\s*(${list}))?|(${list}))((?:[^()]|\([^()]*\)){0,400})`, "y");
 const STARTED_RE = startedRe(String.raw`\[[^\]]*\]`);
 /** For the code behind its last `]`: no list ends there, and looking for its end from each start would take too long. */
 const STARTED_NO_LIST_RE = startedRe("(?!)");
@@ -1036,7 +1038,7 @@ export function namedWords(words) {
     if (!sub || GIT_READS.has(sub) || (sub === "rm" && rest.includes("--cached")) || (sub === "stash" && /^(?:list|show)$/.test(rest[0] ?? ""))) return [];
     if (sub === "rm" || sub === "mv") return rest.filter((w) => !/^-/.test(w)).map((w) => (dir ? `${dir}/${w}` : w));
     if (sub !== "apply" && sub !== "am") return [];
-    const at = rest.findIndex((w) => /^--directory(?:=|$)/.test(w));
+    const at = onlyShows(rest) ? -1 : rest.findIndex((w) => /^--directory(?:=|$)/.test(w));
     const into = at < 0 ? "" : rest[at].split("=")[1] ?? rest[at + 1];
     return [dir || ".", ...(into ? [dir ? `${dir}/${into}` : into] : [])];
   }

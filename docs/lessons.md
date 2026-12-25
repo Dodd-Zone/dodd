@@ -113,8 +113,8 @@ It keeps agents from changing checkouts that nobody should edit: the installed c
 - **Protected branches:** a push to a repository's protected `main`, or of a release tag, is stopped from any folder.
 - **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned for keys, addresses and personal paths
   first.
-- **It reads Git** also behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A spelling that can be read in two ways, such as `cd app*`, is judged both
-  ways.
+- **It reads Git** also behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A wildcard behind `cd` stands for the
+  folder it matches. A spelling that can be read in two ways, such as `cd /d x`, is judged both ways.
 - **It does not see** Git inside a script or behind a Git alias. A command it cannot read passes, with a note. It protects against mistakes, not against intent.
 
 ### The guard

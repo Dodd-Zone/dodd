@@ -319,6 +319,12 @@ const isGit = (w) => {
   return b === "git" || b === "git.exe";
 };
 
+/** The names in a folder, read once for each command: a long one can ask for the same folder many times. */
+const namesOnce = () => {
+  const known = new Map();
+  return (d) => known.get(d) ?? known.set(d, fs.readdirSync(d)).get(d);
+};
+
 /**
  * Every git invocation in `command`, with the directory it runs in.
  * Returns [{ dir, args, sub, raw }] where dir is null when it cannot be worked out.
@@ -326,7 +332,7 @@ const isGit = (w) => {
  * Some spellings can be read in two ways: `cd app*` fails when nothing matches, `cd /d x` works in cmd only, and a `cd`
  * behind `timeout` moves nothing. Then both count: `plain` reads them as if the shell didn't know them.
  */
-export function findGitInvocations(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync, depth = 0, plain = false, inCmd = false } = {}) {
+export function findGitInvocations(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync, readDir = namesOnce(), depth = 0, plain = false, inCmd = false } = {}) {
   const fl = pathFlavor(win);
   const found = [];
   const cmds = splitCommands(tokenize(command));
@@ -337,6 +343,30 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
   let skipChain = false; // after a failed cd joined by &&
   let twoWays = false; // a spelling that `plain` reads in another way
 
+  /** The one folder that a path with a wildcard stands for, or null when there is none, or more than one. */
+  const matchOf = (target) => {
+    if (target.length > 1000) return null;
+    const parts = target.split(/[\\/]+/);
+    const first = parts.findIndex((p) => /[*?[]/.test(p));
+    let at = resolveDir(parts.slice(0, first).join("/") + (first ? "/" : "."));
+    try {
+      for (const part of parts.slice(first)) {
+        if (at === null || !part) continue;
+        if ((part.match(/\*/g) ?? []).length > 4) return null;
+        if (!/[*?[]/.test(part) || exists(fl.p.join(at, part))) {
+          at = fl.p.join(at, part);
+          continue;
+        }
+        const re = new RegExp(`^${part.startsWith(".") ? "" : "(?!\\.)"}${part.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("[!", "[^").replace(/\*+/g, ".*").replaceAll("?", ".")}$`, win ? "i" : "");
+        const names = readDir(at).filter((n) => re.test(n));
+        if (names.length !== 1) return null;
+        at = fl.p.join(at, names[0]);
+      }
+      return at !== null && exists(at) ? at : null;
+    } catch {
+      return null; // no such folder, or no pattern
+    }
+  };
   const resolveDir = (target) => {
     if (dir === null) return null;
     const ex = expandWord(target, env, home);
@@ -389,17 +419,18 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
     if (CD_COMMANDS.has(head)) {
       // Skip flags: bash `cd -L/-P/-e/-@`, PowerShell `-Path`/`-LiteralPath`/`-PassThru`.
       const targets = words.slice(1).filter((a) => a === "-" || !a.startsWith("-"));
-      // cmd writes `cd /d <folder>`. Behind a wildcard the folder isn't known; the one that holds it is judged.
+      // cmd writes `cd /d <folder>`. A wildcard stands for the one folder it matches, else the one that holds it is judged.
       const drive = (!plain || inCmd) && targets[1] !== undefined && /^\/{1,2}d$/i.test(targets[0]);
       const named = (drive ? targets[1] : targets[0]) ?? null;
       const wild = plain || !named || /[$`]/.test(named) ? -1 : named.search(/[*?[]/);
       if ((drive && !inCmd) || wild >= 0) twoWays = true;
+      const match = wild < 0 ? null : matchOf(named);
       const target = wild < 0 ? named : named.slice(0, Math.max(named.lastIndexOf("/", wild), named.lastIndexOf("\\", wild)) + 1) || ".";
       const before = dir;
       let next;
       if (target === null) next = home;
       else if (target === "-") next = prevDir;
-      else next = resolveDir(target);
+      else next = match ?? resolveDir(target);
       const ok = next !== null && (next === home || exists(next));
       if (head === "pushd" || head === "push-location") stack.push(before);
       if (ok) {
@@ -434,7 +465,7 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       }
       for (const i of starts) {
         if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
-          found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1, plain, inCmd: CMDS.has(head) }));
+          found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, readDir, depth: depth + 1, plain, inCmd: CMDS.has(head) }));
         }
       }
       continue;
@@ -491,7 +522,7 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
   if (twoWays) {
     const key = (f) => JSON.stringify([f.raw, f.dir]);
     const known = new Set(found.map(key));
-    found.push(...findGitInvocations(command, { cwd, env, home, win, exists, depth, inCmd, plain: true }).filter((f) => !known.has(key(f))));
+    found.push(...findGitInvocations(command, { cwd, env, home, win, exists, readDir, depth, inCmd, plain: true }).filter((f) => !known.has(key(f))));
   }
   return found;
 }
@@ -1093,7 +1124,7 @@ function decideText(input, whole, opts) {
   const win = opts.win ?? process.platform === "win32";
   const exists = opts.exists ?? fs.existsSync;
   const cwd = input.cwd || process.cwd();
-  const invs = findGitInvocations(command, { cwd, env, home: opts.homeDir ?? os.homedir(), win, exists });
+  const invs = findGitInvocations(command, { cwd, env, home: opts.homeDir ?? os.homedir(), win, exists, readDir: opts.readDir });
   // A push to a protected branch (main of dodd-zone/dodd) is denied from any checkout,
   // worktrees included, so this runs before the protected-checkout set is consulted.
   const pushes = invs.filter((i) => i.dir !== null && String(i.sub ?? "").toLowerCase() === "push");
