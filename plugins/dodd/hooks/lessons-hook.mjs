@@ -68,7 +68,7 @@ import { SENDS_RE, findGitInvocations, mergesByTool } from "./git-guard-lib.mjs"
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, simpleCommands, straightQuotes, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
@@ -450,7 +450,7 @@ const ANSWER_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+(?:decisions|rounds)[\\/](
 /** A route as an address, not as its source file in a checkout. */
 const asAddress = (re) => new RegExp(`(?<!\\w[\\\\/]app[\\\\/])${re.source}(?![^\\s"'?#]*\\.[cm]?[jt]sx?\\b)`, "i");
 /** The address that saves the settings of a project: the user's Save on its page. */
-const PROJECT_SETTINGS_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+settings\b(?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
+const PROJECT_SETTINGS_ROUTE_RE = /(?<!\w[\\/]app[\\/])api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+settings(?![\w-])(?![^\s"'?#]*\.[cm]?[jt]sx?\b)/i;
 /** The addresses to which only the user sends something, each with its kind. */
 const SENT_ROUTES = [[ANSWER_ROUTE_RE, "answers"], [PROJECT_SETTINGS_ROUTE_RE, "projectSettings"]];
 /** SENDS_RE, and the forms of other programs and of code. */
@@ -981,6 +981,7 @@ function* givenReasons(call, command, filled, textOnly) {
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
   // The words of a here-document where xargs or a loop takes them.
   const fed = withDocWords(command, powershell);
+  if (fed === null) yield* cutReasons(command);
   for (const [texts, inside] of [[filled, false], [fed ? [fed, ...filledOf(fed)] : [], false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
     for (const text of texts) {
       if (seen.has(text)) continue;
@@ -1312,7 +1313,9 @@ function* approvalReasons(call, textOnly = false) {
   const { tool, input, ws, cwd, env, long } = call;
   const args = input && typeof input === "object" ? input : {};
   if (SHELL_TOOLS.test(tool)) {
-    let full = tool === "PowerShell" ? straightQuotes(toolInputText(input)) : toolInputText(input);
+    let full = toolInputText(input);
+    const [, straight] = quotesRead(tool, full);
+    if (straight) yield* approvalReasons({ ...call, input: { ...args, command: straight }, relief: undefined }, textOnly);
     // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
     const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
     // Q53, worked out once: a literal file command on a temp or worktree copy, clear of the live workspace.

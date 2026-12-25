@@ -8,8 +8,31 @@
 import os from "node:os";
 import path from "node:path";
 
-/** A command for PowerShell with its curly quotes as straight ones: PowerShell reads both alike. */
-export const straightQuotes = (text) => text.replace(/[\u201c-\u201e]/g, '"').replace(/[\u2018-\u201b]/g, "'");
+/** A command for PowerShell with its curly quotes as straight ones, because PowerShell reads both alike. The text of a here-string stays. */
+export function straightQuotes(text) {
+  if (!/[\u2018-\u201e]/.test(text)) return text;
+  const straight = (s) => s.replace(/[\u201c-\u201e]/g, '"').replace(/[\u2018-\u201b]/g, "'");
+  const ends = [/\n['\u2018-\u201b]@/g, /\n["\u201c-\u201e]@/g];
+  const starts = /@(?:(['\u2018-\u201b])|["\u201c-\u201e])[ \t]*\r?(?=\n)/g;
+  let out = "";
+  let from = 0;
+  for (let m; (m = starts.exec(text)); ) {
+    const end = ends[m[1] ? 0 : 1];
+    if (!end) continue;
+    end.lastIndex = starts.lastIndex;
+    const last = end.exec(text);
+    if (!last) {
+      // None ends behind here, so no later one does either.
+      ends[m[1] ? 0 : 1] = null;
+      continue;
+    }
+    out += straight(text.slice(from, starts.lastIndex)) + text.slice(starts.lastIndex, last.index) + straight(last[0]);
+    from = starts.lastIndex = end.lastIndex;
+  }
+  return out + straight(text.slice(from));
+}
+/** The readings of a command that are judged: as it stands, and in PowerShell also with straight quotes. */
+export const quotesRead = (tool, text) => [...new Set([text, tool === "PowerShell" ? straightQuotes(text) : text])];
 
 /**
  * Split a command into its simple commands at ; && || | and new lines outside quotes,
@@ -76,7 +99,6 @@ const WRAPPERS = {
   npx: /^(?:-p|--package)$/,
   pnpx: /^(?:-p|--package)$/,
   bunx: /^(?:-p|--package)$/,
-  uvx: /^(?:-p|--python|--from|--with)$/,
 };
 /** `npm exec`, `pnpm dlx`: two words that run what follows. */
 const RUNS_NEXT_RE = /^(?:npm (?:exec|x)|pnpm (?:exec|dlx)|yarn (?:exec|dlx)|bun x)$/;
@@ -130,8 +152,8 @@ function fromProgram(words) {
       i += 2;
       continue;
     }
-    // `$x = Get-Content a`, and an entry of a PowerShell table: `Path = 'a'`
-    if (/^\$?[\w:]+$/.test(words[i] ?? "") && words[i + 1] === "=") {
+    // `$x = Get-Content a`
+    if (/^\$[\w:]+$/.test(words[i] ?? "") && words[i + 1] === "=") {
       i += 2;
       continue;
     }
@@ -182,7 +204,7 @@ const TO_SHELL_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}(?=[\s;&|)]
 /** The quoted text a shell is given: `bash -c "..."`, `cmd /c "..."`, `eval '...'`. */
 const SHELL_ARG_RE = new RegExp(String.raw`(?:^|[\s;&|(])${SHELL_NAME}\s+(?:(?:-|/{1,2})[\w-]+\s+)*("(?:[^"\\]|\\[\s\S])*"|'[^']*')`, "gi");
 /** `watch` gives its text to a shell too: `watch -n 5 '...'`. */
-const WATCH_ARG_RE = /(?:^|[\s;&|(])watch\s+(?:-\S+\s+(?:[\d.]+\s+)?)*("(?:[^"\\]|\\[^])*"|'[^']*')/g;
+const WATCH_ARG_RE = /(?:^|[\s;&|(])watch\s+(?:-[^\s;&|(]+\s+(?:[\d.]+\s+)?)*("(?:[^"\\]|\\[^])*"|'[^']*')/g;
 const HEREDOC_RE = /<<-?[ \t]*(?:(['"])([A-Za-z_][\w.-]*)\1|(\\?)([A-Za-z_][\w.-]*))/y;
 /** A here-document that is only printed: the form in which a commit or PR text is handed over. */
 const PRINTED_RE = /^\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1[ \t]*\n[\s\S]*\n[^\S\n]*\2\s*$/;
@@ -313,15 +335,30 @@ export const withoutSaved = (text, powershell = false) => (text.includes("<<") ?
 /** What takes the words of a here-document as paths, where that can change them. */
 const TAKES_WORDS_RE = /\b(?:xargs|read)\b/;
 const CHANGES_WORDS_RE = /\b(?:rm|rmdir|rd|del|unlink|shred|trash|rimraf|mv|cp|ln|tee|touch|truncate|chmod|chown|remove-item)\b|\bsed\s+-\w*i|>/;
+/** How many here-documents and names of a loop are looked at. */
+const DOC_WORDS_MAX = 200;
+/** The last loop that reads lines: [where it begins, where what follows its names begins, its names], or null. */
+function lastReadLoop(head) {
+  const stop = Math.max(head.lastIndexOf(";"), head.lastIndexOf("\n"));
+  const loop = [...head.slice(0, stop + 1).matchAll(/\bwhile\s+(?:IFS=\S*\s+)?read\s+(?:-\w+\s+)*(?=\w)/g)].at(-1);
+  if (!loop) return null;
+  const from = loop.index + loop[0].length;
+  const rest = head.slice(from);
+  return [loop.index, from + rest.search(/[;\n]/), /^\w+(?:[ \t]+\w+)*/.exec(rest)[0].split(/\s+/)];
+}
 /**
  * A command with the words of its here-documents written where `xargs` and `while read` take them, or "":
  * `xargs rm <<E` as `xargs rm a b`, `while read d; do rm $d; done <<E` as `for d in a b; do rm $d; done`.
+ * null: there is more than can be read in time.
  */
 export function withDocWords(command, powershell = false) {
   if (!command.includes("<<") || !TAKES_WORDS_RE.test(command) || !CHANGES_WORDS_RE.test(command)) return "";
   let text = command;
   let fed = false;
-  for (const [from, to] of readAll(command, powershell).docs.sort((a, b) => b[0] - a[0])) {
+  const { docs } = readAll(command, powershell);
+  if (docs.length > DOC_WORDS_MAX) return null;
+  for (const [from, to] of docs.sort((a, b) => b[0] - a[0])) {
+    if (text.length > READ_MAX) return null;
     const start = command.lastIndexOf("\n", from - 2) + 1;
     const line = command.slice(start, from - 1).replace(/<<-?[ \t]*(["']?)[\w.-]+\1/, "");
     const lines = command.slice(from, to).split("\n").slice(0, -1).map((l) => l.replace(/["'`$;&|<>()]/g, " ").split(/\s+/).filter(Boolean));
@@ -331,15 +368,18 @@ export function withDocWords(command, powershell = false) {
     const rest = text.slice(to);
     if (!words) continue;
     if (/\bxargs\b/.test(line)) {
+      if (line.split("{}").length * words.length > READ_MAX) return null;
       text = `${text.slice(0, start)}${line.replace(/\bxargs\b[^|;&\n]*/, (x) => (x.includes("{}") ? x.replaceAll("{}", words) : `${x} ${words}`))}${rest}`;
       fed = true;
-    } else if (/\bdone\b[^|;&\n]*$/.test(line)) {
+    } else if (/\bdone\b/.test(line.slice(Math.max(...[..."|;&"].map((c) => line.lastIndexOf(c))) + 1))) {
       const head = text.slice(0, start) + line;
-      const loop = [...head.matchAll(/\bwhile\s+(?:IFS=\S*\s+)?read\s+(?:-\w+\s+)*(\w+(?:[ \t]+\w+)*)[^;\n]*(?=[;\n])/g)].at(-1);
+      const loop = lastReadLoop(head);
       if (!loop) continue;
+      const [begin, end, names] = loop;
+      if (names.length > DOC_WORDS_MAX || names.length * words.length > READ_MAX) return null;
       // Each name gets its word of a line, the last one also the rest.
-      const loops = loop[1].split(/\s+/).map((name, i, all) => `for ${name} in ${listed(i, i < all.length - 1 ? i + 1 : undefined)}`).join("; ");
-      text = `${text.slice(0, loop.index)}${loops}${head.slice(loop.index + loop[0].length)}${rest}`;
+      const loops = names.map((name, i, all) => `for ${name} in ${listed(i, i < all.length - 1 ? i + 1 : undefined)}`).join("; ");
+      text = `${text.slice(0, begin)}${loops}${head.slice(end)}${rest}`;
       fed = true;
     }
   }
@@ -756,8 +796,6 @@ const REMOVE = new Set(["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", 
 const MOVE = new Set(["mv", "move", "mi", "move-item", "ren", "rename", "rename-item", "rni"]);
 const COPY = new Set(["cp", "copy", "cpi", "copy-item", "xcopy", "robocopy", "rsync", "install", "ln"]);
 const WRITE = new Set(["tee", "touch", "truncate", "set-content", "add-content", "out-file", "new-item", "ni", "clear-content", "clc"]);
-/** The word behind it is what a link points to, or a text: `New-Item -ItemType Junction a -Target b`. */
-const PS_NO_PATH_RE = /^-(?:target|value)$/i;
 /** The programs whose written paths writtenWords knows, so that nothing else has to be said about them. */
 const KNOWN = new Set([...REMOVE, ...MOVE, ...COPY, ...WRITE, "mklink", "mkdir", "md", "find", "tar", "bsdtar", "zip", "unzip", "expand-archive", "patch", "dd"]);
 
@@ -792,7 +830,7 @@ export function writtenWords(words) {
     const at = args.findIndex((w) => re.test(w));
     return at < 0 ? "" : args[at + 1] ?? "";
   };
-  let plain = args.filter((w, i) => !isOption(w) && !(PS_NO_PATH_RE.test(args[i - 1] ?? "") && WRITE.has(program)));
+  let plain = args.filter((w) => !isOption(w));
   /** Where a copy or a move puts things: the option that names it, else the last word. The rest are its sources. */
   const target = () => {
     const glued = args.map((w) => /^--target-directory=(.*)$/.exec(w)?.[1]).find(Boolean);
@@ -871,7 +909,6 @@ const READS = new Set([
   "for", "foreach", "select", "case", "in", "export", "set", "unset", "local", "declare", "typeset", "readonly", "read", "mapfile", "return", "exit", "shift", "true", "false", ":", "done", "fi", "esac", "alias", "wait", "sleep", "switch", "param",
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
   "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "mypy", "ruff", "jsonlint", "markdownlint", "markdownlint-cli2",
-  "fc", "icacls", "attrib", "ajv", "import-module", "ipmo", "pygmentize", "glow", "exa", "dust", "ug",
   "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
 /** The options with which such a program writes what it names. */
@@ -885,19 +922,13 @@ const WRITES_WITH = {
   gawk: /^inplace$/,
   fd: /^(?:-[xX]|--exec(?:-batch)?)$/,
   ruff: /^(?:--fix(?:-only)?|format|clean|--add-noqa(?:=.*)?)$/,
-  icacls: /^(?:-|\/{1,2})(?!(?:[tclq?]|verify|findsid)$)[a-z]+(?::.*)?$/i,
-  attrib: /^[+-]/,
-  ajv: /^(?:compile|migrate|-o)$/,
 };
 /** The options with which such a program writes one file and reads the rest, as `-o x`, `-ox` or `--output=x`. */
 const WRITES_TO = {
   sort: /^(?:-o|--output)$/,
   ruff: /^(?:-o|--output-file)$/,
-  pygmentize: /^-o$/,
   mypy: /^--(?:junit-xml|[\w-]+-report)$/,
 };
-/** The options whose value a program only reads. */
-const ONLY_READS = { cmake: /^-S$/ };
 /** Does this program only read here? */
 function onlyReads(program, args) {
   if (program === "prettier") return args.some((w) => /^(?:-c|--check|-l|--list-different)$/.test(w)) && !args.some((w) => /^(?:-w|--write)$/.test(w));
@@ -961,11 +992,9 @@ export function namedWords(words) {
   }
   // A program given by its path is a script too, unless it is one of the system's.
   if (RUNNERS.has(program) || (/[\\/]/.test(words[0]) && !/^\/(?:usr\/)?(?:local\/)?s?bin\//.test(words[0])) || !/^[\w.+$-]+$/.test(program)) return [];
-  if ((program === "fsutil" && args.some((w) => /^query/i.test(w))) || (program === "certutil" && args.some((w) => /^[-/]{1,2}hashfile$/i.test(w)))) return [];
+  if (program === "fsutil" && args.some((w) => /^query/i.test(w))) return [];
   const runs = args.findIndex((w, i) => RUNS_RE.test(w) && (args[i - 1] === "--" || /^\$/.test(program)));
-  const read = Object.hasOwn(ONLY_READS, program) ? ONLY_READS[program] : null;
-  return (runs < 0 ? args : args.slice(0, runs)).flatMap((w, i, all) => {
-    if (read?.test(all[i - 1] ?? "")) return [];
+  return (runs < 0 ? args : args.slice(0, runs)).flatMap((w) => {
     const value = /^-{0,2}[\w-]+[=:](.+)$/.exec(w)?.[1];
     return value ? [w, value] : [w];
   }).filter((w) => !/\n|:\/\//.test(w));

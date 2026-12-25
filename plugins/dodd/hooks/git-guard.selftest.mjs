@@ -206,6 +206,9 @@ check("win: /mnt/c path", wdecide("git -C /mnt/c/work/dodd-core reset --hard")?.
 for (const c of ["! git -C C:/work/dodd-core reset --hard", "timeout 60s git -C C:/work/dodd-core reset --hard", "xargs -n 1 git -C C:/work/dodd-core branch -D", "xargs -I {} git -C C:/work/dodd-core branch -D {}", "cmd /c git -C C:/work/dodd-core reset --hard", 'cmd //c "cd /d C:\\work\\dodd-core && git reset --hard"', "bash -lc 'git -C C:/work/dodd-core reset --hard'", "cd /d C:/work/dodd-core && git merge x", "cd C:/work/dodd-core/ap* && git merge x"]) {
   check(`win: another spelling is denied: ${c}`, wdecide(c)?.decision === "deny");
 }
+for (const c of ["cd C:/work/tools/none*; git reset --hard", "cd C:/work/tools/none* || git reset --hard", "cd C:/work/tools/none* && ls; git reset --hard", "cd /d C:/work/tools; git reset --hard", "timeout 5 cd C:/work/tools; git reset --hard", "bash -norc -c 'git reset --hard'"]) {
+  check(`win: git stays where it was: ${c}`, wdecide(c, "C:\\work\\dodd-core")?.decision === "deny");
+}
 check("win: curly quotes count in PowerShell", wdecide("cd \u201cC:\\work\\dodd-core\u201d; git merge x", W.home, {}, "PowerShell")?.decision === "deny");
 for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", 'cd C:/work/dodd-core; cd "$(ls -d */ | head -1)"; git commit -m x', "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
   check(`win: still allowed: ${c}`, wdecide(c) === null);
