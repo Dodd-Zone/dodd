@@ -3,6 +3,7 @@
 //   node --import tsx src/feed.selftest.ts      (from packages/tasks)
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows, isFeedReceipt, noPaths, parseFeedQuery, statusWord,
   type FeedAbout, type FeedDraft, type FeedQuery, type FeedRow,
@@ -445,6 +446,21 @@ check("each run says how it ended; an error keeps only the last name of a path",
   assert.equal(noPaths("ENOENT: open 'D:\\work\\O'Brien\\e.txt'"), "ENOENT: open 'e.txt'");
   assert.equal(noPaths("HOME=/home/user/f: GET https://example.com/a/b gave 500"), "HOME=b gave 500");
   assert.equal(noPaths("GET https://example.com/a/b gave 500"), "GET https://example.com/a/b gave 500");
+});
+
+check("but for the three fields, the rows are what they were before they had them", () => {
+  const rows = feed([...feedSessionRows([{ sessionId: "s1", agent: "codex", at: at(3), label: "Plan" }]),
+    ...feedRunRows([{ id: 1, job: "scan", name: "Scan", status: "failed", trigger: "cron", error: "no network\nstack", at: at(3, "10:00:00") }]),
+    ...feedReleaseRows([{ source: "cli", state: "updated", at: at(3, "11:00:00"), before: [{ name: "core", version: "0.1.0" }], after: [{ name: "core", version: "0.2.0" }] }]),
+    ...log([
+      { at: at(3, "12:00:00"), kind: "task.created", ref: "T-1", title: "T-1 Port the parser", actor: "dashboard", via: "page" },
+      { at: at(3, "12:01:00"), kind: "task.edited", ref: "T-1", title: "T-1 Port the parser", detail: "title", actor: "claude" },
+      { at: at(3, "12:02:00"), kind: "task.edited", ref: "T-1", title: "T-1 Port the writer", detail: "notes, title", actor: "claude" },
+      { at: at(3, "12:03:00"), kind: "review.rejected", ref: "candidate:c1", title: "Guess", detail: "rejected", actor: "dashboard" },
+      { at: at(3, "12:04:00"), kind: "decision.asked", ref: "D-1", title: "Keep it?", detail: "by job nightly", actor: "dashboard" },
+    ])]).rows.map(({ event, ref, change, ...row }) => (row.type === "job" ? { ...row, id: "run:scan:1" } : row));
+  // The hash of the same rows from the code before this change. A failed run's id was the run's own then; now it is its span's.
+  assert.equal(createHash("sha1").update(JSON.stringify(rows)).digest("hex"), "d7123481fdc6dd41a4ee6f7da6cee995ea9d4ee9");
 });
 
 console.log(`[feed selftest] ${passed} passed`);

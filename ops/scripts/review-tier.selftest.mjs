@@ -832,10 +832,38 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
 
 // --- C3: the place tiers are data (.github/path-map.json); the invariants stay here and only raise
 {
-  const { compilePathMap, isSelfProtected } = await import('./lib/path-map.mjs');
+  const { compilePathMap, isSelfProtected, loadPathMap } = await import('./lib/path-map.mjs');
   const tracked2 = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\0').filter(Boolean);
   const lighter = tracked2.filter(isSelfProtected).filter((p) => classifyPath(p).tier !== 'T1');
   check('every tracked self-protected path is T1', lighter.length === 0, lighter);
+  // One path for each T1 place of the map (those under .github/ are self-protected), so none can be dropped or lightened unseen.
+  const nested = (names) => names.flatMap((n) => [n, `x/${n}`]);
+  const agent = ['.claude', '.codex', '.agents'];
+  const T1_PLACES = {
+    'repo-policy': ['.gitmodules', '.husky/pre-commit', '.githooks/pre-push'],
+    'manifest-lock': nested(['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-workspace.yaml', '.npmrc', '.yarnrc', '.yarnrc.yml', 'turbo.json']),
+    migration: ['migrations/0001-x.mjs'],
+    'plugin-hook': nested(['.claude-plugin/plugin.json', 'hooks.json']),
+    'leak-policy': ['.leak-scan-allow.json'],
+    'agent-config': agent.flatMap((d) => [...['settings', 'config', 'hooks'].flatMap((n) => ['json', 'toml', 'yaml', 'yml'].map((e) => `${d}/my-${n}-x.${e}`)),
+      ...['hook/x.md', 'hooks/x.md', 'x/hook/x.md', 'x/hooks/x.md'].map((p) => `${d}/${p}`)]),
+    'env-file': nested(['.env', '.env.local']),
+    service: ['services/x/readme.txt'],
+    'activation-package': ['packages/activation/readme.txt'],
+    'plugin-hooks': ['plugins/x/hooks/readme.txt', 'plugins/x/run-hook.mjs'],
+    'data-layer': ['packages/tasks/src/x.ts', 'packages/lessons/src/x.mjs', 'packages/roadmaps/src/store.ts', 'packages/run-state/src/store.ts', 'packages/project-context/src/actions.ts',
+      'packages/project-context/src/project-actions.ts', ...['actions.ts', 'outcomes.js', 'outcomes.mjs', 'inbound-state.js', 'inbound-state.mjs'].map((n) => `packages/core-lib/src/${n}`)],
+    'dashboard-api': ['apps/control-plane/app/api/x/route.ts'],
+    'dashboard-trust': ['middleware', 'lib/csp', 'lib/dashboard-request', 'lib/project-access', 'lib/safe-href', 'lib/safe-slug', 'lib/marked-safe'].map((n) => `apps/control-plane/${n}.ts`),
+    'html-builder': ['html.ts', 'tree.ts', 'x/html.ts', 'x/tree.ts', 'markup.ts', 'react.ts', 'icons/svg.ts', 'status/glyphs.ts', 'document/Document.tsx', 'document/hold.ts', 'document/pictures.ts', 'document/watch.ts'].map((n) => `packages/ui/src/${n}`),
+    'dashboard-process': ['stop-running.mjs', 'start.cmd', 'open.ps1', 'instrumentation.ts'].map((n) => `apps/control-plane/${n}`),
+  };
+  const missed = Object.entries(T1_PLACES).flatMap(([rule, paths]) => paths.filter((p) => { const r = classifyPath(p); return r.tier !== 'T1' || r.rule !== rule; }));
+  check('one path of every T1 place is T1 by its own rule', missed.length === 0, missed);
+  const unnamed = loadPathMap(ROOT).tiers.filter((t) => t.tier === 'T1' && t.id !== 'ci-workflow' && !T1_PLACES[t.id]).map((t) => t.id);
+  check('every T1 rule of the map has its paths in this list', unnamed.length === 0, unnamed);
+  const T2_PLACES = ['x/data.yml', 'packages/x/data.json', 'ops/x.toml', 'x.sh', 'packages/x/src/index.ts', 'apps/control-plane/app/x/page.tsx', 'LICENSE', 'docs/x.html', 'changelog/x.json'];
+  check('places no rule names are not T3', T2_PLACES.every((p) => classifyPath(p).tier !== 'T3'), T2_PLACES.filter((p) => classifyPath(p).tier === 'T3'));
 
   // The guards, against hostile maps: each one holds whatever the tier rules say.
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'path-map.json'), 'utf8'));

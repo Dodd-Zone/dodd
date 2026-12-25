@@ -515,7 +515,7 @@ export function claimedDashboard(org) {
   for (const e of entries) {
     if (!e.isDirectory() || ['versions', 'packages', 'dodd-core'].includes(e.name)) continue;
     const ws = path.join(org, e.name);
-    if (!fs.existsSync(path.join(ws, 'dodd.config.yaml'))) continue;
+    if (!['dodd.config.yaml', 'jarvis.config.yaml'].some((c) => fs.existsSync(path.join(ws, c)))) continue;
     let other = null;
     // Port 0 is never a claim's own port, so any live claim is named.
     try { other = conflictingDashboardPort(ws, 0); } catch { /* no claim to read */ }

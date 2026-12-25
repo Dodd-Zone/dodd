@@ -202,7 +202,7 @@ export function releaseCommitPassed({ repo, sha, commands, env, run = runGh }) {
     return false;
   }
   return ciState(runs) === 'passed' && runs.some((x) => x.name === 'ci' && x.event === 'pull_request') &&
-    passedStageChecks({ repo, sha, commands, env });
+    passedPushChecks({ repo, branch: STAGE, sha, commands, env });
 }
 
 /**

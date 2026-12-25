@@ -1,4 +1,4 @@
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { RoadmapsList } from "@/components/roadmaps/RoadmapsList";
 import { loadRoadmapsPage } from "@/lib/pages/roadmaps";
 import { pageMeta } from "@/lib/page-titles";
@@ -9,7 +9,7 @@ export const metadata = pageMeta("/roadmaps");
 export default function RoadmapsPage() {
   return (
     <>
-      <PageHeading title="Roadmaps" />
+      <PageTitle title="Roadmaps" />
       <RoadmapsList view={loadRoadmapsPage()} />
     </>
   );

@@ -1,20 +1,6 @@
 // Small helpers the lesson modules share. No heavy imports: the hooks load this file.
 import fs from "node:fs";
 
-/** The first `n` bytes of a file as text, or "" (a log's frontmatter fits in 2000). */
-export function headOf(file, n = 2000) {
-  let fd;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(n);
-    return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, n, 0));
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
 /** A JSON file's value, or null when it is missing or broken. */
 export function readJson(file) {
   try {

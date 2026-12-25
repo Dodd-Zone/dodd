@@ -887,6 +887,7 @@ section = 'Packs';
 {
   const roots = yaml ? (cfg?.moduleRoots || []).map((r) => path.resolve(WS, r)).filter((r) => fs.existsSync(r)) : [];
   if (!yaml) skip('packs', NO_DEPS);
+  else if (!cfg) skip('packs', `not known: ${path.basename(cfgFile)} is missing or can't be read`);
   else if (!roots.length) info('packs', 'none in moduleRoots');
   for (const root of roots) {
     const checks = [];
@@ -909,7 +910,7 @@ section = 'Packs';
   // Each pack repo's release: its version, a newer one waiting, and (in prod) that it
   // sits exactly on a release tag, clean.
   const prodRole = ROLE === 'prod';
-  for (const p of yaml ? packRepos(WS, yaml) : []) {
+  for (const p of yaml && cfg ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
     const unknown = gitStatusFailure(p.dir);

@@ -75,7 +75,7 @@ export const TaskFieldsSchema = z
       .regex(/^[A-Z][A-Z0-9]+-\d+$/, "a Jira key like ABC-123")
       .optional(),
     waiting_on: shortText(120).optional(),
-    sessions: z.array(shortText(80)).max(50).optional(),
+    sessions: z.array(shortText(80)).max(500).optional(),
     links: z.array(shortText(200)).max(50).optional(),
     /** Files and folders on this machine the task is about: paths only, nothing is copied. */
     refs: z.array(shortText(500)).max(50).optional(),
@@ -112,7 +112,7 @@ export const TaskPatchSchema = z
       .regex(/^[A-Z][A-Z0-9]+-\d+$/, "a Jira key like ABC-123")
       .nullable(),
     waiting_on: shortText(120).nullable(),
-    sessions: z.array(shortText(80)).max(50).nullable(),
+    sessions: z.array(shortText(80)).max(500).nullable(),
     links: z.array(shortText(200)).max(50).nullable(),
     refs: z.array(shortText(500)).max(50).nullable(),
     source: shortText(200).nullable(),

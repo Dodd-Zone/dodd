@@ -36,7 +36,9 @@ const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 const FAULTS = argv.includes('--faults');
-if (!FAULTS && !argv.includes('--artifacts')) {
+const unknown = argv.find((a, i) => !['--artifacts', '--faults', '--out', '--rows'].includes(a) && !['--out', '--rows'].includes(argv[i - 1]));
+if (unknown !== undefined) console.error(`update-acceptance: unknown option ${unknown}`);
+if (unknown !== undefined || (!FAULTS && !argv.includes('--artifacts'))) {
   console.error('usage: node ops/scripts/update-acceptance.mjs --artifacts | --faults [--out <new folder>] [--rows <id,id,...>]');
   process.exit(2);
 }

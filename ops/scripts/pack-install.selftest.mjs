@@ -286,6 +286,15 @@ try {
     check('a live claim on the probed port blocks it before anything listens', releaseClaim.claimed && new RegExp(`listens on port ${standPort}: stop it first`).test(building ?? ''), building);
   } finally { releaseClaim(); }
   check('a released claim no longer blocks it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  // A workspace that still has its config under the old name runs from the same pack folders.
+  const oldName = path.join(org3, 'old name');
+  fs.mkdirSync(path.join(oldName, '.dodd'), { recursive: true });
+  fs.writeFileSync(path.join(oldName, 'jarvis.config.yaml'), 'instance:\n  name: old\n');
+  const releaseOld = registerDashboardOwner(oldName, 48473);
+  try {
+    const old = await dashboardBlocks({ port: standPort, org: org3 });
+    check('a live claim of a workspace with the old config name blocks it', releaseOld.claimed && /listens on port 48473: stop it first/.test(old ?? ''), old);
+  } finally { releaseOld(); fs.rmSync(oldName, { recursive: true, force: true }); }
   const errs = [];
   for (const bad of ['0', 'abc', '70000', '0xBB82']) {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });

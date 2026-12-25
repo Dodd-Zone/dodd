@@ -102,7 +102,7 @@ export {
 } from "./decisions.ts";
 export type { Decision, DecisionInput, DecisionFilter, UnreadDecision, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./decisions.ts";
-export { StoreBusyError } from "./write-lock.ts";
+export { isLockFault, StoreBusyError, withStoreWrite } from "./write-lock.ts";
 export { deliverTaskAnswer, deliverPendingTaskAnswers, deliverTaskAnswersFor } from "./task-delivery.ts";
 export type { DeliveryResult, DeliveryStatus, DeliveryContext } from "./task-delivery.ts";
 export { recordActivity, readActivity, stateDirOf, withActivityActor, enterRequest } from "./activity.ts";

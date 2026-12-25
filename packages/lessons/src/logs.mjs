@@ -15,8 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, ID_RE, SEVERITIES, SUMMARY_MAX, parseFrontmatter, yamlLib } from "./store.mjs";
-import { listSessionFolders } from "./session-roots.mjs";
-import { headOf } from "./small.mjs";
+import { listSessionFolders, logHead } from "./session-roots.mjs";
 
 /** The friction-signal types of schema v2 (the v1 logs used 107 different values). */
 export const SIGNAL_TYPES = [
@@ -54,13 +53,13 @@ export function yamlBlocks(text) {
 
 /** Does a summary.md declare the lean log (`schema: 3` in its frontmatter)? */
 export function isSchema3Summary(head) {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(head ?? ""))?.[1];
+  const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(String(head ?? ""))?.[1];
   return !!fm && /^schema:\s*["']?3["']?\s*(#.*)?$/m.test(fm);
 }
 
 /** The log of every session folder that has one (session-roots.mjs), newest session first:
  *  its interaction-log.md, else its summary.md when that declares `schema: 3`. */
-export function listLogs(ws, { headText = headOf } = {}) {
+export function listLogs(ws, { headText = logHead } = {}) {
   const out = [];
   for (const s of listSessionFolders(path.join(ws, "content"))) {
     for (const name of ["interaction-log.md", "summary.md"]) {

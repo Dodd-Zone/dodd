@@ -26,20 +26,23 @@ const GATE = path.join(HERE, 'release-pr-check.mjs');
 /**
  * Why a workflow could run on a machine other than a GitHub-hosted runner, job by job (a public repo must
  * never send a fork's PR to our machines). Anything but one hosted label, or `matrix.os` with every value
- * hosted, is a problem; a called workflow (`uses:`) has no runner of its own.
+ * hosted, is a problem; so is a called workflow (`uses:`) outside this folder, which nothing here reads.
  */
 function runnerProblems(text) {
   const HOSTED = ['ubuntu-latest', 'macos-latest', 'windows-latest'];
   const problems = [];
   if (/vars\.[A-Z_]*RUNNER/.test(text)) problems.push('reads a runner variable');
-  const jobs = Object.entries(yamlLib(path.join(HERE, '..', '..')).parse(text)?.jobs ?? {});
+  if (/\r(?!\n)|[\x85\u2028\u2029]/.test(text)) problems.push('a line break other than a line feed');
+  // Keys of a matrix are looked up without regard to case.
+  const osOf = (m) => Object.entries(m ?? {}).filter(([k]) => /^os$/i.test(k)).map(([, v]) => v);
+  const jobs = Object.entries(yamlLib(path.join(HERE, '..', '..')).parse(text, { merge: true })?.jobs ?? {});
   if (!jobs.length) problems.push('no jobs');
   for (const [name, job] of jobs) {
     const on = job?.['runs-on'];
-    if (HOSTED.includes(on) || (on === undefined && typeof job?.uses === 'string')) continue;
+    if (HOSTED.includes(on) || (on === undefined && /^\.\/\.github\/workflows\/[^/]+$/.test(job?.uses))) continue;
     const matrix = job?.strategy?.matrix ?? {};
     const include = matrix.include ?? [];
-    const os = on === '${{ matrix.os }}' && Array.isArray(include) ? [matrix.os ?? [], ...include.map((i) => i.os ?? [])].flat() : [];
+    const os = on === '${{ matrix.os }}' && Array.isArray(include) ? [...osOf(matrix).flat(), ...include.flatMap(osOf)] : [];
     if (!os.length || !os.every((o) => HOSTED.includes(o))) problems.push(`${name}: runs-on ${JSON.stringify(on)}, os ${JSON.stringify(os)}`);
   }
   return problems;
@@ -119,6 +122,11 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
     linuxJobs.every((j) => jobRunner(j) === 'ubuntu-latest') && (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === linuxJobs.length);
   // The guard reads each job on its own; it is checked on workflows it must refuse first.
   const bad = {
+    'a lone CR': 'jobs:\n  a:\n    runs-on: ubuntu-latest # x\r  b:\r    runs-on: build-box\n',
+    'a line separator': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  # x\u2028  b:\u2028    runs-on: build-box\n',
+    'an include OS': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - OS: build-box\n    runs-on: ${{ matrix.os }}\n',
+    'a merged include os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - <<: { os: build-box }\n    runs-on: ${{ matrix.os }}\n',
+    'a workflow of another repository': 'jobs:\n  a:\n    uses: o/r/.github/workflows/x.yml@main\n',
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
     'a flow-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, build-box]\n    runs-on: ${{ matrix.os }}\n',
     'runs-on as a group': 'jobs:\n  a:\n    runs-on:\n      group: ours\n',

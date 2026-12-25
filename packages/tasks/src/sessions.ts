@@ -73,8 +73,7 @@ export function tasksBySession(tasks: Task[]): Map<string, SessionRef[]> {
 const LOG_FILES = ["summary.md", "handoff.md", "interaction-log.md"];
 
 /** session id -> the session logs that record it (session_id: one id, or a list, or an
- *  older key, in the log's frontmatter), in any mission's session folder. Reads only
- *  each file's head. `onUnread` hears, content-relative, of a log that can't be read and of a folder that may hold
+ *  older key, in the log's frontmatter), in any mission's session folder. `onUnread` hears, content-relative, of a log that can't be read and of a folder that may hold
  *  one and can't be looked into; the other logs are still read. Without it such a log is thrown. */
 export function missionsBySession(contentDir: string, onUnread?: (path: string) => void): Map<string, SessionRef[]> {
   const out = new Map<string, SessionRef[]>();
@@ -100,7 +99,7 @@ export function missionsBySession(contentDir: string, onUnread?: (path: string) 
         onUnread(`${s.rel}/${f}`);
         continue;
       }
-      for (const id of sessionIdsIn(text.slice(0, 2000))) {
+      for (const id of sessionIdsIn(text)) {
         const refs = out.get(id) ?? [];
         if (!refs.some((r) => r.id === s.parent.slug && r.detail === s.name)) {
           refs.push({ id: s.parent.slug, title: parentLabel(s.parent), detail: s.name, path: s.rel });

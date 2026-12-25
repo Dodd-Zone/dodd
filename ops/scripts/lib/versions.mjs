@@ -131,7 +131,8 @@ export function isJunction(p) {
 /**
  * Point `link` at `target`. On Windows a directory junction cannot be swapped
  * atomically (renaming over it is EPERM), so it is unlink + create: about 2 ms in which
- * the link does not exist. Elsewhere a new symlink is renamed over the old one (atomic).
+ * the link does not exist. Each step is tried again while a scanner holds the folder, so the
+ * link does not stay away. Elsewhere a new symlink is renamed over the old one (atomic).
  */
 export function flipLink(link, target) {
   if (fs.existsSync(link) && !isJunction(link)) throw new Error(`${link} is a real folder, not a junction: refusing to replace it`);
@@ -142,8 +143,8 @@ export function flipLink(link, target) {
     fs.renameSync(tmp, link);
     return;
   }
-  if (isJunction(link)) fs.unlinkSync(link);
-  fs.symlinkSync(target, link, 'junction');
+  if (isJunction(link)) retrying(() => fs.unlinkSync(link));
+  retrying(() => fs.symlinkSync(target, link, 'junction'));
 }
 
 /** The folder a link points at now (native real path), or null. */

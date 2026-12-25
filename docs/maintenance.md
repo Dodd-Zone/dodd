@@ -44,7 +44,7 @@ dodd start --background
 - **Open sessions** keep the tools they loaded. Start a new one for new tools.
 - **Another version:** stop the dashboard, then `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to <version>`.
 - **From a clone to downloaded releases:** the same with `--dist artifact`, in the versions layout only (first `versions.mjs adopt --ws <workspace> --yes`). The clone stays as the previous release, so a rollback works.
-- **After you changed the Node version:** `node ops/scripts/ensure-native.mjs`.
+- **After you changed the Node version:** `node ops/scripts/ensure-native.mjs`. In a release it records the SQLite file it put in, and `dodd doctor` reports any other.
 
 ## Backups
 

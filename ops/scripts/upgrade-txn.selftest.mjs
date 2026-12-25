@@ -722,6 +722,8 @@ try {
   check('update-acceptance without --out: the links into this checkout were removed as links, never followed', fs.existsSync(depLink));
   const bad = acc(['--rows', 'no-such-row']);
   check('update-acceptance --rows: a name that matches no row is refused (exit 2) and nothing is left behind', bad.status === 2 && /names no row/.test(bad.stderr) && fs.readdirSync(scratchRoot).length === 0, tail(bad));
+  const odd = ['--evidence', '--keep-install', '--json'].map((o) => acc([o]));
+  check('update-acceptance: an unknown option is refused (exit 2) and nothing is left behind', odd.every((r) => r.status === 2 && /unknown option --/.test(r.stderr)) && fs.readdirSync(scratchRoot).length === 0, tail(odd[0]));
   const full = acc(['--rows', 'a-setup', '--out', ev]);
   check('update-acceptance: an --out folder that is not empty is refused', full.status === 2 && /is not empty/.test(full.stderr), tail(full));
 
