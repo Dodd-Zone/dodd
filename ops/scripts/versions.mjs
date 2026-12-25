@@ -41,11 +41,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
-import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingTransaction, txnRoot } from './lib/update-transaction.mjs';
+import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
+import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
-import { runPnpm } from './lib/pnpm.mjs';
+import { installRelease } from './lib/pnpm.mjs';
 import {
   artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
   prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, replaceFromCache, smokeMcp, takeInstallLock, versionDirName, versionInfo,
@@ -90,7 +91,10 @@ const portBusy = (port) =>
     s.once('error', () => resolve(false));
   });
 async function refuseWhileDashboardRuns() {
-  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or ${process.platform === 'win32' ? 'apps/control-plane/stop-running.ps1' : 'dodd stop'}), then run this again; ${START} starts it afterwards.`);
+  let port = await portBusy(PORT) ? PORT : null;
+  // This workspace's own dashboard on another port runs from these folders too.
+  if (port === null && WS) try { port = conflictingDashboardPort(WS, PORT); } catch { /* no claim to read */ }
+  if (port !== null) fail(`the dashboard is running (port ${port}): it runs from the folders being switched. Stop it (close its window, or dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again; ${START} starts it afterwards.`);
 }
 /** versions/.install.lock for the rest of this run (released on exit, fail() included). */
 function holdInstallLock() {
@@ -205,9 +209,9 @@ const originUrl = (dir) => {
   }
 };
 
-/** Install a release folder: pnpm install from its lockfile; in the core, the native SQLite binary too. */
+/** Install a release folder: the packages it needs, from its lockfile; in the core, the native SQLite binary too. */
 function install(dir) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--frozen-lockfile', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  installRelease(dir);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native)) execFileSync(process.execPath, [native], { cwd: dir, stdio: 'inherit' });
 }
@@ -237,7 +241,11 @@ function status() {
 function adoptPlan() {
   const problems = [];
   const repos = [{ name: path.basename(SELF_CORE), dir: SELF_CORE }];
-  if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  try {
+    if (WS) for (const p of packRepos(WS, yamlLib(SCRIPT_CORE))) repos.push({ name: p.name, dir: p.dir });
+  } catch (e) {
+    problems.push(e.message);
+  }
   for (const r of repos) {
     const st = repoState(r.dir, { name: r.name });
     r.version = tag(r.dir);
@@ -410,7 +418,7 @@ async function selectionRollback(state, sel) {
       try {
         await prepareArtifactVersion(ROOT, { name: t.name, artifact: t.artifact.name }, t.version, { cacheOnly: true, expect: { commit: t.revision, sha256: t.artifact.sha256, manifestSha256: t.artifact.manifestSha256 }, log: (s) => say(`  ${s}`) });
       } catch (error) {
-        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})`, { cause: error });
+        throw new Error(`prev-missing: ${t.dir} is gone and cannot be extracted again from the cache (${error.message})${t.name === 'dodd-core' ? `. Download that release again, then roll back again: node "${path.join(CORE_LINK, 'ops/scripts/fetch-release.mjs')}" --org "${ORG}" --tag v${t.version}` : ''}`, { cause: error });
       }
     }
     advance(txn, 'prepared', { to: { repos: to }, toLock });
@@ -427,7 +435,7 @@ async function selectionRollback(state, sel) {
     advance(txn, 'committed', { result: { code: 'committed' } });
   } catch (e) {
     const back = rollbackTxn(txn);
-    fail(`${e.message}; ${back.state === 'rolled-back' ? 'nothing changed' : `the rollback ended ${back.state}: run upgrade.mjs --recover`}`);
+    fail(`${e.message}; ${back.state === 'rolled-back' ? 'nothing changed' : `the rollback ended ${back.state}: run ${recoverCommand(WS)}`}`);
   }
   for (const t of moving) say(`${t.name}: ${t.link} -> ${t.dir}`);
   if (flag('--revert-migrations') && sel.current?.txn) {
@@ -536,5 +544,5 @@ const commands = { status, adopt, undo, rollback, gc };
 if (!commands[cmd]) fail('usage: versions.mjs <status|adopt|undo|rollback|gc> [--ws <workspace>] [--yes] (see the header)', 2);
 // 4.6: an unfinished update transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
-if (pendingTxn && cmd !== 'status') fail(`txn-pending: transaction ${pendingTxn.id} is ${pendingTxn.state}; run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+if (pendingTxn && cmd !== 'status') fail(`txn-pending: ${pendingNotice(pendingTxn, WS)}`);
 await commands[cmd]();

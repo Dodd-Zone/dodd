@@ -77,10 +77,10 @@ import { fileURLToPath } from 'node:url';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
 import { runTee } from './lib/tee.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
-import { checkPnpmVersion, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
+import { checkPnpmVersion, installRelease, needsPackages, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
-import { listenerPids } from './lib/dashboard-ownership.mjs';
+import { listenerPids, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
 import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
@@ -89,10 +89,10 @@ import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersio
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkPinsStay, checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
-import { pendingTransaction } from './lib/update-transaction.mjs';
+import { pendingNotice, pendingTransaction, recoverCommand } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
-import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
+import { commit, dashboardOnTo, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The versions layout: this core runs from versions/<name>@<version> behind a junction.
@@ -194,9 +194,11 @@ const instance = (() => {
 
 // ------------------------------------------------------------------ transaction steps
 
-/** pnpm install (where there is a lockfile) and, in a core, ensure-native. */
+/** The npm packages and, in a core, ensure-native. A release folder gets what it needs to run; a single checkout
+ *  (`frozen: false`) may be somebody's working copy, so it gets its author's tools too. */
 function installDeps(dir, { frozen = true } = {}) {
-  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', ...(frozen ? ['--frozen-lockfile'] : []), '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
+  if (frozen) installRelease(dir);
+  else if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml')) && runPnpm(['install', '--config.confirm-modules-purge=false'], { cwd: dir }) !== 0) throw new Error(`pnpm install failed in ${dir}`);
   const native = path.join(dir, 'ops', 'scripts', 'ensure-native.mjs');
   if (fs.existsSync(native) && spawnSync(process.execPath, [native], { stdio: 'inherit' }).status !== 0) throw new Error(`ensure-native failed in ${dir}`);
 }
@@ -205,8 +207,9 @@ const coreMovedIn = (j) => moved(j).some((r) => r.role === 'core');
 
 /** Probe beside the target manifest so Corepack sees the new pin, even across a major upgrade. */
 function checkTargetPnpm({ dir, revision }) {
-  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml').split('\n');
+  const files = git('-C', dir, 'ls-tree', '--name-only', revision, '--', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml').split('\n');
   if (!files.includes('pnpm-lock.yaml') || !files.includes('package.json')) return;
+  if (VINFO && !needsPackages((f) => (files.includes(f) ? git('-C', dir, 'show', `${revision}:${f}`) : null))) return;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-upgrade-pnpm-'));
   try {
     fs.writeFileSync(path.join(scratch, 'package.json'), git('-C', dir, 'show', `${revision}:package.json`));
@@ -310,7 +313,7 @@ async function commitTxn(txn) {
     fail(`${e.message}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
       : back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
       : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
-        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes.`}`);
+        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run ${recoverCommand(WS)}`}`);
   }
 }
 
@@ -326,7 +329,19 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
           : 'rolls it back to the selection it started from, or commits it if it had finished and its dashboard runs'}. Run again with --yes.`);
       process.exit(0);
     }
-    const r = recoverWs(WS, { port: DASH_PORT, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
+    // A driver (update.mjs) has stopped the dashboard itself. By hand, one that runs is found on its own port, and
+    // nothing is moved under it. A finished update whose dashboard runs is only recorded, and the other states move no link.
+    // A launcher that has claimed its port and does not answer yet runs from these folders too.
+    let claim = null;
+    if (!opt('--port')) try { claim = liveDashboardClaim(WS); } catch { /* no claim to read */ }
+    const port = claim?.port ?? DASH_PORT;
+    if (pending && !opt('--owner-pid') && !['preparing', 'prepared', 'rollback-incomplete', 'invalid'].includes(pending.state)
+      && (claim || await listening(port)) && !(pending.state === 'verified' && dashboardOnTo(WS, port)(pending))) {
+      // No --port and no claim: the default port may be another program's, or another workspace's. That must not block this for good.
+      if (!claim && !opt('--port')) fail(`something answers on port ${port}. If it is this workspace's dashboard, it runs from the folders this moves: stop it first (dodd stop), then run this again. If it is something else, run this again with --port and the port this workspace's dashboard uses, or any free one. Nothing was changed.`);
+      fail(`the dashboard runs on port ${port}, from the folders this moves. Stop it first (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again. Nothing was changed.`);
+    }
+    const r = recoverWs(WS, { port, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
     if (!r.ok) fail(`${r.code}: ${r.message}`);
     say(pending ? `Transaction ${pending.id}: ${r.action}.` : `Nothing to recover${r.selections === 'saved' ? ' (saved the selections of the last commit)' : ''}.`);
     if (r.journal?.result?.conflicts?.length) say(r.journal.result.message ?? `Left alone, changed since the migration ran: ${r.journal.result.conflicts.join(', ')}`);
@@ -355,7 +370,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
       j = rollbackTxn(t.txn, { restoreSingle, fault });
     } catch (e) {
       if (e.code !== 'busy') throw e;
-      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" --yes once the other installer has finished`);
+      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: once the other installer has finished, run ${recoverCommand(WS)}`);
     }
     say(`Transaction ${t.txn.id}: ${j.state}.`);
     if (j.result?.message) say(j.result.message);
@@ -409,7 +424,9 @@ const messages = () => problems.map((p) => p.message);
 // Packs: each goes to the newest release that fits the target core (4.2 check 5). One that cannot
 // be fetched is planned from the tags it already has.
 const packs = [];
-for (const p of WS ? packRepos(WS, yamlLib(CORE)) : []) {
+let packDirs = [];
+try { packDirs = WS ? packRepos(WS, yamlLib(CORE)) : []; } catch (e) { fail(e.message); }
+for (const p of packDirs) {
   const f = bundle ? { ok: false, error: 'not fetched (bundle mode)' } : fetchTags(p.dir);
   packs.push({ ...repoState(p.dir, { name: p.name }), fetchError: f.ok ? null : f.error, target: null });
   receiptRepos.push(installedRevision(p.dir, p.name));
@@ -438,7 +455,7 @@ if (ONLY && !bundle) {
 const VSTATE = VINFO ? readState(VINFO.root) : null;
 // 4.2 check 1: an unfinished transaction blocks everything but its recovery.
 const pendingTxn = WS ? pendingTransaction(WS) : null;
-if (pendingTxn) problem('txn-pending', `transaction ${pendingTxn.id} is ${pendingTxn.state}: run node ops/scripts/upgrade.mjs --recover --ws "${WS}" first`);
+if (pendingTxn) problem('txn-pending', pendingNotice(pendingTxn, WS));
 if (VINFO) {
   // Nothing is installed over a checkout: only each moving repo must be part of the layout.
   for (const p of packMoves) {
@@ -508,6 +525,11 @@ const warnings = [
   ...(coreMoves && !WS ? ['no workspace: pack ranges not checked (pass --ws <workspace>)'] : []),
   ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
   ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
+  // The versions layout moves to a new folder, so an edit in this one stops working, and gc removes it with the folder at a later update.
+  // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
+  ...(VINFO ? packMoves : []).filter((p) => p.dirty.length)
+    .map((p) => ({ p, own: git('-C', p.dir, '-c', 'core.autocrlf=input', '-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD').split('\n').filter(Boolean) })).filter(({ own }) => own.length)
+    .map(({ p, own }) => `you changed files of pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): your changes are not in ${p.target}. Copy them out of ${fs.realpathSync.native(p.dir)}: a later update removes that folder`),
 ];
 
 if (JSON_OUT && flag('--check')) {

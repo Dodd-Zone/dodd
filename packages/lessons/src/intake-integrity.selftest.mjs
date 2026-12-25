@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
 import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
+import { withQueueLock } from "./queue-state.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -168,6 +169,28 @@ if (process.argv[2] === "--writer") {
       child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`queue writer failed ${code}`)));
     })));
     ok(readQueue(race).testCounter === 36, "concurrent cooperating transactions lose no writes");
+
+    // A writer that is killed leaves its lock: the next one takes it away. Only a lock of a process that is gone, on this system.
+    const killed = workspace("killed-writer");
+    const list = path.join(killed, ".dodd", "lessons", "queue.json"), lock = `${list}.lock`;
+    const end = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      const { withQueueLock } = await import(process.argv[1]);
+      withQueueLock(process.argv[2], () => process.kill(process.pid, "SIGKILL"));`, new URL("./queue-state.mjs", import.meta.url).href, list], { windowsHide: true, encoding: "utf8" });
+    ok(end.status !== 0 && fs.existsSync(lock), `the killed writer left its lock (${end.stderr})`);
+    const dead = JSON.parse(fs.readFileSync(lock, "utf8"));
+    ok(withQueueLock(list, () => "written", { waitMs: 300 }) === "written" && !fs.existsSync(lock), "the lock of a killed writer is taken away");
+    for (const [whose, text] of [
+      ["a living writer", JSON.stringify({ ...dead, pid: process.pid })],
+      ["a writer on another system, whose process can't be seen from here", JSON.stringify({ ...dead, on: "elsewhere" })],
+      ["a writer in another container or sandbox with the same host name", JSON.stringify({ ...dead, on: `linux:${os.hostname()}:pid:[1]` })],
+      ["a writer that hasn't said yet who it is", ""],
+    ]) {
+      fs.writeFileSync(lock, text);
+      assert.throws(() => withQueueLock(list, () => {}, { waitMs: 60 }), { code: "QUEUE_LOCKED" }, `the lock of ${whose} stays`);
+      ok(fs.readFileSync(lock, "utf8") === text && !fs.existsSync(`${lock}.takeover.lock`), `the lock of ${whose} stays as it is`);
+    }
+    fs.rmSync(lock);
+    if (process.platform === "linux") ok(dead.on.endsWith(fs.readlinkSync("/proc/self/ns/pid")), "the lock says in which process namespace its writer runs");
 
     const fake = path.join(root, "fake-gh.mjs");
     fs.writeFileSync(fake, "setTimeout(() => console.log('[]'), 5000);\n");

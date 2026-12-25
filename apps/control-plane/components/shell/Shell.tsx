@@ -127,8 +127,8 @@ function ShellInner({
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, feedbackFrom, openFeedback, closeFeedback, openShortcuts } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
-  // and a bar runs at the top at once: in dev mode even the loading screen
-  // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
+  // and a bar runs at the top at once: in dev mode even a page's loading screen
+  // takes a server round trip, and a click looked ignored.
   // Same-page moves (?tab= on Inbound, ?job= on the Library) count too: the
   // pending state ends when the address changes, which happens once the new
   // data has arrived. A component that navigates with router.push instead of

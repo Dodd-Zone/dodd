@@ -155,9 +155,24 @@ export function patchFrontmatter(raw, updates, quoteStrings = false) {
   return out;
 }
 
+/** The value of a YAML header that can't be changed line by line: words, a list, or fields between braces. Null for any other. */
+function wholeValue(parts) {
+  try {
+    const value = readData(parts);
+    return value && (typeof value !== "object" || Array.isArray(value) || /^\s*\{/.test(parts.yaml)) ? value : null;
+  } catch {
+    return null; // broken: edited by its lines, as ever
+  }
+}
+
 function patched(raw, updates, quoteStrings) {
-  const parts = splitFrontmatter(raw);
+  let parts = splitFrontmatter(raw);
   if (!parts && opener.test(raw)) return raw;
+  const whole = parts && parts.language !== "json" ? wholeValue(parts) : null;
+  // Words or a list between two lines of --- are text: the fields go into a header above it.
+  if (whole && (typeof whole !== "object" || Array.isArray(whole))) parts = null;
+  // { title: x } takes no line below it: it is written out as lines first.
+  else if (whole) parts.yaml = require("js-yaml").safeDump(whole);
   const eol = parts?.open.match(/\r?\n$/)?.[0] ?? (raw.includes("\r\n") ? "\r\n" : "\n");
   if (parts?.language === "json") {
     // Validate JSON, but use source ranges to edit only the requested values.

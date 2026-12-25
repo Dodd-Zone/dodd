@@ -131,7 +131,8 @@ export function isJunction(p) {
 /**
  * Point `link` at `target`. On Windows a directory junction cannot be swapped
  * atomically (renaming over it is EPERM), so it is unlink + create: about 2 ms in which
- * the link does not exist. Elsewhere a new symlink is renamed over the old one (atomic).
+ * the link does not exist. Each step is tried again while a scanner holds the folder, so the
+ * link does not stay away. Elsewhere a new symlink is renamed over the old one (atomic).
  */
 export function flipLink(link, target) {
   if (fs.existsSync(link) && !isJunction(link)) throw new Error(`${link} is a real folder, not a junction: refusing to replace it`);
@@ -142,8 +143,8 @@ export function flipLink(link, target) {
     fs.renameSync(tmp, link);
     return;
   }
-  if (isJunction(link)) fs.unlinkSync(link);
-  fs.symlinkSync(target, link, 'junction');
+  if (isJunction(link)) retrying(() => fs.unlinkSync(link));
+  retrying(() => fs.symlinkSync(target, link, 'junction'));
 }
 
 /** The folder a link points at now (native real path), or null. */
@@ -205,6 +206,13 @@ export function liveLeases(root, { isAlive = alive, pruneDead = true } = {}) {
 export const REDO_HINT = 'run node ops/scripts/versions.mjs gc --ws <workspace> to see which release folders nothing uses, gc --ws <workspace> --yes to remove them (any change made in them is deleted), then run the update again. A folder that gc keeps is in use: leave it. One that it keeps only as "previous (rollback)" you can delete yourself, if no program runs from it';
 
 /**
+ * Git options for a checkout with the release's exact bytes. With core.autocrlf=true (the default of Git for Windows)
+ * every text file would come out with CRLF, and a pack would no longer count as its own release. Given to the one
+ * command, never written to a store: a folder made earlier with CRLF would then look changed.
+ */
+export const RELEASE_BYTES = ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf'];
+
+/**
  * Create versions/<name>@<version> as a detached worktree of the repo's bare store at
  * v<version>, then run `install(dir)` (pnpm install, ensure-native). Returns the folder.
  * A folder that already exists from an earlier, finished prepare is reused; one left by a
@@ -230,7 +238,7 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
   }
   // A folder that was deleted by hand is still noted in the store, and git would refuse to make it again.
   git(['--git-dir', repo.store, 'worktree', 'prune']);
-  git(['--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
+  git([...RELEASE_BYTES, '--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
   log(`${path.basename(dir)}: checked out v${version}`);
   install(dir);
   fs.mkdirSync(path.dirname(marker), { recursive: true });

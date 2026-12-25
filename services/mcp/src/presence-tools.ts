@@ -36,7 +36,7 @@ export function resolveTarget(stateDir: string, to: string, now: number): Target
   if (!isSessionId(t)) return "to must be a session id, a repo owner/name, or all";
   const hits = listPresence(stateDir, { now, includeIdle: true, includeStale: true }).filter((r) => r.session === t || r.session.startsWith(t));
   if (!hits.length) return `no session ${t.slice(0, 8)} on this machine (presence_list shows the sessions a note can reach)`;
-  if (hits.length > 1) return `${t} matches ${hits.length} sessions: pass more of the id`;
+  if (hits.length > 1) return `${t} matches ${hits.length} sessions, pass the whole id: ${hits.map((r) => r.session).join(", ")}`;
   return { kind: "session", session: hits[0].session };
 }
 

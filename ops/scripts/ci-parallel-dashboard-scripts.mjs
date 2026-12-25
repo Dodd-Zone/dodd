@@ -5,12 +5,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { partEntries, runBatch, suiteConcurrency } from './lib/parallel-runner.mjs';
+import { runChosen } from './lib/ci-skip.mjs';
+import { partEntries, suiteConcurrency } from './lib/parallel-runner.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Longest-first (LPT) order.
-const suites = [
+export const SUITES = [
   'dodd.selftest.mjs',
   'stock-launch-port.selftest.mjs',
   'stop-running.selftest.mjs',
@@ -31,7 +32,7 @@ const suites = [
 ];
 
 if (isMainModule(import.meta.url)) {
-  process.exitCode = await runBatch(suites, {
+  process.exitCode = await runChosen(SUITES, {
     label: 'ci-parallel-dashboard-scripts',
     baseDir: HERE,
     concurrency: suiteConcurrency(process.env, { max: 8 }),

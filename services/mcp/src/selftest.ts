@@ -18,12 +18,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { startHttpMcpServer } from "./http.ts";
 import { createDoddServer } from "./server.ts";
-import { answerDecision, answerPreconditionOf, claimAnswer, getDecision, buildBrief, BRIEF_MAX_CHARS, BRIEF_WORKSPACE_HEADER, workspaceFingerprint } from "@dodd/tasks";
+import { answerDecision, answerPreconditionOf, claimAnswer, getDecision, buildBrief, BRIEF_MAX_CHARS, BRIEF_WORKSPACE_HEADER, localDate, workspaceFingerprint } from "@dodd/tasks";
 import { busyBriefInput, seedBusyWorkspace } from "../../../packages/tasks/src/brief-fixture.ts";
 import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
 import { writeSessionLog } from "./session-log-tools.ts";
+import { findSessionLogs, missionsBySession, withStoreWrite } from "@dodd/tasks";
 
 let pass = 0;
 let total = 0;
@@ -114,6 +115,9 @@ try {
   const feb30 = await call("task_create", { title: "x", due: "2027-02-30" });
   check("task_create with 30 February is a tool error naming it, nothing written", (feb30 as Result).isError === true && /not a real date/.test(JSON.stringify(feb30)) && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(feb30));
 
+  const misnamed = await call("task_create", { title: "x", description: "Important text" });
+  check("task_create refuses a field it doesn't know instead of dropping its text", (misnamed as Result).isError === true && /description/.test(JSON.stringify(misnamed)) && readdirSync(join(contentDir, "tasks")).length === 1, JSON.stringify(misnamed));
+
   const ai = body(await call("task_create", { title: "Draft the release notes", owner: "ai", body: "## Brief\nSummarise the merged PRs.\n" }));
   const list = body(await call("task_list"));
   check("task_list puts the overdue task first", list.total === 2 && list.tasks[0].id === "T-0001", JSON.stringify(list));
@@ -132,6 +136,26 @@ try {
   check("task_update changes fields and appends to the body", upd.status === "doing" && upd.body.includes("## Brief") && upd.body.trimEnd().endsWith("Started: found 12 PRs."), JSON.stringify(upd));
   const stale = await call("task_update", { id: "T-0002", status: "done", if_updated: got.updated });
   check("a stale if_updated is a tool error naming the current version", (stale as Result).isError === true && body(stale).updated_now === upd.updated, JSON.stringify(body(stale)));
+  // The version in the answer of a write is good for the next one, whatever the notes begin or end with.
+  const rowDir = join(ws, "in-a-row");
+  mkdirSync(join(rowDir, "content"), { recursive: true });
+  const [rowClientEnd, rowServerEnd] = InMemoryTransport.createLinkedPair();
+  await createDoddServer({ contentDir: join(rowDir, "content"), stateDir: join(rowDir, ".dodd") }).connect(rowServerEnd);
+  const rowClient = new Client({ name: "in-a-row", version: "0" });
+  await rowClient.connect(rowClientEnd);
+  const row = (name: string, args: Record<string, unknown>) => rowClient.callTool({ name, arguments: args });
+  let last = body(await row("task_create", { title: "In a row", body: "One" }));
+  const inARow: Result[] = [];
+  for (const fields of [{ body: "Two" }, { body: "\n\nThree\n\n", links: [] }, { append: "Four" }, { title: " Four in a row ", labels: ["a "] }, { body: "" }, { status: "doing" }]) {
+    const next = await row("task_update", { id: last.id, ...fields, if_updated: last.updated }) as Result;
+    inARow.push(next);
+    last = body(next);
+  }
+  check("each write's own version is taken by the next write", inARow.every((r) => !r.isError), JSON.stringify(inARow.map((r) => r.isError ? body(r) : "ok")));
+  await rowClient.close();
+  rmSync(rowDir, { recursive: true, force: true });
+  const typo = await call("task_update", { id: "T-0002", status: "doing", comment: "Important words" }) as Result;
+  check("task_update refuses a field it doesn't know and names it", typo.isError === true && JSON.stringify(typo).includes("comment"), JSON.stringify(typo));
   check("task_update with nothing to change is a tool error", (await call("task_update", { id: "T-0002" }) as Result).isError === true);
   const cleared = body(await call("task_update", { id: "T-0001", due: null }));
   check("null clears a field", cleared.due === undefined && cleared.id === "T-0001");
@@ -174,6 +198,7 @@ try {
       ["broken", conflict, conflict, true], ["broken after the read", heldText, conflict, true], ["empty", "", "", true], ["emptied after the read", heldText, "", true],
       ["a blank line first", `\n${heldText}`, `\n${heldText}`, true], ["a blank line added after the read", heldText, `\n${heldText}`, true],
       ["repaired after the read", conflict, repaired, false], ["repaired without `updated`", conflict, unstamped, false], ["filled in again after it was empty", "", unstamped, false],
+      ["a line added by hand after the read", heldText, `${heldText.trimEnd()}\n\nAdded by hand.\n`, false], ["a property added by hand after the read", heldText, heldText.replace(/^---\n/, "---\nestimate: 2h\n"), false],
     ];
     const edit = (fields: Record<string, unknown>) => (rev: string) => call("task_update", { id: "T-0002", if_updated: rev, ...fields });
     const ways: Record<string, ["patch" | "add" | "own", (rev: string) => Promise<unknown>]> = {
@@ -203,6 +228,13 @@ try {
     }
     check(`no write through MCP replaces a broken, empty or just repaired task file (${cells} cells)`, wrong.length === 0, wrong.join("\n"));
     writeFileSync(heldFile, heldText);
+    // Refused once, read again, and it goes through.
+    const old = body(await call("task_get", { id: "T-0002" })).updated;
+    writeFileSync(heldFile, `${heldText.trimEnd()}\n\nAdded by hand.\n`);
+    const refusal = await call("task_update", { id: "T-0002", body: "Replaced.", if_updated: old }) as Result;
+    const now = body(await call("task_get", { id: "T-0002", if_updated: body(refusal).updated_now }));
+    check("after a refusal, task_get gives the version to go on from", JSON.stringify(refusal).includes("task_get") && now.body.includes("Added by hand.") && !(await call("task_update", { id: "T-0002", body: `${now.body}\nMore.`, if_updated: now.updated }) as Result).isError);
+    writeFileSync(heldFile, heldText);
     const zero = await call("task_update", { id: "T-0002", body: "a\0b" }) as Result;
     check("notes with a zero byte are refused", zero.isError === true && JSON.stringify(body(zero)).includes("zero byte") && readFileSync(heldFile, "utf8") === heldText, JSON.stringify(body(zero)));
     rmSync(join(contentDir, "tasks", "comments"), { recursive: true, force: true });
@@ -218,6 +250,13 @@ try {
   const note = body(await call("inbox_capture", { text: "Offsite: book a room and send the agenda", source: "selftest" }));
   const note2 = body(await call("inbox_capture", { text: "Already done: rotate the key" }));
   check("inbox_capture writes notes", body(await call("inbox_list")).total === 2 && note.id.startsWith("inbox/"));
+  const unreadable = join(contentDir, "inbox", "2026-01-01-call.md");
+  writeFileSync(unreadable, "---\ntitle: Call: the bank\n---\n\nText\n");
+  const withUnread = body(await call("inbox_list"));
+  check("inbox_list names a note it can't read", withUnread.total === 2 && withUnread.not_read?.length === 1 && withUnread.not_read[0].id === "inbox/2026-01-01-call.md" && !!withUnread.not_read[0].reason, JSON.stringify(withUnread));
+  rmSync(unreadable);
+  const wrongName = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", description: "Important text" }] });
+  check("inbox_triage refuses a task field it doesn't know, and the note stays", (wrongName as Result).isError === true && /description/.test(JSON.stringify(wrongName)) && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(wrongName));
   const badTriage = await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room" }, { title: "Agenda", priority: "urgent" }] });
   check("inbox_triage with one bad task writes nothing", (badTriage as Result).isError === true && body(await call("inbox_list")).total === 2 && body(await call("task_list")).total === 2, JSON.stringify(body(badTriage)));
   const tri = body(await call("inbox_triage", { note_id: note.id, tasks: [{ title: "Book a room", project: "offsite" }, { title: "Send the agenda", project: "offsite", owner: "ai", body: "## Brief\nOne page.\n" }] }));
@@ -537,6 +576,11 @@ try {
     const before = readNotices(stateDir).length;
     const bad = [await x("notice_send", { session_id: A, to: "a/b/c", text: "x" }), await x("notice_send", { session_id: A, to: "not valid!", text: "x" }), await x("notice_send", { session_id: A, to: "dddddddd", text: "x" }), await x("notice_send", { session_id: A, to: "aaaaaaaa", text: "x" })];
     check("notice_send refuses a bad to, an unknown session and the sender itself", bad.every((r) => (r as Result).isError === true) && readNotices(stateDir).length === before, bad.map((r) => body(r).error).join(" | "));
+    // Codex sessions of the same minute begin alike, and presence_list shows only that beginning.
+    const twins = ["019b5555-1111-7000-8000-0000000000a1", "019b5555-9999-7000-8000-0000000000b2"];
+    for (const id of twins) setPresenceNote(stateDir, id, { doing: "x" }, { harness: "codex" });
+    const which = await x("notice_send", { session_id: A, to: "019b5555", text: "x" });
+    check("notice_send names the sessions that a short id could mean", (which as Result).isError === true && twins.every((id) => body(which).error.includes(id)) && readNotices(stateDir).length === before, JSON.stringify(body(which)));
     const leak = await x("notice_send", { session_id: A, to: "all", text: "the key is SECRET-TERM" });
     check("notice_send: a leak-scan finding refuses, nothing appended", (leak as Result).isError === true && /leak scan/.test(body(leak).error) && readNotices(stateDir).length === before, JSON.stringify(body(leak)));
     rmSync(join(stateDir, "presence"), { recursive: true, force: true });
@@ -635,6 +679,69 @@ try {
   check("a bad session id is refused", r.err);
   r = res(writeSessionLog(lw, { session_id: sid, kind: "checkpoint", content: "# Checkpoint\n- decided x\n" }));
   check("a checkpoint goes to local .dodd/sessions/<id>/, never content/", !r.err && r.v.path === `.dodd/sessions/${sid}/checkpoint.md` && existsSync(join(lw, ".dodd", "sessions", sid, "checkpoint.md")), JSON.stringify(r.v));
+  // Two sessions choose the same new folder: the second one finds it taken after it looked, and keeps both logs.
+  const twin = "7e7e4444-0000-1111-2222-333344445555";
+  const make = fs.mkdirSync;
+  try {
+    fs.mkdirSync = ((p: string, options?: object) => {
+      if (String(p).endsWith("2026-11-19-same-topic") && !existsSync(p)) {
+        make(p, { recursive: true });
+        writeFileSync(join(p, "handoff.md"), "---\nsession_id: 9e9e4444-0000-1111-2222-333344445555\n---\n\nThe other session's.\n");
+      }
+      return make(p, options);
+    }) as typeof fs.mkdirSync;
+    syncBuiltinESMExports();
+    r = res(writeSessionLog(lw, { session_id: twin, kind: "handoff", content: "# Mine\n", home: "missions/2026-11-16-review-x", slug: "same-topic", date: "2026-11-19" }));
+  } finally {
+    fs.mkdirSync = make;
+    syncBuiltinESMExports();
+  }
+  const topic = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-same-topic");
+  check("two sessions that take the same new folder at once both keep their log", !r.err && r.v.created === true && r.v.folder.endsWith("same-topic-2") &&
+    readFileSync(join(topic, "handoff.md"), "utf8").includes("The other session's.") && readFileSync(join(`${topic}-2`, "handoff.md"), "utf8").includes("# Mine"), JSON.stringify(r.v));
+
+  // The learnings first, then the handoff: one session, one folder. A folder with a real log of the session goes before one with learnings.
+  const order = { session_id: "adad4444-0000-1111-2222-333344445555", content: "# Text\n", home: "missions/2026-11-16-review-x", slug: "order", date: "2026-11-19" };
+  const learned = res(writeSessionLog(lw, { ...order, kind: "learnings" }));
+  r = res(writeSessionLog(lw, { ...order, kind: "handoff" }));
+  check("a session's second log goes into the folder of its learnings", !learned.err && !r.err && r.v.folder === learned.v.folder, JSON.stringify([learned.v, r.v]));
+  const parted = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-order-2");
+  mkdirSync(parted);
+  fs.renameSync(join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-order", "handoff.md"), join(parted, "handoff.md"));
+  r = res(writeSessionLog(lw, { ...order, kind: "handoff" }));
+  check("...and a folder that has its handoff goes before that", !r.err && r.v.folder.endsWith("2026-11-19-order-2") && r.v.replaced === true, JSON.stringify(r.v));
+
+  // One save at a time. While another program holds the turn nothing is written; a broken lock doesn't keep a log out.
+  const turnId = "acac4444-0000-1111-2222-333344445555", turn = { session_id: turnId, kind: "handoff" as const, content: "# Turn\n", home: "missions/2026-11-16-review-x", slug: "turn", date: "2026-11-19" };
+  const turned = join(lc, "missions", "2026-11-16-review-x", "sessions", "2026-11-19-turn");
+  r = res(withStoreWrite(join(lw, ".dodd"), "session log", () => writeSessionLog(lw, turn)));
+  check("a save waits for its turn, and says so when it doesn't come", r.err && /in progress; try again/.test(r.v.error) && !existsSync(turned), JSON.stringify(r.v));
+  const lockFile = join(lw, ".dodd", "run", "session-log-writes.sqlite");
+  writeFileSync(lockFile, "This is no database. ".repeat(500));
+  r = res(writeSessionLog(lw, turn));
+  check("a damaged lock file doesn't keep a log from being saved", !r.err && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
+  rmSync(lockFile);
+
+  // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
+  for (const [what, id, text] of [
+    ["a long header", "aaaa1111-0000-1111-2222-333344445555", `---\ntype: session\ntags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\nsession_id: aaaa1111-0000-1111-2222-333344445555\n---\n\n# Long\n`],
+    ["a byte-order mark", "bbbb1111-0000-1111-2222-333344445555", "\uFEFF---\ntype: session\nsession_id: bbbb1111-0000-1111-2222-333344445555\n---\n\n# Marked\n"],
+  ] as const) {
+    const folder = `missions/2026-11-16-review-x/sessions/2026-11-18-${id.slice(0, 4)}`;
+    mkdirSync(join(lc, folder), { recursive: true });
+    writeFileSync(join(lc, folder, "handoff.md"), text);
+    check(`a log with ${what} counts for its session`, missionsBySession(lc).has(id) && [...findSessionLogs(lc, { session_id: id })].length === 1);
+    if (what === "a long header") {
+      const long = text.replace("---\n\n#", "status: partial\nnext:\n  date: 2026-11-18\n  action: Go on here.\n---\n\n#");
+      const next = res(writeSessionLog(lw, { session_id: id, kind: "handoff", content: long }));
+      check("...and its next step is saved and found", !next.err && [...findSessionLogs(lc, { session_id: id })][0]?.next?.action === "Go on here.", JSON.stringify(next.v));
+    }
+    r = res(writeSessionLog(lw, { session_id: id, kind: "summary", content: lean() }));
+    check(`...and its next log goes beside it`, !r.err && r.v.folder === `content/${folder}`, JSON.stringify(r.v));
+    r = res(writeSessionLog(lw, { session_id: id, kind: "handoff", content: `\uFEFF${lean()}` }));
+    check(`...and replaces it`, !r.err && r.v.replaced === true && readFileSync(join(lc, folder, "handoff.md"), "utf8").startsWith("---\n"), JSON.stringify(r.v));
+  }
+
   const other = "9999abcd-0000-1111-2222-333344445555";
   r = res(writeSessionLog(lw, { session_id: other, kind: "summary", content: lean(), home: "missions/../../etc" }));
   check("a home outside the session roots is refused", r.err, JSON.stringify(r.v));
@@ -1046,12 +1153,43 @@ try {
         JSON.stringify(opened.resume));
       check("...and lists the sessions whose command is not known instead of guessing one",
         JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
+      // A session linked over another agent's connection is that agent's, also when the call doesn't say so.
+      const linked = "66660000-0000-4000-8000-000000000007";
+      const own = body(await consumer.callTool({ name: "task_create", arguments: { title: "Linked over a connection" } }));
+      for (const id of [own.id, made.id]) await consumer.callTool({ name: "task_link_session", arguments: { id, session_id: linked } });
+      const [relinked, held] = [body(await consumer.callTool({ name: "task_get", arguments: { id: own.id } })), body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }))];
+      check("a session linked over Antigravity's connection gets Antigravity's command", relinked.resume.includes(`agy --resume ${linked}`), JSON.stringify(relinked.resume));
+
+      check("...and doesn't take the task, or the command, from the session at work on it", held.worker?.session === worker && held.resume.includes(`codex resume ${worker}`), JSON.stringify([held.worker, held.resume]));
+
+      // The connection of one agent may link a session of another: its record stays, and so does its command.
+      const claudes = "66660000-0000-4000-8000-000000000009";
+      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: claudes, harness: "claude-code" } });
+      await consumer.callTool({ name: "task_link_session", arguments: { id: made.id, session_id: claudes } });
+      const kept = body(await consumer.callTool({ name: "task_get", arguments: { id: made.id } }));
+      check("...and a Claude Code session on record keeps Claude Code's", kept.resume.includes(`claude --resume ${claudes}`) && kept.worker?.harness === "claude-code", JSON.stringify([kept.worker, kept.resume]));
+
+      const codexs = "01977777-0000-7000-8000-000000000019";
+      const foreign = body(await consumer.callTool({ name: "task_create", arguments: { title: "A Codex session over Antigravity" } }));
+      await consumer.callTool({ name: "task_link_session", arguments: { id: foreign.id, session_id: codexs } });
+      const unclaimed = body(await consumer.callTool({ name: "task_get", arguments: { id: foreign.id } }));
+      check("...and a version 7 id gets no command of Antigravity's", !unclaimed.resume?.length && unclaimed.resume_unknown?.includes(codexs), JSON.stringify([unclaimed.resume, unclaimed.resume_unknown]));
+
+      // The next day a new session is told what a saved handoff left open.
+      const today = localDate(new Date());
+      put(`content/missions/example/sessions/${today}-export/handoff.md`, `---\ntype: session\nsession_id: 66660000-0000-4000-8000-000000000008\nharness: codex\ndate: ${today}\nstatus: partial\nnext:\n  date: ${today}\n  action: Build the export.\n---\n\n# Export\n`);
+      const nextDay = ((await consumer.callTool({ name: "dodd_brief", arguments: {} })) as Result).content[0].text ?? "";
+      check("dodd_brief names the next step of a saved handoff", nextDay.includes(`- Build the export. (codex, content/missions/example/sessions/${today}-export/handoff.md)`), nextDay);
+
       // Claude Code gives out version 4 ids, so a worker or presence record that names it for a version 7 id is passed over: the log decides, else nothing.
       const [loggedV7, wrongV7, workerV7] = ["01977777-0000-7000-8000-000000000011", "01977777-0000-7000-8000-000000000012", "01977777-0000-7000-8000-000000000013"];
       put("content/missions/example/sessions/version-seven/summary.md", log(`session_id: ${loggedV7}\nharness: codex\nstatus: complete\n`));
       for (const id of [loggedV7, wrongV7]) presence(id, "claude-code");
       const seven = body(await consumer.callTool({ name: "task_create", arguments: {
         title: "Wrong records", sessions: [loggedV7, wrongV7, workerV7], worker: { session: workerV7, harness: "claude-code" } } }));
+      const often = body(await consumer.callTool({ name: "task_create", arguments: { title: "Many sessions", sessions: Array.from({ length: 50 }, (_, i) => `66660000-0000-4000-8000-${String(i).padStart(12, "0")}`) } }));
+      const linkedAgain = body(await consumer.callTool({ name: "task_link_session", arguments: { id: often.id, session_id: loggedV7 } }));
+      check("a task takes its 51st session", linkedAgain.id === often.id && !linkedAgain.error, JSON.stringify(linkedAgain));
       const sevenOpened = body(await consumer.callTool({ name: "task_get", arguments: { id: seven.id } }));
       check("a version 7 session never gets a Claude command: its log wins over a wrong record, and without one it is unknown",
         JSON.stringify([sevenOpened.resume, sevenOpened.resume_unknown]) === JSON.stringify([[`codex resume ${loggedV7}`], [wrongV7, workerV7]]),

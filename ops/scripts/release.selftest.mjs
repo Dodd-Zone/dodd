@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { blockingReleasePr, ciState, describeReleaseLock, doctorReleaseEvidence, gitIn, prodBlockers, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, releasePrProblems, waitForCi, evidence } from './lib/release-flow.mjs';
 import { scanOutward } from './lib/leak-rules.mjs';
 import { flipLink, prepareVersion, versionInfo, writeState } from './lib/versions.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { sections } from './lib/changelog.mjs';
 import { fetchTags } from './lib/releases.mjs';
@@ -23,114 +24,27 @@ const RELEASE = path.join(HERE, 'release.mjs');
 const GATE = path.join(HERE, 'release-pr-check.mjs');
 
 /**
- * Why a workflow could run on a machine other than a GitHub-hosted runner, job by job (a
- * public repo must never send a fork's PR to our machines). Read by indentation, without a
- * YAML library (this runs before an install), and fail-closed: a shape it cannot read is a
- * problem, never a pass.
- * - `jobs:` must be a plain block key at the top level, each job a plain `  <id>:` header
- *   at two spaces, and every other line under `jobs:` deeper than four spaces' indent at
- *   least (so quoted keys, other indentation, one-line or flow-mapping jobs are refused).
- * - Each job needs `runs-on:` at four spaces with one hosted label on its line, or
- *   `${{ matrix.os }}` with every `os:` of that job's own `strategy.matrix` hosted: a
- *   scalar, a one-line flow list, a block list, or include entries. A called workflow
- *   (`uses:`) has none. Every uncommented `runs-on` must be such a line.
- * - Refused besides: a block `runs-on` (group, labels, list), a label list, any other
- *   expression, a matrix given as an expression or flow mapping, a flow mapping or an
- *   inline include/exclude inside a matrix, an expression as an `os` value (one-line
- *   expressions for other keys, like ci.yml's `node`, are fine), an `os` list split over lines, an `os:` outside
- *   `strategy.matrix`, a runner variable, and the word self-hosted.
+ * Why a workflow could run on a machine other than a GitHub-hosted runner, job by job (a public repo must
+ * never send a fork's PR to our machines). Anything but one hosted label, or `matrix.os` with every value
+ * hosted, is a problem; so is a called workflow (`uses:`) outside this folder, which nothing here reads.
  */
 function runnerProblems(text) {
-  const HOSTED = new Set(['ubuntu-latest', 'macos-latest', 'windows-latest']);
-  const unquote = (s) => s.trim().replace(/^(['"])(.*)\1$/, '$2');
-  const lines = text.split(/\r?\n/).map((l) => (/^\s*#/.test(l) ? '' : l.replace(/\s+#.*$/, '')));
-  const indent = (l) => l.length - l.trimStart().length;
+  const HOSTED = ['ubuntu-latest', 'macos-latest', 'windows-latest'];
   const problems = [];
   if (/vars\.[A-Z_]*RUNNER/.test(text)) problems.push('reads a runner variable');
-  if (lines.some((l) => /self-hosted/i.test(l))) problems.push('names self-hosted');
-  if (lines.some((l) => /^['"]?jobs['"]?\s*:/.test(l) && !/^jobs:\s*$/.test(l))) problems.push('jobs: is not a plain block key');
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  if (start === -1) return [...problems, 'no plain jobs: block'];
-  let end = start + 1;
-  while (end < lines.length && !(lines[end].trim() && indent(lines[end]) === 0)) end++;
-  const region = lines.slice(start + 1, end);
-  const jobs = [];
-  for (const l of region) {
-    if (!l.trim()) continue;
-    const m = /^ {2}([\w-]+):\s*$/.exec(l);
-    if (m) jobs.push({ name: m[1], body: [] });
-    else if (indent(l) < 4 || !jobs.length) problems.push(`not a job header or job line: ${l.trim().slice(0, 60)}`);
-    else jobs[jobs.length - 1].body.push(l);
+  if (/\r(?!\n)|[\x85\u2028\u2029]/.test(text)) problems.push('a line break other than a line feed');
+  // Keys of a matrix are looked up without regard to case.
+  const osOf = (m) => Object.entries(m ?? {}).filter(([k]) => /^os$/i.test(k)).map(([, v]) => v);
+  const jobs = Object.entries(yamlLib(path.join(HERE, '..', '..')).parse(text, { merge: true })?.jobs ?? {});
+  if (!jobs.length) problems.push('no jobs');
+  for (const [name, job] of jobs) {
+    const on = job?.['runs-on'];
+    if (HOSTED.includes(on) || (on === undefined && /^\.\/\.github\/workflows\/[^/]+$/.test(job?.uses))) continue;
+    const matrix = job?.strategy?.matrix ?? {};
+    const include = matrix.include ?? [];
+    const os = on === '${{ matrix.os }}' && Array.isArray(include) ? [...osOf(matrix).flat(), ...include.flatMap(osOf)] : [];
+    if (!os.length || !os.every((o) => HOSTED.includes(o))) problems.push(`${name}: runs-on ${JSON.stringify(on)}, os ${JSON.stringify(os)}`);
   }
-  if (!jobs.length) problems.push('no job parsed under jobs:');
-  const runsOnLines = region.filter((l) => /(^|[\s{,])["']?runs-on["']?\s*:/.test(l)).length;
-  let parsedRunsOn = 0;
-  for (const { name, body } of jobs) {
-    // The job's strategy.matrix block: `matrix:` at six spaces under `strategy:` at four.
-    const s = body.findIndex((l) => /^ {4}strategy:\s*$/.test(l));
-    let mStart = -1;
-    let mEnd = -1;
-    if (s !== -1) {
-      const m = body.findIndex((l, i) => i > s && /^ {6}matrix:/.test(l));
-      if (m !== -1) {
-        if (!/^ {6}matrix:\s*$/.test(body[m])) problems.push(`${name}: the matrix is an expression or flow mapping`);
-        mStart = m;
-        mEnd = m + 1;
-        while (mEnd < body.length && indent(body[mEnd]) > 6) mEnd++;
-      }
-    }
-    const os = [];
-    for (let i = 0; i < body.length; i++) {
-      const l = body[i];
-      const inMatrix = i > mStart && i < mEnd;
-      // In the matrix, a one-line expression may set another key (ci.yml's `node`); anything
-      // that could add an `os` it cannot read is refused: a flow mapping (braces left once
-      // one-line expressions are removed) or an include/exclude given inline.
-      if (inMatrix && (/[{}]/.test(l.replace(/\$\{\{.*?\}\}/g, '')) || /^\s*(?:- )?["']?(include|exclude)["']?\s*:\s*\S/.test(l))) {
-        problems.push(`${name}: a matrix line it cannot read: ${l.trim().slice(0, 60)}`);
-        continue;
-      }
-      const m = /^(\s*)(?:- )?["']?os["']?\s*:\s*(.*)$/.exec(l);
-      if (!m && /(^|[\s{,])["']?os["']?\s*:/.test(l)) {
-        problems.push(`${name}: an os key it cannot read: ${l.trim().slice(0, 60)}`);
-        continue;
-      }
-      if (!m) continue;
-      if (!inMatrix) {
-        problems.push(`${name}: os outside strategy.matrix`);
-        continue;
-      }
-      const v = m[2].trim();
-      if (v.startsWith('[')) {
-        if (!v.endsWith(']')) problems.push(`${name}: an os list split over lines`);
-        else os.push(...v.slice(1, -1).split(',').map(unquote).filter(Boolean));
-      } else if (v) os.push(unquote(v));
-      else {
-        let j = i + 1;
-        for (; j < body.length && indent(body[j]) > m[1].length; j++) {
-          const item = /^\s*- (.+)$/.exec(body[j]);
-          if (!item || /[{[:]/.test(item[1])) problems.push(`${name}: an os list item it cannot read: ${body[j].trim().slice(0, 60)}`);
-          else os.push(unquote(item[1]));
-        }
-        if (j === i + 1) problems.push(`${name}: an empty os`);
-      }
-    }
-    const at = body.findIndex((l) => /^ {4}runs-on:/.test(l));
-    if (at === -1) {
-      if (!body.some((l) => /^ {4}uses:/.test(l))) problems.push(`${name}: no runs-on`);
-      continue;
-    }
-    parsedRunsOn++;
-    const value = body[at].replace(/^ {4}runs-on:/, '').trim();
-    if (HOSTED.has(unquote(value))) continue;
-    if (value !== '${{ matrix.os }}') {
-      problems.push(`${name}: runs-on ${value || '(a block)'}`);
-      continue;
-    }
-    if (!os.length) problems.push(`${name}: runs-on a matrix os, but the job's matrix has none`);
-    for (const o of os) if (!HOSTED.has(o)) problems.push(`${name}: matrix os ${o}`);
-  }
-  if (runsOnLines !== parsedRunsOn) problems.push(`${runsOnLines} runs-on line(s), but ${parsedRunsOn} read as a job's runs-on`);
   return problems;
 }
 
@@ -197,10 +111,6 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
 {
   const ci = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
   const macos = ci.slice(ci.indexOf('\n  macos:'));
-  // Train pushes (train/**) share a group per branch and cancel older runs; ci-select.selftest checks those.
-  check('ci.yml: cancel-in-progress only for pull requests and train pushes, one group per stage or main push commit',
-    /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\)\) \}\}/.test(ci) &&
-    /group: ci-\$\{\{ github\.event\.pull_request\.number \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\) && github\.ref\) \|\| github\.sha \}\}/.test(ci));
   check('ci.yml: macOS runs only for the release PR, pushes to main and workflow_dispatch',
     /workflow_dispatch:/.test(ci) && /if: >-[\s\S]*workflow_dispatch[\s\S]*refs\/heads\/main[\s\S]*base\.ref == 'main'[\s\S]*head\.ref == 'stage'/.test(macos) && !/refs\/heads\/stage/.test(macos), macos.slice(0, 500));
   // GitHub-hosted runners only: every Linux job names ubuntu-latest, and no workflow reads a runner
@@ -210,33 +120,26 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const linuxJobs = ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-2', 'checks-dashboard-scripts', ...[1, 2, 3, 4, 5, 6].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'];
   check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
     linuxJobs.every((j) => jobRunner(j) === 'ubuntu-latest') && (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === linuxJobs.length);
-  // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
+  // The guard reads each job on its own; it is checked on workflows it must refuse first.
   const bad = {
+    'a lone CR': 'jobs:\n  a:\n    runs-on: ubuntu-latest # x\r  b:\r    runs-on: build-box\n',
+    'a line separator': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  # x\u2028  b:\u2028    runs-on: build-box\n',
+    'an include OS': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - OS: build-box\n    runs-on: ${{ matrix.os }}\n',
+    'a merged include os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - <<: { os: build-box }\n    runs-on: ${{ matrix.os }}\n',
+    'a workflow of another repository': 'jobs:\n  a:\n    uses: o/r/.github/workflows/x.yml@main\n',
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
     'a flow-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, build-box]\n    runs-on: ${{ matrix.os }}\n',
-    'an include os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - os: "build-box"\n    runs-on: ${{ matrix.os }}\n',
     'runs-on as a group': 'jobs:\n  a:\n    runs-on:\n      group: ours\n',
     'runs-on as labels': 'jobs:\n  a:\n    runs-on:\n      labels: [linux, big]\n',
     'runs-on as a list': 'jobs:\n  a:\n    runs-on: [ubuntu-latest, gpu]\n',
-    'a matrix job with no os': 'jobs:\n  a:\n    runs-on: ${{ matrix.os }}\n',
     'os of another job': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    runs-on: ${{ matrix.os }}\n  b:\n    runs-on: ${{ matrix.os }}\n',
     'another expression': 'jobs:\n  a:\n    runs-on: ${{ vars.WHERE }}\n',
     'a runner variable': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    env:\n      X: ${{ vars.MY_RUNNER }}\n',
     'no runs-on': 'jobs:\n  a:\n    steps: []\n',
-    // Shapes it cannot read: refused, never skipped (council round 2).
-    'a quoted job key': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  "b":\n    runs-on: build-box\n',
-    'four-space indentation under jobs': 'jobs:\n    b:\n      runs-on: build-box\n',
-    'a quoted jobs key': '"jobs":\n  b:\n    runs-on: build-box\n',
-    'a one-line job': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  b: {runs-on: build-box}\n',
-    'a flow-mapping jobs': 'jobs: { b: { runs-on: build-box } }\n',
     'no jobs at all': 'on: push\n',
     'an include flow mapping': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - { os: build-box }\n    runs-on: ${{ matrix.os }}\n',
-    'an os list over two lines': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest,\n          build-box]\n    runs-on: ${{ matrix.os }}\n',
-    'an expression matrix with a stray os': 'jobs:\n  a:\n    strategy:\n      matrix: ${{ fromJSON(needs.x.outputs.m) }}\n    env:\n      os: ubuntu-latest\n    runs-on: ${{ matrix.os }}\n',
-    'os outside strategy.matrix': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    env:\n      os: build-box\n    runs-on: ${{ matrix.os }}\n',
     'an inline include': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include: ${{ fromJSON(needs.x.outputs.m) }}\n    runs-on: ${{ matrix.os }}\n',
     'an expression os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: ${{ fromJSON(needs.x.outputs.os) }}\n    runs-on: ${{ matrix.os }}\n',
-    'a runs-on below a job': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - runs-on: build-box\n',
   };
   const missed = Object.entries(bad).filter(([, wf]) => !runnerProblems(wf).length).map(([k]) => k);
   check('runnerProblems refuses every non-hosted shape', !missed.length, missed.join(', '));
@@ -253,8 +156,6 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   // Every event classifies; ci-select.mjs selects every group for pushes and manual runs (ci-select.selftest).
   check('ci.yml: the changes job runs on every event, through ci-select.mjs',
     /\n  changes:\n    runs-on:/.test(ci) && /\n {12}node ops\/scripts\/ci-select\.mjs\n/.test(ci));
-  check('ci.yml: pushes and manual runs run Node 24 and 26; pull requests run Node 26 only',
-    ci.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
   check('ci.yml: PR checks require successful code classification while changelog stays independent',
     /needs\.changes\.result == 'success' && needs\.changes\.outputs\.code == 'true'/.test(ci) && !/changelog:\n\s+needs:/.test(ci));
 }

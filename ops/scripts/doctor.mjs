@@ -51,6 +51,7 @@ import { STATUS_TEXT as PRIVATE_STATE_TEXT } from './state-backup.mjs';
 /** MEMORY.md is loaded whole into every session: warn above this many chars. */
 const MEMORY_BUDGET = 6000;
 import { packRepos, releaseTagState, repoState } from './lib/releases.mjs';
+import { pendingNotice, pendingTransaction, stillRun } from './lib/update-transaction.mjs';
 import { isStagingWorkspace, sqliteRowCount } from './lib/staging.mjs';
 import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardPort } from './lib/doctor-dashboard.mjs';
 import { loadSqlite } from '../../packages/core-lib/src/scheduler-lease.mjs';
@@ -191,6 +192,8 @@ const ROLE = path.basename(path.dirname(CORE_PATH)).toLowerCase() === 'dev' ? 'd
 const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
 {
   info('version', `${version} at ${CORE}${VINFO ? ` (behind ${VINFO.link})` : ''}`);
+  const unfinished = WS ? pendingTransaction(WS) : null;
+  if (unfinished) (stillRun(unfinished) ? info : bad)('update', pendingNotice(unfinished, WS));
   // A release artifact has no git: its manifest is checked instead (lib/doctor-artifact.mjs).
   if (DIST === 'artifact') for (const r of artifactCoreRows(CORE)) add(r.result, r.check, r.detail);
   else {
@@ -886,6 +889,7 @@ section = 'Packs';
 {
   const roots = yaml ? (cfg?.moduleRoots || []).map((r) => path.resolve(WS, r)).filter((r) => fs.existsSync(r)) : [];
   if (!yaml) skip('packs', NO_DEPS);
+  else if (!cfg) skip('packs', `not known: ${path.basename(cfgFile)} is missing or can't be read`);
   else if (!roots.length) info('packs', 'none in moduleRoots');
   for (const root of roots) {
     const checks = [];
@@ -908,7 +912,7 @@ section = 'Packs';
   // Each pack repo's release: its version, a newer one waiting, and (in prod) that it
   // sits exactly on a release tag, clean.
   const prodRole = ROLE === 'prod';
-  for (const p of yaml ? packRepos(WS, yaml) : []) {
+  for (const p of yaml && cfg ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
     const unknown = gitStatusFailure(p.dir);

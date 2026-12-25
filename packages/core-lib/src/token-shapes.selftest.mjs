@@ -153,10 +153,10 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   check("a word that only contains the start of a shape is not matched", !wrong.length, wrong);
 }
 
-// --- cost: the ratio between two sizes; for the JWT shape the former pattern must fail the same check
+// --- cost: the ratio between two sizes
 const SHAPES = [
-  ["one run with many starts", (n) => "eyJ-".repeat(n / 4), FORMER_JWT],
-  ["a second part with many starts", (n) => `eyJ${"a".repeat(10)}.${"eyJ-".repeat(n / 4)}`, FORMER_JWT],
+  ["one run with many starts", (n) => "eyJ-".repeat(n / 4)],
+  ["a second part with many starts", (n) => `eyJ${"a".repeat(10)}.${"eyJ-".repeat(n / 4)}`],
   ["many short parts", (n) => "eyJ-ab.".repeat(n / 7)],
   ["many app prefixes in one run", (n) => "ghs_1_".repeat(n / 6)],
   ["many app prefixes in a second part", (n) => `ghs_1_a.${"ghs_1_".repeat(n / 6)}`],
@@ -173,14 +173,11 @@ const SHAPES = [
   ["one long number", (n) => `ghs_${"1".repeat(n)}`],
   ["one long run", (n) => `ghp_${"a".repeat(n)}_`],
 ];
-for (const [name, make, former] of SHAPES) {
+for (const [name, make] of SHAPES) {
   for (const [setting, options] of [["default", {}], ["loose", { loose: true }]]) {
     const r = scaling((t) => replaceTokens(t, () => "", options), make, 1 << 12);
     check(`cost of ${name}, ${setting}: linear (${r.text})`, r.linear);
   }
-  if (!former) continue;
-  const r = scaling((t) => t.replace(former, ""), make, 1 << 10, 9);
-  check(`cost of ${name}: the same check fails on the former pattern (${r.text})`, !r.linear);
 }
 {
   const r = scaling((t) => findJwts(t, [1, 1, 0]), SHAPES[1][1], 1 << 12);

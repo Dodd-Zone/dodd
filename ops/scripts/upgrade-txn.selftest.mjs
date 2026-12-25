@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flipLink, prepareVersion, readState, samePath, writeState } from './lib/versions.mjs';
 import { freePort as pickPort } from './lib/free-port.mjs';
 import { readRecord } from './lib/migrations.mjs';
+import { dashboardOnTo } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let passed = 0;
@@ -61,6 +62,8 @@ if (!partArg) {
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
 }
 const want = (p) => partArg === 'all' || partArg === p;
+// Part 2 pins packs as releases, which needs their exact bytes: it runs with the default of Git for Windows on every system.
+if (partArg === '2') Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' });
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `dodd-upgrade-txn-${partArg}-`)));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -146,6 +149,8 @@ try {
   initRepo(coreSrc);
   release(coreSrc, initCore);
   put(packSrc, 'modules/pm/dodd.module.yaml', 'name: pm\n');
+  const namedFile = 'modules/pm/\u0576\u0577\u0578\u0582\u0574 1.md'; // Armenian, with a space
+  put(packSrc, namedFile, 'note\n');
   initRepo(packSrc);
   release(packSrc, initPack, { 'dodd.pack.yaml': manifest(initPack) });
   const repos = {};
@@ -243,6 +248,39 @@ try {
   check('--recover without --yes only says what it would do', preview.status === 0 && /rolls it back/.test(preview.stdout) && last(ws).state === 'switching', tail(preview));
   const crash2 = up(['--recover', '--yes'], { DODD_UPGRADE_FAULT: 'rollback:migrations' });
   check('T5: a crash during the rollback leaves it rolling-back', crash2.status === 70 && last(ws).state === 'rolling-back', tail(crash2));
+  // A dashboard of this workspace on a port nobody named: its own claim gives the port, and nothing moves under it.
+  const page = spawn(process.execPath, ['--input-type=module', '-e', `import net from 'node:net'; import { registerDashboardOwner } from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')).href)};
+    const s = net.createServer((c) => c.destroy()).listen(0, '127.0.0.1', () => { const p = s.address().port; console.log(p, registerDashboardOwner(${JSON.stringify(ws)}, p).claimed); });`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  try {
+    const [own, claimed] = (await new Promise((resolve) => page.stdout.once('data', (d) => resolve(String(d))))).trim().split(' ');
+    const under = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+    check('recovery moves nothing under a running dashboard, and names the port it found',
+      claimed === 'true' && under.status === 2 && under.stderr.includes(`dodd stop --port ${own}`) && last(ws).state === 'rolling-back', `${claimed} ${tail(under)}`);
+    const started = Date.now();
+    check('a dashboard started after `verified` is told from an older one, on every system',
+      dashboardOnTo(ws, Number(own))({ updatedAt: new Date(started - 600_000).toISOString() }) && !dashboardOnTo(ws, Number(own))({ updatedAt: new Date(started + 600_000).toISOString() }));
+  } finally {
+    page.kill();
+    await new Promise((resolve) => (page.exitCode !== null || page.signalCode ? resolve() : page.once('exit', resolve)));
+  }
+  // The same launcher before it answers: it has claimed its port and listens nowhere yet.
+  const early = spawn(process.execPath, ['--input-type=module', '-e', `import { registerDashboardOwner } from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')).href)};
+    console.log(registerDashboardOwner(${JSON.stringify(ws)}, ${await pickPort()}).claimed); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  try {
+    await new Promise((resolve) => early.stdout.once('data', resolve));
+    const soon = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+    check('recovery waits for a launcher that is still starting', soon.status === 2 && last(ws).state === 'rolling-back', tail(soon));
+  } finally {
+    early.kill();
+    await new Promise((resolve) => (early.exitCode !== null || early.signalCode ? resolve() : early.once('exit', resolve)));
+  }
+  // No dashboard of this workspace, but something else answers on the default port: the refusal names the way on.
+  const stranger = net.createServer((c) => c.destroy());
+  await new Promise((resolve) => stranger.once('error', resolve).listen(38472, '127.0.0.1', resolve)); // taken already: that one answers
+  const foreign = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+  check('another program on the default port: recovery names --port as the way on',
+    foreign.status === 2 && /something answers on port 38472/.test(foreign.stderr) && /with --port/.test(foreign.stderr) && last(ws).state === 'rolling-back', tail(foreign));
+  if (stranger.listening) await new Promise((resolve) => stranger.close(resolve));
   const rec = up(['--recover', '--yes']);
   check('T4, T5: recovery converges on the from selection',
     rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));
@@ -298,6 +336,20 @@ try {
   });
   const pl = plan();
   check('the plan lists the pin that follows its pack', pl.lock?.changes?.[0]?.id === 'fixture-pack' && pl.lock.changes[0].from === '0.4.0' && pl.lock.changes[0].to === '0.5.0', JSON.stringify(pl.lock ?? pl));
+  const ownFile = path.join(repos.p.link, 'modules', 'pm', 'dodd.module.yaml');
+  const released = fs.readFileSync(ownFile);
+  fs.appendFileSync(ownFile, '# my own line\n');
+  fs.appendFileSync(path.join(repos.p.link, namedFile), 'my own line\n');
+  const ownPlan = plan();
+  fs.writeFileSync(path.join(repos.p.link, namedFile), 'note\n');
+  // Checked out with CRLF by an earlier version, and Git no longer converts: every file looks changed, none is.
+  fs.writeFileSync(ownFile, released.toString().replaceAll('\n', '\r\n'));
+  const crlfPlan = JSON.parse(up(['--check', '--json'], { GIT_CONFIG_VALUE_0: 'false' }).stdout);
+  const looksChanged = git(repos.p.link, '-c', 'core.autocrlf=false', 'status', '--porcelain', '--untracked-files=no');
+  fs.writeFileSync(ownFile, released);
+  check('a pack folder that differs only in its line endings is not called changed', looksChanged.includes('dodd.module.yaml') && crlfPlan.packs?.length > 0 && crlfPlan.warnings?.length === 0, JSON.stringify([looksChanged, crlfPlan.warnings]));
+  check('the plan names the changed files of a pack as they are called and says to copy them out, and says nothing when none is changed',
+    ownPlan.warnings?.some((w) => w.startsWith(`you changed files of pack p (modules/pm/dodd.module.yaml, ${namedFile}): your changes are not in 0.5.0. Copy them out of `) && w.endsWith('p@0.4.0: a later update removes that folder')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
   const cfgFile = path.join(ws, 'dodd.config.yaml');
   const cfgBefore = fs.readFileSync(cfgFile, 'utf8');
   fs.writeFileSync(cfgFile, `launch:\n  strategy: pl\n${cfgBefore}`);

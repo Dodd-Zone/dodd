@@ -85,6 +85,8 @@ try {
     'dist/node_modules/a.ts', 'src/dodd.config.yaml', '.env', 'dodd-release.json', '.dodd-release-receipt.json', 'src/x.node', 'tmp/key.json']) {
     assert.throws(() => checkPackPaths([p]), /pack path/);
   }
+  checkPackPaths(['.github/workflows/ci.yml', '.github/workflows/leak-scan.yml', '.github/workflows/pack-release.yml']);
+  assert.throws(() => checkPackPaths(['.github/workflows/other.yml']), /unexpected pack path/);
   for (const p of ['dist/job.mjs', 'dist/JOB.mjs', 'dist/job.mjs/data.ts']) {
     assert.throws(() => checkPackPaths(['dist/job.mjs', p]), /collision/);
   }

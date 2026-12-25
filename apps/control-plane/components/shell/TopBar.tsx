@@ -5,8 +5,7 @@
 // everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Review, Work, Knowledge, Activity
 // and System, that destination's pages as text tabs.
 //
-// The title and context line belong to the page: its PageHeading renders
-// PageTitle, which moves into the bar's slot with a portal once it has
+// The title and context line belong to the page: its PageTitle moves into the bar's slot with a portal once it has
 // mounted. Until then (the server render, and the hydration render, which must
 // match it) the heading stays in the page, visually hidden, and the bar shows
 // the destination's name, so the HTML always has its h1 and the bar is never
@@ -116,7 +115,7 @@ export function usePhoneBack(href: string | null, close: () => void) {
 }
 
 /**
- * The page's title and context line, in the top bar. Rendered by PageHeading. `inPage`: a record's page draws its title itself, however long
+ * The page's title and context line, in the top bar. `inPage`: a record's page draws its title itself, however long
  * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040). While a record lies
  * over that page, its title is covered and the destination is the first heading.
  */

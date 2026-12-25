@@ -114,11 +114,9 @@ function buildLinkIndex(): LinkIndex {
     while ((m = mdLinkRe.exec(body)) !== null) {
       const link = m[1].trim();
       if (!link || /^https?:|^mailto:|^#/.test(link)) continue;
-      const candidates = [link];
       const dir = path.posix.dirname(it.id);
-      if (dir !== "." && !link.startsWith("/")) {
-        candidates.push(path.posix.normalize(`${dir}/${link}`));
-      }
+      // As it is written (C#.md), then without its heading: a link to a heading is one to the document.
+      const candidates = [link, link.replace(/#[^#]*$/, "")].flatMap((l) => (dir !== "." && !l.startsWith("/") ? [l, path.posix.normalize(`${dir}/${l}`)] : [l]));
       for (const c of candidates) {
         const normalized = c.replace(/^\.\//, "");
         if (itemsById.has(normalized) && normalized !== it.id) {

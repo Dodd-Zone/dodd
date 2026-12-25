@@ -12,6 +12,7 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -32,7 +33,7 @@ import {
   type TaskPatch,
   type TaskWorker,
 } from "./schema.ts";
-import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
+import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -109,9 +110,14 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** An item of a list as text. "- Note: see this" is a mapping to YAML and a line of words to whoever wrote it. */
+const itemText = (x: unknown): string =>
+  (typeof x === "object" && x !== null && !Array.isArray(x) ? Object.entries(x).map(([k, v]) => (v === null ? `${k}:` : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)).join(", ") : String(x)).trim();
+
+/** One value written by hand without a list ("labels: urgent") is a list of one. */
 function asStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
-  const out = v.map((x) => String(x).trim()).filter(Boolean);
+  if (!Array.isArray(v) && typeof v !== "string" && typeof v !== "number") return undefined;
+  const out = [v].flat().map(itemText).filter(Boolean);
   return out.length ? out : undefined;
 }
 
@@ -325,6 +331,13 @@ function frontmatterOf(t: Task): Record<string, unknown> {
     ...t.extra,
   };
 }
+
+/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of its properties and notes. An edit
+ *  of them by hand leaves `updated` as it was; the mark shows it. A comment in the header is in neither. It is the mark of the text that the store writes, so a task has the same one before
+ *  and after it is stored. The store takes both forms back. */
+export const revisionOf = (t: Task): string => `${t.updated}#${createHash("sha256").update(joinFrontmatter(frontmatterOf(t), t.body)).digest("hex").slice(0, 12)}`;
+/** The task's revision in the form that the caller has. */
+export const revisionAs = (t: Task, seen: string | undefined): string => (seen !== t.updated && /#[0-9a-f]{12}$/.test(seen ?? "") ? revisionOf(t) : t.updated);
 
 export function openTaskStore(opts: TaskStoreOptions) {
   const dir = join(opts.contentDir, "tasks");
@@ -580,7 +593,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
+  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw, or its revisionOf) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite.
    *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
@@ -604,12 +617,13 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
+    let raw: string;
     try {
-      readToWrite(join(dir, file), `content/${cur.path}`);
+      raw = readToWrite(join(dir, file), `content/${cur.path}`);
     } catch (e) {
       throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
     }
-    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
+    if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
@@ -647,7 +661,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(next), next.body));
+    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;

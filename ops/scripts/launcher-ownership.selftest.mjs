@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real launcher/coordinator entry points in disposable copies. Preparation is
 // stubbed, and the stock port literal is mapped to an ephemeral fixture port.
-// --baseline <commit|source-fixture> --case competition|metadata|coordinator replays a negative control.
+// --baseline <commit|source-fixture> --case competition|listener|metadata|coordinator replays a negative control.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
+import { listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
@@ -187,6 +187,23 @@ try {
     check('racing loser cleanup leaves the winning receipt', readJson(ownerFile(fx.ws))?.nonce === winningNonce);
     write(finish[winner], 'go'); await result(racers[winner]);
     check('racing winner cleanup releases only its receipt', !fs.existsSync(ownerFile(fx.ws)));
+  }
+
+  if (!selected || selected === 'listener') {
+    // Next names its server `next-server (v16.2.0)`, and Linux cuts a name after 15 characters: `next-server (v1`.
+    const port = await freePort();
+    const child = launch(['-e', `process.title = 'next-server (v16.2.0)'; require('node:http').createServer().listen(${port}, '127.0.0.1')`]);
+    check('a listener with Next\'s process name starts', await until(() => listening(port)), child.output);
+    check('the listener is found by its port, whatever its name', listenerPids(port).join() === String(child.pid), `${listenerPids(port)} instead of ${child.pid}`);
+    await cleanup(child);
+    check('a free port has no listener', await until(() => listenerPids(port).length === 0));
+    // A server that closes while it is looked up is gone, not unreadable: `stop` looks right after it ended one.
+    const closing = launch(['-e', `const next = () => { const s = require('node:net').createServer().listen(${port}, '127.0.0.1', () => setTimeout(() => s.close(next), 250)); }; next()`]);
+    await until(() => listening(port));
+    let lookups = 0;
+    try { for (; lookups < 100; lookups += 1) listenerPids(port); } catch { /* counted */ }
+    check('a listener that closes during the look is no error', lookups === 100, `failed at look ${lookups + 1}`);
+    await cleanup(closing);
   }
 
   if (!selected || selected === 'metadata') {
