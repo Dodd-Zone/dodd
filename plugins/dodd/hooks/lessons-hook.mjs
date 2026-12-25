@@ -71,7 +71,7 @@ import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWor
 import { readStdin } from "./hook-input.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
-import { listSessionFolders, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
+import { listSessionFolders, logHead, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
 
 const EVENT = { "session-start": "SessionStart", prompt: "UserPromptSubmit", tool: "PreToolUse", stop: "Stop" };
 /** A session with at least this many tool calls is worth a log. Stop fires at the
@@ -114,15 +114,7 @@ function hasSessionLog(ws, sinceMs, sessionId) {
           if (fs.statSync(file).mtimeMs >= sinceMs) return true;
           continue;
         }
-        const fd = fs.openSync(file, "r");
-        let head = "";
-        try {
-          const buf = Buffer.alloc(2000);
-          head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
-        } finally {
-          fs.closeSync(fd);
-        }
-        if (sessionIdsInHead(head).includes(sessionId)) return true;
+        if (sessionIdsInHead(logHead(file)).includes(sessionId)) return true;
       } catch {
         /* not there, or unreadable */
       }
