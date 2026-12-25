@@ -276,6 +276,9 @@ test("what the Feed page says", async (t) => {
     assert.equal(phone("decision.asked", long), `Asked "${long}"`, "nothing is said after it");
     const capitals = phone("task.edited", `T-0007 ${long.toUpperCase()}`, edited);
     assert.ok(capitals.endsWith('…" changed: notes') && capitals.length <= 66, `capitals need more room: ${capitals}`);
+    const lower = "moves the api of the orders to the new queue before the end of the year";
+    const some = "Moves the API of the Orders to the New Queue before the End of the Year";
+    assert.equal(phone("task.edited", `T-0007 ${some}`, edited).toLowerCase(), phone("task.edited", `T-0007 ${lower}`, edited).toLowerCase(), "a few capitals take nothing away");
     assert.equal(phone("task.edited", "T-0007 Retry payouts", edited), 'T-0007 "Retry payouts" changed: notes', "it fits");
     const wide = "銀行の応答が遅いときに支払いをもう一度送るまでの待ち時間を決めて、記録に残す仕事";
     const said = phone("task.edited", `T-0007 ${wide}`, edited);

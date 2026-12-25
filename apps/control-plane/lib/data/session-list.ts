@@ -218,7 +218,9 @@ export async function sessionFamily(id: string, parent: string | null, found: bo
   const self = parent ? subagent(id) : undefined;
   return {
     /** A folder of its tool (of any, where the session is not found) can't be read, so what is not here may be there. */
-    unread: mine.some((t) => t.failed || !t.home || t.unreadable > 0),
+    unread: mine.some((t) => (t.failed && !t.slow) || !t.home || t.unreadable > 0),
+    /** Reading one took too long: its sessions are the ones of the last time, if there was one. */
+    slow: mine.some((t) => t.slow),
     /** The file of another session holds nothing that can be read. Its name still says which one it is, so it hides no session, only whose it was. */
     broken: mine.some((t) => t.broken > 0),
     subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),

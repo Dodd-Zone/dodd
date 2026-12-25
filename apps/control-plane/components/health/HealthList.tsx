@@ -108,8 +108,9 @@ const PROBLEM: RecordKind<RecordView<HealthProblem>, ListedProblem> = {
 
 const withoutHash = (address: string) => address.split("#")[0];
 
-/** /library/health#health-knowledge, the address of the former page's part "Knowledge", leads to a row: with the first reading, and when it is
- *  entered in the open page. The row has no such id: the browser would go there again whenever a closed panel leads back to the address. */
+/** /library/health#health-knowledge, the address of the former page's part "Knowledge", leads to a row: with the first reading after the
+ *  address was entered, and when it is entered in the open page. Back to this page leads to where somebody was. The row has no such id: the browser would go there again whenever a closed panel leads back to the address. */
+let arrived = false;
 function ToKnowledge() {
   useEffect(() => {
     let frame = 0;
@@ -120,13 +121,14 @@ function ToKnowledge() {
       const group = place?.closest("details");
       if (group && !group.open) group.querySelector("summary")?.click();
       frame = requestAnimationFrame(() => {
+        arrived = true;
         place?.scrollIntoView({ block: "center" });
         // Tab goes on from here. An open check has the focus itself.
         if (!new URLSearchParams(search).has("problem")) place?.closest(".dodd-row")?.querySelector("a")?.focus({ preventScroll: true });
       });
     };
     const entered = (e: HashChangeEvent) => { if (withoutHash(e.oldURL) === withoutHash(e.newURL)) go(); };
-    go();
+    if (!arrived) go();
     window.addEventListener("hashchange", entered);
     return () => {
       window.removeEventListener("hashchange", entered);

@@ -221,6 +221,15 @@ async function main() {
           await until("asked beside the answer", () => asked(true) === 2);
           await ask();
           assert.equal(asked(true), 2, "one at a time");
+          const { sessionFamily } = await import("../lib/data/session-list");
+          // Without the further home that isn't there, which counts as one that can't be read.
+          const listed = fs.readFileSync(machine, "utf8");
+          fs.writeFileSync(machine, listed.replace(`, ${JSON.stringify(path.join(workspace, "missing"))}`, ""));
+          forgetSessions();
+          const { unread, slow } = await sessionFamily(ID.onlyA, null, false);
+          fs.writeFileSync(machine, listed);
+          forgetSessions();
+          assert.deepEqual([unread, slow], [false, true], "an open session says that it is slow, not damaged");
 
           // The list of one agent, the same: the other folder's sessions, and no second wait.
           const list = async (limitMs?: number) => assert.deepEqual((await untrackedSessions(limitMs)).map((s) => s.sessionId).sort(), [ID.onlyA, ID.dup].sort());

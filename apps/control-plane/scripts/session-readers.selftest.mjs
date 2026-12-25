@@ -232,6 +232,8 @@ const CX = { CODEX_HOME: codexHome };
     ["apply_patch", "patch rejected by user", "refused"],
     ["exec", 'Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\nexec_command failed: CreateProcess { message: "Rejected(\\"Failed to create unified exec process: The directory name is invalid.\\")" }', "failed"],
     ["apply_patch", "apply_patch verification failed: Failed to find expected lines in build.yml", "failed"],
+    ["exec", "Script failed\nWall time 2 seconds\nOutput:\nthe log says: patch rejected by user\nScript error:\nboom", "failed"],
+    ["exec", "Script failed\nWall time 2 seconds\nOutput:\nthe log says: patch rejected by user", "failed"],
     ["exec", "Script completed\nWall time 0.1 seconds\nOutput:\nthe log says: patch rejected by user", "done"],
   ];
   fs.writeFileSync(path.join(at, `rollout-2026-10-30T11-00-00-${REFUSED}.jsonl`), jsonl([

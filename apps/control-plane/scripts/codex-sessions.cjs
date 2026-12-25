@@ -299,6 +299,13 @@ const NOT_DONE = /^\s*(?:Script failed\b|apply_patch verification failed|(?:patc
 /** Not run because a rule or a person refused it. */
 const REFUSED = /\brejected(?:: blocked by| by user|: writing outside)|Rejected\([^)]{0,40}approval/i;
 
+/** Whether a call that was not carried out was refused. What a script's commands wrote stands before its error and can quote anything. */
+function refused(text) {
+  if (!NOT_DONE.test(text)) return false;
+  const said = /^\s*Script failed\b/i.test(text) ? text.slice(text.lastIndexOf('\nScript error:') >>> 0) : text;
+  return REFUSED.test(said.slice(0, 4000));
+}
+
 /** A command that ended with a non-zero exit code, or a call that was not carried out. */
 function failed(text) {
   if (NOT_DONE.test(text)) return true;
@@ -427,7 +434,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       if (call && failed(text)) {
         errorCount++;
         call.error = true;
-        call.blocked = NOT_DONE.test(text) && REFUSED.test(text.slice(0, 4000));
+        call.blocked = refused(text);
         call.result = maskSecrets(text).replace(/\s+/g, ' ').trim().slice(0, 1200);
         const t = byName.get(call.name);
         if (t) t.errors++;

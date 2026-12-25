@@ -112,6 +112,8 @@ test("a task whose file is damaged says so, and not the status that still stands
     const row = (await loadLibraryPage()).rows.find((r) => r.id === id)!;
     const open = await loadDocument(id);
     for (const d of [row, open]) assert.deepEqual([d.status, d.state], [undefined, { kind: "unknown", label: "File can't be read" }]);
+    const { searchItems } = await import("../lib/scan");
+    assert.deepEqual(searchItems("status:doing").map((r) => r.item.id), ["tasks/T-0002-one.md"], "nor does the search find it by that status");
   } finally {
     fs.rmSync(at(id));
     await new Promise((resolve) => setTimeout(resolve, 200));

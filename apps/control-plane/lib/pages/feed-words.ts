@@ -159,20 +159,21 @@ export const SENTENCES: Record<string, (row: FeedRow, packs?: Record<string, str
   },
 };
 
-/** So many signs surely fit into the two lines of a phone and of a list of middle width, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two, a capital as one and a quarter. */
+/** So many signs surely fit into the two lines of a phone and of a list of middle width, and so many of a title stay in any case. A wide one, such as a Japanese letter or an emoji, counts as two, a capital in a title of capitals as one and a quarter. */
 const ROOM = 72;
 const MORE_ROOM = 110;
 const LEAST = 24;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303F\u30FB\u30FC\uFF01-\uFF60\uFFE0-\uFFE6]/u;
 const signs = new Intl.Segmenter();
 const signsOf = (words: string) => Array.from(signs.segment(words), ({ segment }) => segment);
-const roomOf = (sign: string) => (WIDE.test(sign) ? 2 : /^\p{Lu}/u.test(sign) ? 1.25 : 1);
-const widthOf = (words: string) => Math.floor(signsOf(words).reduce((n, sign) => n + roomOf(sign), 0));
+const inCapitals = (words: string) => (words.match(/\p{Lu}/gu)?.length ?? 0) * 2 > (words.match(/\p{L}/gu)?.length ?? 0);
+const roomOf = (sign: string, capital: number) => (WIDE.test(sign) ? 2 : /^\p{Lu}/u.test(sign) ? capital : 1);
+const widthOf = (words: string, capital: number) => Math.floor(signsOf(words).reduce((n, sign) => n + roomOf(sign, capital), 0));
 /** The beginning of `words` that takes this much room, in whole signs. */
-function beginning(words: string, room: number): string {
+function beginning(words: string, room: number, capital: number): string {
   let out = "";
   for (const sign of signsOf(words)) {
-    room -= roomOf(sign);
+    room -= roomOf(sign, capital);
     if (room <= -1) break;
     out += sign;
   }
@@ -181,7 +182,8 @@ function beginning(words: string, room: number): string {
 /** A long title that hides what is said after it gives its end up: that is a part of its own, or two (`rest`, `end`). */
 function withRest(parts: Part[], { title }: FeedRow): Part[] {
   const all = plain(parts);
-  const width = all.length * 2 <= ROOM ? 0 : widthOf(all); // most are short
+  const capital = inCapitals(title) ? 1.25 : 1;
+  const width = all.length * 2 <= ROOM ? 0 : widthOf(all, capital); // most are short
   if (width <= ROOM) return parts;
   for (const name of [title, TASK.exec(title)?.[2]]) {
     const at = name ? parts.findIndex(({ text }) => text.includes(quoted(name))) : -1;
@@ -189,7 +191,7 @@ function withRest(parts: Part[], { title }: FeedRow): Part[] {
     const { text: said } = parts[at]!;
     const from = said.indexOf(quoted(name!)) + 1;
     const end = from + name!.length;
-    const cutFor = (room: number) => (width <= room ? end : from + beginning(name!, Math.max(LEAST, widthOf(name!) - (width - room))).length);
+    const cutFor = (room: number) => (width <= room ? end : from + beginning(name!, Math.max(LEAST, widthOf(name!, capital) - (width - room)), capital).length);
     const [cut, later] = [cutFor(ROOM), cutFor(MORE_ROOM)];
     const nothingAfter = at === parts.length - 1 && end + 1 === said.length;
     if (nothingAfter || cut >= end) return parts;
