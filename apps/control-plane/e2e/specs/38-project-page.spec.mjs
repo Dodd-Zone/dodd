@@ -342,18 +342,23 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) {
     assert.deepEqual([...places].sort((a, b) => a.y - b.y).map((p) => p.name), PARTS, "one column, in this order");
     await expectTargets(page, { scope: ".dodd-project-overview", allow: ".dodd-row" });
-    // An agent's link in a row is as tall as a finger, and the link of the row's title keeps as much beside it: also at a mission without a bar between them.
-    const task = `content/tasks/${fs.readdirSync(path.join(ws, "content", "tasks")).find((name) => name.startsWith(worked))}`, plain = "2026-12-06-no-bar";
-    await changed(`content/missions/${plain}/README.md`, "---\nstatus: active\nproject: ATLAS\n---\n\n# No bar\n", () => changed(task, fs.readFileSync(path.join(ws, task), "utf8").replace("\nproject: ATLAS\n", `\nproject: ATLAS\nlinks: ["[[${plain}]]"]\n`), async () => {
+    // An agent's link in a row is as tall as a finger, and the link of the row's title keeps as much beside it: also at a mission without a bar
+    // between them, and with nothing that waits, whose link would make the line higher.
+    const plain = "2026-12-06-no-bar", record = ".dodd/presence/agent-0001.json", agent = JSON.parse(fs.readFileSync(path.join(ws, record), "utf8"));
+    const task = `---\nid: T-9996\ntitle: Nothing waits\nstatus: doing\nowner: me\nproject: ATLAS\nlinks: ["[[${plain}]]"]\ncreated: "2026-12-01T00:00:00Z"\nupdated: "2026-12-01T00:00:00Z"\n---\n`;
+    await changed(`content/missions/${plain}/README.md`, "---\nstatus: active\nproject: ATLAS\n---\n\n# No bar\n", () => changed("content/tasks/T-9996-plain.md", task, () => changed(record, JSON.stringify({ ...agent, task: "T-9996" }), async () => {
       await go(url("ATLAS", "?tab=overview"));
+      const row = part(page, "Active missions").locator(".dodd-row").filter({ hasText: "No bar" });
+      await row.getByRole("link", { name: /Agent working now/ }).waitFor();
+      assert.doesNotMatch(await text(row), /waiting/);
+      const [title, link] = [await row.locator("[data-part='title']").first().boundingBox(), await row.getByRole("link", { name: /Agent working now/ }).boundingBox()];
+      assert.ok(link.y >= title.y + title.height, `the title ends at ${title.y + title.height}, the agent's link begins at ${link.y}`);
       for (const name of ["Active missions", "Agents working now", "Worktrees"]) {
-        const link = part(page, name).getByRole("link", { name: /Agent working now/ }).first();
-        await link.waitFor();
-        const { height } = await link.boundingBox();
+        const { height } = await part(page, name).getByRole("link", { name: /Agent working now/ }).first().boundingBox();
         assert.ok(height >= 44, `${name}: ${height} px`);
       }
       await expectAccessible(page, ".dodd-project-overview", ["target-size"]);
-    }));
+    })));
   } else {
     const now = places.filter((p) => ["Agents working now", "Worktrees", "Recent activity"].includes(p.name));
     assert.ok(now.every((p) => p.x > places[1].x + places[1].width), "what happens now stands on the right");
