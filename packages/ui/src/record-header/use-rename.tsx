@@ -24,7 +24,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
 export function useRename({ title, record, blank, onRename, renaming = false, renameError, onHeld }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
-  const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
+  const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean; kept?: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const sent = useRef<string | null>(null);
@@ -44,7 +44,11 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   else if (edit && !failed && sent.current !== null && sent.current === now) setEdit(null);
 
   const typed = oneLine(edit?.text ?? '');
-  const held = edit !== null && !onRename && typed !== '' && typed !== edit.before;
+  const changed = edit !== null && typed !== '' && typed !== edit.before;
+  // A title that could not be saved when it was typed goes only by Enter from then on, also once it could: a question about leaving may be open,
+  // and what "Discard changes" drops must not be saved on the way out.
+  if (changed && !onRename && !edit.kept) setEdit({ ...edit, kept: true });
+  const held = changed && (!onRename || edit.kept === true);
   useEffect(() => {
     if (!held) return;
     onHeld?.(typed);
@@ -85,7 +89,8 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     if (renaming || (!again && next === sent.current)) return;
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
     if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
-    if (!onRename) return; // it can't be saved now: what was typed stays
+    if (!onRename || (!again && edit?.kept)) return; // it can't be saved now, or could not: what was typed stays
+    if (edit?.kept) setEdit({ ...edit, kept: false });
     sent.current = next;
     sentFor.current = record;
     onRename(next);
@@ -133,7 +138,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
           // A wide header makes room for as many letters as `cols` says, and without it for 20.
           ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
           aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : onRename ? undefined : `${id}-held`}
-          onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
+          onChange={(e) => setEdit({ ...edit, text: e.target.value, kept: false })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.
           onBlur={(e) => { if (document.activeElement !== e.target) save(false); }}
         />

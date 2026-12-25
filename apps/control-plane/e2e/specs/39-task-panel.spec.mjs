@@ -265,6 +265,35 @@ for (const [name, key, holds] of HELD) {
   });
 }
 
+// The file can be read again while the question stands: what "Discard changes" drops is not saved on the way out.
+flow("task.title-discard", desktop, async ({ page, go }) => {
+  try {
+    await go(url(`?task=${id("ATLAS-154")}`));
+    await panel(page).getByText("Notes of ATLAS-154").first().waitFor();
+    await settled(page);
+    await panel(page).locator("[data-part=rename]").click();
+    await page.keyboard.type("Dropped");
+    const whole = file("ATLAS-154");
+    put(fileOf(ws, numbers["ATLAS-154"]), "---\ntitle: [half\n");
+    const sentence = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+    await sentence.waitFor();
+    await panel(page).getByRole("button", { name: "Close panel" }).click();
+    const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await asks.waitFor();
+    put(fileOf(ws, numbers["ATLAS-154"]), whole);
+    await sentence.waitFor({ state: "detached" });
+    const writes = [];
+    page.on("request", (r) => { if (r.method() === "PATCH") writes.push(r.url()); });
+    await asks.getByRole("button", { name: "Discard changes" }).click();
+    await panel(page).waitFor({ state: "detached" });
+    await settled(page);
+    assert.deepEqual(writes, []);
+    assert.equal(file("ATLAS-154"), whole);
+  } finally {
+    writeTasks(ws);
+  }
+});
+
 // Notes, their checklist and the smaller fields: nothing typed is lost, lands on another task or replaces what nobody has seen.
 flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   await go("about:blank");
