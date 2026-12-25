@@ -42,18 +42,20 @@ test("the state of the core", () => {
     [{ uncommitted: 2 }, "attention", "Changed here", /2/],
     // `git status` gave no answer: never "Up to date".
     [{ uncommitted: null }, "unknown", "Not known", /local changes could not be checked/i],
-    [{ lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }, "attention", "Check failed", /./],
+    [{ lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }, "unknown", "Not known", /could not fetch: offline/],
+    [{ lastCheck: check([repo("other", "0.65.0")]) }, "unknown", "Not known", /did not cover it/],
     [{ lastCheck: check([repo("dodd-core", "0.65.0")], 60 * 24 * 10) }, "attention", "Check is old", /./],
     [{ lastUpdate: { state: "failed", at: ago(60), what: ["core 0.64.0 -> 0.65.0"], error: "npm stopped" } as InstallStatus["lastUpdate"] }, "failed", "Update failed", /./],
   ];
   for (const [over, kind, label, reason] of cases) {
     const row = core(over);
     assert.deepEqual(row.state, { kind, label }, label);
+    assert.equal(row.unchecked, over.lastCheck?.repos.some((r) => r.fetchError || r.name !== "dodd-core") ? "old" : undefined, label);
     if (reason) assert.match(row.reasons.join(" "), reason, label);
     else assert.deepEqual(row.reasons, [], label);
   }
   // Before the first check nothing was compared: only the word, and why stands once, under the title of the page.
-  assert.deepEqual([core({ lastCheck: null }).state, core({ lastCheck: null }).reasons], [{ kind: "done", label: "On", plain: true }, []]);
+  assert.deepEqual([core({ lastCheck: null }).state, core({ lastCheck: null }).reasons, core({ lastCheck: null }).unchecked], [{ kind: "unknown", label: "Not known" }, [], "never"]);
   assert.deepEqual(core({ lastCheck: null, atTag: null }).reasons, ["Not at a release tag"], "nor beside another reason");
 });
 
@@ -103,7 +105,7 @@ test("the answer of a switch holds only until the page was read after it", () =>
 
 test("the newest release is what a check found, never the installed version", () => {
   for (const never of [core({ lastCheck: null }), core({ lastCheck: null, atTag: null })]) assert.deepEqual([never.newest, never.newestNote], [null, "Not checked yet"]);
-  assert.equal(core({ lastCheck: check([repo("dodd-core", "0.64.0")]) }).newest, "0.64.0", "also when the newest tag is older than package.json");
+  assert.equal(core({ atTag: null, lastCheck: check([repo("dodd-core", "0.64.0")]) }).newest, "0.64.0", "a copy that is at no release is not the newest one");
   assert.deepEqual([core({ tagsUnread: true }).newest, core({ tagsUnread: true }).newer], [null, false], "without the tags an older check is no answer");
   assert.equal(versionRows(install({ packs: [release("backups", "1.4.2", { tagsUnread: true })], lastCheck: check([repo("backups", "1.4.2")]) }), [pack("backups")], [], {}, NOW)[1]!.state.label, "Not known", "a pack, too");
   assert.equal(core({ newerRelease: "0.66.0" }).newest, "0.66.0", "a newer release that the tags of the checkout show wins over an older check");
@@ -397,4 +399,30 @@ test("the page takes a plan for one pack only when it is that pack's, and speaks
   assert.deepEqual([notThatPack({ only: "backups" }, "backups"), notThatPack({}, "backups"), notThatPack({ only: "notes" }, "backups"), notThatPack({}, undefined)], [false, true, true, false]);
   assert.doesNotMatch(updateQuestion("backups from 1.0.0 to 1.1.0", true), /migration/i);
   assert.match(updateQuestion("the core from 1.0.0 to 1.1.0", false), /A migration that needs your yes waits/);
+});
+
+test("right after an update an older check does not name the newest release", () => {
+  const s = install({ packs: [release("backups", "1.5.0")], lastCheck: check([repo("dodd-core", "0.64.0"), repo("backups", "1.4.2")]) });
+  const rows = versionRows(s, [pack("backups")], [], {}, NOW);
+  assert.deepEqual(rows.map((r) => [r.installed, r.newest, r.state.label, r.unchecked]), [["0.65.0", "0.65.0", "Not known", "old"], ["1.5.0", "1.5.0", "Not known", "old"]]);
+  assert.match(rows[0]!.reasons.join(), /before this version was installed/);
+});
+
+test("a tag that is not on main is said to be one", () => {
+  const off = core({ atTag: null, offMain: "0.65.0" });
+  assert.deepEqual([off.state.label, off.reasons], ["Not a release", ["v0.65.0 is not on main, so it is no release"]]);
+  const unfetched = core({ atTag: null, headUnread: true, noMain: true });
+  assert.deepEqual([unfetched.state.label, unfetched.reasons], ["Not known", ["Origin's main was never fetched here, so its release tag can't be checked"]]);
+});
+
+test("a new release check is asked for after an update, and only then", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { checkAgain } = await import("../components/versions/use-update");
+  let asked = 0;
+  const ask = async () => { asked++; };
+  for (const state of ["restarted", "rolled-back", "failed", undefined]) await checkAgain(state ? ({ state, at: ago(1) } as never) : null, ask, 10);
+  assert.equal(asked, 0);
+  await checkAgain({ state: "updated", at: ago(1) } as never, ask, 10);
+  await checkAgain({ state: "updated", at: ago(1) } as never, () => Promise.reject(new Error("no")), 10);
+  assert.equal(asked, 1);
 });

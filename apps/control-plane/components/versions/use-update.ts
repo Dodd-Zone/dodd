@@ -7,6 +7,7 @@
 // loads again when it is back. One that somebody else started is followed the same way, and never started a second time.
 
 import { useEffect, useRef, useState } from "react";
+import { triggerJobRun } from "@/lib/api-client";
 import { notKnown, setWorking, whyNot, workLeft } from "@/components/page/away";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { UpdateStatus } from "@/lib/data/install";
@@ -32,6 +33,13 @@ export const notThatPack = (plan: Plan["plan"], asked?: string): boolean => Bool
 /** What the owner is asked. An update of one pack runs no migration. */
 export const updateQuestion = (what: string, one: boolean): string =>
   `This updates ${what}.${one ? " The core and the other packs stay as they are." : ""}\n\nThe dashboard stops, the update is installed, and the dashboard starts again in its own window. ${one ? "" : "A migration that needs your yes waits on this page. "}Scheduled jobs pause meanwhile. If the install fails, the code goes back to where it was.`;
+
+/** After an update the last release check is older than what is installed: a new one is asked for before the page is read again.
+ *  It is not waited for, and a check that does not start leaves the page saying "Not known" with "Check now". */
+export async function checkAgain(status: Plan["status"], ask: () => Promise<unknown>, wait = 3000): Promise<void> {
+  if (status?.state !== "updated") return;
+  await Promise.race([ask().catch(() => {}), new Promise((r) => setTimeout(r, wait))]);
+}
 
 export type UpdateStep = "idle" | "checking" | "starting" | "restarting" | "clearing" | "away";
 
@@ -83,10 +91,11 @@ async function comeBack(show: (work: AtWork) => void, quiet: () => void, stop: A
     await new Promise((r) => setTimeout(r, ASK_EVERY));
     if (stop.aborted) break;
     try {
-      const { work } = await ask(stop);
+      const { work, status } = await ask(stop);
       if (work !== undefined) heard = Date.now();
       if (work) show(work);
       if (work === null) {
+        await checkAgain(status, () => triggerJobRun("release-check"));
         location.reload();
         return true;
       }

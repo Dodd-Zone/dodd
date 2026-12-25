@@ -54,7 +54,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
             </>
           ),
         }}
-        notes={(v) => (v.install ? <VersionAlerts install={v.install} waiting={waiting} update={update} check={check} /> : null)}
+        notes={(v) => (v.install ? <VersionAlerts install={v.install} rows={v.rows} waiting={waiting} update={update} check={check} /> : null)}
         row={(given) => {
           const pressed = presses[given.id];
           const { row: r, said } = afterSwitch(given, last?.asOf ?? "", pressed);

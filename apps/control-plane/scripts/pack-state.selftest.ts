@@ -251,8 +251,12 @@ async function main() {
     git("commit", "-q", "--allow-empty", "-m", "not released");
     git("tag", "v1.2.0");
     assert.equal(await offered(), "1.1.0", "a tag that is not on main is no release");
+    const { packReleases } = await import("../lib/data/install");
+    const head = async () => { const [p] = await packReleases([checkout]); return [p!.atTag, p!.offMain ?? null, p!.noMain ?? false]; };
+    assert.deepEqual(await head(), [null, "1.2.0", false], "a checkout that sits on such a tag is at no release");
     git("remote", "add", "origin", "https://example.invalid/made-up.git");
     assert.equal(await offered(), null, "the main of origin was never fetched, so no tag can be checked");
+    assert.deepEqual(await head(), [null, null, true], "nor the one that it sits on");
     git("update-ref", "refs/remotes/origin/main", "refs/heads/main");
     assert.equal(await offered(), "1.1.0");
     git("update-ref", "refs/dodd/release-check/main", "HEAD");

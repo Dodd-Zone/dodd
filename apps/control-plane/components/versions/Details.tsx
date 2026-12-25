@@ -7,7 +7,7 @@ import type { RowClock } from "@/components/page/ListPage";
 import type { Detail } from "@/lib/version-history";
 import type { VersionState } from "@/lib/version-rows";
 
-export const State = ({ state: { kind, label, plain } }: { state: VersionState }) => (plain ? <span>{label}</span> : <Status kind={kind} label={label} />);
+export const State = ({ state: { kind, label } }: { state: VersionState }) => <Status kind={kind} label={label} />;
 
 const isAddress = (text: string) => /^https?:\/\//i.test(text);
 const given = (f: Detail) => Boolean(f.list || f.at || f.value);

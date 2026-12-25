@@ -6,14 +6,19 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
 - **A row** is the core or a pack, by the name that it gives itself (`label` in its `dodd.pack.yaml`, else its id; the address always has
   the id): the installed version, the newest release, one state, and its pages and jobs. The newest
   release is what the last release check found for that repository, and "Check failed" when it
-  could not be reached; the installed version never stands in for it. The state is Up to date, Update ready, Update failed, Not a release,
-  Changed here, On, Not checked yet, Check failed, Check is old, Not checked, Not known, Could not be read, Off, Held, Not compatible or Unavailable, and the
+  could not be reached. The installed version stands in for it in one case: the check is older than the installed release, so that
+  what it found is older. The state is Up to date, Update ready, Update failed, Not a release,
+  Changed here, Check is old, Not checked, Not known, Could not be read, Off, Held, Not compatible or Unavailable, and the
   line under the row says why. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
   changes. A development checkout of the core says only that; its branch, commits and changes are in its panel. A failed update marks the
   rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
   not held to the tag, branch or local changes.
-- **Before the first release check** a row that is at its release says "On", without a mark, and has no newest release. That nothing was
-  checked yet stands once, under the title of the page. "Waiting for a release" is left out until then.
+- **What no check answers for is "Not known"**: before the first release check, when the last one could not reach a repository or did
+  not cover it, and when it is older than the installed release. A notice above the rows says which of these it is and has **Check now**.
+  Before the first check, rows have no newest release, and "Waiting for a release" is left out.
+- **After an update from the page** a release check is asked for as soon as the dashboard is back.
+- **A tag that is not on `main`** is no release. A checkout that sits on one says "Not a release" and names the tag. While `origin/main`
+  was never fetched, no tag can be checked, and the row says "Not known".
 - **A newer release** is a `v*` tag on `main`, as the updater has it (`releaseTagState` in `ops/scripts/lib/releases.mjs`): the `main` that
   the last release check fetched, else `origin/main`, else the checkout's own `main` when it has no `origin`. A tag on another branch is
   not offered. When git can't list the tags of the core or of a pack, its state and its newest release are "Not known", and an alert names it.
@@ -155,5 +160,7 @@ The number at the tab is the releases that wait. Earlier failures remain visible
 `update.mjs --only <pack id>` does. It is the same update with one change: the core and every other pack stay at their release and
 their pin in `dodd.packs.lock.json`, and no migration runs. The dashboard still restarts. The pack goes to its newest release that
 fits the core that is installed; a newer one that doesn't fit is left out. When none fits, nothing is stopped and the message says
-why, and when a newer core would help, that Update now takes both. A failure goes back as in any update.
+why, and when a newer core would help, that Update now takes both. A failure goes back as in any update. A program that runs from the
+core or from another pack is not in its way, since nothing of those is replaced. `{ "only": null }` is refused, and so is a start when
+the plan that comes back is not one for that pack. A look at the plan that takes more than 60 seconds is stopped and says so.
 [shipping.md](../shipping.md#updating-one-pack-alone) has the refusals.
