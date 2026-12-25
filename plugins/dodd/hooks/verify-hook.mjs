@@ -15,7 +15,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
-import { findWorkspace as workspace } from "../../../packages/lessons/src/store.mjs";
+import { findWorkspace as workspace } from "../../../packages/lessons/src/find-workspace.mjs";
 import { readStdin } from "./hook-input.mjs";
 
 export { workspace };
