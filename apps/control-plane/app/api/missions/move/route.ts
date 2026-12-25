@@ -32,6 +32,8 @@ const STATUS_LINE = /^(status[ \t]*:)[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'#][^
 /** The README with another status and nothing else changed: only the value, else its line or a new one. Each is used only if the file then reads the same but for the status; if none does, the header is written anew as a whole. */
 function withStatus(raw: string, status: string): string {
   const { data, content } = parseFrontmatter(raw);
+  // Words or a list between two lines of --- have no fields: they stay, below a header of their own.
+  if (typeof data !== "object" || Array.isArray(data)) return patchFrontmatter(raw, { status });
   for (const change of [() => raw.replace(STATUS_LINE, (_, name: string, rest: string) => `${name} ${status}${rest}`), () => patchFrontmatter(raw, { status })]) {
     try {
       const changed = change(), is = parseFrontmatter(changed);

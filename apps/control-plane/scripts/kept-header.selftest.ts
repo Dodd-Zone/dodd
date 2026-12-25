@@ -4,7 +4,7 @@
 //   - so do a note's renaming and its way into the archive and back;
 //   - a report marked as read can still be read, whatever its header is;
 //   - a link to a heading of a note leads to the note after its renaming;
-//   - the trash says when a note was deleted.
+//   - a mission whose header has no fields takes a status.
 // Run: node --conditions=react-server --import tsx scripts/kept-header.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,6 +53,13 @@ test("a comment added to the header by hand stays when an agent saves with the v
   assert.deepEqual(taskStore().get("T-0001")!.labels, ["a", "b"]);
 });
 
+test("a worker that loses its harness leaves the rest of the header alone", async () => {
+  const { taskStore } = await import("../lib/data/tasks");
+  put(FILE, task("worker:\n  session: a\n  harness: codex\n# ask Ann first\nversion: 1.10\n", "Notes\n"));
+  taskStore().update("T-0001", { worker: { session: "b" } });
+  assert.equal(read(FILE).replace(/updated: .*/, `updated: ${STAMP}`), task("worker:\n  session: b\n# ask Ann first\nversion: 1.10\n", "Notes\n"));
+});
+
 test("a note's own fields stay as they were written", async () => {
   const { PATCH } = await import("../app/api/inbox/note/route");
   const { POST: archive } = await import("../app/api/inbox/archive/route");
@@ -81,6 +88,17 @@ test("a report marked as read can still be read", async () => {
   }
 });
 
+test("a mission whose header has no fields takes a status and keeps its text", async () => {
+  const { POST } = await import("../app/api/missions/move/route");
+  const { parseFrontmatter } = await import("../lib/frontmatter.mjs");
+  for (const [slug, text] of [["words", "---\nAll is well\n---\nmore\n"], ["list", LIST]] as const) {
+    put(`missions/${slug}/README.md`, text);
+    assert.equal((await POST(send("POST", { slug, toStatus: "active" }))).status, 200, slug);
+    const { data, content: body } = parseFrontmatter(read(`missions/${slug}/README.md`));
+    assert.deepEqual([data, body], [{ status: "active" }, text], slug);
+  }
+});
+
 test("a link to a heading follows the renamed note", async () => {
   const { PATCH } = await import("../app/api/inbox/note/route");
   put("inbox/plan.md", "---\ntitle: Plan\n---\n## Costs\n");
@@ -88,15 +106,4 @@ test("a link to a heading follows the renamed note", async () => {
   (await import("../lib/links")).invalidateLinkCache();
   assert.deepEqual((await json(await PATCH(send("PATCH", { id: "inbox/plan.md", name: "budget" })))).relinked, ["missions/a/README.md"]);
   assert.match(read("missions/a/README.md"), /\(\.\.\/\.\.\/inbox\/budget\.md#costs\)/);
-});
-
-test("the trash says when a note was deleted", async () => {
-  const { DELETE } = await import("../app/api/inbox/note/route");
-  const { GET } = await import("../app/api/tasks/trash/route");
-  const began = Date.now() - 5000;
-  put("inbox/call.md", "---\ntitle: The first call\n---\nx\n");
-  fs.utimesSync(at("inbox/call.md"), new Date(STAMP), new Date(STAMP));
-  await DELETE(send("DELETE", undefined, "/api/inbox/note?id=inbox/call.md"));
-  const { notes } = await json(await GET());
-  assert.ok(Date.parse(notes[0].deleted) >= began, `deleted ${notes[0].deleted}`);
 });

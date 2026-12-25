@@ -32,6 +32,8 @@ export function splitFrontmatter(text: string): SplitDoc {
   return { data: {}, body: parts.yaml.trim() ? text.replace(/^\uFEFF/, "") : parts.body };
 }
 
+const isMapping = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** The file `raw` with other fields and another body, and the rest of its header as it was written: comments, 1.10, 0042. `before`: its
  *  fields as the caller read them. Where that can't be done the header is written anew as a whole. */
 export function rewriteFrontmatter(raw: string, before: Record<string, unknown>, after: Record<string, unknown>, body: string): string {
@@ -39,9 +41,12 @@ export function rewriteFrontmatter(raw: string, before: Record<string, unknown>,
   try {
     const patch = Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter((k) => !isDeepStrictEqual(before[k], after[k])).map((k) => [k, after[k] ?? null]));
-    const yaml = patchYamlText(split(raw)!.yaml.replace(/\r\n/g, "\n"), patch).trimEnd();
+    const was = splitFrontmatter(raw).data;
+    // A map is merged key by key, so a key that the new one doesn't have is named to go.
+    const lines = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, isMapping(v) && isMapping(was[k]) ? { ...Object.fromEntries(Object.keys(was[k] as object).map((x) => [x, null])), ...(v as object) } : v]));
+    const yaml = patchYamlText(split(raw)!.yaml.replace(/\r\n/g, "\n"), lines).trimEnd();
     const text = anew.replace(/^---\n[\s\S]*?\n---\n/, () => `---\n${yaml}\n---\n`);
-    const meant = Object.fromEntries(Object.entries({ ...splitFrontmatter(raw).data, ...patch }).filter(([k, v]) => v !== null || !(k in patch)));
+    const meant = Object.fromEntries(Object.entries({ ...was, ...patch }).filter(([k, v]) => v !== null || !(k in patch)));
     return isDeepStrictEqual(splitFrontmatter(text), { data: meant, body: splitFrontmatter(anew).body }) ? text : anew;
   } catch {
     return anew;

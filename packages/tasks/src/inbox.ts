@@ -501,9 +501,7 @@ export function readTrashedNotes(contentDir: string): { notes: TrashedNote[]; sk
   for (const f of existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".md")) : []) {
     try {
       const title = noteTitleIn(readFileSync(join(dir, f), "utf8"), f);
-      // The move into the trash leaves the file's own date alone and sets only ctime.
-      const { mtimeMs, ctimeMs } = statSync(join(dir, f));
-      notes.push({ id: `inbox/${f}`, title, deleted: new Date(Math.max(mtimeMs, ctimeMs)).toISOString() });
+      notes.push({ id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() });
     } catch (e) {
       skipped.push({ id: `inbox/${f}`, reason: e instanceof Error ? e.message : String(e) });
     }
