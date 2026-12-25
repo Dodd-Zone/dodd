@@ -343,8 +343,10 @@ async function main() {
     assert.deepEqual(more.total.waiting.days.slice(0, -1).map((n, i) => n! - c.total.waiting.days[i]!), [0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0]);
     assert.equal(more.projects.find((p) => p.key === "BB")!.decided, 2, "one that was dismissed without an answer decided nothing");
     assert.equal(more.total.waiting.now, c.total.waiting.now);
-    round("R-closed", [answered(8), {}]);
-    assert.equal((await counts()).total.waiting.now, c.total.waiting.now! + 1, "it waits as long as one question does");
+    round("R-closed", [answered(2), {}], { created: daysAgo(3) });
+    const open = await counts();
+    assert.equal(open.total.waiting.now, c.total.waiting.now! + 1, "it waits as long as one question does");
+    assert.equal(open.projects.find((p) => p.key === "BB")!.decided, 1, "and isn't decided work before that");
     for (const id of ["R-closed", "R-dismissed"]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
   });
 
