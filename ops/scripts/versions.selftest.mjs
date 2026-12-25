@@ -177,7 +177,7 @@ check('prepareVersion reuses a finished folder', prepareVersion(V, repo, '1.1.0'
 let other = null;
 try { prepareVersion(V, repo, '1.1.0', { revision: '0'.repeat(40) }); } catch (e) { other = e; }
 check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --ws <workspace> --yes/.test(other.message) && /is deleted/.test(other.message) && /run the update again/.test(other.message), other?.message);
-const reasonWs = path.join(TMP, 'hint-ws');
+const reasonWs = path.join(tmp, 'hint-ws');
 fs.mkdirSync(path.join(reasonWs, '.dodd', 'updates', 'selections'), { recursive: true });
 fs.writeFileSync(path.join(reasonWs, '.dodd', 'updates', 'selections', 'previous.json'), JSON.stringify({ repos: [{ link: 'l', dir: d110 }] }));
 const reason = selectionDirs(reasonWs)[0]?.why;
