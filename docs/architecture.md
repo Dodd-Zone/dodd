@@ -116,7 +116,8 @@ Frontmatter is YAML. A file that starts with `---json` has JSON.
 ## Rules the code keeps
 
 **Writes are atomic.** `writeFileAtomic` (`@dodd/core-lib`) writes a temporary file and renames it. An edit that can meet another carries the version it
-was based on (`ifUpdated` for tasks, `ifMtime` for notes) and gets 409 when it is old. Processing a note and renaming one touch several files; each file is
+was based on (`ifUpdated` for tasks, `ifMtime` for notes) and gets 409 when it is old. An edit by hand leaves a task's `updated` as it was, so the
+dashboard also sends what it saw (`ifValues`), and the MCP tools end `updated` with a mark of the properties and notes. Processing a note and renaming one touch several files; each file is
 safe, the whole is not.
 
 **A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work.

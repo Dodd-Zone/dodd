@@ -136,6 +136,26 @@ try {
   check("task_update changes fields and appends to the body", upd.status === "doing" && upd.body.includes("## Brief") && upd.body.trimEnd().endsWith("Started: found 12 PRs."), JSON.stringify(upd));
   const stale = await call("task_update", { id: "T-0002", status: "done", if_updated: got.updated });
   check("a stale if_updated is a tool error naming the current version", (stale as Result).isError === true && body(stale).updated_now === upd.updated, JSON.stringify(body(stale)));
+  // The version in the answer of a write is good for the next one, whatever the notes begin or end with.
+  const rowDir = join(ws, "in-a-row");
+  mkdirSync(join(rowDir, "content"), { recursive: true });
+  const [rowClientEnd, rowServerEnd] = InMemoryTransport.createLinkedPair();
+  await createDoddServer({ contentDir: join(rowDir, "content"), stateDir: join(rowDir, ".dodd") }).connect(rowServerEnd);
+  const rowClient = new Client({ name: "in-a-row", version: "0" });
+  await rowClient.connect(rowClientEnd);
+  const row = (name: string, args: Record<string, unknown>) => rowClient.callTool({ name, arguments: args });
+  let last = body(await row("task_create", { title: "In a row", body: "One" }));
+  const inARow: Result[] = [];
+  for (const fields of [{ body: "Two" }, { body: "\n\nThree\n\n", links: [] }, { append: "Four" }, { title: " Four in a row ", labels: ["a "] }, { body: "" }, { status: "doing" }]) {
+    const next = await row("task_update", { id: last.id, ...fields, if_updated: last.updated }) as Result;
+    inARow.push(next);
+    last = body(next);
+  }
+  check("each write's own version is taken by the next write", inARow.every((r) => !r.isError), JSON.stringify(inARow.map((r) => r.isError ? body(r) : "ok")));
+  await rowClient.close();
+  rmSync(rowDir, { recursive: true, force: true });
+  const typo = await call("task_update", { id: "T-0002", status: "doing", comment: "Important words" }) as Result;
+  check("task_update refuses a field it doesn't know and names it", typo.isError === true && JSON.stringify(typo).includes("comment"), JSON.stringify(typo));
   check("task_update with nothing to change is a tool error", (await call("task_update", { id: "T-0002" }) as Result).isError === true);
   const cleared = body(await call("task_update", { id: "T-0001", due: null }));
   check("null clears a field", cleared.due === undefined && cleared.id === "T-0001");
@@ -178,6 +198,7 @@ try {
       ["broken", conflict, conflict, true], ["broken after the read", heldText, conflict, true], ["empty", "", "", true], ["emptied after the read", heldText, "", true],
       ["a blank line first", `\n${heldText}`, `\n${heldText}`, true], ["a blank line added after the read", heldText, `\n${heldText}`, true],
       ["repaired after the read", conflict, repaired, false], ["repaired without `updated`", conflict, unstamped, false], ["filled in again after it was empty", "", unstamped, false],
+      ["a line added by hand after the read", heldText, `${heldText.trimEnd()}\n\nAdded by hand.\n`, false], ["a property added by hand after the read", heldText, heldText.replace(/^---\n/, "---\nestimate: 2h\n"), false],
     ];
     const edit = (fields: Record<string, unknown>) => (rev: string) => call("task_update", { id: "T-0002", if_updated: rev, ...fields });
     const ways: Record<string, ["patch" | "add" | "own", (rev: string) => Promise<unknown>]> = {
@@ -206,6 +227,13 @@ try {
       }
     }
     check(`no write through MCP replaces a broken, empty or just repaired task file (${cells} cells)`, wrong.length === 0, wrong.join("\n"));
+    writeFileSync(heldFile, heldText);
+    // Refused once, read again, and it goes through.
+    const old = body(await call("task_get", { id: "T-0002" })).updated;
+    writeFileSync(heldFile, `${heldText.trimEnd()}\n\nAdded by hand.\n`);
+    const refusal = await call("task_update", { id: "T-0002", body: "Replaced.", if_updated: old }) as Result;
+    const now = body(await call("task_get", { id: "T-0002", if_updated: body(refusal).updated_now }));
+    check("after a refusal, task_get gives the version to go on from", JSON.stringify(refusal).includes("task_get") && now.body.includes("Added by hand.") && !(await call("task_update", { id: "T-0002", body: `${now.body}\nMore.`, if_updated: now.updated }) as Result).isError);
     writeFileSync(heldFile, heldText);
     const zero = await call("task_update", { id: "T-0002", body: "a\0b" }) as Result;
     check("notes with a zero byte are refused", zero.isError === true && JSON.stringify(body(zero)).includes("zero byte") && readFileSync(heldFile, "utf8") === heldText, JSON.stringify(body(zero)));

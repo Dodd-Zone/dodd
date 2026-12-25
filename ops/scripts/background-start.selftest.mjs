@@ -871,6 +871,8 @@ async function crash() {
   check('a crash of what the updater itself started is restarted after it is done', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
   fs.rmSync(updates, { recursive: true, force: true });
 
+  // The runner logs "dashboard ready" and then writes its claim: damaged in between, the claim would be whole again.
+  await until(() => { const r = backgroundRecord(a.ws); return r?.ready && !r.restarting; });
   const claim = fs.readFileSync(backgroundFile(a.ws), 'utf8');
   fs.writeFileSync(backgroundFile(a.ws), '{');
   r = await a.run(['status']);
@@ -931,7 +933,7 @@ async function crash() {
   const foreignWorkspace = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }, '/api/workspace-config': { path: path.join(b.ws, 'dodd.config.yaml') } };
   for (const [holder, server] of [
     ['another program', () => net.createServer((socket) => socket.destroy())],
-    ['something that did not answer in time', () => net.createServer(() => {})],
+    ['something that did not answer in time', () => net.createServer((socket) => socket.on('error', () => {}))],
     ["another workspace's Dodd dashboard", () => http.createServer((req, res) => res.end(JSON.stringify(foreignWorkspace[req.url.split('?')[0]] ?? {})))],
   ]) {
     r = await a.run(['start', '-d'], waits('3000'));

@@ -2,7 +2,7 @@
 // the page is built from the package's own examples (packages/ui/src/examples) and served from a fake origin.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
+import { after, before } from "node:test";
 import axe from "axe-core";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
@@ -15,6 +15,7 @@ import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { openExamples, ORIGIN, reports } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
+import { describe, test } from "../lib/pieces.mjs";
 
 const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
 const VIEW = {

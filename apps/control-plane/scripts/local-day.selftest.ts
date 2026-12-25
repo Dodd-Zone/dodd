@@ -1,5 +1,5 @@
 // @selftest react-server
-// Self-test: a day is the workspace's calendar day, not UTC's (capture, Pulse, project pages, content health).
+// Self-test: a day is the workspace's calendar day, not UTC's (capture, project pages, content health).
 // Each check runs in a zone where the two differ, so a UTC day fails here at any hour.
 // Run: node --conditions=react-server --import tsx scripts/local-day.selftest.ts
 import assert from "node:assert/strict";
@@ -17,8 +17,6 @@ fs.writeFileSync(path.join(root, "dodd.config.yaml"), "moduleRoots: []\n");
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { scaffoldItem } = await import("../lib/capture");
-  const { daySpark } = await import("../lib/day-spark");
-  const { buildProjects } = await import("../lib/projects-model");
   const { getContentHealth } = await import("../lib/data/content-health");
 
   let passed = 0;
@@ -44,34 +42,6 @@ void (async () => {
     assert.ok(days.includes(day), `${made.folder}, local day ${days[0]}`);
     assert.notEqual(day, new Date().toISOString().slice(0, 10), "the zone was chosen to differ from UTC");
     assert.match(fs.readFileSync(path.join(root, "content", made.folder, made.file), "utf8"), new RegExp(`started: ['"]?${day}`));
-  });
-
-  await check("sessions are counted on the local day, today last", AHEAD, () => {
-    const now = new Date("2026-11-19T12:00:00Z"); // 20 November, 02:00, on Kiritimati
-    const spark = daySpark([Date.parse("2026-11-19T11:00:00Z"), Date.parse("2026-11-19T09:00:00Z"), Date.parse("2026-10-01T00:00:00Z")], now);
-    assert.equal(spark.length, 14);
-    assert.deepEqual(spark.slice(-2), [{ day: "2026-11-19", count: 1 }, { day: "2026-11-20", count: 1 }]);
-    assert.equal(spark[0].day, "2026-11-07");
-  });
-
-  await check("a clock change neither repeats a day nor skips one", "America/New_York", () => {
-    for (const now of ["2026-11-02T04:30:00Z", "2026-11-02T05:30:00Z", "2026-03-09T03:30:00Z", "2026-03-09T04:30:00Z"]) {
-      assert.equal(new Set(daySpark([], new Date(now)).map((d) => d.day)).size, 14, now);
-    }
-  });
-
-  await check("recent work on a project page shows local days", AHEAD, () => {
-    const at = Date.parse("2026-11-19T12:00:00Z");
-    const task = { id: "T-0001", title: "Late change", status: "todo", owner: "me", project: "ATL", created: "2026-11-19T12:00:00.000Z", updated: "2026-11-19T12:00:00.000Z", body: "", path: "tasks/T-0001.md", extra: {} };
-    const model = buildProjects({
-      manifests: [], invalid: [], settingsProjects: [{ key: "ATL", name: "Atlas" }], tasks: [task, { ...task, id: "T-0002", updated: "2026-11-19" }],
-      projectOf: (p) => p ?? null, statusLabels: { todo: "To do" }, missions: [{ slug: "m", id: "missions/m/README.md", title: "M", status: "active", project: "ATL", mtime: at, lastActivity: at }],
-      sessions: [], questions: [], today: "2026-11-20",
-    } as unknown as Parameters<typeof buildProjects>[0]);
-    const meta = Object.fromEntries((model.detail("ATL")?.recent ?? []).map((r) => [r.id, r.meta]));
-    assert.equal(meta["T-0001"], "To do · 2026-11-20");
-    assert.equal(meta["T-0002"], "To do · 2026-11-19", "a day written without a time stays as written");
-    assert.equal(meta.m, "Mission · active · 2026-11-20");
   });
 
   await check("an old note with no date of its own shows the local day of its file", AHEAD, async () => {

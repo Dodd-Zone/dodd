@@ -510,7 +510,7 @@ if (flag('--check')) {
 log(`Dodd update ${stamp}: workspace ${WS}, core ${CORE}, port ${PORT}`);
 try { pruneRestartLogs(); } catch { /* the logs folder is best effort */ }
 console.log(`Dodd update: workspace ${WS}, port ${PORT}. Log: ${logFile}`);
-for (const w of p.warnings ?? []) log(`warning: ${w}`);
+for (const w of p.warnings ?? []) say(`warning: ${w}`);
 if (waited) say(`This update ${waited}.`);
 if (await interrupted()) {
   status('failed', { error: await interrupted() });

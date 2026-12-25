@@ -160,7 +160,7 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
     const timeZone = workspaceTimeZone();
     const sessions = items.flatMap((i) => {
       const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)\/summary\.md$/.exec(i.id)) || [];
-      return mission && folder ? [{ id: i.id, title: displayTitle(i).replace(/^Session:\s*/i, ""), mission, mtime: loggedAt(folder, i.mtime, timeZone) }] : [];
+      return mission && folder ? [{ mission, mtime: loggedAt(folder, i.mtime, timeZone) }] : [];
     });
     const missions = items.filter((i) => i.kind === "mission").map((i) => {
       const slug = (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id;
@@ -185,9 +185,7 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
         waiting: waiting.of,
         tasksShut: Boolean(shut),
         lostIn: unread.items ? [null] : unread.lost?.map((l) => l.mission),
-        statusLabels: Object.fromEntries(settings.statuses.map((s) => [s.id, s.label])),
         missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime), tasksOf.get(m.slug) ?? []) })),
-        sessions,
         questions: questions.map((q) => ({ id: q.id, question: q.question, taskId: q.task_id })),
         today: workspaceToday(),
       }),

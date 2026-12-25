@@ -526,15 +526,18 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
   } catch {
     // A workspace without project content can still use legacy profiles.
   }
-  const parse = files.length ? (parseYaml ?? yamlLib()?.parse) : null;
+  const yaml = parseYaml || !files.length ? null : yamlLib();
+  // Parsed as every reader of these files does.
+  const parse = files.length ? (parseYaml ?? (yaml && ((text) => yaml.parse(text, { logLevel: "error" })))) : null;
+  // The kind of error and its line.
+  const why = (e) => `${e.code ?? e.name ?? "unreadable"}${e.linePos?.[0]?.line ? `, line ${e.linePos[0].line}` : ""}`;
   const out = [];
   let machine;
   if (parse) {
     try {
       machine = parse(readFile(fl.p.join(fl.toNative(home), ".dodd", "machine.yaml")));
     } catch (e) {
-      // The parser's message can quote the file's private paths; name only the error kind.
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${e.code ?? e.name ?? "unreadable"})\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${why(e)})\n`);
     }
   }
   for (const { file, label } of files) {
@@ -543,7 +546,7 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
     try {
       doc = parse(readFile(file));
     } catch (e) {
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file}: ${e.message}\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file} (${why(e)})\n`);
       continue;
     }
     for (const repo of canonicalRepos(doc, machine) ?? profileRepos(doc)) out.push({ file: label, repo });

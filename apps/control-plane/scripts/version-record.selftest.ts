@@ -214,10 +214,10 @@ test("the core, and one that is not there", async () => {
 
 test("the release of the core: a release folder, a checkout and the development copy", async () => {
   const { coreCheckout, coreRelease } = await import("../lib/pages/version");
-  const { versionRows } = await import("../lib/version-rows");
+  const { placedRows } = await import("../lib/version-rows");
   const said = (over: Partial<InstallStatus>) => {
     const s = { version: "0.65.0", instance: null, layout: "versions", branch: null, behind: null, ahead: null, newerRelease: null, uncommitted: 0, migrations: [], packProblems: [], packNotes: [], packs: [], atTag: "0.65.0", lastCheck: null, lastUpdate: null, lastCliUpgrade: null, staging: false, ...over } as unknown as InstallStatus;
-    return Object.fromEntries([...coreRelease(versionRows(s, [])[0]!, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
+    return Object.fromEntries([...coreRelease(placedRows(s, [])[0]!.row, s), ...coreCheckout(s)].filter((f) => f.value !== null).map((f) => [f.label, f.value]));
   };
   assert.deepEqual(said({}), { Installed: "0.65.0", "Newest release": "Not checked yet", Code: "At v0.65.0, no local changes" }, "a release folder has no branch and no commits");
   const checkout = said({ layout: "single", branch: "main", ahead: 2, behind: 1, uncommitted: 3, atTag: null, instance: { name: "desk", kind: "personal" } as InstallStatus["instance"] });

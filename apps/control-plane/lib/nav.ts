@@ -14,10 +14,7 @@
 // has a row in lib/redirects.mjs. A destination opens its first tab (Work opens
 // Tasks, or Missions when Tasks is hidden).
 //
-// Every page of the redesign is listed already. One that does not exist yet has
-// `ready: false` and shows nowhere. The slice that builds it removes that word,
-// and the slice that deletes an old page removes its line; nothing else here
-// changes (scripts/nav.selftest.ts checks that every shown page has a file).
+// scripts/nav.selftest.ts checks that every page here has a file.
 //
 // The workspace still picks which of its pages appear, with dodd.config.yaml
 // display.pages (ids from WORKSPACE_PAGES): a page left out is only hidden
@@ -49,8 +46,6 @@ export interface PageDef {
   also?: string[];
   /** The page is this `?tab=` of its address. */
   tab?: string;
-  /** false: the page is not built yet, so nothing shows or links to it. */
-  ready?: false;
   /** Only this exact path, not the paths under it (Library's /library, beside /library/lessons). */
   exact?: boolean;
 }
@@ -144,7 +139,7 @@ export function resolveNav(configured?: string[] | null): ResolvedNav {
   const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length + ids.indexOf(id));
   const destinations: NavDestination[] = DESTINATIONS.map((d, i) => {
     const children = [...CORE_PAGES, ...shown]
-      .filter((p) => p.group === d.id && p.ready !== false)
+      .filter((p) => p.group === d.id)
       .sort((a, b) => rank(a.id) - rank(b.id))
       .map((p) => ({ ...p, num: "" }));
     // Work opens Tasks, else Missions; the others open their own page (also their first tab).

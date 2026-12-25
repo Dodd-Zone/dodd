@@ -1,5 +1,5 @@
-// Self-test of run.mjs --shard: the six parts CI runs are together exactly the spec files, each once. No dashboard and no
-// browser involved (run.mjs stops after --list).
+// Self-test of run.mjs --shard: the six parts CI runs are together exactly the spec files, each once, and of a long file every piece.
+// No dashboard and no browser involved (run.mjs stops after --list).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { E2E_PARTS } from "../../../ops/scripts/ci-summary.mjs";
-import { SECONDS, byLength, shard } from "../e2e/lib/shard.mjs";
+import { SECONDS, byLength, inPieces, partsWorth, pieceOf, secondsOf, shard } from "../e2e/lib/shard.mjs";
 
 const E2E = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "e2e");
 const specs = fs.readdirSync(path.join(E2E, "specs")).filter((f) => f.endsWith(".spec.mjs"));
@@ -26,8 +26,14 @@ const together = (files, parts) => Array.from({ length: parts }, (_, i) => shard
 test("run.mjs: the parts of CI are together all spec files, each once", () => {
   const parts = PARTS.map((n) => list("--shard", `${n}/${PARTS.length}`));
   assert.ok(parts.every((p) => p.length > 0));
-  assert.deepEqual(sorted(parts.flat()), sorted(specs));
-  assert.deepEqual(sorted(list()), sorted(specs));
+  const pieces = new Map(specs.map((file) => [file, []]));
+  for (const name of parts.flat()) pieces.get(pieceOf(name).file).push(pieceOf(name).piece ?? "1/1");
+  for (const [file, own] of pieces) {
+    assert.ok(own.length, `${file} is in no part`);
+    const count = Number(own[0]?.split("/")[1]);
+    assert.deepEqual(own.sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10)), Array.from({ length: count }, (_, i) => `${i + 1}/${count}`), file);
+  }
+  assert.deepEqual(sorted(list()), sorted(specs), "without --shard every file runs whole");
 });
 
 test("a new file without a known duration is in exactly one part, and so is every other", () => {
@@ -40,9 +46,29 @@ test("every spec file has its seconds in the table", () => {
   assert.deepEqual(without, [], `no seconds for ${without.join(", ")} in e2e/lib/shard.mjs. Run the file (--only <name>) and write down the seconds it prints: without them a long file starts last, and the whole run waits for it`);
 });
 
+test("a file of more than 90 s runs in pieces", () => {
+  const long = Object.entries(SECONDS).flatMap(([name, figure]) => [figure].flat().filter((s) => s > 90).map((s) => `${name} (${s} s)`));
+  assert.deepEqual(long, [], `${long.join(", ")}: a pull request that needs it waits for it at the end. Cut it (more pieces) in e2e/lib/shard.mjs`);
+});
+
+test("the figures of a file in pieces: each piece by its own, the whole file by their sum", () => {
+  const seconds = { a: [50, 20], b: 60, c: 10 };
+  assert.deepEqual(inPieces(["a.spec.mjs", "b.spec.mjs", "new.spec.mjs"], seconds), ["a.spec.mjs#1/2", "a.spec.mjs#2/2", "b.spec.mjs", "new.spec.mjs"]);
+  assert.deepEqual(byLength(["a.spec.mjs#2/2", "c.spec.mjs", "a.spec.mjs#1/2", "b.spec.mjs"], seconds), ["b.spec.mjs", "a.spec.mjs#1/2", "a.spec.mjs#2/2", "c.spec.mjs"]);
+  assert.deepEqual(byLength(["b.spec.mjs", "a.spec.mjs"], seconds), ["a.spec.mjs", "b.spec.mjs"]);
+  assert.throws(() => inPieces(["a.spec.mjs"], { a: [] }), /a has an empty list of seconds/);
+  assert.deepEqual([secondsOf("a.spec.mjs", seconds), secondsOf("b.spec.mjs", seconds), secondsOf("new.spec.mjs", seconds)], [70, 60, undefined]);
+  // In a pull request a part starts for what three places do in the time of the longest piece: cut, a long file is worth more parts.
+  assert.deepEqual([partsWorth(["a.spec.mjs"], 6, { a: 300 }), partsWorth(inPieces(["a.spec.mjs"], { a: Array(6).fill(50) }), 6, { a: Array(6).fill(50) })], [1, 2]);
+});
+
 test("the parts take about as long as each other", () => {
   const known = Object.keys(SECONDS).map((name) => `${name}.spec.mjs`); // only files with a figure: a new one must not fail this
-  const load = PARTS.map((n) => shard(known, `${n}/${PARTS.length}`).reduce((sum, f) => sum + SECONDS[f.replace(/\.spec\.mjs$/, "")], 0));
+  const cost = (name) => {
+    const { file, piece } = pieceOf(name);
+    return piece ? SECONDS[file.replace(/\.spec\.mjs$/, "")][Number.parseInt(piece, 10) - 1] : secondsOf(file);
+  };
+  const load = PARTS.map((n) => shard(inPieces(known), `${n}/${PARTS.length}`).reduce((sum, name) => sum + cost(name), 0));
   assert.ok(Math.max(...load) <= 1.1 * Math.min(...load), `seconds of the parts: ${load.join(", ")}`);
 });
 

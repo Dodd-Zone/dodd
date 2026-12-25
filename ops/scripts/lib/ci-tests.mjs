@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chain, createGraph, reached } from './affected.mjs';
-import { SECONDS } from '../../../apps/control-plane/e2e/lib/shard.mjs';
+import { secondsOf as specSeconds } from '../../../apps/control-plane/e2e/lib/shard.mjs';
 
 const APP = 'apps/control-plane';
 const OPS = 'ops/scripts';
@@ -24,7 +24,7 @@ const EVERYTHING = [
   /^patches\//,
   /^\.[^/]+\//,
   /^ops\/scripts\/(?:ci-|lib\/(?:ci-|affected|parallel-runner|path-map))/, // what runs and chooses the tests
-  /^apps\/control-plane\/(?:scripts\/run-by-name|e2e\/(?:run|part|lib\/(?:chosen|names|shard)))\.mjs$/,
+  /^apps\/control-plane\/(?:scripts\/run-by-name|e2e\/(?:run|part|lib\/(?:chosen|names|pieces|shard)))\.mjs$/,
   /^packages\/core-lib\/src\/(?:test-env|is-main)\.mjs$/, // every runner stands on them
 ];
 /** Types beside plain JavaScript: nothing runs them, and the type check runs for every change. */
@@ -182,7 +182,7 @@ const SLOW = {
   'scripts/inbound-promote.selftest.ts': 30,
   'scripts/sessions-extra-homes.selftest.ts': 30,
 };
-const secondsOf = (t) => (t.kind === 'spec' ? SECONDS[path.posix.basename(t.entry, '.spec.mjs')] ?? 40 : SLOW[t.name] ?? 5);
+const secondsOf = (t) => (t.kind === 'spec' ? specSeconds(path.posix.basename(t.entry)) ?? 40 : SLOW[t.name] ?? 5);
 const COMMON = new Set(['spec', 'selftest', 'route', 'page', 'index', 'list', 'apps', 'control', 'plane', 'packages', 'scripts', 'test', 'data', 'pages', 'tests', 'components']);
 /** The words of a path that say what it is about: "components/tasks/TaskPanel.tsx" -> task, panel. */
 const words = (text) => new Set(text.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w)).map((w) => w.replace(/ies$/, 'y').replace(/s$/, '')));
@@ -257,21 +257,27 @@ export function affectedTests({ graph, tests, changed, nearest: near = false }) 
   return { run: names.filter((n) => why[n]), skip: names.filter((n) => !why[n]), why, far: [...new Set([...users.values()].flat().map((u) => u.test.name))].filter((n) => !why[n]), everything: null };
 }
 
-/** What the runners of ci.yml run: [{ name, entry }], the names as lib/ci-skip.mjs compares them. */
-export async function runnerSuites() {
+const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+/**
+ * What the runners of ci.yml run: [{ name, entry }], the names as lib/ci-skip.mjs compares them. The runners' own lists are the ones beside
+ * this file. The dashboard's self-tests are found by their names, here and in `checkout`: a pull request may add one or take one away.
+ */
+export async function runnerSuites(checkout = HOME) {
   const lists = await Promise.all([
     ...['checks-scripts', 'dashboard-scripts', 'hooks', 'selftests'].map((n) => import(`../ci-parallel-${n}.mjs`).then((m) => m.SUITES)),
     import('../ci-parallel-packages.mjs').then((m) => m.buildPackageSuites()),
-    import('../../../apps/control-plane/scripts/run-by-name.mjs').then((m) => m.buildSuites()),
   ]);
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-  const from = path.join(root, OPS);
+  const { buildSuites } = await import('../../../apps/control-plane/scripts/run-by-name.mjs');
+  const from = path.join(HOME, OPS);
   const entry = (suite) => {
     if (typeof suite === 'string') return path.resolve(from, suite);
     const file = suite.args.find((a) => /\.[cm]?tsx?$|\.[cm]?js$/.test(a));
     return path.resolve(from, suite.cwd ?? '', file ?? '');
   };
-  return lists.flat().map((s) => ({ name: typeof s === 'string' ? s : s.name, entry: path.relative(root, entry(s)).split(path.sep).join('/') }));
+  return [
+    ...lists.flat().map((s) => ({ name: typeof s === 'string' ? s : s.name, entry: path.relative(HOME, entry(s)).split(path.sep).join('/') })),
+    ...[...new Set([HOME, checkout].flatMap((root) => buildSuites(path.join(root, APP)).map((s) => s.name)))].map((name) => ({ name, entry: `${APP}/${name}` })),
+  ];
 }
 
 export const readFrom = (root) => (file) => { try { return fs.readFileSync(path.join(root, file), 'utf8'); } catch { return ''; } };
