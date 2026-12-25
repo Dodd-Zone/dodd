@@ -169,7 +169,7 @@ or a sign-out: run `dodd start --background` again. Jobs that were missed are ca
 
 **Ports.** The dashboard listens on 127.0.0.1:38472 and the MCP server on 38474. `--port <n>` (before
 `DODD_DASHBOARD_PORT`) moves the dashboard, and the MCP server goes to `<n>` + 2. Give the same `--port` to `stop`,
-`open`, `update` and `doctor`; it isn't saved. Keep two installs at least 3 ports apart. `DODD_MCP_PORT` sets the MCP
+`open`, `update`, `rollback` and `doctor`; it isn't saved. Keep two installs at least 3 ports apart. `DODD_MCP_PORT` sets the MCP
 port itself (1024 to 65535, not 38472 to 38475).
 
 **Whose dashboard it is.** Each start notes its owner in `.dodd/run/dashboard-owner.json`. `stop`, `--restart` and `open` act only on
@@ -207,7 +207,7 @@ dodd sync claude-code        # also codex, antigravity
 dodd sync claude-code --dry-run
 ```
 
-It shows the change and asks. `dodd sync` runs `claude-sync.mjs`, [`codex-sync.mjs`](codex.md) or
+For Claude Code it shows the change and asks. **For Codex and Antigravity it writes at once:** look first with `--dry-run`. `dodd sync` runs `claude-sync.mjs`, [`codex-sync.mjs`](codex.md) or
 [`agy-sync.mjs`](antigravity.md), or the [agent-integration pack](agent-integration.md) when you have it. Don't add the
 server to a repository's `.mcp.json`.
 
@@ -263,7 +263,7 @@ capabilities, set their module config, and try them with **Run now** first ([job
 
 ```bash
 dodd update           # the newest release of the core and packs; restarts the dashboard
-dodd rollback --yes   # back to what you had before; without --yes it only shows it
+dodd rollback --yes   # back to the releases before, after `dodd stop`; without --yes it only shows it
 ```
 
 [Updating](maintenance.md#updating) has the rest.

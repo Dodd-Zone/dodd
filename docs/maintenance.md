@@ -29,17 +29,20 @@ dodd update                  # the newest release; restarts the dashboard
 dodd update --from <folder>  # the same, from downloaded files
 dodd stop
 dodd rollback                # what going back would do
-dodd rollback --yes          # go back to the state before the last update
+dodd rollback --yes          # go back to the core, packs and pack lock before the last update
+dodd start --background
 ```
 
 **Update now** on System > Versions and updates does the same as `dodd update`. [shipping.md](shipping.md#upgrading) tells what happens inside.
 
+- **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
+- **The dashboard on another port:** give `dodd rollback` the same `--port <n>`. Without it only 38472 is checked, and the folders are switched under a running dashboard.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills.
 - **Open sessions** keep the tools they loaded. Start a new one for new tools.
 - **Another version:** stop the dashboard, then `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to <version>`.
-- **From a clone to downloaded releases:** the same with `--dist artifact`. The clone stays as the previous release, so a rollback works.
+- **From a clone to downloaded releases:** the same with `--dist artifact`, in the versions layout only (first `versions.mjs adopt --ws <workspace> --yes`). The clone stays as the previous release, so a rollback works.
 - **After you changed the Node version:** `node ops/scripts/ensure-native.mjs`.
 
 ## Backups
@@ -56,6 +59,8 @@ node ops/scripts/state-backup.mjs restore <folder> --ws <workspace>
 ```
 
 - The backup is private text without encryption. Put it outside the workspace, on a disk you trust. `verify` finds damage, not a change made on purpose.
+  Keep it like `.env`: it can hold credentials, such as a tunnel token. On Windows it gets the permissions of its folder, so put it in your user profile; other users can often read a
+  folder at the top of another drive.
 - `restore` never overwrites. It wants a workspace without private state and checks the whole backup before it writes.
 - **It stopped halfway:** run the same restore again, or `abandon-restore --ws <workspace>` if the backup is lost.
 - **"Nested copies":** an old full copy of a workspace lies inside `.dodd/`. Choose `--include-nested-copies` or `--exclude-nested-copies`.
@@ -70,6 +75,9 @@ Claude Code and Codex remember sessions by their folder, so don't rename a works
 node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move …]                     # shows what would change
 node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move …] --apply --install
 ```
+
+`--install` is for clones and refuses an installed release: move only the workspace with the script, and install the release again at the new place
+(`dodd setup --org <new org>`).
 
 Close Claude Code, its desktop app, Codex and the dashboard first, and run it from a terminal outside those folders. It moves the folders and corrects every
 record: sessions, settings, launchers, packages, Git worktrees. It backs up each file it edits and prints the `--rollback` command. `--junction "<old>"`

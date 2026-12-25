@@ -118,8 +118,12 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 dodd update                 # the newest release; restarts the dashboard
 dodd update --check         # what would change and what blocks it; changes nothing
 dodd rollback               # what going back would do; changes nothing
-dodd rollback --yes         # back to the state before the last update; first `dodd stop`
+dodd stop                   # going back needs the dashboard stopped
+dodd rollback --yes         # back to the releases before the last update
+dodd start --background
 ```
+
+What the update migrated in your workspace stays migrated, unless you add `--revert-migrations`.
 
 **Update now** in the dashboard does the same. An update installs the new release beside the old one, so a failed one leaves you where you were.
 [More about updates](docs/maintenance.md#updating).
