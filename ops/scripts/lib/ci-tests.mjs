@@ -29,6 +29,8 @@ const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
 
 const CODE = /\.(?:[cm]?[jt]s|[jt]sx|css|sh|ps1|bat|cmd)$/;
 
+export const isEverything = (file) => EVERYTHING.some((re) => re.test(file)) && !PROSE.test(file);
+
 /** Files that only record paths: the rules and the old changes that the path map is checked with. They use none of them. */
 const RECORDS = /^ops\/scripts\/(?:lib\/path-map\.mjs|path-map\.selftest\.mjs|fixtures\/path-map-history\.json)$/;
 /** Files in which a name in a string is a real use: tests, their helpers, and scripts, which start each other by path. */
@@ -125,7 +127,7 @@ export const chainTo = (graph, test, file) => chain(behind(graph, test), file);
 export function affectedTests({ graph, tests, changed }) {
   const all = (reason) => ({ run: [...tests.map((t) => t.name), BUILD], skip: [], why: {}, everything: reason });
   const files = changed.filter(Boolean);
-  const whole = files.find((f) => EVERYTHING.some((re) => re.test(f)) && !PROSE.test(f));
+  const whole = files.find(isEverything);
   if (whole) return all(`${whole} can touch every test`);
   const why = {};
   const known = new Set();
