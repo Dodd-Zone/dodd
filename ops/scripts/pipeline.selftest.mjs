@@ -102,6 +102,10 @@ try {
     check('no DODD_GH_ACCOUNTS changes nothing', ghEnvFor(['issue', 'list', '--repo', 'dodd-zone/dodd'], {}, token).GH_TOKEN === undefined);
     check('an explicit GH_TOKEN wins', ghEnvFor(['--repo', 'dodd-zone/dodd'], { ...env, GH_TOKEN: 'mine' }, token).GH_TOKEN === 'mine');
     check('the token is asked for once per account', asked.length === 1, asked.join());
+    resetGhTokens();
+    const answers = ['', 'tok-later'];
+    const again = () => ghEnvFor(['--repo', 'dodd-zone/dodd'], env, () => answers.shift()).GH_TOKEN;
+    check('a lookup that failed once is made again, not remembered as no token', again() === undefined && again() === 'tok-later' && again() === 'tok-later');
     // The Proposals account (modules.dodd-improve.config.ghUser): fails closed. A retired exchange setting is no fallback.
     check('the Proposals account: its own key (trimmed), else null; a leftover exchange ghUser or DODD_EXCHANGE_GH_USER is ignored',
       proposalsGhUser({ modules: { 'dodd-improve': { config: { ghUser: ' cfg-me ' } } } }, {}) === 'cfg-me' && proposalsGhUser({ modules: { 'dodd-improve': { config: {} } } }, {}) === null && proposalsGhUser(undefined, {}) === null &&
