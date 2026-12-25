@@ -17,7 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { EXIT_HELD, EXIT_NO_CLAIM, EXIT_NO_IDENTITY, EXIT_NO_LOG, RESTART_WAITS_MS, STABLE_MS, START_MARK, afterExit, askDashboard, backgroundFile,
-  dropClaim, endTree, endedFile, lookDue, newRecord, noteTree, ownRecord, renewTree, roleSignature, stopAsked, stopFile, writeEnded } from './background.mjs';
+  claimUnread, dropClaim, endTree, endedFile, lookDue, newRecord, noteTree, ownRecord, renewTree, roleSignature, stopAsked, stopFile, writeEnded } from './background.mjs';
 import { listening } from './action-runtime.mjs';
 import { chainTo, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
 import { lineMasker, secretValues } from './log-mask.mjs';
@@ -135,7 +135,11 @@ async function endLeft(tree) {
 
 const finish = async (code, why) => {
   own(`${why}; the background start is over`);
-  try { dropClaim(ws, (r) => r.nonce === record.nonce); } catch { /* a dead runner's claim is stale anyway */ }
+  try {
+    dropClaim(ws, (r) => r.nonce === record.nonce);
+    // A damaged claim of a stopped start goes too: that is how the stop knows that nothing comes back.
+    if (stopAsked(ws, record.nonce) && claimUnread(ws)) fs.rmSync(backgroundFile(ws), { force: true });
+  } catch { /* a dead runner's claim is stale anyway */ }
   process.exit(code);
 };
 
@@ -143,6 +147,14 @@ const finish = async (code, why) => {
 async function giveUp(code, why) {
   try { writeEnded(ws, Number(port), why); } catch (e) { own(`the reason could not be written for dodd status (${e.code ?? 'error'})`); }
   await finish(code, why);
+}
+
+/** Who has the port a restart could not take, as far as it says itself. */
+async function portHolder() {
+  const answer = await askDashboard(ws, Number(port)).catch(() => null);
+  if (answer?.ours) return 'a dashboard of this workspace that this background start did not start';
+  if (answer?.silent) return 'something that did not answer in time';
+  return answer ? "another workspace's Dodd dashboard" : 'another program';
 }
 
 /** One run of the foreground start: { code, signal, error, readyFor (ms it answered, or null), tree (its processes) }. */
@@ -207,10 +219,10 @@ for (;;) {
   const result = await run();
   await ending; // what the start brought up after the request ends too, and only then this process
   if (result.error) await (restarts ? giveUp : finish)(1, `the start could not run (${result.error.code ?? 'error'})`);
-  // A restart that found the port taken: by another program (exit 2), or by a dashboard that it did not start
+  // A restart that found the port taken (exit 2), or a dashboard of this workspace that it did not start
   // (exit 0, "already runs"). Neither is a stop in good order.
   const taken = restarts > 0 && result.readyFor === null && !ended() && await listening(Number(port));
-  const holder = !taken ? null : result.code === 0 ? 'a dashboard of this workspace that this background start did not start' : 'another program';
+  const holder = !taken ? null : await portHolder();
   if (taken && result.code === 0) result.code = 2;
   const exited = `the start exited with ${result.code === 1 && result.signal ? result.signal : result.code}`;
   // A crash can leave the dashboard's processes running; they hold the port. Only ones this run started end

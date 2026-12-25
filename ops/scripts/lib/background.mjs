@@ -62,17 +62,33 @@ export const endedFile = (ws) => path.join(ws, '.dodd', 'run', 'background-ended
 /** `dodd stop` has asked the runner with this nonce to end: what ends now is no crash. */
 export const stopAsked = (ws, nonce) => [nonce, '*'].includes(readJson(stopFile(ws))?.nonce);
 
-/** A claim file that is there and gives nothing to go by (cut short, not readable): its path, else null. */
-export const claimUnread = (ws) => (fs.existsSync(backgroundFile(ws)) && readJson(backgroundFile(ws))?.kind !== 'dodd-background' ? backgroundFile(ws) : null);
+/**
+ * A claim file that gives nothing to go by (cut short, not readable, fields missing): its path, else null. Only
+ * "there is no such file" counts as none. Another workspace's complete claim is read, and left alone.
+ */
+export function claimUnread(ws) {
+  const file = backgroundFile(ws);
+  let claim;
+  try { claim = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return ['ENOENT', 'ENOTDIR'].includes(e.code) ? null : file; }
+  return typeof claim?.workspace === 'string' && ownRecord(claim, claim.workspace) ? null : file;
+}
+
+/** A claim whose runner cannot be looked for: it cannot be read, or the processes cannot. Its path, else null. */
+export function unsureClaim(ws) {
+  const unread = claimUnread(ws);
+  if (unread) return unread;
+  try { liveBackground(ws); return null; } catch { return backgroundFile(ws); }
+}
 
 /**
  * Before this workspace's dashboard is ended on purpose: tell its background start, so that it is not taken
- * for a crash. Null when none runs for `port`, when this command is part of that very start, or when the claim
- * cannot be read (the note then goes to whichever runner there is).
+ * for a crash. Null when none runs for `port` or when this command is part of that very start. `doubt`: the claim
+ * cannot be checked; the note then goes to whichever runner there is, and stopConfirmed says how it went.
  * `noted: false`: the note could not be written, so the runner itself has to be ended first.
  */
 export function askBackgroundStop(ws, port) {
-  tellUnread(ws);
+  const doubt = tellUnread(ws);
+  if (doubt) return { doubt };
   let record = null;
   try {
     record = liveBackground(ws);
@@ -82,10 +98,25 @@ export function askBackgroundStop(ws, port) {
   catch (e) { console.error(`The stop could not be noted for the background start (${e.code ?? 'error'}); it is ended itself.`); return { record, noted: false }; }
 }
 
-/** A claim that cannot be read names no runner: the stop note then speaks to whichever one runs. */
+/** Such a claim names no runner: the stop note then speaks to whichever one runs. Null when nothing is in doubt. */
 function tellUnread(ws) {
-  if (!claimUnread(ws)) return;
-  try { writeReceiptAtomic(stopFile(ws), { nonce: '*' }); } catch { /* status names the claim */ }
+  const file = unsureClaim(ws);
+  if (!file) return null;
+  try { writeReceiptAtomic(stopFile(ws), { nonce: '*' }); return { file }; } catch (e) { return { file, failed: e.code ?? 'error' }; }
+}
+
+/**
+ * After a stop with `doubt`: a runner that got the note takes its claim away as it leaves. True when that has
+ * happened or there was no doubt. Else it says that the background start may still be on.
+ */
+export async function stopConfirmed(ws, doubt, waitMs = 10_000) {
+  if (!doubt) return true;
+  if (!doubt.failed) {
+    for (const end = Date.now() + waitMs; Date.now() < end && unsureClaim(ws);) await delay(200);
+    if (!unsureClaim(ws)) return true;
+  }
+  console.error(`The stop could not make sure that this workspace's background start is off: its claim ${doubt.file} cannot be checked${doubt.failed ? `, and it could not be told (${doubt.failed})` : ''}. Dodd can come up again. Look with dodd status; if no background start runs for this workspace, delete that file.`);
+  return false;
 }
 
 /** End the runner `record` names, by its proven identity, and its claim. False when it still runs. */
@@ -348,7 +379,7 @@ export async function endTree(root, { ask = (rows) => rows.filter((r) => r.pid =
  * whether there is one, and then returns non-zero for "nothing here I could ask".
  */
 export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
-  tellUnread(ws);
+  const doubt = tellUnread(ws);
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: the strategy's own stop only */ }
   // A runner for another port, waiting to restart say, is not reached from here: never "nothing to stop".
@@ -371,6 +402,7 @@ export async function stopBackground({ ws, port, stop, waitMs = 10_000 }) {
   }
   const status = await stop(!!background);
   if (!background) {
+    if (!await stopConfirmed(ws, doubt, waitMs)) return status || 1;
     if (status === 0 && endedNote(ws)?.port === port) fs.rmSync(endedFile(ws), { force: true });
     return status;
   }

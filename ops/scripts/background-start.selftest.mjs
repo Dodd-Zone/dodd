@@ -13,7 +13,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopFile, takeStartFlags } from './lib/background.mjs';
 import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
@@ -281,6 +281,32 @@ setTimeout(() => process.exit(3), 8000);
   write(backgroundFile(copy), JSON.stringify(newRecord({ ws: copy, port: idle, strategy: 'staging', runner: processSnapshot().get(process.pid), nonce: 'n', startedAt: new Date().toISOString() })));
   const refresh = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/staging.mjs'), 'refresh', '--org', org, '--ws', path.join(org, 'dodd'), '--port', String(idle)], { encoding: 'utf8', env, timeout: 60_000, windowsHide: true });
   check('staging refresh refuses at once while a background start of the copy runs', refresh.status === 1 && /a background start of the staging copy runs/.test(refresh.stderr), refresh);
+  // A claim that cannot be checked: neither refresh nor a stop may go on as if nothing ran.
+  write(backgroundFile(copy), '{');
+  const damaged = spawnSync(process.execPath, [path.join(CORE, 'ops/scripts/staging.mjs'), 'refresh', '--org', org, '--ws', path.join(org, 'dodd'), '--port', String(idle)], { encoding: 'utf8', env, timeout: 60_000, windowsHide: true });
+  check('staging refresh refuses while the claim cannot be checked, and names it', damaged.status === 1 && damaged.stderr.includes(backgroundFile(copy)) && /cannot be checked/.test(damaged.stderr), damaged);
+  const stopped = async () => {
+    const lines = [], { error: print } = console;
+    console.error = (line) => lines.push(String(line));
+    try { return { status: await stopBackground({ ws: copy, port: idle, stop: async () => 0, waitMs: 400 }), said: lines.join('\n') }; }
+    finally { console.error = print; }
+  };
+  for (const [what, content] of [['cut short', '{'], ['without its fields', '{"kind":"dodd-background"}']]) {
+    write(backgroundFile(copy), content);
+    const r = await stopped();
+    check(`a stop with a claim ${what} that no runner answers says so and fails`, r.status === 1 && /could not make sure/.test(r.said) && r.said.includes(backgroundFile(copy)), r);
+  }
+  fs.rmSync(backgroundFile(copy));
+  fs.mkdirSync(backgroundFile(copy));
+  check('a claim that cannot be opened is one that cannot be read', claimUnread(copy) === backgroundFile(copy));
+  fs.rmSync(stopFile(copy), { force: true });
+  fs.mkdirSync(stopFile(copy));
+  const untold = await stopped();
+  check('a stop that cannot tell the background start says so and fails', untold.status === 1 && /could not be told/.test(untold.said), untold);
+  fs.rmSync(stopFile(copy), { recursive: true });
+  fs.rmSync(backgroundFile(copy), { recursive: true });
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  check('no claim, and another workspace\'s complete claim, are no doubt', claimUnread(copy) === null && claimUnread(path.join(org, 'none')) === null);
   check('no crash: a stop, a good end, a signal, a start that never came up',
     [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
 
@@ -864,9 +890,14 @@ async function crash() {
   left = startedBy(seenUp, launcher);
   await gone(left);
   await sleep(3000);
-  check('a stop with a damaged claim starts nothing again', !await listening(a.port) && count(a.ws, 'adapter start, mode') === count0, logText(a.ws).slice(-800));
-  fs.rmSync(backgroundFile(a.ws), { force: true });
+  check('a stop with a damaged claim starts nothing again, and the runner takes the claim away', !await listening(a.port) && count(a.ws, 'adapter start, mode') === count0 && !fs.existsSync(backgroundFile(a.ws)), logText(a.ws).slice(-800));
   await orphans(left);
+
+  r = await a.run(['start', '-d'], waits('300'));
+  assert.ok(r.status === 0 && await readyTimes(a.ws, ++seen), r.output);
+  fs.writeFileSync(backgroundFile(a.ws), '{');
+  r = await a.run(['stop']);
+  check('dodd stop with a damaged claim is sure once the runner has left', r.status === 0 && !fs.existsSync(backgroundFile(a.ws)) && !await listening(a.port), `${r.output}\n${logText(a.ws).slice(-800)}`);
 
   // A restart that finds another program on the port.
   r = await a.run(['start', '-d'], waits('3000'));
