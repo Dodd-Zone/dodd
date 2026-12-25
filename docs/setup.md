@@ -414,6 +414,9 @@ leaves nothing running. `dodd stop` stops it like any other start.
 | `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, does not answer yet, or the port is in use and nothing answers there in time. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
 | `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
 
+When `dodd stop` cannot make sure that the background process is off (its claim file cannot be
+read, say), it says so, names the file and ends with an error.
+
 `dodd status` works for a foreground start too. What it lists as running answers now; a record
 left by a process that has ended never reads as running. For a background start it also says
 how often it was restarted, that a restart is under way, why it stopped trying, or that the

@@ -1808,6 +1808,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   Refresh refuses while a dashboard serves the staging copy or the port's
   workspace cannot be verified. A dashboard serving a different workspace can
   stay up during refresh. Stop that listener yourself before running start.
+  It also refuses while a background start of the copy still runs, and while
+  that start's claim file cannot be checked.
   If a configured module root in the staging package tree is unavailable,
   refresh reports its path and keeps the prior copy.
   A leftover `.old` recovery path from a previous refresh is kept. A later
