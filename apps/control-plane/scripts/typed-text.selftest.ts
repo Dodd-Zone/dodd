@@ -235,16 +235,19 @@ test("a conflict: what was written elsewhere is known until mine is saved, and D
   assert.deepEqual(now(), ["clean", [], "Mine after all.", "There again"]);
 });
 
-test("Enter on Save in the moment in which a conflict comes doesn't answer it with Keep mine", async () => {
+test("Enter on Save in the moment in which a conflict comes doesn't answer it with Keep mine", async (t) => {
   const { React: { createElement: h }, act, open } = await parts;
   const { SaveBar } = await import("@dodd/ui");
   const form = await open();
   let kept = 0;
   const show = (state: "dirty" | "conflict") => form.draw(h(SaveBar, { state, onSave: () => {}, onDiscard: () => {}, onKeep: () => { kept += 1; } }));
+  // The clock stands still, so that a slow machine doesn't make the first press a late one.
+  let now = Math.ceil(performance.now());
+  t.mock.method(performance, "now", () => now);
   /** Enter, as the browser hands it on: a click without a pointer, with the time of the press. jsdom counts it from another beginning than the page. */
-  const enter = (late = 0) => act(() => {
+  const enter = () => act(() => {
     const click = new page.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 });
-    Object.defineProperty(click, "timeStamp", { value: performance.now() + late });
+    Object.defineProperty(click, "timeStamp", { value: now });
     button("Keep mine")!.dispatchEvent(click);
   });
   await show("dirty");
@@ -253,7 +256,11 @@ test("Enter on Save in the moment in which a conflict comes doesn't answer it wi
   assert.ok(document.activeElement === button("Keep mine"), "it is the same button, and has the focus");
   await enter();
   assert.equal(kept, 0, "the press was meant for Save");
-  await enter(600);
+  now += 499;
+  await enter();
+  assert.equal(kept, 0, "nor one within half a second");
+  now += 1;
+  await enter();
   assert.equal(kept, 1, "a later one counts");
   // Where the focus was somewhere else, whoever presses it has gone there.
   await show("dirty");
