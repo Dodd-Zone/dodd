@@ -159,13 +159,16 @@ export function applyStatuslinePlan(plan) {
   } else if (plan.action === "undo") {
     if (plan.after) next.statusLine = plan.after;
     else delete next.statusLine;
+  }
+  writeAtomic(plan.settingsPath, next);
+  // Only now: an undo whose write fails can be run again.
+  if (plan.action === "undo") {
     try {
       fs.rmSync(plan.backupPath, { force: true });
     } catch {
       // ignore
     }
   }
-  writeAtomic(plan.settingsPath, next);
   return true;
 }
 
@@ -320,13 +323,15 @@ export function applyClaudeMcpPlan(plan) {
     if (plan.after) mcpServers.dodd = plan.after;
     else delete mcpServers.dodd;
     next.mcpServers = mcpServers;
+  }
+  writeAtomic(plan.claudeJsonPath, next);
+  if (plan.action === "undo") {
     try {
       fs.rmSync(plan.backupPath, { force: true });
     } catch {
       // ignore
     }
   }
-  writeAtomic(plan.claudeJsonPath, next);
   return true;
 }
 

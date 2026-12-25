@@ -326,6 +326,34 @@ try {
     runCodexSync({ ws: w, core: path.resolve(HERE, "..", ".."), codexHome: home, mode: "sync", only: "agents-md", raiseCap: true, env: {}, home: dir() });
     return get(file).includes("200000") ? "" : "the cap was lowered";
   });
+  check("attach: workspace settings that can't be read remove nothing, and no message shows them", () => {
+    const w = dir(), home = dir();
+    put(path.join(w, "content", "README.md"), "# Content\n");
+    put(path.join(w, ".claude", "settings.json"), '{"env":{"TOKEN_A":made-up-value}}');
+    const fail = planAttach({ harness: "claude-code", ws: w, home, userHome: dir() }).fail ?? "";
+    return fail.includes("settings.json") && !fail.includes("made-up") ? "" : fail.slice(0, 120) || "it was planned";
+  });
+  check("attach: a damaged dodd-attach.json stops a detach, and stays", () => {
+    const home = dir(), file = put(path.join(home, "dodd-attach.json"), "{");
+    return keeps(file, () => planAttach({ harness: "claude-code", ws, home, userHome: dir(), detach: true }).fail);
+  });
+  check("undo: a failed write keeps the backup", () => {
+    const d = dir(), settings = put(path.join(d, "settings.json"), '{"statusLine":{"type":"command","command":"my-line"}}');
+    statusline(d);
+    const plan = planStatuslineChange({ claudeDir: d, undo: true });
+    const { writeFileSync } = fs;
+    fs.writeFileSync = () => {
+      throw new Error("disk full");
+    };
+    try {
+      applyStatuslinePlan(plan);
+    } catch {
+      // the failed write
+    } finally {
+      fs.writeFileSync = writeFileSync;
+    }
+    return fs.existsSync(plan.backupPath) && get(settings) ? "" : "the backup is gone";
+  });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

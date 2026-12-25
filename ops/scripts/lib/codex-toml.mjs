@@ -460,7 +460,7 @@ export function writeFileAtomic(linkOrFile, data, { shared = false } = {}) {
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
-  fs.writeFileSync(tmp, data, { flag: 'wx', ...(mode !== null || !shared ? { mode: 0o600 } : {}) });
+  fs.writeFileSync(tmp, data, { flag: 'wx', flush: true, ...(mode !== null || !shared ? { mode: 0o600 } : {}) });
   if (mode !== null) fs.chmodSync(tmp, mode);
   for (let attempt = 0; ; attempt++) {
     try {

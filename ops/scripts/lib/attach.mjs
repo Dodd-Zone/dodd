@@ -175,15 +175,8 @@ export function blockOf(text) {
 /** What the workspace's Claude settings ask for in every session. */
 export function desiredClaudeSettings(ws) {
   const file = path.join(ws, '.claude', 'settings.json');
-  let src = {};
-  const text = read(file);
-  if (text !== null) {
-    try {
-      src = JSON.parse(text);
-    } catch (e) {
-      throw new Error(`${file} is not valid JSON (${e.message.split('\n')[0]})`);
-    }
-  }
+  // Only a missing file counts as empty, or a sync would take its entries out of the user's home.
+  const src = readUserJson(file).value ?? {};
   const pick = (v, keep = () => true) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k, x]) => keep(k, x)));
   return {
     // DODD_HOME lets the plugin's hooks find this workspace from any folder (docs/lessons.md).
@@ -196,7 +189,7 @@ export function desiredClaudeSettings(ws) {
 
 /** The shell environment the workspace's .codex/config.toml sets. */
 export function desiredCodexEnv(ws) {
-  const text = read(path.join(ws, '.codex', 'config.toml')) ?? '';
+  const text = readUserText(path.join(ws, '.codex', 'config.toml')).text ?? '';
   const t = readTable(text, ENV_TABLE);
   return Object.fromEntries(Object.entries(t.values).filter(([, v]) => typeof v === 'string'));
 }
@@ -459,6 +452,13 @@ export function planAttach(opts) {
     return { ...base, fail: `${home} is attached to another workspace (${recorded.workspace}); detach it from there first` };
   }
 
+  // A damaged record is not "nothing to take back": a detach would leave Dodd's entries and remove it.
+  try {
+    readUserJson(path.join(home, STATE_FILE));
+  } catch (e) {
+    return { ...base, fail: e.message, kind: 'file' };
+  }
+
   // 1. The block in the instructions file.
   const instr = path.join(home, h.instructions);
   let own;
@@ -496,7 +496,7 @@ export function planAttach(opts) {
       ? planClaudeSettings(home, detach ? {} : desiredClaudeSettings(ws), recorded?.settings, detach)
       : planCodexEnv(home, detach ? {} : desiredCodexEnv(ws), recorded?.settings, detach);
   } catch (e) {
-    return { ...base, fail: e.message };
+    return { ...base, fail: e.message, kind: e.name === 'UserFileError' ? 'file' : undefined };
   }
   if (settings.fail) return { ...base, fail: settings.fail, kind: settings.kind };
   const sname = path.basename(settings.file);
