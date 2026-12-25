@@ -153,6 +153,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
     await list.getByText("Nothing waiting.").waitFor(); // the other source was read, and has none
     await list.getByRole("button", { name: "Show 50 more" }).waitFor();
     assert.equal(await page.locator("main table").count(), 0, "the same rows as in the other lists");
+    const waiting = await list.locator(".dodd-source-mark").filter({ hasText: /^Waiting$/ }).evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)));
+    assert.ok(waiting.length > 1 && new Set(waiting).size === 1, `the word stays whole beside a long name, too: ${waiting}`);
     await expectNotClipped(page);
     await expectAccessible(page);
 

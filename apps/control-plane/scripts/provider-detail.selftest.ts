@@ -207,7 +207,8 @@ check("page of sources: one that was never read is no empty one, and its number 
   const none = read({ rows: [], cached: true, fetchedAt: at });
   assert.equal(none.failed, false, "one that was read and has nothing keeps its 0");
   const old = draw([read({ rows, cached: true, fetchedAt: at, producer, fetchStatus: failed })]);
-  assert.match(old, /last fetch failed.*<p>Run the job fixture-fetch under System &gt; Jobs, then retry\.<\/p>/s, "the rows of before stay, with what to do for new ones");
+  assert.match(old, /last fetch failed.*<p>Run the job fixture-fetch under System &gt; Jobs\.<\/p>/s, "the rows of before stay, with what to do for new ones");
+  assert.doesNotMatch(draw([read({ rows, cached: true, fetchedAt: at, fetchStatus: failed })]), /Retry/, "there is no such button beside rows that are there");
   assert.doesNotMatch(old, /role="alert"/);
 });
 check("page of sources: only what is chosen says that something is missing, and it says so once", () => {

@@ -110,7 +110,7 @@ export function HealthSources({ health, asOf, alone }: { health: PulseHealthSour
             const how = rows.length ? "can only be read in part, so records may be missing" : `${unfetched ? "was not fetched yet" : "can't be read"}, so its records are missing`;
             return (
               <div className="dodd-source-says">
-                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${how} here. ${todo ?? "Retry, or wait until it is fetched again"}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
+                {error && failed ? <InlineAlert tone={rows.length ? "partial" : "error"} text={`${tab.label} ${how} here. ${todo ? `${todo}, then retry` : `Retry, or wait until it is fetched${unfetched ? "" : " again"}`}.`} sources={[{ name: tab.label, reason: [error, detail].filter(Boolean).join(" ") }]} {...alert} /> : null}
                 {error && !failed ? <p>{error}</p> : null}
                 {todo && !failed ? <p>{todo}.</p> : null}
                 {!error && !rows.length ? <p>{tab.table?.empty ?? "The source did not supply a table, so its records can't be drawn."}</p> : null}

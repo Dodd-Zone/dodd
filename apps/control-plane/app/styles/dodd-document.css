@@ -16,7 +16,8 @@
 @media (max-width: 760px) { .dodd-pack-page > .dodd-tabs > a { justify-content: center; min-width: var(--dodd-size-control-phone); } }
 /* What a source says about itself, over its rows (components/pulse/HealthSources.tsx). */
 .dodd-source-says { display: grid; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-sm); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
-.dodd-source-mark { display: inline-flex; align-items: center; min-width: 0; }
+/* Beside a long name the word of a state stays whole: it breaks only where it is longer than its cell. */
+.dodd-source-mark { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: break-word; }
 .dodd-source-says:empty { display: none; }
 .dodd-source-says > :is(p, .dodd-alert) { max-width: var(--dodd-size-reading-width); margin: 0; }
 

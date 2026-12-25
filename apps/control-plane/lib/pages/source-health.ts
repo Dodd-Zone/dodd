@@ -6,14 +6,14 @@ import type { PulseHealthSource } from "@/components/pulse/HealthSources";
 import type { SourceResult } from "@/lib/data/inbound";
 import { describeFreshness } from "@/lib/format/freshness";
 
-/** What can be done about a source that is not read as it should be. */
-function todoOf(src: SourceResult | undefined): string {
+/** What can be done about a source that is not read as it should be. Null: nothing but to wait. */
+function todoOf(src: SourceResult | undefined): string | null {
   // The pack's own code or table is refused (lib/dashboard-provider.ts, lib/dashboard-table.ts, lib/data/inbound.ts): no fetch repairs that.
   if (/\bdashboard (provider|presenter|table)\b/i.test(src?.error ?? "")) return "Look for a newer version of its pack under System > Versions";
-  if (src?.fetchStatus?.state === "off") return "Give its fetcher what it lacks, then retry";
+  if (src?.fetchStatus?.state === "off") return "Give its fetcher what it lacks";
   const p = src?.producer;
-  if (!p || p.missing) return "Retry, or wait until it is fetched again";
-  return p.managedBy === "jobs" && !p.enabled ? `Turn the job ${p.job} on under System > Jobs and run it, then retry` : `Run the job ${p.job} under System > Jobs, then retry`;
+  if (!p || p.missing) return null;
+  return p.managedBy === "jobs" && !p.enabled ? `Turn the job ${p.job} on under System > Jobs and run it` : `Run the job ${p.job} under System > Jobs`;
 }
 
 export function healthOf(tab: SourceTab, src: SourceResult | undefined): PulseHealthSource {
