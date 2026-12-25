@@ -43,6 +43,9 @@ You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon
 npx @dodd-zone/dodd@latest setup
 ```
 
+Windows PowerShell can refuse `npx` with "running scripts is disabled on this system":
+type `npx.cmd` instead, or use `cmd`.
+
 The CLI (`@dodd-zone/dodd` on npm, from the
 [Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cli) repository):
 
@@ -534,8 +537,8 @@ DODD_HOME=<workspace> pnpm --filter @dodd/control-plane dev
 
 Open <http://localhost:38472> by default, or the selected stock port. The server
 binds 127.0.0.1 only. The manual package command above still defaults to 38472.
-The scheduler starts inside the same process. The launchers (`start.bat`, `start.sh`)
-instead run it as a separate supervised process: a dashboard crash or a supervisor
+With the manual command the scheduler runs inside the same process. The launchers (`start.bat`,
+`start.sh`) run it as a separate supervised process: a dashboard crash or a supervisor
 `restart web` leaves a running job alone, while stopping or restarting Dodd stops the
 scheduler too and cancels a running job, which is recorded as interrupted and not run
 again automatically. `DODD_SUPERVISOR=0` keeps the single process.

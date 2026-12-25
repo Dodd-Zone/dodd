@@ -489,114 +489,33 @@ file. Task questions get no outcome: their answer is already in the task's notes
 
 ### Numbered answer storage
 
-Core exports `claimAnswer(stateDir, id, {expected, requestId, choice, note?})`,
-`claimWithdrawal(stateDir, id, {expected, requestId, reason})` and
-`answerPreconditionOf(question)`. These are additive storage APIs. Existing UI,
-MCP ask, scheduled jobs and ordinary answer/withdraw calls do not create numbered
-claims by default. Task questions keep the existing notes path unless a caller
-claims them. There is no migration, read-time conversion or activation setting.
-Task delivery, Roadmap/UI and pack integration belong to later slices.
+An answer or withdrawal given in Review is stored as a **numbered claim**: one file that is never
+changed, `.dodd/decisions/<Q>.revs/<N>`, with the question, the revision, the time, the request id and
+the answer. The highest number is the answer that counts. `Q-*.json` holds a copy for older readers.
+A claim that can't be read shows as `damaged`, with no answer, until the question is answered again.
+Keep the whole `decisions/` folder in backups, and never delete its side files.
 
-**Task identity.** `decision_ask` and `POST /api/decisions` bind a task's question
-when it is asked: `task_id` is the id of the live or trashed task its ref (id or
-key) names, or `null` when it names none. If the task store cannot be read, the
-ask fails; retry it. A numbered task claim records its `target` once: an earlier
-claim's target, else `task_id`, else, for a question an older Dodd asked, the task
-the ref names at that first claim, only if that task was created no later than
-the question; a missing or unreadable created time binds to none (`claimAnswer`/`claimWithdrawal` then need `{ resolveTask: taskResolver(store) }`).
-The answer shows it as `answer.task_id`. The legacy notes path honours the ask-time
-binding too: a question bound to no task appends nowhere and stays pending, one
-bound to a task whose key changed still reaches that task, and a question an
-older Dodd asked reaches only a task created no later than the question. Claim times never
-go backwards across revisions, and a damaged highest claim keeps the newest
-earlier claim's target. `listDecisions` skips a question whose numbered store
-cannot be read instead of failing the whole list. A task that later takes the key, or a
-stale question mirror, never changes it. A task claim without a target, or a job
-or session claim with one, is damaged.
+`POST /api/decisions/:id/answer` and `/withdraw` take `expected` (the state the form saw,
+`answerPreconditionOf`) and `request_id` (8 to 80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
+Review sends both, with `shown` (`shownQuestionDigest`, the question as it was on screen). A caller that
+sends neither writes the older way: the answer goes into `Q-*.json`, and a task gets it in its notes.
+On a question that already has a claim such a call is refused with 409.
 
-The required precondition captures an unanswered question (`unanswered`), an exact
-legacy choice/note/timestamp (`legacy:<digest>`), a numbered revision and claim
-digest (`r:<N>:<digest>`), or a damaged highest claim (`damaged:<N>:<digest>`).
-Omitting a revision never selects current. The request id is 8–80 letters,
-digits, underscores or hyphens. An exact retry of the current precondition,
-request id and normalized payload returns that claim without rewriting it.
-Changed payloads and superseded retries conflict. The idempotency tuple includes
-the precondition; it is not a global request-id registry.
+| Answer | When |
+| --- | --- |
+| 200 with the question | Saved. The same request sent again gives the same answer and saves nothing. |
+| 409 with `current` and `reason` | The question or its answer changed since the page was read, or the request id was used for another answer. |
+| 409 without them | Another writer holds the lock: try again. |
+| 503 with `retry: true` | The claim is saved but the copy is not: send the same request again. |
+| 400 | Half of the claim fields, or an answer that isn't valid. |
+| 500 with `code` | A storage error; the detail is in the dashboard's log. |
 
-Under the existing decision lock, a complete schema-1 claim is flushed, verified
-and exclusively hard-linked to `decisions/<Q>.revs/<N>`. Hard-link refusal has no
-partial-file fallback. Claims include the question id, safe positive revision,
-answer/withdraw kind, timestamp, precondition, request id and payload. They are
-never overwritten. The highest occupied revision governs reads; invalid highest
-claims remain reserved and appear as `damaged`, with no answer. An explicit
-reanswer against that damaged snapshot advances to N+1. Unsupported revision
-filenames and storage errors are reported, not treated as unanswered.
+**Which task gets the answer** is fixed when the question is asked: `task_id` is the task its ref names,
+or `null`. If the tasks can't be read then, the ask fails. A task that later takes the same key changes nothing.
 
-The JSON question is a compatibility mirror. If its write fails after the claim
-commits, `DecisionPartialWriteError.decision` identifies the committed answer.
-Reentry and an exact retry read that answer without adding another revision;
-they do not repair the old mirror. Do not retry with an unconditioned write.
-Ordinary legacy answer/withdraw helpers, including the dashboard routes without
-claim fields, return a conflict on numbered state (HTTP 409 with `current`),
-preserving legacy behavior on unclaimed questions.
-
-**Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
-optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
-`request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
-An answer or withdrawal by a click in the dashboard is stored with `answer.decidedBy: "me"`,
-in the question's file, not in the numbered claim.
-With both, the route claims a numbered revision. With them it also takes `shown`
-(`shownQuestionDigest`: the question's text and context, its options, whether another
-answer is allowed and who asked), and refuses the claim when the stored question differs; the
-comparison runs in the lock of the claim. An answer to a task's question
-is delivered at once (`delivery` in the response, see "Task delivery"); if that
-fails the answer stays saved and pending for the next reader, and `delivery`
-says so (`busy` or `error`, without local paths). A job's answer
-reaches its next successful run's prompt, a session's its next `decision_get`.
-Responses: 200 with the saved question (an exact retry returns it again); 409
-with `current` and a `reason` (`changed`, or `decided` with `at`) for a stale or
-superseded precondition, another question than the one shown, or a reused request id
-with a different answer; 409 without them for lock contention; 503 with `current` and `retry: true`
-when the claim committed but the mirror did not (send the same request again);
-400 for a missing half of the claim fields or an invalid answer; 500 with
-`code` (`filesystem` or `state`) for a storage error, whose detail goes to the
-dashboard log, never the response. A withdrawal is delivered to a task that
-already had the answer. Without the fields, the legacy path writes as before,
-except that the same choice and note sent again for an answered question saves
-nothing and adds no second note (a different answer is still a change of
-answer); its conflict and storage-error responses use the same JSON shapes.
-
-Jobs and MCP retain the full snapshot they hand over. A numbered acknowledgment
-requires the captured revision, claim digest and choice/note/timestamp to match
-the current answer. A captured legacy answer cannot acknowledge a newer numbered
-one, even if its answer fields are identical. Only a valid schema-1
-`<N>.delivered` record with matching question, revision, claim digest and ISO
-timestamp settles the answer. Existence, EEXIST, mtime and JSON `delivered_at`
-do not settle a numbered answer. A withdrawal has its own claim.
-
-Malformed markers remain pending. Only acknowledgment after an actual handoff
-may repair one: retain its bad bytes in a diagnostic sibling, stage and verify a
-complete replacement, then atomically replace it under the decision lock.
-Failed or killed repairs can reenter safely. Reads never repair markers.
-Staging files left by killed writers are ignored; age does not establish that
-an owner has died. Keep the whole `decisions/` tree in backups. Writes flush file
-content and, on POSIX, the publication directory. Windows Node cannot flush a
-directory handle; process-crash fixtures are not a universal power-loss guarantee.
-
-A successful job whose acknowledgment fails may see the answer again. An MCP
-read acknowledgment does not prove the response reached the client. These are
-idempotent stored receipts, not exactly-once external effects. Collection remains
-on the configured Claude runner path; no new node-runner delivery is enabled.
-
-Before any future activation, stop the dashboard and supervisor roles and wait
-for their actual exit (a 202 stop response is not completion), and restart old
-MCP clients. Older writers bypass coordination: they may rewrite the mirror,
-but new readers retain the authoritative claim and marker. This does not make
-mixed-version mutation safe. A downgrade ignores these sidecars and may see a
-stale mirror. Retain claims and backups; use a newer compatible reader or a
-separately reviewed reconciliation/export before allowing old writers again.
-Never delete sidecars to imply a transparent downgrade. Unshipped parked-branch
-records are validated as unsupported/damaged, not silently imported.
+**Delivery.** A task's answer is delivered at once, a job's with the prompt of its next successful run, a
+session's with its next `decision_get`. A `<N>.delivered` record settles it, and only for exactly the answer
+that was handed over. A successful job whose record can't be written may see the answer again.
 
 ### Task delivery
 
@@ -676,7 +595,7 @@ A task worked in code records where: `repo`, `branch`, `worktree`, `pr`, and
 
 Sessions may finish code while task acceptance still needs a release or manual
 validation. The `task-pr-drift` job
-(module `github`, node, free, daily 09:15, **off** by default; switch it on in
+(the GitHub pack, node, free, daily 09:15, **off** by default; switch it on in
 System > Jobs) catches that:
 
 - It reads every open task (status category not `closed`) and takes its PRs:
@@ -985,7 +904,7 @@ workspace points at the core checkout.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([tasks.md](dashboard/tasks.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
+| `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. The line "Not checked" names what the dashboard could not read: questions, jobs, sessions, releases, and session logs (the first three, and how many more). Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself (the Worktrees pack's `docs/worktrees.md`, "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([tasks.md](dashboard/tasks.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [tasks.md](dashboard/tasks.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
 | `task_get` | One task with its comments. When some can't be read, `comment_problems` says which file and why; with none read, there is no `comments` field. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
@@ -1180,12 +1099,7 @@ There are no worktree tools: with the Worktrees pack installed, agents use the C
 `dodd wt <command> --json` (`node <core>/ops/scripts/wt.mjs`), including landing
 ([worktrees.md](worktrees.md)).
 
-How Claude should use these is in `CLAUDE.core.md`, under "Tasks and the Dodd
-MCP server":
-
-- link the session to the task it works on;
-- comment progress with the session id;
-- start from `dodd_brief`.
+How agents should use these is in `CLAUDE.core.md`, under "Working in a session".
 
 ## The plugin
 
@@ -1200,6 +1114,8 @@ workspace's `.claude/settings.json`.
 | `dodd:maintain` | The monthly maintenance review: lessons, both queues, rules and memories, project knowledge, stale content and cleanup, from the `maintenance-review` job's report; suggestions on every queued item, changes only with your yes ([lessons.md](lessons.md), "The monthly maintenance review"). |
 | `dodd:triage` | Triage the brain dump into tasks, with your confirmation. |
 | `dodd:run` | Route a request to the right skill or agent. |
+| `dodd:ship` | Change the core or a pack: where a change goes, the branch, the PR, the release. |
+| `dodd:status` | What this session did, what is open, and whether it is logged. Changes nothing. Only you start it. |
 | `dodd:seq-agents` | Sequential sub-agent synthesis. |
 | `dodd:add-folder` | Add another repo's worktree folder to the session (the user approves), then read its CLAUDE.md and AGENTS.md. |
 | `dodd:meeting-ingest` | Turn meeting notes into content. |
