@@ -706,14 +706,11 @@ the sweeper treats a folder it cannot attribute as possibly live.
 - **What a hard kill leaves behind** (SIGKILL, power loss, "End task") is removed by
   `ops/scripts/scratch-sweep.mjs`. It prints a dry run by default; `--apply` removes. A folder
   with a valid marker goes when its owner pid is gone and it is older than `--max-age-hours` (24)
-  or its `keep_until` has passed; then, oldest first, the folders whose owner is gone go until the
-  root fits `--cap-gib` (20), and it stops the moment it fits (the size is measured again before
-  each removal). The cap never takes a folder younger than `--cap-min-age-hours` (default
-  `--max-age-hours`), so at the defaults it adds nothing to the age rule. A running owner and a `keep_until`
-  in the future are never removed, even over the cap. A marker written on another platform (a
+  or its `keep_until` has passed. It says so when more than `--warn-gib` (20) stays. A running owner and a `keep_until`
+  in the future are never removed. A marker written on another platform (a
   Windows pid seen from WSL) cannot be checked, so that folder waits 7 days. **A folder with no
   valid marker** (missing, a non-numeric pid, a bad time) has an unknown owner: it may be
-  a live run's. It counts toward the cap but is never removed for it, and goes only when nothing
+  a live run's. It goes only when nothing
   inside it has changed for 7 days (changed: the newest mtime, ctime or birthtime of anything inside,
   so a copy that keeps old modification times counts as new). Links and files directly in the root are left alone.
   The sweep skips `System Volume Information`, `$RECYCLE.BIN` and `_devdrive-check` at the root
