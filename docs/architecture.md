@@ -284,7 +284,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
 | `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
-| `projects/{work,personal}/<slug>/` | Project pages. |
+| `projects/<slug>/` | Project pages. Older workspaces also keep them in `projects/work/` and `projects/personal/`. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |
 | `tasks/T-0001-<slug>.md` | One file per task. Comments in `tasks/comments/<id>.jsonl`; answers to its questions as immutable records in `tasks/comments/<id>.answers/<Q>.r<rev>.json` ([tasks-and-mcp.md](tasks-and-mcp.md), "Task delivery"). |
 | `ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md` | Reports written by jobs. |

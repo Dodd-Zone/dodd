@@ -11,7 +11,7 @@
     "./content-model-defaults": "./src/content-model-defaults.mjs",
     "./dashboard-table": "./src/dashboard-table.ts",
     ".": "./src/index.ts",
-    "./fs-atomic": "./src/fs-atomic.ts",
+    "./fs-atomic": "./src/fs-atomic.mjs",
     "./write-whole": "./src/write-whole.mjs",
     "./is-main": "./src/is-main.mjs",
     "./project-identity": "./src/project-identity.ts",
