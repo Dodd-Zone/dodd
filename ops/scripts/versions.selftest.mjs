@@ -173,6 +173,9 @@ const installs = [];
 const d110 = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) });
 check('prepareVersion: a detached worktree at v1.1.0', fs.readFileSync(path.join(d110, 'version.txt'), 'utf8') === '1.1.0' && installs.length === 1);
 check('prepareVersion reuses a finished folder', prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }) === d110 && installs.length === 1);
+let other = null;
+try { prepareVersion(V, repo, '1.1.0', { revision: '0'.repeat(40) }); } catch (e) { other = e; }
+check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --yes/.test(other.message) && /run the update again/.test(other.message), other?.message);
 const smokeStart = Date.now();
 const smoke = smokeMcp(d110, WS, { timeoutMs: 30000 });
 const smokeMs = Date.now() - smokeStart;
@@ -342,6 +345,9 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   let e = await refused(() => prep('1.0.0'));
   check('artifact install: refused while another installer holds versions/.install.lock', e?.code === 'busy' && fs.existsSync(cliLock), e?.message);
   fs.rmSync(cliLock);
+  const build = { ...rc, assets: { ...rc.assets, tarball: { ...rc.assets.tarball, sha256: '0'.repeat(64) } } };
+  e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: build }));
+  check('artifact install: another build of the same version says how to go on', e?.code === 'exists' && /gc --yes/.test(e.message) && /run the update again/.test(e.message), e?.message);
   e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
   check('artifact install: a release whose commit is not the planned one is refused', e?.code === 'plan-changed', e?.message);
 

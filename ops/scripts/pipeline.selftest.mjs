@@ -1711,7 +1711,7 @@ try {
       };
       const bad = await rows({ dp: '>=2.0.0' });
       check('a required dependency outside its range in the plan is a dependency-version problem',
-        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but the plan has 'dp' 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
+        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but after this update 'dp' would be 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
       const good = await rows({ dp: '>=1.0.0' });
       check('a required dependency in range is no problem', good.problems.length === 0 && good.rows.find((r) => r.id === 'mp')?.target === '1.4.0', JSON.stringify(good));
       // A dependency the owner lets stop (--allow-stopped): its dependent would be held too.
