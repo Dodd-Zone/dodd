@@ -153,7 +153,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
           {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
           {unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
-          {short ? <p data-part="short">{short === NOT_COUNTED ? short : `Not all is counted: ${short}`}</p> : null}
+          {short ? <p data-part="short">{short.startsWith(NOT_COUNTED) ? short : `Not all is counted: ${short}`}</p> : null}
           <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{open === "overview" ? <ProjectRecords name={named}>{children}</ProjectRecords> : children}</ListContext.Provider></ProjectPageContext.Provider>
         </div>
       </div>
