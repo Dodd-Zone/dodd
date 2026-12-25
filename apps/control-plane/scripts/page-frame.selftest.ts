@@ -3,6 +3,7 @@
 //   - PageTitle: one h1; the trail, and Back to its last page, only when given;
 //     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
+//   - a long title is cut on a wide window and wraps on a phone; tabs, Back and the tab bar are big enough to press;
 //   - the app is 100dvh high and clears the safe areas.
 // Run: node --import tsx scripts/page-frame.selftest.ts
 import assert from "node:assert/strict";
@@ -87,8 +88,35 @@ void (async () => {
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
   });
 
+  const strip = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bar = strip("../app/styles/dodd-topbar.css");
+  // The phone's top bar and tab bar: one 760px block.
+  const phoneShell = strip("../app/styles/dodd-phone.css");
+
+  check("the title and the line beside it stay on one line, and the title wraps on phones", () => {
+    assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    assert.match(bar, /\.topbar p a \{ display: inline;/, "a link in the line does not cut it early");
+    assert.match(phoneShell.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
+  });
+
+  check("44px tabs and Back, a 48px tab bar on a phone", () => {
+    assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
+    const [wide, narrow] = phoneShell.split("@media (max-width: 760px)");
+    assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
+    assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
+    assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
+    assert.doesNotMatch(phoneShell, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
+  });
+
+  // Content was cut without a sign when another rule hid the page container's overflow on a phone.
+  check("the page container scrolls instead of hiding what is too wide", () => {
+    const globals = strip("../app/globals.css");
+    for (const m of globals.matchAll(/(?:^|\})\s*\.page-container\s*\{([^}]*)\}/g)) assert.doesNotMatch(m[1], /overflow\s*:\s*hidden/, "globals.css hides .page-container overflow");
+    assert.match(strip("../app/styles/shell.css"), /\.page-container\s*\{[^}]*overflow-x:\s*auto/);
+  });
+
   check("the phone scroll container uses dvh, and the viewport covers the safe areas", () => {
-    const shell = readFileSync(new URL("../app/styles/shell.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const shell = strip("../app/styles/shell.css");
     // Pinned to the phone block: the desktop .app has the same pair, so a match anywhere would miss a revert of the phone rule.
     const phone = shell.match(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     assert.match(phone, /\.app\s*\{[^}]*height:\s*100vh;\s*height:\s*100dvh/, "the phone .app is 100dvh");
