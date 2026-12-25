@@ -360,6 +360,13 @@ fs.rmSync(pack);
   assert.equal(unreadable.status, 2);
   assert.match(unreadable.stdout, /^Starting Dodd\r?\n$/);
   assert.match(unreadable.stderr, /unreadable-workspace-config/);
+  assert.match(unreadable.stderr, /dodd\.config\.yaml can't be read, probably a typo in the YAML\. `dodd doctor` names the line\./);
+  // A typo never keeps anyone from stopping or seeing their own dashboard.
+  for (const action of ['stop', 'status']) {
+    const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts/dodd.mjs'), action, '--ws', madeWs, '--port', String(made)], { encoding: 'utf8', env: process.env });
+    assert.match(r.stderr, /dodd\.config\.yaml can't be read/, action);
+    assert.doesNotMatch(r.stdout + r.stderr, /unreadable-workspace-config/, action);
+  }
   write(path.join(madeWs, 'dodd.config.yaml'), goodConfig);
 
   // Anything but the exact declaration keeps the separate check, each one pinned as it is.
@@ -881,6 +888,16 @@ assert.match(buildSuccess.stdout, /\nUpdated\.\n  changed: core 1\.0\.0 -> 2\.0\
 assert.ok(buildSuccess.stdout.includes(`core folder: ${fs.realpathSync.native(newCore)} (was ${fs.realpathSync.native(oldCore)})`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`log: ${readStatus().log}`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`roll back: dodd stop --port ${port}, then dodd rollback --yes --port ${port}, then dodd start --port ${port}`), buildSuccess.stdout);
+// A status file that can't be written (a full or read-only disk): the update still ends well and says so.
+flipLink(coreLink, oldCore);
+fs.rmSync(statusFile);
+fs.mkdirSync(path.join(statusFile, 'in-the-way'), { recursive: true });
+write(trace, '');
+const unwritten = runUpdater();
+fs.rmSync(statusFile, { recursive: true });
+assert.equal(unwritten.status, 0, unwritten.stdout + unwritten.stderr);
+assert.equal(readTrace().at(-1), 'start:2.0.0');
+assert.match(unwritten.stdout, /\nUpdated\.\n[^]*updates could not be written \(E\w+\): free some space or make it writable\. The log is not complete\./);
 assert.match(driftedUpdate.stdout, /Not updated, nothing was stopped: no plan: The upgrade plan changed after preflight/);
 // The Windows restart: a minimised window that closes with the dashboard (no start.bat cmd /k reopen).
 const updaterSource = fs.readFileSync(path.join(root, 'ops/scripts/update.mjs'), 'utf8');

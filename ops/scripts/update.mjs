@@ -95,7 +95,10 @@ if (!WS || !fs.existsSync(path.join(WS, 'content'))) {
 }
 const win = process.platform === 'win32';
 const dir = path.join(WS, '.dodd', 'updates');
-if (!flag('--check')) fs.mkdirSync(dir, { recursive: true });
+// A full or read-only disk: the update goes on or rolls back without its log, and its last lines say why it is short.
+let lostWrites = null;
+const best = (write) => { try { return write(); } catch (e) { lostWrites ??= e.code ?? e.message; return null; } };
+if (!flag('--check')) best(() => fs.mkdirSync(dir, { recursive: true }));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const attempt = opt('--attempt-id') || `${stamp}-${process.pid}`;
 const startedAt = new Date().toISOString();
@@ -123,7 +126,7 @@ function pruneRestartLogs() {
 const lines = [];
 const log = (s = '') => {
   lines.push(s);
-  if (!flag('--check')) fs.appendFileSync(logFile, s + '\n');
+  if (!flag('--check')) best(() => fs.appendFileSync(logFile, s + '\n'));
 };
 /** A line for the log and for the person who ran `dodd update` (stdout is ignored when the dashboard starts it). */
 const say = (s = '') => {
@@ -149,9 +152,9 @@ function status(state, extra = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     const fd = fs.openSync(tmp, 'wx');
-    try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
-    finally { fs.closeSync(fd); }
     try {
+      try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
+      finally { fs.closeSync(fd); }
       for (let retry = 0; ; retry++) {
         try { fs.renameSync(tmp, file); break; }
         catch (e) {
@@ -161,8 +164,8 @@ function status(state, extra = {}) {
       }
     } finally { fs.rmSync(tmp, { force: true }); }
   };
-  write(path.join(dir, 'history', `${stamp}-${process.pid}-${++statusSequence}.json`));
-  write(path.join(dir, 'status.json'));
+  best(() => write(path.join(dir, 'history', `${stamp}-${process.pid}-${++statusSequence}.json`)));
+  best(() => write(path.join(dir, 'status.json')));
 }
 
 function run(cmd, args, opts = {}) {
@@ -362,27 +365,27 @@ async function startDashboard() {
     // workspace path goes through cmd's parsing; ^ keeps the redirection from the broker for the inner cmd.
     const restartLogName = `${stamp}-${restartLabel}-${attempt}.log`;
     restartLog = path.join(dir, restartLogName);
-    fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`);
+    best(() => fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`));
     if (inBackground) {
       // It returns once the dashboard answers (three minutes at most), and has ended what it started when that
       // fails: no second attempt.
-      const fd = fs.openSync(restartLog, 'a');
+      const fd = best(() => fs.openSync(restartLog, 'a')) ?? 'ignore';
       const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'dodd.mjs'), 'start', '--background', '--timeout', String(Math.ceil(START_WAIT_MS * 6 / 1000)),
         '--ws', WS, '--core', CORE, ...restartArgs], { cwd: WS, env: launchAdapter ? installEnv : restartEnv, stdio: ['ignore', fd, fd] });
-      fs.closeSync(fd);
+      if (fd !== 'ignore') fs.closeSync(fd);
       if (r.status !== 0) throw new Error(`dodd start --background ended with ${r.status}${r.error ? ` (${r.error})` : ''}; its output is in ${restartLog}`);
       log('started the dashboard in the background');
       const svc = launchAdapter ? { ok: true } : runPackServices('start');
       if (!svc.ok) throw new Error(svc.why);
       return;
     }
-    const out = win && !launchAdapter ? null : fs.openSync(restartLog, 'a');
+    const out = win && !launchAdapter ? null : best(() => fs.openSync(restartLog, 'a')) ?? 'ignore';
     const child = launchAdapter
       ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: ['ignore', out, out], windowsHide: true })
       : win
       ? spawn('cmd.exe', ['/d', '/c', 'start', '"Dodd dashboard"', '/min', 'cmd.exe', '/d', '/c', '.\\start.bat', ...restartArgs, `1^>^>".dodd\\updates\\${restartLogName}"`, '2^>^&1'], { cwd: WS, env: { ...restartEnv, DODD_CONSOLE: '1' }, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true })
       : spawn(bat, restartArgs, { cwd: WS, env: restartEnv, detached: true, stdio: ['ignore', out, out] });
-    if (out !== null) fs.closeSync(out);
+    if (typeof out === 'number') fs.closeSync(out);
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
     log(launchAdapter ? `started ${launchAdapter}` : `started ${bat} (attempt ${attempt}/${attempts})`);
@@ -427,6 +430,7 @@ function outcome(r) {
   if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
   if (r.state === 'updated' && r.codex) out.push('  Codex\'s settings no longer fit this version:', ...r.codex.map((row) => `  - ${row}`));
   out.push(`  log: ${logFile}`);
+  if (lostWrites) out.push(`  ${dir} could not be written (${lostWrites}): free some space or make it writable. The log is not complete.`);
   if (restartLog) out.push(`  dashboard output: ${restartLog}`);
   if (r.state === 'updated') {
     out.push(p.layout === 'versions'

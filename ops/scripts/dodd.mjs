@@ -57,6 +57,20 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
   'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
 
+/** The next step for a person, beside the report that programs read. */
+const sentences = {
+  'unreadable-workspace-config': (ws) => `${configFileOf(ws)} can't be read, probably a typo in the YAML. \`dodd doctor\` names the line.`,
+  'missing-prerequisite': (ws, report) => `Missing: ${report.prerequisites.filter((p) => !p.available).map((p) => p.name).join(', ')}. Install it, then run this again. Nothing was changed.`,
+};
+/** launchStrategy, but a typo in the config keeps nobody from stopping or seeing their own dashboard: whose it is is proven without it. */
+async function strategyOf(action, ws, core) {
+  try { return await launchStrategy(ws, core); } catch (e) {
+    if (e.message !== 'unreadable-workspace-config' || !['stop', 'status'].includes(action)) throw e;
+    console.error(sentences[e.message](ws));
+    return { name: isStagingWorkspace(ws) ? 'staging' : 'standard' };
+  }
+}
+
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no | ^ % < > " or spaces), `:` only in
  *  the query (?item=question:<id>), and one & between two values of the query, which
@@ -136,7 +150,7 @@ export async function main(input) {
       report.strategy = 'logs';
       execute = () => logsCommand({ ws, options: logs, strategy: () => launchStrategy(ws, core) });
     } else if (action === 'status') {
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const { port: asked, args: rest } = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       if (rest.some(a => a !== '--json')) throw new Error('invalid-status-arguments');
@@ -151,7 +165,7 @@ export async function main(input) {
       const startArgs = [...args];
       const page = action === 'open' ? openPath(args) : '';
       if (page) report.path = page;
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const selected = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       let port = selected.port;
@@ -329,6 +343,7 @@ export async function main(input) {
   if (options?.plan || report.status !== 'ready') {
     if (options?.json && options.plan) console.log(JSON.stringify(report));
     else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));
+    if (!options?.plan && !options?.json && sentences[report.code]) console.error(sentences[report.code](workspace(installPath(options.core || process.env.DODD_CORE || self), options.ws), report));
     return report.status === 'ready' ? 0 : 2;
   }
   return execute();
