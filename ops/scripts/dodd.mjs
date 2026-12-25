@@ -64,8 +64,10 @@ const sentences = {
 };
 /** launchStrategy, but a typo in the config keeps nobody from stopping or seeing their own dashboard: whose it is is proven without it. */
 async function strategyOf(action, ws, core) {
+  // A typo does not hide that a pack's adapter starts and stops this workspace: the stock stop cannot answer for it.
+  const adapter = () => { try { return /^\uFEFF?launch\s*:/m.test(fs.readFileSync(configFileOf(ws), 'utf8')); } catch { return false; } };
   try { return await launchStrategy(ws, core); } catch (e) {
-    if (e.message !== 'unreadable-workspace-config' || !['stop', 'status'].includes(action)) throw e;
+    if (e.message !== 'unreadable-workspace-config' || !['stop', 'status'].includes(action) || adapter()) throw e;
     console.error(sentences[e.message](ws));
     return { name: isStagingWorkspace(ws) ? 'staging' : 'standard' };
   }

@@ -259,6 +259,17 @@ try {
     page.kill();
     await new Promise((resolve) => (page.exitCode !== null || page.signalCode ? resolve() : page.once('exit', resolve)));
   }
+  // The same launcher before it answers: it has claimed its port and listens nowhere yet.
+  const early = spawn(process.execPath, ['--input-type=module', '-e', `import { registerDashboardOwner } from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops', 'scripts', 'lib', 'dashboard-ownership.mjs')).href)};
+    console.log(registerDashboardOwner(${JSON.stringify(ws)}, ${await pickPort()}).claimed); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  try {
+    await new Promise((resolve) => early.stdout.once('data', resolve));
+    const soon = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
+    check('recovery waits for a launcher that is still starting', soon.status === 2 && last(ws).state === 'rolling-back', tail(soon));
+  } finally {
+    early.kill();
+    await new Promise((resolve) => (early.exitCode !== null || early.signalCode ? resolve() : early.once('exit', resolve)));
+  }
   const rec = up(['--recover', '--yes']);
   check('T4, T5: recovery converges on the from selection',
     rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));

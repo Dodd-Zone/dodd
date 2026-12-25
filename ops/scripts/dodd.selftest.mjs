@@ -362,11 +362,17 @@ fs.rmSync(pack);
   assert.match(unreadable.stderr, /unreadable-workspace-config/);
   assert.match(unreadable.stderr, /dodd\.config\.yaml can't be read, probably a typo in the YAML\. `dodd doctor` names the line\./);
   // A typo never keeps anyone from stopping or seeing their own dashboard.
+  write(path.join(madeWs, 'dodd.config.yaml'), 'jobs: [\n');
   for (const action of ['stop', 'status']) {
     const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts/dodd.mjs'), action, '--ws', madeWs, '--port', String(made)], { encoding: 'utf8', env: process.env });
     assert.match(r.stderr, /dodd\.config\.yaml can't be read/, action);
     assert.doesNotMatch(r.stdout + r.stderr, /unreadable-workspace-config/, action);
   }
+  // With a launch adapter named, the stock stop must not answer for it.
+  write(path.join(madeWs, 'dodd.config.yaml'), 'launch:\n  strategy: served\n bad: [\n');
+  const adapted = spawnSync(process.execPath, [path.join(root, 'ops/scripts/dodd.mjs'), 'stop', '--ws', madeWs, '--port', String(made)], { encoding: 'utf8', env: process.env });
+  assert.equal(adapted.status, 2, adapted.stdout + adapted.stderr);
+  assert.match(adapted.stderr, /unreadable-workspace-config/);
   write(path.join(madeWs, 'dodd.config.yaml'), goodConfig);
 
   // Anything but the exact declaration keeps the separate check, each one pinned as it is.

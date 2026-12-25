@@ -38,6 +38,7 @@ dodd start --background
 
 - **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
+  One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills.
@@ -171,7 +172,8 @@ not help when install scripts are ignored.
 ### A `dodd` command says `unreadable-workspace-config`
 
 `dodd.config.yaml` has a mistake, often in the spaces at the start of a line. `dodd doctor` names the line. `dodd stop`,
-`dodd status` and `dodd rollback` work all the same; the others wait until it is repaired.
+`dodd status` and `dodd rollback` work all the same; the others wait until it is repaired. So do `stop` and
+`status` where a pack's launch adapter starts Dodd.
 
 ### An update stopped halfway, or the next one says `txn-pending`
 
