@@ -1,7 +1,7 @@
 // Hermetic self-test: tokens, contrast, focus, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
 import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
-import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
+import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
 import { LinkButton, LINK_BUTTON_VARIANTS, linkButtonHtml, type LinkButtonProps } from './index.ts';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
@@ -45,6 +45,16 @@ const packageRequire = createRequire(import.meta.url);
 /** The file a user of the package gets for `@dodd/ui/<entry>`, from the package folder. Throws when there is none. */
 const entry = (name: string) => relative(root, packageRequire.resolve(`@dodd/ui/${name}`)).split(sep).join('/');
 
+// The names in the design direction's D36 icon map, written out here on purpose:
+// a name dropped from the subset must fail this test.
+const D36 = [
+  'layout-dashboard', 'clipboard-search', 'folders', 'briefcase', 'books', 'activity', 'server', 'plus', 'search',
+  'message-dots', 'copy', 'x', 'arrows-maximize', 'external-link', 'chevron-right', 'chevron-down', 'chevron-left',
+  'trending-up', 'trending-down', 'sort-ascending', 'sort-descending', 'grip-vertical', 'filter', 'dots', 'calendar', 'settings', 'lock', 'user', 'robot-face', 'messages', 'clock-play', 'player-play', 'terminal',
+  'git-compare', 'git-branch', 'package', 'refresh', 'inbox', 'arrow-bar-to-down', 'book', 'bulb', 'heartbeat', 'route',
+  'target', 'checkbox', 'folder', 'reload', 'trash', 'restore', 'device-floppy', 'alert-triangle', 'world', 'file-export',
+];
+
 test('token files are in step with tokens.json', () => {
   assert.deepEqual(buildTokens({ check: true }), []);
   assert.deepEqual(vendorIcons({ check: true }), []);
@@ -60,8 +70,28 @@ test('token parity: tokens.css and the TS export hold the same values', () => {
   assert.equal(tokens.color.canvas, '#05090A');
 });
 
-test('corners are 3 to 5 px: no corner token is larger', () => {
+test('token values match Dodd Carbon v2', () => {
+  assert.equal(cssVariables['--dodd-color-emerald'], '#42DDA0');
+  assert.equal(cssVariables['--dodd-color-amber'], '#F3B15D');
+  assert.equal(cssVariables['--dodd-color-coral'], '#FF7887');
+  assert.equal(cssVariables['--dodd-color-text-muted'], '#869391');
+  assert.equal(cssVariables['--dodd-type-page-title-size'], '20px');
+  assert.equal(cssVariables['--dodd-radius-md'], '5px');
+  // Corners are 3 to 5 px, so no corner token is larger.
   assert.deepEqual(Object.entries(cssVariables).filter(([name, value]) => name.startsWith('--dodd-radius-') && parseFloat(String(value)) > 5), []);
+  assert.equal(cssVariables['--dodd-space-page'], '32px');
+  assert.equal(cssVariables['--dodd-focus-color'], 'var(--dodd-color-emerald)');
+  assert.ok(read('src/tokens/tokens.css').includes('prefers-reduced-motion'));
+});
+
+test('every D36 icon resolves to a drawing', () => {
+  for (const name of D36) {
+    assert.ok(isIconName(name), `${name} missing`);
+    assert.ok(iconNodes[name].length > 0);
+  }
+  const subset = JSON.parse(read('scripts/icon-subset.json'));
+  assert.deepEqual([...subset.d36].sort(), [...D36].sort());
+  assert.equal(Object.keys(iconNodes).length, subset.d36.length + subset.extra.length);
 });
 
 test('token source: an alias to a token that does not exist is refused', () => {
@@ -73,17 +103,27 @@ test('token source: an alias to a token that does not exist is refused', () => {
   assert.deepEqual(flatten({ $comment: 'x', a: { b: '1px', c: '{a.b}' } }), { '--dodd-a-b': '1px', '--dodd-a-c': 'var(--dodd-a-b)' });
 });
 
-test('package entries: a stylesheet and a plain form are reached by their folder, nothing internal is', () => {
-  assert.equal(entry('tag.css'), 'src/tag/tag.css');
-  assert.equal(entry('tag/html'), 'src/tag/html.ts');
-  for (const name of ['use-press-guard', 'key', 'key/tree', 'time/words', 'examples', 'examples.css', 'src/key/tree.ts', 'package.json']) assert.throws(() => entry(name), `@dodd/ui/${name} is reachable`);
+test('package entries: every line, stylesheet and plain form leads to its file, nothing internal is reachable', () => {
+  const listed: Record<string, string | null> = JSON.parse(read('package.json')).exports;
+  for (const [name, file] of Object.entries(listed)) if (name !== '.' && !name.includes('*') && file) assert.equal(`./${entry(name.slice(2))}`, file, name);
+  for (const f of readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((p) => p.split(sep).join('/'))) {
+    const name = f.slice(0, f.lastIndexOf('/'));
+    if (f === `${name}/html.ts`) assert.equal(entry(`${name}/html`), `src/${f}`);
+    else if (f === `${name}/${name}.css` && listed[`./${name}.css`] !== null) assert.equal(entry(`${name}.css`), `src/${f}`);
+    else continue;
+    assert.ok(!name.includes('/'), `${f} is reachable`);
+  }
+  for (const name of ['use-press-guard', 'use-press-guard.ts', 'key', 'key/tree', 'key/tree.ts', 'time/words', 'examples', 'examples.css', 'examples/actions', 'src/key/tree.ts', 'package.json', 'scripts/build-tokens.mjs']) assert.throws(() => entry(name), `@dodd/ui/${name} is reachable`);
 });
 
 test('arrow icons: only the allowed names, in the subset and in the generator', () => {
   const subset = JSON.parse(read('scripts/icon-subset.json'));
   const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /\b(?:arrows?|maximize)\b/.test(n));
   assert.deepEqual(arrows.sort(), ['arrow-bar-to-down', 'arrows-maximize']);
-  assert.throws(() => renderIcons({ names: ['circle-arrow-up'], version: '1.0.0', svgFor: () => '' }), /has the word "arrow", which is not allowed/);
+  // The word counts anywhere in the name, not only at its start.
+  for (const name of ['maximize', 'arrow', 'arrows', 'arrow-right', 'arrows-sort', 'circle-arrow-up', 'window-maximize', 'sort-arrows', 'arrow-bar-to-down-dashed']) {
+    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /has the word "(?:arrows?|maximize)", which is not allowed/, name);
+  }
 });
 
 test('vendored icons: pinned version, licence kept, safe markup only', () => {
@@ -200,6 +240,14 @@ test('contrast: every glyph, mark, line and bar reaches 3:1 on every ground and 
   assert.ok(low(DECORATIVE).length > 0, 'the check does find a faint line');
   // The done part of a bar, and each other state in it, also stands out from the empty part.
   for (const state of ['emerald', 'blue', 'amber', 'coral']) assert.ok(contrast(colour[state], colour[DECORATIVE]) >= 3, state);
+});
+
+test('focus ring on an emerald fill: inset it vanishes, so the README asks for an outside ring or on-emerald', () => {
+  const { color } = tokens;
+  assert.ok(contrast(color.emerald, color.emerald) < 3, 'an inset emerald ring cannot be seen on emerald');
+  assert.ok(contrast(color['on-emerald'], color.emerald) >= 3);
+  const line = read('README.md').split(/\r?\n\r?\n/).find((p) => p.includes('--dodd-focus-offset: -2px')) ?? '';
+  assert.ok(/emerald-filled/.test(line) && line.includes('--dodd-focus-color: var(--dodd-color-on-emerald)'), 'the README names the exception');
 });
 
 test('hover is its own tint, subtler than selected', () => {
@@ -475,6 +523,46 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
     for (const label of ['', '  ']) assert.match(statusHtml(kind, { label }), new RegExp(`<span data-part="label">${STATUS_LABEL[kind]}</span>`));
   }
   assert.match(statusHtml('done', { label: ' Shipped ' }), /<span data-part="label">Shipped<\/span>/);
+});
+
+test('package metadata: generated files exist, Node 24 floor', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.engines.node, '>=24');
+  for (const f of ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE', 'README.md']) assert.ok(existsSync(join(root, f)), f);
+});
+
+test('generated files are LF in a checkout: .gitattributes says so', () => {
+  const generated = ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE'];
+  let attrs = '';
+  try {
+    attrs = execFileSync('git', ['check-attr', 'text', 'eol', '--', ...generated], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    console.log('skip - not a git checkout: .gitattributes rule not checked');
+  }
+  if (attrs) for (const f of generated) assert.ok(attrs.includes(`${f}: eol: lf`) && attrs.includes(`${f}: text: auto`), `${f} is not text=auto eol=lf`);
+});
+
+test('.gitattributes: a binary file under packages/ui is left alone, a text file is normalised to LF', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-attrs-'));
+  try {
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tmp, encoding: 'utf8' });
+    if (git('init', '-q').status !== 0) return console.log('skip - git is unavailable: binary handling not checked');
+    const rules = read('../../.gitattributes').split(/\r?\n/).filter((l) => l.startsWith('packages/ui/'));
+    assert.ok(rules.length, 'rules for packages/ui are missing');
+    for (const ext of ['woff', 'woff2', 'ttf', 'otf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico']) assert.ok(rules.includes(`packages/ui/**/*.${ext} -text`), `no -text rule for .${ext}`);
+    writeFileSync(join(tmp, '.gitattributes'), `${rules.join('\n')}\n`);
+    mkdirSync(join(tmp, 'packages', 'ui'), { recursive: true });
+    writeFileSync(join(tmp, 'packages/ui/font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x0d, 0x0a, 0x00, 0xff]));
+    writeFileSync(join(tmp, 'packages/ui/note.txt'), 'one\r\ntwo\r\n');
+    writeFileSync(join(tmp, 'packages/ui/plain.png'), 'one\r\ntwo\r\n');
+    assert.equal(git('add', '.').status, 0);
+    const eol = git('ls-files', '--eol', '--', 'packages/ui').stdout;
+    assert.match(eol, /i\/-text[^\n]*packages\/ui\/font\.woff2/, 'a binary file must stay binary');
+    assert.match(eol, /i\/lf[^\n]*packages\/ui\/note\.txt/, 'a text file must be stored with LF');
+    assert.match(eol, /i\/crlf[^\n]*packages\/ui\/plain\.png/, 'a listed binary type is never converted, whatever it holds');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('run directly through a junction or symlink, the generators still run', () => {

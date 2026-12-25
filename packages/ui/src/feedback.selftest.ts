@@ -1,5 +1,6 @@
 // Self-test of the feedback and form components: what each state says, and what missing or broken data says.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { feedbackExamples } from './examples/feedback.tsx';
@@ -144,4 +145,11 @@ test('Save bar: Save says what it saves, and a consequence is announced', () => 
   assert.match(bar(), new RegExp(`<button [^>]*aria-describedby="${id}"[^>]*>(?:(?!<button).)*Save<`));
   assert.match(bar(), /<span data-part="consequence" role="status"><\/span>/);
   assert.match(bar({ warns: true }), /<span data-part="consequence" role="status"><span id="[^"]+" data-part="change" data-tone="attention" dir="auto">1 change: name</);
+});
+
+test('README: its form is the one the browser tests use, and every table is in one piece', () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const form = read('./examples/save-form.tsx');
+  assert.ok(read('../README.md').includes(form.slice(form.indexOf('export function')).trim()));
+  assert.doesNotMatch(read('../README.md'), /^\|.*\|\n\n\|/m);
 });

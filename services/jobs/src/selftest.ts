@@ -1233,11 +1233,33 @@ check("localDateInTz UTC baseline", localDateInTz("UTC", new Date("2026-06-10T21
   const okNode = d.jobs.find((j) => j.name === "ok-node")!;
   check("exec base: job resolves cwd to the definition folder", buildNodeInvocation(okNode, { repoRoot: "/elsewhere" }).cwd === okNode.defDir);
 
+  // --- 7a. pre-rename names (core 0.2.0): old manifests, config file, state folder, env ---
   {
-    const bare = mkdtempSync(join(tmpdir(), "dodd-bare-ws-"));
-    writeJobEnabled(bare, "some-job", true);
-    check("switching a job on creates dodd.config.yaml", loadWorkspaceConfig(bare).config.jobs?.["some-job"]?.enabled === true);
-    rmSync(bare, { recursive: true, force: true });
+    const legacyRoot = mkdtempSync(join(tmpdir(), "dodd-legacy-"));
+    mkdirSync(join(legacyRoot, "old", "jobs", "old-job"), { recursive: true });
+    writeFileSync(join(legacyRoot, "old", "jarvis.module.yaml"), "name: old\n");
+    writeFileSync(join(legacyRoot, "old", "jobs", "old-job", "config.yaml"), nodeCfg("old-job", "run.mjs"));
+    writeFileSync(join(legacyRoot, "old", "jobs", "old-job", "run.mjs"), "");
+    mkdirSync(join(legacyRoot, "twice"), { recursive: true });
+    writeFileSync(join(legacyRoot, "twice", "jarvis.module.yaml"), "name: twice\n");
+    writeFileSync(join(legacyRoot, "twice", "dodd.module.yaml"), "name: twice\n");
+    const ld = discoverModules({ moduleRoots: [legacyRoot], codeRoot: legacyRoot });
+    check("an old manifest alone contributes no module or job", !ld.modules.some((m) => m.name === "old") && !ld.jobs.some((j) => j.name === "old-job"));
+    check("a Dodd manifest loads even alongside an old one", ld.modules.some((m) => m.name === "twice") && ld.errors.length === 0, JSON.stringify(ld.errors));
+
+    const oldWs = mkdtempSync(join(tmpdir(), "dodd-oldws-"));
+    mkdirSync(join(oldWs, ".jarvis"), { recursive: true });
+    writeFileSync(join(oldWs, "jarvis.config.yaml"), "jobs:\n  old-job:\n    enabled: false\n");
+    check("JARVIS_HOME alone leaves the code root selected", resolveWorkspace(legacyRoot, { JARVIS_HOME: oldWs }).root === legacyRoot);
+    const oldPaths = resolveWorkspace(legacyRoot, { DODD_HOME: oldWs, JARVIS_HOME: legacyRoot });
+    check("DODD_HOME selects the workspace even with JARVIS_HOME present", oldPaths.root === oldWs);
+    check("only .dodd is selected for state", oldPaths.stateDir === join(oldWs, ".dodd"));
+    check("the old config is ignored", !loadWorkspaceConfig(oldWs).exists);
+    writeJobEnabled(oldWs, "old-job", true);
+    check("writes use the Dodd config", loadWorkspaceConfig(oldWs).config.jobs?.["old-job"]?.enabled === true);
+    check("old files are left alone", readFileSync(join(oldWs, "jarvis.config.yaml"), "utf8") === "jobs:\n  old-job:\n    enabled: false\n");
+    rmSync(legacyRoot, { recursive: true, force: true });
+    rmSync(oldWs, { recursive: true, force: true });
   }
 
   // --- 7a'. requires.core: a module outside its core range is skipped and reported ---

@@ -155,6 +155,7 @@ try {
     const { ws, home } = newWorkspace('current');
     const before = read(path.join(ws, 'dodd.config.yaml'));
     const s = status(ws, home);
+    check('the workspace launcher template has no pre-rename name', !/jarvis/i.test(read(path.join(CORE, 'templates', 'workspace', 'start.bat'))));
     check('current workspace: every migration of this core is done', s.every((x) => x.state === 'done') && s.length === own.length, JSON.stringify(s));
     const text = script('migrate.mjs', ['--ws', ws, '--home', home]);
     check('current workspace: status says up to date', text.status === 0 && /Up to date/.test(text.out), text.out);

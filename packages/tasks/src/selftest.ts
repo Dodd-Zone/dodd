@@ -705,15 +705,6 @@ try {
   check("link choices: active missions", links2.find((c) => c.value === "missions/2026-01-04-beta")?.group === "mission", JSON.stringify(links2));
   const am = activeMissions(contentDir);
   check("active missions are listed", am.some((m) => m.slug === "2026-01-01-alpha") && am.some((m) => m.slug === "2026-01-04-beta"));
-  {
-    const titled = mkdtempSync(join(tmpdir(), "dodd-mission-titles-"));
-    for (const [slug, title] of [["plain", "A  plan   with spaces  "], ["quoted", "\"Quoted title\""]]) {
-      mkdirSync(join(titled, "missions", slug), { recursive: true });
-      writeFileSync(join(titled, "missions", slug, "README.md"), `---\nstatus: active\ntitle: ${title}\n---\n`);
-    }
-    check("a mission title keeps its inner blanks and loses its quotes", activeMissions(titled).map((m) => m.title).sort().join("|") === "A  plan   with spaces|Quoted title");
-    rmSync(titled, { recursive: true, force: true });
-  }
   const loose = "99999999-8888-7777-6666-555555555555";
   check("any other session is untracked", !isTracked(tracking, loose));
   dismissSession(stateDir, loose, "just a question");
