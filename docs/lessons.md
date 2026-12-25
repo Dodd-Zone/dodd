@@ -67,15 +67,16 @@ They are in the plugin, `plugins/dodd/hooks/hooks.json`. A hook never breaks a s
 | Session start | The `always` lessons, the session's id for its log, and what waits for your approval |
 | Your message | Matching lessons; the [model advisor](#the-model-advisor) |
 | Before a tool call | Matching lessons, guards, the [approval guard](#the-guard) and the [git guard](#the-git-guard) |
-| End of a turn | After 20 tool calls without a log it offers once to write one; the Worktrees pack's checks |
+| End of a turn | After 20 tool calls without a log it offers to write one, and again after 40 more, at most three times; the Worktrees pack's checks |
 | Around a compaction | The [checkpoint](#the-pre-compaction-checkpoint) |
 
 Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md)). Each tool call costs one start of Node, about 0.3 s on Windows.
 
 | Variable | Effect |
 | --- | --- |
-| `DODD_LESSONS=0` | No lessons |
-| `DODD_LESSONS_TOOL=0`, `DODD_LESSONS_STOP=0` | Not before tool calls; no reminder at the end |
+| `DODD_LESSONS=0` | No lessons and no guards, also not [the one for your approvals](#the-guard); no facts, no checkpoint. The Git guard stays on |
+| `DODD_LESSONS_TOOL=0` | Nothing before tool calls: no lessons, no guards, also not the one for your approvals. The Git guard stays on |
+| `DODD_LESSONS_STOP=0` | No reminder at the end, no facts, no checkpoint |
 | `DODD_LESSONS_SELFCHECK=1` | The agent checks its claims once at the end |
 | `DODD_GIT_GUARD=0`, `DODD_OUTWARD_GUARD=0` | No git guard; no scan of public text |
 | `DODD_PROTECTED_PATHS`, `DODD_PROTECTED_BRANCHES` | More folders; more branches as `owner/name:branch`. Separate with `;` |
