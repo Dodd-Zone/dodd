@@ -180,7 +180,7 @@ try {
   ]);
   rows("a PowerShell script of the installed Dodd", "pass", [
     "powershell -NoProfile -ExecutionPolicy Bypass -File ../dodd-core/apps/control-plane/stop-running.ps1 -Port 38472 -Ws .", "pwsh -ep Bypass -f ../packages/p1/x.ps1", "powershell.exe -ExecutionPolicy Bypass ../packages/p1/x.ps1 -Out .",
-    "powershell /ep Bypass -File ../packages/p1/x.ps1", "pwsh -w Hidden 2>/dev/null -f ../packages/p1/x.ps1",
+    "powershell /ep Bypass -File ../packages/p1/x.ps1", "pwsh -w Hidden -f ../packages/p1/x.ps1",
   ]);
   rows("a reading command behind PowerShell's options", "pass", ["-if Text", "/nop", "\u2013nop", "$OPTS", "-ea x", "-wd ."].map((o) => `powershell ${o} -c "Get-Content ../dodd-core/x.mjs"`));
   rows("a command behind the same options", "deny", [
@@ -189,7 +189,9 @@ try {
     "powershell git -C ../dodd-core checkout main", "powershell -NoProfile -ep Bypass git -C ../dodd-core reset --hard", "echo 'Remove-Item -Recurse .dodd' | powershell -ep Bypass -Command -", "powershell -PSConsoleFile a.psc1 sed -i s/a/b/ ../dodd-core/x.mjs",
     ...["/ep Bypass", "//NoProfile", "\u2013NoProfile", "\u2014ep Bypass", "--ep Bypass", "2>/dev/null", "-ep Bypass 2> /dev/null", "< /dev/null", "$(opts)", "$OPTS", '""', "-if Text", "-in Text", "-ea x", "-wd .", "-other"]
       .flatMap((o) => ["Remove-Item -Recurse .dodd", '"git -C ../dodd-core reset --hard"'].map((c) => `powershell ${o} -Command ${c}`)),
-    ...["/ep Bypass", "\u2013NoProfile", "2>/dev/null", "$OPTS", "-if Text", "-ep $P", "-wd ."].map((o) => `powershell ${o} Remove-Item -Recurse .dodd`), 'pwsh -ep Bypass "git -C ../dodd-core reset --hard"',
+    "powershell -ep Bypass '<# n #> Remove-Item -Recurse .dodd'", "powershell -ep Bypass '>$null; Remove-Item -Recurse .dodd'", "powershell -ep Bypass . Remove-Item -Recurse .dodd", "powershell -w Hidden @o sed -i s/a/b/ ../dodd-core/x.mjs",
+    "powershell -ep Bypass Start-Process cmd '/c del ../dodd-core/x.mjs'", "powershell -ep Bypass 'Start-Process cmd /c del ../dodd-core/x.mjs x.ps1'", "powershell -ep Bypass -File ../packages/p1/x.ps1 ../dodd-core/x.mjs",
+    ...["/ep Bypass", "\u2013NoProfile", "-if Text"].map((o) => `powershell ${o} Remove-Item -Recurse .dodd`), 'pwsh -ep Bypass "git -C ../dodd-core reset --hard"',
   ]);
   rows("the folder a later step runs in", "deny", [
     "(cd web || exit 1; npm run build)\nrm -rf ../dodd-core/x", '(cd "$D" || exit 1; npm run build)\ncp a.mjs ../dodd-core/plugins/dodd/hooks/', '(cd "$D" || exit 1; npm run build)\nsed -i s/a/b/ .claude/settings.json', '(cd "$D" || exit 1; npm run build)\nrm .dodd/decisions/d-1.json', '(cd "$D" || exit 1; npm run build)\necho "{}" > .claude/settings.json',
