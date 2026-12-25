@@ -1281,8 +1281,13 @@ node ops/scripts/release.mjs 0.22.0 --finish
 
 It fetches and refuses unless `origin/main`'s tip is a merge commit whose second
 parent is the `stage` commit `Release <version>`, with the same content (so `main`
-took nothing that is not on `stage`), `package.json` at that version, and CI on the
-merge passed. Then it tags the merge `v<version>` (annotated, the changelog
+took nothing that is not on `stage`), `package.json` at that version, and CI passed.
+CI on the merge tests that same content once more, so a run that is still going there
+is not waited for when all of this is true of the release commit: every `ci` run on it
+passed, one of them the release PR's, and its push to `stage` ran every command. The
+script then prints the address of the run on the merge: look at it when it ends. A run
+on the merge that has failed stops the release either way. Otherwise the script waits
+for the run on the merge. Then it tags the merge `v<version>` (annotated, the changelog
 section as its message), pushes the tag, removes this version's local release lock
 and writes `release.done` (a lock of another version is left alone), and makes the
 GitHub release: title
@@ -1321,7 +1326,7 @@ while that release has no files, unless you pass `--tag <previous release>`:
 The finish timing summary reports the CI wait on the merge commit and the
 publication phase, from tagging through the GitHub release, any configured
 snapshot publication, stage synchronization and the optional bundle. A finish
-dry run still waits for CI and marks publication skipped. Both summaries use
+dry run checks CI the same way and marks publication skipped. Both summaries use
 monotonic elapsed time, include the run outcome and total from the start of
 preconditions, and omit phases the run could not reach after an error.
 Compare runs with the same mode and scope, including any wait done in a

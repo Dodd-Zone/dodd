@@ -187,6 +187,25 @@ export function passedStageChecks({ repo, sha, commands, env }) {
 }
 
 /**
+ * Did CI already pass on the content that --finish is about to tag? The merge into
+ * main has the same content as the release commit (releaseMerge refuses it otherwise),
+ * so CI on the merge repeats what the release commit went through. True only when all
+ * ci runs on the release commit passed, one of them for the release PR (it has the
+ * jobs that run only for main, such as macOS), and its stage push ran every command.
+ */
+export function releaseCommitPassed({ repo, sha, commands, env, run = runGh }) {
+  const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event'], { env });
+  let runs;
+  try {
+    runs = r.status === 0 ? JSON.parse(r.stdout || '[]') : [];
+  } catch {
+    return false;
+  }
+  return ciState(runs) === 'passed' && runs.some((x) => x.name === 'ci' && x.event === 'pull_request') &&
+    passedStageChecks({ repo, sha, commands, env });
+}
+
+/**
  * One bounded attempt to confirm that a push of <sha> to <branch> (stage, or a
  * merge train's train/<n>) ran every command in passed ci.yml jobs. With
  * event 'merge_group', the same for the merge-queue run of <sha> (its branch is
