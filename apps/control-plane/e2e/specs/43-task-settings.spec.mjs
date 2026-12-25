@@ -385,6 +385,7 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Next"]);
   assert.deepEqual([await button(page, "Discard").count(), await button(page, "Discard mine").count()], [1, 0], "there is no other text to choose");
   await expectAccessible(page);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   put(FILE, SETTINGS);
   await readAgain(page);
   await button(page, "Save changes").waitFor();
@@ -398,6 +399,7 @@ flow("task-settings.locked", { server: "empty", kinds: ["desktop", "phone"] }, a
   await button(page, "Restore NOVA-71").press("Enter");
   await says(page, "This can't be saved until each project file can be used");
   assert.deepEqual([await button(page, "Save changes").count(), await names(page, "Status").nth(1).inputValue()], [0, "Soon"]);
+  await form(page).getByRole("button", { name: "Retry" }).first().waitFor(); // while the file is broken: the press below may not come to it
   fs.rmSync(path.join(ws, "content/projects/kite"), { recursive: true });
   await readAgain(page);
   await save(page);

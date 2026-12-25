@@ -422,6 +422,7 @@ flow("task.comment", desktop, async ({ page, go }) => {
   fs.mkdirSync(comments);
   await page.reload();
   await panel(page).getByText("They can't be read.").waitFor();
+  await button(page, "Retry").waitFor(); // while the file is broken: the press below may not come to it
   fs.rmdirSync(comments);
   fs.writeFileSync(comments, kept);
   // The page hears of the repaired file by itself, too, and may have read it: then Retry is gone already.

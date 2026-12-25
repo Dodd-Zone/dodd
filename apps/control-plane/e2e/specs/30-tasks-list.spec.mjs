@@ -694,6 +694,7 @@ flow("tasks.widths", desktop, async ({ page, go }) => {
 // The limit is for the list, not for the computer: a runner that has to share its processors draws everything late (1755 ms at best of
 // four, where 400 to 900 ms is usual). So the same page with its usual 61 tasks is timed first, and a machine that takes long over those
 // gets two and a half times that for 461. Up to 600 ms for the small list the limit is 1500 ms as before.
+// The price: a page that got slower at every length raises its own limit, as a slow machine does.
 flow("tasks.many", desktop, async ({ page, go, t }) => {
   let clean = () => {};
   try {

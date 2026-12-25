@@ -94,6 +94,10 @@ sessions homes point at fixture folders), runs the files in `e2e/specs/` with `n
 removes the workspaces. The build and serve harness is `ops/scripts/lib/dashboard-harness.mjs`,
 shared with the acceptance runner.
 
+The pages count days from dates that the fixtures wrote, so on Linux and macOS a run takes a time zone (`TZ`) in which the next
+day is at least four hours away and the date is that of UTC; with `--serve-only` the pages show that zone, too. A `TZ` that is already
+set stays. On Windows the zone of the computer applies.
+
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
