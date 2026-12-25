@@ -120,6 +120,10 @@ async function main() {
     assert.deepEqual(projects!.rows.slice(0, 2).map((p) => [p.key, p.name, p.open, p.overdue, p.dueToday, p.decisions, p.state]), [["ATLAS", "Payments platform", 4, 1, 1, 1, "Needs attention"], ["ORBIT", "Webhook delivery", 1, 1, 0, 0, "Needs attention"]]);
     assert.equal(projects!.rows.length, 6);
     assert.deepEqual([projects!.more, projects!.quiet, projects!.unsure], [0, 2, false], "NOVA has only a task of tomorrow");
+    // The list behind the link begins with the active ones.
+    for (const status of ["paused", "archived"]) put(`content/projects/${status}/project.yaml`, `version: 1\nkey: ${status.toUpperCase()}\nname: ${status}\nstatus: ${status}\n`);
+    assert.equal((await load()).projects!.quiet, 2, "a paused and an archived one don't count");
+    for (const status of ["paused", "archived"]) fs.rmSync(at(`content/projects/${status}`), { recursive: true });
   });
 
   await check("Coming up: tomorrow to the seventh day, tasks and steps, a step with a listed task only once", async () => {
@@ -153,13 +157,13 @@ async function main() {
 
   await check("Health: a weekly job's last run counts until it runs again, however old it is", async () => {
     let dots: string[] = [];
-    const weekly = async () => { const v = await load(); dots = [...v.health.jobs!.dots].sort(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href, ...(t.refused ? ["refused"] : [])])]; };
+    const weekly = async () => { const v = await load(); dots = [...v.health.jobs!.dots].sort(); return [v.failing.value, ...v.health.jobs!.trouble.filter((t) => t.job === "weekly").map((t) => [t.is, t.since, t.href, ...(t.refused ? ["refused"] : []), ...(t.now ? [t.now] : [])])]; };
     const look = ran("weekly", "success", 70, { degraded: true });
     assert.deepEqual(await weekly(), [1, ["check", false, `/system?job=weekly&run=${look}`]]);
     const failed = ran("weekly", "failed", 50), named = ["failed", false, `/system?job=weekly&run=${failed}`];
     assert.deepEqual(await weekly(), [2, named], "the number and Health say the same");
     const again = runs.startRun({ jobName: "weekly", trigger: "cron", startedAt: ago(0) });
-    assert.deepEqual(await weekly(), [1, named], "while it runs again the counts, as Jobs, don't call it failing; Health still names it");
+    assert.deepEqual(await weekly(), [1, [...named, "running"]], "while it runs again the counts, as Jobs, don't call it failing; Health still names it, and says so");
     assert.deepEqual(dots, ["failed", "failed", "ok"], "and its dot says the same");
     runs.finishRun(again, { status: "success" });
     assert.deepEqual(await weekly(), [1]);
@@ -349,13 +353,13 @@ async function main() {
     put(receipt, "{");
     const torn = await load();
     fs.rmSync(at(".dodd/knowledge-updates"), { recursive: true });
-    assert.deepEqual([open.waiting.partial, /removed/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
+    assert.deepEqual([open.waiting.partial, /without/.test(open.waiting.note), Object.values(open.missing).flat(), open.projects!.unsure], [false, false, [], false], "both can be declined");
     assert.equal(v.waiting.partial, true);
-    assert.match(v.waiting.note, / · 1 update of a removed project$/);
+    assert.match(v.waiting.note, / · 1 interrupted update without a project$/);
     assert.deepEqual([Object.values(v.missing).flat(), v.projects!.unsure], [[], false]);
-    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 update of a removed project$/, "it hides no fault");
+    assert.match(both.waiting.note, / · The feedback reports can't be read · 1 interrupted update without a project$/, "it hides no fault");
     assert.deepEqual([torn.missing.numbers!.map((m) => [m.name, m.reason]), torn.projects!.unsure], [[["Knowledge updates", "1 undecided knowledge update of a renamed or removed project can't be shown: its record is damaged."]], false]);
-    assert.doesNotMatch(torn.waiting.note, /removed/);
+    assert.doesNotMatch(torn.waiting.note, /without/);
     assert.deepEqual(parts(await load()), well);
   });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {

@@ -84,6 +84,8 @@ test("Overview", async () => {
     ["failing jobs that aren't known", { failing: failing(null) }, /unavailable: Jobs/],
     ["failing jobs known in part", { failing: failing(0, { partial: true }) }, /unavailable: Jobs/],
     ["a scheduler that is off", { health: { ...QUIET.health, jobs: { ...calm!, idle: "off" } } }, /stale: Jobs · 2 of 2 ok in 24h · scheduler is off/],
+    ["a job that failed and runs again", { health: { ...QUIET.health, jobs: { ...calm!, trouble: [{ ...weekly, now: "running" }] } } }, /stale: Jobs · 2 of 2 ok in 24h.*stale: Weekly report · failed, runs again now.*13 Dec 08:00/],
+    ["a job that failed and was switched off", { health: { ...QUIET.health, jobs: { ...calm!, trouble: [{ ...weekly, now: "off" }] } } }, /stale: Weekly report · failed, is switched off now/],
     ["paused jobs", { health: { ...QUIET.health, jobs: { ...calm!, idle: "paused" } } }, /stale: Jobs.*all jobs are paused/],
     ["a pack that can't be read", { health: { ...QUIET.health, packs: { ...packs!, partial: true } } }, /stale: Packs · 1 current, not all can be read/],
     ["only packs that can't be read", { health: { ...QUIET.health, packs: { names: [], behind: null, partial: true } } }, /unavailable: Packs/],
@@ -99,6 +101,11 @@ test("Overview", async () => {
   assert.match(draw({ projects: { rows: [], more: 0, quiet: 1, unsure: false } }).text("projects"), /No project needs attention.* 1 project\b/);
   assert.match(draw({ projects: { rows: [row], more: 2, quiet: 3, unsure: false } }).text("projects"), /and 2 more with work waiting, and 3 quieter projects/);
   assert.match(draw({ missing: { coming: [{ name: "Tasks", reason: "Damaged" }] } }).text("coming"), /Nothing is known to be due in the next 7 days/);
+
+  // In one column the rest waits behind a button, so a dated step after the 20th row can be reached.
+  const comes = (n: number) => draw({ coming: Array.from({ length: n }, (_, i) => ({ id: String(i), date: "2026-12-16", key: null, title: `Step ${i}`, owner: null, status: { is: "todo", label: "To do" }, href: "/roadmaps/plan" })) }).html;
+  assert.match(comes(23), /Step 22<[\s\S]*>Show 3 more</);
+  assert.doesNotMatch(comes(20), /Show \d+ more/);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });
