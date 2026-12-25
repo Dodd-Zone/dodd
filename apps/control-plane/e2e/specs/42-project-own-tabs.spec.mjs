@@ -1047,7 +1047,9 @@ flow("own.reload-while-reading", desktop, async ({ page, go }) => {
   put(REPORT, report("Payments audit, read by itself"));
   await asked;
   await page.waitForTimeout(500); // the reading is on its way
+  assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0, "a reading of the page's own makes nothing busy");
   await page.locator(".dodd-project-document button", { hasText: "Reload" }).evaluate((e) => e.click());
+  await page.getByRole("button", { name: "Reloading…" }).waitFor();
   release();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payments audit, read by itself"));
 });

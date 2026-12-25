@@ -130,7 +130,16 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
     anew();
     return true;
   };
+  /** Reload or Retry was pressed and its reading is on the way. Only then they are busy: a busy button refuses the press, and the page also reads by itself. */
+  const [pressed, setPressed] = useState(false);
+  const [wasReading, setWasReading] = useState(refreshing);
+  if (wasReading !== refreshing) {
+    setWasReading(refreshing);
+    if (!refreshing) setPressed(false);
+  }
+  const busy = pressed && refreshing;
   const again = () => {
+    setPressed(true);
     if (lost) return refresh(); // what is open stays; once the file is back, a newer version is announced like any other
     refused.current = null; // the next reading must not start one more over the frame that starts now
     second.current = renewed.current = "";
@@ -165,11 +174,10 @@ export function ProjectDocument<T extends object>({ version, read, fileOf, about
       <div ref={root} tabIndex={-1} className="dodd-project-document dodd-focus" style={room ? { minHeight: room } : undefined}>
         <div data-part="about">
           <div data-part="words">{about?.(said)}</div>
-          {/* Busy for a Reload that was pressed, not while the page reads by itself: a busy button would refuse the press, and only a press gives a new frame. */}
-          <Button variant="secondary" icon="refresh" busy={refreshing && shown.asked !== null} busyLabel="Reloading…" onClick={again}>Reload</Button>
+          <Button variant="secondary" icon="refresh" busy={busy} busyLabel="Reloading…" onClick={again}>Reload</Button>
         </div>
         {newer && !lost ? <div data-part="newer"><InlineAlert tone="info" text="This report has a newer version." action={<Button variant="secondary" onClick={show}>Show it</Button>} /></div> : null}
-        <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={refreshing} focusAfter={root} />
+        <Frame key={`${shown.version}:${shown.tries}`} {...document} file={fileOf?.(said)} version={shown.version} folds={folds} onRetry={again} onDrawn={drawn} onRefused={() => { refused.current = { read, version }; changed(); }} onRevoked={changed} onDead={renew} asking={asking} retrying={busy} focusAfter={root} />
       </div>
     </>
   );
