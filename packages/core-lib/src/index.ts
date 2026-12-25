@@ -6,7 +6,6 @@ export { isVolumeFolder, isAccessDenied } from "./volume-folders.mjs";
 export { resolveWorkspace } from "./workspace.ts";
 export { stateDirOf, configFileOf, manifestFileOf } from "./legacy-names.ts";
 export type { WorkspacePaths } from "./workspace.ts";
-export { loadEnv, requireEnv } from "./env.ts";
 export { writeFileAtomic } from "./fs-atomic.ts";
 export { compareVersions, coreVersion, satisfiesRange } from "./version.mjs";
 export { openDb } from "./db.ts";
