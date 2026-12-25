@@ -127,6 +127,13 @@ releaseLock(lockPath);
 // alive PID but older than the backstop -> stale -> cleared (guards PID reuse)
 writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: "2000-01-01T00:00:00.000Z", label: "old" }), "utf8");
 check("clearStaleLock removes an alive-but-too-old lock", clearStaleLock(lockPath)?.label === "old" && readLock(lockPath) === null);
+// a living holder that said it may take longer than the backstop keeps the lock for that time, and no longer
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo(61), label: "long", limitMs: 100 * 60_000 }), "utf8");
+check("a job with a longer limit still holds the lock after 61 minutes", isHeld(lockPath) && acquireLock(lockPath, "second") === false && clearStaleLock(lockPath) === null && readLock(lockPath)?.label === "long");
+writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: minutesAgo(101), label: "long", limitMs: 100 * 60_000 }), "utf8");
+check("...and loses it once its own limit is over", acquireLock(lockPath, "second") === true && readLock(lockPath)?.label === "second");
+releaseLock(lockPath);
 rmSync(lockDir, { recursive: true, force: true });
 
 // --- 3. result interpretation: the false-success guard ---

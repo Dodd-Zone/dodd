@@ -123,6 +123,10 @@ made-up jobs from really running, and some of them would ask Claude. A scenario 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
 
+**In the merge queue a failed spec file gets a second try,** alone, after all others, when at most three failed. The change was green in
+its own run already, and one test that fails by chance would put it out of the queue and start the runs behind it again. A file that
+passes then leaves a warning on the run with its name: repair it, it fails by chance. In a pull request and on your machine red stays red.
+
 **On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
 file, and keeps the pictures they take for 7 days:
 

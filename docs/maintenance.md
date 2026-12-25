@@ -85,7 +85,8 @@ node <core>/ops/scripts/move-workspace.mjs --move "<old>=<new>" [--move …] --a
 
 Close Claude Code, its desktop app, Codex and the dashboard first, and run it from a terminal outside those folders. It moves the folders and corrects every
 record: sessions, settings, launchers, packages, Git worktrees. It backs up each file it edits and prints the `--rollback` command. `--junction "<old>"`
-leaves a link at the old path. In the desktop app, open the new folder with the folder picker, not from the recent list.
+leaves a link at the old path. `--rollback` refuses while one of these programs runs. A file that changed since the move is kept beside it as
+`<name>.changed-since-move-<time>`. If something that was moved is gone, nothing changes and its place is named: put it there again, or make an empty one. In the desktop app, open the new folder with the folder picker, not from the recent list.
 
 **Into the org layout:** to bring a workspace, a core and packs from different places under one folder, list each one in a single run:
 `--move "<old core>=<org>/dodd-core" --move "<old workspace>=<org>/dodd"`.
