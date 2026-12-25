@@ -639,7 +639,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   function resolveForWrite(project: string, signals: Omit<ProjectSignals, "project">) {
     if (signals.localPath === undefined && signals.linkedProjects === undefined) return project;
-    const s = snapshot();
+    const s = snapshot(false); // no signal is matched against a source
     const result = resolveSignals(s, { ...signals, project }, undefined, true);
     if (result.status !== "resolved") {
       const { note, details } = leftOut(s);
@@ -1029,18 +1029,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const global = isGlobal(source) ? { exceptProjects: source.exceptProjects ?? [] } : undefined;
     return { p, source, projects: reachOf(s, source), global, text: loaded.text, hash: loaded.descriptor.provenance.digest, file: checkedPath(root, `content/${source.path}`) };
   }
+  /** A read without a snapshot builds one, and adds the discovery only once its record is read: every step of the read,
+   *  each of its files too, is judged from that one. Each file itself is still read every time (editable). */
   function proposalFor(project: string, id: string, snap?: Snapshot, write = true) {
-    const p = resolveIn(snap ?? snapshot(), project);
+    const s = snap ?? snapshot(false), p = resolveIn(s, project);
     try {
       const file = stateFile(id, ".json");
       const record = Proposal.parse(JSON.parse(textOf(readBounded(file, 14 * MAX_SOURCE_BYTES).bytes)));
       if (record.project !== p.key || record.id !== id || digest(Buffer.from(record.before)) !== record.baseDigest || digest(Buffer.from(record.after)) !== record.nextDigest) throw new Error("invalid proposal");
       // A discovered source's ID can change (a new folder takes its name); the
       // path recorded in the proposal is what stays fixed, so resolve by it.
-      const now = snap ?? snapshot();
-      checkEvidence(now, record, write);
-      const samePath = now.sources.find((item) => item.path === record.path && visible(p, item));
-      const current = editable(p.key, samePath?.id ?? record.sourceId, snap);
+      if (!snap) addFrontmatter(s);
+      checkEvidence(s, record, write);
+      const samePath = s.sources.find((item) => item.path === record.path && visible(p, item));
+      const current = editable(p.key, samePath?.id ?? record.sourceId, s);
       if (current.source.path !== record.path) throw new Error("source remapped");
       return { record, current };
     } catch (error) {
@@ -1049,16 +1051,16 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     }
   }
   function relatedProposalFor(project: string, id: string, snap?: Snapshot, write = true) {
-    const p = resolveIn(snap ?? snapshot(), project);
+    const s = snap ?? snapshot(false), p = resolveIn(s, project);
     try {
       const file = stateFile(id, ".json");
       const record = RelatedProposal.parse(JSON.parse(textOf(readBounded(file, RELATED_RECORD_BYTES).bytes)));
       if (record.project !== p.key || record.id !== id || revisionSetDigest(record.files) !== record.revisionSetDigest) throw new Error("invalid related proposal");
-      const nowSnapshot = snap ?? snapshot();
-      checkEvidence(nowSnapshot, { ...record, sourceId: record.files[0].sourceId, path: record.files[0].path, before: record.files[0].before, after: record.files[0].after, baseDigest: record.files[0].baseDigest, nextDigest: record.files[0].nextDigest } as z.infer<typeof Proposal>, write);
+      if (!snap) addFrontmatter(s);
+      checkEvidence(s, { ...record, sourceId: record.files[0].sourceId, path: record.files[0].path, before: record.files[0].before, after: record.files[0].after, baseDigest: record.files[0].baseDigest, nextDigest: record.files[0].nextDigest } as z.infer<typeof Proposal>, write);
       const current = record.files.map((entry) => {
-        const source = nowSnapshot.sources.find((item) => item.path === entry.path && visible(p, item));
-        const editableFile = editable(p.key, source?.id ?? entry.sourceId, snap);
+        const source = s.sources.find((item) => item.path === entry.path && visible(p, item));
+        const editableFile = editable(p.key, source?.id ?? entry.sourceId, s);
         if (editableFile.source.path !== entry.path) throw new Error("source remapped");
         if (digest(Buffer.from(entry.before)) !== entry.baseDigest || digest(Buffer.from(entry.after)) !== entry.nextDigest) throw new Error("invalid file digest");
         return { entry, current: editableFile };
@@ -1254,10 +1256,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (!Array.isArray(args.files) || args.files.length < 2 || args.files.length > 20 || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A related update needs two to twenty files and a reason of at most 2000 characters.");
     const project = resolveForWrite(args.project, args);
     const seen = new Set<string>();
+    let one: Snapshot | undefined; // one for the whole set
     const files = args.files.map((item) => {
       if (!item || typeof item.sourceId !== "string" || !/^[a-f0-9]{64}$/i.test(item.expectedDigest) || typeof item.text !== "string") throw new ProjectContextError("input_invalid", "Each related file needs a source, expected digest and replacement text.");
       if (Buffer.byteLength(item.text) > MAX_SOURCE_BYTES || item.text.includes("\0") || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(item.text)) throw new ProjectContextError("input_invalid", "Each related replacement must be valid UTF-8 and at most 1 MiB.");
-      const current = editable(project, item.sourceId);
+      const current = editable(project, item.sourceId, (one ??= snapshot()));
       if (current.hash !== item.expectedDigest) throw new ProjectContextError("update_conflict", "A related source changed; read all files again before proposing the set.");
       if (seen.has(current.source.path)) throw new ProjectContextError("input_invalid", "A related update cannot list the same path twice.");
       seen.add(current.source.path);
@@ -1539,8 +1542,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const mode = fs.statSync(current.file).mode;
       // Recheck immediately before replacement. Cooperating service writers are
       // serialized; unrelated editors do not participate in this lock protocol.
-      checkEvidence(snapshot(), record);
-      if (editable(resolveForWrite(args.project, args), current.source.id).hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed before replacement. Nothing was overwritten.");
+      const last = snapshot();
+      checkEvidence(last, record);
+      if (editable(resolveForWrite(args.project, args), current.source.id, last).hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed before replacement. Nothing was overwritten.");
       writeFileAtomic(current.file, record.after, "utf8", mode);
       const appliedAt = now().toISOString();
       writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
