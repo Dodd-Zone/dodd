@@ -175,7 +175,11 @@ check('prepareVersion: a detached worktree at v1.1.0', fs.readFileSync(path.join
 check('prepareVersion reuses a finished folder', prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }) === d110 && installs.length === 1);
 let other = null;
 try { prepareVersion(V, repo, '1.1.0', { revision: '0'.repeat(40) }); } catch (e) { other = e; }
-check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --yes/.test(other.message) && /run the update again/.test(other.message), other?.message);
+check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --ws <workspace> --yes/.test(other.message) && /is deleted/.test(other.message) && /run the update again/.test(other.message), other?.message);
+fs.rmSync(d110, { recursive: true, force: true });
+let again = null;
+try { again = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }); } catch (e) { again = e.message; }
+check('prepareVersion makes a folder again that was deleted by hand, as the hint after a rollback says', again === d110, again);
 const smokeStart = Date.now();
 const smoke = smokeMcp(d110, WS, { timeoutMs: 30000 });
 const smokeMs = Date.now() - smokeStart;
@@ -353,7 +357,7 @@ fs.writeFileSync(coreIndex, indexBytes);
   fs.rmSync(cliLock);
   const build = { ...rc, assets: { ...rc.assets, tarball: { ...rc.assets.tarball, sha256: '0'.repeat(64) } } };
   e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: build }));
-  check('artifact install: another build of the same version says how to go on', e?.code === 'exists' && /gc --yes/.test(e.message) && /run the update again/.test(e.message), e?.message);
+  check('artifact install: another build of the same version says how to go on', e?.code === 'exists' && /gc --ws <workspace> --yes/.test(e.message) && /run the update again/.test(e.message), e?.message);
   e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
   check('artifact install: a release whose commit is not the planned one is refused', e?.code === 'plan-changed', e?.message);
 

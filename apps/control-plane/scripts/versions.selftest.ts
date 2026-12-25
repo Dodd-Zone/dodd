@@ -482,3 +482,9 @@ test("a release that the check names and the tags here don't have leaves no \"Up
   assert.deepEqual([row.state.label, row.unchecked, row.newest], ["Not known", "old", "0.66.0"]);
   assert.ok(row.reasons[0] === "The last release check found 0.66.0, which is not among the tags here", row.reasons[0]);
 });
+
+test("after an update the page says which of Codex's settings no longer fit", () => {
+  const after = (over: object) => installAlerts(install({ lastUpdate: { state: "updated", at: ago(1), what: [], ...over } as InstallStatus["lastUpdate"] })).filter((a) => a.key === "codex");
+  assert.deepEqual(after({ codex: ["MCP server: url is unset"] }).map((a) => a.sources), [[{ name: "Codex", reason: "MCP server: url is unset" }]]);
+  assert.deepEqual(after({}), []);
+});

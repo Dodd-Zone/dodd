@@ -2,7 +2,8 @@
 // Private backup and restore of a workspace's .dodd/ state folder
 // (packages/core-lib/src/state-backup.mjs). Stop the dashboard, the supervisor and
 // scheduled jobs first: databases use SQLite's online backup, but other files are
-// copied one at a time, and this command does not detect running writers.
+// copied one at a time. A running scheduler or dashboard is warned about, and the
+// command goes on all the same: it does not see every writer.
 //
 //   node ops/scripts/state-backup.mjs status  [--ws <workspace>] [--json]
 //   node ops/scripts/state-backup.mjs plan    [--ws <workspace>] [--json] [--required-only]

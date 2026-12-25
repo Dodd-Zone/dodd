@@ -202,7 +202,7 @@ export function liveLeases(root, { isAlive = alive, pruneDead = true } = {}) {
 // ------------------------------------------------------------------ install and remove
 
 /** What to do about a release folder that is not the one to install. gc keeps every folder that is in use. */
-export const REDO_HINT = 'run node ops/scripts/versions.mjs gc to see which release folders nothing uses, gc --yes to remove them, then run the update again (a folder gc keeps is in use: leave it)';
+export const REDO_HINT = 'run node ops/scripts/versions.mjs gc --ws <workspace> to see which release folders nothing uses, gc --ws <workspace> --yes to remove them (any change made in them is deleted), then run the update again. A folder that gc keeps is in use: leave it. One that it keeps only as "previous (rollback)" you can delete yourself, if no program runs from it';
 
 /**
  * Create versions/<name>@<version> as a detached worktree of the repo's bare store at
@@ -228,6 +228,8 @@ export function prepareVersion(root, repo, version, { install = () => {}, log = 
     if (named && [named.current, named.previous].includes(version)) throw coded('exists', `${dir} is ${repo.name}'s ${named.current === version ? 'current' : 'previous'} release, but has no finished install: leaving it alone`);
     removeVersionDir(repo.store, dir);
   }
+  // A folder that was deleted by hand is still noted in the store, and git would refuse to make it again.
+  git(['--git-dir', repo.store, 'worktree', 'prune']);
   git(['--git-dir', repo.store, 'worktree', 'add', '--detach', dir, revision ?? `v${version}`]);
   log(`${path.basename(dir)}: checked out v${version}`);
   install(dir);

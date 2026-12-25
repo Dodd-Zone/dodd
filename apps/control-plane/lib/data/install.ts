@@ -150,6 +150,8 @@ export interface UpdateStatus {
   what?: string[];
   error?: string;
   blockers?: string[];
+  /** After an update: what of Codex's settings no longer fits the installed core, as doctor says it. */
+  codex?: string[];
   /** The attempt id (a CLI receipt's parentAttempt points at it). */
   attempt?: string;
   startedAt?: string;

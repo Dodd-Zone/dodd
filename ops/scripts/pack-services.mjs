@@ -535,6 +535,8 @@ function supervisedResults(ws, services) {
   return services.map((s) => {
     const state = roles ? (roles[`pack-${s.id}`]?.state ?? "no role") : "unknown";
     if (["starting", "ready", "backoff"].includes(state)) return { id: s.id, action: "supervised", state };
+    // The supervisor starts the pack services one after another: right after an update one can still wait its turn.
+    if (state === "idle") return { id: s.id, action: "not-started-yet", state, todo: "the supervisor has not started it yet: it starts the pack services one after another" };
     return { id: s.id, action: "not-running", state, todo: "the supervisor does not run it: restart Dodd (dodd start --restart), then look at .dodd/logs" };
   });
 }

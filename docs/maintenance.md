@@ -426,7 +426,8 @@ node ops/scripts/state-backup.mjs abandon-restore --ws <workspace>   # give up a
   mistyped path creates nothing.
 - **Stop writers first.** Stop the dashboard, the supervisor and scheduled jobs
   before a backup or a restore. Other files are copied one at a time, and the
-  command does not detect running writers.
+  command warns when it sees that Dodd runs for the workspace, and goes on all
+  the same: it can't see every writer, so stopping first stays the advice.
 - **What a backup carries:** every file whose layout rule is `required` or
   `optional` (`--required-only` drops the optional logs and before-images), every
   `packs/<id>/` folder, and every path the map does not know, listed as unknown so

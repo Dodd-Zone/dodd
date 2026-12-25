@@ -163,6 +163,20 @@ test("the newest run of the release check is part of the state, in the list and 
   fs.rmSync(path.join(ws, ".dodd", "cache", "updates", "release-check.json"));
 });
 
+test("a pack whose .git can't be read is not said to be no release checkout", async () => {
+  const git = path.join(ws, "packs", "fx-plain", ".git");
+  put("packs/fx-plain/package.json", '{ "name": "fx-plain", "version": "1.0.0" }\n');
+  assert.equal(fact(await loadVersion("fx-plain"), "Updates"), "Not by Dodd: its folder is not a release checkout");
+  fs.writeFileSync(git, "gitdir: nowhere\n");
+  try {
+    const record = await loadVersion("fx-plain");
+    assert.deepEqual([fact(record, "Code"), fact(record, "Updates")], ["Not known", "Not known"]);
+  } finally {
+    fs.rmSync(git);
+    fs.rmSync(path.join(ws, "packs", "fx-plain", "package.json"));
+  }
+});
+
 test("a pack behind a link is one row, and its address opens what it holds", async () => {
   const { rows } = await loadVersionsPage();
   assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);

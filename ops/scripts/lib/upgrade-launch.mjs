@@ -77,7 +77,7 @@ function targetView({ core, packs }) {
     let output = repo.destination;
     if (repo.install && fs.existsSync(path.join(output, 'node_modules', '.dodd-prepared'))) {
       if (git(output, ['rev-parse', '--verify', 'HEAD']) !== repo.revision ||
-          git(output, ['status', '--porcelain', '--untracked-files=no'])) {
+          git(output, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])) {
         throw new Error(`prepared release for ${repo.name} differs from the planned revision (${output}): ${REDO_HINT}`);
       }
     } else {

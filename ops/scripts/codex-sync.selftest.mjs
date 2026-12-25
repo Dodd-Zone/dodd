@@ -6,7 +6,7 @@
 // the last check proves its config.toml is untouched.
 //
 //   node ops/scripts/codex-sync.selftest.mjs
-import { codexMisfits } from './lib/codex-doctor-rows.mjs';
+import { codexMisfits, codexSaid, codexText } from './lib/codex-doctor-rows.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -430,6 +430,7 @@ const piece = (res, name) => res.pieces.find((p) => p.piece === name);
   const stale = report('info  codex: 0.170.0', 'WARN  MCP server: url is unset: node codex-sync.mjs', 'info  hooks: the Dodd hooks in hooks.json are out of date: node codex-sync.mjs, then run /hooks', 'ok    AGENTS.md: current');
   const rows = codexMisfits(stale);
   check('an update names the Codex settings that no longer fit, and only those', rows.length === 2 && rows[0].startsWith('MCP server: url is unset') && rows[1].startsWith('hooks: '), rows);
+  check('the updater reads the rows again from what the upgrade says', codexSaid(`Upgraded\r\n${codexText(rows)}\nTransaction t1 verified: start the dashboard.\n`).join('|') === rows.join('|') && codexSaid('Upgraded').length === 0, codexSaid(codexText(rows)));
   check('settings that fit say nothing', codexMisfits(report('ok    MCP server: registered', 'info  attach: not attached')).length === 0);
   check('a Codex without Dodd registered is left alone', codexMisfits(report('info  MCP server: dodd is not registered in Codex: run', 'info  hooks: the Dodd hooks in h are out of date: run')).length === 0);
 }

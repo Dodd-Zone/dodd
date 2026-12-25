@@ -83,7 +83,7 @@ import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids } from './lib/dashboard-ownership.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
-import { codexMisfits } from './lib/codex-doctor-rows.mjs';
+import { codexMisfits, codexText } from './lib/codex-doctor-rows.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -256,7 +256,7 @@ async function migrateWith(toCore, txnId, coreMoved) {
 let codexRows = [];
 /** Said last, so it is not lost in the middle of doctor's table. */
 function sayCodex() {
-  if (codexRows.length) say(`\nCodex's settings no longer fit this version:\n${codexRows.map((r) => `- ${r}`).join('\n')}`);
+  if (codexRows.length) say(codexText(codexRows));
 }
 function doctorWith(toCore) {
   say('\nChecking the install (doctor.mjs):');

@@ -418,6 +418,7 @@ function outcome(r) {
   const now = real(CORE);
   if (r.state === 'updated') out.push(`  core folder: ${now}${now !== FROM ? ` (was ${FROM})` : ''}`);
   if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
+  if (r.state === 'updated' && r.codex) out.push('  Codex\'s settings no longer fit this version:', ...r.codex.map((row) => `  - ${row}`));
   out.push(`  log: ${logFile}`);
   if (restartLog) out.push(`  dashboard output: ${restartLog}`);
   if (r.state === 'updated') {
@@ -564,7 +565,12 @@ try {
     // The switch, the migrations (V3) and the new core's check (V2); a failure has rolled back when it exits.
     const up = phase(['--phase', 'commit', '--txn', txn, '--yes', ...(flag('--stop-mcp') ? ['--stop-mcp'] : [])]);
     log(up.output.trim());
-    if (up.status === 0) committed = true;
+    if (up.status === 0) {
+      committed = true;
+      // The log alone would have them: they go with the result, to the closing lines and to the dashboard.
+      const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
+      if (said?.length) result = { ...result, codex: said };
+    }
     else result = { state: failedState(up.output), what, error: upgradeError(up.output) };
   }
 } catch (e) {

@@ -315,6 +315,8 @@ setTimeout(() => {}, 60_000);
     check("startServices under a supervisor: a service without a role is not called supervised, with what to do", missing.every((r) => r.action === "not-running" && r.state === "no role" && /restart Dodd/.test(r.todo)), missing);
     const refused = under(Object.fromEntries(declared.map((id) => [`pack-${id}`, { state: "refused" }])));
     check("startServices under a supervisor: a refused role is not called supervised", refused.every((r) => r.action === "not-running" && r.state === "refused"), refused);
+    const idle = under(Object.fromEntries(declared.map((id) => [`pack-${id}`, { state: "idle" }])));
+    check("startServices under a supervisor: a role that waits its turn is not called one that the supervisor does not run", idle.every((r) => r.action === "not-started-yet" && !/restart/.test(r.todo)), idle);
     fs.rmSync(run, { recursive: true, force: true });
   }
 
