@@ -104,6 +104,7 @@ export const ROUTES: readonly string[] = [
   "roadmaps/events",
   "roadmaps/pr-status",
   "rounds/dismiss",
+  "rounds/document",
   "rounds/draft",
   "rounds/events",
   "rounds/record",

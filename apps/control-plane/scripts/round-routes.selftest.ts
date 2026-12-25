@@ -106,6 +106,28 @@ async function main() {
   assert.equal((await loadRound("round:R-nothing0")).missing, true);
   for (const bad of ["../../x", "R-..", "Q-port00"]) assert.equal((await loadRound(bad)).missing, true, bad);
 
+  // ---- the document beside a question: only what is under content/, by its real path
+  const { loadRoundDocument } = await import("../lib/pages/round-document");
+  const at = (rel: string, text: string) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  at("content/missions/x/costs.md", "# Costs\n\nFive a month.");
+  at("content/reports/costs.md", "# Reports\n\nTen a month.");
+  at("content/docs/setup.md", "# Mine\n\nWritten by the owner.");
+  const outside = at("outside/secret.md", "# Outside\n\nNot for this page.");
+  const shelf = await loadRoundDocument("missions/x/costs.md"), beside = await loadRoundDocument("reports/costs.md");
+  assert.ok(/Five a month/.test(String(shelf.html)) && shelf.inLibrary, JSON.stringify(shelf.error));
+  assert.ok(/Ten a month/.test(String(beside.html)) && !beside.inLibrary, "one that the Library doesn't have is there, without a link to it");
+  assert.match(String((await loadRoundDocument("docs/setup.md")).html), /Written by the owner/, "never Dodd's own docs of the same name");
+  for (const none of ["CLAUDE.md", "README.md", "docs/architecture.md", "missions/x", "missions/none.md", "missions/../reports/costs.md", "../outside/secret.md", "reports/costs.txt", ""]) assert.equal((await loadRoundDocument(none)).missing, true, none);
+  const codeRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+  // Folders are linked: Windows lets everybody do that.
+  fs.symlinkSync(path.dirname(outside), path.join(ws, "content", "reports", "away"), "junction");
+  fs.symlinkSync(path.join(codeRoot, "docs"), path.join(ws, "content", "missions", "code"), "junction");
+  for (const out of ["reports/away/secret.md", "missions/code/setup.md"]) {
+    const view = await loadRoundDocument(out);
+    assert.ok(view.error && !("html" in view && view.html) && /leads out of the folder content/.test(view.error.reason), `${out}: ${JSON.stringify(view)}`);
+    assert.ok(!view.error.reason.includes(ws), "without a path of this computer");
+  }
+
   // ---- dismissed
   assert.equal((await post("dismiss", { id })).status, 400, "without the page's yes");
   const gone = await post("dismiss", { id, confirmed: true });
