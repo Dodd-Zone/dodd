@@ -46,6 +46,37 @@ try {
   check("reconciled run is now 'failed'", store.getRun(r3)?.status === "failed");
   check("FAILED run is NOT handled (will re-run)", store.isHandledForPeriod("demo2", "2026-06-10T00:00:00Z") === false);
 
+  // --- a failed slot is tried once more, at the next start, and not at every start ---
+  const slot = "2026-06-10T09:00:00.000Z";
+  const failed = (jobName: string, trigger: "cron" | "catchup", error: string) =>
+    store.finishRun(store.startRun({ jobName, trigger, scheduledAt: slot }), { status: "failed", error });
+  failed("fails", "cron", "exit 1");
+  check("a slot that failed once is tried again", store.isHandledForPeriod("fails", slot) === false);
+  store.recordBusyRefusal({ jobName: "fails", trigger: "catchup", scheduledAt: slot });
+  store.finishRun(store.startRun({ jobName: "fails", trigger: "manual" }), { status: "failed", error: "exit 1" });
+  check("a try that found the lock busy, and Run now, are not the second try", store.isHandledForPeriod("fails", slot) === false);
+  failed("fails", "catchup", "exit 1");
+  check("a slot that failed twice is done", store.isHandledForPeriod("fails", slot) === true);
+  for (const trigger of ["cron", "catchup"] as const) failed("unset", trigger, "refused: a value is missing");
+  check("two refusals for a missing value leave the slot open: nothing was started", store.isHandledForPeriod("unset", slot) === false);
+  check("the job's next slot is open", store.isHandledForPeriod("fails", "2026-06-11T09:00:00.000Z") === false);
+
+  // --- a finished run is on the disk before the next step: after a power cut it isn't run again ---
+  const connections = new Set<Database.Database>();
+  const { pragma } = Database.prototype;
+  Database.prototype.pragma = function (this: Database.Database, ...args: Parameters<typeof pragma>) {
+    connections.add(this);
+    return pragma.apply(this, args);
+  };
+  try {
+    openRunStore(join(dir, "flushed.db"));
+  } finally {
+    Database.prototype.pragma = pragma;
+  }
+  const [opened] = connections;
+  check("each commit of the run history is flushed to the disk (synchronous = FULL)", opened?.pragma("synchronous", { simple: true }) === 2);
+  opened?.close();
+
   // --- enabled precedence: config default vs runtime override ---
   check("enabled falls back to config default when no override", store.isEnabled("demo", true) === true);
   store.setEnabled("demo", false);

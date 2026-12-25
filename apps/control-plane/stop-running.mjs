@@ -2,6 +2,7 @@
 // Stock launcher stop, shared by POSIX and the Windows PowerShell entry point.
 // Exit 0: free; 2: ownership unavailable/changed, left alone; 3: still occupied.
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,12 @@ const PORT = Number(opt('--port', 38472));
 const WS = opt('--ws', process.env.DODD_HOME || '');
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const answers = () => new Promise((resolve) => {
+  const socket = net.connect(PORT, '127.0.0.1');
+  const end = (yes) => { socket.destroy(); resolve(yes); };
+  socket.setTimeout(1000, () => end(false));
+  socket.once('connect', () => end(true)).once('error', () => end(false));
+});
 
 // The desktop extensions the dashboard started (the module's stopEntry, as an update runs it), so
 // none is left watching a dead port; the launcher does the same when its stop is cooperative.
@@ -46,6 +53,11 @@ async function main() {
   // Extensions are stopped only when this call freed a port that was serving: a stop of a
   // port nothing listened on is a no-op, even with a live dashboard of the workspace elsewhere.
   const wasServing = listenerPids(PORT).length > 0;
+  // Something answers that this system does not list (a redirected port, the Windows side of WSL): not a free port.
+  if (!wasServing && process.platform !== 'win32' && await answers() && !listenerPids(PORT).length) {
+    console.error(`Port ${PORT} answers, but its listener can't be seen from here (another container, or the host). Left alone; stop it where it runs.`);
+    return 2;
+  }
   // Cooperative supervisor stop remains first: jobs finish their graceful stop.
   if (WS && (wasServing || fs.existsSync(path.join(WS, '.dodd', 'run', 'status.json')) || fs.existsSync(path.join(WS, '.dodd', 'run', 'control-token')))) {
     try {
