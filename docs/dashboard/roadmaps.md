@@ -4,7 +4,9 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 (`components/page/`). Its search, status (Active first) and project are in the address (`q`,
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
-and the status. The project's column and filter appear once a roadmap has a project. The list
+and the status. An active roadmap where nothing has changed for more than 14 days, by the `updated` dates of its own file, of its
+streams and of the tasks of its steps, says "No change since" and that day, here and in the head of its page. While one of them
+can't be read, it isn't said. The project's column and filter appear once a roadmap has a project. The list
 reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read, first with what to do, then what is wrong: "Correct the file, then retry." with the line for a damaged one, "Check the file, then retry." for one that is missing or can't be opened.
 
 What waits on you is not on the list: a roadmap's own page
