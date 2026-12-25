@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { scopeHref } from "@dodd/tasks/selectors";
 import { ProjectsList } from "@/components/projects/ProjectsList";
 import { PageHeading } from "@/components/ui/PageFrame";
-import { loadProjectsPage } from "@/lib/pages/projects";
+import { attentionWords, loadProjectsPage } from "@/lib/pages/projects";
 import { counted } from "@/lib/pages/words";
 import { pageMeta } from "@/lib/page-titles";
 
@@ -15,8 +15,7 @@ export const metadata = pageMeta("/projects");
 async function Counts() {
   const { counts: { projects, attention, attentionAtLeast, unfiled }, error } = await loadProjectsPage();
   if (error || projects === null) return null;
-  const n = attention ?? attentionAtLeast, more = attention === null ? "+" : "";
-  const all = `${counted(projects, "project")}${n ? ` · ${n}${more} ${n === 1 && !more ? "needs" : "need"} attention` : ""}`;
+  const all = [counted(projects, "project"), attentionWords({ attention, attentionAtLeast })].filter(Boolean).join(" · ");
   if (!unfiled) return all;
   return <><span data-part="wide">{all} · </span><Link href={scopeHref("open", { unfiled: true })}>{counted(unfiled, "task")} without a project</Link></>;
 }

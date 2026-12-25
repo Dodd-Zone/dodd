@@ -36,6 +36,8 @@ export interface JobConfigError {
   job: string;
   configPath: string;
   message: string;
+  /** Only one part of a module is refused, such as a job or a page: the module itself is loaded. */
+  part?: true;
 }
 
 export interface DiscoveryResult {

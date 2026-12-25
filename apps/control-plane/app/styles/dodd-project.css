@@ -109,6 +109,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-overview [data-part='worktrees'] .dodd-row [data-part='note'] { flex: 0 1 auto; }
 .dodd-project-overview [data-part='worktrees'] .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); text-align: start; }
 .dodd-project-overview [data-part='worktrees'] [data-part='used'] .dodd-status > [data-part='label'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+/* As tall as a finger, as the same link in the rows of the agents and the missions. All keep that height as room of their own: over the line
+   above, the row's title would have too little left. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-project-overview [data-part='used'] { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .dodd-project-overview .dodd-rows .dodd-row .dodd-working-now[href] { margin-block: 0; }
+}
 @container (max-width: 750px) {
   .dodd-project-overview [data-part='worktrees'] .dodd-row > [data-part='main'] { flex: 1 1 0; }
   .dodd-project-overview [data-part='worktrees'] .dodd-row > [data-part='meta'] { order: 1; flex-basis: 100%; }

@@ -722,9 +722,9 @@ async function main() {
     feedRows([feedRow("num", { title: 42, ...asks("Approve") }), feedRow("ok", asks("Approve"))]);
     await click("num");
     await click("ok");
-    assert.equal((kept("num").decision as { title: string }).title, "num");
+    assert.equal((kept("num").decision as { title: string }).title, "42");
     const listed = await inbound();
-    assert.deepEqual([listed.titles.sort(), listed.unread], [["Row ok", "num"], []]);
+    assert.deepEqual([listed.titles.sort(), listed.unread], [["42", "Row ok"], []]);
   }));
 
   await check("a damaged answer record is named, and its repair is seen at once", () => alone(async () => {
