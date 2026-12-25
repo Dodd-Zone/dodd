@@ -203,7 +203,7 @@ It checks:
   That binary is the only file allowed to differ, and only when this Node's ABI is not
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the
-  build's own ABI, is a changed file and fails. What the running dashboard writes into
+  build's own ABI or other than the one in the receipt, is a changed file and fails. What the running dashboard writes into
   the folder (`.next/cache/`, `.next/trace`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
   A file in `.next/server/route-cache/` passes only as a copy of a prerendered file the
