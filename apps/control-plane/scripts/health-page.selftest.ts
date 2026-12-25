@@ -6,6 +6,7 @@
 //   - opening the page and a check writes nothing, and no full path leaves the server.
 // Run: node --conditions=react-server --import tsx scripts/health-page.selftest.ts
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
 import os from "node:os";
@@ -145,6 +146,36 @@ async function main() {
     await broken(`${folder}: a file in its place`, ...replaced(rel), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
     if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`content/(${folder}|vault)\\b`));
   }
+
+  await check("another folder in the place of one is seen at once, also on a drive whose file numbers need all 64 bits", async () => {
+    const numbers = new Map<bigint, bigint>(), disk = fs as unknown as { statSync: (file: fs.PathLike, o?: { bigint?: boolean }) => { ino: bigint | number } | undefined }, real = disk.statSync;
+    disk.statSync = (file, o) => {
+      const stat = real(file, o);
+      if (!stat) return stat;
+      const ino = real(file, { ...o, bigint: true })!.ino as bigint;
+      if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
+      return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+    };
+    const [away, back] = moved("content/inbox");
+    // The watcher says nothing: it follows a folder that is moved.
+    const watched = fs as unknown as { watch: unknown }, watch = watched.watch;
+    closeContentWatchers();
+    watched.watch = () => Object.assign(new EventEmitter(), { close() {} });
+    try {
+      assert.deepEqual(said(await load()), sound);
+      away();
+      fs.mkdirSync(at("content/inbox"));
+      assert.equal(said(await load())["inbox-old"], undefined, "the empty folder's answer");
+    } finally {
+      disk.statSync = real;
+      fs.rmdirSync(at("content/inbox"));
+      back();
+      closeContentWatchers();
+      watched.watch = watch;
+    }
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
 
   // A folder whose names can be listed while its files can't be reached: no check that reads it says "all is well" or a whole number.
   if (RIGHTS) for (const [folder, , own] of FOLDERS) {

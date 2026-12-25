@@ -61,6 +61,34 @@ check("S2 corrupt states: not JSON, other schema, other workspace, unknown key, 
   ok(fs.readdirSync(path.dirname(stateFile(ws))).some((n) => n.startsWith("state.json.damaged-")), "damaged file kept");
 });
 
+check("S2b another file in the state's place while it is opened is refused, also on a drive whose file numbers need all 64 bits", () => {
+  const ws = workspace();
+  skill(ws, "claude", "alpha", richSkill(1));
+  baseline(ws);
+  const other = path.join(ws, "other.json");
+  fs.writeFileSync(other, stateBytes(ws), { mode: 0o600 });
+  const real = { lstatSync: fs.lstatSync, fstatSync: fs.fstatSync, openSync: fs.openSync }, numbers = new Map();
+  for (const name of ["lstatSync", "fstatSync"]) {
+    fs[name] = (target, o) => {
+      const s = real[name](target, o), ino = s && real[name](target, { bigint: true }).ino;
+      if (!s) return s;
+      if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
+      return Object.assign(s, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+    };
+  }
+  fs.openSync = (file, ...rest) => {
+    if (file === stateFile(ws) && fs.existsSync(other)) fs.renameSync(other, file);
+    return real.openSync(file, ...rest);
+  };
+  try {
+    eq(readActivation(ws).status, "corrupt", "the other file");
+    eq(readActivation(ws).status, "ok", "nothing changes while it is opened");
+  } finally {
+    Object.assign(fs, real);
+  }
+  ok(numbers.size > 1 && !fs.existsSync(other), "the file was swapped");
+});
+
 check("S2b the workspace key matches the grant store's formula", () => {
   const ws = workspace();
   const real = (p) => fs.realpathSync.native(p);
