@@ -83,7 +83,7 @@ carries an old version gets 409. Routes named `…/record` and `…/events` serv
 | `GET /reports`, `POST /reports/read`, `POST /bulk-read` | Reports; marks them read |
 | `GET`, `POST /inbox`; `GET`, `PATCH`, `DELETE /inbox/note` | Notes: list, capture `{text, source?}`, edit with `ifMtime`, delete |
 | `POST /inbox/triage`, `/inbox/archive`, `/inbox/restore` | Makes tasks of a note; puts it away; brings it back |
-| `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one |
+| `GET /inbound`, `POST /inbound/archive`, `POST /inbound/promote` | Items from outside; archives one; makes a task of one (only from the dashboard's own page) |
 | `GET`, `POST /tasks`; `GET`, `PATCH`, `DELETE /tasks/:id` | Tasks. PATCH with `ifUpdated`; `null` clears a field |
 | `GET`, `POST /tasks/:id/comments` | Comments |
 | `GET`, `PUT /tasks/settings` | Statuses, priorities, projects |
