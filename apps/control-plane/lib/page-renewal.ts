@@ -1,10 +1,11 @@
 // What a project's own page says about the script that makes it. Plain functions, no React.
 // Pinned by scripts/page-renewal.selftest.ts.
 
-import type { Every, PageRenewal } from "@dodd/project-context/page-renew";
+import type { PageRenewal } from "@dodd/project-context/page-renew";
 import { PROBLEM_WORD } from "@/lib/activation-view";
 
-export const EVERY: { value: Every; label: string }[] = [{ value: "refresh", label: "Only on refresh" }, { value: "never", label: "Never" }];
+/** The first is a number of minutes in machine.yaml. */
+export const EVERY: { value: "minutes" | "refresh" | "never"; label: string }[] = [{ value: "minutes", label: "Every … minutes" }, { value: "refresh", label: "Only on refresh" }, { value: "never", label: "Never" }];
 
 /** Whether Refresh can do anything. */
 export const mayRenew = ({ approval, every }: PageRenewal) => approval === "ok" && every !== "never";

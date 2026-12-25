@@ -38,6 +38,7 @@ export function Renewal({ projectKey, renewal, onRenewed }: { projectKey: string
       <div data-part="line">
         <p>
           {last?.renewedAt ? <span>Renewed <Time value={last.renewedAt} {...clock} format="ago" /></span> : unread || last?.lost ? <span>When it was renewed can't be read</span> : <span>Not renewed yet</span>}
+          {typeof every === "number" ? <span> · every {every} minutes</span> : null}
           {every === "never" && !problem ? <span> · set to never</span> : null}
           {" "}<TextLink as={TabLink} href={`/projects/${at}?tab=settings#pj-pages`} label="Change when" />
         </p>

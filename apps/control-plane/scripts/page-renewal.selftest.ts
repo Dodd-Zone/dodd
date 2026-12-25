@@ -114,6 +114,13 @@ async function main() {
     assert.deepEqual([late.status, late.reason], [409, "changed"]);
     const { status, code } = await ask("POST", "missions");
     assert.deepEqual([status, code], [409, "never"]);
+    for (const every of [4, 10_081, 7.5, "30", null]) {
+      const wrong = await ask("PUT", "missions", { every, was: "never" });
+      assert.deepEqual([wrong.status, wrong.error], [400, "The minutes are a whole number from 5 to 10080."], String(every));
+    }
+    assert.equal((await ask("PUT", "missions", { every: 30, was: "never" })).status, 200);
+    assert.deepEqual((await row()).map((p) => p.every), [30]);
+    assert.equal((await ask("POST", "missions")).status, 200, "Refresh works beside the minutes");
   });
 
   await check("a damaged setting is named and can be chosen again; a file that can't be read stays as it is", async () => {

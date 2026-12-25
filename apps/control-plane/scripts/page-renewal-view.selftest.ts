@@ -44,6 +44,10 @@ async function main() {
       assert.deepEqual([/When it was renewed can't be read/.test(said), /Not renewed yet/.test(said), refresh], [true, false, true]);
     }
   });
+  check("with minutes it says so, and keeps Refresh", () => {
+    const { said, refresh } = over({ every: 30, last: good });
+    assert.deepEqual([/Renewed 12 .* · every 30 minutes/.test(said), refresh], [true, true]);
+  });
   check("with Never there is no button", () => {
     const { said, refresh } = over({ every: "never", last: good });
     assert.deepEqual([/set to never/.test(said), refresh], [true, false]);
@@ -66,9 +70,12 @@ async function main() {
   check("Settings: a row for each page with its choice; a damaged one asks for another", () => {
     const html = drawn(h(OwnPages, { project: { key: "ATLAS", name: "Atlas" }, pages: [
       { id: "weekly", label: "Weekly", path: "reports/weekly.html", every: "refresh" }, { id: "daily", label: "Daily", path: "reports/daily.html", every: null, problem: "It can't be used." },
+      { id: "hourly", label: "Hourly", path: "reports/hourly.html", every: 60 },
     ] }));
-    assert.match(text(html), /Own pages .*Weekly reports\/weekly\.html .*Only on refresh.* Daily reports\/daily\.html It can't be used\. Choose again\./);
+    assert.match(text(html), /Own pages .*Weekly reports\/weekly\.html .*Only on refresh.* Daily reports\/daily\.html It can't be used\. Choose again\..* Hourly reports\/hourly\.html .*Every … minutes.* Save/);
     assert.match(html, /Renew Weekly/);
+    assert.equal(html.match(/Minutes between two renewals of /g)?.length, 1, "only the row with minutes has the field");
+    assert.match(html, /<input[^>]*Minutes between two renewals of Hourly[^>]*value="60"/);
   });
   console.log(`page renewal, drawn: ${passed} passed`);
 }

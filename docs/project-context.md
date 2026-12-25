@@ -92,7 +92,7 @@ See [modules-and-packs.md](modules-and-packs.md), "Pack host contract".
 A core from before this key rejects the whole file because its schema is strict.
 Before rolling back to such a core, remove `packOverrides`.
 
-`pages.<KEY>.<id>` says when Dodd renews a project's own page on this computer, `refresh` or `never`; the owner
+`pages.<KEY>.<id>` says when Dodd renews a project's own page on this computer: every so many minutes (5 to 10080), `refresh` or `never`. The owner
 sets it in the project's Settings ([project-hub.md](project-hub.md#pages-that-dodd-renews)). A core from before this key
 leaves it in the file and ignores it.
 

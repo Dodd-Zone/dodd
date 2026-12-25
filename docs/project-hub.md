@@ -271,15 +271,21 @@ read shows as "When it was renewed can't be read".
 ```yaml
 pages:
   ATLAS:
-    pulls: never      # or refresh, which is also the value of a page that isn't here
+    pulls: 30         # minutes, 5 to 10080; or never; or refresh, which is also the value of a page that isn't here
 ```
+
+With minutes, the scheduler of the jobs looks every 30 seconds which pages are due: those whose last run, good or failed, on Refresh or not, ended so many minutes
+ago, or that never ran. It runs them one after the other, beside the jobs. So it happens only while Dodd runs and its scheduler with it
+(`DODD_SCHEDULER=0` turns it off), and not while the jobs are paused (`scheduler.paused`). A page whose time passed while Dodd was off is renewed once
+at the next start. What it did stands in `.dodd/jobs/scheduler.log`. A script that waits for your approval isn't started. When Dodd stops during such
+a run, the page is as before and is due again at the next start.
 
 A value that can't be used, or a file that can't be read, counts as `never`, and the page and Settings say so.
 
 | Route | What it does |
 | --- | --- |
 | `POST /api/projects/<KEY>/pages/<id>` | Runs the script, or waits for the run that is under way. 200 with `{ at, ok, why?, output, renewedAt }`; `ok: false` left the page as it was. 404 for a page without a script, 409 `never` or `not-approved`: nothing ran. |
-| `PUT /api/projects/<KEY>/pages/<id>` | `{ every, was }`, `was` being what the page showed (null for one that can't be used). 409 `reason: "changed"` when it is another by now, 422 when `machine.yaml` can't be read, 503 while another writer holds it. |
+| `PUT /api/projects/<KEY>/pages/<id>` | `{ every, was }`, `every` being the minutes, `refresh` or `never` (400 for anything else), `was` being what the page showed (null for one that can't be used). 409 `reason: "changed"` when it is another by now, 422 when `machine.yaml` can't be read, 503 while another writer holds it. |
 
 `<id>` is the id in `project.yaml`. Both take only the dashboard page's own request (403 `browser-only`), and the lessons-hook guard blocks an agent's
 tool call to this route and one that writes `.dodd/machine.yaml`.

@@ -7,17 +7,15 @@
 
 import { NextResponse } from "next/server";
 import { ProjectRegistryError } from "@dodd/core-lib/project-identity";
-import { pageRenewal, PageRefused, renewPage, setPageSetting, type Every } from "@dodd/project-context/page-renew";
+import { isEvery, pageRenewal, PageRefused, renewPage, setPageSetting } from "@dodd/project-context/page-renew";
 import { readProjectRecord } from "@dodd/project-context/project-files";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { makeLogger } from "@/lib/logger";
-import { EVERY } from "@/lib/page-renewal";
 
 export const dynamic = "force-dynamic";
 const log = makeLogger("projects");
 const answer = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const isEvery = (v: unknown): v is Every => EVERY.some(({ value }) => value === v);
 type Context = { params: Promise<{ key: string; id: string }> };
 
 export async function POST(req: Request, { params }: Context) {
@@ -38,7 +36,8 @@ export async function PUT(req: Request, { params }: Context) {
   if (!sameOriginBrowserRequest(req)) return answer({ error: "Project settings are saved from the dashboard's own page.", code: "browser-only" }, 403);
   const { key, id } = await params;
   const { every, was } = ((await req.json().catch(() => null)) ?? {}) as { every?: unknown; was?: unknown };
-  if (!isEvery(every) || !(was === null || isEvery(was))) return answer({ error: "every and was are required." }, 400);
+  if (!isEvery(every)) return answer({ error: "The minutes are a whole number from 5 to 10080." }, 400);
+  if (was !== null && !isEvery(was)) return answer({ error: "every and was are required." }, 400);
   const read = readProjectRecord(WORKSPACE_ROOT, key);
   if (read.status !== "ok" || !pageRenewal(WORKSPACE_ROOT, read.record, id)) return answer({ error: "This page names no script that makes it." }, 404);
   try {

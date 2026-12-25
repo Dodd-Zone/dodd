@@ -26,10 +26,13 @@ const PAGE_MAX = 16 * 1024 * 1024;
 
 // ---- The setting
 
-export type Every = "refresh" | "never";
+/** A number: every so many minutes. */
+export type Every = "refresh" | "never" | number;
 export interface PageSetting { every: Every; /** It can't be used, and why. The page is not renewed then. */ problem?: string }
-const isEvery = (v: unknown): v is Every => v === "refresh" || v === "never";
+export const isEvery = (v: unknown): v is Every => v === "refresh" || v === "never" || (Number.isInteger(v) && (v as number) >= 5 && (v as number) <= 10_080);
 const fieldOf = (of: unknown, name: string): unknown => (typeof of === "object" && of !== null && Object.hasOwn(of, name) ? (of as Record<string, unknown>)[name] : undefined);
+
+const objectOf = (v: unknown): object => (typeof v === "object" && v !== null && !Array.isArray(v) ? v : {});
 
 function settingIn(registry: Record<string, unknown>, key: string, id: string): PageSetting {
   const own = fieldOf(registry.pages, key), every = fieldOf(own, id);
@@ -46,7 +49,6 @@ export function pageSetting(workspaceRoot: string, key: string, id: string): Pag
 export function setPageSetting(workspaceRoot: string, key: string, id: string, every: Every, was: Every | null): void {
   const { registry, revision } = readMachineRegistry(workspaceRoot), now = settingIn(registry, key, id);
   if ((now.problem ? null : now.every) !== was) throw new ProjectRegistryError("conflict", "The setting was changed meanwhile.", "stale");
-  const objectOf = (v: unknown) => (typeof v === "object" && v !== null && !Array.isArray(v) ? v : {});
   const pages = { ...objectOf(registry.pages), [key]: { ...objectOf(fieldOf(registry.pages, key)), [id]: every } };
   writeMachineRegistry(workspaceRoot, { ...registry, pages }, revision, [{ pages: { [key]: { [id]: every } } }]);
 }
@@ -127,12 +129,31 @@ export async function renewPage(options: RenewOptions): Promise<PageRun> {
     const start = startOf(workspaceRoot, pageKey(key, id));
     if (start?.approval !== "ok") throw new PageRefused("not-approved", "The page's script waits for your approval, so it was not run.");
     const { run, settled } = await runScript(options, path.join(fs.realpathSync(workspaceRoot), read.record.directory), page.path, start.group!, at);
-    writeFileAtomic(`${at}.json`, `${JSON.stringify(run, null, 2)}\n`, "utf8", 0o600);
+    // Ended with Dodd: that is no answer of the script, so nothing is kept of it, and the page is due again at the next start.
+    if (run.ok || !options.signal?.aborted) writeFileAtomic(`${at}.json`, `${JSON.stringify(run, null, 2)}\n`, "utf8", 0o600);
     if (settled) fs.rmSync(`${at}.before`, { force: true });
     return run;
   } finally {
     releaseLock(lock);
     pruneTombstones(path.dirname(lock), 60_000);
+  }
+}
+
+/** The scheduler's part: renews the pages whose minutes are over since the last run, also one that failed, one after the other. */
+export async function renewDuePages({ log, ...options }: Omit<RenewOptions, "key" | "id"> & { log: (line: string) => void }): Promise<void> {
+  const { workspaceRoot, signal } = options;
+  let pages: unknown;
+  try { ({ pages } = readMachineRegistry(workspaceRoot).registry); } catch { return; } // the page and Settings say so
+  for (const [key, own] of Object.entries(objectOf(pages))) for (const [id, every] of Object.entries(objectOf(own))) {
+    if (signal?.aborted) return;
+    if (typeof every !== "number" || !isEvery(every)) continue;
+    const read = readProjectRecord(workspaceRoot, key), page = read.status === "ok" ? pageRenewal(workspaceRoot, read.record, id) : null;
+    const ago = page?.last ? Date.now() - Date.parse(page.last.at) : Infinity;
+    if (page?.approval !== "ok" || (ago >= 0 && ago < every * 60_000)) continue; // less than 0: the computer's clock was set back
+    try {
+      const { ok, why } = await renewPage({ ...options, key, id });
+      log(`page ${key}/${id}: ${ok ? "renewed" : `not renewed. ${why}`}`);
+    } catch (error) { log(`page ${key}/${id}: not renewed. ${(error as Error).message}`); }
   }
 }
 

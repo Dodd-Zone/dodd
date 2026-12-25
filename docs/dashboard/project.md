@@ -118,7 +118,8 @@ is as tall as what is in it; an app, and a report with styles that use its windo
 Over such a page stands "Renewed 12 minutes ago", or "Not renewed yet" (or that this can't be read), with **Change when**, which leads to its row in Settings, and
 **Refresh** in the place of Reload (`tabs/custom/Renewal.tsx`). Refresh runs the script, says "Renewing…" meanwhile, and then shows the new page without
 loading the tab again. When the run fails, the old page stays, one sentence says why, and what the script printed is in a fold below.
-The time is that of the last run that made the page, not of the last try. There is no Refresh, and a line says why, while the
+With "Every … minutes" the line also says "every 30 minutes"; what the scheduler renews while the page is open waits behind **Show it**, like any
+newer version. The time is that of the last run that made the page, not of the last try. There is no Refresh, and a line says why, while the
 script waits for your approval (with a link to its item in Review), when it can't run, and with "Never". Any other page has
 none of this and keeps Reload.
 
@@ -152,7 +153,7 @@ folder ("folder missing"). A project without a `project.yaml` has **Folders**, t
 computer**; a project without repositories has **Folders of this project on this computer**), also saved at once. It is written to
 the private `.dodd/machine.yaml`, and a session in that folder then belongs to the project. `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
 [project-hub.md](../project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. **Own pages** (`#pj-pages`), only with a page
-that Dodd renews, has a row for each: **Only on refresh** (the first value) or **Never**, saved at once, for this computer. `kind` and `fonts` are changed in `project.yaml`.
+that Dodd renews, has a row for each: **Every … minutes** (5 to 10080, with its own **Save**), **Only on refresh** (the first value) or **Never**; these two are saved at once. The choice is for this computer. `kind` and `fonts` are changed in `project.yaml`.
 
 **The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a
 project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).

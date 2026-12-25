@@ -61,6 +61,8 @@ const jobs = await import(pathToFileURL(path.join(coreRoot, "services", "jobs", 
 // The words in which System > Jobs says why a job isn't loaded, for the log. Without them it has the place only.
 const { definitionProblem } = await import(pathToFileURL(path.join(coreRoot, "apps", "control-plane", "lib", "format", "invalid-file.ts")).href).catch(() => ({}));
 
+const { renewDuePages } = await import(pathToFileURL(path.join(coreRoot, "packages", "project-context", "src", "page-renew.ts")).href);
+
 const workspace = process.env.DODD_HOME;
 if (!workspace) {
   console.error("DODD_HOME is not set; refusing to start");
@@ -88,7 +90,7 @@ const controller = startEmbeddedScheduler({
   start: async (signal) => {
     // Leave time to record cancellation and close the store before the
     // supervisor's default five-second force-stop deadline.
-    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true, describe: definitionProblem });
+    handle = await jobs.startScheduler({ signal, drainMs: 2_000, leaseOwned: true, describe: definitionProblem, also: (ends, line) => renewDuePages({ workspaceRoot: workspace, coreRoot, signal: ends, log: line }) });
     return handle;
   },
 });

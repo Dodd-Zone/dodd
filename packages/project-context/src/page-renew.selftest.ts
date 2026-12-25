@@ -10,7 +10,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { approveCurrentGroups, approveGroup, pageKey, pendingGroups } from "@dodd/activation";
-import { OUTPUT_MAX, pageRenewal, pageSetting, PageRefused, renewPage, setPageSetting, type PageRun } from "./page-renew.ts";
+import { isEvery, OUTPUT_MAX, pageRenewal, pageSetting, PageRefused, renewDuePages, renewPage, setPageSetting, type PageRun } from "./page-renew.ts";
 import { readProjectRecord } from "./project-files.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd page-renew-"))); // with a space, as a folder of a user can have
@@ -348,6 +348,54 @@ try {
     assert.throws(() => setPageSetting(root, "ATLAS", "weekly", "refresh", null), { code: "invalid" });
     assert.equal(fs.readFileSync(at(MACHINE), "utf8"), "version: 1\n  broken: [\n");
     fs.rmSync(at(MACHINE));
+  });
+  const last = (minutesAgo: number, more = {}) => put(".dodd/pages/ATLAS/weekly.json", JSON.stringify({ at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), ok: true, output: "", renewedAt: null, ...more }));
+  const due = async (signal?: AbortSignal) => {
+    const lines: string[] = [];
+    await renewDuePages({ workspaceRoot: root, coreRoot, signal, log: (line) => lines.push(line) });
+    return lines;
+  };
+
+  await check("the minutes are a whole number from 5 to 10080", () => {
+    assert.deepEqual([5, 60, 10_080, "refresh", "never"].map(isEvery), Array(5).fill(true));
+    assert.deepEqual([4, 10_081, 5.5, "60", NaN, null].map(isEvery), Array(6).fill(false));
+  });
+
+  await check("every so many minutes since the last run, also one that failed, a page is renewed; with no other setting", async () => {
+    script(GOOD);
+    for (const [setting, ago, is] of [["30", 29, false], ["30", 31, true], ["30", -5, true], ["refresh", 31, false], ["never", 31, false], ["4", 31, false]] as const) {
+      put(MACHINE, `version: 1\npages: { ATLAS: { weekly: ${setting}, gone: 30 }, GONE: { weekly: 30 } }\n`);
+      last(ago, { ok: false });
+      assert.deepEqual(await due(), is ? ["page ATLAS/weekly: renewed"] : [], `${setting}, ${ago} minutes`);
+    }
+    put(MACHINE, "version: 1\npages: { ATLAS: { weekly: 30 } }\n");
+    fs.rmSync(at(".dodd/pages/ATLAS/weekly.json"));
+    assert.deepEqual(await due(), ["page ATLAS/weekly: renewed"], "one that never ran is due at once");
+    assert.deepEqual(await due(), []);
+    script("process.exit(1);");
+    last(31);
+    assert.deepEqual(await due(), ["page ATLAS/weekly: not renewed. The script failed (exit code 1)."]);
+    assert.deepEqual(await due(), [], "and not again at the next look");
+  });
+
+  await check("a script that isn't approved isn't started by the clock", async () => {
+    script(GOOD);
+    last(31);
+    fs.appendFileSync(at("ops/pages/build.mjs"), "\n// other\n");
+    assert.deepEqual(await due(), []);
+    assert.equal(page(), BEFORE);
+  });
+
+  await check("a run that ends because Dodd stops leaves the page, and the page is due at the next start", async () => {
+    script(`fs.writeFileSync(page, "<html>half"); fs.writeFileSync("started", ""); setInterval(() => {}, 1000);`);
+    last(31);
+    const was = fs.readFileSync(at(".dodd/pages/ATLAS/weekly.json"), "utf8"), stop = new AbortController(), over = due(stop.signal);
+    while (!fs.existsSync(at("started"))) await delay(20);
+    stop.abort();
+    await over;
+    assert.equal(page(), BEFORE);
+    assert.equal(fs.readFileSync(at(".dodd/pages/ATLAS/weekly.json"), "utf8"), was);
+    assert.deepEqual(await due(stop.signal), [], "and none is started after the stop");
   });
   console.log(`page-renew: ${passed} passed`);
 } finally {
