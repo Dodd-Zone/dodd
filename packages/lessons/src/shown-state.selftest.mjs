@@ -2,7 +2,8 @@
 //   - the digest covers every stored field a decision puts into effect;
 //   - a changed or decided item is refused with its reason, and no file changes;
 //   - edits don't replace the check; a newer draft and a changed merge target are refused too;
-//   - without `expected` every decision works as before.
+//   - without `expected` every decision works as before;
+//   - a lock that could not be filled, as on a full disk, is not left behind, and nobody else's is taken away.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -346,6 +347,36 @@ try {
       fs.rmSync(lock);
       reject();
     }
+  });
+  check("a lock that was made and not filled goes again, also when closing it fails, and one of somebody else stays", () => {
+    const w = workspace(), lock = path.join(w.ws, ".dodd", "proposals", "queue.json.lock"), list = path.join(w.ws, ".dodd", "proposals", "queue.json");
+    const before = fs.readFileSync(list, "utf8"), { openSync, writeFileSync, closeSync } = fs;
+    const full = (call) => { throw Object.assign(new Error(`ENOSPC: no space left on device, ${call}`), { code: "ENOSPC", syscall: call }); };
+    /** The system makes the lock and refuses its content, or refuses to close it. `meanwhile`: what happens in between. */
+    const trying = (refuse, meanwhile = () => {}) => {
+      let made;
+      fs.openSync = (file, ...how) => { const fd = openSync(file, ...how); if (file === lock) made = fd; return fd; };
+      fs.writeFileSync = (file, data, how) => {
+        if (refuse !== "write" || (file !== lock && file !== made)) return writeFileSync(file, data, how);
+        if (file === lock) writeFileSync(file, "", how);
+        meanwhile();
+        full("write");
+      };
+      fs.closeSync = (fd) => { closeSync(fd); if (refuse !== "write" && fd === made) { made = undefined; full("close"); } };
+      try { assert.throws(() => rejectProposal(w.ws, "p", "", { waitMs: 30 }), { code: "ENOSPC" }); }
+      finally { Object.assign(fs, { openSync, writeFileSync, closeSync }); }
+    };
+    trying("write");
+    assert.equal(fs.existsSync(lock), false, "its content was refused");
+    trying("close");
+    assert.equal(fs.existsSync(lock), false, "closing it was refused");
+    assert.equal(fs.readFileSync(list, "utf8"), before);
+    // Somebody took it away by hand in that moment, and another writer has made a lock of its own.
+    trying("write", () => { fs.renameSync(lock, `${lock}.gone`); writeFileSync(lock, "theirs"); });
+    assert.equal(fs.readFileSync(lock, "utf8"), "theirs");
+    fs.rmSync(lock);
+    rejectProposal(w.ws, "p");
+    assert.equal(w.p().status, "rejected", "the next try works at once");
   });
   console.log(`shown state: ${passed} passed`);
 } finally {

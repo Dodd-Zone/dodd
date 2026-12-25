@@ -21,6 +21,27 @@ export function readQueueState(file, version, defaults) {
   return { ...defaults(), ...q };
 }
 
+/**
+ * Makes the lock and writes who holds it. One that can't be filled, on a full disk, is taken away again: left there it
+ * would lock the queue until somebody deletes it by hand. Only this very file: by then the name can be another writer's.
+ */
+function makeLock(lock, holder) {
+  const fd = fs.openSync(lock, "wx");
+  let mine, refused;
+  try {
+    mine = fs.fstatSync(fd, { bigint: true });
+    fs.writeFileSync(fd, holder);
+  } catch (e) { refused = e; }
+  // The last of it can be refused here, too.
+  try { fs.closeSync(fd); } catch (e) { refused ??= e; }
+  if (!refused) return;
+  try {
+    const there = fs.lstatSync(lock, { bigint: true });
+    if (mine && there.ino === mine.ino && there.dev === mine.dev) fs.unlinkSync(lock);
+  } catch { /* what was refused first is the error to say */ }
+  throw refused;
+}
+
 export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const lock = `${file}.lock`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -29,7 +50,7 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
     try {
-      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token }), { flag: "wx" });
+      makeLock(lock, JSON.stringify({ pid: process.pid, token }));
       break;
     } catch (e) {
       // Windows reports a lock file that another writer is deleting as EPERM or EACCES
