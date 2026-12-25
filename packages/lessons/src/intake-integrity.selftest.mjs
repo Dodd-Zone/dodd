@@ -65,7 +65,10 @@ if (process.argv[2] === "--writer") {
     const revision = readQueue(ws).items.find((i) => i.draft.summary === "Revised draft");
     ok(revision?.status === "pending" && revision.revises === firstId && readQueue(ws).items.find((i) => i.cid === firstId).status === "rejected", "changed draft gets a visible revision without inherited rejection");
     const expired = readQueue(ws).items.find((i) => i.draft.title === b.title);
-    ok(expired?.expiresAt && runIntake(ws, { now: Date.parse(expired.expiresAt) + 1 }) && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
+    const expiredCount = () => readQueue(ws).items.filter((i) => i.status === "expired").length;
+    const expiredBefore = expiredCount();
+    runIntake(ws, { now: Date.parse(expired.expiresAt) + 1 });
+    ok(expiredCount() === expiredBefore + 1 && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
 
     const legacy = workspace("legacy");
     write(legacy, [b, a]);
