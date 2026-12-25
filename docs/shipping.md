@@ -142,14 +142,9 @@ checks published installation and Doctor separately.
   `ci` workflow stays green. It never runs on feature PRs or pushes to `stage`.
   Setting or deleting it is a repository setting the owner or coordinator changes
   (`gh variable set MACOS_CI --repo Dodd-Zone/dodd --body 1`), not a PR.
-- **Cost.** On this private repo a hosted macOS minute is billed at about 10 Linux
-  minutes against the Actions allowance (about 2,000 a month on the Free plan).
-  Once the repository is public, standard hosted runners, macOS included, are free
-  and this cost no longer applies. Use the job duration from the run for the
-  cost of this baseline. With `MACOS_CI=1` there is one run per release PR
-  push and per push to `main`, plus each manual run.
-  When the allowance runs out GitHub refuses every job, `release.mjs` included
-  ([maintenance.md](maintenance.md), "CI cost and the runner").
+- **Cost.** The repository is public, so standard hosted runners, macOS included, are free
+  ([maintenance.md](maintenance.md), "CI cost and the runner"). With `MACOS_CI=1` there is
+  one run per release PR push and per push to `main`, plus each manual run.
 - **One-off check of a branch without the variable:** a manual run with the `macos`
   input, `gh workflow run ci.yml --repo Dodd-Zone/dodd --ref <branch> -f macos=true`
   (or Actions > ci > Run workflow, tick `macos`). It also runs the full Linux suite on
@@ -346,8 +341,8 @@ follows it.
      config key, a layout rule, a required file);
    - a renamed or removed name keeps working until the minor version after next,
      with fallbacks, so an install can update before it migrates.
-5. **Pull request** into `stage`, the repo's default branch (`gh pr create` and
-   `wt land` target it). CI runs the leak scan with the private denylist, the
+5. **Pull request** into `stage` (`gh pr create --base stage`, since the repo's default
+   branch is `main`; `wt land` targets `stage`). CI runs the leak scan with the private denylist, the
    typecheck and the self-tests the changed paths select, on Node 26
    ([maintenance.md](maintenance.md), "CI cost and the runner"; the full suite on
    Node 24 and 26 runs on the merge train and on `stage`, "Merge train" below); `pr-text.yml` leak-scans the PR's title and body
@@ -556,8 +551,9 @@ run. Its format is a contract for other local tools:
 
 ### Landing: merge queue
 
-A PR into `stage` lands by itself once two required checks are green on its exact
-head; nobody runs a train. It is set up once by the repo admin (the app, the `stage` ruleset, the
+A PR into `stage` lands by itself once its required checks are green on its exact
+head; nobody runs a train. They are `ci-summary`, `dodd/council` and `dodd/queue-authorization`;
+an app outside this repository posts the last one, and nothing here does. It is set up once by the repo admin (the app, the `stage` ruleset, the
 repository's "Allow auto-merge" setting) and needs the reporter job running ("Setting it up").
 
 > **The root of trust is outside the workflow.** In a `merge_group` run the job definitions come
@@ -574,7 +570,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
 
 1. **Open the PR and turn on auto-merge**: `gh pr merge <n> --repo <owner>/<name> --auto --merge`
    (the merge method is fixed by the queue, merge commit). The PR waits; GitHub
-   puts it in the queue only when both required checks pass on its head. A stacked PR
+   puts it in the queue only when the required checks pass on its head. A stacked PR
    is retargeted to `stage` first ("Council verdict as a commit status").
 2. **`ci-summary`** (an Actions job of `ci.yml`, the last one) is green when no CI
    job failed or was cancelled; a skipped job counts as passed, so a docs-only PR
@@ -1074,14 +1070,15 @@ worked. Write it **in the same PR as the change**, while you still know it.
 
 ## Releasing
 
-**Two branches.** `stage` is the default branch: every change lands there, by a
+**Two branches.** Every change lands on `stage`, by a
 PR. `main` takes only releases: a PR from `stage` into `main`, titled
 `Release x.y.z`, reviewed, validated and tested before it is merged with a merge
 commit. Each `v<version>` tag is on such a merge, and prod checkouts take only
 tags.
 
-**Enforcement.** GitHub branch protection is not available on the repo's plan, so
-the rule lives in our tooling:
+**Enforcement.** A GitHub ruleset on `main` asks for a pull request, a merge commit
+and the `dodd/release-route` status, which an app outside this repository posts. It
+does not require the `release-pr` check below. Our tooling adds:
 - **CI:** `.github/workflows/release-pr.yml` fails every PR into `main` whose head
   is not this repo's `stage` or whose title is not `Release x.y.z`
   (`ops/scripts/release-pr-check.mjs`). The changelog check skips PRs into `main`
@@ -1881,7 +1878,7 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
 
 The `dodd:ship` skill repeats this word for word.
 
-**The rule.** A core or pack change is made in a git worktree of the dev clone (`<org>/dev/dodd-core`, `<org>/dev/packages/<pack>`), at `<wtRoot>/<repo>/<slug>`, on `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping). `wtRoot` comes from `<DODD_HOME>/profiles/_defaults.yaml` and defaults to `<user Documents>/Projects/.wt`. `dodd wt create <repo> <slug>` makes the worktree once that tool ships; until then, the equivalent is:
+**The rule.** A core or pack change is made in a git worktree of the dev clone (`<org>/dev/dodd-core`, `<org>/dev/packages/<pack>`), at `<wtRoot>/<repo>/<slug>`, on `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping). `wtRoot` comes from `<DODD_HOME>/profiles/_defaults.yaml` and defaults to `<user Documents>/Projects/.wt`. `dodd wt create <repo> <slug>` makes the worktree (the Worktrees pack's command, `docs/worktrees.md`); without the pack, the equivalent is:
 
 ```bash
 git -C <dev clone> fetch origin
@@ -2323,33 +2320,16 @@ adopted: `upgrade.mjs` tells it to reinstall with the bootstrap CLI. `--check` o
 target says the core's upgrade notes come after the download (`core.notes: "after-download"` in
 the JSON plan; `"in-plan"` for a git target).
 
-**The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
-all of this on disposable installs before a release that changes the updater:
-
-```
-node ops/scripts/update-acceptance.mjs --from v0.51.0 --candidate <ref> [--repo <core repo>] [--dashboard]
-```
-
-It needs the `--from` tag in `--repo`: it rehearses the 0.51 to 0.52 path, so in a repository whose
-history starts at 0.60.0 it cannot run until it is moved onto a later `--from` release, and its
-`m0020` row needs a candidate that still has that migration.
-It builds the `--from` release from its tag with packs, in the versions layout, releases the
-candidate as a simulated next version on local bare repositories that stand in for
-`github.com/Dodd-Zone` (git may use only local files; no network, no GitHub), and then runs the
-old updater to the candidate, migration `0020-pack-installs` (and twice more), the first pack
-lock with an adoption by hash, a core-and-packs update, a pack-only update, an incompatible
-target refused before anything stops, `versions.mjs rollback`, a killed update at several
-journal steps with its recovery, a pack whose folder is gone and a damaged pinned file. After
-each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
-pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
-their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
-window opens on Windows). Everything stays in one new folder under the scratch root
-(`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
-which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
-to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
-the scratch root). If that copy fails the install is kept for 7 days and the run exits nonzero. `--keep-install` keeps the install too, for 7 days. A dashboard started by `--dashboard` is stopped before the install is deleted, on a crash or a signal too. An explicit `--out <dir>` is yours: it is
-not deleted, and it may not be inside the scratch root (refused when the path as given or where it really leads is under it). `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
-the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+**The update acceptance** (`ops/scripts/update-acceptance.mjs`) was written to rehearse the
+0.51 to 0.52 update on disposable installs. Its full run needs the tag `v0.51.0` (`--from`),
+which a repository whose history starts at 0.60.0 does not have, so it can't run until the
+tool is moved onto a later release. `--artifacts` (above) and `--faults` (below) run without
+the tag. Each run works in a new folder under the scratch root
+([maintenance.md](maintenance.md), "Scratch folders"), deleted when the run ends; `report.json` and
+`logs/` (in a full run `report.md` too) are copied first to an evidence folder (`--evidence
+<dir>`, outside the scratch root). If that copy fails the install is kept for 7 days and the run exits
+nonzero; `--keep-install` keeps it too. An explicit `--out <dir>` is not deleted, is copied only when
+`--evidence` is given, and may not be inside the scratch root.
 
 **Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
 Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
@@ -2364,7 +2344,7 @@ does not have. The rows are `f-state-write` (the state file cannot be written du
 journal cannot be written), `f-no-history` (a `state.json` the bootstrap CLI wrote, without `history`), `f-no-tools` (an artifact
 update with neither git nor pnpm on PATH) and `f-damaged-previous` (the previous release folder lost its manifest or receipt).
 The rows run on Windows, macOS and Linux; the injected faults are errno names, not OS calls. The log of injected failures is `logs/faults.log` and is copied with the other logs to the evidence folder before the install is deleted. `--out <dir>` keeps the report
-(`report.md`, `report.json`); it never uses ports 38472 to 38475.
+(`report.json`); it never uses ports 38472 to 38475.
 
 ### Updating without closing sessions (the versions layout)
 

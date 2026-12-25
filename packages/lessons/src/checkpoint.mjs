@@ -17,6 +17,7 @@ import { stateDirOf } from "./names.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
 import { checkpointFile, resolveSessionHome } from "./session-home.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
 export const CHECKPOINT_SUMMARY_MAX = 8000;
@@ -190,10 +191,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
       text = `${fm}${kept.join("\n\n")}\n`;
     }
     if (Buffer.byteLength(text, "utf8") > CHECKPOINT_MAX) text = `${Buffer.from(text, "utf8").subarray(0, CHECKPOINT_MAX - 2).toString("utf8").replace(/�*$/, "")}…\n`;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, text);
     return { file, entries: kept.length, bytes: Buffer.byteLength(text, "utf8") };
   } catch {
     return null;

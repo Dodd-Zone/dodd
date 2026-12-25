@@ -27,6 +27,7 @@ import path from "node:path";
 import { isHeaderTooLarge } from "../../core-lib/src/frontmatter.mjs";
 import { stateDirOf } from "./names.mjs";
 import { ID_RE, LESSONS_DIR, parseFrontmatter, validateLesson, writeFileAtomic } from "./store.mjs";
+import { renameRetrying } from "../../core-lib/src/fs-atomic.mjs";
 import { withQueueLock } from "./queue-state.mjs";
 
 const VERSION = 2;
@@ -309,7 +310,7 @@ export function createBaseline(ws, committedOf, { now = new Date(), replaceDamag
       if (JSON.stringify(want) !== JSON.stringify(have)) throw new ActivationError("stale", "The lessons changed since the page was loaded; reload it and review the set again. Nothing was approved.");
     }
     if (existing.status === "corrupt" && fs.existsSync(activationsFile(ws))) {
-      fs.renameSync(activationsFile(ws), `${activationsFile(ws)}.damaged-${now.toISOString().replace(/[:.]/g, "-")}`);
+      renameRetrying(activationsFile(ws), `${activationsFile(ws)}.damaged-${now.toISOString().replace(/[:.]/g, "-")}`);
     }
     writeActivationState(ws, { baselineAt: approvedAt, lessons });
     return { approved, pending, tooLarge };

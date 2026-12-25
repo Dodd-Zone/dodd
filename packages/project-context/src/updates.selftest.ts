@@ -70,6 +70,19 @@ try {
     f.service.applyRelatedUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.revisionSetDigest, confirmed: true });
     assert.equal(fs.readFileSync(f.second, "utf8"), "Original method.\n");
   });
+  test("an edit of a later file while an earlier one is written stays, and the set is interrupted", () => {
+    const f = relatedFixture(), rename = fs.renameSync, first = fs.realpathSync(f.file);
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { rename(from, to); if (to === first) fs.writeFileSync(f.second, "Edited meanwhile."); }) as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try { fails(() => f.approve(), "update_conflict"); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    assert.equal(fs.readFileSync(f.second, "utf8"), "Edited meanwhile.");
+    assert.equal(fs.readFileSync(f.file, "utf8"), f.files[0].text);
+    const review = f.review();
+    assert("files" in review);
+    assert.equal(review.status, "interrupted");
+    assert.deepEqual(review.files.map((file) => file.outcome), ["applied", "conflict"]);
+    assert.equal(f.service.reconcileUpdate(f.scope).status, "needs_decision");
+  });
   test("a stale member leaves all sources and receipt unchanged", () => {
     const f = relatedFixture();
     fs.writeFileSync(f.second, "Concurrent edit");
@@ -679,6 +692,77 @@ try {
     const waiting = fixture(), open = waiting.propose();
     fs.rmSync(waiting.file);
     fails(() => waiting.service.getUpdate({ project: "AA", proposalId: open.id }), "update_unavailable");
+  });
+  // With discovery on, one read builds one discovery and every file of it is judged from that one. The answers below
+  // were recorded from the code that built a new one at each step, so they must not change.
+  const discovered = () => {
+    const f = fixture();
+    f.put("project-context.yaml", "version: 1\ndiscover: {frontmatter: true}\n");
+    const paths = ["one", "two", "three"].map((name) => {
+      f.put(`content/missions/${name}/README.md`, `---\nproject: AA\n---\n# ${name}\nOld ${name}.\n`);
+      return `missions/${name}/README.md`;
+    });
+    let walks = 0;
+    const service = createProjectContextService({ workspaceRoot: f.root, onDiscover: () => { walks++; } });
+    const text = (rel: string) => fs.readFileSync(path.join(f.root, "content", rel), "utf8");
+    const ids = new Map(service.get("AA").sources.map((source) => [source.path, source.id]));
+    const change = (rel: string) => ({ sourceId: ids.get(rel)!, expectedDigest: hash(text(rel)), text: text(rel).replace("Old", "New") });
+    const walked = <T,>(run: () => T) => { walks = 0; const result = run(); return { result, walks }; };
+    return { ...f, service, paths, text, change, walked };
+  };
+  const answer = (run: () => any) => {
+    try {
+      const r = run();
+      return [r.status, r.alreadyApplied, r.recovered, r.files?.map((x: any) => x.outcome ?? "-").join(), r.projects?.join()].filter((x) => x !== undefined).join(" ");
+    } catch (e) { return `${(e as ProjectContextError).code}: ${(e as Error).message}`; }
+  };
+  test("discovery: applying, restoring and reconciling answer as before", () => {
+    const f = discovered(), [one, two, three] = f.paths, unknown = randomUUID(), said: string[] = [];
+    const say = (run: () => unknown) => said.push(answer(run));
+    const single = f.service.proposeUpdate({ project: "AA", ...f.change(one), reason: "One file." });
+    const scope = { project: "AA", proposalId: single.id };
+    say(() => f.service.applyUpdate({ ...scope, reviewedDigest: hash("other"), confirmed: true }));
+    say(() => f.service.applyUpdate({ ...scope, project: "Nobody", reviewedDigest: single.nextDigest, confirmed: true }));
+    say(() => f.service.applyUpdate({ ...scope, proposalId: unknown, reviewedDigest: single.nextDigest, confirmed: true }));
+    say(() => f.service.applyUpdate({ ...scope, linkedProjects: ["Nobody"], reviewedDigest: single.nextDigest, confirmed: true }));
+    say(() => f.service.applyUpdate({ ...scope, linkedProjects: ["AA"], reviewedDigest: single.nextDigest, confirmed: true }));
+    say(() => f.service.applyUpdate({ ...scope, reviewedDigest: single.nextDigest, confirmed: true }));
+    const restore = f.service.proposeRestore({ ...scope, expectedDigest: single.nextDigest, reason: "Put it back." });
+    fs.appendFileSync(path.join(f.root, "content", one), "Edited elsewhere.\n");
+    say(() => f.service.applyUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.nextDigest, confirmed: true }));
+    const set = f.service.proposeRelatedUpdate({ project: "AA", files: [f.change(two), f.change(three)], reason: "Two files." });
+    const both = { project: "AA", proposalId: set.id };
+    say(() => f.service.reconcileUpdate(both));
+    say(() => f.service.applyUpdate({ ...both, reviewedDigest: set.revisionSetDigest, confirmed: true }));
+    say(() => f.service.applyUpdate({ ...both, reviewedDigest: set.revisionSetDigest, confirmed: true }));
+    say(() => f.service.getUpdate(both));
+    const applied = f.service.getUpdate(both) as { currentRevisionSetDigest: string };
+    say(() => f.service.proposeRelatedRestore({ ...both, expectedDigest: applied.currentRevisionSetDigest, reason: "Put both back." }));
+    fs.writeFileSync(path.join(f.root, ".dodd", "knowledge-updates", `${set.id}.receipt.json`), JSON.stringify({ status: "intent", revisionSetDigest: set.revisionSetDigest, files: [two, three].map((p) => ({ path: p, nextDigest: hash(f.text(p)), outcome: "pending" })) }));
+    say(() => f.service.reconcileUpdate(both));
+    assert.deepEqual(said, [
+      "update_conflict: The reviewed revision does not match this proposal.",
+      "project_unknown: No registered or historical task project matches this name.",
+      "update_unavailable: Update is not available in this project scope.",
+      "project_conflict: Project signals do not identify one write target.",
+      "applied false false AA",
+      "applied true false AA",
+      "update_conflict: The source changed after this proposal. Nothing was overwritten.",
+      "update_conflict: This update has no interrupted transaction to reconcile.",
+      "applied false false applied,applied",
+      "applied true false applied,applied",
+      "applied applied,applied AA",
+      "proposed -,-",
+      "reconciled applied,applied",
+    ]);
+  });
+  test("discovery: one walk for each read of an update, whatever its number of files", () => {
+    const f = discovered(), [one, two, three] = f.paths;
+    const single = f.walked(() => f.service.proposeUpdate({ project: "AA", ...f.change(one), reason: "One file." }));
+    const set = f.walked(() => f.service.proposeRelatedUpdate({ project: "AA", files: [f.change(two), f.change(three)], reason: "Two files." }));
+    const apply = (p: { id: string }, reviewedDigest: string) => f.walked(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest, confirmed: true })).walks;
+    // One file: the first read, the one under the lock, and the last check before the write. A set: the first and the one under its locks.
+    assert.deepEqual([single.walks, set.walks, apply(single.result, single.result.nextDigest), apply(set.result, set.result.revisionSetDigest)], [1, 1, 3, 2]);
   });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
