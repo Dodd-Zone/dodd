@@ -50,6 +50,28 @@ try {
   assert.equal(searchContent(root, { query: "copper absent", ...policy }).hits.length, 1);
   const filtered = searchContent(root, { query: "copper", project: "OTHER", ...policy });
   assert.equal(filtered.hits.length, 0);
+  // File names, paths, versions and words with an apostrophe are found as they are written.
+  const named = join(root, "content", "missions", "one", "names.md");
+  writeFileSync(named, "# Names\nChanged auth.ts on feat/login-page after /api/brief of 1.42.0. Don't merge. Next: src/app.\n");
+  for (const query of ["auth.ts", "feat/login-page", "/api/brief", "1.42.0", "Don't", "\"auth.ts\"", "Next: ... merge."])
+    assert.equal(searchContent(root, { query, ...policy }).hits[0]?.path, "content/missions/one/names.md", query);
+  assert.equal(searchContent(root, { query: "ts.auth", ...policy }).hits.length, 0, "the parts in another order are another name");
+  // `since` starts at the user's midnight: a file changed that night counts, one from the evening before doesn't.
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["Asia/Tokyo", "America/New_York"]) {
+      process.env.TZ = tz;
+      for (const [hour, hits] of [[2, 1], [-2, 0]]) {
+        const changed = new Date(2026, 11, 25, hour);
+        utimesSync(named, changed, changed);
+        assert.equal(searchContent(root, { query: "auth.ts", since: "2026-12-25", ...policy }).hits.length, hits, `${tz}, ${hour} h from midnight`);
+      }
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+  rmSync(named);
   const read = readContent(root, found.hits[0].path, 0, 30);
   assert.equal(read.offset, 0);
   assert.equal(read.totalChars > read.text.length, true);

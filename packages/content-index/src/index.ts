@@ -1790,12 +1790,19 @@ export function indexedNonmatches(root: string, paths: string[], terms: string[]
   return misses;
 }
 
+/** The words of a query. Punctuation inside one ("auth.ts", "feat/login", "Don't") parts it into a phrase, as it does in the
+ *  indexed text; left out, it would make a word that stands nowhere. */
 const queryTerms = (query: string) =>
   query
     .trim()
     .split(/\s+/)
-    .map((term) => term.replace(/[^\p{L}\p{N}_-]/gu, ""))
+    .map((term) => term.replace(/[^\p{L}\p{N}_-]+/gu, " ").trim())
     .filter(Boolean);
+/** A day starts at midnight where Dodd runs; the index keeps times in UTC. */
+function startOfDay(day: string): string {
+  const [, y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) ?? [];
+  return y ? new Date(Number(y), Number(m) - 1, Number(d)).toISOString() : day;
+}
 const freshness = (date?: string): ContentHit["freshness"] => {
   if (!date) return "unknown";
   const age = Date.now() - Date.parse(date);
@@ -1852,7 +1859,7 @@ function executeSearchQuery(
   }
   if (args.since) {
     where.push("d.modified >= ?");
-    values.push(args.since);
+    values.push(startOfDay(args.since));
   }
   const limit = Math.max(1, Math.min(args.limit ?? 8, 8));
   const visibleJoin = useDocsAsVisible ? "" : "JOIN visible v ON v.path=docs_fts.path ";
