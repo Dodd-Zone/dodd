@@ -1,12 +1,8 @@
-// Self-test: page frame primitives (components/ui/PageFrame.tsx), rendered to
+// Self-test: the title of a page in the top bar (components/shell/TopBar.tsx), rendered to
 // static markup, and the rules their stylesheet keeps (contract-responsive):
-//   - PageHeading: one h1; the trail, and Back to its last page, only when given;
+//   - PageTitle: one h1; the trail, and Back to its last page, only when given;
 //     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
-//   - PageTabs: a labelled <nav> of links, query kept, exactly the current tab
-//     marked aria-current (a link list, not role=tab: they are addresses);
-//   - RegisterLayout: a labelled list region; the grid makes room for the
-//     inspector only while it is open; an open Inspector sits beside the list;
 //   - page-frame.css: role variables only, no fixed heights, the 760px and
 //     1240px boundaries, 44px phone targets.
 // Run: node --import tsx scripts/page-frame.selftest.ts
@@ -17,8 +13,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
-  const { Inspector } = await import("../components/ui/Inspector");
   const { PageTitle } = await import("../components/shell/TopBar");
   const { pageBefore } = await import("../lib/page-back");
 
@@ -37,8 +31,8 @@ void (async () => {
   const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
   const count = (m: string, re: RegExp) => (m.match(re) ?? []).length;
 
-  check("PageHeading: one h1, the line under it, no Back unless given", () => {
-    const m = html(h(PageHeading, { title: "Review", sub: "Changes that wait for you" }));
+  check("PageTitle: one h1, the line under it, no Back unless given", () => {
+    const m = html(h(PageTitle, { title: "Review", sub: "Changes that wait for you" }));
     assert.equal(count(m, /<h1/g), 1);
     assert.match(m, /<h1>Review<\/h1>/);
     assert.match(m, /<p><span>Changes that wait for you<\/span><\/p>/);
@@ -65,15 +59,15 @@ void (async () => {
     assert.equal(pageBefore(undefined, `${base}/projects/ATLAS`), null, "a browser without the Navigation API");
   });
 
-  check("PageHeading: Back is a link to the page above, named by its visible word", () => {
-    const m = html(h(PageHeading, { title: "T-0161", trail: [{ href: "/tasks?view=list", label: "Tasks" }] }));
+  check("PageTitle: Back is a link to the page above, named by its visible word", () => {
+    const m = html(h(PageTitle, { title: "T-0161", trail: [{ href: "/tasks?view=list", label: "Tasks" }] }));
     assert.match(m, /<a class="dodd-phone-back dodd-focus" data-part="back" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Back<\/span><\/a>/);
     assert.ok(m.indexOf("dodd-phone-back") < m.indexOf("<h1"), "Back comes first in the reading order");
   });
 
-  check("PageHeading: the trail links every page above, outermost first; the title is its last level", () => {
+  check("PageTitle: the trail links every page above, outermost first; the title is its last level", () => {
     const crumbs = [["/projects", "Projects"], ["/projects/ATLAS", "ATLAS"], ["/missions/m", "Payouts"]].map(([href, label]) => ({ href: href!, label: label! }));
-    const trail = (n: number) => html(h(PageHeading, { title: "ATLAS-142", trail: crumbs.slice(0, n) })).match(/<nav class="dodd-trail"[\s\S]*?<\/nav>/)![0];
+    const trail = (n: number) => html(h(PageTitle, { title: "ATLAS-142", trail: crumbs.slice(0, n) })).match(/<nav class="dodd-trail"[\s\S]*?<\/nav>/)![0];
     assert.match(trail(1), /aria-label="Location"/);
     assert.deepEqual([...trail(3).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((a) => [a[1], a[2]]), crumbs.map((c) => [c.href, c.label]));
     assert.equal(count(trail(2), /<svg/g), 1, "an arrow between two pages, none after the last");
@@ -88,48 +82,10 @@ void (async () => {
     assert.match(m, /<span data-part="place">/);
   });
 
-  check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {
-    const m = html(h(PageHeading, { title: "Tasks", sub: "6 open" }));
+  check("PageTitle: before the top bar mounts, the heading stays in the page for screen readers only", () => {
+    const m = html(h(PageTitle, { title: "Tasks", sub: "6 open" }));
     assert.match(m, /^<div class="sr-only"><div data-part="heading"><h1>Tasks<\/h1>/);
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
-  });
-
-  check("PageTabs: a labelled nav of links; the query is kept; one current tab", () => {
-    const tabs = [
-      { id: "needs", label: "Needs decision", href: "/review", badge: 4 },
-      { id: "history", label: "History", href: "/review?tab=history" },
-    ];
-    const m = html(h(PageTabs, { label: "Review lists", tabs, current: "history" }));
-    assert.match(m, /<nav aria-label="Review lists" class="dodd-tabs pf-tabs">/);
-    assert.equal(count(m, /<a /g), 2);
-    assert.match(m, /href="\/review\?tab=history"/);
-    assert.equal(count(m, /aria-current="page"/g), 1);
-    assert.match(m, /<span data-part="count">4<\/span>/);
-    assert.doesNotMatch(m, /role="tab"/, "addresses are links, not in-place tabs");
-  });
-
-  check("PageTabs: a group start is marked, others are not", () => {
-    const m = html(h(PageTabs, { label: "Lists", tabs: [{ id: "a", label: "A", href: "/a" }, { id: "b", label: "B", href: "/b", group: true }], current: "a" }));
-    assert.equal(count(m, /data-group="true"/g), 1);
-    assert.match(m, /data-group="true" href="\/b"/);
-  });
-
-  check("PageTabs: no tab is current when none matches", () => {
-    const m = html(h(PageTabs, { label: "Lists", tabs: [{ id: "a", label: "A", href: "/a" }], current: "z" }));
-    assert.doesNotMatch(m, /aria-current/);
-  });
-
-  check("RegisterLayout: a labelled list; the grid makes room only for an open inspector", () => {
-    const closed = html(h(RegisterLayout, { label: "Tasks", list: "rows" }));
-    assert.match(closed, /<section class="pf-register-list" role="region" aria-label="Tasks" tabindex="0">rows<\/section>/);
-    assert.doesNotMatch(closed, /data-inspector/);
-    const insp = (open: boolean) => h(Inspector, { title: "T-0161", open, onClose: () => {}, children: "detail" });
-    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(false) })), /data-inspector/);
-    assert.doesNotMatch(html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: "not an element" })), /data-inspector/);
-    const open = html(h(RegisterLayout, { label: "Tasks", list: "rows", inspector: insp(true) }));
-    assert.match(open, /<div class="pf-register" data-inspector="">/);
-    assert.ok(open.indexOf("pf-register-list") < open.indexOf("c-inspector"), "the list first, the inspector beside it");
-    assert.equal(count(open, /role="complementary"/g), 1);
   });
 
   const css = readFileSync(new URL("../app/styles/page-frame.css", import.meta.url), "utf8");

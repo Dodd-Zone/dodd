@@ -95,8 +95,8 @@ destinations, always in this order, then Feedback, the owner (`identity.name`) a
 
 **Top bar** (`app/styles/dodd-topbar.css`, component sheet 0009). One bar on every page: the page's title with
 one line beside it, then "Search everything" with Ctrl K ([the palette](dashboard/command-palette.md)) and [Capture](dashboard/capture.md)
-(as `n` does). A page's `PageHeading` gives the title and the line; the shell draws them in the bar (`TopBar.tsx`,
-`PageTitle`). A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
+(as `n` does). A page's `PageTitle` (`TopBar.tsx`) gives the title and the line; the shell draws them in
+the bar. A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
 with the destination (Work, Knowledge). Another page (`/tasks/settings`) keeps its own title, and the page of a record (a project, a
 mission) draws its title itself, below its trail. Before the page hydrates, the bar shows the
 destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
@@ -161,9 +161,9 @@ The look is Carbon, the v0.50 design system.
   on any other size in a stylesheet or inline style, and on an uppercase label.
 - **Parts.** What a page is drawn with comes from the component library, `@dodd/ui` (`packages/ui`): buttons, fields, pickers, rows, tags, states,
   charts, dialogs and sheets, each with its CSS and its examples there. How lists, records, forms and tabs are put together is
-  [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `PageHeading` (`PageFrame.tsx`), `TabStrip`,
+  [the page kit](dashboard/page-kit.md). `components/ui/` holds what belongs to the dashboard: `TabStrip`,
   `RenderedDocument`, and pieces from before the library, some in `components/primitives/`. New code takes the library's.
-- **Loading and errors.** Page-level loading is `PageLoading`, or the skeleton that a list page names. A page that throws shows
+- **Loading and errors.** Page-level loading is the skeleton that a page names in its `loading.tsx`. A page that throws shows
   `app/error.tsx` inside the shell instead of Next's default page: an alert with "Dodd could not show this page.", what to do, **Retry** (it
   refreshes the route's server render, then resets; `reset()` alone re-renders the failed response) and **Go to Overview**. The fold
   **Details** has the message, its reference in the dashboard's log, the page, the version and the time, and **Copy details** to add them

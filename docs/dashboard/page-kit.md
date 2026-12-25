@@ -76,8 +76,8 @@ source can't be read.
 ## Tabs and Back
 
 - **A change of tab replaces the history entry**, so Back leaves the page, however many tabs somebody has looked at: the tabs under the
-  top bar (`DestinationTabs`), those of a project with its number cards and "All …" links (`TabLink`), links in a
-  `Segmented`, and `PageTabs`. A link to another page is a plain `Link` and adds an entry, and so does a filter (`FilterChips`, the toolbar).
+  top bar (`DestinationTabs`), those of a project with its number cards and "All …" links (`TabLink`).
+  A link to another page is a plain `Link` and adds an entry, and so does a filter (the toolbar).
 - **With a record open beside the list, the tab takes the entry of the record.** Opening the record had added one, so Back then leads to
   the tab before, without the record, and only the next Back leaves the page. This is accepted: whoever goes on to another tab is done with the record.
 - **Two tabs can so have the same entry one after the other.** What a page keeps by its entry in the history has to say which address it is

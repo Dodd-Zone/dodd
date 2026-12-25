@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { LessonsList } from "@/components/lessons/LessonsList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 import { loadLessonsPage } from "@/lib/pages/lessons";
@@ -28,7 +28,7 @@ export default async function LessonsPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Lessons" sub={<Suspense fallback={"\u00a0"}><Counts /></Suspense>} />
+      <PageTitle title="Lessons" sub={<Suspense fallback={"\u00a0"}><Counts /></Suspense>} />
       <LessonsList view={loadLessonsPage()} />
     </>
   );

@@ -98,16 +98,11 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
 export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const router = useRouter();
   const query = useSearchParams();
-  const { registerRefresh } = useShellUI();
   const { record, link, panel, follow } = useRecordPanel(DOCUMENT);
   const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
 
   // The open document is read again with the list.
   const readAll = useCallback(() => void refreshWhenBack(router), [router]);
-  useEffect(() => {
-    registerRefresh(readAll);
-    return () => registerRefresh(() => {});
-  }, [registerRefresh, readAll]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

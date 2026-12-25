@@ -1,5 +1,5 @@
 /* =============================================================
-   Page frame primitives (components/ui/PageFrame.tsx): heading row,
+   Page frame primitives: heading row,
    page tabs, register + inspector. Role variables only (tokens.css),
    no fixed heights. Breakpoints are contract-responsive's: 1240px
    (the inspector leaves the grid) and 760px (the phone shell).
