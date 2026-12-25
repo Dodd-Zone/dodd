@@ -19,14 +19,8 @@ import {
   writeJobNote,
   writeSchedulerPaused,
 } from "./workspace-config.ts";
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
 function throws(fn: () => void): string | null {
   try {
     fn();

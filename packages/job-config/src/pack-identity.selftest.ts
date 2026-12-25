@@ -11,14 +11,7 @@ import { spawnSync } from "node:child_process";
 import { installedIdentity } from "@dodd/core-lib/pack-gate";
 import { readPackManifestFile } from "@dodd/core-lib/pack-host";
 import { listModules } from "./modules.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 interface Fx { ws: string; core: string; links: string[] }
 const CONTRIBUTIONS = "contributions:\n  - { id: main, type: job }\n";

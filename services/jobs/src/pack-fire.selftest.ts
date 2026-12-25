@@ -7,14 +7,7 @@ import path from "node:path";
 import { repoRootFrom } from "@dodd/core-lib";
 // @ts-expect-error plain ESM fixture without type declarations
 import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const fx = installContractPack("dodd-pack-fire-");
 const prior = process.env.DODD_HOME;
