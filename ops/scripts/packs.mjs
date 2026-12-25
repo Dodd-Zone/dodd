@@ -53,7 +53,6 @@ import { clean, readRepository } from './lib/pack-trust-read.mjs';
 import { installRelease } from './lib/pnpm.mjs';
 import net from 'node:net';
 import { parseLaunchPort } from './lib/launch-port.mjs';
-import { samePath } from './lib/versions.mjs';
 
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -485,6 +484,14 @@ export async function main(argv, { out = console.log, err = console.error, env =
   return 0;
 }
 
+/** Fold a path for comparison: its real path when it exists, resolved, without a trailing separator; lower case on Windows. */
+function fold(p) {
+  let r = path.resolve(p);
+  try { r = fs.realpathSync.native(r); } catch { /* not there */ }
+  r = r.replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
 /**
  * Why a listener on `port` stops `add` or `install` in the org `org`, or null. The dashboard runs from the pack
  * folders, so a dashboard of any workspace in this org blocks (its /api/workspace-config names the workspace),
@@ -505,7 +512,7 @@ export async function dashboardBlocks({ port, org, fetchImpl = globalThis.fetch,
     if (typeof config === 'string' && path.isAbsolute(config) && /^dodd\.config\.yaml$/i.test(path.basename(config))) served = path.dirname(config);
   } catch { /* not a Dodd dashboard, or it did not answer */ }
   if (!served) return `something listens on port ${port} and does not say which workspace it serves: stop it first (a dashboard runs from the pack folders); nothing changed`;
-  if (!samePath(path.dirname(served), org)) return null;
+  if (fold(path.dirname(served)) !== fold(org)) return null;
   return `the dashboard of ${served} listens on port ${port}: stop it first (it runs from the pack folders); nothing changed`;
 }
 

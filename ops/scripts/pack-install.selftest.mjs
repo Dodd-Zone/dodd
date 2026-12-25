@@ -270,6 +270,10 @@ try {
     check('this workspace\'s dashboard blocks it', /the dashboard of .* listens on port \d+: stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = path.join(org3, 'second');
     check('another workspace of the same org blocks it (it loads the same packages/)', /stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    // The same name in capitals: the same folder on Windows, another one on Linux.
+    const capitals = path.join(path.dirname(org3), path.basename(org3).toUpperCase());
+    serves = path.join(capitals, 'dodd');
+    check('a folder that differs only in upper and lower case blocks it only where it is the same folder', (await dashboardBlocks({ port: standPort, org: org3 }) !== null) === fs.existsSync(capitals));
     serves = path.join(path.dirname(org3), 'elsewhere', 'notes.txt');
     check('a listener whose config path is not a Dodd config file is not taken at its word', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = 'not-json';
