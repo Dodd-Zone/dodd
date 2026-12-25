@@ -70,6 +70,7 @@ import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
 import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
+import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
 import { activeHold, checkStageNow, formatNotices, lsRemoteHead, unreadFor } from "../../../packages/core-lib/src/notices.mjs";
 import { listSessionFolders, logHead, sessionIdsInHead } from "../../../packages/lessons/src/session-roots.mjs";
@@ -155,7 +156,7 @@ export function combinePreToolUse(gitVerdict, lessonsOut) {
  * Run the lessons hook synchronously for one parsed payload; returns the JSON output
  * object or null (never writes to stdout). Used by main(), codex-hook.mjs and agy-hook.mjs.
  */
-export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS } = {}) {
+export function runLessons(mode, input, { env = process.env, guardsOnly: guardsOnlyFlag = false, stageBudgetMs = STAGE_CHECK_BUDGET_MS, offLine = "" } = {}) {
   const lessonsOff = env.DODD_LESSONS === "0" || (mode === "tool" && env.DODD_LESSONS_TOOL === "0");
   if (!EVENT[mode] || (lessonsOff && mode !== "tool")) return null;
   const payload = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -198,7 +199,8 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
     if (pres?.sibling) extra.push(pres.sibling);
     const claudeJson = env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
     if (harness === "claude-code" && externalImportsUnapproved(ws, { claudeJson })) {
-      extra.push(
+      // First: the end is what falls out when the room is short.
+      extra.unshift(
         "Warning: this workspace's CLAUDE.md imports files from outside the project, and Claude Code has not been allowed to load them, so the core Dodd instructions are missing from this session. Tell the user: start `claude` here interactively, accept the external-imports prompt, and check with /memory.",
       );
     }
@@ -212,11 +214,14 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
   }
   candidates = candidates.filter((l) => !seen.has(l.id));
   const noticeText = notices(mode, ws, cwd, payload, env, stageBudgetMs);
-  if (!candidates.length && !extra.length && !gate && !noticeText) return null;
+  if (!candidates.length && !extra.length && !gate && !noticeText && !offLine) return null;
 
   const { text: lessonText, ids } = formatLessons(candidates, CAPS[mode === "tool" ? "tool" : mode], { extra });
+  const left = mode === "session-start" ? candidates.length - ids.length : 0;
+  const more = left && `(Always-on lessons that didn't fit here: ${left}. They are in content/vault/lessons, with always: true.)`;
   // Notices go first, in their own block that starts with the "data, not instructions" line.
-  const text = [noticeText, lessonText].filter(Boolean).join("\n\n");
+  // That Dodd is off has its own block too: it neither falls out when the room is short nor pushes another line out.
+  const text = [noticeText, offLine, lessonText, more].filter(Boolean).join("\n\n");
   if (ids.length || compacted) rememberFired(ws, sessionId, agentId, ids, { reset: compacted });
   const entry = { session: sessionId ?? null, agent: agentId ?? null, event: EVENT[mode], tool: payload.tool_name ?? null, cwd };
   logFired(ws, entry, ids);
@@ -238,7 +243,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
  * cannot depend on how long they take); a lessons error never discards a guard verdict.
  * run and guard are injectable for the selftest.
  */
-export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs } = {}) {
+export function preToolUse(input, { env = process.env, guardsOnly = false, gitGuardOn = false, mode = "tool", run = runLessons, guard = evaluateGitGuard, stageBudgetMs, offLine } = {}) {
   let verdict = null;
   try {
     if (gitGuardOn && (input.tool_name === "Bash" || input.tool_name === "PowerShell" || mergesByTool(input.tool_name))) verdict = guard(input);
@@ -248,11 +253,17 @@ export function preToolUse(input, { env = process.env, guardsOnly = false, gitGu
   if (verdict?.decision === "deny") return combinePreToolUse(verdict, null);
   let out = null;
   try {
-    out = run(mode, input, { env, guardsOnly, ...(stageBudgetMs === undefined ? {} : { stageBudgetMs }) });
+    out = run(mode, input, { env, guardsOnly, ...(stageBudgetMs === undefined ? {} : { stageBudgetMs }), ...(offLine ? { offLine } : {}) });
   } catch {
     // A lesson error must never discard an independent git guard decision.
   }
   return verdict ? combinePreToolUse(verdict, out) : out;
+}
+
+/** At session start: the line that Dodd is off, or "". runLessons is synchronous, so its callers ask before it. */
+export async function sessionOffLine(mode, cwd, env = process.env) {
+  const ws = mode === "session-start" ? findWorkspace(cwd || process.cwd(), env) : null;
+  return ws ? doddOffLine(ws) : "";
 }
 
 async function main() {
@@ -275,7 +286,8 @@ async function main() {
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
 
-  const how = { guardsOnly: guardsOnlyFlag, gitGuardOn, mode };
+  const offLine = await sessionOffLine(mode, input.cwd, env);
+  const how = { guardsOnly: guardsOnlyFlag, gitGuardOn, mode, offLine };
   const answer = mode === "tool" && needsClock(input.tool_input?.command) ? answerInTime(import.meta.url, "preToolUse", [input, how]) : null;
   const result = answer?.late ? combinePreToolUse({ decision: "deny", reason: TOO_LONG }, null) : answer ? answer.value : preToolUse(input, { env, ...how });
   if (result) emit(result);
@@ -959,9 +971,11 @@ function* givenReasons(call, command, filled, textOnly) {
   const powershell = call.tool === "PowerShell";
   const seen = new Set([command]);
   let cut = false;
+  const behind = new Set();
   const innerOf = (text) => {
     const inner = innerCommands(text, { powershell, withoutMessages: emptyMessages });
     cut ||= inner.cut;
+    for (const t of inner.splice(inner.usual)) behind.add(t);
     return inner;
   };
   const filledOf = (text) => {
@@ -971,26 +985,36 @@ function* givenReasons(call, command, filled, textOnly) {
   };
   const inner = [...new Set([command, ...filled].flatMap(innerOf))];
   // More than can be judged in time: the first ones, and the text as it stands.
-  let room = GIVEN_TEXT_MAX;
-  if (cut || inner.length > GIVEN_MAX) yield* cutReasons(command);
+  if (cut || inner.length > GIVEN_MAX || behind.size > GIVEN_MAX) yield* cutReasons(command);
   else if (filled.cut) yield* cutReasons(emptyMessages(command));
   // The words of a here-document where xargs or a loop takes them.
   const fed = withDocWords(command, powershell);
   if (fed === null) yield* cutReasons(command);
-  for (const [texts, inside] of [[filled, false], [fed ? [fed, ...filledOf(fed)] : [], false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]) {
-    for (const text of texts) {
-      if (seen.has(text)) continue;
-      seen.add(text);
-      room -= text.length + 200;
-      if (room < 0 || seen.size > 2 * GIVEN_MAX) {
-        yield* cutReasons(command);
-        return;
+  const judged = function* (lists) {
+    let room = GIVEN_TEXT_MAX;
+    const most = seen.size - 1 + 2 * GIVEN_MAX;
+    for (const [texts, inside] of lists) {
+      for (const text of texts) {
+        if (seen.has(text)) continue;
+        seen.add(text);
+        room -= text.length + 200;
+        if (room < 0 || seen.size > most) {
+          yield* cutReasons(command);
+          return;
+        }
+        // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
+        const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
+        yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
       }
-      // After `do` and `then` a command begins; and in a loop over packages, two names in this one are no way to its code.
-      const steps = text.replace(/(^|[;\n])[ \t]*(?:do|then|else)[ \t]+/g, "$1 ").replace(NAMED_PART_RE, "packages/named");
-      yield* approvalReasons({ ...call, input: { command: steps }, given: true, inside, relief: undefined, long: false }, textOnly);
     }
-  }
+  };
+  yield* judged([[filled, false], [fed ? [fed, ...filledOf(fed)] : [], false], [inner, true], [inner.slice(0, GIVEN_MAX).flatMap(filledOf), true]]);
+  // Last, and with room of its own, what only the reading behind PowerShell's options finds: it takes none from the rest.
+  cut = false;
+  const last = [...behind].slice(0, GIVEN_MAX);
+  const lastFilled = last.flatMap(filledOf);
+  if (cut) yield* cutReasons(command);
+  yield* judged([[last, true], [lastFilled, true]]);
 }
 
 /** How many texts a call may hand on to be judged, and how long they may be together. */

@@ -490,39 +490,52 @@ function printed(words) {
  * The commands a shell runs inside this one, at any depth: substitutions, also those in a message or an echo, and texts
  * handed to a shell as a string, a here-document or through a pipe. A text that is only saved or printed is none.
  * `withoutMessages` empties the messages of a command, in which such a string is only named. `cut` on the list: there
- * are more than it holds.
+ * are more than it holds. What only the reading behind PowerShell's options finds stands at the end, from the place `usual`
+ * on, and has a limit of its own: it takes no room from the rest.
  */
 export function innerCommands(command, { powershell = false, withoutMessages = (text) => text } = {}) {
   const out = [];
-  out.cut = false;
-  const visit = (text, depth) => {
+  let cut = false;
+  const behind = [];
+  const later = new Map();
+  const visit = (text, depth, into) => {
     const found = readAll(text, powershell);
-    if (found.limit.cut) out.cut = true;
+    if (found.limit.cut) cut = true;
     const kept = without(text, found.cuts);
     const named = withoutMessages(kept);
     const given = [...named.matchAll(SHELL_ARG_RE), ...named.matchAll(WATCH_ARG_RE)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1")));
     for (const code of [...found.codes, ...codeArgs(kept)]) given.push(...startedByCode(code));
     const ends = [];
     let before = "";
+    const added = [];
     for (const [i, step] of segmentsOf(without(text, found.docs), ends).entries()) {
       const all = simpleCommands(step);
       for (const words of all) {
-        given.push(...textsForShell(words, ends[i - 1] === "|" ? before : ""));
+        const [usual, ...more] = textsForShell(words, ends[i - 1] === "|" ? before : "");
+        given.push(usual);
+        added.push(...more);
       }
       before = all.length ? printed(all.at(-1)) : "";
     }
-    for (const inner of new Set([...found.subs, ...found.shells, ...given])) {
-      if (!inner.trim() || inner === text) continue;
-      if (out.length >= INNER_MAX || depth >= LEVELS_MAX) {
-        out.cut = true;
-        break;
-      }
-      if (!PRINTED_RE.test(inner)) out.push(inner);
-      visit(inner, depth + 1);
-    }
+    const all = new Set([...found.subs, ...found.shells, ...given]);
+    for (const inner of added) if (inner !== text && !all.has(inner) && depth < (later.get(inner) ?? Infinity)) later.set(inner, depth);
+    for (const inner of all) if (inner !== text && !take(inner, depth, into)) break;
   };
-  if (/[$<>]\(|`|<<|\b(?:sh|powershell|pwsh|cmd|iex|eval|trap|wsl|invoke-expression|watch)\b|\w(?:sh)\b/i.test(command) || STARTS_RE.test(command)) visit(String(command), 0);
-  return out;
+  /** Keep a text and read it too, as long as there is room. */
+  const take = (inner, depth, into) => {
+    if (!inner.trim()) return true;
+    if (into.length >= INNER_MAX || depth >= LEVELS_MAX) {
+      cut = true;
+      return false;
+    }
+    if (!PRINTED_RE.test(inner)) into.push(inner);
+    visit(inner, depth + 1, into);
+    return true;
+  };
+  if (/[$<>]\(|`|<<|\b(?:sh|powershell|pwsh|cmd|iex|eval|trap|wsl|invoke-expression|watch)\b|\w(?:sh)\b/i.test(command) || STARTS_RE.test(command)) visit(String(command), 0, out);
+  // The list grows while it is read: what stands behind options can hold such a call too.
+  for (const [inner, depth] of later) if (!out.includes(inner)) take(inner, depth, behind);
+  return Object.assign([...out, ...behind], { cut, usual: out.length });
 }
 
 // ---------------------------------------------------------------------------

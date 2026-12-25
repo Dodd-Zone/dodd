@@ -328,6 +328,21 @@ check("pushTargets: refspec forms", JSON.stringify(pushTargets(["-o", "ci.skip",
     }
     check("protectedCheckouts: an unparsable machine.yaml is skipped without quoting its contents", err.includes("skipped .dodd/machine.yaml") && !err.includes("/r/private-clone"), err.trim());
   }
+  // The real parser, in a process of its own, so that all output is seen.
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-quiet-"));
+  try {
+    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true }); fs.writeFileSync(path.join(ws, rel), text); };
+    put("content/projects/twice/project.yaml", "version: 1\nmade-up-value: 1\nmade-up-value: 2\n");
+    put("content/projects/alias/project.yaml", "version: 1\nname: *made-up-value\n");
+    put("content/projects/tag/project.yaml", "version: 1\nname: !made-up-value 1\n");
+    put(".dodd/machine.yaml", "version: 1\n? [made-up-value]\n: !made-up-value 1\n");
+    const lib = JSON.stringify(new URL("./git-guard-lib.mjs", import.meta.url).href);
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { protectedCheckouts } from ${lib}; protectedCheckouts({ home: ${JSON.stringify(ws)}, env: {} });`], { encoding: "utf8", timeout: 60_000 });
+    check("protectedCheckouts: a damaged registry file is named with the kind of mistake and the line",
+      r.status === 0 && !(r.stdout + r.stderr).includes("made-up-value") && /twice.project\.yaml \(DUPLICATE_KEY, line 3\)/.test(r.stderr) && /alias.project\.yaml \(/.test(r.stderr), r.stderr);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
 }
 check("protectedBranches: built-in main of dodd-zone/dodd", protectedBranches({ home: null, env: {} }).some((b) => b.repo === "dodd-zone/dodd" && b.branch === "main"));
 check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zone/dodd.git") === "dodd-zone/dodd" && repoOfUrl("https://github.com/A/B") === "a/b" && repoOfUrl("C:/tmp/origin.git") === null);

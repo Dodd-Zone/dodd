@@ -11,7 +11,7 @@ import { join, resolve, sep } from "node:path";
 import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
-import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
+import { joinFrontmatter, localDate, rewriteFrontmatter, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
 
@@ -83,8 +83,16 @@ function noteText(title: string, body: string): string {
   return b.startsWith(head) ? b : `${title}: ${b}`;
 }
 
-/** Save a note (see captureParts for how it is named). Returns it as written. */
+/** A new note exists nowhere else yet, so it waits longer for its turn than an edit of something that is stored. */
+const CAPTURE_WAIT_MS = 2000;
+
+/** Save a note (see captureParts for how it is named). Returns it as written. Under the lock: two programs that capture the same words at
+ *  the same moment would take the same name, and one note would replace the other. */
 export function captureNote(contentDir: string, text: string, source?: string, project?: string): InboxNote {
+  return withStoreWrite(stateDirOf(contentDir), "task", () => captureLocked(contentDir, text, source, project), CAPTURE_WAIT_MS);
+}
+
+function captureLocked(contentDir: string, text: string, source?: string, project?: string): InboxNote {
   const clean = text.replace(/\r\n/g, "\n").trim();
   if (!clean) throw new Error("nothing to capture");
   if (clean.length > MAX) throw new Error(`note is longer than ${MAX} characters`);
@@ -93,7 +101,9 @@ export function captureNote(contentDir: string, text: string, source?: string, p
   const dir = join(contentDir, "inbox");
   const base = `${localDate(now)}-${slug}`;
   let name = `${base}.md`;
-  for (let i = 2; existsSync(join(dir, name)); i++) name = `${base}-${i}.md`;
+  // Nor the name of one that was archived or deleted today: a page that still shows that one would act on this one.
+  const folders = [dir, join(dir, "triaged", localDate(now).slice(0, 7)), join(contentDir, ".trash", "inbox")];
+  for (let i = 2; folders.some((folder) => existsSync(join(folder, name))); i++) name = `${base}-${i}.md`;
   const captured = now.toISOString();
   writeFileAtomic(
     join(dir, name),
@@ -234,7 +244,8 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
 function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
   const { name: oldName, file } = notePath(contentDir, noteId);
   if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
-  const { data, body: oldBody } = splitFrontmatter(readToWrite(file, `content/${noteId}`));
+  const raw = readToWrite(file, `content/${noteId}`);
+  const { data, body: oldBody } = splitFrontmatter(raw);
   const fields: Record<string, unknown> = { ...data };
   const changed: string[] = []; // the words of the log line, as older versions read them
   const what: string[] = []; // the same as a list that can't be misread
@@ -281,7 +292,7 @@ function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch,
   }
 
   const target = join(contentDir, "inbox", newName);
-  writeFileAtomic(target, joinFrontmatter(fields, body));
+  writeFileAtomic(target, rewriteFrontmatter(raw, data, fields, body));
   if (newName !== oldName) {
     leaveOne(file, target);
     note("name", `renamed from ${oldName.replace(/\.md$/, "")}`);
@@ -319,9 +330,11 @@ function leaveOne(old: string, copy: string): void {
 const capturedOf = (data: Record<string, unknown>) => (typeof data.captured === "string" && data.captured ? data.captured : undefined);
 /** A note's own capture time, as its text says it: the log's lines store it to say which note they are about. */
 export const capturedIn = (text: string) => capturedOf(splitFrontmatter(text).data);
+/** The first line of a text that is more than a rule (---). */
+export const firstWords = (body: string) => body.split("\n").find((l) => /[^\s-]/.test(l));
 /** A note's title as the inbox lists it: its own, else its first line. */
 const titleOf = ({ data, body }: { data: Record<string, unknown>; body: string }, file: string) =>
-  String(data.title ?? body.split("\n").find((l) => l.trim()) ?? file).replace(/^#+\s*/, "").trim();
+  String(data.title ?? firstWords(body) ?? file).replace(/^#+\s*/, "").trim();
 export const noteTitleIn = (text: string, file: string) => titleOf(splitFrontmatter(text), file);
 
 /** Where archiveNote will put a note, decided before anything is written, so
@@ -363,13 +376,14 @@ export const whyNotMoved = (err: unknown): string => (err instanceof NotUtf8Erro
 export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
   const { file } = notePath(contentDir, noteId);
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
-  const { data, body } = splitFrontmatter(readToWrite(file, `content/${noteId}`));
+  const raw = readToWrite(file, `content/${noteId}`);
+  const { data, body } = splitFrontmatter(raw);
   const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
   if (opts.became?.length) fields.became = opts.became;
   if (opts.filed) Object.assign(fields, { filed_as: opts.filed.as, filed_kind: opts.filed.kind });
   if (opts.reason) fields.triage_reason = opts.reason;
   const copy = join(contentDir, ...to.split("/"));
-  writeFileAtomic(copy, joinFrontmatter(fields, body));
+  writeFileAtomic(copy, rewriteFrontmatter(raw, data, fields, body));
   leaveOne(file, copy);
   recordActivity(stateDirOf(contentDir), {
     kind: opts.became?.length ? "inbox.triaged" : "inbox.archived",
@@ -447,11 +461,11 @@ export function unarchiveNote(contentDir: string, archivedId: string): string {
 
 function unarchiveLocked(contentDir: string, archivedId: string): string {
   const { name, file, data, body } = archivedNote(contentDir, archivedId);
-  readToWrite(file, `content/${archivedId}`); // written anew below; the trash only moves the file
+  const raw = readToWrite(file, `content/${archivedId}`); // the trash only moves the file
   const { triaged: _when, triaged_from: from, triage_reason: _why, became: _tasks, ...fields } = data;
   const dir = join(contentDir, "inbox");
   const target = freeName(dir, (typeof from === "string" && NOTE_ID.exec(from)?.[1]) || name);
-  writeFileAtomic(join(dir, target), joinFrontmatter(fields, body));
+  writeFileAtomic(join(dir, target), rewriteFrontmatter(raw, data, fields, body));
   leaveOne(file, join(dir, target));
   recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: titleOf({ data, body }, target), detail: "back from the archive", captured: capturedOf(data) });
   return `inbox/${target}`;

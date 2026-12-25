@@ -108,6 +108,8 @@ export interface SpawnOptions {
   logPath?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  /** Gets the number of the started process on macOS and Linux, where it leads a group of its own and outlives this process. */
+  onSpawn?: (pid: number) => void;
 }
 
 /** Writes a run's log, for its owner only: it holds all that the job printed. Returns what went wrong and never throws: a job that
@@ -186,6 +188,7 @@ export async function spawnCapture(bin: string, args: string[], opts: SpawnOptio
   const child = spawn(bin, args, {
     cwd: opts.cwd, env, detached: !windows, windowsHide: windows, stdio: ["ignore", "pipe", "pipe"],
   });
+  if (!windows && child.pid) opts.onSpawn?.(child.pid);
   const tree = windows ? trackWindowsTree(child, beforeSpawn) : undefined;
   return (await capture(child, windows ? "windows-direct" : "posix", bin, args, opts, t0, tree))!;
 }
@@ -435,6 +438,7 @@ export interface RunJobOptions {
   /** Environment for a spawned node job (defaults to process.env). Claude jobs ignore it. */
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+  onSpawn?: SpawnOptions["onSpawn"];
 }
 
 /** Build the invocation for a claude job, spawn it, and interpret the result. */
@@ -449,6 +453,7 @@ export async function runClaudeJob(cfg: JobConfig, ctx: RunContext, opts: RunJob
     timeoutMs: inv.timeoutMs,
     logPath: opts.logPath,
     signal: opts.signal,
+    onSpawn: opts.onSpawn,
   });
   const harness = (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex" ? "codex" : "claude-code";
   return interpretSpawnResult(res, harness);

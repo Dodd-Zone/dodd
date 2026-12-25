@@ -12,7 +12,6 @@
 /** The routes under app/api. */
 export const ROUTES: readonly string[] = [
   "activation",
-  "activity",
   "brief",
   "bulk-read",
   "counts",
@@ -45,10 +44,8 @@ export const ROUTES: readonly string[] = [
   "install/history",
   "install/update",
   "items",
-  "items/create",
   "items/move-inbox",
   "items/preview",
-  "items/render",
   "jobs",
   "jobs/[name]",
   "jobs/[name]/enabled",
@@ -89,10 +86,7 @@ export const ROUTES: readonly string[] = [
   "projects/events",
   "proposals",
   "providers/homes",
-  "pulse",
-  "reports",
   "reports/read",
-  "reports/render",
   "review/ask-for-changes",
   "review/history",
   "review/history/record",
@@ -100,7 +94,6 @@ export const ROUTES: readonly string[] = [
   "review/queue",
   "review/record",
   "review/reject-several",
-  "roadmaps",
   "roadmaps/events",
   "roadmaps/pr-status",
   "rounds/dismiss",
@@ -116,7 +109,6 @@ export const ROUTES: readonly string[] = [
   "sessions/[id]/track",
   "sessions/list",
   "sessions/record",
-  "tags",
   "tasks",
   "tasks/[id]",
   "tasks/[id]/comments",
@@ -129,7 +121,6 @@ export const ROUTES: readonly string[] = [
   "tasks/usage",
   "ties",
   "versions/record",
-  "views",
   "workspace-config",
 ];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);

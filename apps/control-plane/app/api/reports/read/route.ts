@@ -1,5 +1,4 @@
 // POST /api/reports/read — mark a single report reviewed/unreviewed.
-// Mirrors src/routes/reports.js router.post('/api/reports/read').
 
 import fs from "node:fs";
 import { NextResponse } from "next/server";
@@ -23,8 +22,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   if (!id) return NextResponse.json({ error: "missing id" }, { status: 400 });
   const filePath = safeResolve(id);
   if (!filePath) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  // What may be marked is what may be rendered (api/reports/render), with the same answers.
-  if (!isMarkdownPath(filePath)) return NextResponse.json({ error: "only .md files can be rendered" }, { status: 400 });
+  if (!isMarkdownPath(filePath)) return NextResponse.json({ error: "only .md files can be marked" }, { status: 400 });
   if (!fs.existsSync(filePath)) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (!realPathInside(filePath, [OPS_RUNS_DIR])) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   try {

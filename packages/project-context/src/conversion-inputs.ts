@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseDocument } from "yaml";
 import { TaskProjectSchema } from "@dodd/tasks";
 import {
-  isMachinePath, MACHINE_FILE, parseMachineRegistry, PROJECT_KEY, ProjectManifestSchema,
+  isMachinePath, MACHINE_FILE, parseMachineRegistry, PROJECT_KEY, ProjectManifestSchema, QUIET_YAML, shownName,
   type MachineRegistry, type ProjectManifest,
 } from "@dodd/core-lib/project-identity";
 import { findGithubTokens, findJwts } from "@dodd/core-lib/token-shapes";
@@ -105,7 +105,7 @@ export function readConversionInputs(root: string) {
       if (!stat.isFile() || stat.size > LIMIT || !mayReport(relative)) throw new Error("unreadable input");
       const bytes = fs.readFileSync(file);
       if (bytes.length > LIMIT) throw new Error("oversized input");
-      const doc = parseDocument(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      const doc = parseDocument(new TextDecoder("utf-8", { fatal: true }).decode(bytes), QUIET_YAML);
       if (doc.errors.length) throw new Error("invalid YAML");
       // Legacy inputs could contain YAML anchors. Versioned identity documents
       // have the same alias restriction as the shared registry readers.
@@ -258,7 +258,7 @@ export function readConversionInputs(root: string) {
         if (registry[field]) retained.push({ source: sourceField(source, field), reason: "preserve-in-place" });
       }
       // A top-level key this core does not know stays where it is (the machine registry keeps it on every write).
-      for (const field of unknownKeys) retained.push({ source: sourceField(source, field), reason: "preserve-in-place" });
+      for (const field of unknownKeys.map(shownName)) retained.push({ source: sourceField(source, field), reason: "preserve-in-place" });
       const wtRoot = registry.packs?.worktrees?.wtRoot;
       if (validPath(wtRoot)) defaults.push({ source: sourceField(source, "packs.worktrees.wtRoot"), wtRoot });
       else if (wtRoot !== undefined) question("invalid-worktree-root", "Which absolute worktree root should be used?", [sourceField(source, "packs.worktrees.wtRoot")]);

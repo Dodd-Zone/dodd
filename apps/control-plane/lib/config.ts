@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const DASHBOARD_DIR: string = path.resolve(__dirname, "..");
-/** Reads Claude Code's session transcripts (~/.claude/projects); spawned by /api/sessions and /api/pulse. */
+/** Reads Claude Code's session transcripts (~/.claude/projects); spawned by /api/sessions. */
 export const SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "claude-sessions.cjs");
 /** Reads Codex's session transcripts (~/.codex/sessions); spawned by /api/sessions?agent=codex. */
 export const CODEX_SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "codex-sessions.cjs");
@@ -36,13 +36,9 @@ export const CONTENT_ROOT: string = WORKSPACE.contentDir;
 export function isUnderAllowedRoot(p: string): boolean {
   return [ROOT, CONTENT_ROOT].some((base) => p === base || p.startsWith(base + path.sep));
 }
-// Scheduled jobs split in the platform reorg: definitions (prompt.md +
-// config.yaml) live with the service that runs them; run *outputs* live in the
-// content tier so the dashboard renders them like any other md.
-export const JOBS_DEFS_DIR: string = path.join(ROOT, "services", "jobs", "definitions");
+// What the scheduled jobs write: the content tier holds it, so the dashboard renders it like any other md.
 export const OPS_RUNS_DIR: string = path.join(CONTENT_ROOT, "ops-runs");
 export const VIEWS_CONFIG_FILE: string = path.join(DASHBOARD_DIR, "views.yaml");
-export const STATE_FILE: string = path.join(DASHBOARD_DIR, ".dashboard-state.json");
 
 // Logical top-level folders whose physical home is CONTENT_ROOT/<dir>.
 // (ops-runs is the relocated job-output tier, content/ops-runs/<job>/...)
@@ -60,9 +56,3 @@ export function itemRoot(id: string): string {
 export const VAULT_DIRS = [...WORKSPACE_CONTENT_DIRS, "modules", "packs"];
 
 export const PORT: number = Number(process.env.PORT) || 38472;
-export const HOST: string = process.env.HOST || "127.0.0.1";
-export const NOTIFY_WEBHOOK_URL: string = process.env.NOTIFY_WEBHOOK_URL || "";
-export const NOTIFY_TIME: string = process.env.NOTIFY_TIME || "22:45"; // HH:MM local
-export const TZ_OFFSET_HOURS: number = Number(process.env.NOTIFY_TIMEZONE_OFFSET || "0");
-export const DASHBOARD_PUBLIC_URL: string =
-  process.env.DASHBOARD_PUBLIC_URL || `http://localhost:${PORT}`;

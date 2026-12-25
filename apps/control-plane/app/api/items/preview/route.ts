@@ -2,7 +2,7 @@
 // a [[wiki-link]] is hovered or focused: title, kind, status, date and the start
 // of the body as plain text.
 //
-// Stricter than the render route on purpose. safeResolveItem accepts any path
+// Stricter than the page of an item on purpose. safeResolveItem accepts any path
 // under the code root as well as the content root, so on its own `?id=package.json`
 // would be read. A preview is only ever asked for a link target, and link
 // targets are indexed items, so anything not in the link index is a 404.

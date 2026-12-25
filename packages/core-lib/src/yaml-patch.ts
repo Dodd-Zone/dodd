@@ -172,6 +172,6 @@ export function patchYamlText(text: string, patch: YamlPatch, { strict = false }
   }
 
   const { list } = edits(doc.contents, patch);
-  // Apply from the end so earlier offsets stay valid.
-  return list.sort((a, b) => b.start - a.start || b.end - a.end).reduce((out, e) => out.slice(0, e.start) + e.text + out.slice(e.end), text);
+  // Apply from the end so earlier offsets stay valid; of two at one place the later first, so a new key comes below the items a list there got.
+  return list.reverse().sort((a, b) => b.start - a.start || b.end - a.end).reduce((out, e) => out.slice(0, e.start) + e.text + out.slice(e.end), text);
 }

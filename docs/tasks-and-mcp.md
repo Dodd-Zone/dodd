@@ -50,8 +50,11 @@ What was checked, where, and what is still open.
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
 | `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named. |
 
-- **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay.
-- **Two writers:** pass the `updated` value you read as `if_updated`. A stale edit is refused instead of overwriting.
+- **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
+  wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
+- **Two writers:** pass the `updated` value you read as `if_updated`. A stale edit is refused instead of overwriting. The MCP tools end
+  `updated` with a mark of the properties and notes (`…Z#1f3a9c2e7b40`), so an edit of them by hand counts, too; a comment in the
+  header doesn't. Pass it back whole; a date alone compares only the date.
 - **Ready for an agent:** owner `ai`, a status of the category `open`, a `## Brief`, and no later `scheduled` day.
 - **A damaged file** shows as an open task "Broken task file: <file>", first in every list. Dodd doesn't change it: repair
   it by hand. The other tasks load as usual.
@@ -226,9 +229,9 @@ breaks no session. `--stdio` runs it without the dashboard.
 | Tool | Does |
 | --- | --- |
 | `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs of the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of that session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers that no session has read, for 14 days. "Not checked" names what it couldn't read. |
-| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create` and `inbox_triage` refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
+| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create`, `task_update` and `inbox_triage` refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
 | `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
-| `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. `inbox_list` names the notes it can't read in `not_read`. |
+| `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. `inbox_list` names the notes it can't read in `not_read`. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |
 | `decision_ask`, `decision_get`, `decision_list` | One question that can wait. |
 | `round_ask`, `round_get`, `round_reply`, `round_withdraw` | Several questions on one page. Reading a sent answer fixes it. |

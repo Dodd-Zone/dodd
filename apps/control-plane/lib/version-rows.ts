@@ -247,8 +247,5 @@ export function afterCheck(row: VersionRow, { run, running, checkedAt }: { run: 
   return { ...row, state: { kind: "unknown", label: NOT_KNOWN }, reasons: [why, ...row.reasons], lost: true };
 }
 
-/** The rows alone, as the list has them. */
-export const versionRows = (...given: Parameters<typeof placedRows>): VersionRow[] => placedRows(...given).map((r) => r.row);
-
 /** "Dodd core 0.65.0", "worktrees 2.2.0": what an update would install. An update takes all of it at once. */
 export const waitingUpdates = (rows: VersionRow[]): string[] => rows.filter((r) => r.newer).map((r) => `${r.name} ${r.newest ?? ""}`.trim());

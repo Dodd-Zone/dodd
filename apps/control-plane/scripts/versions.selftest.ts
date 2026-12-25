@@ -18,9 +18,11 @@ import { fileProblemInWords, invalidInWords, withoutContent } from "../lib/forma
 import { atWork, attemptDetails, attemptInWords, installAlerts, inWords, lastCheckLine, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { readTogether } from "../lib/read-together";
-import { afterCheck, jobsText, releaseTagText, placedRows, versionRows, waitingUpdates } from "../lib/version-rows";
+import { afterCheck, jobsText, releaseTagText, placedRows, waitingUpdates } from "../lib/version-rows";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
+/** The rows alone, as the list has them. */
+const versionRows = (...given: Parameters<typeof placedRows>) => placedRows(...given).map((r) => r.row);
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const repo = (name: string, latest: string, over: Partial<ReleaseCheckRepo> = {}): ReleaseCheckRepo => ({ kind: name === "dodd-core" ? "core" : "pack", name, current: latest, latest, newer: [], atTag: latest, fetchError: null, ...over });
 const release = (name: string, version: string, over: Partial<PackRelease> = {}): PackRelease => ({ name, dir: `C:/x/packs/${name}`, version, newerRelease: null, atTag: version, uncommitted: 0, revision: null, ...over });

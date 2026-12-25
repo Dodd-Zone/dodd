@@ -8,7 +8,6 @@
 // The refusal leaves one distinct record (RUN_LOCK_BUSY: outcome "refused", once per
 // scheduled slot) that failure streaks and the sweep ignore, so the slot is still retried.
 
-import { readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
 import type { JobConfig } from "@dodd/job-config";
@@ -18,6 +17,7 @@ import {
   runClaudeJob,
   acquireLock,
   releaseLock,
+  noteChild,
   writeRunLog,
   type RunContext,
   type RunResult,
@@ -102,23 +102,6 @@ export const REFUSED_PREFIX = "refused: ";
 
 /** After its limit a run still stops its process tree, checks that and records the outcome, all under the lock. */
 const AFTER_LIMIT_MS = 10 * 60_000;
-
-const KEEP_LOGS = 500;
-const KEEP_LOGS_MS = 30 * 86_400_000;
-
-/** Deletes a job's run logs that are beyond its newest 500 and older than 30 days: a job that runs every minute writes 1,440 a day. */
-function pruneLogs(dir: string): void {
-  try {
-    const ids = readdirSync(dir).flatMap((name) => /^(\d+)\.log$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
-    for (const id of ids.slice(0, -KEEP_LOGS)) {
-      const file = join(dir, `${id}.log`);
-      if (Date.now() - statSync(file).mtimeMs < KEEP_LOGS_MS) return; // the ones after it are newer
-      try {
-        rmSync(file, { force: true });
-      } catch { /* open in another program: the next run tries again, and the others still go */ }
-    }
-  } catch { /* no folder yet */ }
-}
 
 /** Returns the RunResult, or null if the global lock was busy (nothing ran; the refusal is recorded once). */
 export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: ExecuteDeps): Promise<RunResult | null> {
@@ -214,7 +197,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     const result = await runner(
       cfg,
       { repoRoot: deps.repoRoot, workspaceRoot: deps.workspaceRoot, date, promptPath, extraAllowedTools },
-      { logPath, env, signal: deps.signal },
+      { logPath, env, signal: deps.signal, onSpawn: (pid) => noteChild(deps.lockPath, pid) },
     );
     if (result.status === "success" && (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex") {
       try {
@@ -250,7 +233,6 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     deps.store.finishRun(runId, { status: "failed", error: (e as Error).message, logPath });
     throw e;
   } finally {
-    pruneLogs(dirname(logPath));
     releaseLock(deps.lockPath);
   }
 }

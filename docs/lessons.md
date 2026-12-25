@@ -64,7 +64,7 @@ They are in the plugin, `plugins/dodd/hooks/hooks.json`. A hook never breaks a s
 
 | When | What happens |
 | --- | --- |
-| Session start | The `always` lessons, the session's id for its log, and what waits for your approval |
+| Session start | The `always` lessons, the session's id for its log, what waits for your approval, and that Dodd is off when it is |
 | Your message | Matching lessons; the [model advisor](#the-model-advisor) |
 | Before a tool call | Matching lessons, guards, the [approval guard](#the-guard) and the [git guard](#the-git-guard) |
 | End of a turn | After 20 tool calls without a log it offers to write one, and again after 40 more, at most three times; the Worktrees pack's checks |
@@ -74,7 +74,7 @@ Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md
 
 | Variable | Effect |
 | --- | --- |
-| `DODD_LESSONS=0` | No lessons, no reminder at the end, no facts, no checkpoint, no presence, no notices |
+| `DODD_LESSONS=0` | No lessons, no reminder at the end, no facts, no checkpoint, no presence, no notices, no word that Dodd is off |
 | `DODD_LESSONS_TOOL=0` | No lessons before tool calls, also none of your own guards among them; no presence or notices there |
 | `DODD_LESSONS_STOP=0` | No reminder at the end, no facts, no checkpoint |
 | `DODD_LESSONS_SELFCHECK=1` | The agent checks its claims once at the end |
@@ -252,4 +252,4 @@ In `.dodd/lessons/`. `index.json` and `sessions/` can be deleted. `fired.jsonl` 
 `activations.json` (your approvals).
 
 `queue.json.lock` is there while a list is written. The next writer takes away the lock of a process that was killed on this system. If the error "Queue is locked"
-stays, make sure that no Dodd process writes, then delete the lock and a `queue.json.lock.takeover` beside it.
+stays, make sure that no Dodd process writes, then delete the lock and a `queue.json.lock.takeover.lock` beside it.
