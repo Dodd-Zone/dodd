@@ -851,6 +851,49 @@ try {
     fails(() => apply("AA", make("AA", "limits", rel, "Limit is 50.\nAn edited second line.\n")), "update_conflict");
     assert.equal(apply("AA", make("AA", "limits", rel, "Limit is 6.\nAn edited second line.\n")).status, "applied");
   });
+  test("a change that the owner undid isn't applied by an agent again; an agent's own undo decides nothing", () => {
+    for (const by of ["owner", "agent"] as const) {
+      const f = fixture(), first = fs.readFileSync(f.file, "utf8");
+      const make = (text: string) => f.service.proposeUpdate({ project: "AA", sourceId: "atlas", expectedDigest: hash(fs.readFileSync(f.file, "utf8")), text, reason: "A correction." });
+      const apply = (p: { id: string; nextDigest: string }, agent = true) => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, ...(agent ? { decidedBy: "agent" as const } : {}) }).status;
+      const one = make(`${first}One.\n`); apply(one);
+      const two = make(`${first}One.\nTwo.\n`); apply(two);
+      const back = f.service.proposeRestore({ project: "AA", proposalId: one.id, expectedDigest: two.nextDigest, reason: "Put it back." });
+      apply(back, by === "agent");
+      assert.equal(fs.readFileSync(f.file, "utf8"), first);
+      const again = make(`${first}One.\n`), both = make(`${first}One.\nTwo.\n`);
+      if (by === "owner") for (const p of [again, both]) assert.throws(() => apply(p), /The user undid this change before/);
+      else { assert.equal(apply(again), "applied"); continue; }
+      assert.equal(apply(make(`${first}Three.\n`)), "applied", "another change");
+      // The owner applies an ordinary change: that undoes nothing before it.
+      const edited = (text: string) => f.put("content/projects/atlas/README.md", text);
+      apply(make(`${first}Four.\n`), false); edited(first);
+      assert.equal(apply(make(`${first}Three.\n`)), "applied", "an ordinary change of the owner");
+      // Only the last change is undone: the one before it stays free.
+      const last = make(`${first}Three.\nFive.\n`); apply(last);
+      apply(f.service.proposeRestore({ project: "AA", proposalId: last.id, expectedDigest: last.nextDigest, reason: "Not Five." }), false); edited(first);
+      assert.equal(apply(make(`${first}Three.\n`)), "applied", "the change before the undone one");
+      assert.throws(() => apply(make(`${first}Three.\nFive.\n`)), /The user undid this change before/);
+    }
+    // Two files with the same text: undoing it in one says nothing about the other.
+    const f = fixture(), first = fs.readFileSync(f.file, "utf8"), rel = "projects/atlas/twin.md", twin = f.put(`content/${rel}`, first);
+    f.registry.sources.push({ id: "twin", path: rel, owner: "AA" }); f.save();
+    const change = (sourceId: string, text: string) => f.service.proposeUpdate({ project: "AA", sourceId, expectedDigest: hash(first), text, reason: "A correction." });
+    const apply = (p: { id: string; nextDigest: string }, more = {}) => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true, ...more }).status;
+    apply(change("atlas", `${first}One.\n`), { decidedBy: "agent" });
+    const other = change("twin", `${first}One.\n`); apply(other, { decidedBy: "agent" });
+    apply(f.service.proposeRestore({ project: "AA", proposalId: other.id, expectedDigest: other.nextDigest, reason: "Not here." }));
+    fs.writeFileSync(f.file, first); assert.equal(fs.readFileSync(twin, "utf8"), first);
+    assert.equal(apply(change("atlas", `${first}One.\n`), { decidedBy: "agent" }), "applied");
+    fails(() => apply(change("twin", `${first}One.\n`), { decidedBy: "agent" }), "update_conflict");
+    const set = relatedFixture(), scope = { ...set.scope, reviewedDigest: set.proposal.revisionSetDigest, confirmed: true };
+    set.service.applyUpdate({ ...scope, decidedBy: "agent" });
+    const now = set.service.getUpdate(set.scope); assert("currentRevisionSetDigest" in now);
+    const back = set.service.proposeRelatedRestore({ ...set.scope, expectedDigest: now.currentRevisionSetDigest, reason: "Put both back." }); assert("files" in back);
+    set.service.applyRelatedUpdate({ project: "AA", proposalId: back.id, reviewedDigest: back.revisionSetDigest, confirmed: true });
+    const alone = set.service.proposeUpdate({ project: "AA", ...set.files[0], reason: "One file of the set." });
+    fails(() => set.service.applyUpdate({ project: "AA", proposalId: alone.id, reviewedDigest: alone.nextDigest, confirmed: true, decidedBy: "agent" }), "update_conflict");
+  });
   test("a rule file listed by its short Windows name waits too", () => {
     const f = fixture(), file = f.put("content/projects/atlas/claude.local.md", "Old rule.\n"), short = "projects/atlas/CLAUDE~1.MD";
     if (!fs.existsSync(path.join(f.root, "content", short))) return; // only where the disk gives short names

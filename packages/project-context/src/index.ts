@@ -1551,30 +1551,41 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const no = saidNoTo(record);
     if (no) throw new ProjectContextError("update_conflict", `The user ${no} before, so an agent can't apply it. It waits in Review.`);
   }
-  /** What the owner declined, or asked to have changed: the same text of a file, or the same change of it, whatever the
-   *  blanks, the other files of the proposal or the project it was made from. */
+  /** What the owner declined, asked to have changed, or undid: the same text of a file, or the same change of it, whatever
+   *  the blanks, the other files of the proposal or the project it was made from. */
   function saidNoTo(record: z.infer<typeof Proposal> | RelatedRecord): string | undefined {
     const tight = (text: string) => text.replace(/\s+/g, "");
-    const keys = (r: z.infer<typeof Proposal> | RelatedRecord) => ("files" in r ? r.files : [r]).flatMap((f) => {
+    const filesOf = (r: z.infer<typeof Proposal> | RelatedRecord) => ("files" in r ? r.files : [r]);
+    const keys = (f: { path: string; before: string; after: string }) => {
       const d = diffOf(f.before, f.after);
       return [JSON.stringify([pathKey(f.path), tight(f.after)]), JSON.stringify([pathKey(f.path), tight(d.removed), tight(d.added)])];
-    });
-    const mine = new Set(keys(record));
-    for (const name of fs.readdirSync(stateDirectory())) {
-      const id = /^([0-9a-f-]{36})\.json$/i.exec(name)?.[1];
-      if (!id || id === record.id) continue;
+    };
+    const mine = new Set(filesOf(record).flatMap(keys)), applied: { path: string; from: string; to: string; made: string; at: string; owner: boolean; same: boolean }[] = [];
+    const dir = stateDirectory(), names = new Set(fs.readdirSync(dir)), paths = new Set(pathsOf(record).map(pathKey));
+    for (const name of names) {
+      const id = /^([0-9a-f-]{36})\.json$/i.exec(name)?.[1], decided = names.has(`${id}.receipt.json`);
+      if (!id || id === record.id || (!decided && !names.has(`${id}.changes-asked.jsonl`))) continue; // nobody said anything about it
       try {
-        const decided = fs.existsSync(stateFile(id, ".receipt.json"));
-        // Only a decline or a note says no: the other records aren't read.
-        if (decided ? !textOf(readBounded(stateFile(id, ".receipt.json"), 128 * 1024).bytes).includes('"declined"') : !fs.existsSync(stateFile(id, ".changes-asked.jsonl"))) continue;
-        const raw = JSON.parse(textOf(readBounded(stateFile(id, ".json"), RELATED_RECORD_BYTES).bytes)) as { project?: unknown };
-        const other = storedRecord({ key: String(raw.project) }, id);
-        if (!keys(other).some((k) => mine.has(k))) continue;
-        if (declineOf(id, shownAs(other))) return "declined this text";
+        const raw = JSON.parse(textOf(readBounded(path.join(dir, name), RELATED_RECORD_BYTES).bytes)) as z.infer<typeof Proposal> | RelatedRecord;
+        if (!pathsOf(raw).some((file) => paths.has(pathKey(file)))) continue; // of other files: the checks below take time
+        const other = storedRecord({ key: raw.project }, id);
+        const same = (f: Parameters<typeof keys>[0]) => keys(f).some((k) => mine.has(k)), declined = declineOf(id, shownAs(other));
+        const receipt = !decided || declined ? undefined : "files" in other ? relatedReceiptFor(id, other) : receiptFor(id);
+        if (receipt?.appliedAt) for (const f of filesOf(other)) applied.push({ path: pathKey(f.path), from: tight(f.before), to: tight(f.after), made: other.createdAt, at: receipt.appliedAt, owner: !receipt.decidedBy, same: same(f) });
+        if (receipt || !filesOf(other).some(same)) continue;
+        if (declined) return "declined this text";
         if (!decided && lastNote(notesOf(id), shownAs(other))) return "asked for changes to this text";
       } catch { /* a record that can't be read says nothing */ }
     }
-    return undefined;
+    // An undo is an update the owner applied that puts back the very text an earlier one had replaced: all since that text last stood there is undone.
+    const undone = (u: typeof applied[number]) => {
+      const file = applied.filter((x) => x.path === u.path);
+      return file.some((back) => {
+        const since = file.filter((x) => x.from === back.to && x.at <= back.made).map((x) => x.at).sort().at(-1);
+        return back.owner && since !== undefined && since <= u.at && u.at <= back.made;
+      });
+    };
+    return applied.some((u) => u.same && undone(u)) ? "undid this change" : undefined;
   }
   /** `decidedBy`: "agent" when an agent applies its own proposal (services/mcp), never set for the owner's click. */
   function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">) {
