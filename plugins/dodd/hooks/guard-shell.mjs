@@ -859,7 +859,7 @@ const READS = new Set([
   "gc", "gci", "gi", "sls", "sl", "chdir", "select-string", "convertfrom-json", "convertto-json", "write-output", "write-host", "out-null", "out-string", "%", "?", "foreach-object", "where-object", "set-location", "push-location", "pop-location", "start-sleep",
   "shasum", "sha512sum", "b2sum", "shellcheck", "yamllint", "actionlint", "tokei", "cloc", "gitleaks", "lsof", "fd", "eza", "ncdu", "mypy", "ruff", "jsonlint", "markdownlint", "markdownlint-cli2",
   "fc", "icacls", "attrib", "ajv", "import-module", "ipmo", "pygmentize", "glow", "exa", "dust", "ug",
-  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "metron", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
+  "dodd", "wt", "gh", "scp", "ssh", "7z", "compress-archive", "claude", "codex", "cygpath", "wslpath", "tsc", "eslint", "vitest", "docker", "start-process", "date", "ps", "tasklist", "wmic", "schtasks",
 ]);
 /** The options with which such a program writes what it names. */
 const WRITES_WITH = {
