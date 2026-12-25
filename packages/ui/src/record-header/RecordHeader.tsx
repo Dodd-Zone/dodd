@@ -19,11 +19,11 @@ export interface InPanel {
   titleRef?: Ref<HTMLHeadingElement>;
 }
 
-export function PanelHeader({ record: given, onRename, renaming, renameError, status, facts, aside, details, metrics, tabs, blank = 'Untitled', tools, titleRef, titleAttrs, lineId, ...options }: RecordHeaderProps & InPanel): ReactElement {
+export function PanelHeader({ record: given, onRename, renaming, renameError, onHeld, status, facts, aside, details, metrics, tabs, blank = 'Untitled', tools, titleRef, titleAttrs, lineId, ...options }: RecordHeaderProps & InPanel): ReactElement {
   const record = given ?? options.recordKey;
   // Nothing that somebody opened or typed in it for one record stands under the next: no question about its status, no property that is being changed.
   const anew = (node: ReactNode) => <Fragment key={String(record)}>{node}</Fragment>;
-  const rename = useRename({ title: options.title, record, blank, onRename, renaming, renameError });
+  const rename = useRename({ title: options.title, record, blank, onRename, renaming, renameError, onHeld });
   const slots: Record<string, ReactNode> = { aside: anew(aside), details: anew(details), tabs: anew(tabs), tools, title: rename?.title, error: rename?.error };
   const each = (name: string, nodes: readonly ReactNode[] | undefined) => nodes?.map((node, i) => {
     slots[`${name} ${i}`] = anew(node);

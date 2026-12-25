@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { AGENTS, commentsFile, fileOf, MINE, writeAround, writeComment, writeTask, writeTasks } from "../fixtures/tasks.mjs";
+import { AGENTS, commentsFile, fileOf, MINE, put, writeAround, writeComment, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
 import { eventually, keepMine, settle } from "../lib/page.mjs";
@@ -139,9 +139,9 @@ flow("task.checklist-once", { server: "empty" }, async ({ page, phone, go }) => 
 /** The trail of a page inside others: the short levels stay whole, and the long titles share what is left. */
 flow("task.trail", desktop, async ({ page, go, shot }) => {
   const long = (title) => `${title}, ${"and it goes on for as long as anybody could type it ".repeat(4)}to its end`;
-  const put = (file, title) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^title: .*$/m, `title: "${long(title)}"`));
-  put(fileOf(ws, 4), "Retry failed payouts");
-  put(path.join(ws, "content", "missions", "payouts-reliability", "README.md"), "Payouts reliability");
+  const retitle = (file, title) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^title: .*$/m, `title: "${long(title)}"`));
+  retitle(fileOf(ws, 4), "Retry failed payouts");
+  retitle(path.join(ws, "content", "missions", "payouts-reliability", "README.md"), "Payouts reliability");
   const levels = () => page.locator(".dodd-trail li > :is(a, span)").evaluateAll((all) => all.map((el) => ({ text: el.textContent.slice(0, 19), cut: el.scrollWidth > el.clientWidth, wide: Math.round(el.closest("li").getBoundingClientRect().width) })));
   await go(url(`/${MINE}`));
   for (const width of [1280, 1440, 1920]) {
@@ -189,8 +189,22 @@ flow("task.change", desktop, async ({ page, go }) => {
 
   // A title that somebody else has changed is not replaced unseen, and another field of the same file is.
   await panel(page).getByRole("button", { name: "Verify dead-letter queue alert threshold" }).click();
+  // The file can't be read for a moment, as while somebody writes it: the open title field stays and keeps the focus.
+  const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
+  const focusedField = () => field.evaluate((e) => e === document.activeElement, null, { timeout: 1000 }).catch(() => false);
+  const whole = file("ATLAS-148");
+  put(fileOf(ws, numbers["ATLAS-148"]), "---\ntitle: [half\n");
+  await button(page, "Edit").waitFor({ state: "detached" }); // the panel has read the half file: its notes can't be edited
+  assert.equal(await focusedField(), true, "the field is there with the focus while the file can't be read");
+  const held = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+  await held.waitFor();
+  put(fileOf(ws, numbers["ATLAS-148"]), whole);
+  await button(page, "Edit").waitFor();
+  assert.equal(await focusedField(), true, "the field still has the focus");
+  await held.waitFor({ state: "detached" });
   writeTask(ws, numbers["ATLAS-148"], { key: "ATLAS-148", title: "Theirs", project: "ATLAS", priority: "p2", due: 0, status: "todo", body: "Notes of ATLAS-148.\n" });
   await row(page, "Theirs").waitFor();
+  assert.equal(await focusedField(), true, "what is typed goes into the title, not to the page's keys");
   await page.keyboard.type("Mine");
   await page.keyboard.press("Enter");
   await panel(page).getByText(/The title is now “Theirs”/).waitFor();
@@ -198,6 +212,58 @@ flow("task.change", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   writeTasks(ws);
 });
+
+// Enter on a title while the file is half written: the panel reads that before the save has ended, so nothing was saved and nothing may go.
+const HELD = [["task.title-enter-first", "ATLAS-154", "read"], ["task.title-half-in-save", "ATLAS-163", "write"]];
+for (const [name, key, holds] of HELD) {
+  flow(name, desktop, async ({ page, go }) => {
+    try {
+      await go(url(`?task=${id(key)}`));
+      await panel(page).getByText(`Notes of ${key}`).first().waitFor();
+      await settled(page);
+      await panel(page).locator("[data-part=rename]").click();
+      const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
+      const kept = async (words) => assert.deepEqual([await field.evaluate((e) => e === document.activeElement, null, { timeout: 1000 }).catch(() => false), await field.inputValue({ timeout: 1000 }).catch(() => null)], [true, "Mine"], words);
+      await page.keyboard.type("Mine");
+      const whole = file(key);
+      // Held back: the page's next read of the task (Enter then comes before it has seen the half file), or the save itself.
+      let release;
+      const gate = new Promise((done) => { release = done; });
+      const address = holds === "read" ? (u) => u.pathname === "/api/tasks/record" : isTask(key);
+      await page.route(address, async (route) => { await gate; await route.continue().catch(() => {}); });
+      if (holds === "read") put(fileOf(ws, numbers[key]), "---\ntitle: [half\n");
+      const sent = page.waitForRequest((r) => r.method() === "PATCH" && isTask(key)(new URL(r.url())));
+      await page.keyboard.press("Enter");
+      await sent;
+      if (holds === "write") put(fileOf(ws, numbers[key]), "---\ntitle: [half\n");
+      release();
+      await button(page, "Edit").waitFor({ state: "detached" });
+      const sentence = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+      await sentence.waitFor();
+      await kept("the field, what was typed and the focus stay");
+
+      // What the sentence promises holds also against leaving: another record and closing ask first.
+      for (const go of [() => links(page).filter({ hasText: "Retry failed payouts" }).click(), () => panel(page).getByRole("button", { name: "Close panel" }).click()]) {
+        await go();
+        const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+        await asks.getByRole("button", { name: "Keep editing" }).click();
+        await asks.waitFor({ state: "detached" });
+        await field.focus();
+        await kept("still here after Keep editing");
+      }
+
+      put(fileOf(ws, numbers[key]), whole);
+      await button(page, "Edit").waitFor();
+      await sentence.waitFor({ state: "detached" });
+      await panel(page).getByText(/Could not save the title/).waitFor();
+      await kept("and after the file can be read again");
+      await page.keyboard.press("Enter");
+      await eventually(() => assert.match(file(key), /title: "?Mine"?/));
+    } finally {
+      writeTasks(ws); // also after a failure: the flows behind this one read the same files
+    }
+  });
+}
 
 // Notes, their checklist and the smaller fields: nothing typed is lost, lands on another task or replaces what nobody has seen.
 flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {

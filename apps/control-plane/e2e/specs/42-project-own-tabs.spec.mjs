@@ -14,7 +14,7 @@ import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, r
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
-import { eventually, settle, visit } from "../lib/page.mjs";
+import { eventually, inTime, settle, visit } from "../lib/page.mjs";
 import { VIEWPORTS, flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-own-tabs-")));
@@ -534,7 +534,7 @@ flow("own.report-version", { server: "empty" }, async ({ page, phone, go }) => {
     await route.continue();
   });
   await page.getByRole("button", { name: "Reload" }).click();
-  await asked;
+  await inTime("own.report-version: Reload was pressed and the browser asked for no new document", asked, 15_000);
   await eventually(async () => assert.equal(await page.getByRole("button", { name: "Reloading…" }).count(), 0));
   put(REPORT, report("Payments audit, final"));
   release();
