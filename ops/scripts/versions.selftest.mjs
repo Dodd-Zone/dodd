@@ -142,6 +142,20 @@ r = spawnSync(process.execPath, [path.join(path.dirname(CLI), '..', '..', 'modul
 check('the release check says so too, and leaves its last answer', r.status === 1 && /^release-check: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
 fs.writeFileSync(settings, readableSettings);
 
+// Windows: a scanner that holds the folder for a moment. The link must not stay away.
+if (process.platform === 'win32') {
+  const [link, one, two] = ['held-link', 'held-one', 'held-two'].map((n) => path.join(tmp, n));
+  for (const d of [one, two]) fs.mkdirSync(d);
+  flipLink(link, one);
+  const { symlinkSync, unlinkSync } = fs;
+  const held = { unlink: 1, link: 1 };
+  const busy = (kind, fn) => (...a) => { if (held[kind]-- > 0) throw Object.assign(new Error('held'), { code: 'EPERM' }); return fn(...a); };
+  Object.assign(fs, { unlinkSync: busy('unlink', unlinkSync), symlinkSync: busy('link', symlinkSync) });
+  let failed = null;
+  try { flipLink(link, two); } catch (e) { failed = e; } finally { Object.assign(fs, { symlinkSync, unlinkSync }); }
+  check('a link is switched although its folder is held for a moment', failed === null && samePath(linkTarget(link), two), String(failed));
+}
+
 // A process running from the checkout before adopt (cwd elsewhere) survives it.
 const runner = spawn(process.execPath, ['-e', `const fs=require('fs');const p=${JSON.stringify(path.join(coreDir, 'version.txt'))};setInterval(()=>{},1000);process.stdout.write('up\\n')`], { cwd: tmp, stdio: ['ignore', 'pipe', 'ignore'] });
 await new Promise((res) => runner.stdout.once('data', res));
