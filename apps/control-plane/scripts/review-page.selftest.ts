@@ -34,7 +34,7 @@ async function main() {
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadOpenedItem, reviewRows } = await import("../lib/pages/review");
   const { barOf, followed, lookUp, NOT_POSTED, outcomeOf, readPosting, requestOf, sendDecision, unshown } = await import("../lib/review-decision");
-  const { COUNTED, isCounted, KIND_NAMES, PROMISED, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
+  const { choicesOf, COUNTED, isCounted, KIND_CHOICES, KIND_NAMES, PROMISED, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
   type Opened = Awaited<ReturnType<typeof loadOpenedItem>>;
   const queue = await loadReviewQueue();
@@ -48,6 +48,15 @@ async function main() {
 
   await check("every kind is in the workspace", () => {
     assert.deepEqual([...new Set(all.map((i) => i.kind))].sort(), [...REVIEW_KINDS].sort());
+  });
+
+  await check("the filter: every kind is found by one choice, and Questions finds one question and a round of them", async () => {
+    const { matching, several } = await import("../lib/pages/list-spec");
+    const fields = { kind: several<Item>("Kind", KIND_CHOICES, (i) => choicesOf(i.kind)) };
+    const found = (kind: string) => [...new Set(matching(fields, { kind: [kind] }, all).map((i) => i.kind))].sort();
+    assert.deepEqual(KIND_CHOICES.filter((c) => /question/i.test(c.label)), [{ value: "question", label: "Questions" }]);
+    assert.deepEqual([found("question"), found("round")], [["question", "round"], ["round"]]);
+    assert.deepEqual(KIND_CHOICES.flatMap((c) => found(c.value)).sort(), [...REVIEW_KINDS].sort(), "no kind is left out, and none is found twice");
   });
 
   await check("each action of each item is offered, in its own words, with its needs, and sends exactly its own request", () => {

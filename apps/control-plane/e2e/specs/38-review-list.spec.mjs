@@ -1183,6 +1183,14 @@ flow("review.clear", desktop, async ({ page, go }) => {
 flow("review.round-next", desktop, async ({ page, go }) => {
   // A round stands between two questions and has no panel: going on passes it, and at the end the bar leads to its page.
   const [first, second] = [["plum01", 5], ["plum02", 3]].map(([id, hours]) => addQuestion(small, id, `Plum, ${id}?`, { hours })), round = addRound(small, "R-plum0000", { hours: 4, title: "Plum, the round" });
+  // Its row says "Questions", and the filter of that name finds it beside the single ones.
+  await go(`${quiet.base}/review?q=plum`);
+  await row(page, "Plum, the round").waitFor();
+  await page.getByRole("combobox", { name: "Kind", exact: true }).click();
+  await page.getByRole("option", { name: "Questions", exact: true }).click();
+  await eventually(() => assert.equal(query(page).get("kind"), "question"));
+  await eventually(async () => assert.equal(await rows(page).count(), 3));
+  await row(page, "Plum, the round").waitFor();
   await go(`${quiet.base}/review?q=plum`);
   await openRow(page, "Plum, plum01?");
   await press(page, "Yes");
