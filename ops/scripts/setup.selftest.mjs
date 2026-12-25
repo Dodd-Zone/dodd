@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
-import { GITIGNORE, INSTALLS_SCHEMA, SetupError, acquireLock, addModuleRoot, holderGone, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
+import { addModuleRoot } from './lib/module-roots.mjs';
+import { GITIGNORE, INSTALLS_SCHEMA, SetupError, acquireLock, holderGone, fillTemplate, layoutPaths, parseArgs, readInstalls, recordInstall, setup } from './setup.mjs';
 
 const core = fileURLToPath(new URL('../../', import.meta.url));
 const entry = path.join(core, 'ops', 'scripts', 'dodd.mjs');

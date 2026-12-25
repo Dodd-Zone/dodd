@@ -733,7 +733,7 @@ const threadHistoryDbs = isDir(codex) ? fs.readdirSync(codex).filter((n) => /^th
 const projected = new Map(); // thread id -> next_rollout_byte_offset
 for (const file of threadHistoryDbs) {
   try {
-    const db = await openSqlite(file, { readonly: true, core: coreNow() });
+    const db = await openSqlite(file, { readonly: true });
     for (const r of db.all('select thread_id id, next_rollout_byte_offset off from thread_history_projection_state')) projected.set(r.id, r.off);
     db.close();
   } catch { /* another schema: nothing to align */ }
@@ -792,7 +792,7 @@ let codexRows = 0;
 if (isDir(codex)) {
   for (const name of fs.readdirSync(codex).filter((n) => /^state_\d+\.sqlite$/.test(n))) {
     const file = path.join(codex, name);
-    const db = await openSqlite(file, { readonly: true, core: coreNow() });
+    const db = await openSqlite(file, { readonly: true });
     const targets = [['threads', 'cwd'], ['project_roots', 'path']];
     const updates = [];
     for (const [table, col] of targets) {
@@ -808,7 +808,7 @@ if (isDir(codex)) {
     if (updates.length && APPLY) {
       backup(file);
       for (const side of ['-wal', '-shm']) if (exists(file + side)) backup(file + side);
-      const w = await openSqlite(file, { core: coreNow() });
+      const w = await openSqlite(file);
       w.transaction(() => { for (const [t, c, id, v] of updates) w.run(`update "${t}" set "${c}" = ? where rowid = ?`, v, id); });
       w.close();
     }
@@ -833,7 +833,7 @@ function rewritePathKeys(v) {
 const names = [...new Set(spellings.map((m) => path.basename(m.from).toLowerCase()))];
 let historyRows = 0;
 for (const file of threadHistoryDbs) {
-  const db = await openSqlite(file, { readonly: true, core: coreNow() });
+  const db = await openSqlite(file, { readonly: true });
   const updates = [];
   for (const table of ['thread_items', 'thread_realtime_items']) {
     let rows = [];
@@ -853,7 +853,7 @@ for (const file of threadHistoryDbs) {
   if (updates.length && APPLY) {
     backup(file);
     for (const side of ['-wal', '-shm']) if (exists(file + side)) backup(file + side);
-    const w = await openSqlite(file, { core: coreNow() });
+    const w = await openSqlite(file);
     w.transaction(() => { for (const [t, id, v] of updates) w.run(`update "${t}" set item_json = ? where rowid = ?`, v, id); });
     w.close();
   }
@@ -952,7 +952,7 @@ for (const m of moves) {
   for (const sd of ['.dodd', '.jarvis']) {
     const file = path.join(at(m), sd, 'jobs', 'run-state.db');
     if (!exists(file)) continue;
-    const db = await openSqlite(file, { readonly: true, core: coreNow() });
+    const db = await openSqlite(file, { readonly: true });
     const rows = db.all('select id, log_path from job_runs where log_path is not null')
       .map((r) => [r.id, rw.text(r.log_path), r.log_path]).filter(([, v, old]) => v !== old);
     db.close();
@@ -960,7 +960,7 @@ for (const m of moves) {
     if (rows.length && APPLY) {
       backup(file);
       for (const side of ['-wal', '-shm']) if (exists(file + side)) backup(file + side);
-      const w = await openSqlite(file, { core: coreNow() });
+      const w = await openSqlite(file);
       w.transaction(() => { for (const [id, v] of rows) w.run('update job_runs set log_path = ? where id = ?', v, id); });
       w.close();
     }

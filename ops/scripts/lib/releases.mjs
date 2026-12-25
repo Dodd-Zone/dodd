@@ -32,33 +32,6 @@ export const MAIN_REF = 'refs/dodd/release-check/main';
 
 const hasOrigin = (dir) => (tryGit(dir, 'remote') ?? '').split('\n').includes('origin');
 
-function existingMainRefs(dir) {
-  const out = tryGit(dir, 'for-each-ref', '--format=%(refname)%09%(objecttype)%09%(*objecttype)', MAIN_REF, 'refs/remotes/origin/main', 'refs/heads/main');
-  const set = new Set();
-  if (out) {
-    for (const line of out.split(/\r?\n/)) {
-      if (!line) continue;
-      const [refname, type, peeled] = line.split('\t');
-      if (type === 'commit' || (type === 'tag' && peeled === 'commit')) set.add(refname);
-    }
-  }
-  return set;
-}
-
-/**
- * The refs a release tag may be checked against: the release check's private copy
- * of origin's main, then a dev clone's origin/main, then (only in a repo with no
- * origin at all) its own main. Return only the first existing ref: a stale
- * fallback must not override the authoritative private ref.
- */
-export function mainRefs(dir) {
-  const present = existingMainRefs(dir);
-  if (present.has(MAIN_REF)) return [MAIN_REF];
-  if (present.has('refs/remotes/origin/main')) return ['refs/remotes/origin/main'];
-  if (present.has('refs/heads/main') && !hasOrigin(dir)) return ['refs/heads/main'];
-  return [];
-}
-
 /**
  * The repo's releases: its v<X.Y.Z> tags whose commit is reachable from origin's main
  * (S-15). A release is cut by merging stage into main and tagging that merge, so a
@@ -112,11 +85,6 @@ export function releaseTagState(dir) {
   return { tags, rejected, mainRef };
 }
 
-/** Release versions from the repo's v* tags that are on main, oldest first. */
-export function releaseTags(dir) {
-  return releaseTagState(dir).tags;
-}
-
 /** Fetch the release tags and origin's main (the tags' reference) from origin: refs only, safe while the checkout is in use. */
 export function fetchTags(dir) {
   if (!hasOrigin(dir)) return { ok: false, error: 'no origin remote' };
@@ -152,7 +120,7 @@ export const releaseBranchRef = (branch) => `refs/dodd/release-check/${branch}`;
  * separate fetch from the tags, so a repo without the branch keeps its tag check.
  */
 export function fetchReleaseBranch(dir) {
-  if (!(tryGit(dir, 'remote') ?? '').split('\n').includes('origin')) return { ok: false, error: 'no origin remote' };
+  if (!hasOrigin(dir)) return { ok: false, error: 'no origin remote' };
   const fetchBranch = (branch) => {
     try {
       git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${releaseBranchRef(branch)}`);
@@ -243,7 +211,7 @@ export function repoState(dir, { name } = {}) {
     /** The release tag HEAD is exactly at, or null. */
     atTag: (tryGit(dir, 'describe', '--tags', '--exact-match', 'HEAD') ?? '').replace(/^v/, '') || null,
     dirty,
-    hasOrigin: (tryGit(dir, 'remote') ?? '').split('\n').includes('origin'),
+    hasOrigin: hasOrigin(dir),
   };
 }
 
