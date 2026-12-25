@@ -150,7 +150,8 @@ test("a machine file that can't be read is said also without a repository", asyn
 test("taking a folder out keeps the keyboard in the section", async () => {
   const at = await open(form({ repositories: [] }, "r1", [CLONE]));
   await at.press("Take out up/clone");
-  assert.equal(document.activeElement, at.field("Folders of this project on this computer"));
+  // Not assert.equal: on two page elements it writes out both whole pages when they differ, which takes gigabytes.
+  assert.ok(document.activeElement === at.field("Folders of this project on this computer"), "the keyboard stays in the section");
 });
 
 test("a folder that takes the place of another one is said to do so", async () => {
