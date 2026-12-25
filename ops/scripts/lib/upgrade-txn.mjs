@@ -19,7 +19,7 @@ import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
 import { artifactOf, folderKind, folderRevision, linkTarget, readState, samePath, takeInstallLock, versionDirName } from './versions.mjs';
-import { inspectDashboardOwner } from './dashboard-ownership.mjs';
+import { inspectDashboardOwner, startedAtMs } from './dashboard-ownership.mjs';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -327,8 +327,9 @@ export function dashboardOnTo(ws, port) {
   return (j) => {
     try {
       const proof = inspectDashboardOwner(ws, port);
-      const born = Date.parse(proof?.targets.find((p) => p.pid === proof.root)?.birth ?? '');
-      return Number.isFinite(born) && born >= Date.parse(j.updatedAt);
+      const root = proof?.targets.find((p) => p.pid === proof.root);
+      // macOS gives the start in whole seconds. The old dashboard was stopped long before `verified`.
+      return !!root && startedAtMs(root) + 1000 > Date.parse(j.updatedAt);
     } catch { return false; }
   };
 }

@@ -324,7 +324,7 @@ If the new dashboard does not start in time, the update goes back by itself. Ctr
 before the switch nothing was stopped, after it the version before comes back and its dashboard starts. (On Windows the running step ends first.)
 
 After a crash or a power cut the next update says `txn-pending` and prints the command that finishes it. `dodd doctor` prints it too, and it works from
-any folder. Run `dodd stop` first, since recovery does not stop a running dashboard. (Only when the new version already runs and is good, leave it running: recovery then keeps the update, else it goes back.)
+any folder. Run `dodd stop` first: recovery refuses while the dashboard runs, and names its port. (Only when the new version already runs and is good, leave it running: recovery then keeps the update.)
 
 ```sh
 node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do

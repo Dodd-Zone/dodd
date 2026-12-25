@@ -37,7 +37,7 @@ dodd start --background
 **Update now** on System > Versions and updates does the same as `dodd update`. [shipping.md](shipping.md#upgrading) tells what happens inside.
 
 - **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
-- **The dashboard on another port:** give `dodd rollback` the same `--port <n>`. Without it only 38472 is checked, and the folders are switched under a running dashboard.
+- **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills.

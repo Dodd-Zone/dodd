@@ -80,7 +80,7 @@ import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { checkPnpmVersion, installRelease, needsPackages, PnpmVersionError, runPnpm } from './lib/pnpm.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
-import { listenerPids } from './lib/dashboard-ownership.mjs';
+import { listenerPids, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
 import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
@@ -92,7 +92,7 @@ import { checkPinsStay, checkTargetLaunch, checkTargetPackRanges, selectPackRele
 import { pendingNotice, pendingTransaction, recoverCommand } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
-import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
+import { commit, dashboardOnTo, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // The versions layout: this core runs from versions/<name>@<version> behind a junction.
@@ -329,7 +329,15 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
           : 'rolls it back to the selection it started from, or commits it if it had finished and its dashboard runs'}. Run again with --yes.`);
       process.exit(0);
     }
-    const r = recoverWs(WS, { port: DASH_PORT, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
+    // A driver (update.mjs) has stopped the dashboard itself. By hand, one that runs is found on its own port, and
+    // nothing is moved under it. A finished update whose dashboard runs is only recorded, and the other states move no link.
+    let port = DASH_PORT;
+    if (!opt('--port')) try { port = liveDashboardClaim(WS)?.port ?? port; } catch { /* no claim to read */ }
+    if (pending && !opt('--owner-pid') && !['preparing', 'prepared', 'rollback-incomplete', 'invalid'].includes(pending.state)
+      && await listening(port) && !(pending.state === 'verified' && dashboardOnTo(WS, port)(pending))) {
+      fail(`the dashboard runs on port ${port}, from the folders this moves. Stop it first (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again. Nothing was changed.`);
+    }
+    const r = recoverWs(WS, { port, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
     if (!r.ok) fail(`${r.code}: ${r.message}`);
     say(pending ? `Transaction ${pending.id}: ${r.action}.` : `Nothing to recover${r.selections === 'saved' ? ' (saved the selections of the last commit)' : ''}.`);
     if (r.journal?.result?.conflicts?.length) say(r.journal.result.message ?? `Left alone, changed since the migration ran: ${r.journal.result.conflicts.join(', ')}`);

@@ -42,6 +42,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
+import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
 import { gitStatusFailure } from './lib/git-status.mjs';
@@ -90,7 +91,10 @@ const portBusy = (port) =>
     s.once('error', () => resolve(false));
   });
 async function refuseWhileDashboardRuns() {
-  if (await portBusy(PORT)) fail(`the dashboard is running (port ${PORT}): it runs from the folders being switched. Stop it (close its window, or ${process.platform === 'win32' ? 'apps/control-plane/stop-running.ps1' : 'dodd stop'}), then run this again; ${START} starts it afterwards.`);
+  let port = await portBusy(PORT) ? PORT : null;
+  // This workspace's own dashboard on another port runs from these folders too.
+  if (port === null && WS) try { port = conflictingDashboardPort(WS, PORT); } catch { /* no claim to read */ }
+  if (port !== null) fail(`the dashboard is running (port ${port}): it runs from the folders being switched. Stop it (close its window, or dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again; ${START} starts it afterwards.`);
 }
 /** versions/.install.lock for the rest of this run (released on exit, fail() included). */
 function holdInstallLock() {
