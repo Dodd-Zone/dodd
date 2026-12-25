@@ -8,13 +8,8 @@ import {
   LocalTabs, localTabsHtml, PANEL_FORMS, PANEL_STATES, PanelSection, RecordHeader, recordHeaderHtml, SectionHeader, sectionHeaderHtml, SidePanel, TabList, TabPanel,
   type RecordHeaderOptions, type RecordHeaderProps, type SectionHeaderOptions, type PanelForm, type SidePanelProps,
 } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5, -1] as never[];
 /** The same for a place that holds a text or an element: any other object there is a mistake of the host. */
 const TEXTS = ODD.filter((odd) => typeof odd !== 'object');
@@ -156,5 +151,3 @@ test('styles: each rule names the way to its own part, so it never reaches a par
     assert.deepEqual(css.match(/[\w)\]*]\s+[\w.-]*\[data-part[^{,]*/g), null, name);
   }
 });
-
-console.log(`${passed} tests passed`);

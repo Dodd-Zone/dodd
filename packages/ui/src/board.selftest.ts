@@ -4,13 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { boardExamples } from './examples/boards.tsx';
 import { Board, type BoardProps } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const board = (options: Partial<BoardProps> = {}) =>
   render(createElement(Board, {
     label: 'Tasks by status', columns: [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done', note: 'last 14 days', empty: 'Nothing finished' }],
@@ -41,5 +36,3 @@ test('Board: missing words from data never leave a card or a column without a na
   const html = board({ label: ' ', columns: [{ id: 'todo', label: '' }], cards: [{ id: 'a', column: 'todo', title: '', href: '#a', recordKey: null }] });
   assert.match(html, /aria-label="Board".*>Untitled<\/h2>.*>–<.*>Untitled<\/a>/);
 });
-
-console.log(`${passed} tests passed`);

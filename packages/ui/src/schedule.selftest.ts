@@ -5,13 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { scheduleExamples } from './examples/schedules.tsx';
 import { ScheduleEditor } from './index.ts';
 import { cronOf, draftOf, problemOf, wordsOf, zoneWords } from './schedule-editor/schedule.ts';
-
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
+import { test } from './test-runner.ts';
 
 test('examples: each renders without a report of React, and no name is used twice', () => {
   const said: unknown[][] = [];
@@ -75,5 +69,3 @@ test('a value that is missing or odd never throws', () => {
   }
   assert.match(render(h(ScheduleEditor, { label: 'x', cron: '0 9 1-7 * 1', timezone: 'UTC', now: 0, onSave: () => undefined })), /<code[^>]*>0 9 1-7 \* 1<\/code>/);
 });
-
-console.log(`${passed} schedule tests passed`);

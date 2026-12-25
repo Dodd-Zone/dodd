@@ -5,13 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { pathExamples } from './examples/paths.tsx';
 import { PathPicker } from './index.ts';
 import { cleanPath, inside, isPath, nameOfPath, samePath, splitPath } from './path-picker/paths.ts';
-
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
+import { test } from './test-runner.ts';
 
 test('examples: each renders without a report of React, and no name is used twice', () => {
   const said: unknown[][] = [];
@@ -45,5 +39,3 @@ test('a value or a listing that is missing or odd never throws', () => {
   assert.match(render(h(PathPicker, { 'aria-label': 'Path', open: true })), /Loading…/);
   assert.doesNotMatch(render(h(PathPicker, { 'aria-label': 'Path', missing: true })), /not there any more/);
 });
-
-console.log(`${passed} path tests passed`);

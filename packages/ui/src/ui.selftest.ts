@@ -34,6 +34,7 @@ import './reading.selftest.ts';
 import './compare.selftest.ts';
 import './transcript.selftest.ts';
 import './long-texts.selftest.ts';
+import { test } from './test-runner.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -43,12 +44,6 @@ const read = (p: string) => readFileSync(join(root, p), 'utf8');
 const packageRequire = createRequire(import.meta.url);
 /** The file a user of the package gets for `@dodd/ui/<entry>`, from the package folder. Throws when there is none. */
 const entry = (name: string) => relative(root, packageRequire.resolve(`@dodd/ui/${name}`)).split(sep).join('/');
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 
 test('token files are in step with tokens.json', () => {
   assert.deepEqual(buildTokens({ check: true }), []);
@@ -490,5 +485,3 @@ test('run directly through a junction or symlink, the generators still run', () 
     rmSync(tmp, { recursive: true, force: true });
   }
 });
-
-console.log(`${passed} tests passed`);

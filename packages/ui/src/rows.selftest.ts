@@ -8,13 +8,8 @@ import {
   AgendaRow, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, iconSvg, MissionRow, ProjectRow, progressHtml, RoadmapRow, Row, RowFact, rowListHtml, ROW_LAYOUTS, statusOf, TaskRow, Time, timeHtml,
   type GroupHeaderOptions, type RowLayout, type RowOptions,
 } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5, -1, 1.5] as never[];
 const at = { now: NOW, timeZone: ZONE };
 const words = (html: string) => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').replace(/^\||\|$/g, '');
@@ -170,5 +165,3 @@ test('Group header: open while work is left, and what stands at its end', () => 
   assert.deepEqual([{ count: 2 }, { count: null }, { count: 2, urgent: true }, {}].map((options) => words(group({ ...options, atLeast: true }))), ['ATLAS| · 2+', 'ATLAS| · –', 'ATLAS| |2+', 'ATLAS'], 'more may be there; a number that is not known stays unknown');
   assert.match(progressHtml({ label: 'x', total: 8, done: 5, figure: 'of' }), /data-part="figure" aria-hidden="true">5 of 8</);
 });
-
-console.log(`${passed} tests passed`);

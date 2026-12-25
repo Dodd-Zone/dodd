@@ -9,13 +9,8 @@ import {
   type FreshnessOptions, type InlineAlertOptions, type SaveBarProps, type ToastItem,
 } from './index.ts';
 import { minutesSince } from './time/words.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5, -1] as never[];
 const words = (html: string) => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').replace(/^\||\|$/g, '');
 const nothing = () => {};
@@ -150,5 +145,3 @@ test('Save bar: Save says what it saves, and a consequence is announced', () => 
   assert.match(bar(), /<span data-part="consequence" role="status"><\/span>/);
   assert.match(bar({ warns: true }), /<span data-part="consequence" role="status"><span id="[^"]+" data-part="change" data-tone="attention" dir="auto">1 change: name</);
 });
-
-console.log(`${passed} tests passed`);
