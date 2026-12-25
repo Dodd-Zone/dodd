@@ -129,6 +129,8 @@ export function valueProblem(name, argv) {
     if (!right(value)) return say(`${option} takes ${takes}, not "${value}"`);
   }
   if (name === 'start' && typed.includes('--timeout') && !typed.includes('--background') && !typed.includes('-d')) return say('--timeout goes with --background');
+  // update.mjs doesn't read --json: alone it would start a real update.
+  if (name === 'update' && typed.includes('--json') && !typed.includes('--check')) return say('--json goes with --check');
   return null;
 }
 

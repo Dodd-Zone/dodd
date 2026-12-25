@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 
 for (const k of Object.keys(process.env)) if (/^(DODD|JARVIS)_/.test(k) && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -79,6 +80,8 @@ await refused(['sync', 'antigravity', ...at, '--chek'], 'sync antigravity', /Did
 await refused(['release', '1.2.3', '--prepare', '--dryrun', ...at], 'release', /Did you mean --dry-run\?$/);
 await refused(['doctor', ...at, `--home=${tmp}`], 'doctor', /Write it with a space: --home <value>\.$/);
 await refused(['start', ...at, '--timeout', '30'], 'start', /--timeout goes with --background/);
+await refused(['update', ...at, '--json'], 'update', /--json goes with --check/);
+await refused(['--json', 'update', ...at, '--yes'], 'update', /--json goes with --check/);
 await refused(['open', ...at, '--port', 'x'], 'open', /--port takes a port number/);
 await refused(['upgrade', ...at, '--port', 'abc', '--yes'], 'upgrade', /--port takes a port number/);
 await refused(['sync', 'codex', ...at, '--mcp-port=0'], 'sync codex', /not valid/);
@@ -125,6 +128,22 @@ assert.equal(usageProblem('sync codex', ['codex', '--raise-cap', '--check']), nu
 for (const config of ['launch:\n  strategy: fixture\n', '"launch":\n  strategy: fixture\n', '{ launch: { strategy: fixture } }\n', 'launch:\n  strategy: fixture\n bad: [\n']) {
   write(path.join(ws, 'dodd.config.yaml'), config);
   assert.doesNotMatch((await run('start', ...at, '--own-option')).err, /unknown option/, config);
+}
+// They reach the adapter. What `start` reads itself (--timeout, --port) never did: a wrong value there is refused, as before the table.
+write(path.join(ws, 'dodd.config.yaml'), 'launch:\n  strategy: fixture\nmoduleRoots:\n  - modules\n');
+write(path.join(ws, 'modules/fixture/dodd.module.yaml'), 'name: fixture\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n');
+write(path.join(ws, 'modules/fixture/adapter.mjs'), `${note}console.log('ready');\n`);
+for (const [action, ...own] of [['start', '--own', 'soon'], ['stop', '--timeout', 'soon']]) {
+  fs.rmSync(started, { force: true });
+  const r = await run(action, ...at, '--port', String(await freePort()), ...own); // a dashboard may run on the default port
+  assert.equal(r.code, 0, `${action}: ${r.out}${r.err}`);
+  const [, verb, ...got] = JSON.parse(fs.readFileSync(started, 'utf8').trim().split('\n').at(-1));
+  assert.deepEqual([verb, ...got.slice(-2)], [action, ...own]);
+}
+fs.rmSync(started);
+for (const [own, message] of [[['--timeout', 'soon'], /--timeout takes whole seconds, not "soon"/], [['--port', 'x'], /--port takes a port number/]]) {
+  assert.match((await run('start', ...at, ...own)).err, message);
+  assert.equal(fs.existsSync(started), false, `start ${own.join(' ')}: the adapter was asked`);
 }
 assert.equal(usageProblem('wt', ['create', '--anything']), null);
 
