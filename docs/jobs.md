@@ -125,7 +125,7 @@ It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated while Dodd runs. Each start of Dodd tries it again until it succeeds or its next time comes; a Claude job costs tokens each time. The brief names it from the first failure, and after three in a row says how many.
+- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. The brief names it from the first failure, and after three in a row says how many.
 - **Dodd was stopped during a run:** the run is `interrupted` and is not repeated.
 - **A new job** first runs at its next time, not at once.
 
@@ -138,7 +138,7 @@ It first runs at its next time. For now, use **Run now**. If you switch it on by
 | Outcome | Meaning | Again? |
 | --- | --- | --- |
 | `completed`, `running` | | |
-| `failed` | Exit code, time limit or start error | At each start, until it succeeds or its next time comes |
+| `failed` | Exit code, time limit or start error | Once more, at the next start |
 | `interrupted` | Dodd ended before the job did | No |
 | `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within 15 minutes; after a missing value at the next start |
 | `missed` | The jobs were paused at that time | No |

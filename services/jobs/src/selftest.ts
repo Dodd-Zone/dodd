@@ -829,6 +829,22 @@ check(
 );
 setJobEnabled(svc, "daily-briefing", null);
 
+// Two schedulers on one workspace (`jobs start` beside the dashboard) both get the fire of one slot. The held lock makes a
+// second try visible: it would leave its refusal in the history.
+{
+  setJobEnabled(svc, "daily-briefing", true);
+  const slot = "2026-06-12T07:00:00.000Z";
+  svc.store.finishRun(svc.store.startRun({ jobName: "daily-briefing", trigger: "cron", scheduledAt: slot }), { status: "success" });
+  const before = svc.store.recentRuns("daily-briefing", 1000).length;
+  acquireLock(svc.lockPath, "held-by-test");
+  await runOne(svc, "daily-briefing", "cron", new Date(slot));
+  check("a fire whose slot another scheduler already ran is not run again", svc.store.recentRuns("daily-briefing", 1000).length === before);
+  await runOne(svc, "daily-briefing", "cron", new Date("2026-06-13T07:00:00.000Z"));
+  check("...and the fire of the next slot is tried", svc.store.recentRuns("daily-briefing", 1000).length === before + 1);
+  releaseLock(svc.lockPath);
+  setJobEnabled(svc, "daily-briefing", null);
+}
+
 // --- decisions queue: an answer reaches the asking job's next successful run ---
 {
   const savedLogDir = svc.logDir;
