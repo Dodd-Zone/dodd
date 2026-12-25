@@ -1,6 +1,6 @@
 // The example of a list with records (components/page/RecordPanel.tsx). A route only with DODD_EXAMPLE_PAGES=1, as app/page-kit.
 
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { loadExampleRecords } from "./example-record";
 import { ExampleRecords } from "./ExampleRecords";
 
@@ -13,7 +13,7 @@ let reading = 0;
 export default function PageKitRecords() {
   return (
     <>
-      <PageHeading title="Records" sub="An example with made-up tasks" />
+      <PageTitle title="Records" sub="An example with made-up tasks" />
       <span hidden data-reading={++reading} />
       <ExampleRecords view={loadExampleRecords()} />
     </>

@@ -2,8 +2,8 @@
 .dodd-b.selected { border-left: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-c { border-left: 1px solid var(--line); box-shadow: inset 0 2px 0 var(--accent), inset 0 0 0 1px var(--line); }
 .dodd-d { border-left: 0; border-inline-start: none; }
-.dodd-e { border-left: 2px solid var(--border-strong); }
-.dodd-f { border-left: var(--dodd-border-width) solid var(--border); }
+.dodd-e { border-left: 2px solid var(--line-strong); }
+.dodd-f { border-left: var(--dodd-border-width) solid var(--line); }
 .dodd-g::before { position: absolute; inset-block: 0; left: 0; width: 2px; background: var(--dodd-color-separator); content: ''; }
 .dodd-h:not(.selected) { border-left: 2px solid var(--line); }
 .dodd-i { border: 1px solid var(--line); border-left-width: 2px; }

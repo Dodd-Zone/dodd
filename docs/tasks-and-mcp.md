@@ -170,6 +170,7 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 - **It refuses** a text that holds a secret, that leaves out a session named in the file there, that doesn't pass its schema, or that is over 64 KB.
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.
+- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again.
 - Nothing is committed. The answer names the folder for `commit-content.mjs --paths`.
 
 ### Saving a structured next action
@@ -227,9 +228,9 @@ breaks no session. `--stdio` runs it without the dashboard.
 | Tool | Does |
 | --- | --- |
 | `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs of the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of that session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers that no session has read, for 14 days. "Not checked" names what it couldn't read. |
-| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
+| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create`, `task_update` and `inbox_triage` refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
 | `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
-| `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. |
+| `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. `inbox_list` names the notes it can't read in `not_read`. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |
 | `decision_ask`, `decision_get`, `decision_list` | One question that can wait. |
 | `round_ask`, `round_get`, `round_reply`, `round_withdraw` | Several questions on one page. Reading a sent answer fixes it. |

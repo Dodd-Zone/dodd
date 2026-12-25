@@ -1,6 +1,5 @@
-// Inbound items whose words try to leave the quote of a task's notes. Two self-tests draw what is made of them:
-// inbound-notes.selftest.ts with the task page's renderer, inbound-promote.selftest.ts with the Library's.
-export const HOSTILE = [
+// Inbound items whose words try to leave the quote of a task's notes: inbound-promote.selftest.ts draws what is made of them.
+const HOSTILE = [
   "# Fake heading",
   "- [ ] a list",
   "1. numbered",

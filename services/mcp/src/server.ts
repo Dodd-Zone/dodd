@@ -52,7 +52,7 @@ import {
   projectResolver,
   storedProject,
   labelChoices,
-  listNotes,
+  readNotes,
   localDate,
   openTaskStore,
   projectChoices,
@@ -407,7 +407,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       title: "Create a Dodd task",
       description:
         "Create a task. Only title is required. For work to hand to an agent set owner 'ai' and put a '## Brief' section in the body. The task is on disk when this returns.",
-      inputSchema: createShape,
+      inputSchema: z.strictObject(createShape), // a text under a name it doesn't know is refused, not dropped
     },
     (a) =>
       guard(() =>
@@ -506,13 +506,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     "inbox_list",
     {
       title: "List the Dodd brain dump",
-      description: "Every note still waiting for triage, newest first, with its full text.",
+      description: "Every note still waiting for triage, newest first, with its full text. not_read names notes whose files can't be read.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     () => guard(() => {
-      const notes = listNotes(ws.contentDir);
-      return ok({ total: notes.length, notes: notes.map(({ id, title, text, captured }) => ({ id, title, text, captured })) });
+      const { notes, skipped } = readNotes(ws.contentDir);
+      return ok({ total: notes.length, notes: notes.map(({ id, title, text, captured }) => ({ id, title, text, captured })), ...(skipped.length ? { not_read: skipped } : {}) });
     }),
   );
 
@@ -525,7 +525,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       inputSchema: {
         note_id: z.string().describe("The note id from inbox_list, e.g. inbox/2026-10-22-call-the-vendor.md."),
         tasks: z
-          .array(z.object({ ...createShape }))
+          .array(z.strictObject(createShape)) // refused like task_create's: the note is archived, so a dropped text is gone
           .max(20)
           .describe("The tasks to create; each takes the same fields as task_create (source defaults to the archived note)."),
         reason: z.string().max(200).optional().describe("Why no task, when tasks is empty (e.g. 'duplicate of T-0012', 'done already')."),
