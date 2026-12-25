@@ -10,6 +10,9 @@ const isMeasure = (value) => /^-?(\d*\.)?\d+([a-z]+)?$|^calc\(/.test(value);
 /** As wide as a separator. */
 const isThin = (value) => /^(1px|thin|var\(--dodd-border-width\))$/.test(value);
 
+/** As wide as a bar: at most 6px, or a token for one. */
+const isNarrow = (value) => !isZero(value) && /^[0-6](\.\d+)?px$|^var\(--dodd-(border-[\w-]+|space-xs)\)$|^calc\(var\(--dodd-border-width\) \* [\d.]+\)$/.test(value);
+
 /** Split on a separator that is not inside brackets. */
 function split(value, separator) {
   const parts = [''];
@@ -39,12 +42,12 @@ function leftColour(siblings) {
 
 /** The colour of a gradient that begins at the left with a strip of at most 6px. */
 function strip(layer) {
-  const [, inside] = /^(?:repeating-)?linear-gradient\((.*)\)$/s.exec(layer) ?? [];
+  const [, inside] = split(layer, /\s/).map((part) => /^(?:repeating-)?linear-gradient\((.*)\)$/s.exec(part)).find(Boolean) ?? [];
   const [way, first, second] = split(inside ?? '', /,/);
   if (!/^(to right|90deg)$/.test(way ?? '') || !first) return [];
   const [colour, ...stops] = split(first, /\s/);
   const ends = [...stops, ...split(second ?? '', /\s/).slice(1)].filter((stop) => !isZero(stop));
-  return /^([0-6]|\d*\.\d+)px$/.test(ends[0] ?? '') ? [colour] : [];
+  return isNarrow(ends[0] ?? '') ? [colour] : [];
 }
 
 /** The colours of the left bars one declaration draws. */
@@ -58,7 +61,8 @@ function bars(prop, value, siblings) {
   if (prop === 'border-width') {
     const sides = split(value, /\s/);
     const left = sides[3] ?? sides[1] ?? sides[0];
-    // The same on every side is a frame.
+    // The same on every side is a frame, and a left colour in the same rule is reported by itself.
+    if (siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
     return isZero(left) || isThin(left) || sides.every((side) => side === left) ? [] : [leftColour(siblings)];
   }
   if (prop === 'background' || prop === 'background-image') return split(value, /,/).flatMap(strip);
@@ -90,8 +94,9 @@ function drawnBar(siblings) {
   const width = last('width', 'inline-size')?.value ?? '';
   const fill = last('background', 'background-color');
   const high = sides.length || last('inset-block') || (last('top', 'inset-block-start') && last('bottom', 'inset-block-end')) || last('height', 'block-size')?.value === '100%';
-  const narrow = /^[0-6](\.\d+)?px$/.test(width) || /^var\(--dodd-border-[\w-]+\)$/.test(width) || width === 'var(--dodd-space-xs)';
-  return fill && high && narrow && !isZero(width) && left !== undefined && (isZero(left) || /^(-|calc\(-)/.test(left)) ? { decl: fill, colour: fill.value } : null;
+  // Just before the edge: by no more than a bar is wide. A line further out belongs to something else.
+  const atEdge = left !== undefined && (isZero(left) || isNarrow(left.replace(/^-/, '')) || /^calc\(-1 \* /.test(left));
+  return fill && high && isNarrow(width) && atEdge ? { decl: fill, colour: fill.value } : null;
 }
 
 /** A selector without what `:not(...)` excludes. */

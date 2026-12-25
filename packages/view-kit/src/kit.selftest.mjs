@@ -117,6 +117,19 @@ await check("a header follows its status and words that a script sets later, and
   header.textContent = "Something else.";
   header.setAttribute("status", "ok");
   assert.equal(header.querySelector(".dk-lede").textContent, "Something else.");
+  // What stands in the lede by then stays as it is: a link, and what a script changed or added.
+  const { doc: later } = await frame(`<dodd-header title="T">See [[/tasks?task=T-1|the card]] now.</dodd-header>`);
+  const head = later.querySelector("dodd-header"), again = (status) => { head.setAttribute("status", status); return head.querySelector(".dk-lede"); };
+  assert.equal(again("warn").textContent, "See the card now.");
+  assert.equal(head.querySelector(".dk-lede a").getAttribute("data-dodd-link"), "/tasks?task=T-1");
+  head.append(" And [[/missions|more]].");
+  assert.equal(again("ok").textContent, "See the card now. And more.");
+  assert.equal(head.querySelectorAll(".dk-lede a").length, 2, "a link in a new text too");
+  head.querySelector(".dk-lede").textContent = "New";
+  assert.equal(again("warn").textContent, "New");
+  head.querySelector(".dk-lede").textContent = "";
+  assert.equal(again("ok"), null);
+  assert.deepEqual([...head.children].map((e) => e.className), ["dk-header-row"], "nothing twice");
 });
 
 await check("a progress without a value, or with one that is no number, says that it isn't known, never 0", async () => {
@@ -429,7 +442,7 @@ await check("a table for the layout has no lines, and one that asks for a border
   const { window } = new JSDOM(`<!doctype html><style>${css}</style><body><table role="presentation"><tr><td></table><table border="1"><tr><td></table><table><tr><td></table>`);
   const lines = [...window.document.querySelectorAll("td")].map((td) => { const s = window.getComputedStyle(td); return [s.borderBottomStyle, s.borderLeftWidth]; });
   assert.notEqual(lines[0][0], "solid", "the layout's");
-  assert.notEqual(lines[1][1], lines[2][1], "upright lines only where the report asks for them");
+  assert.deepEqual([lines[1][1], lines[2][1]].map((width) => /^0/.test(width)), [false, true], `upright lines only where the report asks for them: ${lines}`);
 });
 
 await check("text has 4.5:1 on every surface it stands on", () => {

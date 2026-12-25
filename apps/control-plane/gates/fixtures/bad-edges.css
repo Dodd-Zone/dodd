@@ -22,6 +22,10 @@
 .dodd-v { box-shadow: -3px 0 0 var(--accent); }
 .dodd-w { background: linear-gradient(to right, var(--ok) 3px, transparent 3px); }
 .dodd-x { background-image: linear-gradient(90deg, var(--ok) 0 4px, var(--surface-1) 0); }
+.dodd-w1 { background: linear-gradient(to right, var(--ok) var(--dodd-border-selected-bar), transparent 0); }
+.dodd-w2 { background: linear-gradient(to right, var(--ok) var(--dodd-space-xs), transparent 0); }
+.dodd-w3 { background: linear-gradient(to right, var(--ok) calc(var(--dodd-border-width) * 3), transparent 0); }
+.dodd-w4 { background: linear-gradient(to right, var(--ok) 3px, transparent 3px) no-repeat; }
 .dodd-y::before { position: absolute; inset-block: 0; left: -3px; width: 3px; background: var(--accent); content: ''; }
 table tbody tr[data-selected] { box-shadow: inset 2px 0 0 var(--accent); }
 [role='option'][data-active] { box-shadow: inset 3px 0 0 var(--accent); }

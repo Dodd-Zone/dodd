@@ -202,17 +202,22 @@
     });
   }
 
-  var ledes = new WeakMap();
+  var started = false;
   define("dodd-header", function (el) {
-    // Built again for an attribute that a script sets later: then its text is the kit's own, unless the script has written a new one.
-    if (!el.querySelector(".dk-header-row")) ledes.set(el, el.textContent.trim());
-    var lede = ledes.get(el);
+    // Built again for an attribute that a script sets later: the lede stays the element it is, with its links, and a text beside it joins it.
+    var lede = h("p", "dk-lede"), text = "";
+    Array.prototype.forEach.call(el.childNodes, function (node) {
+      if (node.nodeType === 1 && node.classList.contains("dk-lede")) lede = node;
+      else if (/^[13]$/.test(node.nodeType) && !(node.nodeType === 1 && /^dk-(eyebrow|header-row)$/.test(node.className))) text += node.textContent;
+    });
+    if (text.trim()) lede.appendChild(document.createTextNode(lede.firstChild ? text : text.trim()));
+    if (started) linkify(lede);
     el.textContent = "";
     if (attr(el, "eyebrow")) el.appendChild(h("p", "dk-eyebrow", attr(el, "eyebrow")));
     var row = el.appendChild(h("div", "dk-header-row"));
     row.appendChild(h("h1", "dk-title", attr(el, "title") || document.title));
     if (tone(attr(el, "status"))) row.appendChild(pill(attr(el, "status"), attr(el, "status-label")));
-    if (lede) el.appendChild(h("p", "dk-lede", lede));
+    if (lede.textContent.trim()) el.appendChild(lede);
   }, ["title", "eyebrow", "status", "status-label"]);
 
   define("dodd-stats", function (el) {
@@ -633,6 +638,7 @@
       Array.prototype.forEach.call(document.querySelectorAll(name), ensure);
     });
     linkify(document.body);
+    started = true;
     reach();
     window.addEventListener("resize", reach);
     document.addEventListener("toggle", reach, true); // a table in a fold has a width only once the fold is open
