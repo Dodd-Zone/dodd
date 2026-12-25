@@ -7,7 +7,7 @@
 
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
@@ -664,24 +664,6 @@ check("executeJob runs a REAL node command and records success", okN?.status ===
     typeof ended === "object" && ended?.status === "success" && row?.status === "success" && /log could not be written/.test(row.error ?? ""), JSON.stringify([ended, row?.status, row?.error]));
 }
 
-// Old run logs go: beyond the newest 500 of a job, those older than 30 days.
-{
-  const store = openRunStore(join(dir, "old-logs.db"));
-  const run = () => executeJob({ ...daily, name: "old-logs" }, "manual", { store, repoRoot, logDir, lockPath, runner: fakeOk });
-  const at = (name: string) => join(logDir, "old-logs", name);
-  mkdirSync(at(""), { recursive: true });
-  for (let id = 1; id <= 501; id++) writeFileSync(at(`${id}.log`), "");
-  writeFileSync(at("notes.txt"), "");
-  mkdirSync(at("0.log")); // can't be deleted as a file, like a log that is open in another program on Windows
-  await run();
-  check("a log of the last 30 days stays, however many there are", existsSync(at("1.log")));
-  const old = new Date(Date.now() - 31 * 86_400_000);
-  for (const name of ["0.log", "1.log", "2.log", "notes.txt"]) utimesSync(at(name), old, old);
-  await run();
-  check("an older one beyond the newest 500 is deleted, also when the one before it can't be", !existsSync(at("1.log")));
-  check("one of the newest 500 stays, however old it is, and so does any other file", existsSync(at("2.log")) && existsSync(at("notes.txt")));
-  store.close();
-}
 check("real node success has 0 tokens (no model)", store.getLastRun("node-ok-test")?.tokensEstimate === 0);
 const nodeFail = { ...pulse, name: "node-fail-test", exec: { command: process.execPath, args: ["-e", "process.exit(3)"] } } as JobConfig;
 const failN = await executeJob(nodeFail, "manual", { store, repoRoot, logDir, lockPath });

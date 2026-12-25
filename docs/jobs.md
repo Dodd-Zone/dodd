@@ -149,7 +149,7 @@ It first runs at its next time. For now, use **Run now**. If you switch it on by
 ### State and logs
 
 In `.dodd/jobs/`: `run-state.db` (all runs, costs, next times), `logs/<job>/<runId>.log`, `scheduler.log`.
-Each job keeps its newest 500 logs and everything of the last 30 days.
+Run logs are never deleted by themselves.
 
 ### Schedules of other tools
 
