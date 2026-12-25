@@ -138,6 +138,10 @@ test("one job", async () => {
   for (const body of ["", "{bad", "null", "[]", "{}", '{"enabled":"yes","note":7}']) {
     assert.deepEqual([await post(switchJob, body), await post(noteJob, body), settings()], [400, 400, set], `body ${body || "(empty)"}`);
   }
+  for (const body of ['{"note":"Mine","before":null}', '{"note":"Mine","before":7}', '{"note":null,"before":["Off for now"]}']) {
+    assert.deepEqual([await post(noteJob, body), settings()], [400, set], `${body} is no way past the check`);
+  }
+  assert.deepEqual([await post(noteJob, '{"note":"Mine","before":"Something else"}'), settings()], [400, set]);
   assert.deepEqual([await post(noteJob, '{"note":null}'), await post(switchJob, '{"enabled":null}')], [200, 200], "null still clears both");
   const cleared = (await loadJob("content-review")).state!;
   assert.deepEqual([cleared.note, cleared.enabled], [null, true]);
