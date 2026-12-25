@@ -1,17 +1,15 @@
 name: scratch-sweep
 description: >
-  Removes agent and rehearsal scratch left in the temp folder's dodd-scratch root by runs that ended without cleaning up (a hard kill, a crash), then holds the root under a size cap, oldest first. A folder with a valid owner marker is removed only when its owner process is gone and it is older than 24 hours or past its keep_until; a running owner or a keep_until in the future always wins. A folder with no valid marker is removed only after 7 days without any change inside it, and never for the size cap. It touches nothing outside that one folder and never follows a link out of it. Run `node ops/scripts/scratch-sweep.mjs` by hand for a dry run that lists what it would remove.
-platform: local
+  Removes agent and rehearsal scratch left in the temp folder's dodd-scratch root by runs that ended without cleaning up (a hard kill, a crash). A folder with a valid owner marker is removed only when its owner process is gone and it is older than 24 hours or past its keep_until; a running owner or a keep_until in the future always wins. A folder with no valid marker is removed only after 7 days without any change inside it. It touches nothing outside that one folder and never follows a link out of it. Run `node ops/scripts/scratch-sweep.mjs` by hand for a dry run that lists what it would remove.
 frequency: daily
 time: "04:40"
 timezone: UTC
-created: 2026-12-18
 
 display:
   name: "Scratch Sweep"
   label: "SS"
   color: "#64748b"
-  summary: "Clears leftover scratch folders from the temp folder's dodd-scratch root and keeps it under a size cap."
+  summary: "Clears leftover scratch folders from the temp folder's dodd-scratch root."
   category: "Maintenance"
   group: "Maintenance"
 
