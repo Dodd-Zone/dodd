@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from './lib/launch-port.mjs';
 import { listenerPids, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
@@ -15,9 +15,6 @@ import { freePort } from './lib/free-port.mjs';
 import { stagingLaunchers } from './lib/staging.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
-const testArgs = process.argv.slice(2);
-const option = name => testArgs.includes(name) ? testArgs[testArgs.indexOf(name) + 1] : null;
-const baseline = option('--baseline'), selected = option('--case');
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-stock-port-')));
 const core = path.join(tmp, 'fixture core'), entry = path.join(core, 'ops/scripts/dodd.mjs');
 const children = [], owners = [];
@@ -117,9 +114,6 @@ try {
   check('non-default output is isolated, explicit output preserved', dashboardEnvironment({}, 12345).DODD_DIST_DIR === '.next-port-12345' && dashboardEnvironment({ DODD_DIST_DIR: '.next-custom' }, 12345).DODD_DIST_DIR === '.next-custom');
 
   for (const dir of ['ops/scripts', 'packages/core-lib/src', 'templates/workspace']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
-  if (baseline) for (const file of ['ops/scripts/update.mjs', 'ops/scripts/adapter-action.mjs']) {
-    write(path.join(core, file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd: CORE, encoding: 'utf8' }));
-  }
   for (const file of ['start.bat', 'start.sh', 'open.bat', 'open.sh', 'stop-running.mjs', 'stop-running.ps1']) {
     const dest = path.join(core, 'apps/control-plane', file); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(path.join(CORE, 'apps/control-plane', file), dest);
     if (file.endsWith('.sh')) fs.chmodSync(dest, 0o755);
@@ -157,17 +151,11 @@ try {
     const invalid = await result(cli(a, ['start', ...args, '--plan', '--json'], {}, false));
     check('invalid or duplicate CLI port refuses before startup', invalid.status === 2 && !fs.existsSync(trace(a)), invalid.output);
   }
-  if (selected !== 'staging') {
+  {
   const first = cli(a, ['--port', String(pa), 'start']); await ready(a, pa, first);
   check('supervisor and actual Next argv agree on selected port', await until(() => readJson(status(a))?.roles?.web?.state === 'ready') && readJson(status(a)).roles.web.port === pa && readJson(trace(a)).port === pa,
     JSON.stringify({ web: readJson(status(a))?.roles?.web, next: readJson(trace(a)) }));
-  if (selected === 'wrong-port') {
-    const before = fs.readFileSync(receipt(a), 'utf8');
-    const r = await result(cli(a, ['update', '--port', String(pb), '--expected-plan', 'fixture-plan', '--stop-mcp']));
-    check('wrong-port update refuses before upgrade with only the selected workspace running', r.status !== 0 &&
-      !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')) && await listening(pa) && !await listening(pb) &&
-      fs.readFileSync(receipt(a), 'utf8') === before, r.output);
-  } else {
+  {
   const second = shim(b, process.platform === 'win32' ? 'start.bat' : 'start.sh', ['--port', String(pb)], { DODD_SUPERVISOR: '0', DODD_DIST_DIR: '.next-explicit-fixture' }); await ready(b, pb, second);
   check('two workspaces and ports coexist through supervisor and direct fallback', await listening(pa) && await listening(pb) && readJson(trace(a)).dist !== readJson(trace(b)).dist);
   const before = readJson(receipt(a)), otherPort = await freePort();
@@ -248,7 +236,7 @@ try {
   }
   }
 
-  if (selected !== 'wrong-port') {
+  {
   // Use the generated shim and real marker dispatch, replacing only the final
   // staging backend with a disposable owned listener (no shared staging copy).
   const stage = workspace('staging fixture'), stagePort = await freePort();

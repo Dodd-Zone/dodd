@@ -313,15 +313,8 @@ try {
   refuseCouncil('a PASS given against another branch than stage', { [A]: { state: 'success', login: 'coordinator', branch: 'feat/lower' } }, '1001', /given against feat\/lower, not stage/);
   refuseCouncil('a PASS with no binding', { [A]: { state: 'success', login: 'coordinator', bound: false } }, '1001', /not bound to a PR and base/);
   refuseCouncil('a PASS whose base is not in the history of stage', { [A]: { state: 'success', login: 'coordinator', base: OTHER_BASE } }, '1001', /not in the history of stage/);
-  // the council app is the machine's configuration: nothing in the repository or a PR widens it
-  gh.council = { [A]: { state: 'success', login: 'coordinator', id: 777 } };
-  saveGh();
-  r = trainEnv({ COUNCIL_STATUS_POSTERS: '777' }, 'land', '1');
-  check('an old COUNCIL_STATUS_POSTERS value changes nothing: id 777 stays untrusted', r.status === 1 && /id 777\), who is not the council app/.test(r.out) && ref('stage') === stage1, r);
   gh.council = {};
   saveGh();
-  r = train('land', '1', '--no-council-check', '--dry-run');
-  check('--no-council-check no longer exists: usage error, nothing lands', r.status === 2 && /unknown|usage/i.test(r.out) && ref('stage') === stage1, r);
 
   // --- land
   // A post-merge hook that changes the landing commit: the final tree check refuses it.

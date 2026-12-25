@@ -99,9 +99,6 @@ export function releaseLockName(repo) {
   return `release-${String(repo).toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}.json`;
 }
 
-/** The phases a release lock goes through: checks (nothing changed yet), pushed ("Release x" is on stage), pr-open. */
-export const LOCK_PHASES = ['checks', 'pushed', 'pr-open'];
-
 /** "release 0.23.0 by session abc12345 (pid 123, phase checks, since ...)": who holds a release lock. */
 export function describeReleaseLock(h) {
   if (!h) return 'nobody';
@@ -179,11 +176,6 @@ export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_00
     last = state;
     sleep(intervalMs);
   }
-}
-
-/** One bounded attempt to confirm that the stage push ran the local replay commands. */
-export function passedStageChecks({ repo, sha, commands, env }) {
-  return passedPushChecks({ repo, branch: STAGE, sha, commands, env });
 }
 
 /**
