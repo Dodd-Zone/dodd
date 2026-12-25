@@ -43,7 +43,7 @@ It doesn't see a region that is cut off or scrolls inside, nor the Tab order of 
 | `--shard 2/4` | One part of the files |
 | `--list` | Print the files and stop; the first lines of a file say what it covers |
 | `--serve-only` | Build, serve, print the addresses, wait for Ctrl-C; `--examples` adds things to review |
-| `--keep`, `--out`, `--browser`, `--concurrency` | Keep the workspaces; folder for pictures and logs; the browser; files at once (3) |
+| `--keep`, `--out`, `--browser`, `--concurrency` | Keep the workspaces; folder for pictures and logs; the browser; files at once (2 to 6, by the number of processor cores) |
 
 **On GitHub instead:** `gh workflow run browser-specs.yml --ref <branch> -f specs=08-settings`, then `gh run download <run> -n browser-specs`. It doesn't count as the test of a pull request.
 

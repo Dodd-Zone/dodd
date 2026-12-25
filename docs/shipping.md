@@ -77,7 +77,7 @@ gh workflow run ci.yml --repo Dodd-Zone/dodd --ref <branch> -f macos=true
 | T2 | Other code, and texts that agents follow | one |
 | T3 | Only documentation, tests, fixtures or plain CSS | one |
 
-A pull request from a fork gets two reviewers. A changed rule counts only once it is merged.
+A pull request from a fork, or by an author who isn't in `accounts` of `.github/review-rule.json`, gets two reviewers. A changed rule counts only once it is merged.
 
 ### Small changes without a review
 
@@ -174,7 +174,7 @@ node ops/scripts/release.mjs <version> --finish
 ```
 
 - **`--prepare`** folds the fragments, sets the version, pushes `stage`, waits for CI and opens the pull request with its evidence. It can be run again
-  after a stop. It refuses when the checkout is behind, a fragment is invalid, or another release is open. While it runs, merges into `stage` wait.
+  after a stop. It refuses when the checkout is behind, a fragment is invalid, or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.
 - **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow.
 - **A mistake in a release** is fixed in the next one. A missing upgrade step can be added to the old `changelog/<version>.md`.

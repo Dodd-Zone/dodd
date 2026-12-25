@@ -42,7 +42,7 @@ flowchart LR
 - `dodd stop` stops only a process that it can prove was started for this workspace and port. Otherwise it refuses with exit code 2, and you stop that
   process yourself.
 - Another port (`dodd start --port <n>`) lets two workspaces run at once.
-- To try the roles without touching your workspace, use `node ops/scripts/service-supervisor.mjs fixture`.
+- To try the roles without touching your workspace, use `node ops/scripts/service-supervisor.mjs fixture --dir <empty folder>`.
 
 **The MCP bridge** is optional (`DODD_MCP_BRIDGE=1`). It passes one outside MCP server through `127.0.0.1:38475` and adds that server's credentials, so
 the agents don't hold them.
@@ -129,7 +129,7 @@ A list from GitHub is shown at once and refreshed behind it.
 - The Host must be `localhost`, `127.0.0.1`, `::1` or a name in `DODD_TRUSTED_HOSTS`. That stops websites that point their name at your computer.
 - A write with an Origin must come from the same Host. That stops other pages in your browser.
 - A script on your computer sends no Origin and passes. Any program that runs as you can use the API.
-- `DODD_ALLOW_REMOTE_WRITES=1` turns the second check off. A proxy in front must send a loopback Host.
+- `DODD_ALLOW_REMOTE_WRITES=1` turns both checks off for writes. A proxy in front must send a loopback Host.
 
 **Jobs that cost money are off** until you switch them on. A broken `dodd.config.yaml` keeps all Claude jobs off, **Run now** asks first, and changing a
 schedule never starts a run. In a job you write yourself, set `enabled: false`: the default is on.
