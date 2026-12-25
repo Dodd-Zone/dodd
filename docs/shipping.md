@@ -1074,14 +1074,15 @@ worked. Write it **in the same PR as the change**, while you still know it.
 
 ## Releasing
 
-**Two branches.** `stage` is the default branch: every change lands there, by a
+**Two branches.** Every change lands on `stage`, by a
 PR. `main` takes only releases: a PR from `stage` into `main`, titled
 `Release x.y.z`, reviewed, validated and tested before it is merged with a merge
 commit. Each `v<version>` tag is on such a merge, and prod checkouts take only
 tags.
 
-**Enforcement.** GitHub branch protection is not available on the repo's plan, so
-the rule lives in our tooling:
+**Enforcement.** A GitHub ruleset on `main` asks for a pull request, a merge commit
+and the `dodd/release-route` status, which an app outside this repository posts. It
+does not require the `release-pr` check below. Our tooling adds:
 - **CI:** `.github/workflows/release-pr.yml` fails every PR into `main` whose head
   is not this repo's `stage` or whose title is not `Release x.y.z`
   (`ops/scripts/release-pr-check.mjs`). The changelog check skips PRs into `main`
@@ -1879,7 +1880,7 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
 
 The `dodd:ship` skill repeats this word for word.
 
-**The rule.** A core or pack change is made in a git worktree of the dev clone (`<org>/dev/dodd-core`, `<org>/dev/packages/<pack>`), at `<wtRoot>/<repo>/<slug>`, on `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping). `wtRoot` comes from `<DODD_HOME>/profiles/_defaults.yaml` and defaults to `<user Documents>/Projects/.wt`. `dodd wt create <repo> <slug>` makes the worktree once that tool ships; until then, the equivalent is:
+**The rule.** A core or pack change is made in a git worktree of the dev clone (`<org>/dev/dodd-core`, `<org>/dev/packages/<pack>`), at `<wtRoot>/<repo>/<slug>`, on `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping). `wtRoot` comes from `<DODD_HOME>/profiles/_defaults.yaml` and defaults to `<user Documents>/Projects/.wt`. `dodd wt create <repo> <slug>` makes the worktree (the Worktrees pack's command, `docs/worktrees.md`); without the pack, the equivalent is:
 
 ```bash
 git -C <dev clone> fetch origin
@@ -2321,33 +2322,16 @@ adopted: `upgrade.mjs` tells it to reinstall with the bootstrap CLI. `--check` o
 target says the core's upgrade notes come after the download (`core.notes: "after-download"` in
 the JSON plan; `"in-plan"` for a git target).
 
-**The update acceptance** (`ops/scripts/update-acceptance.mjs`, contract row F10) rehearses
-all of this on disposable installs before a release that changes the updater:
-
-```
-node ops/scripts/update-acceptance.mjs --from v0.51.0 --candidate <ref> [--repo <core repo>] [--dashboard]
-```
-
-It needs the `--from` tag in `--repo`: it rehearses the 0.51 to 0.52 path, so in a repository whose
-history starts at 0.60.0 it cannot run until it is moved onto a later `--from` release, and its
-`m0020` row needs a candidate that still has that migration.
-It builds the `--from` release from its tag with packs, in the versions layout, releases the
-candidate as a simulated next version on local bare repositories that stand in for
-`github.com/Dodd-Zone` (git may use only local files; no network, no GitHub), and then runs the
-old updater to the candidate, migration `0020-pack-installs` (and twice more), the first pack
-lock with an adoption by hash, a core-and-packs update, a pack-only update, an incompatible
-target refused before anything stops, `versions.mjs rollback`, a killed update at several
-journal steps with its recovery, a pack whose folder is gone and a damaged pinned file. After
-each row it compares the links, `versions/state.json`, the lock bytes, the journal, the gate's
-pack states and a hash of the workspace data. The packs are fixtures with the catalog's names;
-their own code is not run. `--dashboard` adds Update now with a running dashboard (a console
-window opens on Windows). Everything stays in one new folder under the scratch root
-(`<os temp>/dodd-scratch/<run-id>-update-acceptance`, [maintenance.md](maintenance.md), "Scratch folders"),
-which is deleted when the run ends, however it ends. `report.md`, `report.json` and `logs/` are copied first
-to an evidence folder (`--evidence <dir>`, default `<os temp>/dodd-evidence/<folder name>`; it must be outside
-the scratch root). If that copy fails the install is kept for 7 days and the run exits nonzero. `--keep-install` keeps the install too, for 7 days. A dashboard started by `--dashboard` is stopped before the install is deleted, on a crash or a signal too. An explicit `--out <dir>` is yours: it is
-not deleted, and it may not be inside the scratch root (refused when the path as given or where it really leads is under it). `--rows <id,id>` runs only the named rows (a prefix of the list: later rows need the state
-the earlier ones leave), for a quick check of the tool itself. The run never uses ports 38472 to 38475. It takes several minutes (two `pnpm install`s).
+**The update acceptance** (`ops/scripts/update-acceptance.mjs`) was written to rehearse the
+0.51 to 0.52 update on disposable installs. Its full run needs the tag `v0.51.0` (`--from`),
+which a repository whose history starts at 0.60.0 does not have, so it can't run until the
+tool is moved onto a later release. `--artifacts` (above) and `--faults` (below) run without
+the tag. Each run works in a new folder under the scratch root
+([maintenance.md](maintenance.md), "Scratch folders"), deleted when the run ends; `report.md`,
+`report.json` and `logs/` are copied first to an evidence folder (`--evidence <dir>`, outside
+the scratch root). If that copy fails the install is kept for 7 days and the run exits
+nonzero; `--keep-install` keeps it too. An explicit `--out <dir>` is not deleted and may not
+be inside the scratch root.
 
 **Upgrade and rollback fault injection** (`update-acceptance.mjs --faults`).
 Run `node ops/scripts/update-acceptance.mjs --faults` before opening a PR that changes the update, upgrade, rollback or
