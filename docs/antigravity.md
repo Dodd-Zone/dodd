@@ -30,7 +30,7 @@ node <core>/ops/scripts/agy-sync.mjs --ws <workspace> --check     # exit 0 all r
 
 | Event | What it does |
 | --- | --- |
-| SessionStart | Lessons that always apply and the session's id |
+| SessionStart | Lessons that always apply, the session's id, and that Dodd is off when it is |
 | PreInvocation | Lessons for the prompt, notices, model advice |
 | PreToolUse | The git guard and guard lessons; it can refuse or ask |
 | PostInvocation | At most every 10 minutes: session facts and a checkpoint. Stops itself after 3 s |
