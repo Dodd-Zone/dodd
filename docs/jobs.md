@@ -19,7 +19,7 @@ System > Jobs shows all of them, switches them on and off, and has **Run now**. 
 | `maintenance-review` | node | on | monthly, 1st, 09:30 | Lists what is stale; only reads |
 | `dodd-improve-weekly` | claude | off | weekly 10:00 | Reads session logs, proposes lessons and changes ([settings](configuration.md#agent-settings-for-dodd-improve)) |
 | `scratch-sweep` | node | off | daily 04:40 | Deletes old folders under `<temp>/dodd-scratch` |
-| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)) |
+| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)). Leave it off without the review app and its rule on GitHub |
 
 Packs bring more.
 
@@ -77,6 +77,7 @@ managedBy: jobs
 | `runIsoWeeks` | `even` or `odd`: every second week |
 | `graceMin` | When it counts as late (30) |
 | `timeoutMin` | When it is ended (20) |
+| `output` | The report's path from the workspace's top, with `YYYY-MM` and `YYYY-MM-DD` for the day |
 | `allowedTools` | Everything a Claude job may use. Never empty; writing only with a path, `Edit(path/**)` |
 | `capabilities` | Outside tools by a neutral name, also listed in the module's `requires.capabilities` |
 | `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused |
@@ -156,6 +157,7 @@ pnpm --filter @dodd/jobs jobs plan                  # what a start would do for 
 pnpm --filter @dodd/jobs jobs trigger <job> --dry   # shows the command and the prompt
 pnpm --filter @dodd/jobs jobs trigger <job>         # runs it; a Claude job costs tokens
 pnpm --filter @dodd/jobs jobs enable <job>          # or disable
+pnpm --filter @dodd/jobs jobs start                 # the scheduler without a dashboard; it runs real jobs
 ```
 
 ## Adding a job

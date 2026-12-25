@@ -23,6 +23,10 @@ Open an item to see its text, the files that would change and where it came from
 - **Ask for changes** sends a candidate, an idea or an update back to the agent with a note. It decides nothing.
 - **Select** lets you reject several candidates and ideas with one reason.
 - **An issue on GitHub is public.** You see the exact text and the result of the leak scan before you confirm. After a finding the button is **Post anyway**.
+- **An idea that was sent before without an answer from GitHub** may have its issue already. Look at the issues before you confirm it again.
+- **Rejecting a feedback report deletes it for good.**
+- An agent's text is shown as it was written. A reason or a note has at most 800 characters.
+- A damaged store is named above the list and never written over.
 - What you type stays in this browser until the item is decided. If no answer came, press **Check again**; nothing is sent twice.
 - A warning that a lesson would go to every session, or that a guard would stop calls, asks for one more tick.
 - **Paused:** this computer has no approved set of lessons or activation yet. The notice has the button.
