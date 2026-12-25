@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { InboxNoteNotFoundError, StoreBusyError, archiveNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
+import { noteError } from "@/lib/data/note-error";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
 
@@ -29,6 +30,6 @@ export async function POST(req: Request) {
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     log.error("archive failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: noteError(body.noteId, e) }, { status: 500 });
   }
 }

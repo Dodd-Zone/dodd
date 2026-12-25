@@ -830,3 +830,28 @@ test("Back closes the list that is open, then the sheet it is in, and a panel be
     Reflect.deleteProperty(globalThis, "CloseWatcher");
   }
 });
+
+test("a long title is cut between two characters, never inside one", async () => {
+  const { named } = await import("@/lib/pages/words");
+  assert.equal(named(`${"a".repeat(78)}🙂 and more`), `“${"a".repeat(78)}🙂…”`);
+  assert.equal(named(`${"a".repeat(78)}👩‍🚀 and more`), `“${"a".repeat(78)}👩‍🚀…”`);
+  assert.equal(named("🙂".repeat(80)), `“${"🙂".repeat(80)}”`);
+  assert.equal(named(`${"a".repeat(78)} bcd`), `“${"a".repeat(78)}…”`);
+});
+
+test("the list of shortcuts: the words beside the switch turn it, and a step in the history closes it", async () => {
+  const { h, act, open } = await parts;
+  const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
+  const { ShortcutsDialog } = await import("@/components/shell/ShortcutsDialog");
+  let shell!: ReturnType<typeof useShellUI>;
+  const Opener = () => { shell = useShellUI(); return null; };
+  const form = await open("/tasks");
+  await form.draw(h(ShellUIProvider, null, h(Opener), h(ShortcutsDialog)));
+  await act(() => shell.openShortcuts());
+  const turned = () => document.querySelector<HTMLInputElement>("#shortcuts [role=switch]")!;
+  assert.equal(turned().checked, true);
+  await act(() => [...document.querySelectorAll<HTMLElement>("#shortcuts label")].find((one) => one.textContent === "Single-key shortcuts")?.click());
+  assert.equal(turned().checked, false);
+  await act(() => { page.history.replaceState(null, "", "/tasks?task=T-1"); page.dispatchEvent(new page.PopStateEvent("popstate")); });
+  assert.equal(document.getElementById("shortcuts"), null);
+});

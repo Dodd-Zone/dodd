@@ -66,6 +66,7 @@
 .dodd-sheet > [data-part='box'] > [data-part='body'] {
   display: flex;
   flex-direction: column;
+  flex-shrink: 999999; /* all of it before any of the foot */
   gap: var(--dodd-space-sm);
   min-height: 0;
   margin: calc(-1 * var(--dodd-space-xs)) calc(-1 * var(--dodd-space-lg)) 0;
@@ -74,13 +75,17 @@
   overscroll-behavior-y: contain;
   scroll-padding-block: var(--dodd-space-sm);
 }
-/* With a foot the body ends above it, and the foot keeps clear of the phone's own bar. */
+/* With a foot the body ends above it, and the foot keeps clear of the phone's own bar. A foot that is higher than the box scrolls too: a long
+   error over the buttons, in a window made low by the keyboard. */
 .dodd-sheet > [data-part='box']:has(> [data-part='foot']) > [data-part='body'] { padding-bottom: var(--dodd-space-md); }
 .dodd-sheet > [data-part='box'] > [data-part='foot'] {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: var(--dodd-space-sm);
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
   margin: calc(-1 * var(--dodd-space-sm)) calc(-1 * var(--dodd-space-lg)) 0;
   padding: var(--dodd-space-md) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
   border-top: var(--dodd-border-width) solid var(--dodd-color-separator);

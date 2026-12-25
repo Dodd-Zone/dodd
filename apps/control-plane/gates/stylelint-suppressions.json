@@ -51,11 +51,6 @@
       "count": 6
     }
   },
-  "apps/control-plane/app/styles/state-kit.css": {
-    "selector-disallowed-list": {
-      "count": 29
-    }
-  },
   "apps/control-plane/app/styles/surfaces.css": {
     "selector-disallowed-list": {
       "count": 43
