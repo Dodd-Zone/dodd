@@ -35,6 +35,7 @@ from packs that the workspace loads.
 | [shipping.md](shipping.md) | You change the core: where a change goes, the PR, releasing, upgrading other installs. |
 | [project-hub.md](project-hub.md) | You give a project page widgets, configure feeds and triggers on this machine, or want to know what a granted project view may write. |
 | [project-context.md](project-context.md) | You configure scoped project knowledge, read it through an existing agent, or review/apply a versioned update. |
+| [licences.md](licences.md) | You want the licences of the fonts and libraries in a download, or the rules for contributors. |
 
 Elsewhere in the repository:
 
