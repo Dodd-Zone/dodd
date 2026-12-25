@@ -648,14 +648,20 @@ An agent asks with `round_ask`. You find the round as one row in Review and answ
 
 - `.dodd/decisions/R-<id>.json` holds the round: its title, what it settles, 1 to 30 questions (a single choice, several, or
   free text), and what was sent. `.dodd/decisions/R-<id>.draft.json` holds what you typed and haven't sent; no tool reads it.
-- Both have `schema: 1`. A file that is damaged, gone or from a newer Dodd is named with the reason, never shown as "no
-  questions" and never written over. An older Dodd reads only the `Q-` files there and leaves these alone.
+- Both have `schema: 1`, and fields that a later Dodd adds to either stay. A file that is damaged, gone, kept back by the system
+  or from a newer Dodd is named with the reason, never shown as "no questions" and never written over. An older Dodd reads only the `Q-` files there and leaves these alone.
 - Writers share the lock of the decisions queue, and each change is one atomic write.
 - **Sending** takes exactly what the look before it showed. When a question changed since, was withdrawn, or its answer was
   read, nothing at all is sent, and the refusal names the question.
 - **A sent answer can be changed until an agent has read it.** The reading is written down first; when that fails, nothing is
   handed out.
-- **Discuss before deciding** puts your note under the question, and the agent's reply below it. The question stays open.
+- **Discuss before deciding** puts your note under the question, and the agent's reply below it. The question stays open. An answer
+  that you chose or wrote beside it isn't sent: it stays with what you typed, and counts again once the agent has replied. In a round
+  that was withdrawn there is nobody to discuss with, so that is refused, and an answer you had sent stays.
+- An agent's message under a question that you didn't want to discuss is shown there and changes nothing else.
+- A question holds 40 messages. What agents write stops at 5 MB for one round and what you send at 7 MB, because a file over 8 MB
+  isn't opened.
+- A document beside a question is a Markdown file under `content/`. A round that names another place is refused.
 - "Take all recommendations" fills only questions that have no answer, no draft of one and nothing to discuss.
 - Only you answer. The tools can ask, read, reply and withdraw; none of them can answer, send or see a draft.
 - At most 20 rounds wait at a time. Nothing wakes an agent when you send: it reads the answers when its session goes on.
