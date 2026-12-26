@@ -378,6 +378,14 @@ flow("tasks.into", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await inTitle(), true, "also where the task is open already"));
   await settle(page);
   assert.equal(await inTitle(), true, "and it stays there when the text of the task is read");
+  // Firefox reports Enter on a link as a first click, only without a pointer. Chrome never does, so the event is made here.
+  await links(page).nth(2).focus();
+  const click = (pointerType) => links(page).nth(2).evaluate((e, pointerType) => { e.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType })); }, pointerType);
+  await click("mouse");
+  assert.equal(await inTitle(), false, "a mouse leaves the focus where it was");
+  await click("");
+  assert.equal(await inTitle(), true, "Enter in Firefox");
+  await links(page).nth(2).focus();
   // The step and Enter one right after the other, before the next task is drawn.
   await page.evaluate(() => {
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));

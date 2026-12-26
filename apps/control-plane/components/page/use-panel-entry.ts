@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
+import { isKeyPress } from "@dodd/ui";
 import { BESIDE, RECORD } from "./use-list-steps";
 
 /**
@@ -26,7 +27,7 @@ export function usePanelEntry(list: RefObject<HTMLElement | null>, id: string | 
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- when another one opens
   return (e: MouseEvent) => {
     const link = (e.target as Element).closest("a[data-part='title']");
-    const byKey = link && e.detail === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+    const byKey = link && isKeyPress(e.nativeEvent) && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
     const open = Boolean(link?.closest(`${RECORD}[data-selected]`));
     asked.current = byKey && !open ? link : null;
     if (byKey && open) enter();

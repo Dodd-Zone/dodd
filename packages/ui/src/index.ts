@@ -53,6 +53,7 @@ export { freshnessHtml, type FreshnessOptions } from './freshness/tree.ts';
 export { SidePanel, PanelSection, PANEL_STATES, type PanelSectionProps, type PanelState, type SidePanelProps } from './side-panel/SidePanel.tsx';
 export { usePanelForm, PANEL_FORMS, type PanelForm } from './side-panel/use-panel-form.ts';
 export { refuseSecondPress } from './second-press.ts';
+export { isKeyPress } from './is-key-press.ts';
 export { RecordHeader, type RecordHeaderProps } from './record-header/RecordHeader.tsx';
 export { recordHeaderHtml, type RecordHeaderOptions } from './record-header/tree.ts';
 export { LocalTabs, TabList, TabPanel, type LocalTabsProps, type TabPanelProps } from './local-tabs/LocalTabs.tsx';

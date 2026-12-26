@@ -684,7 +684,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move. The second press of a double click on Save, Discard, Retry, Undo or Dismiss
   is refused too where it would hit the page under them, and a key that is held down presses once.
 - `useToasts` joins equal toasts without an action: a failure that repeats stands there once and is announced each time.
-- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared.
+- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared. `isKeyPress(e.nativeEvent)` tells whether a click came without a pointer: its `detail` alone does not, because Firefox says 1 for Enter on a link.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 

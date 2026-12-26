@@ -1,3 +1,5 @@
+import { isKeyPress } from './is-key-press.ts';
+
 /** Longer than the second press of a double click or double tap takes. */
 const SETTLE_MS = 500;
 /** As far as a finger lands from its first tap. */
@@ -10,7 +12,7 @@ const NEAR_PX = 24;
  * The `detail` of a click does not tell: a phone may count every tap as a first one.
  */
 export function refuseSecondPress(press: MouseEvent): void {
-  if (press.detail === 0) return refuseHeldKey();
+  if (isKeyPress(press)) return refuseHeldKey();
   const at = press.timeStamp;
   const refuse = (next: MouseEvent) => {
     // The time of the press itself, not of its handling, so a slow page can't let it through.
@@ -19,7 +21,7 @@ export function refuseSecondPress(press: MouseEvent): void {
       removeEventListener('click', refuse, true);
       return;
     }
-    if (next.detail === 0 || Math.hypot(next.clientX - press.clientX, next.clientY - press.clientY) > NEAR_PX) return;
+    if (isKeyPress(next) || Math.hypot(next.clientX - press.clientX, next.clientY - press.clientY) > NEAR_PX) return;
     next.preventDefault();
     if (next.type === 'click') next.stopImmediatePropagation();
   };
