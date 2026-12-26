@@ -663,3 +663,25 @@ flow("settings.low", desktop, async ({ page, go }) => {
     await says(bar(page), /Saved/);
   }
 });
+
+// Of a text area the browser brings only the caret into view: the Save bar covered the half of the description.
+flow("settings.area", desktop, async ({ page, go }) => {
+  for (const [width, height] of [[390, 844], [640, 400], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), area = form(page).getByRole("textbox", { name: "Description" });
+    const has = (field) => field.evaluate((e) => e === document.activeElement);
+    const seen = (key) => eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key}: ${Math.round(share * 100)}% of the text area is seen`); }, { timeout: 2000 });
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    for (let i = 0; i < 8 && !(await has(area)); i++) await page.keyboard.press("Tab");
+    await seen("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await has(area), true);
+    await seen("Shift+Tab");
+    await button(page, "Discard").press("Enter");
+  }
+});

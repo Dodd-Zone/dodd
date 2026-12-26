@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Disclosure, SaveBar, type SaveBarProps } from "@dodd/ui";
 import { RecordContext } from "./record-context";
@@ -39,6 +39,12 @@ function PageBar({ bar }: { bar: SaveBarProps }) {
     size.observe(strip.current!);
     addEventListener("resize", measure);
     return () => { size.disconnect(); removeEventListener("resize", measure); page.style.removeProperty("--toast-bottom"); };
+  }, []);
+  // Of a text area the browser brings only the caret into view, so the bar could cover the half of it. Not under a press: the page would move under the pointer.
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => { if ((target as Element).matches("main textarea:not(:active)")) (target as Element).scrollIntoView({ block: "nearest", behavior: "instant" }); };
+    addEventListener("focusin", onFocus);
+    return () => removeEventListener("focusin", onFocus);
   }, []);
   return <div ref={strip} className="dodd-draft-bar"><SaveBar layout="page" {...bar} /></div>;
 }
