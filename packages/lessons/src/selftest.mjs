@@ -591,6 +591,9 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     "Authorization: Bearer abc123xy", "GET https://api.example.org/v1?token=abc123xyz&x=1", "pwd=hunter22opensesame", ["https://user:pw12345", "host.example.org/x"].join("@"),
     ["glpat", "a1b2c3d4e5f6g7h8i9j0"].join("-"), ["npm", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_"), ["sk", "live", "51H8abcDEF12345678"].join("_"), "bot" + ["123456789", "AAH" + "x".repeat(32)].join(":"),
   ].every((t) => findSecrets(t).length >= 1 && !/abc123xy|hunter22open|pw12345|a1b2c3d4e5f6|a1B2c3D4e5F6|51H8abc|AAHxxxx/.test(redactSecrets(t))));
+  const { KEY_SAMPLES, NO_KEYS } = await import("../../core-lib/src/fixtures/key-samples.mjs");
+  const unseen = KEY_SAMPLES.filter(([rule, , key]) => JSON.stringify(findSecrets(`ok\nuse ${key}`)) !== JSON.stringify([{ rule, line: 2, kind: "secret" }]));
+  check("secrets: every kind of key is found by its rule, and texts that only look like one are not", !unseen.length && NO_KEYS.every((t) => !findSecrets(t).length), [unseen.map(([, name]) => name), NO_KEYS.filter((t) => findSecrets(t).length)]);
   check("secrets: 'password is x', a full-width colon and hidden characters are found and redacted", [
     "the password is hunter2opensesame", "password\uff1ahunter2opensesame", "pass\u200bword=hunter2opensesame", "pass\u3164word=hunter2opensesame", "tok\ufe0fen: hunter2opensesame",
   ].every((t) => findSecrets(t).length >= 1 && !/hunter2opensesame/.test(redactSecrets(t))));

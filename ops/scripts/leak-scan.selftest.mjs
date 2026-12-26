@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { allowEntry, denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseAllowlist, parseDenylist } from './lib/leak-rules.mjs';
+import { KEY_SAMPLES, NO_KEYS } from '../../packages/core-lib/src/fixtures/key-samples.mjs';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'leak-scan.mjs');
@@ -252,6 +253,12 @@ try {
   git(repo, '-c', 'user.name=GitHub', '-c', `user.email=noreply@${'github.com'}`, 'merge', '-q', '--no-edit', 'stage');
   p = push();
   check('--push after a merge of the base, made by GitHub: clean, and the files of the other side are not read', clean(p) && /2 commit\(s\).* 2 file version\(s\)/.test(p.stdout), p);
+  start('feat/keys');
+  const keyed = commit({ 'k.txt': `${KEY_SAMPLES.map(([, , key]) => `const k = "${key}";`).join('\n')}\n${NO_KEYS.join('\n')}\n` });
+  p = push();
+  const lineOf = (l) => /:(\d+) {2}(\S+)/.exec(l)?.slice(1).join(' ');
+  check('--push finds every kind of key in a file, by its line, and nothing in texts that only look like keys', p.status === 1 && p.lines.every((l) => l.startsWith(`k.txt@${keyed}:`)) && p.lines.map(lineOf).sort().join() === KEY_SAMPLES.map(([rule], i) => `${i + 1} ${rule}`).sort().join(), p.lines);
+  check('--push prints no key', !KEY_SAMPLES.some(([, , key]) => (p.stdout + p.stderr).includes(key.slice(0, 12))));
   start('feat/earlier');
   const added = commit({ 'docs/a.md': 'one\nzorblaxcorp\n' });
   const blob = git(repo, 'rev-parse', 'HEAD:docs/a.md').trim();

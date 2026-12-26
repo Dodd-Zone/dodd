@@ -1,4 +1,7 @@
-// The JWT and GitHub token shapes, found in one pass over a text. mask-secrets.mjs, the masker of all
+// The shapes of keys and tokens. SCAN_RULES, at the end, is the one list of every scan that stops a text: the leak
+// scan with the git guard (ops/scripts/lib/leak-rules.mjs) and the session logs (@dodd/lessons secrets.mjs).
+//
+// The JWT and GitHub token shapes are found in one pass over a text. mask-secrets.mjs, the masker of all
 // pages and reports, uses this file, and so do these scans and masks: @dodd/lessons secrets.mjs (findSecrets),
 // project-context's conversion-inputs.ts, and in ops/scripts lib/leak-rules.mjs, lib/service-supervisor.mjs
 // and council-queue-reporter.mjs. Hooks and the leak scan load it without an install, so it imports nothing.
@@ -148,6 +151,32 @@ const reported = (id) => (text) => joined([...findJwts(text), ...findGithubToken
 export const TOKEN_RULES = Object.freeze([
   { id: "token-jwt", re: JWT_RE, find: reported("token-jwt") },
   { id: "token-github", re: new RegExp(`${APP_REPORT}|${PLAIN}`, "g"), find: reported("token-github") },
+]);
+
+const shape = (id, body) => ({ id, re: new RegExp(`${START}${body}`, "g") });
+
+/**
+ * Every shape that is a secret whatever stands around it, for scans that stop a push, a post or a session log. A match
+ * has to be a key and not a word that starts like one, so these are narrower than the masker's: random text holds digits
+ * and capitals, and a name such as sk-loading-spinner-for-the-page or pk_test_customers does not. Each look ahead is
+ * bounded, so the cost stays linear. A new kind of key goes here; its made-up example goes in fixtures/key-samples.mjs.
+ */
+export const SCAN_RULES = Object.freeze([
+  ...TOKEN_RULES,
+  shape("token-slack", "xox[abprs]-[A-Za-z0-9-]{10,}"),
+  shape("token-aws", "AKIA[0-9A-Z]{16}\\b"),
+  // OpenAI, Anthropic and the services that write their keys the same way: a digit, and a capital, 16 signs in a row or
+  // the parts of a UUID (Langfuse).
+  shape("token-openai-anthropic", "sk-(?=[\\w-]{0,80}\\d)(?=[\\w-]{0,80}(?:[A-Z]|[a-z0-9]{16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-))[\\w-]{24,}"),
+  { id: "private-key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
+  shape("token-gitlab", "glpat-(?=[\\w-]{0,80}[\\dA-Z])[\\w-]{16,}"),
+  shape("token-npm", "npm_[A-Za-z0-9]{30,}"),
+  // A webhook secret is base64 at Svix and the services that follow Standard Webhooks.
+  shape("token-stripe", "(?:(?:sk|pk|rk)_(?:live|test)_(?=[A-Za-z0-9]{0,80}\\d)[A-Za-z0-9]{16,}|whsec_(?=[A-Za-z0-9+/]{0,80}\\d)[A-Za-z0-9+/]{16,}={0,2})"),
+  shape("token-google", "AIza[\\w-]{30,}"),
+  // The part behind the number is 35 signs, 34 in Telegram's own examples, and starts with an A; a time and a commit id
+  // ("1735250400:9f8e…") is no token.
+  { id: "token-telegram", re: /(?<!\d)\d{8,10}:A[\w-]{33,34}(?![\w-])/g },
 ]);
 
 /**

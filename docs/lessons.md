@@ -106,14 +106,14 @@ They run in the workspace, and in every other project after an [attach](attach.m
 It keeps agents from changing checkouts that nobody should edit: the installed core and packs, the `protected` folders of your
 [project profiles](worktrees.md), and `DODD_PROTECTED_PATHS`.
 
-- **Stopped there:** `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash` and `clean`, among others.
-  Reading and `fetch` are free.
+- **Stopped there:** `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash`, `clean`, `add`, `rm`, `mv`, `update-ref`,
+  `checkout-index` and `submodule update`, among others. Reading, `add`, `rm` and `mv` with `--dry-run`, and `fetch` are free.
 - **A base clone** may also go to `main` and `pull --ff-only`.
 - **Finished branches** in a base clone can be deleted when `origin`'s default branch contains them. The deletion stands alone in its call, with the full
   folder and plain names: `git -C <folder> branch -d <branch>`.
 - **Protected branches:** a push to a repository's protected `main`, or of a release tag of Dodd-Zone/dodd, is stopped from any folder.
-- **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned for keys, addresses and personal paths
-  first.
+- **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned first for keys (Anthropic, AWS, GitHub, GitLab,
+  Google, npm, OpenAI, Slack, Stripe, Telegram, JWTs, private keys), addresses and personal paths.
 - **It reads Git** also behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A wildcard behind `cd` stands for the
   folder it matches. A spelling that can be read in two ways, such as `cd /d x`, is judged both ways.
 - **It does not see** Git inside a script or behind a Git alias. A command it cannot read passes. It protects against mistakes, not against intent.
