@@ -19,7 +19,7 @@ due: 2026-11-03
 project: dodd
 labels: [notify]
 sessions: [<session id>]
-links: [missions/2026-10-01-x/README.md]
+links: ["[[2026-10-01-x]]"]
 created: 2026-10-30T09:12:00.000Z
 updated: 2026-10-30T09:12:00.000Z
 ---
@@ -45,22 +45,23 @@ What was checked, where, and what is still open.
 | `due`, `scheduled` | `YYYY-MM-DD`, a day that exists |
 | `project` | a project key or name, stored as the key; or free text up to 120 characters |
 | `labels` | up to 20, each up to 40 characters |
-| `estimate`, `jira`, `waiting_on`, `source` | short texts; `waiting_on` stays only while the status is `waiting` |
-| `sessions`, `links`, `refs` | up to 50 each; `refs` are paths on this PC |
+| `estimate`, `jira`, `waiting_on`, `source` | short texts; leaving the status `waiting` clears `waiting_on` |
+| `sessions`, `links`, `refs` | up to 500, 50 and 50; `refs` are paths on this PC |
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
-| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named. |
+| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named, except in the `task` field of `session_log_write`, `presence_set` and the roadmap tools: give the `id` there. |
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
   wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
 - **Two writers:** pass the `updated` value you read as `if_updated`. A stale edit is refused instead of overwriting. The MCP tools end
   `updated` with a mark of the properties and notes (`…Z#1f3a9c2e7b40`), so an edit of them by hand counts, too; a comment in the
-  header doesn't. Pass it back whole; a date alone compares only the date.
+  header doesn't. Pass it back whole; without the mark, only the time of the last save is compared.
 - **Ready for an agent:** owner `ai`, a status of the category `open`, a `## Brief`, and no later `scheduled` day.
-- **A damaged file** shows as an open task "Broken task file: <file>", first in every list. Dodd doesn't change it: repair
-  it by hand. The other tasks load as usual.
+- **A damaged file** shows as an open task "Broken task file: <file>", first in the list (a filtered `task_list`
+  names it in `broken_files`). Dodd doesn't change it: repair it by hand. The other tasks load as usual.
 - **Delete** moves the task and its comments to `content/.trash/tasks/`; Tasks, Settings, Trash brings it back. Its id and key are never given to another task,
   and neither is the old key of a task that moved.
-- **Comments** are in `content/tasks/comments/<id>.jsonl`: from `me` (the dashboard), an agent's name (the MCP server) or `api`.
+- **Comments** are in `content/tasks/comments/<id>.jsonl`: from `me` (the dashboard), an agent's name (the MCP server) or `api`;
+  delivered answers to questions are in `<id>.answers/`.
 
 ### Task settings
 
@@ -84,7 +85,7 @@ priorities:                       # highest first
 - **Removing** a status, priority or project moves its tasks to the one you pick, else to the first open status, no priority or
   no project. Tasks that couldn't be moved are named in `notMoved`; send the same `remap` again to finish.
 - **A damaged settings file** is named, and never overwritten. Until it is repaired, no settings are saved and no task is made.
-- A save keeps your comments. Where it can't, the dashboard asks first (422 with `code: "comments"`).
+- A save keeps your comments, except those of an entry you remove. Where it can't, the dashboard asks first (422 with `code: "comments"`).
 
 ### From the command line
 
@@ -95,9 +96,10 @@ priorities:                       # highest first
 
 ### Actions a project view can be granted
 
-A [project view or pack](modules-and-packs.md#scoped-action-handles) can hold a grant for three actions, only on its own project:
-`task.get`, `task.update` (`if_updated` is required; it can't change the project, links or code fields) and `knowledge.propose` (it
-proposes, you apply). Everything outside the grant answers `out-of-scope`, also when it doesn't exist.
+A [project view](project-hub.md) can be granted these on its own project: `task.get`, `task.update` (`if_updated` is required; it
+can't change the project, links or code fields) and `knowledge.propose` (it proposes, you apply); its other actions are in that page.
+A [pack](modules-and-packs.md#scoped-action-handles) can be granted `task.get` only. Everything outside the grant answers
+`out-of-scope`, also when it doesn't exist.
 
 ## Shared counts
 
@@ -110,8 +112,8 @@ jobs, in total and per project. Each number has `now`, `yesterday` and `days` (1
 
 ## The brain dump (inbox)
 
-A note is `content/inbox/<YYYY-MM-DD>-<slug>.md`, at most 20,000 characters. Text before a first colon and space becomes its name
-("test file: call Ann"), else the first line does.
+A note is `content/inbox/<YYYY-MM-DD>-<slug>.md`, at most 20,000 characters. A first line like "test file: call Ann" names it
+"test file": at most 80 characters, then a colon and a space. Otherwise the first line is the name.
 
 - **Triage** turns a note into tasks and moves it to `content/inbox/triaged/<YYYY-MM>/`. Doing it twice makes no second task. In a session, use `dodd:triage`.
 - **Archive** moves it without tasks. **Move back to the Inbox** undoes that.
@@ -131,10 +133,11 @@ For a question that can wait for you: `.dodd/decisions/Q-*.json`, with 3 to 500 
 - An answer that a page gives is bound to the question as it was shown. If something changed since, it answers 409 and saves nothing.
 - Each answer is kept as a numbered file, `.dodd/decisions/<Q>.revs/<N>`, that is never changed; the highest number counts. Back up the whole
   `decisions/` folder and don't delete its side files.
-- `POST /api/decisions/:id/answer` and `/withdraw` take `expected`, `shown` and `request_id` together. The same request sent again saves nothing new.
-  503 with `retry: true` means: send the same request again.
+- `POST /api/decisions/:id/answer` and `/withdraw` take `expected` and `request_id`, both or neither. `shown` is optional and needs these two.
+  The same request sent again saves nothing new. 503 with `retry: true` means: send the same request again.
 - `decision_get`, `decision_list` and `task_get` finish a delivery that was cut short.
-- A question of a job or session also leaves a short record in `content/outcomes/decision/` ([state-outcomes.md](state-outcomes.md)).
+- An answered or withdrawn question of a job or session also leaves a short record in `content/outcomes/decision/`
+  ([state-outcomes.md](state-outcomes.md)).
 
 ## Rounds of questions
 
@@ -170,7 +173,8 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
   session's, else the general mission. A write to a folder that has the file **replaces** it: read it first and carry over its content.
   A task's link counts when it names the mission itself (`[[<name>]]`, `[[missions/<name>]]`, the same with `/README`), not a document
   inside it; the first link that does wins.
-- **It refuses** a text that holds a secret, that leaves out a session named in the file there, that doesn't pass its schema, or that is over 64 KB.
+- **It refuses** a text that holds a token (a value beside a key such as `password:` only warns), that leaves out a session named in the file there,
+  a `schema: 3` summary or `schema: 2` interaction log that doesn't pass its schema, or a text over 64 KB (checkpoint: 12 KB).
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.
 - Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again.
@@ -204,7 +208,7 @@ minutes of each other (a fresh checkout) `date` and `next.date` decide first. A 
 Each session has a file `.dodd/presence/<session>.json`, written by the plugin's hooks: program, folder, repository, branch, last seen. It never holds a
 prompt or a title. `DODD_PRESENCE=0` turns it off.
 
-- **States:** working (seen in the last 10 minutes), idle (up to 2 hours), stale (up to 24 hours), then the file goes.
+- **States:** working (seen in the last 10 minutes and not stopped), idle (stopped, or seen up to 2 hours ago), stale (up to 24 hours), then the file goes.
 - **`presence_list`** shows the sessions. **`presence_set`** writes this session's line (`doing`, `committed`, `next`, `task`, `parent`), at most 200
   characters each. A text that the leak scan refuses isn't written. The brief shows `next` for up to 24 hours after the session was last seen; a step
   that has to last longer goes into the handoff.
@@ -230,8 +234,8 @@ breaks no session. `--stdio` runs it without the dashboard.
 
 | Tool | Does |
 | --- | --- |
-| `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs of the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of that session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers that no session has read, for 14 days. "Not checked" names what it couldn't read. |
-| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create`, `task_update` and `inbox_triage` refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
+| `dodd_brief` | The picture of now in at most 3000 characters: today's tasks, Needs you, job health, untracked sessions, active missions, next actions. These are the `next` of sessions (`presence_set`) and of the summaries and handoffs in session folders dated in the last 14 days, newest first; a log that says `complete` ends its session's older step. When every task of a log's session is closed, the row says "its task T-0012 is closed, check first", and goes after four days. "Answered, not read yet" names answers to sessions' questions that none has read, for 14 days. "Not checked" names what it couldn't read. |
+| `task_list`, `task_get`, `task_create`, `task_update`, `task_comment` | Tasks. `task_create`, `task_update` and `inbox_triage` (in each task) refuse a field they don't know. `task_list` takes a `scope` ([Work scopes](dashboard/tasks.md)), `project` or `unfiled`; `task_update` takes `if_updated`. |
 | `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
 | `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. `inbox_list` names the notes it can't read in `not_read`. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |
@@ -246,8 +250,8 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `job_start`, `job_log` | Run a job now, and read its log (below). |
 | `feedback_report` | Writes down something wrong in Dodd. Nothing is sent; you decide ([feedback.md](dashboard/feedback.md)). |
 
-No tool approves, accepts or switches anything on. There are no worktree tools: use `dodd wt <command> --json` ([worktrees.md](worktrees.md)). How agents
-should use the tools is in `CLAUDE.core.md`, "Working in a session".
+No tool approves, accepts or switches anything on. There are no worktree tools: with the Worktrees pack, use `dodd wt <command> --json`
+([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
 
 ### Jobs, missions and roadmaps
 
@@ -271,11 +275,12 @@ A roadmap is `content/roadmaps/<slug>/`: `README.md`, `roadmap.yaml` and one fil
 
 ### Tools from installed packs
 
-A pack can add tools. You grant each one with `dodd pack-grant tool <pack> <tool>` and the command that its preview prints; `dodd pack-grant list` shows them. An
-upgrade that changes the pack ends its grants. A new tool shows after the client reconnects.
+A pack can add tools. You grant each one with `dodd pack-grant tool <pack> <tool>` and the command that its preview prints;
+a tool that reads tasks also needs `dodd pack-grant task <pack> --projects A,B`.
+`dodd pack-grant list` shows them. An upgrade that changes the pack ends its grants. A new tool shows after the client reconnects.
 
 Each call runs in its own process, without the server's environment: it gets the system folders and the variables that the pack's
-`requires.secrets` names. It still runs with your rights: a grant limits what it may do in Dodd, it is no sandbox. The protocol is in
+`requires.secrets` names. It still runs with your rights: a grant limits what it may do in Dodd, it is no sandbox. How a pack declares a tool is in
 [modules-and-packs.md](modules-and-packs.md), "Pack MCP tools".
 
 ### Content index limits and measurements

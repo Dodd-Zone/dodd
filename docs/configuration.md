@@ -2,9 +2,9 @@
 
 | File | Controls | A change works |
 | --- | --- | --- |
-| `dodd.config.yaml` | Jobs, packs, pages, names | At once; `moduleRoots` after a restart |
+| `dodd.config.yaml` | Jobs, packs, pages, names | At once, schedules within a minute; `moduleRoots` after a restart |
 | `content.yaml` (optional) | How files become Library items | At once |
-| `.env` (optional) | Keys for jobs of packs | At the job's next run |
+| `.env` (optional) | Keys that scripts of jobs and packs read | At the job's next run |
 | `.dodd/machine.yaml` (optional) | Folders and accounts on this computer ([project-context.md](project-context.md#portable-manifest-and-machine-registry)) | At once |
 | Environment variables | Ports, switches | After a restart |
 | `.claude/settings.json` | Plugins of Claude Code | In new sessions |
@@ -13,12 +13,13 @@ System > Jobs writes to `dodd.config.yaml` and keeps your comments.
 
 ## dodd.config.yaml
 
-Every key is optional. **An unknown key or a mistake makes the whole file unusable:** then all Claude jobs are off, other jobs use their defaults, and System >
-Jobs names the line. Schema: `packages/job-config/src/workspace-config.ts`.
+Every key is optional. **A YAML error, an unknown key or a value of the wrong type makes the whole file unusable:** then all Claude jobs are off, jobs of
+packs don't run, a pause ends, other jobs use their defaults, and System > Jobs names the key, or the line of a YAML error. Not checked: names of jobs and
+modules, other keys directly under `jobs.<name>`, and keys under `modules.<name>.config`. Schema: `packages/job-config/src/workspace-config.ts`.
 
 ```yaml
 identity:
-  name: Your Name               # greeting, and {{workspace.identity.name}} in prompts
+  name: Your Name               # foot of the menu, and {{workspace.identity.name}} in prompts
   email: you@example.com
 
 display:
@@ -61,7 +62,7 @@ instance:
 | Key | Good to know |
 | --- | --- |
 | `display.pages` | Hides pages from the menu; their address still works. Missions always shows |
-| `jobs.<name>.enabled` | The only switch of a job. Better use System > Jobs: a hand edit can start a run for a time that just passed |
+| `jobs.<name>.enabled` | Wins over the `enabled` of the job's `config.yaml`. Better use System > Jobs: a hand edit can start a run for a time that just passed |
 | `jobs.<name>.cron` | Five fields. Write `timezone` with it, and the time you mean there; don't convert |
 | `jobs.<name>.timezone` | A place, `Asia/Dubai`, never an offset. A wrong name takes the job off the schedule |
 | `scheduler.paused` | Stops scheduled runs; **Run now** still works. What was paused is not run later |
@@ -97,59 +98,64 @@ The folders that are read are fixed. A mistake brings the built-in rules back an
 
 ## views.yaml
 
-`apps/control-plane/views.yaml` in the core only translates old `/library?view=…` addresses into filters. There is nothing to set.
+`apps/control-plane/views.yaml` in the core only names the views of `GET /api/items?view=…` and of old `/library?view=…` addresses. There is nothing to set.
 
 ## Environment variables
 
-Set them where the program starts: `start.bat` or the shell for the dashboard, `~/.claude/settings.json` `env` for the hooks. The dashboard and the hooks don't read `.env`; jobs and packs do.
+Set them where the program starts: the shell or your user's environment for the dashboard (an edited `start.bat` or `start.sh` is refused), `~/.claude/settings.json`
+`env` for the hooks. Dodd doesn't load `.env`: a script of a job or pack reads it itself.
 
 ### Where things are
 
 | Variable | Default | What |
 | --- | --- | --- |
 | `DODD_HOME` | set by `start.bat` | The workspace |
+| `DODD_CORE` | `../dodd-core` | The core that the launchers start |
 | `DODD_DASHBOARD_PORT` | 38472 | The dashboard's port; `--port` goes before it |
-| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `~/.claude`, `~/.codex` | Where sessions are. More places: `agentHomes` in `machine.yaml` |
-| `DODD_CLAUDE_BIN` | `claude` | The program for Claude jobs |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `AGY_HOME` | `~/.claude`, `~/.codex`, `~/.gemini` | Where sessions are. More places: `agentHomes` in `machine.yaml` |
+| `DODD_CLAUDE_BIN`, `DODD_CODEX_BIN` | `claude`, `codex` | The programs for agent jobs |
 | `DODD_FS_ROOTS` | none | More folders that the folder picker may show |
-| `DODD_DIST_DIR` | `.next` | The build folder of a clone |
+| `DODD_DIST_DIR` | `.next`; on another port `.next-port-<port>` | The build folder of a clone |
 
 ### Behaviour
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `DODD_SCHEDULER=0` | on | No jobs |
-| `DODD_SUPERVISOR=0` | on | The dashboard alone, with the scheduler inside it |
-| `DODD_MCP_HTTP=0`, `DODD_MCP_PORT` | on, 38474 | No shared tool server; its port |
+| `DODD_SCHEDULER=0` | on | No scheduled jobs; **Run now** still works |
+| `DODD_SUPERVISOR=0` | on | No supervisor: the scheduler runs inside the dashboard |
+| `DODD_MCP_HTTP=0`, `DODD_MCP_PORT` | on, the dashboard's port + 2 | No shared tool server; its port |
 | `DODD_WIDGET=0` | on | No widget on Windows |
 | `DODD_NO_BROWSER=1` | off | `dodd open` prints the address only |
 | `DODD_TRUSTED_HOSTS` | none | More names for this computer, such as `dash.dodd` ([Safety rails](architecture.md#safety-rails)) |
 | `DODD_ALLOW_REMOTE_WRITES=1` | off | **Turns off the check of writes.** Only for a network you trust |
 | `DODD_CSP`, `DODD_CSP_EXTRA` | `report-only` | `enforce` or `off`; more sources of scripts |
 | `DODD_GH_ACCOUNTS` | none | Which `gh` account for which owner: `dodd-zone=me-personal` |
-| `DODD_ACTOR` | by the tool | The name on activity |
-| `DODD_DASHBOARD_URL` | `http://127.0.0.1:38472` | Where the brief is read |
+| `DODD_ACTOR` | by the tool | The name on activity. The shared tool server ignores it and uses the calling program's name |
+| `DODD_DASHBOARD_URL` | `http://127.0.0.1:38472` | Where a tool server that you start yourself reads the brief |
 | `DODD_PERF=1`, `LOG_LEVEL` | off, `info` | Times of loads; `debug`, `info`, `warn`, `error` |
 
-The hooks' switches are in [lessons.md](lessons.md#the-hooks).
+The hooks' switches are in [lessons.md](lessons.md#the-hooks); also `DODD_PRESENCE=0` ([who is working](tasks-and-mcp.md#who-is-working-now)),
+`DODD_NOTICES=0` ([notices](tasks-and-mcp.md#notices)) and `DODD_VERIFY_ON_STOP=0` (no Worktrees pack checks at the end of a turn).
 
 ### The optional MCP bridge
 
-`DODD_MCP_BRIDGE=1` offers one outside MCP server on `127.0.0.1:38475`: `DODD_MCP_BRIDGE_URL` (HTTPS), `DODD_MCP_BRIDGE_TOKEN` (what your agents send),
-`DODD_MCP_BRIDGE_HEADERS` (JSON, what the outside server gets), `DODD_MCP_BRIDGE_PORT`. Keep the token and headers out of tracked files.
+`DODD_MCP_BRIDGE=1` makes the dashboard on port 38472, and no other, offer one outside MCP server on `127.0.0.1:38475`: `DODD_MCP_BRIDGE_URL` (HTTPS),
+`DODD_MCP_BRIDGE_TOKEN` (what your agents send), `DODD_MCP_BRIDGE_HEADERS` (JSON, what the outside server gets), `DODD_MCP_BRIDGE_PORT`. The URL, token and
+headers are all needed. Keep the token and headers out of tracked files.
 
 ### Leak scan
 
 | Variable | What |
 | --- | --- |
 | `LEAK_SCAN_DENYLIST`, `LEAK_SCAN_DENYLIST_FILE` | Your private words, or the full path of a file with them |
-| `LEAK_SCAN_DENYLIST_MIN_TERMS` | How many words the file must have at least, so that a cut-off file is noticed |
+| `LEAK_SCAN_DENYLIST_MIN_TERMS` | For the maintainers' council: how many words the file must have, so that a cut-off file is noticed |
 | `LEAK_SCAN_SHOW=1` | Shows the words found; else they are masked |
 | `LEAK_SCAN_IDENTITY=0` | Doesn't look for this computer's own names |
 
 ### Tests
 
-`DODD_SELFTEST_TIMEOUT_MS` (900000) and `DODD_SELFTEST_CONCURRENCY` limit the parallel test runners. Tests don't see your other `DODD_*` settings.
+`DODD_SELFTEST_TIMEOUT_MS` (900000) and `DODD_SELFTEST_CONCURRENCY` limit the parallel test runners. Tests see few of your other `DODD_*`
+settings (`packages/core-lib/src/test-env.mjs`).
 
 ## .claude/settings.json (workspace)
 
