@@ -130,7 +130,7 @@ export function planRuns(
       continue;
     }
 
-    // A failed run does not settle such a time: the start tries the job once more. A Run now after it changes nothing.
+    // A failed run does not settle such a time: the start tries the job once more. A failed Run now after a successful run does not bring the time back.
     const covered = () => store.recentRuns(cfg.name).some((run) => run.status === "success" && passedDuring(run, prevFire));
     if (store.isHandledForPeriod(cfg.name, prevFire) || covered()) {
       out.push({ job: cfg.name, reason: "handled", cron, prevFire, nextFire });

@@ -27,7 +27,7 @@ Packs bring more.
 
 A job is a folder in a module, `<module>/jobs/<job>/`, with `config.yaml` and a `prompt.md` or a script. The folder's name is the job's `name`. Schema:
 `packages/job-config/src/schema.ts`. Check all with `node --import tsx src/validate-cli.ts` in `<core>/packages/job-config`, with `DODD_HOME` set to the workspace, or with
-`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out). Neither checks that the schedule can be used: `plan` ([CLI](#cli)) and System > Jobs say that.
+`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out). Neither checks that the schedule can be used: for a job that is on, `plan` ([CLI](#cli)) and System > Jobs say that.
 
 ```yaml
 name: inbox-digest
@@ -83,9 +83,9 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | `graceMin` | When it counts as late (30) |
 | `timeoutMin` | When it is ended (20) |
 | `output` or `outputs` | One of them is required. `output`: the report's path from the workspace's top, with `YYYY-MM` and `YYYY-MM-DD` for the day. `outputs`: a list of the files it writes |
-| `allowedTools` | Everything a Claude job may use. Never empty for a Claude job. Write with a path, `Edit(path/**)` |
+| `allowedTools` | Everything a Claude job may use. Never empty for a Claude job. Give writing a path, `Edit(path/**)` |
 | `capabilities` | Outside tools by a neutral name, also listed in the module's `requires.capabilities` |
-| `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused, unless `trustedFixedPrompt` is set |
+| `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused. `trustedFixedPrompt` lifts this check: don't set it on such a job |
 | `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
@@ -121,8 +121,8 @@ One job runs at a time (`.dodd/jobs/jobs.lock`). The lock of a process that is g
 
 It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of a second dashboard, waits and takes over when the first is gone.
 The CLI's `start` takes no lease: don't run it while Dodd runs.
-`DODD_SCHEDULER=0` starts none. After `dodd start`, `GET /api/health` shows under `roles.scheduler` a `state` such as `ready`, `refused` or `failed`, or `absent` when there is none. A dashboard
-started by hand with `next dev` says `owner`, `standby`, `disabled`, `refused` or `failed`.
+`DODD_SCHEDULER=0` starts none. After the usual `dodd start`, `GET /api/health` shows under `roles.scheduler` a `state` such as `ready` (also while it waits), `refused` or `failed`, or `absent`
+when there is none. A dashboard that runs the scheduler itself (`next dev`, `DODD_SUPERVISOR=0`, or after a failed start of the supervisor) says `owner`, `standby`, `disabled`, `refused` or `failed`.
 
 ### Missed and failed runs
 
@@ -137,6 +137,8 @@ started by hand with `next dev` says `owner`, `standby`, `disabled`, `refused` o
 
 It first runs at its next time. For now, use **Run now**. If you switch it on by editing `dodd.config.yaml`, a time that just passed can still run within a minute.
 
+### Changing a schedule
+
 If you change a job's `time`, `cron` or `timezone` by hand, the new schedule's last time can run at once (after the restart for `config.yaml`, within a minute for `dodd.config.yaml`), even if the job
 already ran today. A change on System > Jobs doesn't.
 
@@ -148,7 +150,7 @@ already ran today. A change on System > Jobs doesn't.
 | `failed` | Exit code, time limit or start error | Once more, at the next start |
 | `interrupted` | Dodd ended before the job did | No |
 | `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within a minute; after a missing value at the next start |
-| `missed` | The jobs were paused at that time. Also recorded on resume, or for a schedule change on System > Jobs, for a last time that hadn't succeeded, such as a failed run | No |
+| `missed` | The jobs were paused at that time. A resume, or a schedule change on System > Jobs, also records it when the schedule's last time has no successful run of its own | No |
 | `skipped` | An off week, or its time had passed before it was switched on | No |
 
 ### State and logs
@@ -197,4 +199,4 @@ An agent starts a job with the tool `job_start` and reads its log with `job_log`
 30 seconds) and `prompt.md` (read at each run).
 
 **To check that a change left the jobs alone:** `node --import tsx src/cli.ts snapshot --out before.json` ([CLI](#cli)) before it, `node --import tsx src/cli.ts parity before.json` after it. They compare runner,
-`managedBy`, on or off, cron, command and arguments, allowed tools and the prompt, not `timezone`, `timeoutMin` or the output paths.
+`managedBy`, on or off, cron, command and arguments, allowed tools and the prompt, not `timezone`, `runIsoWeeks`, `timeoutMin`, the start folder or the output paths.
