@@ -10,6 +10,7 @@ import { TaskFieldsSchema, type Task } from "./schema.ts";
 import { stateDirOf } from "./activity.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { busyBriefInput, seedBusyWorkspace } from "./brief-fixture.ts";
+import { resolveParentLink } from "@dodd/lessons";
 import { setPresenceNote } from "@dodd/core-lib/presence";
 import {
   TaskConflictError,
@@ -515,6 +516,27 @@ try {
   // --- the folders a task names (the Missions map) ---
   const namedSlugs = slugsNamedBy({ project: "2026-01-01-alpha", links: ["[[2026-02-02-beta]]", "[[gamma|Gamma]]", "[[missions/2026-03-03-delta]]", "[[missions/2026-04-04-eps/README#plan]]", "not a link"] });
   check("folders a task names: its project and its links", [...namedSlugs].sort().join(",") === "2026-01-01-alpha,2026-02-02-beta,2026-03-03-delta,2026-04-04-eps,gamma", [...namedSlugs].join(","));
+
+  // --- the Missions map and the session log's home read the same links ---
+  const linkWs = mkdtempSync(join(tmpdir(), "dodd-links-"));
+  mkdirSync(join(linkWs, "missions", "2026-01-01-x"), { recursive: true });
+  // [link, the folder slugsNamedBy names, whether the log goes to the mission]
+  const LINKS: [string, string | null, boolean][] = [
+    ["[[2026-01-01-x]]", "2026-01-01-x", true], ["[[x]]", "x", true], ["[[x|The X]]", "x", true], ["[[x#plan]]", "x", true],
+    ["[[missions/2026-01-01-x]]", "2026-01-01-x", true], ["[[missions/x|The X]]", "x", true], ["[[missions/x/]]", "x", true],
+    ["[[missions/x/README]]", "x", true], ["[[missions/x/README.md#plan]]", "x", true], ["[[content/missions/x/summary]]", "x", true],
+    ["[[x/README#plan]]", "x", true], ["[[missions\\x]]", "x", true], ["[[x]] and a note", "x", true],
+    // Read alike, but the map takes the last part of any path; a log goes to a mission only when the link is to the mission itself.
+    ["[[missions/x/evidence/costs]]", "costs", false], ["[[missions/x/evidence/x]]", "x", false], ["[[projects/work/x]]", "x", false],
+    ["[[vault/knowledge/x]]", "x", false], ["[[../missions/x]]", "x", false], ["[[missions/x/..]]", "..", false],
+    ["[[/missions/x]]", "x", false], ["[[C:\\missions\\x]]", "x", false], ["[[]]", null, false], ["", null, false],
+  ];
+  for (const [link, named, home] of LINKS) {
+    const got = [...slugsNamedBy({ links: [link] })].join(",") || null;
+    const mission = resolveParentLink(linkWs, link)?.home ?? null;
+    check(`a link is read alike: ${JSON.stringify(link)}`, got === named && mission === (home ? "missions/2026-01-01-x" : null), `${got} ${mission}`);
+  }
+  rmSync(linkWs, { recursive: true, force: true });
 
   // custom statuses and priorities
   const base = (({ mtime: _m, error: _e, ...s }) => s)(store.settings() as ReturnType<typeof loadTaskSettings>);

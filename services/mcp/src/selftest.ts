@@ -679,6 +679,9 @@ try {
   check("a bad session id is refused", r.err);
   r = res(writeSessionLog(lw, { session_id: sid, kind: "checkpoint", content: "# Checkpoint\n- decided x\n" }));
   check("a checkpoint goes to local .dodd/sessions/<id>/, never content/", !r.err && r.v.path === `.dodd/sessions/${sid}/checkpoint.md` && existsSync(join(lw, ".dodd", "sessions", sid, "checkpoint.md")), JSON.stringify(r.v));
+  writeFileSync(join(lc, "tasks", "T-0901-dialog.md"), '---\nid: T-0901\ntitle: x\nlinks:\n  - "[[missions/2026-11-16-review-x]]"\n---\n');
+  r = res(writeSessionLog(lw, { session_id: "d1a10900-0000-1111-2222-333344445555", kind: "summary", content: lean(), task: "T-0901" }, new Date("2026-11-19T10:00:00Z")));
+  check("a task linked as the New task dialog writes it files the log under its mission", !r.err && r.v.folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-d1a10900", JSON.stringify(r.v));
   // Two sessions choose the same new folder: the second one finds it taken after it looked, and keeps both logs.
   const twin = "7e7e4444-0000-1111-2222-333344445555";
   const make = fs.mkdirSync;
