@@ -366,6 +366,63 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   writeAround(ws, homes.CLAUDE_CONFIG_DIR);
 });
 
+// A Save by key leaves the focus on "Edit", where the work was; a failed one, a press of the pointer and a focus that has moved on stay.
+flow("task.save-focus", { server: "empty" }, async ({ page, phone, go }) => {
+  // A low window, so that "Edit" can be scrolled out of sight before the save.
+  if (!phone) await page.setViewportSize({ width: 1440, height: 420 });
+  try {
+    await go(url("?group=project"));
+    await open(page, "ATLAS-154");
+    const edit = button(page, "Edit"), save = bar(page).getByRole("button", { name: /^(Save|Retry)$/ });
+    const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
+    const type = async (words) => {
+      await edit.press("Enter");
+      await on(notes(page));
+      await notes(page).fill(words);
+    };
+    for (const words of ["One", "Two", "Three"]) {
+      await type(words);
+      await settled(page);
+      await comment(page).evaluate((e) => e.scrollIntoView());
+      await save.press("Enter");
+      await on(edit);
+      await eventually(async () => assert.equal(await edit.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), true, "and in sight"));
+      await page.keyboard.press("Tab");
+      assert.equal(await panel(page).evaluate((e) => e.contains(document.activeElement)), true, "Tab stays in the panel");
+    }
+    await type("With the keys");
+    await notes(page).press("Control+s");
+    await on(edit);
+
+    await page.route(isTask("ATLAS-154"), (route) => route.abort());
+    await type("Refused");
+    await settled(page);
+    await save.press("Enter");
+    await panel(page).getByText(/^Could not save/).first().waitFor();
+    await on(save);
+    await page.unroute(isTask("ATLAS-154"));
+    const letGo = await hold(page, "ATLAS-154");
+    await settled(page);
+    await save.press("Enter");
+    await comment(page).focus();
+    await letGo();
+    await edit.waitFor();
+    await bar(page).getByText("Saved", { exact: true }).waitFor();
+    await on(comment(page));
+    await page.unroute(isTask("ATLAS-154"));
+    if (!phone) {
+      await type("With the pointer");
+      await settled(page);
+      await save.click();
+      await edit.waitFor();
+      await bar(page).getByText("Saved", { exact: true }).waitFor();
+      assert.equal(await edit.evaluate((e) => e === document.activeElement), false, "nothing is moved for the pointer");
+    }
+  } finally {
+    writeTasks(ws);
+  }
+});
+
 // The task becomes an agent's while its owner is typing: the words stay in sight until they are thrown away. The panel itself hands over none.
 flow("task.handed-over", { server: "empty" }, async ({ page, go }) => {
   await go(url());

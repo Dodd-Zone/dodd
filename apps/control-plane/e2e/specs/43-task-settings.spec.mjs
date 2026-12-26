@@ -207,6 +207,63 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await none();
 });
 
+// A draft kept over a reload has no field that was typed in: a Save by key stays on the bar, and a second Enter restores nothing.
+flow("task-settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").nth(1).fill("Next");
+  await page.reload();
+  await eventually(async () => assert.equal(await names(page, "Status").nth(1).inputValue(), "Next"));
+  await button(page, "Save changes").waitFor();
+  const trash = () => fs.readdirSync(path.join(ws, "content/.trash"), { recursive: true }).map(String).sort(), was = trash();
+  await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+  for (let i = 0; i < 80 && !(await button(page, "Save changes").evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await saved(/label: Next/);
+  const bar = form(page).getByRole("group", { name: "Save changes" });
+  await bar.getByText("Saved", { exact: true }).waitFor();
+  assert.equal(await bar.evaluate((e) => e === document.activeElement), true, "nothing that acts has the focus");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  assert.deepEqual(trash(), was, "nothing is restored");
+});
+
+// The rows are made anew by a save: the focus goes with the name that was typed, and never to the name of another row.
+flow("task-settings.save-focus-rows", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const at = () => page.evaluate(() => [document.activeElement.getAttribute("aria-label"), document.activeElement.value]);
+  const byKey = async (words) => {
+    await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+    await button(page, "Save changes").press("Enter");
+    await saved(words);
+    await form(page).getByRole("group", { name: "Save changes" }).getByText("Saved", { exact: true }).waitFor();
+  };
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Some day");
+  await form(page).getByRole("button", { name: "Move Some day", exact: true }).press("ArrowUp");
+  await byKey(/label: Some day/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Some day", "Later"]));
+  await eventually(async () => assert.equal((await at())[1], "Some day", "the row that was moved"));
+
+  await names(page, "Priority").nth(1).fill("Usual");
+  await button(page, "Remove Usual").press("Enter");
+  await byKey(/^(?![\s\S]*label: Normal)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"], "typing on changes no other row");
+  const onBar = () => form(page).getByRole("group", { name: "Save changes" }).evaluate((e) => e === document.activeElement);
+  assert.equal(await onBar(), true, "its field is gone: the bar");
+
+  // Its name was also the name of another row, which is not the one that was typed in.
+  await names(page, "Priority").nth(1).fill("Later");
+  await button(page, "Remove Later").first().press("Enter");
+  await byKey(/^(?![\s\S]*id: some-day)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual([await values(names(page, "Priority")), await onBar()], [["Urgent", "Later"], true], "the other row of that name is left alone");
+});
+
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   await page.goto(url());

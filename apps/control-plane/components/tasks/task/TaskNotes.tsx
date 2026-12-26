@@ -3,7 +3,7 @@
 // Notes and brief, and the checklist that stands in them. Edit opens a form with the notes and the smaller fields; what is typed there
 // stays in this browser until it is saved or discarded, and a task with such a draft opens with the form.
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Checkbox, CheckboxGroup, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Textarea, TextField, TextLink } from "@dodd/ui";
 import { DraftBar, SavedNow } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
@@ -119,10 +119,17 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
   useEffect(() => { if (editing) text.current?.focus(); }, [editing]);
 
   const open = editing || dirty;
+  const edit = useRef<HTMLButtonElement>(null), keyed = useRef(false);
+  // Saved with Ctrl+S: the field that had the focus is gone with the form.
+  useLayoutEffect(() => {
+    if (open || !keyed.current) return;
+    keyed.current = false;
+    if (document.activeElement === document.body) edit.current?.focus();
+  }, [open]);
   const items = checklistOf(open ? values.notes : stored.notes);
   const action = open
-    ? dirty ? undefined : <Button variant="quiet" onClick={() => setEditing(false)}>Close</Button>
-    : <Button variant="quiet" onClick={() => setEditing(true)}>Edit</Button>;
+    ? dirty ? undefined : <Button ref={edit} variant="quiet" onClick={() => setEditing(false)}>Close</Button>
+    : <Button ref={edit} variant="quiet" onClick={() => setEditing(true)}>Edit</Button>;
   return (
     <>
       <PanelSection title="Notes and brief" action={action} {...at}>
@@ -132,6 +139,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
                 e.preventDefault();
+                keyed.current = true;
                 save();
               }
             }}
@@ -159,7 +167,7 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
       </PanelSection>
       {/* An item ticked while the form is open changes the text in it, and is saved with it. */}
       <Checklist items={items} {...(open ? { onTick: (i, item) => set("notes", tick(values.notes, i, item) ?? values.notes) } : { onTick: (i, item) => void ticks.send(i, item), sent: ticks.sent, error: ticks.error })} {...at} />
-      <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} />
+      <DraftBar bar={{ ...bar, afterSave: () => edit.current, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} />
     </>
   );
 }

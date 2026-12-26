@@ -89,12 +89,25 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
     // A field that was just made has its cursor before the first letter: what is typed next belongs after the last one.
     if (noted && field.current) field.current.selectionStart = field.current.value.length;
   }, [noted]);
+  const box = useRef<HTMLDivElement>(null), changer = useRef<HTMLButtonElement>(null), goTo = useRef<"answer" | "change" | null>(null);
+  // "Clear the answer", "Change the answer", "Keep what was sent" and "Use this" go away with their press: the focus stays on this question.
+  // Not after "Use this" with a finger: the text field would open the phone's keyboard over an answer that is ready.
+  useLayoutEffect(() => {
+    const to = goTo.current, own = box.current!, at = own.ownerDocument.activeElement;
+    if (!to) return;
+    goTo.current = null;
+    if (at !== own.ownerDocument.body && !own.contains(at)) return;
+    const next = to === "change" ? changer.current : own.querySelector<HTMLElement>(".qf-options input:checked") ?? own.querySelector<HTMLElement>(".qf-inside :is(input, textarea)") ?? changer.current;
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: "nearest" });
+    if (next instanceof HTMLTextAreaElement) next.selectionStart = next.value.length;
+  });
   const rest = fixed ? wholeWords(draft) : "";
   const labels = q.options?.map((o) => o.label) ?? [];
   const names = { "aria-labelledby": title };
 
   return (
-    <div className="qf-question" id={`question-${q.id}`}>
+    <div ref={box} className="qf-question" id={`question-${q.id}`}>
       <div className="qf-head">
         <span className="qf-number">{q.id}</span>
         <h3 id={title} dir="auto">{clean(q.question)}</h3>
@@ -118,7 +131,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
         {!form && !fixed && isKept(q, draft) ? <p className="qf-meta" dir="auto">Your answer waits here and isn&apos;t sent: “{answerWords(draft!)}”</p> : null}
         {!form && !fixed ? (
           <div className="qf-more">
-            <Button variant="quiet" onClick={change} aria-label={`${q.answer ? "Change the answer" : "Decide it now"}: ${clean(q.question)}`}>{q.answer ? "Change the answer" : "Decide it now"}</Button>
+            <Button ref={changer} variant="quiet" onClick={() => { goTo.current = "answer"; change(); }} aria-label={`${q.answer ? "Change the answer" : "Decide it now"}: ${clean(q.question)}`}>{q.answer ? "Change the answer" : "Decide it now"}</Button>
             <span className="qf-meta">{q.answer ? "You can change it until the agent has read it." : "The reply appears here. You can decide it before that."}</span>
           </div>
         ) : null}
@@ -142,7 +155,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
               </CheckboxGroup>
             )}
             {q.kind === "text" && q.recommended && input.text !== q.recommended ? (
-              <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={() => put({ text: q.recommended })}>Use this</Button></div>
+              <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== "touch") goTo.current = "answer"; put({ text: q.recommended }); }}>Use this</Button></div>
             ) : null}
             {noted ? (
               <Textarea ref={field} rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
@@ -159,8 +172,8 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
                   {removed ? <Button variant="quiet" onClick={() => { returning.current = true; put({ note: removed }); setRemoved(""); }} aria-label={`Bring the note back: ${clean(q.question)}`}>Bring the note back</Button> : null}
                 </>
               )}
-              {q.kind === "one" && input.choices?.length ? <Button variant="quiet" onClick={() => put({ choices: [] })} aria-label={`Clear the answer: ${clean(q.question)}`}>Clear the answer</Button> : null}
-              {q.answer ? <Button variant="quiet" onClick={() => { setEditing(false); onEdit({}); }}>Keep what was sent</Button> : null}
+              {q.kind === "one" && input.choices?.length ? <Button variant="quiet" onClick={() => { goTo.current = "answer"; put({ choices: [] }); }} aria-label={`Clear the answer: ${clean(q.question)}`}>Clear the answer</Button> : null}
+              {q.answer ? <Button variant="quiet" onClick={() => { goTo.current = "change"; setEditing(false); onEdit({}); }}>Keep what was sent</Button> : null}
               {closed && !input.discuss ? null : <Checkbox label="Discuss before deciding" checked={input.discuss ?? false} onChange={(e) => put({ discuss: e.target.checked })} />}
             </div>
             {input.discuss && holdsAnswer(input) ? <p className="qf-meta">Only your note is sent, not the answer. You decide after the reply.</p> : null}
