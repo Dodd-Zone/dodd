@@ -113,6 +113,22 @@ try {
   check('add refuses a pack already in the layout', planAdd({ coreRoot: core, dir: fy }).code === 'already-in-layout');
 
   // ---------- install (case C) ----------
+  // A pack for another system is refused before anything is installed; one that also names this system is planned.
+  const elsewhere = process.platform === 'win32' ? 'linux' : 'win32';
+  const forPlatforms = (version, list) => (src) => {
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', 'id: fw-two').replace('version: 1.0.0', `version: ${version}\nplatforms: [${list.join(', ')}]`));
+    put(src, 'package.json', JSON.stringify({ name: 'fw-two', version, private: true }));
+  };
+  const fw = makeOrigin(TMP, 'dodd-pack-fw', FIXTURE, { edit: forPlatforms('1.0.0', [elsewhere]) });
+  fs.appendFileSync(gitconfig, `[url "${fwd(fw.bare)}"]\n\tinsteadOf = ${url('dodd-pack-fw')}\n`);
+  const planFw = () => planInstall({ ...opts, id: 'fw-two', url: url('dodd-pack-fw'), catalog: { packs: { 'fw-two': { source: 'dodd-zone', repo: 'dodd-pack-fw', modules: [] } } } });
+  const otherSystem = planFw();
+  check('install refuses a pack that does not run on this system, by name, and leaves no store',
+    otherSystem.code === 'platform-unsupported' && otherSystem.message === `the pack 'fw-two' runs only on ${elsewhere === 'win32' ? 'Windows' : 'Linux'}, not on this system; nothing was installed` && !fs.existsSync(path.join(V, 'dodd-pack-fw.git')), JSON.stringify(otherSystem));
+  release(fw.src, '1.1.0', forPlatforms('1.1.0', [elsewhere, process.platform]));
+  const thisSystem = planFw();
+  check('install plans a pack whose platforms name this system', thisSystem.ok && thisSystem.version === '1.1.0', JSON.stringify(thisSystem));
+  discardPlan(thisSystem);
   // An old non-Git copy with both modules, version 0.9.0.
   const fx = path.join(org, 'packages', 'dodd-pack-fx');
   fs.cpSync(FIXTURE, fx, { recursive: true });

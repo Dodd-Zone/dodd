@@ -401,7 +401,7 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
   }
   let ids = o.packs;
   if (!ids) {
-    out('Packs from the catalog:');
+    out(`Packs from the catalog (what each one does: "Packs" in ${path.join(L.coreLink, 'README.md')}):`);
     free.forEach(([id, e], i) => out(`  ${i + 1}. ${id} (${e.repo})`));
     const answer = String(await io.ask('Packs to install (numbers or ids, comma-separated; empty for none)', '')).trim();
     ids = answer ? answer.split(',').map((s) => s.trim()).filter(Boolean).map((s) => (/^\d+$/.test(s) ? free[Number(s) - 1]?.[0] ?? s : s)) : [];

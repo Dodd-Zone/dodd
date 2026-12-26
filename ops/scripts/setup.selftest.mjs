@@ -374,6 +374,7 @@ async function main() {
     },
   });
   assert.equal(viaPacks.code, 0, viaPacks.text);
+  assert.match(viaPacks.text, /what each one does: "Packs" in .*README\.md/);
   assert.deepEqual(packRuns.map((a) => a.slice(0, 2)), [['install', 'github'], ['install', 'widget']], 'a number and an id both pick a pack');
   assert.deepEqual(packRuns[0].slice(2), ['--ws', path.join(org9, 'dodd'), '--core', path.join(org9, 'dodd-core'), '--url', 'https://github.com/Dodd-Zone/dodd-pack-github.git', '--yes']);
   assert.deepEqual(yaml.parse(read(org9, 'dodd', 'dodd.config.yaml')).moduleRoots, ['../packages/dodd-pack-github/modules', '../packages/dodd-pack-widget/modules']);
