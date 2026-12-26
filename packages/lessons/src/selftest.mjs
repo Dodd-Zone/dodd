@@ -1324,6 +1324,10 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(path.join(content, "missions", "remote", "README.md"), '---\naliases: ["a/b testing", "c#"]\n---\n');
   fs.mkdirSync(path.join(content, "missions", "c"));
   check("session home: an alias with a slash or a # still matches as written", linked("[[a/b testing]]") === "missions/remote" && linked("[[C#]]") === "missions/remote");
+  for (const name of ["2026-01-01-notes", "notes", "2026-05-05-later"]) fs.mkdirSync(path.join(content, "missions", name));
+  fs.writeFileSync(path.join(content, "missions", "2026-01-01-notes", "README.md"), '---\naliases: ["2026-05-05-later"]\n---\n');
+  const own = ["notes", "2026-01-01-notes", "2026-05-05-later"].map((name) => linked(`[[missions/${name}]]`));
+  check("session home: a path with a folder's own name finds that folder, not one with the same name behind its date or as an alias", own.join() === "missions/notes,missions/2026-01-01-notes,missions/2026-05-05-later", own.join());
   fs.rmSync(ws, { recursive: true, force: true });
 }
 

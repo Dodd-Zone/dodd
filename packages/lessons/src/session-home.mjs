@@ -158,7 +158,8 @@ export function resolveParentLink(contentDir, link) {
   const text = String(link ?? "").trim();
   // The whole text first: an alias may hold "/" or "#".
   const whole = text.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
-  const slugs = [whole, missionInPath(text)].filter(Boolean);
+  const inPath = missionInPath(text);
+  const slugs = [whole, inPath].filter(Boolean);
   if (!slugs.length) return null;
   let names = [];
   try {
@@ -166,6 +167,9 @@ export function resolveParentLink(contentDir, link) {
   } catch {
     return null;
   }
+  // A path with a folder's own name means that folder, also when another mission has the name without its date or as an alias.
+  const exact = /[\\/]/.test(whole) ? names.find((n) => n.toLowerCase() === inPath) : null;
+  if (exact) return { kind: "mission", home: `missions/${exact}`, sessions: `missions/${exact}/sessions` };
   for (const slug of slugs) for (const name of names) {
     const lower = name.toLowerCase();
     const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
