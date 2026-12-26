@@ -156,6 +156,10 @@ const DIST = ARTIFACT_CORE || opt('--dist') === 'artifact' ? 'artifact' : 'git';
 if (ARTIFACT_CORE && !VINFO) fail(`this core is a release artifact outside the versions layout (no versions/state.json names ${CORE}), so it cannot update in place, and versions.mjs adopt takes only git checkouts: reinstall it. Move ${CORE} aside, then run npx @dodd-zone/dodd@latest setup --org "${path.dirname(CORE)}" (it installs the newest release into the versions layout and links ${path.basename(CORE)} to it); your workspace stays as it is`);
 if (DIST === 'artifact' && !VINFO) fail('release artifacts install only into the versions layout: run versions.mjs adopt first');
 const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
+/** The files of a pack folder that were changed or added since its release. What Git ignores and installed packages are left out. */
+const ownFiles = (dir) => [...new Set([['diff', '--name-only', '-z', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '--exclude=node_modules', '-z']]
+  // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
+  .flatMap((args) => execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=input', ...args], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 }).split('\0')).filter(Boolean))];
 const out = [];
 const say = (line = '') => { if (!JSON_OUT) console.log(line); out.push(line); };
 // A Node below the floor is a warning on stderr (stdout stays clean for --json), never a stop.
@@ -528,9 +532,8 @@ const warnings = [
   ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
   ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
   // The versions layout moves to a new folder, so an edit in this one stops working, and gc removes it with the folder at a later update.
-  // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
-  ...(VINFO ? packMoves : []).filter((p) => p.dirty.length)
-    .map((p) => ({ p, own: [['diff', '--name-only', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '--exclude=node_modules']].flatMap((args) => git('-C', p.dir, '-c', 'core.autocrlf=input', '-c', 'core.quotePath=false', ...args).split('\n')).filter(Boolean) })).filter(({ own }) => own.length)
+  ...(VINFO ? packMoves : [])
+    .map((p) => ({ p, own: ownFiles(p.dir) })).filter(({ own }) => own.length)
     .map(({ p, own }) => `you changed or added files in pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): they are not in ${p.target}. Copy them out of ${fs.realpathSync.native(p.dir)}: a later update removes that folder`),
 ];
 
