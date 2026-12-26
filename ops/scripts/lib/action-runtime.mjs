@@ -80,7 +80,8 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     if (!start) { console.error('dashboard-not-listening', url); return 1; }
     const dir = stateDirOf(workspace);
     fs.mkdirSync(dir, { recursive: true });
-    const fd = fs.openSync(path.join(dir, 'dashboard.log'), 'a');
+    const log = path.join(dir, 'dashboard.log');
+    const fd = fs.openSync(log, 'a');
     let child;
     try {
       if (process.platform === 'win32') {
@@ -99,7 +100,7 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     while (!(await listening(port))) {
       const brokerSucceeded = process.platform === 'win32' && child.exitCode === 0;
       if ((child.exitCode !== null && !brokerSucceeded) || child.signalCode || Date.now() >= deadline) {
-        console.error(process.platform === 'win32' ? 'dashboard-not-ready (check the Dodd dashboard window)' : 'dashboard-not-ready (see dashboard.log)', url); return child.exitCode || 1;
+        console.error(process.platform === 'win32' ? 'dashboard-not-ready (check the Dodd dashboard window)' : `dashboard-not-ready (see ${log})`, url); return child.exitCode || 1;
       }
       await delay(500);
     }

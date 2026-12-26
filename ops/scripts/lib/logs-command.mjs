@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { backgroundRecord } from './background.mjs';
+import { stateDirOf } from './legacy-names.mjs';
 import { logDirOf, printLog, startLogs } from './start-log.mjs';
 
 const DEFAULT_LINES = 50;
@@ -45,12 +46,17 @@ export async function logsCommand({ ws, options, strategy, write = (x) => proces
     const file = path.join(dir, `${ROLES[options.component] ?? options.component}.log`);
     list = () => [`${file}.1`, file].filter((f) => fs.existsSync(f));
   }
+  // What `dodd open`, and with it `dodd setup`, started (action-runtime.mjs). Only named: nothing masks the secrets in it.
+  const opened = path.join(stateDirOf(ws), 'dashboard.log');
+  const openedLog = fs.statSync(opened, { throwIfNoEntry: false })?.size
+    ? ` A dashboard that dodd setup or dodd open started writes to ${opened}; its parts: dodd logs --component dashboard, mcp or scheduler.` : '';
   if (!list().length) {
     warn(options.component ? `No log for ${options.component} yet: ${path.join(dir, '')} has none.`
+      : openedLog ? `No log of a background start yet.${openedLog}`
       : 'No log yet. dodd start --background writes one; a dashboard started with dodd start prints in its own window.');
     if (!options.follow) return 1;
   } else if (!options.component && !backgroundRecord(ws)) {
-    warn('Dodd does not run in the background now. This is the log of the last background start.');
+    warn('Dodd does not run in the background now. This is the log of the last background start.' + openedLog);
   }
   // `dodd logs | head`: the reader is done, so is this.
   process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); });
