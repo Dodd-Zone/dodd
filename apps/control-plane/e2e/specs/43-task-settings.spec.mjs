@@ -720,3 +720,36 @@ flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "");
   }
 });
+
+// Tab went on to controls under the Save bar, which then had the focus and could not be seen: the box that scrolls keeps the bar's room free.
+flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  const inBar = () => page.evaluate(() => Boolean(document.activeElement.closest(".dodd-save-bar")));
+  for (const [width, height] of [[390, 844], [640, 400], [844, 390], [1280, 800]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    const first = names(page, "Status").first();
+    await first.click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const walk = async (key, end) => {
+      for (let stops = 1; ; stops++) {
+        await page.keyboard.press(key);
+        if (await end()) return stops;
+        assert.ok(stops < 100, `${width}x${height}: ${key} comes to an end`);
+        if (!(await inBar())) await eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key} ${stops}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+      }
+    };
+    assert.ok(await walk("Tab", inBar) > 20);
+    await walk("Shift+Tab", () => first.evaluate((e) => e === document.activeElement));
+    // A click on a field that ends right over the bar, and a letter in it, leave the page where it is.
+    const scroller = await page.evaluateHandle(() => { let e = document.querySelector(".dodd-draft-bar"); while (!/auto|scroll/.test(getComputedStyle(e).overflowY) || e.scrollHeight <= e.clientHeight) e = e.parentElement; return e; });
+    const name = names(page, "Priority").first();
+    await name.evaluate((e, box) => { box.scrollTop += e.getBoundingClientRect().bottom + 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top; }, scroller);
+    const [was, box] = [await scroller.evaluate((e) => e.scrollTop), await name.boundingBox()];
+    await page.mouse.click(box.x + 20, box.y + 10);
+    await page.keyboard.type("y");
+    assert.equal(await name.evaluate((e) => e === document.activeElement), true);
+    assert.ok(Math.abs(await scroller.evaluate((e) => e.scrollTop) - was) < 1, `${width}x${height}: a click moves nothing`);
+  }
+});

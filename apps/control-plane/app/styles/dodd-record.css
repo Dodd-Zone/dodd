@@ -68,6 +68,18 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
 /* The room that the panel keeps free over its footer is not meant for the footer itself: with it, focus on Save scrolls the field away that is saved. */
 .dodd-panel:has(> [data-part='footer'] :focus) { scroll-padding-block-end: 0; }
 
+/* The same for the Save bar of a page: the box that scrolls keeps the bar's height free, which --toast-bottom has in it (DraftBar.tsx). The little more is for a text
+   field, of which the browser brings only the caret into view. Below 300px the bar isn't over the form. */
+@media (min-width: 761px) and (height >= 300px) {
+  main:has(.dodd-draft-bar > .dodd-save-bar:not([data-state='clean'], :focus-within)) { scroll-padding-block: var(--dodd-space-sm) calc(var(--toast-bottom) - var(--dodd-space-sm)); }
+}
+@media (max-width: 760px) and (height >= 300px) {
+  .app:has(.dodd-draft-bar > .dodd-save-bar:not([data-state='clean'], :focus-within)) {
+    /* The bar stands on the tab bar, or on the keyboard. */
+    scroll-padding-block: var(--dodd-space-md) calc(var(--toast-bottom) - var(--page-bottom) - var(--dodd-space-xs) + max(53px + max(var(--dodd-space-xs), env(safe-area-inset-bottom)), var(--keyboard, 0px)));
+  }
+}
+
 /* The footer is there for whoever needs it, and takes no room before that. */
 .dodd-panel > [data-part='footer']:has(> [data-part='slot']:empty) { display: none; }
 .dodd-panel > [data-part='footer']:has(> [data-part='slot'] > .dodd-save-bar[data-state='clean']:only-child) { padding-block: 0; border-top-width: 0; }
