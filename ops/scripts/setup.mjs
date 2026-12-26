@@ -441,7 +441,8 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
   const detected = Object.keys(HARNESSES).filter((h) => HARNESSES[h].homes(env, home).some((d) => d && fs.existsSync(d)));
   const chosen = o.sync ?? detected;
   if (!o.sync && !detected.length) {
-    const command = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { bare: true }));
+    // In double quotes always: Git Bash drops the backslashes of a bare Windows path.
+    const command = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { quotes: 'double' }));
     out('No agent found: looked for the settings folders of Claude Code, Codex and Antigravity.');
     out(`When you have installed one, start it once, then connect it: node ${command[0]} sync claude-code --ws ${command[1]} (or sync codex, sync antigravity).`);
   }

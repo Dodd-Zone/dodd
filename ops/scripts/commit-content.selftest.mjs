@@ -286,7 +286,7 @@ if (want('1')) {
   check('refuses conflicting publication flags', r.status === 2 && /mutually exclusive/.test(r.out), r.out);
   g(ws, 'switch', '-c', 'side');
   r = run(ws, ['--paths', 'content']);
-  check('refuses a branch other than main', r.status === 2 && /not main/.test(r.out) && r.out.includes(`Switch to it: git -C "${ws}" checkout main`), r.out);
+  check('refuses a branch other than main', r.status === 2 && /not main/.test(r.out) && r.out.includes(`Switch to it (the folder then has main's files): git -C "${ws}" checkout main`), r.out);
   g(ws, 'switch', 'main');
   r = run(ws, ['--paths', 'content']);
   check('nothing to commit exits 0', r.status === 0 && /nothing to commit/.test(r.out), r.out);

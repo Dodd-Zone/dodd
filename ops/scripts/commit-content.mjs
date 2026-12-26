@@ -154,7 +154,7 @@ const branch = git(['branch', '--show-current']).stdout.trim();
 if (branch !== 'main') {
   // `checkout -b` also works before the first commit, and it keeps the branch that was there.
   const has = git(['show-ref', '--verify', '--quiet', 'refs/heads/main'], { allowFail: true }).status === 0;
-  refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main. ${has ? 'Switch to it' : 'Make main from here'}: git -C ${quoteCommandArg(WS, { quotes: 'double' })} checkout ${has ? '' : '-b '}main`);
+  refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main. ${has ? "Switch to it (the folder then has main's files)" : 'Make main from here'}: git -C ${quoteCommandArg(WS, { quotes: 'double' })} checkout ${has ? '' : '-b '}main`);
 }
 
 // Explicit paths stay inside the workspace; they become literal pathspecs.

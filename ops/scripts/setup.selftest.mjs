@@ -235,7 +235,8 @@ async function main() {
   const okPreview = (file, args) => ({ status: args.includes('--check') ? 1 : 0, stdout: '', stderr: '' });
   const none = await runSetup(['--yes', '--org', path.join(tmp, 'org none')], { home: path.join(tmp, 'home none') });
   assert.match(none.text, /No agent found: looked for the settings folders of Claude Code, Codex and Antigravity\./);
-  assert.match(none.text, /start it once, then connect it: node .*dodd\.mjs["'] sync claude-code --ws ["'].*org none.*["'] /, 'with quotes around a path with a space');
+  assert.match(none.text, /start it once, then connect it: node ".*org none.*dodd\.mjs" sync claude-code --ws ".*org none.*" /, 'with quotes around a path with a space');
+  assert.match((await runSetup(['--yes', '--org', path.join(tmp, 'org-none')], { home: path.join(tmp, 'home none') })).text, /connect it: node ".*org-none[^"]*dodd\.mjs" sync claude-code --ws "[^"]*" /, 'and around one without: Git Bash drops bare backslashes');
   assert.doesNotMatch((await runSetup(['--yes', '--org', path.join(tmp, 'org none'), '--sync', 'none'], { home: path.join(tmp, 'home none') })).text, /No agent/, '--sync none is an answer');
   const quiet = await runSetup(['--yes', '--org', org6], { home: home6, runner: okPreview });
   assert.doesNotMatch(quiet.text, /No agent/);
