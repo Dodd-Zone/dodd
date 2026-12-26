@@ -150,7 +150,11 @@ const same = (a, b) => {
 };
 if (!same(top.stdout.trim(), WS)) refuse(`DODD_HOME is inside a checkout, not its top (${top.stdout.trim()}); paths are workspace-relative`);
 const branch = git(['branch', '--show-current']).stdout.trim();
-if (branch !== 'main') refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main`);
+if (branch !== 'main') {
+  // `checkout -b` also works before the first commit, and it keeps the branch that was there.
+  const has = git(['show-ref', '--verify', '--quiet', 'refs/heads/main'], { allowFail: true }).status === 0;
+  refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main. ${has ? 'Switch to it' : 'Make main from here'}: git -C "${WS}" checkout ${has ? '' : '-b '}main`);
+}
 
 // Explicit paths stay inside the workspace; they become literal pathspecs.
 const pathspecs = [];

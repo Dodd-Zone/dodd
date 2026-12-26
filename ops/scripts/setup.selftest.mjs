@@ -141,6 +141,32 @@ async function main() {
   assert.equal(first.calls.length, 0, 'no packs, sync or start under --yes without --packs/--sync and DODD_NO_BROWSER');
   step('--yes makes the org, the workspace and the install record; launchers pass launch-strategy');
 
+  // The branch commit-content needs, whatever Git's own default is; a repository that is there keeps its branch.
+  if (spawnSync('git', ['--version']).status === 0) {
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    const head = (dir) => spawnSync('git', ['symbolic-ref', 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    process.env.GIT_CONFIG_GLOBAL = path.join(tmp, 'gitconfig');
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[init]\n\tdefaultBranch = trunk\n');
+    try {
+      const gitOrg = path.join(tmp, 'org git');
+      const again = () => runSetup(['--yes', '--org', gitOrg], { home: path.join(tmp, 'home git'), gitAvailable: true });
+      assert.match((await again()).text, /git init: done/);
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/main', 'a new workspace starts on main');
+      spawnSync('git', ['checkout', '--quiet', '-b', 'mine'], { cwd: path.join(gitOrg, 'dodd') });
+      assert.doesNotMatch((await again()).text, /git init/);
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/mine', 'a second setup leaves the branch alone');
+      fs.rmSync(path.join(gitOrg, 'dodd', '.git', 'objects'), { recursive: true });
+      await again();
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/mine', 'so does one that finds a .git which Git cannot read');
+      const outer = path.join(tmp, 'outer repo');
+      fs.mkdirSync(outer);
+      spawnSync('git', ['init', '--quiet'], { cwd: outer });
+      await runSetup(['--yes', '--org', path.join(outer, 'org')], { home: path.join(tmp, 'home git'), gitAvailable: true });
+      assert.ok(!fs.existsSync(path.join(outer, 'org', 'dodd', '.git')) && head(outer) === 'refs/heads/trunk', 'nothing is made or renamed inside another repository');
+    } finally { if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before; }
+    step('git init: a new workspace is on main, a repository that is there keeps its branch');
+  }
+
   // 5. A changed launcher would fail that check, so setup must never write one: prove the check bites.
   const probe = path.join(tmp, 'probe');
   fs.mkdirSync(probe);

@@ -111,7 +111,7 @@ node ops/scripts/dodd.mjs setup --yes        # default answers
 | Step | Options |
 | --- | --- |
 | Picks the org folder: the one named, else the folder that holds a core named `dodd-core`, else `~/dodd`. With `--yes`, a folder that isn't a Dodd org is used only when you name it. | `--org <folder>`, `--core <folder>` |
-| Creates the workspace from `templates/workspace/`, with your name and the paths filled in. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
+| Creates the workspace from `templates/workspace/`, with your name and the paths filled in. A new Git repository starts on `main`. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
 | Notes the org in `~/.dodd/installs.json`. | |
 | Offers the catalog packs. | `--packs github,widget` or `none` |
 | Offers to connect each agent program it finds, and shows the change first. With `--yes` it connects only what `--sync` names. | `--sync claude-code,codex`, `all`, `none` |

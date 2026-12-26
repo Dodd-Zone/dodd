@@ -146,7 +146,7 @@ In a script use `createScratch(label)` from `lib/scratch.mjs`: it removes the fo
 
 ## Committing workspace content
 
-Only if your workspace is a Git repository on `main`. Nothing commits by itself. `commit-content.mjs` is the one script that does, called at the end of a
+Only if your workspace is a Git repository on `main`; on another branch the script names the command to get there. Nothing commits by itself. `commit-content.mjs` is the one script that does, called at the end of a
 session log or by the workspace automation pack's `content-commit` job (off by default).
 
 ```sh

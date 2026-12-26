@@ -351,7 +351,11 @@ export async function setup(o, io) {
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;
   if (gitAvailable && o.git !== false && gitOk(['rev-parse', '--is-inside-work-tree'], L.ws).status !== 0) {
     if (o.git || (await yesNo('Make the workspace a git repository (git init) for your content history?', true))) {
-      const r = gitOk(['init', '--quiet'], L.ws);
+      // On main, the only branch commit-content commits to, whatever init.defaultBranch says. Not `init -b`: Git before
+      // 2.28 doesn't know it. A .git that was there already (one that Git can't read) keeps its branch.
+      const old = fs.existsSync(path.join(L.ws, '.git'));
+      let r = gitOk(['init', '--quiet'], L.ws);
+      if (r.status === 0 && !old) r = gitOk(['symbolic-ref', 'HEAD', 'refs/heads/main'], L.ws);
       out(r.status === 0 ? 'git init: done (nothing committed yet).' : `git init failed: ${(r.stderr || '').trim()}`);
     }
   }
