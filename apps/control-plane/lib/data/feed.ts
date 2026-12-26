@@ -8,7 +8,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { isSeedRecord } from "@dodd/jobs";
-import { getRoadmap } from "@dodd/roadmaps";
+import type { ResolvedRoadmap } from "@dodd/roadmaps";
 import {
   FOLD_MS, buildFeed, capturedIn, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
   isFeedReceipt, loadTaskSettings, noteTitleIn, projectResolver, readDecisions, sessionHref, statusWord,
@@ -21,6 +21,7 @@ import { displayTitle } from "@/lib/format/display";
 import { getJobsService, runsBySessionId } from "@/lib/jobs";
 import { directChild } from "@/lib/safe-slug";
 import { everySession } from "@/lib/data/session-list";
+import { roadmapsNow } from "@/lib/data/roadmaps";
 import { cachedSessionList, sessionAgentOf, SessionReaderTimeout, unreadableAgents } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
@@ -38,6 +39,7 @@ export async function loadFeed(query: FeedQuery = {}, saidOf?: FeedSays): Promis
   let loaded: Settings | undefined;
   const settings = () => (loaded ??= loadTaskSettings(CONTENT_ROOT)); // read once for an answer
   const readOnce = oneRead();
+  const roadmaps = roadmapsNow();
   let feed!: Feed;
   let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
   for (const lower of windows) {
@@ -49,7 +51,7 @@ export async function loadFeed(query: FeedQuery = {}, saidOf?: FeedSays): Promis
       const ofJobs = jobSessions(unread);
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
     }
-    const { project, name } = records(settings, unread, readOnce);
+    const { project, name } = records(settings, unread, readOnce, roadmaps);
     feed = buildFeed(drafts, unread, query, project, now, lower, name, saidOf);
     if (feed.next) break;
   }
@@ -314,7 +316,7 @@ const TITLES = "no title or no project";
 
 /** What the record of a row says now: its project (null when nothing says it), and its name. A record that is gone keeps the name the
  *  log has. Each store is read only when a row needs it, and once for both. */
-function records(settings: () => Settings, unread: FeedUnread[], read: Read): { project: (about: FeedAbout) => string | null; name: FeedNames } {
+function records(settings: () => Settings, unread: FeedUnread[], read: Read, roadmaps: ReturnType<typeof roadmapsNow>): { project: (about: FeedAbout) => string | null; name: FeedNames } {
   const once = <T>(source: string, load: () => T, lack = "no project") => {
     let value: T | null | undefined;
     return () => {
@@ -370,12 +372,12 @@ function records(settings: () => Settings, unread: FeedUnread[], read: Read): { 
       case "question": return ofTask(questions()?.get(ref));
       case "project": return canonical(ref);
       case "roadmap": {
-        // getRoadmap doesn't throw for all it can't read: a damaged file comes back as `error`, on the roadmap or on a
+        // The reader doesn't throw for all it can't read: a damaged file comes back as `error`, on the roadmap or on a
         // stream, an unread mission as `projectUnread`, a refused folder as none.
-        let roadmap: ReturnType<typeof getRoadmap> = null;
+        let roadmap: ResolvedRoadmap | null = null;
         let whole = false;
         try {
-          roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, ref);
+          roadmap = roadmaps.read(ref);
           const dir = directChild(path.join(CONTENT_ROOT, "roadmaps"), ref);
           whole = !roadmap?.error && !roadmap?.projectUnread && !roadmap?.streams.some((s) => s.error)
             && !(dir && ["roadmap.yaml", "streams"].some((name) => refused(path.join(dir, name))));
@@ -383,7 +385,7 @@ function records(settings: () => Settings, unread: FeedUnread[], read: Read): { 
           /* named below */
         }
         if (!whole) cannot(unread, "roadmaps", "A roadmap can't be read, so some rows have no project.");
-        resolver(); // getRoadmap leaves a project out that the settings don't know: settings that can't be read are named here
+        resolver(); // the reader leaves a project out that the settings don't know: settings that can't be read are named here
         return canonical(roadmap?.project);
       }
       case "session": {

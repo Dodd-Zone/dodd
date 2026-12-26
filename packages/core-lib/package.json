@@ -31,6 +31,7 @@
     "./token-shapes": "./src/token-shapes.mjs",
     "./mask-secrets": "./src/mask-secrets.mjs",
     "./locks": "./src/locks.mjs",
+    "./file-memory": "./src/file-memory.mjs",
     "./presence": "./src/presence.mjs",
     "./notices": "./src/notices.mjs",
     "./redact-local": "./src/redact-local.mjs",

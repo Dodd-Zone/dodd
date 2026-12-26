@@ -13,7 +13,7 @@ import { projectResolver, type Task } from "@dodd/tasks";
 import { repoFromRemoteUrl } from "@dodd/core-lib/gh-accounts";
 import { presenceDir, presenceState, readPresence, WORKING_MS } from "@dodd/core-lib/presence";
 import { readProjectDocuments } from "@dodd/core-lib/project-identity";
-import { getRoadmap } from "@dodd/roadmaps";
+import { roadmapReader } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadOpenItems, someRefused } from "@/lib/data/counts";
 import { taskStore } from "@/lib/data/tasks";
@@ -77,6 +77,8 @@ function roadmapSteps(refused: boolean): Steps {
   for (const { name } of entriesIn(tasks)) stamp(path.join(tasks, name), ofTasks);
 
   const byTask: Steps["byTask"] = new Map(), unread: TieUnread[] = [];
+  // Its own, not the page's: what is kept below must not be older than the stamps.
+  const read = roadmapReader(CONTENT_ROOT, STATE_ROOT);
   // The folders listRoadmaps takes for roadmaps: a link is none, so a dangling one costs no other its steps.
   for (const slug of entriesIn(root).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name).sort()) {
     const own: Stamp = { lines: [], newest: 0 };
@@ -89,9 +91,9 @@ function roadmapSteps(refused: boolean): Steps {
     const key = [...own.lines, ...ofTasks.lines].join("|"), kept = keptSteps.get(slug);
     let uses = whole && kept?.key === key ? kept.uses : undefined;
     if (!uses) {
-      let roadmap: ReturnType<typeof getRoadmap> = null;
+      let roadmap: ReturnType<typeof read> = null;
       try {
-        roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
+        roadmap = read(slug);
       } catch { /* named below */ }
       if (!roadmap || roadmap.error || roadmap.streams.some((s) => s.error)) whole = false;
       uses = (roadmap?.streams ?? []).flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((it): [string, StepOfTask][] => {

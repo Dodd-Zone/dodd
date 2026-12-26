@@ -7,7 +7,6 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { projectResolver, splitFrontmatter, type LoadedSettings, type Task, type TaskStatusDef } from "@dodd/tasks";
-import { getRoadmap } from "@dodd/roadmaps";
 import type { ResolvedRoadmap } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { displayTitle } from "@/lib/format/display";
@@ -19,7 +18,7 @@ import { missionHomes, projectsOfHomes } from "@/lib/ties";
 import { someRefused } from "./counts";
 import { readListing } from "./doc-cache";
 import { cantRead, codeOf, withoutPath } from "./read-error";
-import { loadRoadmap } from "./roadmaps";
+import { loadRoadmap, roadmapsNow } from "./roadmaps";
 import { taskStore, workspaceTimeZone } from "./tasks";
 import { entriesIn, statOf } from "./ties";
 
@@ -141,14 +140,15 @@ function readStore(partial: PageError[]): Store {
 function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[] {
   const lost = "Checkpoints may be missing here.";
   const named = (name: string, reason: string, title?: string) => partial.push({ name: title || `content/${name}`, reason: `${reason} ${lost}`, roadmap: true });
+  const now = roadmapsNow();
   try {
     return entriesIn(at("roadmaps")).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).flatMap(({ name }) => {
       const folder = `roadmaps/${name}`;
       try {
         if (statOf(at(`${folder}/README.md`))) splitFrontmatter(fs.readFileSync(at(`${folder}/README.md`), "utf8")); // it can name the mission; the store passes over a damaged one
-        const kept = refused ? null : loadRoadmap(name);
+        const kept = refused ? null : loadRoadmap(name, now);
         const whole = kept && !kept.error && !kept.streams.some((s) => s.error);
-        const roadmap = whole ? kept : getRoadmap(CONTENT_ROOT, STATE_ROOT, name);
+        const roadmap = whole ? kept : now.read(name);
         const streams = roadmap?.streams.filter((s) => s.error).map((s) => s.title) ?? [];
         if (!roadmap || roadmap.error) named(folder, `Correct the files in content/${folder}, then retry.`);
         else if (streams.length) named(folder, `These streams of content/${folder} can't be read: ${streams.join(", ")}. Correct their files, then retry.`, roadmap.title);

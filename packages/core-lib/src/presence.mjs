@@ -15,6 +15,7 @@
 //   gone      > 24 h: the next reader deletes the file (lazy pruning, no job)
 import fs from 'node:fs';
 import path from 'node:path';
+import { folderMemory } from './file-memory.mjs';
 import { repoFromRemoteUrl } from './gh-accounts.mjs';
 
 export const WORKING_MS = 10 * 60_000;
@@ -231,11 +232,13 @@ export function listPresence(stateDir, { now = Date.now(), includeIdle = true, i
     return [];
   }
   const rows = [];
+  // Hundreds of sessions leave a record a day, and one page asks for them several times.
+  const known = folderMemory('presence', path.resolve(dir));
   for (const n of names) {
     const file = path.join(dir, n);
     let rec = null;
     try {
-      rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+      rec = known.read(file, () => JSON.parse(fs.readFileSync(file, 'utf8')));
     } catch {
       // Torn or hand-edited: skipped; deleted once old enough to be gone.
       try {
@@ -266,8 +269,10 @@ export function listPresence(stateDir, { now = Date.now(), includeIdle = true, i
         (Array.isArray(rec.targets) && rec.targets.some((t) => String(t?.repo ?? '').toLowerCase() === want));
       if (!hit) continue;
     }
-    rows.push({ ...rec, state });
+    // The caller gets its own copy: nothing it changes reaches the next one.
+    rows.push({ ...structuredClone(rec), state });
   }
+  known.done();
   return rows.sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen));
 }
 

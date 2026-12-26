@@ -113,9 +113,9 @@ function watching(roots: string[]): boolean {
 const memo = new Map<string, { startedAt: number; value: unknown }>();
 
 /** `compute()`, reused while nothing under `roots` changed since it started
- *  (and for at most 30 s). Arrays come back as a fresh copy so a caller
+ *  (and for at most 30 s). `since`: when it uses something that was read earlier, the time of that read. Arrays come back as a fresh copy so a caller
  *  sorting or filtering in place cannot change what the next request sees. */
-export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true): T {
+export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true, since = Infinity): T {
   const fresh = (v: T) => (Array.isArray(v) ? ([...v] as T) : v);
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
@@ -123,7 +123,7 @@ export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: ()
   if (hit && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
   // A change while computing has an mtime after startedAt, so the next call
   // computes again.
-  const startedAt = now;
+  const startedAt = Math.min(now, since);
   const value = compute();
   if (keep(value)) memo.set(key, { startedAt, value });
   else memo.delete(key);

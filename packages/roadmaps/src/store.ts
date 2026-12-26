@@ -8,6 +8,7 @@ import { projectMatches } from "@dodd/core-lib/project-identity";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
+import { folderMemory } from "@dodd/core-lib/file-memory";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
 import { readPrStates } from "./pr-states.ts";
@@ -634,12 +635,16 @@ function readRoadmapDir(
     }
   }
 
+  // Every write of an agent's presence has the roadmaps read again, and parsing their files is most of that. The caller gets a copy.
+  const known = folderMemory("roadmap-files", resolve(dir));
+  const parsedFile = (file: string): unknown => structuredClone(known.read(file, parseDataFile));
+
   let cfg: Record<string, unknown> = {};
   let parseError: string | undefined;
   if (yamlPath) {
     try {
       mtime = Math.max(mtime, statSync(yamlPath).mtimeMs);
-      const raw = parseDataFile(yamlPath);
+      const raw = parsedFile(yamlPath);
       if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         cfg = raw as Record<string, unknown>;
       } else {
@@ -676,7 +681,7 @@ function readRoadmapDir(
         }
         try {
           mtime = Math.max(mtime, statSync(abs).mtimeMs);
-          addStream(normalizeStream(parseDataFile(abs), fallbackId, dir), relCheck);
+          addStream(normalizeStream(parsedFile(abs), fallbackId, dir), relCheck);
         } catch (e) {
           addStream({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message }, relCheck, readFailure(e));
         }
@@ -693,7 +698,7 @@ function readRoadmapDir(
       const fallbackId = f.replace(/\.(yaml|yml|json)$/i, "");
       try {
         mtime = Math.max(mtime, statSync(abs).mtimeMs);
-        addStream(normalizeStream(parseDataFile(abs), fallbackId, dir), `streams/${f}`);
+        addStream(normalizeStream(parsedFile(abs), fallbackId, dir), `streams/${f}`);
       } catch (e) {
         addStream({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message }, `streams/${f}`, readFailure(e));
       }
@@ -702,6 +707,7 @@ function readRoadmapDir(
     oneFile = true;
     rawStreams.push(normalizeStream({ id: "main", title: str(cfg.title) ?? str(fm.title) ?? h1 ?? slug, ...cfg }, "main", dir));
   }
+  known.done();
 
   // Expand any query-driven phases before counting task usage.
   const queryRows = new Set<RoadmapStreamItem>();
@@ -1026,14 +1032,27 @@ function roadmapDir(contentDir: string, slug: string): string | null {
 }
 
 export function getRoadmap(contentDir: string, stateDir: string, slug: string): ResolvedRoadmap | null {
-  const dir = roadmapDir(contentDir, slug);
-  if (!dir || !existsSync(dir)) return null;
+  return roadmapReader(contentDir, stateDir)(slug);
+}
 
-  const allTasks = openTaskStore({ contentDir, stateDir }).list();
-  const openDecisions = listDecisions(stateDir, { open: true });
-  const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrStates(stateDir);
-  return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
+/** getRoadmap for somebody who needs several roadmaps for one answer: what they share (the tasks, the open questions, the
+ *  sessions at work, the projects) is read once, at the first roadmap that is there, and not again. So a reader is made for
+ *  one answer and never kept. */
+export function roadmapReader(contentDir: string, stateDir: string): (slug: string) => ResolvedRoadmap | null {
+  const load = () => ({
+    tasks: openTaskStore({ contentDir, stateDir }).list(),
+    decisions: listDecisions(stateDir, { open: true }),
+    presence: listPresence(stateDir, { includeIdle: false }) as PresenceRow[],
+    pr: readPrStates(stateDir),
+    projects: projectFinder(contentDir),
+  });
+  let shared: ReturnType<typeof load> | undefined;
+  return (slug) => {
+    const dir = roadmapDir(contentDir, slug);
+    if (!dir || !existsSync(dir)) return null;
+    const { tasks, decisions, presence, pr, projects } = (shared ??= load());
+    return readRoadmapDir(dir, slug, tasks, decisions, presence, pr, projects);
+  };
 }
 
 /** A roadmap as it reads from `dir`, wherever that folder stands: a new one is checked before it takes its place. */

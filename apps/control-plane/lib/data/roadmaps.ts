@@ -2,9 +2,15 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { getRoadmap, listRoadmaps, type ResolvedRoadmap, type RoadmapSummary } from "@dodd/roadmaps";
+import { cache } from "react";
+import { listRoadmaps, roadmapReader, type ResolvedRoadmap, type RoadmapSummary } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
+
+/** What all roadmaps share (tasks, questions, sessions at work, projects) takes most of the time of reading one, so an answer that needs
+ *  several asks here once. The parts of one page get the same reader; outside a page, in an API route, each call makes a new one, which
+ *  sees what was just written. `at`: nothing it reads is older; what is kept of it counts from there. */
+export const roadmapsNow = cache(() => ({ at: Date.now(), read: roadmapReader(CONTENT_ROOT, STATE_ROOT) }));
 
 function watchedDirs(): string[] {
   return [
@@ -60,12 +66,13 @@ export function loadRoadmaps(): RoadmapSummary[] {
   return reuseWhileUnchanged("roadmaps-list", dirs, list, (all) => !all.some(isRefused));
 }
 
-export function loadRoadmap(slug: string): ResolvedRoadmap | null {
+/** `now`: for a caller that loads several outside a page. */
+export function loadRoadmap(slug: string, now = roadmapsNow()): ResolvedRoadmap | null {
   const dirs = watchedDirs(), load = () => {
-    const r = getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
+    const r = now.read(slug);
     return r && entered(r);
   };
   if (!dirs.length) return load();
-  return reuseWhileUnchanged(`roadmap:${slug}`, dirs, load, (r) => !r || !readAgain(r, [r, ...r.streams].flatMap((part) => part.error ?? [])));
+  return reuseWhileUnchanged(`roadmap:${slug}`, dirs, load, (r) => !r || !readAgain(r, [r, ...r.streams].flatMap((part) => part.error ?? [])), now.at);
 }
 
