@@ -641,6 +641,23 @@ flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async 
   assert.equal(read(FILE).match(/some-day/g).length, 1);
 });
 
+// A phone held sideways has room for a field and the bar: it says there that something isn't saved, and Save is in reach.
+flow("task-settings.sideways", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    await names(page, "Status").first().click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const { share } = await focusSeen(page);
+    assert.ok(share > 0.95, `${width}x${height}: ${Math.round(share * 100)}% of the field is seen`);
+    for (const part of [form(page).getByText(/^Unsaved: /).first(), button(page, "Save changes")]) {
+      assert.ok(await part.evaluate((e) => { const box = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2)); }), `${width}x${height}: "${await part.innerText()}" is seen`);
+    }
+  }
+});
+
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   const other = "---\nid: T-0301\ntitle: Another one\nstatus: review\nowner: me\n---\n";
