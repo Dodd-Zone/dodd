@@ -659,7 +659,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`, `blocked`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`, `blocked`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `afterSave`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
@@ -675,6 +675,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - `blocked` is for a form that nobody can save now, such as over a settings file that is damaged: `message` says why, and only Discard is offered.
 - Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
 - Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes to what was thrown away: the field it came from, if that lost its text, else the first field or choice that did. Where that is gone with what was typed, or can only be read, as the name of a picked picture, it goes to a control beside it, such as Browse.
+- After a save by key the focus goes to what `afterSave` returns, such as the button that opens a form that has just closed, else to the text field that was last typed in. Where there is neither, it stays on the bar: a choice made without typing, or a kept draft that was not typed on. It never goes to a button, a link, a checkbox or a switch on its own. After a press of a pointer it stays on the bar, so that no field opens a phone's keyboard.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.

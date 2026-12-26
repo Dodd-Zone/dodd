@@ -207,6 +207,27 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await none();
 });
 
+// A draft kept over a reload has no field that was typed in: a Save by key stays on the bar, and a second Enter restores nothing.
+flow("task-settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").nth(1).fill("Next");
+  await page.reload();
+  await eventually(async () => assert.equal(await names(page, "Status").nth(1).inputValue(), "Next"));
+  await button(page, "Save changes").waitFor();
+  const trash = () => fs.readdirSync(path.join(ws, "content/.trash"), { recursive: true }).map(String).sort(), was = trash();
+  await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+  for (let i = 0; i < 80 && !(await button(page, "Save changes").evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await saved(/label: Next/);
+  const bar = form(page).getByRole("group", { name: "Save changes" });
+  await bar.getByText("Saved", { exact: true }).waitFor();
+  assert.equal(await bar.evaluate((e) => e === document.activeElement), true, "nothing that acts has the focus");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  assert.deepEqual(trash(), was, "nothing is restored");
+});
+
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   await page.goto(url());

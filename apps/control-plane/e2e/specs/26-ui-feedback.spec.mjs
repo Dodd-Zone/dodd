@@ -316,10 +316,10 @@ describe("Feedback and forms", { concurrency: true }, () => {
 
     await answer(page, "doddSave", "saved");
     await bar.getByText("Just now").waitFor();
-    assert.equal(await focused(bar), true, "the button is gone");
+    assert.equal(await focused(text), true, "saved by key: the field that was typed in last");
     await answer(page, "doddSave", "clean");
     await bar.getByText("Saved").waitFor({ state: "detached" });
-    assert.deepEqual([await focused(bar), (await box(bar)).height], [true, 0]);
+    assert.deepEqual([await focused(text), (await box(bar)).height], [true, 0]);
     await kept();
 
     await name.fill("Nova");

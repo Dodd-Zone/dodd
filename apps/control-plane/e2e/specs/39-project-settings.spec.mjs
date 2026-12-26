@@ -11,6 +11,7 @@ import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-settings-")));
@@ -101,6 +102,40 @@ const holdReading = async (page, key) => {
   await read;
   return { letIn: async () => { letIn(); await eventually(async () => assert.notEqual(await text(numbers), before)); }, end };
 };
+
+// A Save by key goes back to the field that was changed, not to the last one passed on the way to the bar, so the next Tab stays in the page.
+flow("settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(url("NOVA"));
+  const name = form(page).getByRole("textbox", { name: /^Name( |$)/ });
+  const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
+  const save = async () => {
+    await settled(page);
+    const save = button(page, "Save changes");
+    for (let i = 0; i < 40 && !(await save.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+  };
+  const was = await name.inputValue();
+  for (const words of ["One", "Two", was]) {
+    await name.fill(words);
+    await save();
+    await on(name);
+    await says(bar(page), /Saved/);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement !== document.body && Boolean(document.activeElement.closest("main"))), true, "Tab stays in the page");
+  }
+  // A draft kept over a reload and typed on: the bar's words stay the same, and the field is still found.
+  await name.fill("Kept");
+  await settled(page);
+  await go(url("NOVA"));
+  await name.press("End");
+  await page.keyboard.type("!");
+  await save();
+  await on(name);
+  await says(bar(page), /Saved/);
+  await name.fill(was);
+  await save();
+  await says(bar(page), /Saved/);
+});
 
 flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
   const [key, file] = phone ? ["PULSE", "content/projects/pulse/project.yaml"] : ["NOVA", NOVA];
