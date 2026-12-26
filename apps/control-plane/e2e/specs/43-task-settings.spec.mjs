@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -665,4 +666,40 @@ flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ p
   await page.goto("about:blank");
   await page.goto(url("#ts-projects"));
   await page.waitForURL("**/projects");
+});
+
+// At 400 % the Save bar and the phone's tab bar filled the window: the bar stands at the end of the form there, and what has the focus is seen.
+flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    fresh();
+    await page.setViewportSize(size);
+    await page.goto(url());
+    const name = names(page, "Status").first();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    await seen("typing");
+    for (const key of ["Tab", "Shift+Tab"]) for (let i = 0; i < 8; i++) {
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement.matches("input, button"))) await seen(key);
+    }
+    // Refused, then typed on, then saved: Save is reached by key and the focus comes back to the field.
+    await names(page, "Status").first().fill("");
+    await save(page);
+    await form(page).getByText(/^Could not save/).waitFor();
+    await names(page, "Status").first().focus();
+    await page.keyboard.type("Next");
+    await seen("after an error");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.waitForTimeout(600); // the bar refuses a press in the moment it changes
+    await page.keyboard.press("Enter");
+    await saved(/label: Next/);
+    await eventually(async () => assert.equal(await focused(page), "Status name"));
+    await seen("after Save");
+    // A message has the room that the bar no longer takes.
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "");
+  }
 });

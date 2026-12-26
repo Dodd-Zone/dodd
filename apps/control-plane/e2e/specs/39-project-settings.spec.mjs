@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
@@ -637,4 +638,28 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
   assert.match(read("content/tasks/settings.yaml"), /LAST/);
+});
+
+// At 400 % the Save bar covered the field that was typed in: it stands at the end of the form there.
+flow("settings.low", desktop, async ({ page, go }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    await page.setViewportSize(size);
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), was = await name.inputValue();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await settled(page);
+    await seen("typing");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.keyboard.press("Enter");
+    await eventually(async () => assert.equal(await name.evaluate((e) => e === document.activeElement), true));
+    await seen("after Save");
+    await name.fill(was);
+    await settled(page);
+    await button(page, "Save changes").press("Enter");
+    await says(bar(page), /Saved/);
+  }
 });

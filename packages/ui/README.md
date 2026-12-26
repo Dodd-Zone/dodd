@@ -674,6 +674,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, in a conflict after six, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
+- It stays at the lower edge of what it stands in. In a window lower than 400px it would cover the field in use: there it stands at the end of the form.
 - `blocked` is for a form that nobody can save now, such as over a settings file that is damaged: `message` says why, and only Discard is offered.
 - Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
 - Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes to what was thrown away: the field it came from, if that lost its text, else the first field or choice that did. Where that is gone with what was typed, or can only be read, as the name of a picked picture, it goes to a control beside it, such as Browse.

@@ -29,13 +29,16 @@ function PageBar({ bar }: { bar: SaveBarProps }) {
   // Toasts stand above it, or an error would cover Save. The Side panel does the same for a footer.
   useLayoutEffect(() => {
     const page = document.documentElement;
-    const size = new ResizeObserver(([strip]) => {
-      const high = strip!.contentRect.height;
+    const measure = () => {
+      // In a low window it goes with the form (dodd-record.css): nothing to stand above.
+      const high = getComputedStyle(strip.current!).position === "static" ? 0 : strip.current!.getBoundingClientRect().height;
       if (high) page.style.setProperty("--toast-bottom", `calc(${Math.round(high)}px + var(--page-bottom) + var(--dodd-space-lg))`);
       else page.style.removeProperty("--toast-bottom");
-    });
+    };
+    const size = new ResizeObserver(measure);
     size.observe(strip.current!);
-    return () => { size.disconnect(); page.style.removeProperty("--toast-bottom"); };
+    addEventListener("resize", measure);
+    return () => { size.disconnect(); removeEventListener("resize", measure); page.style.removeProperty("--toast-bottom"); };
   }, []);
   return <div ref={strip} className="dodd-draft-bar"><SaveBar layout="page" {...bar} /></div>;
 }
