@@ -266,7 +266,7 @@ flow("review.round.note", both, async ({ page, phone, go }) => {
 });
 
 // The button that was pressed goes away: the focus stays on its question, and the next Tab goes on from there.
-flow("review.round.focus", both, async ({ page, go }) => {
+flow("review.round.focus", both, async ({ page, phone, go }) => {
   const { id, url } = round({ 1: { choices: ["In the browser"] } });
   const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
   const by = (number, name) => q(page, number).getByRole("button", { name });
@@ -305,6 +305,21 @@ flow("review.round.focus", both, async ({ page, go }) => {
   await settled(page);
   await by(1, /^Clear the answer/).press("Enter");
   await on(by(1, /^Change the answer/));
+
+  // "Use this" by key: on in the text, behind its last letter. With a finger the field is left alone, or the phone's keyboard would open.
+  editRound(ws, (r) => { r.questions.find((one) => one.id === "4").recommended = "Shelf"; }, id);
+  await go(url);
+  await settled(page);
+  const text = q(page, 4).getByRole("textbox").first(), use = by(4, "Use this");
+  if (phone) await use.tap();
+  else await use.press("Enter");
+  await eventually(async () => assert.equal(await text.inputValue(), "Shelf"));
+  await use.waitFor({ state: "detached" });
+  if (phone) assert.equal(await text.evaluate((e) => e === document.activeElement), false, "no keyboard opens");
+  else {
+    await on(text);
+    assert.equal(await text.evaluate((e) => e.selectionStart), "Shelf".length);
+  }
 });
 
 flow("review.round.document", both, async ({ page, phone, go }) => {

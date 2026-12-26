@@ -53,8 +53,8 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
 
-/** A field a person fills in: nothing that a press of Enter or Space acts on, such as a button or a switch. */
-const WRITTEN = 'textarea:enabled, input:enabled:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image], [type=file], [type=range], [type=color], [type=hidden])';
+/** A field a person fills in: nothing that a press of Enter or Space acts on, such as a button or a switch, and no picker, which can save what is typed as soon as it is left. */
+const WRITTEN = 'textarea:enabled, input:enabled:not([role=combobox], [type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image], [type=file], [type=range], [type=color], [type=hidden])';
 const written = (e: HTMLElement): boolean => e.matches(WRITTEN) && !onlyRead(e) && seen(e);
 
 type Filled = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement;
@@ -88,6 +88,8 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const discarded = useRef(false);
   /** The way to the field that was last typed in. */
   const edited = useRef<HTMLElement[]>([]);
+  /** When Save was pressed, no other field held the text of that one. */
+  const alone = useRef(false);
   /** The last press in the bar was a key's. A pointer keeps the focus on the bar: a field would open a phone's keyboard. */
   const byKey = useRef(false);
   /** What stood in the fields when Discard was pressed. */
@@ -122,7 +124,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const wayOn = () => {
     const [field, ...around] = edited.current;
     // A field that was made anew, as in a row that was added or moved: the one with its text. A neighbour is no place to go on typing.
-    const near = !field ? [] : field.isConnected ? [field] : [...around.find((e) => e.isConnected)?.querySelectorAll<HTMLElement>(field.tagName) ?? []].filter((e) => inIt(e as Filled) === inIt(field as Filled));
+    const near = !field ? [] : field.isConnected ? [field] : !alone.current ? [] : [...around.find((e) => e.isConnected)?.querySelectorAll<HTMLElement>(field.tagName) ?? []].filter((e) => inIt(e as Filled) === inIt(field as Filled));
     const same = near.filter(written);
     const back = afterSave?.() ?? (same.length === 1 ? same[0] : undefined);
     back?.scrollIntoView({ block: 'nearest' });
@@ -136,7 +138,7 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     if (discarded.current && (state === 'dirty' || state === 'clean') && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
     // What is typed from now on has places of its own.
     if (discarded.current) before.current = [];
-    if (state === 'clean') edited.current = [];
+    if (state === 'clean') { edited.current = []; byKey.current = false; }
     discarded.current = false;
   }, [state]);
   // Heard from the field itself: a draft that was kept over a reload changes nothing in the bar while it is typed on.
@@ -167,6 +169,9 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     if (tooSoon(e)) return e.preventDefault(); // nor submit the form
     refuseSecondPress(e.nativeEvent);
     byKey.current = e.detail === 0;
+    const field = edited.current[0] as Filled | undefined;
+    const alike = field ? fieldsAround(bar.current!).filter((other) => other.matches(field.tagName) && inIt(other) === inIt(field)) : [];
+    alone.current = alike.length === 1 && alike[0] === field;
     then?.();
   };
 

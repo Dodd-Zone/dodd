@@ -252,7 +252,16 @@ flow("task-settings.save-focus-rows", { server: "empty", kinds: ["desktop"] }, a
   await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"]));
   await page.keyboard.type("!");
   assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"], "typing on changes no other row");
-  assert.equal(await form(page).getByRole("group", { name: "Save changes" }).evaluate((e) => e === document.activeElement), true, "its field is gone: the bar");
+  const onBar = () => form(page).getByRole("group", { name: "Save changes" }).evaluate((e) => e === document.activeElement);
+  assert.equal(await onBar(), true, "its field is gone: the bar");
+
+  // Its name was also the name of another row, which is not the one that was typed in.
+  await names(page, "Priority").nth(1).fill("Later");
+  await button(page, "Remove Later").first().press("Enter");
+  await byKey(/^(?![\s\S]*id: some-day)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual([await values(names(page, "Priority")), await onBar()], [["Urgent", "Later"], true], "the other row of that name is left alone");
 });
 
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {

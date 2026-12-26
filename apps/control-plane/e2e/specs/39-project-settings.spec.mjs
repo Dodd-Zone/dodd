@@ -135,6 +135,19 @@ flow("settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await name.fill(was);
   await save();
   await says(bar(page), /Saved/);
+
+  // A folder is saved as soon as its field is left: the focus never goes back there, but to the field of the form.
+  await go(url("SIDE"));
+  const about = form(page).getByLabel("Description"), add = section(page, "Folders").getByRole("combobox", { name: "Add a folder" }), words = await about.inputValue();
+  for (const typed of ["Typed before the folder", words]) {
+    await about.fill(typed);
+    await add.pressSequentially("x");
+    await add.press("Backspace");
+    await add.press("Escape");
+    await save();
+    await on(about);
+    await says(bar(page), /Saved/);
+  }
 });
 
 flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {

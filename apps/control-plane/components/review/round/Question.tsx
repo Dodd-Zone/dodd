@@ -91,6 +91,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
   }, [noted]);
   const box = useRef<HTMLDivElement>(null), changer = useRef<HTMLButtonElement>(null), goTo = useRef<"answer" | "change" | null>(null);
   // "Clear the answer", "Change the answer", "Keep what was sent" and "Use this" go away with their press: the focus stays on this question.
+  // Not after "Use this" with a finger: the text field would open the phone's keyboard over an answer that is ready.
   useLayoutEffect(() => {
     const to = goTo.current, own = box.current!, at = own.ownerDocument.activeElement;
     if (!to) return;
@@ -154,7 +155,7 @@ export function Question({ q, draft, typed, stored, clock, closed, document, onE
               </CheckboxGroup>
             )}
             {q.kind === "text" && q.recommended && input.text !== q.recommended ? (
-              <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={() => { goTo.current = "answer"; put({ text: q.recommended }); }}>Use this</Button></div>
+              <div className="qf-more"><span className="qf-quiet" dir="auto">Recommended: {clean(q.recommended)}</span><Button variant="quiet" onClick={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== "touch") goTo.current = "answer"; put({ text: q.recommended }); }}>Use this</Button></div>
             ) : null}
             {noted ? (
               <Textarea ref={field} rows={1} aria-label={`Your note: ${clean(q.question)}`} placeholder="Your note" maxLength={ROUND_LIMITS.note} autoFocus={noting && !input.note} value={input.note ?? ""} onChange={(e) => { setNoting(true); put({ note: e.target.value }, TYPING_MS); }} />
