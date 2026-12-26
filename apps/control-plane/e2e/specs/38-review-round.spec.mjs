@@ -265,6 +265,48 @@ flow("review.round.note", both, async ({ page, phone, go }) => {
   assert.equal(readDrafts(ws, id)["1"].note, undefined);
 });
 
+// The button that was pressed goes away: the focus stays on its question, and the next Tab goes on from there.
+flow("review.round.focus", both, async ({ page, go }) => {
+  const { id, url } = round({ 1: { choices: ["In the browser"] } });
+  const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
+  const by = (number, name) => q(page, number).getByRole("button", { name });
+  /** Tab goes forward from where the focus is, not from the top of the page. */
+  const next = async () => {
+    const was = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press("Tab");
+    assert.equal(await was.evaluate((e) => e !== document.body && Boolean(e.compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "Tab goes on from there");
+  };
+  await go(url);
+  await settled(page);
+  for (const number of [1, 5, 8]) {
+    const first = q(page, number).getByRole("radio").first();
+    await first.press("Space");
+    await by(number, /^Clear the answer/).press("Enter");
+    await on(first);
+    await next();
+  }
+  editRound(ws, (r) => { for (const [number, choice] of [[1, "In the browser"], [5, "The newest pages"], [8, "It is switched off on the same day"]]) answer(number, choice)(r); }, id);
+  await go(url);
+  await settled(page);
+  for (const [number, chosen] of [[1, "In the browser"], [5, "The newest pages"], [8, "It is switched off on the same day"]]) {
+    await by(number, /^Change the answer/).press("Enter");
+    await on(q(page, number).getByRole("radio", { name: chosen }));
+    await next();
+    await settled(page);
+    await by(number, "Keep what was sent").press("Enter");
+    await on(by(number, /^Change the answer/));
+    await next();
+  }
+  // A changed draft kept over a reload: with the answer cleared no field is left, only the button that opens them.
+  await by(1, /^Change the answer/).press("Enter");
+  await q(page, 1).getByRole("radio", { name: "As an app on the phone" }).press("Space");
+  await eventually(() => assert.deepEqual(readDrafts(ws, id)[1]?.choices, ["As an app on the phone"]));
+  await go(url);
+  await settled(page);
+  await by(1, /^Clear the answer/).press("Enter");
+  await on(by(1, /^Change the answer/));
+});
+
 flow("review.round.document", both, async ({ page, phone, go }) => {
   const { id, url } = round();
   editRound(ws, (r) => { r.document = { path: "content/missions/reading-list/evidence/two-ways.md", title: "The plan for version 2" }; }, id);
