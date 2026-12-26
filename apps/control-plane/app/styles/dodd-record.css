@@ -110,7 +110,7 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
 .dodd-none { margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 
 /* ---- Linked records (LinkedRecords.tsx): what it is on the left, the record on the right ---- */
-.dodd-linked { display: grid; margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-linked { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .dodd-linked > div { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-height: var(--dodd-size-control); }
 .dodd-linked dt { flex: none; }
 .dodd-linked dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: end; }
