@@ -29,12 +29,14 @@ function pad(s: string, n: number): string {
   return s.length >= n ? s : s + " ".repeat(n - s.length);
 }
 
-/** Why there is no job of this name to act on: its definition or its module is refused, the settings that name the
- *  folders of packs can't be read, or nothing has the name. */
+/** Why there is no job of this name to act on: its definition or its module is refused, its pack may be one that is not
+ *  loaded, the settings that name the folders of packs can't be read, or nothing has the name. */
 function noJob(svc: JobsService, name: string): string {
   const refused = svc.errors.find((e) => e.job === name)
     ?? svc.errors.find((e) => e.job.startsWith("module:") && existsSync(join(dirname(e.configPath), "jobs", name, "config.yaml")));
   if (refused) return `[${refused.job}] ${refused.message}`;
+  const held = svc.errors.filter((e) => /^packs?:/.test(e.job));
+  if (held.length) return `unknown job: ${name}. Packs that are not loaded: ${held.map((e) => e.message).join(" | ")}`;
   const settings = workspaceConfigError(svc);
   return `unknown job: ${name}${settings ? `. The jobs of packs are missing, because the settings can't be used. ${settings}` : ""}`;
 }

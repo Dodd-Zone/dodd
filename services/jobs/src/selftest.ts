@@ -417,6 +417,15 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   check("a job without a usable schedule still runs by hand", byHand.status === 0 && /no-cron: success/.test(byHand.out), byHand.out + byHand.err);
   const on = cli("enable", "off");
   check("jobs enable switches the job on and warns that it does not start by itself", on.status === 0 && /off: enabled=true/.test(on.out) && /^warning: \[off\] does not start by itself: unknown time zone 'Europe\/Londn'/m.test(on.err), on.out + on.err);
+  const feed = join(ws, "packs", "acme-feed");
+  mkdirSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync"), { recursive: true });
+  writeFileSync(join(feed, "dodd.pack.yaml"), "schema: dodd.pack/1\nid: acme-feed\nversion: 1.0.0\npackApi: 1\nhost: { core: '>=99.0.0 <100.0.0' }\ncontributions:\n  - { id: acme-sync, type: job, entry: modules/acme-feed/jobs/acme-sync/config.yaml }\n");
+  writeFileSync(join(feed, "package.json"), '{"name":"acme-feed","version":"1.0.0"}\n');
+  writeFileSync(join(feed, "modules", "acme-feed", "dodd.module.yaml"), "name: acme-feed\n");
+  writeFileSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync", "config.yaml"), "name: acme-sync\n");
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods, packs/acme-feed/modules]\n");
+  const inPack = cli("trigger", "acme-sync");
+  check("jobs trigger names the pack that is not loaded", inPack.status === 2 && inPack.err.startsWith("unknown job: acme-sync. Packs that are not loaded: ") && inPack.err.includes("acme-feed"), inPack.err);
   writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
   const unread = cli("enable", "off");
   check("with settings that can't be used, jobs enable names them, since they name the folders of packs", unread.status === 2 && unread.err.startsWith("unknown job: off. The jobs of packs are missing") && unread.err.includes("dodd.config.yaml") && unread.err.includes("job"), unread.err);

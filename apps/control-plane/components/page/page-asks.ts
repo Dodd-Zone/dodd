@@ -165,8 +165,8 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
 let installed = false;
 /**
  * Watches the reads of Next's router. It changes nothing about one that is answered, or about any other request, but for one: a page that was
- * left again before it came. `readAgain` reads the page that is there now. Of every request it also notes one that failed outright: nobody was
- * there, so the dashboard is not merely slow, whatever an earlier question came to.
+ * left again before it came. `readAgain` reads the page that is there now. Of every request it also notes one that failed without an
+ * answer: then the dashboard is taken for gone, not for slow, until a question about its health runs out of time again.
  */
 export function holdPages(readAgain: () => Promise<void>): void {
   if (installed || typeof window === "undefined") return;
