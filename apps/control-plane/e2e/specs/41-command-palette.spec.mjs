@@ -3,7 +3,7 @@
 // e2e/lab/states/palette.mjs.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { escapeIsBack } from "../lib/device.mjs";
+import { drawn, escapeIsBack, systemColours } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -216,4 +216,19 @@ flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
   // One Escape closes, with words in the field too.
   await input(page).press("Escape");
   await box(page).waitFor({ state: "detached" });
+});
+
+flow("palette.forced-colours", { kinds: ["desktop"] }, async ({ page, go }) => {
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await go("/tasks");
+    await open(page);
+    await input(page).fill("runbook");
+    await eventually(async () => assert.ok((await groups(page)).includes("Tasks")));
+    const { Highlight, HighlightText } = await systemColours(page);
+    const row = page.locator("#palette [role=option][aria-selected=true]");
+    for (const part of [row, row.locator("svg")]) assert.equal((await drawn(part)).color, HighlightText, colorScheme);
+    assert.equal((await drawn(row)).backgroundColor, Highlight, colorScheme);
+    assert.notEqual((await drawn(page.locator("#palette [role=option][aria-selected=false]"))).backgroundColor, Highlight, colorScheme);
+  }
 });

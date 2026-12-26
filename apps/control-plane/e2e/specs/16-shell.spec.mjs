@@ -11,6 +11,7 @@
 // Tab-bar clearance is case 15's.
 import assert from "node:assert/strict";
 import { expectTargets } from "../lib/assertions.mjs";
+import { drawn, systemColours } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -322,4 +323,39 @@ flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {
     assert.equal(m.wide, 768, "no sideways scroll");
   });
   await page.locator(".topbar").getByRole("button", { name: "Capture", exact: true }).waitFor();
+});
+
+// A contrast theme (forced colours) removes grounds and paints transparent lines: where you are still differs from the rest, and from the focus.
+flow("shell.forced-colours", {}, async ({ page, phone, go }) => {
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await go(phone ? "/system" : "/tasks");
+    const { Canvas, CanvasText, Highlight, HighlightText } = await systemColours(page);
+    const filled = async (chosen, other) => {
+      const [on, off] = [await drawn(chosen), await drawn(other)];
+      assert.deepEqual([on.backgroundColor, on.color], [Highlight, HighlightText], colorScheme);
+      assert.notEqual(off.backgroundColor, Highlight, colorScheme);
+    };
+    const lined = async (chosen, other) => assert.deepEqual([(await drawn(chosen)).borderBottomColor, (await drawn(other)).borderBottomColor], [Highlight, Canvas], colorScheme);
+    await lined(page.locator(".dodd-tabs > [aria-current]"), page.locator(".dodd-tabs > a:not([aria-current])"));
+    if (phone) {
+      await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
+      await filled(page.locator(".dodd-more [aria-current]"), page.locator(".dodd-more a:not([aria-current])"));
+      continue;
+    }
+    await lined(page.locator(".dodd-view-tabs > [aria-current]"), page.locator(".dodd-view-tabs > a:not([aria-current])"));
+    const entry = page.locator(".dodd-rail [aria-current]");
+    await filled(entry, page.locator(".dodd-rail [data-part='entry']:not([aria-current])"));
+    // The focus is a ring around the filled one, and fills nothing itself.
+    assert.equal((await drawn(entry)).outlineStyle, "none");
+    await page.keyboard.press("Tab");
+    await entry.focus();
+    assert.equal((await drawn(entry)).outlineStyle, "solid");
+    await page.keyboard.press("Tab");
+    assert.notEqual((await drawn(page.locator(".dodd-rail :focus"))).backgroundColor, Highlight);
+    // A number on the chosen one keeps a ground of its own.
+    await go("/review");
+    const badge = await drawn(page.locator(".dodd-rail [aria-current] .dodd-count-badge"));
+    assert.deepEqual([badge.backgroundColor, badge.color], [Canvas, CanvasText], colorScheme);
+  }
 });

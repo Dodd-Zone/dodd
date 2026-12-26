@@ -34,3 +34,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Its own ground, also on a chosen item, which is filled. */
+@media (forced-colors: active) {
+  .dodd-count-badge { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

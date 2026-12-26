@@ -20,3 +20,8 @@
 .dodd-more [data-part='row'] > svg { flex: none; color: var(--dodd-color-text-muted); }
 .dodd-more [data-part='row'] > [data-part='label'] { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dodd-more [data-part='row'][aria-current] { background: var(--dodd-color-selected); }
+
+@media (forced-colors: active) {
+  .dodd-more [data-part='row'][aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .dodd-more [data-part='row'][aria-current] > svg { color: inherit; }
+}

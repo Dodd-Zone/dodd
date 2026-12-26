@@ -53,3 +53,8 @@
 @media (max-width: 760px), (pointer: coarse) {
   #palette-results [data-part='result'] { min-height: var(--dodd-size-control-phone); }
 }
+
+@media (forced-colors: active) {
+  #palette-results [data-part='result'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  #palette-results [data-part='result'][aria-selected='true'] > :is(svg, .dodd-key, [data-part='hint'], kbd) { background: none; color: inherit; }
+}
