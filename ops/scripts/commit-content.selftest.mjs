@@ -286,10 +286,27 @@ if (want('1')) {
   check('refuses conflicting publication flags', r.status === 2 && /mutually exclusive/.test(r.out), r.out);
   g(ws, 'switch', '-c', 'side');
   r = run(ws, ['--paths', 'content']);
-  check('refuses a branch other than main', r.status === 2 && /not main/.test(r.out), r.out);
+  check('refuses a branch other than main', r.status === 2 && /not main/.test(r.out) && r.out.includes(`Switch to it (the folder then has main's files): git -C "${ws}" checkout main`), r.out);
   g(ws, 'switch', 'main');
   r = run(ws, ['--paths', 'content']);
   check('nothing to commit exits 0', r.status === 0 && /nothing to commit/.test(r.out), r.out);
+}
+
+// 1b. What `git init` makes where init.defaultBranch isn't main: the refusal names the way out, before and after a first commit.
+for (const committed of [false, true]) {
+  const ws = path.join(TMP, `master-${committed}`);
+  fs.mkdirSync(ws);
+  g(ws, 'init', '-b', 'master');
+  g(ws, 'config', 'user.name', 'Selftest');
+  g(ws, 'config', 'user.email', 'selftest@example.com');
+  put(path.join(ws, 'content', 'a.md'), 'a\n');
+  if (committed) g(ws, 'commit', '--allow-empty', '-m', 'init');
+  let r = run(ws, ['--paths', 'content']);
+  const way = `git -C "${ws}" checkout -b main`;
+  check(`on master ${committed ? 'with' : 'without'} a commit: the refusal names the command`, r.status === 2 && r.out.includes(`Make main from here: ${way}`), r.out);
+  g(ws, 'checkout', '-b', 'main');
+  r = run(ws, ['--paths', 'content']);
+  check(`on master ${committed ? 'with' : 'without'} a commit: after that command it commits`, r.status === 0 && g(ws, 'log', '-1', '--name-only', '--format=').trim() === 'content/a.md', r.out);
 }
 
 // 2. Only the listed paths are staged and committed; trailers; push; ledger.

@@ -984,7 +984,16 @@ async function stock() {
   const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
   const run = (...args) => dodd(core, ws, args);
 
-  let r = await run('start', '-d', ...at);
+  // What `dodd open` and `dodd setup` start writes to a log of its own: named, not printed (not everything in it is masked).
+  const openLog = path.join(ws, '.dodd/dashboard.log');
+  write(openLog, '');
+  let r = await run('logs');
+  check('stock: an empty dashboard.log is no log', r.status === 1 && /No log yet/.test(r.output) && !r.output.includes(openLog), r);
+  write(openLog, `FIXTURE_API_KEY=${envValue}\n`);
+  r = await run('logs');
+  check('stock: logs names the log of a dashboard that setup or open started', r.status === 1 && r.output.includes(`writes to ${openLog};`) && /dodd logs --component dashboard/.test(r.output) && !r.output.includes(envValue), r);
+
+  r = await run('start', '-d', ...at);
   check('stock: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port), `${r.output}\n${logText(ws)}`);
   await readyTimes(ws, 1);
   const up = tree(ws), first = facts();
@@ -1034,6 +1043,8 @@ async function stock() {
   const before = tree(ws);
   r = await run('stop', ...at);
   check('stock: stop ends everything', r.status === 0 && await gone([...up.rows, ...before.rows]) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
+  r = await run('logs', '--lines', '1');
+  check('stock: logs of the last background start name the other log too', r.status === 0 && /last background start/.test(r.output) && r.output.includes(openLog), r);
 }
 
 try {
