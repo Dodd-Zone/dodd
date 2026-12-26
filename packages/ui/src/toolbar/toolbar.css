@@ -29,7 +29,13 @@
 }
 .dodd-toolbar > [data-part='selection'] { background: var(--dodd-color-surface); }
 
-.dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex: 1 1 calc(5 * var(--dodd-space-xxl)); min-width: 0; max-width: var(--toolbar-search-width, 240px); }
+.dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex: 1 1 calc(5 * var(--dodd-space-xxl)); min-width: 0; max-width: var(--toolbar-search-width, 240px); container: dodd-search / inline-size; }
+/* No room for "Search" beside the icon (102px: the frame's edges and insets, and the word): the icon alone, in the middle, rather than a cut word.
+   The word is hidden by opacity, which forced colours keep. Only the toolbar's own search: a rule on every .dodd-search makes a long transcript's buttons slow to find. */
+@container dodd-search (max-width: 101px) {
+  .dodd-toolbar > [data-part='tools'] > [data-part='search'] > .dodd-search > input:placeholder-shown:not(:focus)::placeholder { opacity: 0; }
+  .dodd-toolbar > [data-part='tools'] > [data-part='search'] > .dodd-search:not(:focus-within):has(> :placeholder-shown) > svg { inset-inline-start: calc(50% - var(--dodd-size-icon-sm) / 2); }
+}
 .dodd-toolbar > [data-part='tools'] > [data-part='filters'] { display: contents; }
 .dodd-toolbar [data-part='filters'] > [data-part='filter'] { min-width: 0; max-width: 100%; }
 .dodd-toolbar [data-part='filter'] > [data-part='chips'],

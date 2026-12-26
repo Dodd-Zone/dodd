@@ -4,6 +4,14 @@
 .qf-columns > * { min-width: 0; }
 .qf-questions { max-width: 800px; }
 .qf-questions:focus, .qf-document:focus { outline: none; }
+/* A finger's height for the link to a document. Padding of an inline element moves no text. The letters' box is about 1.2em high; 1em leaves room for another font.
+   The keyboard ring stays around the words, not around the padding, so it stands on the link's label. */
+@media (max-width: 760px), (pointer: coarse) {
+  .qf-open { padding-block: calc((var(--dodd-size-control-phone) - 1em) / 2); }
+  .qf-open.dodd-focus:focus-visible { outline: none; }
+  .qf-open:focus-visible > [data-part='label'] { border-radius: var(--dodd-radius-sm); outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
+}
+@media (forced-colors: active) { .qf-open:focus-visible > [data-part='label'] { outline-color: Highlight; } }
 .qf p { margin: 0; }
 .qf-quiet { color: var(--dodd-color-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
 .qf p.qf-quiet:empty { display: none; }

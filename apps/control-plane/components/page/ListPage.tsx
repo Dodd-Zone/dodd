@@ -23,7 +23,6 @@ import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
 import { useListSteps, type OpenRecord } from "./use-list-steps";
 import { usePanelEntry } from "./use-panel-entry";
-import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
 import { useSearchFocus } from "./use-search-focus";
 import { useToolbarInView } from "./use-toolbar-in-view";
@@ -126,7 +125,6 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
 export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, answers, none, start, narrowed = false, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const phone = usePhone();
   const names = useProjectNames();
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
@@ -250,7 +248,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
-          search={box ? <SearchField ref={search} label={box[1].label} placeholder={phone ? "Search" : box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
+          search={box ? <SearchField ref={search} label={box[1].label} placeholder="Search" value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
           filters={control("filter")}
           sort={control("sort")[0]?.control}
           // Also one that hides rows from the start, such as "Status: Open".

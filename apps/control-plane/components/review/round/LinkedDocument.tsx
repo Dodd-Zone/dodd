@@ -17,7 +17,7 @@ import { documentId } from "@dodd/tasks/round-model";
 /** What opens it. `id`: the question's, or "round". */
 export function DocumentLink({ id, document: { path, title }, open, onPress }: { id: string; document: { path: string; title: string }; open: boolean; onPress: (e: MouseEvent) => void }) {
   if (!documentId(path)) return <span className="qf-meta">{clean(title)}: {clean(path)} isn&apos;t a document under content/, so it can&apos;t be opened here.</span>;
-  return <TextLink href={`?document=${id}`} aria-expanded={open} onClick={onPress} label={clean(title)} />;
+  return <TextLink className="qf-open" href={`?document=${id}`} aria-expanded={open} onClick={onPress} label={clean(title)} />;
 }
 
 export function LinkedDocument({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {

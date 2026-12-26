@@ -537,6 +537,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
 - The toolbar holds no values: the controls in it are the host's, and so are `active`, the counts and the address. Pass `onClear` only while there is something to clear, and
   give the Search field no `results`: the toolbar announces the count.
+- Give it `placeholder="Search"`; its `label` says what is searched. Where the field has no room for the word, it shows the icon alone.
 - In a place at most 750px wide the filters fold behind "Filters · 2". There a filter shows its `chips` under its `label`; one without them keeps its `control`. The count is not
   on screen there, but still announced.
 - `onSelect` adds "Select". While the host passes a `selection`, "2 selected", what it holds and Cancel take the place of the tools, which stay in the page with what was typed in them.
