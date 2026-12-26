@@ -327,6 +327,15 @@ flow("review.round.document", both, async ({ page, phone, go }) => {
   editRound(ws, (r) => { r.document = { path: "content/missions/reading-list/evidence/two-ways.md", title: "The plan for version 2" }; }, id);
   await go(url);
   await settled(page);
+  // On a phone the link takes a finger's tap over 44px; on a desktop it is its line, as before.
+  const tap = await q(page, 3).locator("a[aria-expanded]").evaluate((a) => {
+    a.scrollIntoView({ block: "center" });
+    const { left, top, bottom } = a.getBoundingClientRect();
+    let hit = 0;
+    for (let y = top - 30; y < bottom + 30; y++) if (a.contains(document.elementFromPoint(left + 8, y))) hit++;
+    return hit;
+  });
+  assert.ok(phone ? tap >= 44 : tap < 24, `the link takes a tap over ${tap}px`);
   await q(page, 3).getByRole("link", { name: "Two ways to keep the pages, compared" }).click();
   const document = page.getByRole("complementary", { name: "Linked document" });
   await document.getByText("0.1 seconds").waitFor();
