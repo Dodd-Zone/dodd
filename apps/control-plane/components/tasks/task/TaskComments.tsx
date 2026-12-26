@@ -83,7 +83,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     const since = Date.now();
     sending.add(task.id);
     // After every comment that is known by now: one with the same words, sent just before, is not this one.
-    const seen = [...(comments ?? []), ...fresh].reduce((last, c) => (c.author.kind === "me" && c.at >= last ? new Date(Date.parse(c.at) + 1).toISOString() : last), asOf);
+    const seen = [...(comments ?? []), ...fresh].reduce((last, c) => (c.author.kind === "me" && c.at >= last && Date.parse(c.at) ? new Date(Date.parse(c.at) + 1).toISOString() : last), asOf);
     setOut({ text: words, tab: tabId(), since, seen, lost: false });
     setText("");
     setBack(false);

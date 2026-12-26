@@ -988,7 +988,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
-  const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
+  const presenceRows = listPresence(stateDir, { includeIdle: false, memory: folderMemory }) as PresenceRow[];
   const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
 
@@ -1042,7 +1042,7 @@ export function roadmapReader(contentDir: string, stateDir: string): (slug: stri
   const load = () => ({
     tasks: openTaskStore({ contentDir, stateDir }).list(),
     decisions: listDecisions(stateDir, { open: true }),
-    presence: listPresence(stateDir, { includeIdle: false }) as PresenceRow[],
+    presence: listPresence(stateDir, { includeIdle: false, memory: folderMemory }) as PresenceRow[],
     pr: readPrStates(stateDir),
     projects: projectFinder(contentDir),
   });
@@ -1481,7 +1481,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const taskIds = new Set(allTasks.map((t) => t.id));
   const openDecisions = listDecisions(stateDir, { open: true });
-  const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
+  const presenceRows = listPresence(stateDir, { includeIdle: false, memory: folderMemory }) as PresenceRow[];
   const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
   const nowMs = Date.now();

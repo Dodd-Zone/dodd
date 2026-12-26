@@ -72,15 +72,16 @@ try {
   // The presence feed is the one that is read most.
   const state = path.join(dir, "state"), record = path.join(state, "presence", "session-one.json");
   const put = (doing) => { fs.mkdirSync(path.dirname(record), { recursive: true }); fs.writeFileSync(record, JSON.stringify({ session: "session-one", lastSeen: new Date().toISOString(), lastEvent: "tool", note: { doing } })); };
+  const rows = (options) => listPresence(state, { ...options, memory: folderMemory });
   put("first");
   settle();
-  listPresence(state)[0].note.doing = "changed by a caller";
-  check("presence: a caller that changes its row changes nobody else's", listPresence(state)[0].note.doing === "first");
+  rows()[0].note.doing = "changed by a caller";
+  check("presence: a caller that changes its row changes nobody else's", rows()[0].note.doing === "first");
   put("later");
-  check("presence: a new record is seen at once", listPresence(state)[0].note.doing === "later");
-  check("presence: the state follows the clock, not the file", listPresence(state, { now: Date.now() + 3 * 3_600_000, includeStale: true })[0].state === "stale");
+  check("presence: a new record is seen at once", rows()[0].note.doing === "later");
+  check("presence: the state follows the clock, not the file", rows({ now: Date.now() + 3 * 3_600_000, includeStale: true })[0].state === "stale");
   fs.rmSync(record);
-  check("presence: a session whose record is gone is not listed", listPresence(state).length === 0);
+  check("presence: a session whose record is gone is not listed", rows().length === 0);
 } finally {
   Date.now = realNow;
   fs.rmSync(dir, { recursive: true, force: true });
