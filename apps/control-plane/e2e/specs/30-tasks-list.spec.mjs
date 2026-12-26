@@ -162,6 +162,13 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
     const tops = await page.locator(".dodd-toolbar [data-part='tools'] :is(input, button)").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(tops.length >= 3 && Math.max(...tops) - Math.min(...tops) < 8, `one row of controls at ${width}px: ${tops}`);
   }
+  // Firefox first draws a list that comes back into view without the width of its containers. The search has its width then, too: a change
+  // of it would wait for 300ms, with a toolbar of two lines until then. Chrome never draws it so, so the containers are taken away here.
+  const basis = () => page.locator(".dodd-toolbar [data-part='search']").first().evaluate((e) => getComputedStyle(e).flexBasis);
+  const narrow = await basis();
+  const none = await page.addStyleTag({ content: "* { container-type: normal !important; }" });
+  assert.equal(await basis(), narrow, "the search is as wide before the containers have a width");
+  await none.evaluate((e) => e.remove());
   // The line beside the title: every link in it is whole, and opens as many tasks as it says.
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 844 });
