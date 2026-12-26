@@ -339,6 +339,7 @@ flow("shell.forced-colours", {}, async ({ page, phone, go }) => {
     const lined = async (chosen, other) => assert.deepEqual([(await drawn(chosen)).borderBottomColor, (await drawn(other)).borderBottomColor], [Highlight, Canvas], colorScheme);
     await lined(page.locator(".dodd-tabs > [aria-current]"), page.locator(".dodd-tabs > a:not([aria-current])"));
     if (phone) {
+      await filled(page.locator(".dodd-phone-tabs > [data-current]"), page.locator(".dodd-phone-tabs > :not([data-current])"));
       await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
       await filled(page.locator(".dodd-more [aria-current]"), page.locator(".dodd-more a:not([aria-current])"));
       continue;
