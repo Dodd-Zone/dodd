@@ -138,6 +138,10 @@ body:has(.dodd-page) > ul[role='listbox'] > [data-active] { background: var(--do
   .dodd-page > [data-part='panel'] li > a { display: inline-flex; align-items: center; min-height: var(--input-height); }
 }
 
+/* On a phone the search has its narrow width (toolbar.css) also without a container to ask. Firefox draws a list that comes back into view so at
+   first, and the change to that width would wait for the 300ms below: the toolbar would have two lines until then, and the rows move. */
+@media (max-width: 760px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 80px; } }
+
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
   .dodd-page > [data-part='list'] > [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }

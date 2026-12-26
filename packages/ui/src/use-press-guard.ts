@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react';
+import { isKeyPress } from './is-key-press.ts';
 
 /** Longer than the second press of a double-click or double-tap takes. */
 const SETTLE_MS = 500;
@@ -19,6 +20,6 @@ export function usePressGuard(shown: boolean | string, around?: RefObject<HTMLEl
     since.current = performance.now();
     keysToo.current = Boolean(around?.current?.contains(document.activeElement));
   }, [shown, around]);
-  // The time of the press itself, not of its handling, so a slow page cannot let it through. A key press has detail 0.
-  return (e) => (e.detail !== 0 || keysToo.current) && e.nativeEvent.timeStamp - since.current < SETTLE_MS;
+  // The time of the press itself, not of its handling, so a slow page cannot let it through.
+  return (e) => (!isKeyPress(e.nativeEvent) || keysToo.current) && e.nativeEvent.timeStamp - since.current < SETTLE_MS;
 }

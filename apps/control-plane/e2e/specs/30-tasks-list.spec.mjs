@@ -162,6 +162,13 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
     const tops = await page.locator(".dodd-toolbar [data-part='tools'] :is(input, button)").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(tops.length >= 3 && Math.max(...tops) - Math.min(...tops) < 8, `one row of controls at ${width}px: ${tops}`);
   }
+  // Firefox first draws a list that comes back into view without the width of its containers. The search has its width then, too: a change
+  // of it would wait for 300ms, with a toolbar of two lines until then. Chrome never draws it so, so the containers are taken away here.
+  const basis = () => page.locator(".dodd-toolbar [data-part='search']").first().evaluate((e) => getComputedStyle(e).flexBasis);
+  const narrow = await basis();
+  const none = await page.addStyleTag({ content: "* { container-type: normal !important; }" });
+  assert.equal(await basis(), narrow, "the search is as wide before the containers have a width");
+  await none.evaluate((e) => e.remove());
   // The line beside the title: every link in it is whole, and opens as many tasks as it says.
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -378,6 +385,14 @@ flow("tasks.into", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await inTitle(), true, "also where the task is open already"));
   await settle(page);
   assert.equal(await inTitle(), true, "and it stays there when the text of the task is read");
+  // Firefox reports Enter on a link as a first click, only without a pointer. Chrome never does, so the event is made here.
+  await links(page).nth(2).focus();
+  const click = (pointerType) => links(page).nth(2).evaluate((e, pointerType) => { e.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType })); }, pointerType);
+  await click("mouse");
+  assert.equal(await inTitle(), false, "a mouse leaves the focus where it was");
+  await click("");
+  assert.equal(await inTitle(), true, "Enter in Firefox");
+  await links(page).nth(2).focus();
   // The step and Enter one right after the other, before the next task is drawn.
   await page.evaluate(() => {
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));

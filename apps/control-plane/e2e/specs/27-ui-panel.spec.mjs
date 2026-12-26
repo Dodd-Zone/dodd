@@ -593,6 +593,22 @@ describe("Side panel", { concurrency: true }, () => {
     assert.equal((await events()).length, 3, "a later press works");
   });
 
+  check("Enter on a link, as Firefox reports it, is never the second press of a double click", async ({ page, ex, events }) => {
+    const { live, row, panel } = parts(ex);
+    await inView(live);
+    const links = [await row(1).elementHandle(), await row(2).elementHandle()];
+    await page.evaluate(async (links) => {
+      const enter = async (link) => {
+        link.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType: "" }));
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      };
+      for (const link of links) await enter(link);
+      await enter(document.querySelector('[data-example="beside-a-list-live"] .dodd-panel a[href="#full"]'));
+    }, links);
+    await panel.waitFor();
+    assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open ATLAS-141", "open ATLAS-142"], "#full"]);
+  });
+
   check("loading, missing, failed and loaded share one frame: the panel stays, focus and scroll with it", async ({ page, ex, events }) => {
     await standStill(page);
     const { panel, title, row } = parts(ex);

@@ -374,10 +374,11 @@ flow("review.round.document-place", desktop, async ({ page, go, shot }) => {
     await go(url);
     await settled(page);
     await link(3).scrollIntoViewIfNeeded();
-    const before = await top(link(3));
+    const before = await top(link(3)), kind = () => page.locator("main").evaluate((e) => getComputedStyle(e).containerType), was = await kind();
     await link(3).click();
     await document.getByText("Line 1 of the comparison.").waitFor();
     assert.ok(Math.abs((await top(link(3))) - before) <= 2, `${width}: the question stays where it was pressed`);
+    assert.equal(await kind(), was, `${width}: Firefox keeps the place only while this stays the same`);
     const box = await document.boundingBox(), questions = await page.locator(".qf-questions").boundingBox();
     assert.ok(box.width >= 480 && questions.width >= 480 && box.x >= questions.x + questions.width, `${width}: ${JSON.stringify([box, questions])}`);
     for (const number of [8, 1, 5]) {

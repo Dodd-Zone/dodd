@@ -199,7 +199,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. Not so when a `Sheet`
+  or `Dialog` opened with its focus on the control: nobody asked for that tip, and the first Escape is the dialog's, unless the pointer is on the control or somebody has gone to it since. A button that opens a popup
   (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as
   "Collapse sidebar", keeps it.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
@@ -683,7 +684,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move. The second press of a double click on Save, Discard, Retry, Undo or Dismiss
   is refused too where it would hit the page under them, and a key that is held down presses once.
 - `useToasts` joins equal toasts without an action: a failure that repeats stands there once and is announced each time.
-- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared.
+- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared. `isKeyPress(e.nativeEvent)` tells whether a click came without a pointer: its `detail` alone does not, because Firefox says 1 for Enter on a link.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 
