@@ -18,6 +18,8 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
   const stop = useRef<(() => void) | null>(null);
   /** Somebody went to the control. When a dialog opens with its focus there, nobody did, and the next Escape is the dialog's. */
   const asked = useRef(false);
+  /** Somebody had gone to the control when the window lost the focus: it comes back with the window. */
+  const away = useRef(false);
   const hide = useCallback(() => {
     stop.current?.();
     stop.current = null;
@@ -72,10 +74,12 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (!e.target.matches(':focus-visible')) return;
       const dialog = e.currentTarget.closest('dialog');
-      asked.current = (asked.current && stop.current !== null) || !dialog || dialog.contains(e.relatedTarget);
+      asked.current = away.current || (asked.current && stop.current !== null) || !dialog || dialog.contains(e.relatedTarget);
+      away.current = false;
       show();
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
+      away.current = asked.current && document.activeElement === e.target; // only the window lost it
       if (!e.currentTarget.matches(':hover')) hide();
     },
     onClickCapture: () => {

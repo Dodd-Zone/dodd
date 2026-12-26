@@ -398,6 +398,12 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await tip.waitFor({ state: "hidden" });
     await keys(page, "Shift+Tab");
     await tip.waitFor();
+    // To another window and back: the page loses the focus and the cross keeps its place. A test's page never does, so the events are made here.
+    const window = (event) => page.evaluate((event) => { document.activeElement.dispatchEvent(new FocusEvent(event, { bubbles: true })); }, event);
+    await window("focusout");
+    await tip.waitFor({ state: "hidden" });
+    await window("focusin");
+    await tip.waitFor();
     await keys(page, "Escape");
     await tip.waitFor({ state: "hidden" });
     assert.equal(await sheet.count(), 1);
