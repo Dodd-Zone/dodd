@@ -5,13 +5,13 @@ A job is work that Dodd does on a schedule while it runs. There are two kinds:
 | Runner | Runs | Costs |
 | --- | --- | --- |
 | `node` | A script | nothing |
-| `claude` | `claude -p` with a prompt and a list of allowed tools | tokens; off until you switch it on |
+| `claude` | `claude -p` with a prompt and a list of allowed tools | tokens. Those that come with Dodd are off; one you write is on unless it says `enabled: false` |
 
 System > Jobs shows all of them, switches them on and off, and has **Run now**. Reports go to `content/ops-runs/<job>/<YYYY-MM>/<YYYY-MM-DD>-<job>.md`.
 
 ## The jobs that come with Dodd
 
-| Job | Kind | At first | When | What it does |
+| Job | Kind | At first | When (UTC) | What it does |
 | --- | --- | --- | --- | --- |
 | `release-check` | node | on | daily 08:05 | Looks for new releases of Dodd and its packs |
 | `lessons-intake` | node | on | daily 07:30 | Collects lesson candidates ([lessons.md](lessons.md#the-queue)) |
@@ -27,7 +27,7 @@ Packs bring more.
 
 A job is a folder in a module, `<module>/jobs/<job>/`, with `config.yaml` and a `prompt.md` or a script. The folder's name is the job's `name`. Schema:
 `packages/job-config/src/schema.ts`. Check all with `node --import tsx src/validate-cli.ts` in `<core>/packages/job-config`, with `DODD_HOME` set to the workspace, or with
-`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out).
+`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out). Neither checks that the schedule can be used: for a job that is on, `plan` ([CLI](#cli)) and System > Jobs say that.
 
 ```yaml
 name: inbox-digest
@@ -77,15 +77,15 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | Field | Rule |
 | --- | --- |
 | `display` | `name`, `label`, `color`; optional `summary` (one sentence, at most 200 characters), `category` and `group` (at most 40) |
-| `frequency`, `time`, `day_of_week` | `hourly` (with a `time` of `:MM`), `daily` or `weekly`. For everything else write `cron`, which goes before them |
-| `timezone` | A name such as `Europe/London`. Write the time you mean there |
+| `frequency`, `time`, `day_of_week` | `hourly` (with a `time` of `:MM`), `daily` or `weekly`. For everything else write `cron`, which goes before them; `frequency` is still required |
+| `timezone` | Required. A name such as `Europe/London`. Write the time you mean there |
 | `runIsoWeeks` | `even` or `odd`: every second week. In 2026 these are the calendar's week numbers; from there it is counted on, also over New Year |
 | `graceMin` | When it counts as late (30) |
 | `timeoutMin` | When it is ended (20) |
 | `output` or `outputs` | One of them is required. `output`: the report's path from the workspace's top, with `YYYY-MM` and `YYYY-MM-DD` for the day. `outputs`: a list of the files it writes |
-| `allowedTools` | Everything a Claude job may use. Never empty; writing only with a path, `Edit(path/**)` |
+| `allowedTools` | Everything a Claude job may use. Never empty for a Claude job. Give writing a path, `Edit(path/**)` |
 | `capabilities` | Outside tools by a neutral name, also listed in the module's `requires.capabilities` |
-| `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused |
+| `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused. `trustedFixedPrompt` lifts this check: don't set it on such a job |
 | `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
@@ -120,12 +120,14 @@ One job runs at a time (`.dodd/jobs/jobs.lock`). The lock of a process that is g
 ### One scheduler per workspace
 
 It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of a second dashboard, waits and takes over when the first is gone.
-`DODD_SCHEDULER=0` starts none. `GET /api/health` says `owner`, `standby`, `disabled`, `refused` or `failed`.
+The CLI's `start` takes no lease: don't run it while Dodd runs.
+`DODD_SCHEDULER=0` starts none. After the usual `dodd start`, `GET /api/health` shows under `roles.scheduler` a `state` such as `ready` (also while it waits), `refused` or `failed`, or `absent`
+when there is none. A dashboard that runs the scheduler itself (`next dev`, `DODD_SUPERVISOR=0`, or after a failed start of the supervisor) says `owner`, `standby`, `disabled`, `refused` or `failed`.
 
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. The brief names it from the first failure, and after three in a row says how many.
+- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. A job that takes longer than its interval can be tried again at more than one start. The brief names it from the first failure and says how many in a row.
 - **The computer slept, or a time was lost when clocks went forward:** the job's last time is made up within a minute. A time that the day doesn't have, such as 02:30 when clocks go from 02:00 to 03:00, is not run.
 - **The job was still running at its next time:** that time is left out.
 - **Dodd was stopped during a run:** the run is `interrupted` and is not repeated. If Dodd was killed on macOS or Linux, the job works on until the next start ends it.
@@ -135,6 +137,11 @@ It holds a lease, `.dodd/run/scheduler.lease.json`. A second one, for example of
 
 It first runs at its next time. For now, use **Run now**. If you switch it on by editing `dodd.config.yaml`, a time that just passed can still run within a minute.
 
+### Changing a schedule
+
+If you change a job's `time`, `cron` or `timezone` by hand, the new schedule's last time can run at once (after the restart for `config.yaml`, within a minute for `dodd.config.yaml`), even if the job
+already ran today. A change on System > Jobs doesn't.
+
 ### Run outcomes
 
 | Outcome | Meaning | Again? |
@@ -143,7 +150,7 @@ It first runs at its next time. For now, use **Run now**. If you switch it on by
 | `failed` | Exit code, time limit or start error | Once more, at the next start |
 | `interrupted` | Dodd ended before the job did | No |
 | `refused` | Nothing was started: a value was missing, or another job held the lock | After a busy lock within a minute; after a missing value at the next start |
-| `missed` | The jobs were paused at that time | No |
+| `missed` | The jobs were paused at that time. A resume, or a schedule change on System > Jobs, also records it when the schedule's last time has no successful run of its own | No |
 | `skipped` | An off week, or its time had passed before it was switched on | No |
 
 ### State and logs
@@ -166,7 +173,7 @@ node --import tsx src/cli.ts plan                  # what a start would do for e
 node --import tsx src/cli.ts trigger <job> --dry   # shows the command and the prompt
 node --import tsx src/cli.ts trigger <job>         # runs it; a Claude job costs tokens
 node --import tsx src/cli.ts enable <job>          # or disable
-node --import tsx src/cli.ts start                 # the scheduler without a dashboard; it runs real jobs
+node --import tsx src/cli.ts start                 # the scheduler without a dashboard; runs real jobs; not while Dodd runs
 ```
 
 An agent starts a job with the tool `job_start` and reads its log with `job_log` ([tasks-and-mcp.md](tasks-and-mcp.md#jobs-missions-and-roadmaps)).
@@ -177,7 +184,7 @@ An agent starts a job with the tool `job_start` and reads its log with `job_log`
 
    ```text
    my-jobs/modules/my/dodd.module.yaml         name: my
-   my-jobs/modules/my/jobs/hello/config.yaml   name: hello, and the fields above
+   my-jobs/modules/my/jobs/hello/config.yaml   name: hello, and the fields of the first example, with args: ["run.mjs"]
    my-jobs/modules/my/jobs/hello/run.mjs       the script
    ```
 
@@ -191,4 +198,5 @@ An agent starts a job with the tool `job_start` and reads its log with `job_log`
 **Restart after:** a new, renamed or removed job, any change in its `config.yaml`, a changed `moduleRoots`. **No restart for:** `dodd.config.yaml` (read every
 30 seconds) and `prompt.md` (read at each run).
 
-**To prove that a change left the jobs alone:** `jobs snapshot --out before.json` before it, `jobs parity before.json` after it.
+**To check that a change left the jobs alone:** `node --import tsx src/cli.ts snapshot --out before.json` ([CLI](#cli)) before it, `node --import tsx src/cli.ts parity before.json` after it. They compare runner,
+`managedBy`, on or off, cron, command and arguments, allowed tools and the prompt, not `timezone`, `runIsoWeeks`, `timeoutMin`, the start folder or the output paths.

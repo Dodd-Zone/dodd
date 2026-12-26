@@ -526,6 +526,21 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   sstore.recordBusyRefusal({ jobName: "waits-for-another", trigger: "cron", scheduledAt: prevFire, at: min(0) });
   check("a daily job that waited for another job is still made up", over("waits-for-another", -24 * 60, -24 * 60 + 5));
 
+  // The start of Dodd keeps the same promise. A failed run still gets its one more try there.
+  const start = (jobName: string, at: number) =>
+    planRuns([{ ...byName("daily-briefing"), name: jobName, cron: "*/5 * * * *", timezone: "UTC" }], sstore, new Date(at), () => true)[0].reason;
+  check("a start after a slow run does not make up a time that passed during it", start("slow", slot + 3 * 60_000) === "handled", start("slow", slot + 3 * 60_000));
+  check("...but makes up the next one, and tries a slow run that failed once more",
+    start("slow", slot + 6 * 60_000) === "catchup" && start("slow-fails", slot + 3 * 60_000) === "catchup");
+  check("...and makes up a time that passed during a Run now, or after a killed run",
+    start("by-hand", slot + 3 * 60_000) === "catchup" && start("killed", slot + 3 * 60_000) === "catchup");
+
+  over("slow-then-by-hand", -5, 2);
+  over("slow-then-by-hand", 2, 2.5, "manual", "exit 1");
+  check("...and leaves it out too when a Run now failed after the slow run", start("slow-then-by-hand", slot + 3 * 60_000) === "handled");
+  over("waited", 1, 2);
+  check("...but makes up one that passed before the run began", start("waited", slot + 3 * 60_000) === "catchup");
+
   sstore.close();
   rmSync(sdir, { recursive: true, force: true });
 }
