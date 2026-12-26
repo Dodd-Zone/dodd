@@ -228,6 +228,33 @@ flow("task-settings.save-focus", { server: "empty", kinds: ["desktop"] }, async 
   assert.deepEqual(trash(), was, "nothing is restored");
 });
 
+// The rows are made anew by a save: the focus goes with the name that was typed, and never to the name of another row.
+flow("task-settings.save-focus-rows", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const at = () => page.evaluate(() => [document.activeElement.getAttribute("aria-label"), document.activeElement.value]);
+  const byKey = async (words) => {
+    await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+    await button(page, "Save changes").press("Enter");
+    await saved(words);
+    await form(page).getByRole("group", { name: "Save changes" }).getByText("Saved", { exact: true }).waitFor();
+  };
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Some day");
+  await form(page).getByRole("button", { name: "Move Some day", exact: true }).press("ArrowUp");
+  await byKey(/label: Some day/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Some day", "Later"]));
+  await eventually(async () => assert.equal((await at())[1], "Some day", "the row that was moved"));
+
+  await names(page, "Priority").nth(1).fill("Usual");
+  await button(page, "Remove Usual").press("Enter");
+  await byKey(/^(?![\s\S]*label: Normal)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"], "typing on changes no other row");
+  assert.equal(await form(page).getByRole("group", { name: "Save changes" }).evaluate((e) => e === document.activeElement), true, "its field is gone: the bar");
+});
+
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   await page.goto(url());

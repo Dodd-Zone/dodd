@@ -121,9 +121,10 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** After a save: what the host names, else the field that was typed in, else the bar. Never something that acts. */
   const wayOn = () => {
     const [field, ...around] = edited.current;
-    // A field that was made anew: the last one like it in what is left around it.
-    const near = !field ? [] : field.isConnected ? [field] : [...around.find((e) => e.isConnected)?.querySelectorAll<HTMLElement>(field.tagName) ?? []];
-    const back = afterSave?.() ?? near.filter(written).at(-1);
+    // A field that was made anew, as in a row that was added or moved: the one with its text. A neighbour is no place to go on typing.
+    const near = !field ? [] : field.isConnected ? [field] : [...around.find((e) => e.isConnected)?.querySelectorAll<HTMLElement>(field.tagName) ?? []].filter((e) => inIt(e as Filled) === inIt(field as Filled));
+    const same = near.filter(written);
+    const back = afterSave?.() ?? (same.length === 1 ? same[0] : undefined);
     back?.scrollIntoView({ block: 'nearest' });
     return back ?? bar.current;
   };
