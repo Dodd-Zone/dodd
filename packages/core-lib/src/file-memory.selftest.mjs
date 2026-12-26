@@ -79,6 +79,8 @@ try {
   check("presence: a caller that changes its row changes nobody else's", rows()[0].note.doing === "first");
   put("later");
   check("presence: a new record is seen at once", rows()[0].note.doing === "later");
+  settle();
+  rows();
   check("presence: the state follows the clock, not the file", rows({ now: Date.now() + 3 * 3_600_000, includeStale: true })[0].state === "stale");
   fs.rmSync(record);
   check("presence: a session whose record is gone is not listed", rows().length === 0);

@@ -2,7 +2,7 @@
 // records many times over, and opening some hundred files each time takes seconds on Windows, during which the
 // dashboard answers nobody else. Asking for a file's dates still happens on every call, so nothing here gets old.
 //
-// Plain ESM: the hooks load it under bare node (presence.mjs). Types in file-memory.d.mts.
+// Plain ESM, like presence.mjs, which gets it passed in by who asks often: a hook doesn't load it. Types in file-memory.d.mts.
 import fs from 'node:fs';
 
 /** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
