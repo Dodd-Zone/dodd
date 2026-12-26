@@ -1,6 +1,7 @@
 // The status and label components of @dodd/ui in a real browser: colours, names, and the exact time by pointer, keyboard and touch.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
+import { systemColours } from "../lib/device.mjs";
 import { checkOn, rgb, style } from "../lib/examples.mjs";
 
 const check = checkOn("status", "count-badge", "tag", "key", "working-now", "time");
@@ -46,10 +47,19 @@ describe("Status and labels", { concurrency: true }, () => {
     assert.deepEqual(await look(), [rgb("blue"), "2px"]);
   });
 
-  check("forced colours keep an edge around badges and tags", async ({ ex }) => {
+  check("forced colours keep an edge around badges and tags", async ({ page, ex }) => {
     const badge = ex("count-badge", "amber").locator(".dodd-count-badge");
     assert.deepEqual([await style(badge, "borderTopStyle"), await style(badge, "borderTopWidth")], ["solid", "1px"]);
     assert.notEqual(await style(badge, "borderTopColor"), "rgba(0, 0, 0, 0)");
+    // Each tone and state: a colour of the palette is too pale on a light theme.
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      const { Canvas, CanvasText } = await systemColours(page);
+      for (const name of ["amber", "coral", "unavailable"]) {
+        const one = ex("count-badge", name).locator(".dodd-count-badge");
+        assert.deepEqual([await style(one, "backgroundColor"), await style(one, "color")], [Canvas, CanvasText], `${name}, ${colorScheme}`);
+      }
+    }
     assert.equal(await style(ex("tag", "plain-label").locator("[data-part=label]"), "outlineStyle"), "solid");
   }, { forcedColors: "active" });
 });

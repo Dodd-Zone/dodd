@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
@@ -637,4 +638,66 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
   assert.match(read("content/tasks/settings.yaml"), /LAST/);
+});
+
+// At 400 % the Save bar covered the field that was typed in: it stands at the end of the form there.
+flow("settings.low", desktop, async ({ page, go }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    await page.setViewportSize(size);
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), was = await name.inputValue();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await settled(page);
+    await seen("typing");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.keyboard.press("Enter");
+    await eventually(async () => assert.equal(await name.evaluate((e) => e === document.activeElement), true));
+    await seen("after Save");
+    await name.fill(was);
+    await settled(page);
+    await button(page, "Save changes").press("Enter");
+    await says(bar(page), /Saved/);
+  }
+});
+
+// Of a text area the browser brings only the caret into view: the Save bar covered the half of the description.
+flow("settings.area", desktop, async ({ page, go }) => {
+  for (const [width, height] of [[390, 844], [640, 400], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), area = form(page).getByRole("textbox", { name: "Description" });
+    const has = (field) => field.evaluate((e) => e === document.activeElement);
+    const seen = (key) => eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key}: ${Math.round(share * 100)}% of the text area is seen`); }, { timeout: 2000 });
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    for (let i = 0; i < 8 && !(await has(area)); i++) await page.keyboard.press("Tab");
+    await seen("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await has(area), true);
+    await seen("Shift+Tab");
+    if (height < 500) {
+      // A click on one that is half under the bar moves nothing: the page would go from under the pointer. (At 390 x 844 the page can't be scrolled that far.)
+      await name.focus();
+      const top = () => area.evaluate((e) => e.getBoundingClientRect().top);
+      await area.evaluate((e) => {
+        let box = e.parentElement;
+        while (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) box = box.parentElement;
+        const at = e.getBoundingClientRect();
+        box.scrollTop += at.top + at.height / 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top;
+      });
+      const [was, at, over] = [await top(), await area.boundingBox(), await page.locator(".dodd-draft-bar").boundingBox()];
+      assert.ok(at.y + 12 < over.y && at.y + at.height > over.y + 12, `${width}x${height}: the text area is half under the bar`);
+      await page.mouse.click(at.x + 20, at.y + 12);
+      assert.equal(await has(area), true);
+      assert.ok(Math.abs(await top() - was) < 1, `${width}x${height}: a click moves nothing`);
+    }
+    await button(page, "Discard").press("Enter");
+  }
 });

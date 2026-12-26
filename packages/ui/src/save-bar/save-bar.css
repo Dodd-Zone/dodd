@@ -53,3 +53,6 @@
 
 .dodd-save-bar > [data-part='time'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-save-bar > [data-part='actions'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); max-width: 100%; margin-inline-start: auto; }
+
+/* In a low window it would cover the field that is typed in: there it stands at the end of the form. */
+@media (height < 300px) { .dodd-save-bar { position: static; } }

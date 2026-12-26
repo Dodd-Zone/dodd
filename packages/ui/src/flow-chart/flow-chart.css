@@ -134,3 +134,8 @@
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-flow-chart a[data-part='total'] { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
+
+/* A drawing keeps the colours it names under forced colours. Opened stays an outline and closed filled, as in the legend. */
+@media (forced-colors: active) {
+  .dodd-flow-chart :is([data-part='bar'], [data-part='bar'][data-series='opened'], [data-part='missing'], [data-part='swatch'], [data-part='swatch'][data-series='closed']) { color: CanvasText; }
+}

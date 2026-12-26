@@ -114,3 +114,8 @@
 @media (max-width: 760px) {
   .dodd-rail { display: none; }
 }
+
+/* Forced colours take every ground away: the place is filled as a chosen option is, and the focus stays a ring. */
+@media (forced-colors: active) {
+  .dodd-rail [data-part='entry'][aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -640,6 +641,30 @@ flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async 
   assert.equal(read(FILE).match(/some-day/g).length, 1);
 });
 
+// A phone held sideways has room for a field and the bar: it says there that something isn't saved, and Save is in reach.
+flow("task-settings.sideways", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    await names(page, "Status").first().click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const { share } = await focusSeen(page);
+    assert.ok(share > 0.95, `${width}x${height}: ${Math.round(share * 100)}% of the field is seen`);
+    for (const part of [form(page).getByText(/^Unsaved: /).first(), button(page, "Save changes")]) {
+      assert.ok(await part.evaluate((e) => { const box = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2)); }), `${width}x${height}: "${await part.innerText()}" is seen`);
+    }
+  }
+  // Made lower and higher with the form open: messages follow the bar, which has no room of its own below 300px.
+  const room = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom"));
+  assert.notEqual(await room(), "");
+  await page.setViewportSize({ width: 568, height: 260 });
+  await eventually(async () => assert.equal(await room(), ""));
+  await page.setViewportSize({ width: 568, height: 320 });
+  await eventually(async () => assert.notEqual(await room(), ""));
+});
+
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   const other = "---\nid: T-0301\ntitle: Another one\nstatus: review\nowner: me\n---\n";
@@ -665,4 +690,72 @@ flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ p
   await page.goto("about:blank");
   await page.goto(url("#ts-projects"));
   await page.waitForURL("**/projects");
+});
+
+// At 400 % the Save bar and the phone's tab bar filled the window: the bar stands at the end of the form there, and what has the focus is seen.
+flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    fresh();
+    await page.setViewportSize(size);
+    await page.goto(url());
+    const name = names(page, "Status").first();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    await seen("typing");
+    for (const key of ["Tab", "Shift+Tab"]) for (let i = 0; i < 8; i++) {
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement.matches("input, button"))) await seen(key);
+    }
+    // Refused, then typed on, then saved: Save is reached by key and the focus comes back to the field.
+    await names(page, "Status").first().fill("");
+    await save(page);
+    await form(page).getByText(/^Could not save/).waitFor();
+    await names(page, "Status").first().focus();
+    await page.keyboard.type("Next");
+    await seen("after an error");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.keyboard.press("Enter");
+    await saved(/label: Next/);
+    await eventually(async () => assert.equal(await focused(page), "Status name"));
+    await seen("after Save");
+    // A message has the room that the bar no longer takes.
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "");
+  }
+});
+
+// Tab went on to controls under the Save bar, which then had the focus and could not be seen: the box that scrolls keeps the bar's room free.
+flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  const inBar = () => page.evaluate(() => Boolean(document.activeElement.closest(".dodd-save-bar")));
+  for (const [width, height] of [[390, 844], [640, 400], [844, 390], [1280, 800]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    const first = names(page, "Status").first();
+    await first.click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const walk = async (key, end) => {
+      for (let stops = 1; ; stops++) {
+        await page.keyboard.press(key);
+        if (await end()) return stops;
+        assert.ok(stops < 100, `${width}x${height}: ${key} comes to an end`);
+        if (!(await inBar())) await eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key} ${stops}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+      }
+    };
+    assert.ok(await walk("Tab", inBar) > 20);
+    await walk("Shift+Tab", () => first.evaluate((e) => e === document.activeElement));
+    // A click on a field that ends right over the bar, and a letter in it, leave the page where it is.
+    const scroller = await page.evaluateHandle(() => { let e = document.querySelector(".dodd-draft-bar"); while (!/auto|scroll/.test(getComputedStyle(e).overflowY) || e.scrollHeight <= e.clientHeight) e = e.parentElement; return e; });
+    const name = names(page, "Priority").first();
+    await name.evaluate((e, box) => { box.scrollTop += e.getBoundingClientRect().bottom + 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top; }, scroller);
+    const [was, box] = [await scroller.evaluate((e) => e.scrollTop), await name.boundingBox()];
+    await page.mouse.click(box.x + 20, box.y + 10);
+    await page.keyboard.type("y");
+    assert.equal(await name.evaluate((e) => e === document.activeElement), true);
+    assert.ok(Math.abs(await scroller.evaluate((e) => e.scrollTop) - was) < 1, `${width}x${height}: a click moves nothing`);
+  }
 });

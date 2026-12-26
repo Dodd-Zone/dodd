@@ -1,4 +1,4 @@
-// What the device around a page does, for the browser tests of @dodd/ui: its Back button and its text size.
+// What the device around a page does, for the browser tests: its Back button, its text size, its contrast theme and a very low window.
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 
 /** From now on an Escape is the browser's own close request, as Back is on Android: no code of the page sees the key. `page.goBack` is not that. */
@@ -6,3 +6,23 @@ export const escapeIsBack = (page) => page.evaluate(() => addEventListener("keyd
 
 /** The type of the page at twice its size, as with a browser's text-only zoom: for `page.addStyleTag`. */
 export const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => /^--dodd-type-.*-(size|line)$/.test(name)).map(([name, value]) => `${name}: ${parseFloat(value) * 2}px;`).join(" ")} }`;
+
+/** A wide window at 400 % and at 300 % (WCAG 1.4.10 asks for the first). */
+export const LOW = [[320, 200], [320, 256], [427, 267]].map(([width, height]) => ({ width, height }));
+
+/** How much of what has the focus can be seen: 1 is all of it. Read down its left side, a point per pixel. */
+export const focusSeen = (page) => page.evaluate(() => {
+  const at = document.activeElement, box = at.getBoundingClientRect();
+  const rows = Array.from({ length: Math.floor(box.height) }, (_, i) => document.elementFromPoint(box.left + Math.min(20, box.width / 2), box.top + i + 0.5));
+  return { share: rows.filter((e) => e && at.contains(e)).length / rows.length, name: at.getAttribute("aria-label") ?? at.innerText ?? at.tagName };
+});
+
+/** Under forced colours: the system's colours as the page computes them, and how the first element of `locator` is drawn. */
+export const systemColours = (page) => page.evaluate(() => Object.fromEntries(["Canvas", "CanvasText", "Highlight", "HighlightText"].map((name) => {
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+  return [name, color];
+})));
+export const drawn = (locator) => locator.first().evaluate((e) => { const { color, backgroundColor, borderBottomColor, outlineStyle } = getComputedStyle(e); return { color, backgroundColor, borderBottomColor, outlineStyle }; });

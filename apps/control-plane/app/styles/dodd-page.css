@@ -108,6 +108,11 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   white-space: nowrap;
 }
 .dodd-view-tabs > [aria-current] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+/* Forced colours paint a transparent line, too. */
+@media (forced-colors: active) {
+  .dodd-view-tabs > a { border-bottom-color: Canvas; }
+  .dodd-view-tabs > [aria-current] { border-bottom-color: Highlight; }
+}
 @media (hover: hover) { .dodd-view-tabs > a:hover { color: var(--dodd-color-text); } }
 /* Where the search gives way they stand closer, too. */
 @container (max-width: 1140px) { .dodd-view-tabs { gap: var(--dodd-space-sm); margin-inline: 0; } }
