@@ -380,6 +380,31 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["closed", "closed"]);
   }, { view: "phone" });
 
+  check("a cross that got the focus with the sheet shows its tip, but Escape is the sheet's; once Tab leads to the cross it is the tip's", async ({ page, ex, events }) => {
+    const example = ex("sheet", "in-a-clickable-row");
+    const sheet = example.getByRole("dialog", { name: "Capture" });
+    const tip = sheet.locator(".dodd-tip");
+    const open = async () => {
+      await example.getByRole("button", { name: "Capture" }).focus();
+      await keys(page, "Enter");
+      await tip.waitFor();
+    };
+    await open();
+    await keys(page, "Escape");
+    assert.deepEqual([await sheet.count(), await events()], [0, ["closed"]]);
+    await open();
+    await sheet.evaluate((e) => e.querySelector("[data-part='body']").append(document.createElement("button")));
+    await keys(page, "Tab");
+    await tip.waitFor({ state: "hidden" });
+    await keys(page, "Shift+Tab");
+    await tip.waitFor();
+    await keys(page, "Escape");
+    await tip.waitFor({ state: "hidden" });
+    assert.equal(await sheet.count(), 1);
+    await keys(page, "Escape");
+    assert.deepEqual([await sheet.count(), await events()], [0, ["closed", "closed"]]);
+  });
+
   check("a host that keeps its list open is asked once for each Back or press", async ({ page, ex, events }) => {
     await standStill(page);
     await escapeIsBack(page);

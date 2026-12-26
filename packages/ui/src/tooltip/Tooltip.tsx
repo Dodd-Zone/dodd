@@ -16,6 +16,8 @@ const markLive = (node: HTMLElement | null) => node?.setAttribute('data-js', '')
 export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 'hide' | 'toggle' } = {}) {
   const tip = useRef<HTMLSpanElement>(null);
   const stop = useRef<(() => void) | null>(null);
+  /** Somebody went to the control. When a dialog opens with its focus there, nobody did, and the next Escape is the dialog's. */
+  const asked = useRef(false);
   const hide = useCallback(() => {
     stop.current?.();
     stop.current = null;
@@ -30,10 +32,11 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     const unplace = showAt(popup, control, placement);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      hide();
+      if (!asked.current) return;
       // This Escape was for the tip: a menu, panel or dialog around it stays open.
       e.preventDefault();
       e.stopPropagation();
-      hide();
     };
     const onPress = (e: Event) => {
       if (!popup.parentElement?.contains(e.target as Node)) hide();
@@ -58,19 +61,28 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
   const root = {
     ref: markLive,
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
-      if (e.pointerType !== 'touch') show();
+      if (e.pointerType === 'touch') return;
+      asked.current = true;
+      show();
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
       // A finger leaves at the end of every tap, just before its click.
       if (e.pointerType !== 'touch' && !e.currentTarget.querySelector(':focus-visible')) hide();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
-      if (e.target.matches(':focus-visible')) show();
+      if (!e.target.matches(':focus-visible')) return;
+      const dialog = e.currentTarget.closest('dialog');
+      asked.current = (asked.current && stop.current !== null) || !dialog || dialog.contains(e.relatedTarget);
+      show();
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.matches(':hover')) hide();
     },
-    onClickCapture: () => (press === 'toggle' && !stop.current ? show() : hide()),
+    onClickCapture: () => {
+      asked.current = true;
+      if (press === 'toggle' && !stop.current) show();
+      else hide();
+    },
   };
   return { root, tip };
 }
