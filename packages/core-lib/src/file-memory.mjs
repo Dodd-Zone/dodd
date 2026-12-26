@@ -38,7 +38,7 @@ function forgetAfterClockStepBack() {
 /**
  * A reader for the files of one folder. `make(file)` reads a file and says what to keep of it; what it throws is thrown
  * on, and never kept. The caller gets the kept value itself and must not change it. `done()` forgets the files that were
- * not asked for since the reader was made: they are gone, or no longer wanted.
+ * not asked for since the reader was made: they are gone, or no longer wanted. So are the folders that are gone, when a new one comes.
  */
 export function folderMemory(kind, folder) {
   forgetAfterClockStepBack();
@@ -60,6 +60,10 @@ export function folderMemory(kind, folder) {
       if (now && readAt - now.changed >= SETTLED_MS) kept.set(file, { stamp: now.stamp, value });
       return value;
     },
-    done: () => void ofKind.set(folder, kept),
+    done() {
+      if (!ofKind.has(folder)) for (const other of ofKind.keys()) if (!fs.existsSync(other)) ofKind.delete(other);
+      if (kept.size) ofKind.set(folder, kept);
+      else ofKind.delete(folder);
+    },
   };
 }

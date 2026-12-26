@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { MACHINE_FILE } from "@dodd/core-lib/project-identity";
 import { createProjectContextService } from "@dodd/project-context";
 import { writeContext } from "../e2e/fixtures/project-context.mjs";
 import { writeProjects } from "../e2e/fixtures/projects.mjs";
@@ -15,7 +16,7 @@ import { keepUpdates, keptUpdates } from "../lib/data/kept-updates";
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-kept-updates-")));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 2_200));
 const list = (open: boolean) => createProjectContextService({ workspaceRoot: root }).listAllUpdates({ limit: 500, open });
-const keep = () => keepUpdates(root, "test", list(false), Date.now());
+const keep = () => { const startedAt = Date.now(); return keepUpdates(root, "test", list(false), startedAt); };
 let passed = 0;
 const ok = (name: string) => { passed += 1; console.log(`  ok  ${name}`); };
 
@@ -51,8 +52,28 @@ async function main() {
     await drops("the source of an update is gone", () => fs.rmSync(source));
     assert.notEqual(list(false).updates.find((u) => u.id === waits.id)!.status, "proposed");
     await drops("the source came back", () => fs.writeFileSync(source, text));
+    await settle();
+    const before = list(false);
+    fs.rmSync(source);
+    keepUpdates(root, "test", before, Date.now());
+    assert.equal(keptUpdates(root, "test"), undefined);
+    fs.writeFileSync(source, text);
+    ok("a list whose source went away while it was made is not kept");
+    // A session's summary has its project from the README over it.
+    const over = path.join(root, "content", "research", "kept"), summary = path.join(over, "sessions", "2026-12-01-first", "summary.md");
+    fs.mkdirSync(path.dirname(summary), { recursive: true });
+    fs.writeFileSync(summary, "# First\n");
+    fs.writeFileSync(path.join(over, "README.md"), "---\nproject: ATLAS\n---\n# Kept\n");
+    await settle();
+    keepUpdates(root, "test", { ...before, updates: before.updates.map((u) => (u.id === waits.id ? { ...u, paths: ["research/kept/sessions/2026-12-01-first/summary.md"] } : u)) }, Date.now());
+    assert.ok(keptUpdates(root, "test"));
+    fs.writeFileSync(path.join(over, "README.md"), "---\nproject: BEACON\n---\n# Kept\n");
+    assert.equal(keptUpdates(root, "test"), undefined);
+    ok("not used any more: the README that gives a session its project changed");
     await drops("a project file changed", () => fs.appendFileSync(path.join(root, "content", "projects", "atlas", "project.yaml"), "\n# a remark\n"));
-    await drops("the list of sources changed", () => fs.appendFileSync(path.join(root, "project-context.yaml"), "\n# a remark\n"));
+    for (const file of ["project-context.yaml", "dodd.config.yaml", MACHINE_FILE, "content/tasks/settings.yaml"]) {
+      await drops(`${file} changed`, () => fs.appendFileSync(path.join(root, file), "\n# a remark\n"));
+    }
     await drops("the owner asked for changes", () => void createProjectContextService({ workspaceRoot: root }).askUpdateChanges({ project: waits.project, proposalId: waits.id, expected: waits.review!.digest, note: "Shorter, please." }));
     await drops("the update was declined", () => void createProjectContextService({ workspaceRoot: root }).declineUpdate({ project: waits.project, proposalId: waits.id, expected: waits.review!.digest }));
 

@@ -926,6 +926,8 @@ phases:
     let sessions = 0;
     mkdirSync(join(stateDir, "presence"), { recursive: true });
     writeFileSync(join(stateDir, "presence", "session-one.json"), JSON.stringify({ session: "session-one", lastSeen: new Date().toISOString(), lastEvent: "tool" }));
+    const later = new Date("2030-01-01T00:00:00Z");
+    fs.utimesSync(join(stateDir, "presence", "session-one.json"), later, later); // a file as new as that is never kept, however long this takes
     (fs as { readFileSync: unknown }).readFileSync = (file: unknown, ...rest: unknown[]) => { if (String(file).endsWith("session-one.json")) sessions += 1; return (realRead as (...a: unknown[]) => unknown)(file, ...rest); };
     syncBuiltinESMExports();
     try {

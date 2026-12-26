@@ -18,7 +18,7 @@ import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, the time of the reading it was written beside, and whether its answer was lost. */
+/** A comment on its way: from which tab and since when, the time after which it was written, and whether its answer was lost. */
 const NONE = { text: "", tab: "", since: 0, seen: "", lost: false };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
@@ -82,7 +82,9 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     if (!words) return field.current?.focus();
     const since = Date.now();
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since, seen: asOf, lost: false });
+    // After every comment that is known by now: one with the same words, sent just before, is not this one.
+    const seen = [...(comments ?? []), ...fresh].reduce((last, c) => (c.author.kind === "me" && c.at >= last ? new Date(Date.parse(c.at) + 1).toISOString() : last), asOf);
+    setOut({ text: words, tab: tabId(), since, seen, lost: false });
     setText("");
     setBack(false);
     let refused = false;

@@ -59,6 +59,16 @@ try {
   check("after the clock was set back nothing kept is used", ask(file).made === 1);
   Date.now = realNow;
 
+  // A folder of its own for each roadmap: one that is deleted or renamed leaves nothing behind.
+  const folders = ["one", "two", "three"].map((name) => path.join(dir, name)), held = () => [...globalThis[Symbol.for("dodd.file-memory")].kinds.get("folders").keys()];
+  const visit = (folder) => { const known = folderMemory("folders", folder); for (const name of fs.readdirSync(folder)) known.read(path.join(folder, name), (f) => fs.readFileSync(f, "utf8")); known.done(); };
+  for (const folder of folders) { fs.mkdirSync(folder); if (folder !== folders[2]) fs.writeFileSync(path.join(folder, "a.yaml"), "a"); }
+  settle();
+  folders.slice(0, 2).forEach(visit);
+  fs.rmSync(folders[0], { recursive: true });
+  visit(folders[2]);
+  check("a folder that is gone is forgotten, and an empty one never kept", JSON.stringify(held()) === JSON.stringify([folders[1]]));
+
   // The presence feed is the one that is read most.
   const state = path.join(dir, "state"), record = path.join(state, "presence", "session-one.json");
   const put = (doing) => { fs.mkdirSync(path.dirname(record), { recursive: true }); fs.writeFileSync(record, JSON.stringify({ session: "session-one", lastSeen: new Date().toISOString(), lastEvent: "tool", note: { doing } })); };

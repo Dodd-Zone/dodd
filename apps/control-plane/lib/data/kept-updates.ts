@@ -21,14 +21,19 @@ const inFolder = (dir: string) => {
   }
 };
 
-/** Everything that decides what the list says: the records with their receipts and notes, what names the projects and their sources, and
- *  the sources of `value`. */
+const inContent = (root: string, file: string) => path.join(root, "content", file);
+/** A session's summary without a project of its own has that of the README beside its folder. */
+const readmeOver = (file: string) => { const [, over] = /^(.+)\/sessions\/[^/]+\/summary\.md$/.exec(file) ?? []; return over ? [`${over}/README.md`] : []; };
+
+/** What decides what the list says: the records with their receipts and notes, what names the projects and their sources, and the sources
+ *  of `value`. Not in it, because each is rare and nothing is decided from this list: old project names in the files of tasks, folders of
+ *  this computer named as evidence, and whether the workspace has just come to have too many files to look through. */
 function stampNow(root: string, value: Listed): { stamp: string; newest: number } {
   const updates = path.join(root, ".dodd", "knowledge-updates"), content = path.join(root, "content");
   const files = [
     updates, ...inFolder(updates), ...["project-context.yaml", "dodd.config.yaml", MACHINE_FILE].map((f) => path.join(root, f)),
     path.join(content, "tasks", "settings.yaml"), ...inFolder(path.join(content, "projects")).map((dir) => path.join(dir, "project.yaml")),
-    ...new Set(value.updates.flatMap((u) => u.paths).map((f) => path.join(content, f))),
+    ...new Set(value.updates.flatMap((u) => u.paths).flatMap((f) => [f, ...readmeOver(f)]).map((f) => inContent(root, f))),
   ];
   let newest = 0;
   const lines = files.map((file) => {
@@ -52,7 +57,9 @@ export function keptUpdates(root: string, kind: string): Listed | undefined {
 /** `startedAt`: when reading it began. What changed since then, or just before it, may be missing in it, so it isn't kept. */
 export function keepUpdates(root: string, kind: string, value: Listed, startedAt: number): Listed {
   const now = whole(value) ? stampNow(root, value) : undefined, key = `${kind} ${root}`;
-  if (now && now.newest < startedAt - SETTLED_MS) kept.set(key, { at: startedAt, stamp: now.stamp, value: structuredClone(value) });
+  // One that can be decided was read with its sources. If one of them is gone by now, the list is from before that.
+  const lost = value.updates.some((u) => u.review && u.paths.some((f) => !stampOf(inContent(root, f))));
+  if (now && !lost && now.newest < startedAt - SETTLED_MS) kept.set(key, { at: startedAt, stamp: now.stamp, value: structuredClone(value) });
   else kept.delete(key);
   return value;
 }
