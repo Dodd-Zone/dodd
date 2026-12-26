@@ -119,19 +119,22 @@ function braces(word) {
 }
 
 const ESCAPED = { n: "\n", t: "\t", r: "\r" };
-const QUOTED_RE = /\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'/g;
+// A `\'` outside quotes is a letter: `'a'\''b'` is one word.
+const QUOTED_RE = /\\'|\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'/g;
 const DUP_ALONE_RE = /^(?:\d|\*)?>{1,2}&$/;
 /** Stands before a quoted word that only looks like a redirect: in the place of the program it is the program's name (fromProgram). */
 const TEXT_MARK = "\0";
 const unmarked = (words) => words.map((w, i) => (w[0] === TEXT_MARK ? `${i ? "" : "./"}${w.slice(1)}` : w));
+/** The same with each of them as an argument. */
+const asArguments = (words) => words.map((w) => (w[0] === TEXT_MARK ? `./${w.slice(1)}` : w));
 const allWords = (text) => markedWords(text).map((w) => (w[0] === TEXT_MARK ? w.slice(1) : w));
 /** Every word of a text without its quotes, a redirect and its file as words of their own. A quoted `>&` is a text: it stands as `>&1`, which names no file and takes no word behind it. */
 function markedWords(text) {
-  const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
-  return [...spaced.matchAll(/(?:\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
+  const spaced = String(text).replace(/\\'|"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
+  return [...spaced.matchAll(/(?:\\'|\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
     const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
     if (!/["']/.test(word)) return braces(word);
-    const plain = (s) => s.replace(/\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
+    const plain = (s) => s.replace(/\\'|\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (all === "\\'" ? "'" : c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
     const whole = (s) => {
       const said = plain(s);
       if (!REDIRECT_RE.test(said) || REDIRECT_RE.test(s.replace(QUOTED_RE, "_"))) return said;
@@ -214,14 +217,14 @@ function withoutBefore(words) {
 
 /** The words of one simple command without their quotes, from its program on. */
 export const commandWords = (segment) => unmarked(fromProgram(markedWords(segment)));
-/** The same where `&` may stand between two commands: each with its words. */
-export function simpleCommands(segment) {
+/** The same where `&` may stand between two commands: each with its words. A quoted `>` behind the program can be an argument, or a redirect (`eval echo a '>' b`): with `both`, such a command is given in both readings. */
+export function simpleCommands(segment, both = false) {
   const out = [[]];
   for (const w of markedWords(segment)) {
     if (w === "&" && out.at(-1).length) out.push([]);
     else out.at(-1).push(w);
   }
-  return out.map((words) => unmarked(fromProgram(words))).filter((words) => words.length);
+  return out.map(fromProgram).filter((words) => words.length).flatMap((words) => (both && words.some((w, i) => i && w[0] === TEXT_MARK) ? [unmarked(words), asArguments(words)] : [unmarked(words)]));
 }
 
 // ---------------------------------------------------------------------------
@@ -915,7 +918,7 @@ export const AGED_RE = /^-(?:(?:a|c|m|B)?newer\w*|size|[amcB](?:time|min))$/;
 export function onlyTopFiles(args) {
   const value = (name) => args.flatMap((w, i) => (w === name ? [args[i + 1] ?? ""] : []));
   const [depth, type] = [value("-maxdepth"), value("-type")];
-  return depth.length === 1 && /^[01]$/.test(depth[0]) && type.length === 1 && type[0] === "f" && !args.some((w) => /^(?:!|-not|-o|-or|,|\\?[()])/.test(w));
+  return depth.length === 1 && /^[01]$/.test(depth[0]) && type.length === 1 && type[0] === "f" && !args.some((w) => /^(?:\\?!|-not|-o|-or|,|\\?[()])/.test(w));
 }
 /** What stands behind `>&` when it names no file. */
 const DUP_RE = /^(?:\d+-?|-)(?![\w./\\$~-])/;

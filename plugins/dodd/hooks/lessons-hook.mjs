@@ -827,6 +827,8 @@ function* writtenReasons(call, command, textOnly, filled) {
   // The folders the next step can be in: after `cd x &&` only x, after `cd x;` also the one before, because cd can fail.
   let folders = [cwd];
   let all = [cwd];
+  /** One of them isn't known. */
+  let lost = false;
   /** What a full path belongs to. */
   const kinds = (call[LOOKS].kinds ??= new Map());
   const kindOf = (full, gone) => {
@@ -884,7 +886,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       if (kind) return kind;
     }
     // In a folder that isn't known: `.dodd` itself, but not a copy of one that gets its place in another folder.
-    return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
+    return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
   const patched = patchedFiles(command);
@@ -898,7 +900,10 @@ function* writtenReasons(call, command, textOnly, filled) {
     const cutAtBar = i > 0 && text[end] === "|" && text[end + 1] !== "|";
     if (i > 0) end += /^(?:\|\||&&)/.test(text.slice(end, end + 2)) ? 2 : 1;
     end += step.length;
-    if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
+    if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) {
+      folders = all;
+      lost = false;
+    }
     if (ends[i - 1] !== "|") {
       piped = [];
       fewer = false;
@@ -907,10 +912,13 @@ function* writtenReasons(call, command, textOnly, filled) {
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
     // `a >| b c` is one command, which is cut at its bar: it is judged in one piece too.
-    const joined = cutAtBar && steps[i - 1].endsWith(">") ? simpleCommands(steps[i - 1] + step) : [];
+    const joined = cutAtBar && steps[i - 1].endsWith(">") ? simpleCommands(steps[i - 1] + step, true) : [];
     if (!joined.length && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
-    for (const [at, said] of [...joined, ...simpleCommands(step)].entries()) {
+    const commands = simpleCommands(step, true);
+    for (const [at, said] of [...joined, ...commands].entries()) {
+      // Behind `&`: the whole list before it, with its `cd`, runs in a shell of its own.
+      if (at > joined.length && folders !== all) folders = all.every((f) => folders.includes(f)) ? folders : [...new Set([...folders, ...all])];
       const words = behindFunction(said, functions);
       const program = programName(words[0]);
       if (CHANGES_FOLDER_RE.test(program)) {
@@ -921,8 +929,10 @@ function* writtenReasons(call, command, textOnly, filled) {
         if (at < joined.length) continue;
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
         const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
-        // Beside a pipe a shell of its own changes its folder, and the steps behind it stay where they were: both count.
-        folders = next.length && (ends[i] === "|" || ends[i - 1] === "|") ? [...new Set([...(folders.length ? folders : [cwd]), ...next])].slice(0, 20) : next;
+        // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
+        const beside = ends[i] === "|" || ends[i - 1] === "|" || commands.length > 1;
+        lost = beside && (lost || !folders.length || !next.length);
+        folders = beside ? [...new Set([...(folders.length ? folders : [cwd]).slice(0, 19), ...next])] : next;
         if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
         continue;
       }
