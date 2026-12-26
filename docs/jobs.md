@@ -127,7 +127,7 @@ started by hand with `next dev` says `owner`, `standby`, `disabled`, `refused` o
 ### Missed and failed runs
 
 - **Dodd was not running at the time:** the job runs once at the next start, however many times it was missed.
-- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. The brief names it from the first failure and says how many in a row.
+- **It failed:** it is not repeated while Dodd runs. The next start of Dodd tries it once more; after that it waits for its next time, or for **Run now**. A run that was refused because a value was missing started nothing and doesn't count: it is tried at each start. A job that takes longer than its interval can be tried again at more than one start. The brief names it from the first failure and says how many in a row.
 - **The computer slept, or a time was lost when clocks went forward:** the job's last time is made up within a minute. A time that the day doesn't have, such as 02:30 when clocks go from 02:00 to 03:00, is not run.
 - **The job was still running at its next time:** that time is left out.
 - **Dodd was stopped during a run:** the run is `interrupted` and is not repeated. If Dodd was killed on macOS or Linux, the job works on until the next start ends it.

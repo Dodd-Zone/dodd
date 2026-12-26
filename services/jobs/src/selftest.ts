@@ -535,6 +535,12 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   check("...and makes up a time that passed during a Run now, or after a killed run",
     start("by-hand", slot + 3 * 60_000) === "catchup" && start("killed", slot + 3 * 60_000) === "catchup");
 
+  over("slow-then-by-hand", -5, 2);
+  over("slow-then-by-hand", 2, 2.5, "manual", "exit 1");
+  check("...and leaves it out too when a Run now failed after the slow run", start("slow-then-by-hand", slot + 3 * 60_000) === "handled");
+  over("waited", 1, 2);
+  check("...but makes up one that passed before the run began", start("waited", slot + 3 * 60_000) === "catchup");
+
   sstore.close();
   rmSync(sdir, { recursive: true, force: true });
 }

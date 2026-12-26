@@ -118,7 +118,8 @@ const waiting = new Map<string, string>();
  * whole safety argument for running it on a timer.
  *
  * planRuns says "catchup" whenever the period is not HANDLED, and handled means
- * a `success` or `skipped` run, or two failed ones (see store.isHandledForPeriod). That is right at
+ * a `success` or `skipped` run, or two failed ones (see store.isHandledForPeriod), or that it passed
+ * during the job's own successful scheduled run. That is right at
  * boot: an ordinary failed run should be retried once, on the next
  * start. It is badly wrong every minute — a job whose run failed would be
  * retried at once, forever, which for a runner: claude job is real
@@ -133,7 +134,7 @@ const waiting = new Map<string, string>();
  * and lets through the only case a sweep exists for: no row at all, because the
  * fire never happened. One exception: it passed while the job's own scheduled run
  * went on. A job slower than its interval would else run without a pause; its next
- * time comes anyway. (A killed run ends in the history only at the next start.)
+ * time comes anyway. A start leaves it out only after a successful run. (A killed run ends in the history only at the next start.)
  */
 export function sweepShouldFire(
   store: Pick<JobsService["store"], "isAttemptedForPeriod" | "getLastRun">,
