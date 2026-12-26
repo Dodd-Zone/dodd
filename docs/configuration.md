@@ -62,7 +62,7 @@ instance:
 | Key | Good to know |
 | --- | --- |
 | `display.pages` | Hides pages from the menu; their address still works. Missions always shows |
-| `jobs.<name>.enabled` | Goes before the `enabled` of the job's `config.yaml`. Better use System > Jobs: a hand edit can start a run for a time that just passed |
+| `jobs.<name>.enabled` | Wins over the `enabled` of the job's `config.yaml`. Better use System > Jobs: a hand edit can start a run for a time that just passed |
 | `jobs.<name>.cron` | Five fields. Write `timezone` with it, and the time you mean there; don't convert |
 | `jobs.<name>.timezone` | A place, `Asia/Dubai`, never an offset. A wrong name takes the job off the schedule |
 | `scheduler.paused` | Stops scheduled runs; **Run now** still works. What was paused is not run later |
@@ -130,7 +130,7 @@ Set them where the program starts: the shell or your user's environment for the 
 | `DODD_ALLOW_REMOTE_WRITES=1` | off | **Turns off the check of writes.** Only for a network you trust |
 | `DODD_CSP`, `DODD_CSP_EXTRA` | `report-only` | `enforce` or `off`; more sources of scripts |
 | `DODD_GH_ACCOUNTS` | none | Which `gh` account for which owner: `dodd-zone=me-personal` |
-| `DODD_ACTOR` | by the tool | The name on activity; the shared tool server goes by the tool |
+| `DODD_ACTOR` | by the tool | The name on activity. The shared tool server ignores it and uses the calling program's name |
 | `DODD_DASHBOARD_URL` | `http://127.0.0.1:38472` | Where a tool server that you start yourself reads the brief |
 | `DODD_PERF=1`, `LOG_LEVEL` | off, `info` | Times of loads; `debug`, `info`, `warn`, `error` |
 

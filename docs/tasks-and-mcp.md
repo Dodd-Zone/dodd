@@ -48,7 +48,7 @@ What was checked, where, and what is still open.
 | `estimate`, `jira`, `waiting_on`, `source` | short texts; leaving the status `waiting` clears `waiting_on` |
 | `sessions`, `links`, `refs` | up to 500, 50 and 50; `refs` are paths on this PC |
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
-| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named, except in the `task` field of `session_log_write` and the roadmap tools: `id` only. |
+| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named, except in the `task` field of `session_log_write`, `presence_set` and the roadmap tools: give the `id` there. |
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
   wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
@@ -112,8 +112,8 @@ jobs, in total and per project. Each number has `now`, `yesterday` and `days` (1
 
 ## The brain dump (inbox)
 
-A note is `content/inbox/<YYYY-MM-DD>-<slug>.md`, at most 20,000 characters. When the first colon of the first line is followed by a space, up to 80 characters
-before it become its name ("test file: call Ann"), else the first line does.
+A note is `content/inbox/<YYYY-MM-DD>-<slug>.md`, at most 20,000 characters. A first line like "test file: call Ann" names it
+"test file": at most 80 characters, then a colon and a space. Otherwise the first line is the name.
 
 - **Triage** turns a note into tasks and moves it to `content/inbox/triaged/<YYYY-MM>/`. Doing it twice makes no second task. In a session, use `dodd:triage`.
 - **Archive** moves it without tasks. **Move back to the Inbox** undoes that.
@@ -133,7 +133,7 @@ For a question that can wait for you: `.dodd/decisions/Q-*.json`, with 3 to 500 
 - An answer that a page gives is bound to the question as it was shown. If something changed since, it answers 409 and saves nothing.
 - Each answer is kept as a numbered file, `.dodd/decisions/<Q>.revs/<N>`, that is never changed; the highest number counts. Back up the whole
   `decisions/` folder and don't delete its side files.
-- `POST /api/decisions/:id/answer` and `/withdraw` take `expected` and `request_id` together, and with them `shown`.
+- `POST /api/decisions/:id/answer` and `/withdraw` take `expected` and `request_id`, always both. `shown` is optional and needs these two.
   The same request sent again saves nothing new. 503 with `retry: true` means: send the same request again.
 - `decision_get`, `decision_list` and `task_get` finish a delivery that was cut short.
 - An answered or withdrawn question of a job or session also leaves a short record in `content/outcomes/decision/`

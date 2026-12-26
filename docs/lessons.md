@@ -1,7 +1,7 @@
 # Lessons
 
 A lesson is one thing that sessions should know: a tool's quirk, the usual cause of a fault, a way you want things done. Dodd shows it to Claude Code,
-Codex and Antigravity at the moment it fits (Antigravity: no tool lessons, only guards). You decide what becomes one.
+Codex and Antigravity at the moment it fits (Antigravity: before tool calls only guards). You decide what becomes one.
 
 ```text
 session ──> its log ──> lessons-intake (daily, free) ──> Review: Accept · Merge · Reject
@@ -47,13 +47,12 @@ Set `superseded` (with `superseded_by`) or `retired` when it doesn't; don't dele
 | Trigger | The lesson is shown |
 | --- | --- |
 | `always` | At session start, as many as fit in 2500 characters, and again after the context was compacted |
-| `prompt` | When a whole word or phrase is in your message; the 5 best matches, in 1500 characters. Later matches don't move up |
+| `prompt` | When a whole word or phrase is in your message; the 5 best matches, in 1500 characters. The same words don't bring the others later |
 | `tools`, `input` | Before the matching call (800 characters). The agent reads it after that call, so it prevents the next mistake, not the first |
 | `guard` | Every time: `ask` lets you decide, `deny` stops the call |
 
-A lesson is shown once per session; a subagent gets its own copy. File edits are checked against guards only.
-Calls of `Bash`, `PowerShell`, `Grep`, `WebFetch` and MCP tools are checked; `Edit`, `Write` and `MultiEdit` for guards. A trigger on another tool, such as
-`Read`, never fires.
+A lesson is shown once per session; a subagent gets its own copy. Claude Code checks calls of `Bash`, `PowerShell`, `Grep`, `WebFetch` and MCP tools, and
+for guards also `Edit`, `Write` and `MultiEdit`. A trigger on another tool, such as `Read`, never fires.
 
 ### Source citations
 
@@ -107,7 +106,7 @@ They run in the workspace, and in every other project after an [attach](attach.m
 It keeps agents from changing checkouts that nobody should edit: the installed core and packs, the `protected` folders of your
 [project profiles](worktrees.md), and `DODD_PROTECTED_PATHS`.
 
-- **Stopped there:** everything that changes the checkout, such as `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash` and `clean`.
+- **Stopped there:** `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash` and `clean`, among others.
   Reading and `fetch` are free.
 - **A base clone** may also go to `main` and `pull --ff-only`.
 - **Finished branches** in a base clone can be deleted when `origin`'s default branch contains them. The deletion stands alone in its call, with the full
