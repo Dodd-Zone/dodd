@@ -120,9 +120,13 @@ function braces(word) {
 
 const ESCAPED = { n: "\n", t: "\t", r: "\r" };
 const QUOTED_RE = /\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'/g;
-const DUP_START_RE = /^(?:\d|\*)?>{1,2}&/;
+const DUP_ALONE_RE = /^(?:\d|\*)?>{1,2}&$/;
+/** Stands before a quoted word that only looks like a redirect: in the place of the program it is the program's name (fromProgram). */
+const TEXT_MARK = "\0";
+const unmarked = (words) => words.map((w, i) => (w[0] === TEXT_MARK ? `${i ? "" : "./"}${w.slice(1)}` : w));
+const allWords = (text) => markedWords(text).map((w) => (w[0] === TEXT_MARK ? w.slice(1) : w));
 /** Every word of a text without its quotes, a redirect and its file as words of their own. A quoted `>&` is a text: it stands as `>&1`, which names no file and takes no word behind it. */
-function allWords(text) {
+function markedWords(text) {
   const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
   return [...spaced.matchAll(/(?:\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
     const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
@@ -130,7 +134,8 @@ function allWords(text) {
     const plain = (s) => s.replace(/\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
     const whole = (s) => {
       const said = plain(s);
-      return DUP_START_RE.test(said) && !DUP_START_RE.test(s.replace(QUOTED_RE, "_")) ? ">&1" : said;
+      if (!REDIRECT_RE.test(said) || REDIRECT_RE.test(s.replace(QUOTED_RE, "_"))) return said;
+      return TEXT_MARK + (DUP_ALONE_RE.test(said) ? ">&1" : said);
     };
     // Braces count only outside quotes: `"a b"/{c,d}`.
     return /\{[^{}"'\s]*,[^{}"'\s]*\}/.test(word) ? braces(word).map(whole) : [whole(word)];
@@ -208,15 +213,15 @@ function withoutBefore(words) {
 }
 
 /** The words of one simple command without their quotes, from its program on. */
-export const commandWords = (segment) => fromProgram(allWords(segment));
+export const commandWords = (segment) => unmarked(fromProgram(markedWords(segment)));
 /** The same where `&` may stand between two commands: each with its words. */
 export function simpleCommands(segment) {
   const out = [[]];
-  for (const w of allWords(segment)) {
+  for (const w of markedWords(segment)) {
     if (w === "&" && out.at(-1).length) out.push([]);
     else out.at(-1).push(w);
   }
-  return out.map(fromProgram).filter((words) => words.length);
+  return out.map((words) => unmarked(fromProgram(words))).filter((words) => words.length);
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +374,7 @@ export function withoutDocs(text, powershell = false) {
   let at = 0;
   for (const [from, to] of cuts.sort((a, b) => a[0] - b[0])) {
     if (from < at) continue;
-    quoted += text.slice(at, from) + text.slice(from, to).replace(/^([ \t]*)>(?=[ \t])/gm, "$1:");
+    quoted += text.slice(at, from) + text.slice(from, to).replace(/^([ \t]*)(>+)/gm, (all, before, marks) => before + ":".repeat(marks.length));
     at = to;
   }
   return without(quoted + text.slice(at), docs);
@@ -904,6 +909,14 @@ const WRITE = new Set(["tee", "touch", "truncate", "set-content", "add-content",
 /** The programs whose written paths writtenWords knows, so that nothing else has to be said about them. */
 const KNOWN = new Set([...REMOVE, ...MOVE, ...COPY, ...WRITE, "mklink", "mkdir", "md", "find", "tar", "bsdtar", "zip", "unzip", "expand-archive", "patch", "dd"]);
 
+/** The tests of `find` for an age or a size. */
+export const AGED_RE = /^-(?:(?:a|c|m|B)?newer\w*|size|[amcB](?:time|min))$/;
+/** Does this `find` list only the files that stand in the folder itself? Not where one of its tests is turned round or only one of several. */
+export function onlyTopFiles(args) {
+  const value = (name) => args.flatMap((w, i) => (w === name ? [args[i + 1] ?? ""] : []));
+  const [depth, type] = [value("-maxdepth"), value("-type")];
+  return depth.length === 1 && /^[01]$/.test(depth[0]) && type.length === 1 && type[0] === "f" && !args.some((w) => /^(?:!|-not|-o|-or|,|\\?[()])/.test(w));
+}
 /** What stands behind `>&` when it names no file. */
 const DUP_RE = /^(?:\d+-?|-)(?![\w./\\$~-])/;
 /** The arguments of a simple command, and the files its redirects write. */
@@ -998,9 +1011,7 @@ export function writtenWords(words) {
         // A path says which files are meant. An age or a size doesn't, so any file there can be one.
         const says = has(/^-(?:i?(?:path|wholename|regex)|empty)$/);
         // Only the files that stand in the folder itself, not what its folders hold.
-        const top = /^[01]$/.test(after(/^-maxdepth$/)) && after(/^-type$/) === "f";
-        const aged = has(/^-(?:(?:a|c|m|B)?newer\w*|size|[amcB](?:time|min))$/);
-        add(says ? "write" : top || (has(/^-maxdepth$/) && !aged) ? "top" : "gone", from.length ? from : ["."]);
+        add(says ? "write" : onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w))) ? "top" : "gone", from.length ? from : ["."]);
       }
     }
   } else if (program === "tar" || program === "bsdtar") {

@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { argumentsOf, behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { AGED_RE, argumentsOf, behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -775,6 +775,8 @@ const isLink = (p) => {
 };
 /** Does a path end in the state folder? */
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
+/** The files of a harness's settings folder that can switch the hooks off. */
+const SETTINGS_FILES = ["settings.json", "settings.local.json", "hooks.json", "config.toml"];
 /** A longer path to the folder a step runs in counts as one that isn't known. */
 const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
@@ -794,7 +796,7 @@ const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryNam
 function listedWords(program, words) {
   const has = (re) => words.some((w) => re.test(w));
   const named = words.slice(1).filter((w) => !/^-/.test(w));
-  const top = program === "find" ? /^[01]$/.test(words[words.indexOf("-maxdepth") + 1] ?? "") && has(/^-maxdepth$/) && words[words.indexOf("-type") + 1] === "f"
+  const top = program === "find" ? has(AGED_RE) && onlyTopFiles(words)
     : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
   return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
 }
@@ -873,6 +875,10 @@ function* writtenReasons(call, command, textOnly, filled) {
         continue;
       }
       const target = look(full);
+      if (how === "top") {
+        const held = SETTINGS_FILES.map((name) => kindOf(path.join(full, name), false)).find(Boolean);
+        if (held) return held;
+      }
       if ((how === "gone" && within(live, target)) || ((how === "over" || how === "top") && target === live)) return "folder";
       const kind = kindOf(full, how === "gone");
       if (kind) return kind;
@@ -886,7 +892,12 @@ function* writtenReasons(call, command, textOnly, filled) {
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   let fewer = false;
+  let end = 0;
   for (const [i, step] of steps.entries()) {
+    // The sign that cut the step before, also where the quotes aren't balanced and `ends` says nothing.
+    const cutAtBar = i > 0 && text[end] === "|" && text[end + 1] !== "|";
+    if (i > 0) end += /^(?:\|\||&&)/.test(text.slice(end, end + 2)) ? 2 : 1;
+    end += step.length;
     if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
     if (ends[i - 1] !== "|") {
       piped = [];
@@ -896,7 +907,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
     // `a >| b c` is one command, which is cut at its bar: it is judged in one piece too.
-    const joined = i > 0 && steps[i - 1].endsWith(">") && (ends[i - 1] ?? "|") === "|" ? simpleCommands(steps[i - 1] + step) : [];
+    const joined = cutAtBar && steps[i - 1].endsWith(">") ? simpleCommands(steps[i - 1] + step) : [];
     if (!joined.length && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
     for (const [at, said] of [...joined, ...simpleCommands(step)].entries()) {
@@ -910,7 +921,8 @@ function* writtenReasons(call, command, textOnly, filled) {
         if (at < joined.length) continue;
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
         const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
-        folders = next;
+        // Beside a pipe a shell of its own changes its folder, and the steps behind it stay where they were: both count.
+        folders = next.length && (ends[i] === "|" || ends[i - 1] === "|") ? [...new Set([...(folders.length ? folders : [cwd]), ...next])].slice(0, 20) : next;
         if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
         continue;
       }

@@ -355,6 +355,11 @@ try {
   const manyPlan = plan();
   git(repos.p.link, 'config', '--unset', 'status.showUntrackedFiles');
   fs.rmSync(path.join(repos.p.link, 'modules', 'pm', 'jobs'), { recursive: true });
+  const index = path.resolve(repos.p.link, git(repos.p.link, 'rev-parse', '--git-path', 'index'));
+  const goodIndex = fs.readFileSync(index);
+  fs.writeFileSync(index, 'damaged');
+  const damagedPlan = plan();
+  fs.writeFileSync(index, goodIndex);
   fs.writeFileSync(path.join(repos.p.link, namedFile), 'note\n');
   // Checked out with CRLF by an earlier version, and Git no longer converts: every file looks changed, none is.
   fs.writeFileSync(ownFile, released.toString().replaceAll('\n', '\r\n'));
@@ -365,6 +370,7 @@ try {
   check('the plan names a file that was added to a pack, in a new folder too, when no file of the pack was changed',
     addedPlan.warnings?.length === 1 && addedPlan.warnings[0].startsWith(`you changed or added files in pack p (${added}): they are not in 0.5.0. Copy them out of `) && addedPlan.blockers.length === 0, JSON.stringify(addedPlan.warnings));
   check('... also when thousands of files were added, or a Git setting hides them', manyPlan.warnings?.length === 1 && manyPlan.warnings[0].includes(' and 5996 more): they are not in 0.5.0.'), JSON.stringify(manyPlan.warnings ?? manyPlan).slice(0, 600));
+  check('... and a pack that Git cannot read is named in plain words, the plan still comes', damagedPlan.warnings?.length === 1 && damagedPlan.warnings[0].startsWith("Git can't read pack p, so files you changed or added there are not listed. Look in "), JSON.stringify(damagedPlan).slice(0, 600));
   check('the plan names the changed files of a pack as they are called and says to copy them out, and says nothing when none is changed',
     ownPlan.warnings?.some((w) => w.startsWith(`you changed or added files in pack p (modules/pm/dodd.module.yaml, ${namedFile}): they are not in 0.5.0. Copy them out of `) && w.endsWith('p@0.4.0: a later update removes that folder')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
   const cfgFile = path.join(ws, 'dodd.config.yaml');
