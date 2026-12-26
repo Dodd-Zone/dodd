@@ -1,6 +1,5 @@
 /* Count badge: the only filled count, for things that need the owner. Needs tokens.css.
-   Knobs: --count-badge-padding. Parts: value, name (for assistive technology).
-   The transparent border shows the badge's edge under forced colours. */
+   Knobs: --count-badge-padding. Parts: value, name (for assistive technology). */
 .dodd-count-badge {
   position: relative;
   display: inline-flex;
