@@ -1,4 +1,4 @@
-// The list of the knowledge updates, kept until a file it came from changes and at most 30 seconds. Making it opens each record, its receipt
+// The list of the knowledge updates, kept until a file it came from changes and at most ten minutes. Making it opens each record, its receipt
 // and its source several times, about a second with some dozens of them, and Review and the shared counter ask for it at every visit.
 // Only a whole list is kept: with a record or a source that couldn't be read it is made again, because a right to read can come back
 // without a new date. Deciding on an update doesn't use this: the service reads everything again then.
@@ -10,7 +10,7 @@ import { MACHINE_FILE } from "@dodd/core-lib/project-identity";
 import type { ProjectContextService } from "@dodd/project-context";
 
 type Listed = ReturnType<ProjectContextService["listAllUpdates"]>;
-const MAX_AGE_MS = 30_000;
+const MAX_AGE_MS = 10 * 60_000;
 const kept = new Map<string, { at: number; stamp: string; value: Listed }>();
 
 const inFolder = (dir: string) => {

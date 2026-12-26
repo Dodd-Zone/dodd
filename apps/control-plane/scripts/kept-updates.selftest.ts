@@ -67,9 +67,9 @@ async function main() {
     await settle();
     keep();
     const now = Date.now;
-    Date.now = () => now() + 31_000;
+    Date.now = () => now() + 601_000;
     try { assert.equal(keptUpdates(root, "test"), undefined); } finally { Date.now = now; }
-    ok("after 30 seconds it is made again, whatever the files say");
+    ok("after ten minutes it is made again, whatever the files say");
     console.log(`${passed} checks of the kept list passed`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
