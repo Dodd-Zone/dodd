@@ -168,6 +168,8 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 
 - **The folder:** `home` if given, else the folder that already records the session, else the mission linked to its task, else its parent
   session's, else the general mission. A write to a folder that has the file **replaces** it: read it first and carry over its content.
+  A task's link counts when it names the mission itself (`[[<name>]]`, `[[missions/<name>]]`, the same with `/README`), not a document
+  inside it; the first link that does wins.
 - **It refuses** a text that holds a secret, that leaves out a session named in the file there, that doesn't pass its schema, or that is over 64 KB.
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.

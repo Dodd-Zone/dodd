@@ -1313,6 +1313,17 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
   fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
   check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
+  const linked = (...links) => {
+    fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), `---\nid: T-0001\nlinks:\n${links.map((l) => `  - "${l}"\n`).join("")}---\n`);
+    return resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home;
+  };
+  for (const link of ["[[missions/remote]]", "missions/remote", "missions/remote/README.md"]) {
+    check(`session home: a task's link written as a path finds its mission: ${link}`, linked(link) === "missions/remote", linked(link));
+  }
+  check("session home: of several links the first that is a mission wins", linked("[[projects/work/remote]]", "[[missions/remote]]") === "missions/remote" && linked("[[missions/remote/evidence/costs]]") === "missions/general");
+  fs.writeFileSync(path.join(content, "missions", "remote", "README.md"), '---\naliases: ["a/b testing", "c#"]\n---\n');
+  fs.mkdirSync(path.join(content, "missions", "c"));
+  check("session home: an alias with a slash or a # still matches as written", linked("[[a/b testing]]") === "missions/remote" && linked("[[C#]]") === "missions/remote");
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
