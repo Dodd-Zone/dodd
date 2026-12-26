@@ -13,7 +13,7 @@
 // `trigger` (without --dry) and `start` spend real tokens — they are operator
 // actions, not test paths.
 
-import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
+import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, refusedByHand, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
 import { renderPrompt } from "./render.ts";
 import { withActivityActor } from "@dodd/tasks";
 import { resolveCapabilities } from "./capabilities.ts";
@@ -39,6 +39,12 @@ function noJob(svc: JobsService, name: string): string {
   if (held.length) return `unknown job: ${name}. Packs that are not loaded: ${held.map((e) => e.message).join(" | ")}`;
   const settings = workspaceConfigError(svc);
   return `unknown job: ${name}${settings ? `. The jobs of packs are missing, because the settings can't be used. ${settings}` : ""}`;
+}
+
+/** The words in which System > Jobs says what is wrong in dodd.config.yaml. They never quote the file. */
+async function settingsProblem(problem: string): Promise<string> {
+  const words = await import(new URL("../../../apps/control-plane/lib/format/invalid-file.ts", import.meta.url).href);
+  return words.settingsProblem(problem);
 }
 
 async function main(): Promise<void> {
@@ -80,6 +86,12 @@ async function main(): Promise<void> {
       const name = rest.find((a) => !a.startsWith("--"));
       if (!name) {
         console.error("usage: jobs trigger <job> [--dry]");
+        process.exitCode = 2;
+        break;
+      }
+      const refused = refusedByHand(svc, name);
+      if (refused) {
+        console.error(`${name}: not run. ${refused.message}: ${await settingsProblem(refused.problem)}`);
         process.exitCode = 2;
         break;
       }

@@ -7,6 +7,7 @@ export {
   listJobsWithState,
   jobDetail,
   triggerJob,
+  SettingsUnusable,
   setJobEnabled,
   settlePassedFires,
   jobPackHeld,

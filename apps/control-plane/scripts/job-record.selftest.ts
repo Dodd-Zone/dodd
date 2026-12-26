@@ -3,6 +3,7 @@
 //   - its row and its panel say the same, and so do Run now and the switch, also after an edit that waits for a restart;
 //   - the last 20 runs, newest first, since when it is on and what an agent's last run took;
 //   - a definition that can't be used, a run history that can't be read and a damaged dodd.config.yaml each say so, and none of them is "gone";
+//   - with a damaged dodd.config.yaml Run now refuses an agent job, in the words of the page, and still runs a node job;
 //   - a later reading without the state keeps the earlier one, and says that it is from before;
 //   - a note is not saved over one that nobody here has seen;
 //   - a request to the switch or the note that can't be read, or names nothing, changes nothing. Only null clears.
@@ -20,7 +21,7 @@ import type { RecordView } from "../lib/pages/record-view";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-job-record-")));
 // The list reads the schedules of other tools too: here they have none.
-Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", ...outsideEnv(path.join(root, "tools")) });
+Object.assign(process.env, { DODD_HOME: root, DODD_SCHEDULER: "0", DODD_CLAUDE_BIN: path.join(root, "no-claude"), ...outsideEnv(path.join(root, "tools")) });
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
 test("one job", async () => {
@@ -176,7 +177,24 @@ test("one job", async () => {
   const held = followJob(ofCoreBefore, ofCore);
   assert.deepEqual([held.before, held.state], [true, ofCoreBefore.state]);
   assert.equal(followJob(ofCoreBefore, { ...ofCore, restart: "changed" }).state, ofCoreBefore.state, "also with a definition that was edited since the start");
+  // Run now refuses an agent job then, and says why as the page does. A node job costs nothing.
+  const { POST: runNow } = await import("../app/api/jobs/[name]/trigger/route");
+  const byHand = async (name: string) => {
+    const done = await runNow(new Request(`http://localhost/api/jobs/${name}/trigger`, { method: "POST", body: "{}" }), { params: Promise.resolve({ name }) });
+    return [done.status, (await done.json() as { error?: string }).error];
+  };
+  const agentRuns = runs.raw.prepare("SELECT count(*) AS n FROM job_runs WHERE job_name = 'content-review'");
+  const before = agentRuns.get();
+  assert.deepEqual(await byHand("content-review"), [409, "dodd.config.yaml can't be used, so no agent job starts: It is not valid YAML at line 2, column 12."]);
+  fs.rmSync(configFile(root));
+  fs.mkdirSync(configFile(root)); // a file that can't be opened, on every system
+  assert.deepEqual(await byHand("content-review"), [409, "dodd.config.yaml can't be used, so no agent job starts: the system says EISDIR"], "no path of this PC");
+  fs.rmdirSync(configFile(root));
+  fs.writeFileSync(configFile(root), "jobs: [\n  broken: {");
+  assert.deepEqual(agentRuns.get(), before, "nothing was started");
+  assert.deepEqual(await byHand("lessons-digest"), [200, undefined]);
   fs.writeFileSync(configFile(root), config);
+  assert.equal((await byHand("content-review"))[0], 200, "at once after the repair");
   assert.equal(followJob(held, await loadJob("release-check")).before, undefined);
   assert.deepEqual([ofPack.missing, ofCore.name], [undefined, "Release Check"]);
   assert.match(ofPack.error!.reason, /^dodd\.config\.yaml can't be used/);

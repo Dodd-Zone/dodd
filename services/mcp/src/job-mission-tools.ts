@@ -171,16 +171,18 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
       guarded(async () => {
         const dash = dashboard(ws, opts.dashboardUrl, opts.askMs);
         await dash.check();
+        // With a damaged file the dashboard keeps a script job's own default, which may be "on" for one the user
+        // switched off, and the jobs of the packs are not in its list. An agent starts nothing then.
+        if (loadWorkspaceConfig(dirname(ws.contentDir)).error) {
+          // What is wrong comes in the dashboard's words, which never quote the file. The system's own end with its path.
+          const why = await dash.get("/api/workspace-config").then(({ body }) => object(body).error, () => null);
+          throw new Refused(`Nothing was started: dodd.config.yaml can't be used, so it isn't known which jobs are switched off${typeof why === "string" ? `: ${why.replace(/, \w+ '[\s\S]*$/, ".")}` : "."} The user repairs the file first.`);
+        }
         const jobs = await dash.jobs();
         const job = jobs.find((j) => j.id === a.name);
         if (!job) throw unknownJob(a.name, jobs);
         if (!job.state) {
           throw new Refused(`Nothing was started: ${a.name} can't be run as it is${job.invalid ? ` (${job.invalid})` : ": its run state can't be read"}.`);
-        }
-        // With a damaged file the dashboard keeps a script job's own default, which may be "on" for one the user
-        // switched off. An agent starts nothing then.
-        if (loadWorkspaceConfig(dirname(ws.contentDir)).error) {
-          throw new Refused("Nothing was started: dodd.config.yaml can't be read, so it isn't known which jobs are switched off. The user repairs the file first.");
         }
         if (!job.state.enabled) {
           throw new Refused(`Nothing was started: ${a.name} is switched off. The user can press Run now on the page Jobs.`);
