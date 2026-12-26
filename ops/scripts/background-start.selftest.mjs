@@ -984,7 +984,7 @@ async function stock() {
   const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
   const run = (...args) => dodd(core, ws, args);
 
-  // What `dodd open` and `dodd setup` start writes to a log of its own: named, not printed (nothing masks it).
+  // What `dodd open` and `dodd setup` start writes to a log of its own: named, not printed (not everything in it is masked).
   const openLog = path.join(ws, '.dodd/dashboard.log');
   write(openLog, '');
   let r = await run('logs');

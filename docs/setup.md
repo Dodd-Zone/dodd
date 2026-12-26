@@ -185,7 +185,7 @@ count again. Nothing restarts a foreground start. Stop a background start with `
 counts as a crash, and it comes back.
 
 **Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked. On macOS and Linux, a dashboard that `dodd setup`
-or `dodd open` started writes to `<workspace>/.dodd/dashboard.log`, where nothing is masked; `dodd logs --component` shows its parts.
+or `dodd open` started writes to `<workspace>/.dodd/dashboard.log`, where not everything is masked; `dodd logs --component` shows its parts.
 
 **On Windows,** a program that ends everything it started (some agent sessions and CI tools) also ends a background
 start. Start Dodd from your own terminal, or let Windows start it:

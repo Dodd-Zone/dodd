@@ -46,7 +46,7 @@ export async function logsCommand({ ws, options, strategy, write = (x) => proces
     const file = path.join(dir, `${ROLES[options.component] ?? options.component}.log`);
     list = () => [`${file}.1`, file].filter((f) => fs.existsSync(f));
   }
-  // What `dodd open`, and with it `dodd setup`, started (action-runtime.mjs). Only named: nothing masks the secrets in it.
+  // What `dodd open`, and with it `dodd setup`, started (action-runtime.mjs). Only named: not every secret in it is masked.
   const opened = path.join(stateDirOf(ws), 'dashboard.log');
   const openedLog = fs.statSync(opened, { throwIfNoEntry: false })?.size
     ? ` A dashboard that dodd setup or dodd open started writes to ${opened}; its parts: dodd logs --component dashboard, mcp or scheduler.` : '';
