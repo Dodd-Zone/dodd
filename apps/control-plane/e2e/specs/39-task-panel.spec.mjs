@@ -672,3 +672,27 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByRole("button", { name: "Undo" }).press("Enter");
   await row(page, "NOVA-104").waitFor();
 });
+
+// A path has no place to break: a long file name must not make the Details column wider than its page.
+flow("task.long-file", { server: "empty" }, async ({ page, phone, go }) => {
+  const name = "T-0090-rename-the-nightly-export-verification-pipeline.md";
+  const at = path.join(ws, "content", "tasks", name);
+  put(at, "---\nid: T-0090\ntitle: Long file name\nstatus: todo\nowner: me\n---\n");
+  try {
+    for (const width of phone ? [360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await go(url("/T-0090"));
+      await panel(page).locator(".dodd-linked .dodd-path").waitFor();
+      const seen = await page.evaluate(() => ({
+        // The page scrolls in a box of its own, so the document's width says nothing.
+        sideways: [...document.querySelectorAll("*")].filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.tagName}.${e.className}: ${e.scrollWidth} in ${e.clientWidth}`),
+        past: [...document.querySelectorAll(".dodd-linked dd")].filter((e) => e.getBoundingClientRect().right > innerWidth).length,
+      }));
+      assert.deepEqual(seen, { sideways: [], past: 0 }, `${width} px`);
+      // Shortened on screen, the whole path stays with the button that copies it.
+      assert.equal(await panel(page).locator(".dodd-linked .dodd-path [data-part=full]").textContent(), `content/tasks/${name}`);
+    }
+  } finally {
+    fs.rmSync(at, { force: true });
+  }
+});
