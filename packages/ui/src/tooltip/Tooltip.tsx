@@ -16,9 +16,11 @@ const markLive = (node: HTMLElement | null) => node?.setAttribute('data-js', '')
 export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 'hide' | 'toggle' } = {}) {
   const tip = useRef<HTMLSpanElement>(null);
   const stop = useRef<(() => void) | null>(null);
-  /** Somebody went to the control. When a dialog opens with its focus there, nobody did, and the next Escape is the dialog's. */
-  const asked = useRef(false);
-  /** Somebody had gone to the control when the window lost the focus: it comes back with the window. */
+  /** Somebody went to the control by key, or pressed it. When a dialog opens with its focus there, nobody did, and the next Escape is the dialog's. */
+  const went = useRef(false);
+  /** The pointer is on it. */
+  const over = useRef(false);
+  /** Only the window lost the focus, which comes back with it: nobody has gone anywhere. */
   const away = useRef(false);
   const hide = useCallback(() => {
     stop.current?.();
@@ -35,7 +37,7 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       hide();
-      if (!asked.current) return;
+      if (!went.current && !over.current) return;
       // This Escape was for the tip: a menu, panel or dialog around it stays open.
       e.preventDefault();
       e.stopPropagation();
@@ -64,26 +66,27 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     ref: markLive,
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
       if (e.pointerType === 'touch') return;
-      asked.current = true;
+      over.current = true;
       show();
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      over.current = false;
       // A finger leaves at the end of every tap, just before its click.
       if (e.pointerType !== 'touch' && !e.currentTarget.querySelector(':focus-visible')) hide();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (!e.target.matches(':focus-visible')) return;
-      const dialog = e.currentTarget.closest('dialog');
-      asked.current = away.current || (asked.current && stop.current !== null) || !dialog || dialog.contains(e.relatedTarget);
+      if (!away.current) went.current = !e.currentTarget.closest('dialog[data-opening]');
       away.current = false;
       show();
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
-      away.current = asked.current && document.activeElement === e.target; // only the window lost it
+      away.current = document.activeElement === e.target;
+      if (!away.current) went.current = false;
       if (!e.currentTarget.matches(':hover')) hide();
     },
     onClickCapture: () => {
-      asked.current = true;
+      went.current = true;
       if (press === 'toggle' && !stop.current) show();
       else hide();
     },

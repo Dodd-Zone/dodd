@@ -392,10 +392,26 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await open();
     await keys(page, "Escape");
     assert.deepEqual([await sheet.count(), await events()], [0, ["closed"]]);
+    // A mouse that only passes over it asks for nothing either.
+    await open();
+    await sheet.getByRole("button", { name: "Close" }).hover();
+    await page.mouse.move(1, 1);
+    await keys(page, "Escape");
+    assert.deepEqual([await sheet.count(), await events()], [0, ["closed", "closed"]]);
+    // One that stays on it does.
+    await open();
+    await sheet.getByRole("button", { name: "Close" }).hover();
+    await keys(page, "Escape");
+    await tip.waitFor({ state: "hidden" });
+    assert.equal(await sheet.count(), 1);
+    await keys(page, "Escape");
+    assert.equal(await sheet.count(), 0);
+    await page.mouse.move(1, 1);
     await open();
     await sheet.evaluate((e) => e.querySelector("[data-part='body']").append(document.createElement("button")));
     await keys(page, "Tab");
     await tip.waitFor({ state: "hidden" });
+    await page.evaluate(() => document.activeElement.blur()); // as after a press on plain text
     await keys(page, "Shift+Tab");
     await tip.waitFor();
     // To another window and back: the page loses the focus and the cross keeps its place. A test's page never does, so the events are made here.
@@ -408,7 +424,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await tip.waitFor({ state: "hidden" });
     assert.equal(await sheet.count(), 1);
     await keys(page, "Escape");
-    assert.deepEqual([await sheet.count(), await events()], [0, ["closed", "closed"]]);
+    assert.deepEqual([await sheet.count(), await events()], [0, ["closed", "closed", "closed", "closed"]]);
   });
 
   check("a host that keeps its list open is asked once for each Back or press", async ({ page, ex, events }) => {
