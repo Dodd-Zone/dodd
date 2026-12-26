@@ -19,6 +19,7 @@ import { createProjectContextService, type ProjectContextService } from "@dodd/p
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
+import { keepUpdates, keptUpdates } from "@/lib/data/kept-updates";
 import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
@@ -183,7 +184,8 @@ function cachedWaiting(now: number): Promise<Waiting> {
 /** The knowledge updates, listed in short pieces, as the reader takes them. What fails is thrown to it, which names it. */
 async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdates">> {
   try {
-    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads });
+    const startedAt = Date.now();
+    const listed = keptUpdates(WORKSPACE_ROOT, "all") ?? keepUpdates(WORKSPACE_ROOT, "all", await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads }), startedAt);
     return { listAllUpdates: () => listed };
   } catch (error) {
     return { listAllUpdates: () => { throw error; } };

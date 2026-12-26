@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
 import { hasProof } from "./proof.ts";
-import { auditRoadmaps, countsAsWaiting, getRoadmap, listRoadmaps, roadmapsBriefLine, sumWaiting, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
+import { auditRoadmaps, countsAsWaiting, getRoadmap, listRoadmaps, roadmapReader, roadmapsBriefLine, sumWaiting, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
 const contentDir = join(ws, "content");
@@ -918,6 +918,38 @@ phases:
     const waves = listRoadmaps(contentDir, stateDir).filter((r) => r.slug.startsWith("wave-"));
     assert.deepEqual(waves.map((r) => r.title), ["Wave 1", "Wave 2", "Wave 10"]);
     for (const { slug } of waves) rmSync(join(contentDir, "roadmaps", slug), { recursive: true, force: true });
+  }
+
+  // Several roadmaps for one answer: each as getRoadmap has it, and what they share is read once.
+  {
+    const realRead = fs.readFileSync, slugs = readdirSync(join(contentDir, "roadmaps"));
+    let sessions = 0;
+    mkdirSync(join(stateDir, "presence"), { recursive: true });
+    writeFileSync(join(stateDir, "presence", "session-one.json"), JSON.stringify({ session: "session-one", lastSeen: new Date().toISOString(), lastEvent: "tool" }));
+    const later = new Date("2030-01-01T00:00:00Z");
+    fs.utimesSync(join(stateDir, "presence", "session-one.json"), later, later); // a file as new as that is never kept, however long this takes
+    (fs as { readFileSync: unknown }).readFileSync = (file: unknown, ...rest: unknown[]) => { if (String(file).endsWith("session-one.json")) sessions += 1; return (realRead as (...a: unknown[]) => unknown)(file, ...rest); };
+    syncBuiltinESMExports();
+    try {
+      const read = roadmapReader(contentDir, stateDir);
+      assert.equal(read("no-such-roadmap"), null);
+      assert.equal(sessions, 0, "a roadmap that isn't there has nothing read for it");
+      assert.ok(slugs.length > 1);
+      for (const slug of slugs) assert.deepEqual(read(slug), getRoadmap(contentDir, stateDir, slug));
+      assert.equal(sessions, 1 + slugs.length, "once for the reader, and once for each getRoadmap");
+    } finally {
+      (fs as { readFileSync: unknown }).readFileSync = realRead;
+      syncBuiltinESMExports();
+    }
+    // The next answer sees what was written since.
+    const file = join(rmDir, "streams", "alpha.yaml"), was = readFileSync(file, "utf8");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2200);
+    const title = () => getRoadmap(contentDir, stateDir, "2026-test-program")!.streams.find((s) => s.id === "alpha")!.title;
+    const before = title();
+    writeFileSync(file, was.replace("title: Alpha stream", "title: Alpha renamed"));
+    assert.equal(title(), "Alpha renamed");
+    writeFileSync(file, was);
+    assert.equal(title(), before);
   }
 
   // What a write keeps, and writes by several processes at once.

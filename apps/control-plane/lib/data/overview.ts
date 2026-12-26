@@ -7,11 +7,12 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { effectiveJob, isJobEnabled, isSeedRecord, jobSources, loadWorkspaceConfig, lockBusy } from "@dodd/jobs";
-import { getRoadmap, type ResolvedRoadmap } from "@dodd/roadmaps";
+import type { ResolvedRoadmap } from "@dodd/roadmaps";
 import { addDays, categoryOfTask, isOpen } from "@dodd/tasks/derive";
 import type { LoadedSettings, Task } from "@dodd/tasks";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { roadmapsNow } from "@/lib/data/roadmaps";
 import { contributions, shutModules } from "@/lib/data/contributions";
 import { loadFeed, type Feed, type FeedQuery, type FeedRow } from "@/lib/data/feed";
 import { packReleases } from "@/lib/data/install";
@@ -83,13 +84,14 @@ function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread:
   }
   // A step shows its roadmap's project, which can come from a mission.
   const from = [root, ...["tasks", "missions", "projects"].map((d) => path.join(CONTENT_ROOT, d))].filter((d) => fs.existsSync(d));
+  const now = roadmapsNow();
   const roadmaps = folders.flatMap((slug): ResolvedRoadmap[] => {
     let opened = false;
     try {
       if (!textsIn(path.join(root, slug)).some((text) => /\bdue\b/.test(text))) return [];
       opened = true;
-      const read = () => getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
-      const roadmap = refused ? read() : reuseWhileUnchanged(`overview-steps:${slug}`, from, read, (r) => !r?.projectUnread); // the same right, of a mission
+      const read = () => now.read(slug);
+      const roadmap = refused ? read() : reuseWhileUnchanged(`overview-steps:${slug}`, from, read, (r) => !r?.projectUnread, now.at); // the same right, of a mission
       if (!roadmap) return [];
       if (roadmap.error || roadmap.streams.some((s) => s.error)) {
         well = false;

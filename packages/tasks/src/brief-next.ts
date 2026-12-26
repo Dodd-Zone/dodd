@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { folderMemory } from "@dodd/core-lib/file-memory";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { ago, listPresence } from "@dodd/core-lib/presence";
 import type { BriefNextAction } from "./brief.ts";
@@ -26,7 +27,7 @@ import { savedNextActions } from "./session-continuity.ts";
 export function presenceNextActions(stateDir: string, now: Date = new Date(), limit = 5): BriefNextAction[] {
   let rows: ReturnType<typeof listPresence> = [];
   try {
-    rows = listPresence(stateDir, { now: now.getTime(), includeIdle: true, includeStale: true });
+    rows = listPresence(stateDir, { now: now.getTime(), includeIdle: true, includeStale: true, memory: folderMemory });
   } catch {
     return [];
   }
@@ -95,7 +96,7 @@ export function unreadAnswersLine(stateDir: string, now: Date = new Date()): str
       return []; // what can't be read is named by the questions' own lines
     }
   };
-  const atWork = new Set(list(() => listPresence(stateDir, { now: now.getTime(), includeIdle: false })).map((r) => r.session));
+  const atWork = new Set(list(() => listPresence(stateDir, { now: now.getTime(), includeIdle: false, memory: folderMemory })).map((r) => r.session));
   const waits = (asked: { kind: string; ref: string }, at: string | undefined) =>
     asked.kind === "session" && !atWork.has(asked.ref) && now.getTime() - Date.parse(at ?? "") < ANSWER_DAYS * 86_400_000;
   const found = [

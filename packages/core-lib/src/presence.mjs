@@ -220,9 +220,10 @@ export function setPresenceNote(stateDir, session, fields, { harness = 'claude-c
 /**
  * Every session's record with its state, newest first. Gone records (> 24 h) are
  * deleted on the way (lazy pruning). Options: includeIdle (default true),
- * includeStale (default false), repo (owner/name, case-insensitive, or a gitDir).
+ * includeStale (default false), repo (owner/name, case-insensitive, or a gitDir), and
+ * memory: folderMemory of ./file-memory.mjs, for a process that asks often. A hook asks once and doesn't load it.
  */
-export function listPresence(stateDir, { now = Date.now(), includeIdle = true, includeStale = false, repo = null } = {}) {
+export function listPresence(stateDir, { now = Date.now(), includeIdle = true, includeStale = false, repo = null, memory = null } = {}) {
   const dir = presenceDir(stateDir);
   let names = [];
   try {
@@ -231,11 +232,14 @@ export function listPresence(stateDir, { now = Date.now(), includeIdle = true, i
     return [];
   }
   const rows = [];
+  // Hundreds of sessions leave a record a day, and one page asks for them several times.
+  const known = memory?.('presence', path.resolve(dir));
   for (const n of names) {
     const file = path.join(dir, n);
     let rec = null;
     try {
-      rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+      rec = known ? known.read(file, read) : read();
     } catch {
       // Torn or hand-edited: skipped; deleted once old enough to be gone.
       try {
@@ -266,8 +270,10 @@ export function listPresence(stateDir, { now = Date.now(), includeIdle = true, i
         (Array.isArray(rec.targets) && rec.targets.some((t) => String(t?.repo ?? '').toLowerCase() === want));
       if (!hit) continue;
     }
-    rows.push({ ...rec, state });
+    // What is kept is copied: nothing a caller changes reaches the next one.
+    rows.push({ ...(known ? structuredClone(rec) : rec), state });
   }
+  known?.done();
   return rows.sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen));
 }
 

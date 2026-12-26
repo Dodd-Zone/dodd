@@ -2,7 +2,8 @@
 
 // The conversation on a task: the owner's comments, written here, and the agents'. The owner can write on every task: that is how to talk
 // to an agent about its own. What is typed stays in this browser until it is sent, and one on its way stands in the list, not in the field.
-// Where no answer came, a reading of the task begun after that says whether it was saved; until one succeeds, the list says it isn't known.
+// Once saved it stands there as saved, also while the task is still being read again. Where no answer came, a reading of the task begun after
+// that says whether it was saved; until one succeeds, the list says it isn't known.
 
 import Link from "next/link";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -12,12 +13,12 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
-import { addTaskComment, ApiError } from "@/lib/tasks-client";
+import { addTaskComment, ApiError, type TaskComment } from "@/lib/tasks-client";
 import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, the time of the reading it was written beside, and whether its answer was lost. */
+/** A comment on its way: from which tab and since when, the time after which it was written, and whether its answer was lost. */
 const NONE = { text: "", tab: "", since: 0, seen: "", lost: false };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
@@ -26,7 +27,10 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
   const [out, setOut] = useTyped(`comment-out:${task.id}`, NONE);
   /** One was not saved, and its text is in the field again: kept with the text, for the task opened again and for another tab. */
   const [back, setBack] = useTyped(`comment-back:${task.id}`, false);
-  const now = Math.max(Date.parse(asOf), ...(comments ?? []).map((c) => Date.parse(c.at) || 0));
+  /** Saved from here, and not in what the page has read yet. */
+  const [fresh, setFresh] = useState<readonly TaskComment[]>([]);
+  if (fresh.some((mine) => comments?.some((c) => c.id === mine.id))) setFresh(fresh.filter((mine) => !comments?.some((c) => c.id === mine.id)));
+  const now = Math.max(Date.parse(asOf), ...[...(comments ?? []), ...fresh].map((c) => Date.parse(c.at) || 0));
 
   /** Back into the field, before what was typed since. */
   const putBack = (sent: string) => {
@@ -78,23 +82,28 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     if (!words) return field.current?.focus();
     const since = Date.now();
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since, seen: asOf, lost: false });
+    // After every comment that is known by now: one with the same words, sent just before, is not this one.
+    const seen = [...(comments ?? []), ...fresh].reduce((last, c) => (c.author.kind === "me" && c.at >= last && Date.parse(c.at) ? new Date(Date.parse(c.at) + 1).toISOString() : last), asOf);
+    setOut({ text: words, tab: tabId(), since, seen, lost: false });
     setText("");
     setBack(false);
     let refused = false;
     const sent = await change(
-      () => addTaskComment(task.id, words).catch((err: unknown) => {
+      () => addTaskComment(task.id, words).then((saved) => {
+        // The change lasts until the task is read again, which can take a while. The comment is saved now.
+        sending.delete(task.id);
+        setFresh((others) => [...others, saved]);
+        setOut(NONE);
+        setSaid("Comment saved");
+      }, (err: unknown) => {
         refused = err instanceof ApiError && err.status < 500;
         throw err;
       }),
       // For whoever has left the task by then. Only a refusal says that nothing was saved.
       () => (refused ? `Your comment on “${task.title}” was not saved` : `It isn’t known whether your comment was saved, so look at the comments of “${task.title}”`),
     );
+    if (sent) return;
     sending.delete(task.id);
-    if (sent) {
-      setSaid("Comment saved");
-      return setOut(NONE);
-    }
     asked.current = since; // change() has read the task again, after the answer was lost
     setAnswered(since);
     // Written down, so that a task opened again meanwhile draws itself anew and reads for itself.
@@ -102,9 +111,9 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
   };
 
   return (
-    <PanelSection title="Comments" count={comments ? comments.length : null} {...at}>
-      {comments === null ? <p className="dodd-none">They can&apos;t be read.</p> : comments.length || out.text ? null : <p className="dodd-none">None yet.</p>}
-      {comments?.length || out.text ? (
+    <PanelSection title="Comments" count={comments ? comments.length + fresh.length : null} {...at}>
+      {comments === null ? <p className="dodd-none">They can&apos;t be read.</p> : comments.length || fresh.length || out.text ? null : <p className="dodd-none">None yet.</p>}
+      {comments?.length || fresh.length || out.text ? (
         <ol className="dodd-task-comments">
           {comments?.map((c) => {
             const who = c.author.kind === "me" ? "Me" : c.author.name;
@@ -121,6 +130,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
               </li>
             );
           })}
+          {fresh.map((c) => <li key={c.id}><p data-part="who"><strong>Me</strong><Time value={c.at} now={now} timeZone={timeZone} format="ago" /></p><p data-part="text">{c.text}</p></li>)}
           {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">{unknown ? "Not known if it was saved: the task can’t be read" : "Sending…"}</span></p><p data-part="text">{out.text}</p></li> : null}
         </ol>
       ) : null}

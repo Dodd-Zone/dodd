@@ -538,6 +538,29 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await said.waitFor({ state: "attached" });
   assert.equal(meanwhile, 0);
   await page.unroute(at);
+  // Saved is saved: reading the task again can take a while, and holds up neither the words nor the next comment.
+  const record = (u) => u.pathname === "/api/tasks/record", lines = panel(page).locator(".dodd-task-comments > li");
+  let read;
+  const held = new Promise((done) => { read = done; });
+  await page.route(record, async (route) => { await held; await route.continue(); });
+  const before = await lines.count();
+  for (const [i, words] of ["While it is read", "And straight after"].entries()) {
+    await comment(page).fill(words);
+    await press(page, "Comment");
+    await lines.nth(before + i).getByText(words).waitFor();
+    await eventually(async () => assert.deepEqual([await panel(page).locator("[data-part='out']").count(), await lines.count()], [0, before + i + 1]));
+  }
+  // The same words once more, and this one is refused: the one before is not taken for it.
+  await page.route(at, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+  await comment(page).fill("And straight after");
+  await press(page, "Comment");
+  read();
+  await panel(page).getByText(/Not saved: The file is locked/).waitFor();
+  assert.equal(await comment(page).inputValue(), "And straight after");
+  await page.unroute(at);
+  await comment(page).fill("");
+  await eventually(async () => assert.deepEqual([await panel(page).locator(".dodd-task-comments > li > p[data-part='text']").count(), await lines.count()], [0, before + 2]), "each is there once, as it was read");
+  await page.unroute(record);
 
   // Comments that can't be read are not "None yet", and the words go away with the next good reading.
   const comments = commentsFile(ws, id("ATLAS-154")), kept = fs.readFileSync(comments);
