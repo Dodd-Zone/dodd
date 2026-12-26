@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A first setup says what it did and what to do next — the workspace starts on `main`, a missing agent, a pack for another system, the log and a crashed launcher are named."
+summary: "A first setup says what it did and what to do next — the workspace starts on `main`, and a missing agent, a pack for another system and the log are named."
 ---
 
 ## What changed
@@ -10,8 +10,6 @@ summary: "A first setup says what it did and what to do next — the workspace s
 - `dodd packs install`, and with it setup, refuses a pack that doesn't run on your system, such as the Health Widget on Linux.
   Before, it was installed and then held.
 - `dodd logs` names `.dodd/dashboard.log`, where a dashboard that `dodd setup` or `dodd open` started writes on macOS and Linux.
-- After a crash of the launcher, `dodd status` no longer shows its scheduler and MCP server as turned off by you, and no longer
-  says "Health: ok". `dodd stop` still leaves such a dashboard alone; both name the command that ends it.
 
 ## Upgrade steps
 - **Optional:** if `commit-content` says that your workspace is on `master`, run the `git checkout` command that it names.
