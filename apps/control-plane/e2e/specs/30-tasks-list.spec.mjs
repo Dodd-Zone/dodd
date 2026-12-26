@@ -102,6 +102,53 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
 });
 
+/** Whether the field draws no words: it looks as it does with a blank placeholder. */
+const iconAlone = async (input) => {
+  const box = input.locator("xpath=.."), words = await input.getAttribute("placeholder");
+  const drawn = await box.screenshot();
+  await input.evaluate((e) => { e.placeholder = " "; });
+  const blank = await box.screenshot();
+  await input.evaluate((e, w) => { e.placeholder = w; }, words);
+  return drawn.equals(blank);
+};
+
+// At rest the search says all of "Search", or shows its icon alone: never a cut word. 360, 768 and 1280px are where it was cut.
+flow("tasks.search-rest", desktop, async ({ page, go }) => {
+  const box = page.locator(".dodd-toolbar [data-part='search']"), input = search(page);
+  const look = () => input.evaluate((e) => {
+    const s = getComputedStyle(e), c = document.createElement("canvas").getContext("2d");
+    c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    return { room: e.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need: c.measureText(e.placeholder).width };
+  });
+  await openList(page, go, url());
+  for (const [width, icon] of [[360, true], [390, false], [768, false], [1280, false]]) {
+    await page.setViewportSize({ width, height: 800 });
+    await eventually(async () => {
+      const at = { ...await look(), icon: await iconAlone(input) };
+      assert.equal(at.icon, icon, `${width}px: ${JSON.stringify(at)}`);
+      assert.ok(icon || at.room >= at.need, `${width}px: "Search" needs ${at.need}px and has ${at.room}`);
+    });
+  }
+  // The icon alone takes the line on focus, and says the word there.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await input.focus();
+  await eventually(async () => assert.deepEqual([(await box.boundingBox()).width > 250, await iconAlone(input)], [true, false]));
+});
+
+// Forced colours (Windows high contrast) paint the words in the system's colour: the icon still stands alone, on nothing.
+flow("tasks.search-forced", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    for (const [path, name] of [["/tasks", "Search tasks"], ["/projects", "Search projects"]]) {
+      await go(`${dashboard.base}${path}`);
+      await settled(page);
+      const input = page.getByRole("searchbox", { name });
+      await eventually(async () => assert.equal(await iconAlone(input), true, `${path}, ${colorScheme}: words under the icon`));
+    }
+  }
+});
+
 flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
