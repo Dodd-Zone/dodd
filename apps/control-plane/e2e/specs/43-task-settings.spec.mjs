@@ -656,6 +656,13 @@ flow("task-settings.sideways", { server: "empty", kinds: ["desktop"] }, async ({
       assert.ok(await part.evaluate((e) => { const box = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2)); }), `${width}x${height}: "${await part.innerText()}" is seen`);
     }
   }
+  // Made lower and higher with the form open: messages follow the bar, which has no room of its own below 300px.
+  const room = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom"));
+  assert.notEqual(await room(), "");
+  await page.setViewportSize({ width: 568, height: 260 });
+  await eventually(async () => assert.equal(await room(), ""));
+  await page.setViewportSize({ width: 568, height: 320 });
+  await eventually(async () => assert.notEqual(await room(), ""));
 });
 
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
@@ -711,7 +718,6 @@ flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page
     await seen("after an error");
     await button(page, "Save changes").focus();
     await seen("Save");
-    await page.waitForTimeout(600); // the bar refuses a press in the moment it changes
     await page.keyboard.press("Enter");
     await saved(/label: Next/);
     await eventually(async () => assert.equal(await focused(page), "Status name"));

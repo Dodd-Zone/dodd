@@ -334,6 +334,8 @@ flow("shell.forced-colours", {}, async ({ page, phone, go }) => {
     const filled = async (chosen, other) => {
       const [on, off] = [await drawn(chosen), await drawn(other)];
       assert.deepEqual([on.backgroundColor, on.color], [Highlight, HighlightText], colorScheme);
+      const icon = chosen.locator("svg");
+      if (await icon.count()) assert.equal((await drawn(icon)).color, HighlightText, `the icon, ${colorScheme}`);
       assert.notEqual(off.backgroundColor, Highlight, colorScheme);
     };
     const lined = async (chosen, other) => assert.deepEqual([(await drawn(chosen)).borderBottomColor, (await drawn(other)).borderBottomColor], [Highlight, Canvas], colorScheme);

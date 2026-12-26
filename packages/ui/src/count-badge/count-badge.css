@@ -35,7 +35,7 @@
   white-space: nowrap;
 }
 
-/* Its own ground, also on a chosen item, which is filled. */
+/* Its own ground, also on a chosen item, which is filled. As heavy as the rules of a tone and a state above, which it takes the place of. */
 @media (forced-colors: active) {
-  .dodd-count-badge { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
+  .dodd-count-badge:is([data-tone], [data-state]) { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
 }

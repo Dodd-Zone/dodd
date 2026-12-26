@@ -682,6 +682,19 @@ flow("settings.area", desktop, async ({ page, go }) => {
     await page.keyboard.press("Shift+Tab");
     assert.equal(await has(area), true);
     await seen("Shift+Tab");
+    // A click on one that is half under the bar moves nothing: the page would go from under the pointer.
+    await name.focus();
+    const top = () => area.evaluate((e) => e.getBoundingClientRect().top);
+    await area.evaluate((e) => {
+      let box = e.parentElement;
+      while (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) box = box.parentElement;
+      const at = e.getBoundingClientRect();
+      box.scrollTop += at.top + at.height / 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top;
+    });
+    const [was, at] = [await top(), await area.boundingBox()];
+    await page.mouse.click(at.x + 20, at.y + 12);
+    assert.equal(await has(area), true);
+    assert.ok(Math.abs(await top() - was) < 1, `${width}x${height}: a click moves nothing`);
     await button(page, "Discard").press("Enter");
   }
 });
