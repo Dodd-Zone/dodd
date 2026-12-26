@@ -119,8 +119,17 @@ function braces(word) {
 }
 
 const ESCAPED = { n: "\n", t: "\t", r: "\r" };
-// A `\'` outside quotes is a letter: `'a'\''b'` is one word.
-const QUOTED_RE = /\\'|\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'/g;
+/** The patterns that take a text apart, in two readings: a backslash before a quote is a letter of a path (PowerShell: .\'a b'), or makes the quote a letter (Bash: 'a'\''b'). */
+const [PLAIN_READING, BASH_READING] = ["", String.raw`\\[\\"']|`].map((pair) => {
+  const quoted = String.raw`"(?:[^"\\]|\\[^])*"|'[^']*'`;
+  const escaped = String.raw`\$'(?:[^'\\]|\\[^])*'|`;
+  return {
+    split: new RegExp(String.raw`${pair}${quoted}|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])`, "g"),
+    word: new RegExp(String.raw`(?:${pair}${escaped}${quoted}|[^\s"'])+`, "g"),
+    quotes: new RegExp(pair + escaped + quoted, "g"),
+    plain: new RegExp(String.raw`${pair}\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'`, "g"),
+  };
+});
 const DUP_ALONE_RE = /^(?:\d|\*)?>{1,2}&$/;
 /** Stands before a quoted word that only looks like a redirect: in the place of the program it is the program's name (fromProgram). */
 const TEXT_MARK = "\0";
@@ -129,15 +138,15 @@ const unmarked = (words) => words.map((w, i) => (w[0] === TEXT_MARK ? `${i ? "" 
 const asArguments = (words) => words.map((w) => (w[0] === TEXT_MARK ? `./${w.slice(1)}` : w));
 const allWords = (text) => markedWords(text).map((w) => (w[0] === TEXT_MARK ? w.slice(1) : w));
 /** Every word of a text without its quotes, a redirect and its file as words of their own. A quoted `>&` is a text: it stands as `>&1`, which names no file and takes no word behind it. */
-function markedWords(text) {
-  const spaced = String(text).replace(/\\'|"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
-  return [...spaced.matchAll(/(?:\\'|\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
+function markedWords(text, reading = PLAIN_READING) {
+  const spaced = String(text).replace(reading.split, (m) => (m[0] === ">" ? ` ${m}` : m));
+  return [...spaced.matchAll(reading.word)].flatMap(([w]) => {
     const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
     if (!/["']/.test(word)) return braces(word);
-    const plain = (s) => s.replace(/\\'|\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (all === "\\'" ? "'" : c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
+    const plain = (s) => s.replace(reading.plain, (all, c, a, b) => (all[0] === "\\" ? all.slice(1) : c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
     const whole = (s) => {
       const said = plain(s);
-      if (!REDIRECT_RE.test(said) || REDIRECT_RE.test(s.replace(QUOTED_RE, "_"))) return said;
+      if (!REDIRECT_RE.test(said) || REDIRECT_RE.test(s.replace(reading.quotes, "_"))) return said;
       return TEXT_MARK + (DUP_ALONE_RE.test(said) ? ">&1" : said);
     };
     // Braces count only outside quotes: `"a b"/{c,d}`.
@@ -217,14 +226,19 @@ function withoutBefore(words) {
 
 /** The words of one simple command without their quotes, from its program on. */
 export const commandWords = (segment) => unmarked(fromProgram(markedWords(segment)));
-/** The same where `&` may stand between two commands: each with its words. A quoted `>` behind the program can be an argument, or a redirect (`eval echo a '>' b`): with `both`, such a command is given in both readings. */
-export function simpleCommands(segment, both = false) {
+/** The same where `&` may stand between two commands: each with its words. */
+function commandsOf(segment, reading) {
   const out = [[]];
-  for (const w of markedWords(segment)) {
+  for (const w of markedWords(segment, reading)) {
     if (w === "&" && out.at(-1).length) out.push([]);
     else out.at(-1).push(w);
   }
-  return out.map(fromProgram).filter((words) => words.length).flatMap((words) => (both && words.some((w, i) => i && w[0] === TEXT_MARK) ? [unmarked(words), asArguments(words)] : [unmarked(words)]));
+  return out.map(fromProgram).filter((words) => words.length);
+}
+/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. */
+export function readingsOf(segment) {
+  return (/\\["']/.test(segment) ? [PLAIN_READING, BASH_READING] : [PLAIN_READING]).map((reading) =>
+    commandsOf(segment, reading).map((words) => (words.some((w, i) => i && w[0] === TEXT_MARK) ? [unmarked(words), asArguments(words)] : [unmarked(words)])));
 }
 
 // ---------------------------------------------------------------------------
@@ -565,16 +579,16 @@ export function innerCommands(command, { powershell = false, withoutMessages = (
     const named = withoutMessages(kept);
     const [given, watched] = [SHELL_ARG_RE, WATCH_ARG_RE].map((re) => [...named.matchAll(re)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1"))));
     const ends = [];
-    let before = "";
+    let before = [""];
     const added = [];
     for (const [i, step] of segmentsOf(without(text, found.docs), ends).entries()) {
-      const all = simpleCommands(step);
-      for (const words of all) {
-        const [usual, ...more] = textsForShell(words, ends[i - 1] === "|" ? before : "");
+      const readings = readingsOf(step).map((commands) => commands.map(([words]) => words));
+      for (const words of readings.flat()) for (const handed of ends[i - 1] === "|" ? before : [""]) {
+        const [usual, ...more] = textsForShell(words, handed);
         given.push(usual);
         added.push(...more);
       }
-      before = all.length ? printed(all.at(-1)) : "";
+      before = [...new Set(readings.map((commands) => (commands.length ? printed(commands.at(-1)) : "")))];
     }
     const all = new Set([...found.subs, ...found.shells, ...given]);
     wait("watch", watched, depth);
