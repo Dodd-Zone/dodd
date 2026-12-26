@@ -777,6 +777,8 @@ const isLink = (p) => {
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
 /** The files of a harness's settings folder that can switch the hooks off. */
 const SETTINGS_FILES = ["settings.json", "settings.local.json", "hooks.json", "config.toml"];
+/** So many folders a step can run in are looked at. */
+const FOLDERS_MAX = 20;
 /** A longer path to the folder a step runs in counts as one that isn't known. */
 const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
@@ -829,6 +831,11 @@ function* writtenReasons(call, command, textOnly, filled) {
   let all = [cwd];
   /** One of them isn't known. */
   let lost = false;
+  /** Each folder once, at most FOLDERS_MAX: the first one, and the newest. */
+  const few = (list) => {
+    const each = [...new Set(list)];
+    return each.length > FOLDERS_MAX ? [each[0], ...each.slice(1 - FOLDERS_MAX)] : each;
+  };
   /** What a full path belongs to. */
   const kinds = (call[LOOKS].kinds ??= new Map());
   const kindOf = (full, gone) => {
@@ -922,7 +929,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       lost = startLost;
       for (const { said, whole, turn, again, last } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((ways, turn) => ways.map((words, way) => ({ said: words, turn, again: way > 0, last: turn === commands.length - 1 })))]) {
         // Behind `&`: the whole list before it, with its `cd`, runs in a shell of its own.
-        if (turn > 0 && !again && folders !== all) folders = all.every((f) => folders.includes(f)) ? folders : [...new Set([...folders, ...all])];
+        if (turn > 0 && !again && folders !== all) folders = all.every((f) => folders.includes(f)) ? folders : few([...all, ...folders]);
         const words = behindFunction(said, functions);
         const program = programName(words[0]);
         if (CHANGES_FOLDER_RE.test(program)) {
@@ -936,8 +943,8 @@ function* writtenReasons(call, command, textOnly, filled) {
           // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
           const beside = ends[i] === "|" || ends[i - 1] === "|" || !last;
           lost = beside && (lost || !folders.length || !next.length);
-          folders = beside ? [...new Set([...(folders.length ? folders : [cwd]).slice(0, 19), ...next])] : next;
-          if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
+          folders = beside ? few([...(folders.length ? folders : [cwd]), ...next]) : next;
+          if (next.some((f) => !all.includes(f))) all = few([...all, ...next]);
           continue;
         }
         const dots = call.tool === "PowerShell" || program === "find";
@@ -971,7 +978,9 @@ function* writtenReasons(call, command, textOnly, filled) {
     }
     if (after.length > 1) {
       lost = after.some(([f, l]) => l || !f.length) && after.some(([f]) => f.length);
-      folders = [...new Set(after.flatMap(([f]) => f))];
+      const joinedFolders = new Set(after.flatMap(([f]) => f));
+      folders = few(joinedFolders);
+      lost ||= folders.length < joinedFolders.size;
     }
   }
   const off = PLUGIN_OFF_RE.exec(text);
