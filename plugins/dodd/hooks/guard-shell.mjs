@@ -119,13 +119,36 @@ function braces(word) {
 }
 
 const ESCAPED = { n: "\n", t: "\t", r: "\r" };
-/** Every word of a text without its quotes, a redirect and its file as words of their own. */
-function allWords(text) {
-  const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^&>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
-  return [...spaced.matchAll(/(?:\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
+/** The patterns that take a text apart, in two readings: a backslash before a quote is a letter of a path (PowerShell: .\'a b'), or makes the quote a letter (Bash: 'a'\''b'). */
+const [PLAIN_READING, BASH_READING] = ["", String.raw`\\[\\"']|`].map((pair) => {
+  const quoted = String.raw`"(?:[^"\\]|\\[^])*"|'[^']*'`;
+  const escaped = String.raw`\$'(?:[^'\\]|\\[^])*'|`;
+  return {
+    split: new RegExp(String.raw`${pair}${quoted}|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])`, "g"),
+    word: new RegExp(String.raw`(?:${pair}${escaped}${quoted}|[^\s"'])+`, "g"),
+    quotes: new RegExp(pair + escaped + quoted, "g"),
+    plain: new RegExp(String.raw`${pair}\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'`, "g"),
+  };
+});
+const DUP_ALONE_RE = /^(?:\d|\*)?>{1,2}&$/;
+/** Stands before a quoted word that only looks like a redirect: in the place of the program it is the program's name (fromProgram). */
+const TEXT_MARK = "\0";
+const unmarked = (words) => words.map((w, i) => (w[0] === TEXT_MARK ? `${i ? "" : "./"}${w.slice(1)}` : w));
+/** The same with each of them as an argument. */
+const asArguments = (words) => words.map((w) => (w[0] === TEXT_MARK ? `./${w.slice(1)}` : w));
+const allWords = (text) => markedWords(text).map((w) => (w[0] === TEXT_MARK ? w.slice(1) : w));
+/** Every word of a text without its quotes, a redirect and its file as words of their own. A quoted `>&` is a text: it stands as `>&1`, which names no file and takes no word behind it. */
+function markedWords(text, reading = PLAIN_READING) {
+  const spaced = String(text).replace(reading.split, (m) => (m[0] === ">" ? ` ${m}` : m));
+  return [...spaced.matchAll(reading.word)].flatMap(([w]) => {
     const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
     if (!/["']/.test(word)) return braces(word);
-    const whole = (s) => s.replace(/\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'/g, (all, c, a, b) => (c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
+    const plain = (s) => s.replace(reading.plain, (all, c, a, b) => (all[0] === "\\" ? all.slice(1) : c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
+    const whole = (s) => {
+      const said = plain(s);
+      if (!REDIRECT_RE.test(said) || REDIRECT_RE.test(s.replace(reading.quotes, "_"))) return said;
+      return TEXT_MARK + (DUP_ALONE_RE.test(said) ? ">&1" : said);
+    };
     // Braces count only outside quotes: `"a b"/{c,d}`.
     return /\{[^{}"'\s]*,[^{}"'\s]*\}/.test(word) ? braces(word).map(whole) : [whole(word)];
   });
@@ -140,8 +163,27 @@ function afterValue(words, i) {
   }
   return i;
 }
-/** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
+/** A redirect that stands before the program, with its file in the same word (group 1) or in the next one. `<(a)` is none. */
+const REDIRECT_RE = /^(?:(?:\d|&|\*)?>{1,2}|\d?<>|\d?<{1,3}-?)(?!\()([^]*)$/;
+/** The words from the program on, and behind them the redirects that stand before it: `> a b c` as `b c > a`, `> a` as `: > a`. */
 function fromProgram(words) {
+  let rest = withoutBefore(words);
+  const moved = [];
+  while (REDIRECT_RE.test(rest[0] ?? "")) {
+    let i = 0;
+    for (; i < rest.length; ) {
+      const m = REDIRECT_RE.exec(rest[i]);
+      if (!m && !/^[A-Za-z_]\w*=/.test(rest[i])) break;
+      const next = m ? i + (m[1] && m[1] !== "&" ? 1 : 2) : afterValue(rest, i);
+      for (let at = i; m && at < next && at < rest.length; at++) moved.push(rest[at]);
+      i = next;
+    }
+    rest = withoutBefore(rest.slice(i));
+  }
+  return moved.length ? [...(rest.length ? rest : [":"]), ...moved] : rest;
+}
+/** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
+function withoutBefore(words) {
   let i = 0;
   const labels = /^case$/i.test(words[0] ?? "") ? words.findIndex((w, at) => at > 2 && w.endsWith(")")) : -1;
   if (labels > 0) i = labels + 1;
@@ -183,15 +225,20 @@ function fromProgram(words) {
 }
 
 /** The words of one simple command without their quotes, from its program on. */
-export const commandWords = (segment) => fromProgram(allWords(segment));
+export const commandWords = (segment) => unmarked(fromProgram(markedWords(segment)));
 /** The same where `&` may stand between two commands: each with its words. */
-export function simpleCommands(segment) {
+function commandsOf(segment, reading) {
   const out = [[]];
-  for (const w of allWords(segment)) {
+  for (const w of markedWords(segment, reading)) {
     if (w === "&" && out.at(-1).length) out.push([]);
     else out.at(-1).push(w);
   }
   return out.map(fromProgram).filter((words) => words.length);
+}
+/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. */
+export function readingsOf(segment) {
+  return (/\\["']/.test(segment) ? [PLAIN_READING, BASH_READING] : [PLAIN_READING]).map((reading) =>
+    commandsOf(segment, reading).map((words) => (words.some((w, i) => i && w[0] === TEXT_MARK) ? [unmarked(words), asArguments(words)] : [unmarked(words)])));
 }
 
 // ---------------------------------------------------------------------------
@@ -336,7 +383,19 @@ function without(text, places) {
 }
 
 /** The command without the texts of its here-documents; the rest of the line that begins one stays. */
-export const withoutDocs = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).docs) : text);
+export function withoutDocs(text, powershell = false) {
+  if (!text.includes("<<")) return text;
+  const { docs, cuts } = readAll(text, powershell);
+  // One inside `$(cat <<E ...)` stays. A line of it that begins with `>` is a quotation there, not a redirect.
+  let quoted = "";
+  let at = 0;
+  for (const [from, to] of cuts.sort((a, b) => a[0] - b[0])) {
+    if (from < at) continue;
+    quoted += text.slice(at, from) + text.slice(from, to).replace(/^([ \t]*)(>+)/gm, (all, before, marks) => before + ":".repeat(marks.length));
+    at = to;
+  }
+  return without(quoted + text.slice(at), docs);
+}
 
 /** The command without the here-documents that are only saved or printed. The line that begins one stays, and so does each that a shell or an interpreter runs. */
 export const withoutSaved = (text, powershell = false) => (text.includes("<<") ? without(text, readAll(text, powershell).saved) : text);
@@ -520,16 +579,16 @@ export function innerCommands(command, { powershell = false, withoutMessages = (
     const named = withoutMessages(kept);
     const [given, watched] = [SHELL_ARG_RE, WATCH_ARG_RE].map((re) => [...named.matchAll(re)].map((m) => (m[1][0] === "'" ? m[1].slice(1, -1) : m[1].slice(1, -1).replace(/\\(["$`\\])/g, "$1"))));
     const ends = [];
-    let before = "";
+    let before = [""];
     const added = [];
     for (const [i, step] of segmentsOf(without(text, found.docs), ends).entries()) {
-      const all = simpleCommands(step);
-      for (const words of all) {
-        const [usual, ...more] = textsForShell(words, ends[i - 1] === "|" ? before : "");
+      const readings = readingsOf(step).map((commands) => commands.map(([words]) => words));
+      for (const words of readings.flat()) for (const handed of ends[i - 1] === "|" ? before : [""]) {
+        const [usual, ...more] = textsForShell(words, handed);
         given.push(usual);
         added.push(...more);
       }
-      before = all.length ? printed(all.at(-1)) : "";
+      before = [...new Set(readings.map((commands) => (commands.length ? printed(commands.at(-1)) : "")))];
     }
     const all = new Set([...found.subs, ...found.shells, ...given]);
     wait("watch", watched, depth);
@@ -867,13 +926,28 @@ const WRITE = new Set(["tee", "touch", "truncate", "set-content", "add-content",
 /** The programs whose written paths writtenWords knows, so that nothing else has to be said about them. */
 const KNOWN = new Set([...REMOVE, ...MOVE, ...COPY, ...WRITE, "mklink", "mkdir", "md", "find", "tar", "bsdtar", "zip", "unzip", "expand-archive", "patch", "dd"]);
 
+/** The tests of `find` for an age or a size. */
+export const AGED_RE = /^-(?:(?:a|c|m|B)?newer\w*|size|[amcB](?:time|min))$/;
+/** Does this `find` list only the files that stand in the folder itself? Not where one of its tests is turned round or only one of several. */
+export function onlyTopFiles(args) {
+  const value = (name) => args.flatMap((w, i) => (w === name ? [args[i + 1] ?? ""] : []));
+  const [depth, type] = [value("-maxdepth"), value("-type")];
+  return depth.length === 1 && /^[01]$/.test(depth[0]) && type.length === 1 && type[0] === "f" && !args.some((w) => /^(?:\\?!|-not|-o|-or|,|\\?[()])/.test(w));
+}
+/** What stands behind `>&` when it names no file. */
+const DUP_RE = /^(?:\d+-?|-)(?![\w./\\$~-])/;
 /** The arguments of a simple command, and the files its redirects write. */
-function argumentsOf(words) {
+export function argumentsOf(words) {
   const args = [];
   const written = [];
   for (let i = 1; i < words.length; i++) {
     const m = /^(?:\d|&|\*)?>{1,2}\|?(.*)$/.exec(words[i]);
-    if (m && !m[1].startsWith("&")) written.push(m[1] || words[++i]);
+    // `>&2` and `>& 2` are no files, `>& a` and `>&a` are. What closes a group can stand behind it: `(a 2>&1)`.
+    if (m?.[1] === "&" && DUP_RE.test(words[i + 1] ?? "")) i++;
+    // The word behind `>&` counts as an argument too: not every shell takes it as a file.
+    else if (m?.[1] === "&") {
+      if (words[i + 1]) written.push(words[i + 1]);
+    } else if (m && !(m[1][0] === "&" && DUP_RE.test(m[1].slice(1)))) written.push(m[1].replace(/^&/, "") || words[++i]);
     else if (/^\d?<{1,3}-?$/.test(words[i])) i++;
     else if (!m && !/^\d?<{1,3}/.test(words[i])) args.push(words[i]);
   }
@@ -883,7 +957,7 @@ function argumentsOf(words) {
 /**
  * The words of a simple command (commandWords) that it writes: [{ word, how, into }]. `into`: the word is a source's name
  * in the folder it is copied to. `how`: "gone" (deleted or moved away),
- * "over" (a whole folder is written over it) or "write" (a file or folder is written there).
+ * "over" (a whole folder is written over it), "top" (files that stand in the folder itself are deleted) or "write" (a file or folder is written there).
  */
 export function writtenWords(words) {
   const out = [];
@@ -950,7 +1024,12 @@ export function writtenWords(words) {
       const name = after(/^-i?name$/);
       const from = args.slice(0, first);
       if (name) add("gone", (from.length ? from : ["."]).map((dir) => `${dir}/${name}`));
-      else add(has(/^-i?(?:path|wholename|regex|maxdepth|empty|newer\w*|size|[amc](?:time|min))$/) ? "write" : "gone", from.length ? from : ["."]);
+      else {
+        // A path says which files are meant. An age or a size doesn't, so any file there can be one.
+        const says = has(/^-(?:i?(?:path|wholename|regex)|empty)$/);
+        // Only the files that stand in the folder itself, not what its folders hold.
+        add(says ? "write" : onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w))) ? "top" : "gone", from.length ? from : ["."]);
+      }
     }
   } else if (program === "tar" || program === "bsdtar") {
     const file = after(/^-?\w*f$/);
