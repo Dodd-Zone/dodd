@@ -831,11 +831,26 @@ function* writtenReasons(call, command, textOnly, filled) {
   let all = [cwd];
   /** One of them isn't known. */
   let lost = false;
-  /** Each folder once, at most FOLDERS_MAX: the first one, and the newest. */
-  const few = (list) => {
-    const each = [...new Set(list)];
-    return each.length > FOLDERS_MAX ? [each[0], ...each.slice(1 - FOLDERS_MAX)] : each;
+  /** Each folder once, the first FOLDERS_MAX of them: the newest are in the plain lists below. */
+  const few = (list) => [...new Set(list)].slice(0, FOLDERS_MAX);
+  // The same followed in the plain way, once for each reading: a `cd` always moves, beside a pipe too, but not behind a
+  // redirect. A step is judged in these folders as well, so what the lists above leave out at their limit is still looked at.
+  const plain = [0, 1].map(() => ({ folders: [cwd], all: [cwd] }));
+  let ways = plain;
+  /** Every folder that the step is judged in. */
+  const places = () => {
+    const lists = [folders, ...ways.map((w) => w.folders)];
+    if (lists.length !== seen.lists.length || lists.some((list, i) => list !== seen.lists[i])) seen = { lists, each: [...new Set(lists.flat())] };
+    return seen.each;
   };
+  let seen = { lists: [], each: [] };
+  /** Where a `cd` to this name leads from each of these folders; none where it can't be read. */
+  const movedFrom = (list, to) => {
+    const known = moves.get(list) ?? moves.set(list, new Map()).get(list);
+    if (!known.has(to)) known.set(to, /[$`*?]/.test(to) ? [] : [...new Set((list.length ? list : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))]);
+    return known.get(to);
+  };
+  const moves = new WeakMap();
   /** What a full path belongs to. */
   const kinds = (call[LOOKS].kinds ??= new Map());
   const kindOf = (full, gone) => {
@@ -854,7 +869,7 @@ function* writtenReasons(call, command, textOnly, filled) {
   const reached = (word, how, dots, into = false, named = false, single = false) => {
     const p = shellPath(word, ws, own, env);
     // A relative name doesn't name the installed Dodd because the step runs in it.
-    const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? folders.filter((f) => !kindOf(f, false)) : folders;
+    const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? places().filter((f) => !kindOf(f, false)) : places();
     if (UNREAD_RE.test(p)) {
       // Up to the first name that isn't written out: the folder, that name, and what follows.
       const [, dir = "", name = "", rest = ""] = /^((?:[^\\/$`*?[\]{}%]*[\\/]+)*)([^\\/]*)([^]*)$/.exec(p) ?? [];
@@ -893,7 +908,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       if (kind) return kind;
     }
     // In a folder that isn't known: `.dodd` itself, but not a copy of one that gets its place in another folder.
-    return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
+    return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length || ways.some((w) => !w.folders.length)) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
   const patched = patchedFiles(command);
@@ -910,6 +925,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) {
       folders = all;
       lost = false;
+      for (const w of plain) w.folders = w.all;
     }
     if (ends[i - 1] !== "|") {
       piped = [];
@@ -917,17 +933,19 @@ function* writtenReasons(call, command, textOnly, filled) {
     }
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
-    const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
+    const before = [folders, ...plain.map((w) => w.folders)].reduce((at, list) => at.get(list) ?? at.set(list, new Map()).get(list), judged);
     // `a >| b c` is one command, which is cut at its bar: it is judged in one piece too.
     const joined = cutAtBar && steps[i - 1].endsWith(">") ? readingsOf(steps[i - 1] + step).flat(2) : [];
     if (!joined.length && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
-    if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
+    if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.set(step, true);
     // Each reading of the step begins where the step does, and the next step can be where any of them ends.
     const [start, startLost, after] = [folders, lost, []];
-    for (const commands of readingsOf(step)) {
+    const readings = readingsOf(step);
+    for (const [reading, commands] of readings.entries()) {
+      ways = readings.length > 1 ? [plain[reading]] : plain;
       folders = start;
       lost = startLost;
-      for (const { said, whole, turn, again, last } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((ways, turn) => ways.map((words, way) => ({ said: words, turn, again: way > 0, last: turn === commands.length - 1 })))]) {
+      for (const { said, whole, turn, again, last, behind } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((forms, turn) => forms.map((words, way) => ({ said: words, turn, again: way > 0, behind: forms.behind, last: turn === commands.length - 1 })))]) {
         // Behind `&`: the whole list before it, with its `cd`, runs in a shell of its own.
         if (turn > 0 && !again && folders !== all) folders = all.every((f) => folders.includes(f)) ? folders : few([...all, ...folders]);
         const words = behindFunction(said, functions);
@@ -939,12 +957,16 @@ function* writtenReasons(call, command, textOnly, filled) {
           }
           if (whole || again) continue;
           const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
-          const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
+          for (const w of behind ? [] : ways) {
+            w.folders = movedFrom(w.folders, to);
+            if (w.folders.some((f) => !w.all.includes(f))) w.all = [...new Set([...w.all, ...w.folders])].slice(-FOLDERS_MAX);
+          }
+          const next = movedFrom(folders, to);
           // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
           const beside = ends[i] === "|" || ends[i - 1] === "|" || !last;
           lost = beside && (lost || !folders.length || !next.length);
           folders = beside ? few([...(folders.length ? folders : [cwd]), ...next]) : next;
-          if (next.some((f) => !all.includes(f))) all = few([...all, ...next]);
+          if (all.length < FOLDERS_MAX && next.some((f) => !all.includes(f))) all = few([...all, ...next]);
           continue;
         }
         const dots = call.tool === "PowerShell" || program === "find";
@@ -976,6 +998,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       }
       after.push([folders, lost]);
     }
+    ways = plain;
     if (after.length > 1) {
       lost = after.some(([f, l]) => l || !f.length) && after.some(([f]) => f.length);
       const joinedFolders = new Set(after.flatMap(([f]) => f));
@@ -994,6 +1017,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     const writes = codeWrites(code);
     // It isn't known in which of the folders the code runs.
     folders = all;
+    for (const w of plain) w.folders = w.all;
     for (const { word, how, named } of writes) {
       const kind = word.length < 1000 ? reached(word, named && !STATE_END_RE.test(word) ? "write" : how, false, false, true) : "";
       if (kind) yield hit(kind, shown(word));

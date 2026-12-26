@@ -180,7 +180,7 @@ function fromProgram(words) {
     }
     rest = withoutBefore(rest.slice(i));
   }
-  return moved.length ? [...(rest.length ? rest : [":"]), ...moved] : rest;
+  return moved.length ? Object.assign([...(rest.length ? rest : [":"]), ...moved], { behind: true }) : rest;
 }
 /** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
 function withoutBefore(words) {
@@ -235,10 +235,10 @@ function commandsOf(segment, reading) {
   }
   return out.map(fromProgram).filter((words) => words.length);
 }
-/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. */
+/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. `behind`: a redirect stands before the program. */
 export function readingsOf(segment) {
   return (/\\["']/.test(segment) ? [PLAIN_READING, BASH_READING] : [PLAIN_READING]).map((reading) =>
-    commandsOf(segment, reading).map((words) => (words.some((w, i) => i && w[0] === TEXT_MARK) ? [unmarked(words), asArguments(words)] : [unmarked(words)])));
+    commandsOf(segment, reading).map((words) => Object.assign([unmarked(words), ...(words.some((w, i) => i && w[0] === TEXT_MARK) ? [asArguments(words)] : [])], { behind: words.behind })));
 }
 
 // ---------------------------------------------------------------------------
