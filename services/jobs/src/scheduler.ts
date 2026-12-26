@@ -31,7 +31,7 @@ import {
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, validTimezone } from "./catchup.ts";
+import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, validTimezone, passedDuring } from "./catchup.ts";
 import { executeJob } from "./execute.ts";
 import { clearStaleLock } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
@@ -140,8 +140,8 @@ export function sweepShouldFire(
   jobName: string,
   prevFireIso: string,
 ): boolean {
-  const last = store.getLastRun(jobName), fire = Date.parse(prevFireIso);
-  if (last?.scheduledAt && last.endedAt && runOutcome(last) !== "interrupted" && Date.parse(last.startedAt) < fire && fire <= Date.parse(last.endedAt)) return false;
+  const last = store.getLastRun(jobName);
+  if (passedDuring(last, prevFireIso) && runOutcome(last!) !== "interrupted") return false;
   return !store.isAttemptedForPeriod(jobName, prevFireIso);
 }
 

@@ -11,7 +11,7 @@
 
 import { CronExpressionParser } from "cron-parser";
 import type { JobConfig } from "@dodd/job-config";
-import type { RunStore } from "@dodd/run-state";
+import type { RunRow, RunStore } from "@dodd/run-state";
 import { toCron } from "./derive-cron.ts";
 import { shouldSkipWeek } from "./week-rules.ts";
 
@@ -78,6 +78,13 @@ function fireIso(dir: "prev" | "next", cron: string, now: Date, tz: string): str
   return CronExpressionParser.parse(plannerCron(cron), { currentDate: now, tz })[dir]().toDate().toISOString();
 }
 
+/** The time passed while this scheduled run of the job went on. Such a time is left out: a job slower than its
+ *  interval would else run without a pause. */
+export function passedDuring(run: RunRow | null, fireIso: string): boolean {
+  const fire = Date.parse(fireIso);
+  return !!run?.scheduledAt && !!run.endedAt && Date.parse(run.startedAt) < fire && fire <= Date.parse(run.endedAt);
+}
+
 /** isEnabled is the caller's effective-enabled check (dodd.config.yaml over the definition default). */
 export function planRuns(
   jobs: JobConfig[],
@@ -122,7 +129,9 @@ export function planRuns(
       continue;
     }
 
-    if (store.isHandledForPeriod(cfg.name, prevFire)) {
+    // A failed run does not settle such a time: the run for it is the one more try that a start gives.
+    const last = store.getLastRun(cfg.name);
+    if (store.isHandledForPeriod(cfg.name, prevFire) || (last?.status === "success" && passedDuring(last, prevFire))) {
       out.push({ job: cfg.name, reason: "handled", cron, prevFire, nextFire });
     } else if (shouldSkipWeek(cfg, new Date(prevFire))) {
       // biweekly off-week: the missed fire is a deliberate skip, not a catch-up run
