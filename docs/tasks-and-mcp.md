@@ -133,7 +133,7 @@ For a question that can wait for you: `.dodd/decisions/Q-*.json`, with 3 to 500 
 - An answer that a page gives is bound to the question as it was shown. If something changed since, it answers 409 and saves nothing.
 - Each answer is kept as a numbered file, `.dodd/decisions/<Q>.revs/<N>`, that is never changed; the highest number counts. Back up the whole
   `decisions/` folder and don't delete its side files.
-- `POST /api/decisions/:id/answer` and `/withdraw` take `expected` and `request_id`, always both. `shown` is optional and needs these two.
+- `POST /api/decisions/:id/answer` and `/withdraw` take `expected` and `request_id`, both or neither. `shown` is optional and needs these two.
   The same request sent again saves nothing new. 503 with `retry: true` means: send the same request again.
 - `decision_get`, `decision_list` and `task_get` finish a delivery that was cut short.
 - An answered or withdrawn question of a job or session also leaves a short record in `content/outcomes/decision/`
