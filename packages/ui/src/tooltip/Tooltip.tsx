@@ -76,7 +76,7 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (!e.target.matches(':focus-visible')) return;
-      if (!away.current) went.current = !e.currentTarget.closest('dialog[data-opening]');
+      if (!away.current || e.relatedTarget) went.current = !e.currentTarget.closest('dialog[data-opening]');
       away.current = false;
       show();
     },

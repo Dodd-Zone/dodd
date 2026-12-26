@@ -389,7 +389,16 @@ describe("The sheet of a phone", { concurrency: true }, () => {
       await keys(page, "Enter");
       await tip.waitFor();
     };
+    // To another window and back: the page loses the focus and the cross keeps its place. A test's page never does, so the events are made here.
+    const window = (event) => page.evaluate((event) => { document.activeElement.dispatchEvent(new FocusEvent(event, { bubbles: true })); }, event);
+    const awayAndBack = async () => {
+      await window("focusout");
+      await tip.waitFor({ state: "hidden" });
+      await window("focusin");
+      await tip.waitFor();
+    };
     await open();
+    await awayAndBack(); // nobody went to the cross by that
     await keys(page, "Escape");
     assert.deepEqual([await sheet.count(), await events()], [0, ["closed"]]);
     // A mouse that only passes over it asks for nothing either.
@@ -414,12 +423,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await page.evaluate(() => document.activeElement.blur()); // as after a press on plain text
     await keys(page, "Shift+Tab");
     await tip.waitFor();
-    // To another window and back: the page loses the focus and the cross keeps its place. A test's page never does, so the events are made here.
-    const window = (event) => page.evaluate((event) => { document.activeElement.dispatchEvent(new FocusEvent(event, { bubbles: true })); }, event);
-    await window("focusout");
-    await tip.waitFor({ state: "hidden" });
-    await window("focusin");
-    await tip.waitFor();
+    await awayAndBack();
     await keys(page, "Escape");
     await tip.waitFor({ state: "hidden" });
     assert.equal(await sheet.count(), 1);
