@@ -6,7 +6,8 @@
 //   pnpm --filter @dodd/jobs selftest
 
 import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { mock } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CronExpressionParser } from "cron-parser";
@@ -44,6 +45,7 @@ import {
   reconcileStaleManualRuns,
   cleanupNotVerified,
   restartReason,
+  neverStarts,
   type JobsService,
 } from "./service.ts";
 import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS, SWEEP_INTERVAL_MS } from "./scheduler.ts";
@@ -332,6 +334,101 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
   }
+}
+
+// The validator's answer is the scheduler's: a job gets the warning when it is on, Dodd's to start, and not registered.
+{
+  const fixture = join(dir, "never-starts");
+  const code = join(fixture, "code"); // no jobs of its own
+  const ws = join(fixture, "workspace");
+  mkdirSync(join(ws, "content"), { recursive: true });
+  const define = (name: string, extra: Record<string, unknown>) => {
+    const at = join(ws, "mods", "test", "jobs", name);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "config.yaml"), JSON.stringify({ name, display: daily.display, frequency: "daily", time: "10:00", timezone: "Europe/London", runner: "node", model: "none", exec: { command: "node", args: ["job.mjs"], base: "job" }, managedBy: "jobs", type: "cache-writer", outputs: [`.dodd/cache/${name}.json`], ...extra }));
+    writeFileSync(join(at, "job.mjs"), "\n");
+  };
+  const good: Record<string, Record<string, unknown>> = {
+    hourly: { frequency: "hourly", time: ":15" }, weekly: { frequency: "weekly", day_of_week: "Friday" }, "monthly-cron": { frequency: "monthly", time: undefined, cron: "30 9 1 * *" },
+    names: { cron: "0 9 * jan,JUL mon-fri" }, steps: { cron: "0-30/10 8-18/2 * * 1-5" }, twice: { cron: "0 9,9 * * *" }, "six-fields": { cron: "30 0 9 * * *" },
+    "old-zone": { timezone: "Asia/Calcutta" }, "lower-zone": { timezone: "europe/london" }, "lord-howe": { timezone: "Australia/Lord_Howe" }, chatham: { timezone: "Pacific/Chatham" },
+    "repaired-cron": { frequency: "monthly" }, "repaired-zone": { timezone: "Europe/Londn" },
+  };
+  const bad: Record<string, [Record<string, unknown>, RegExp]> = {
+    "wrong-zone": [{ timezone: "Europe/Londn" }, /unknown time zone 'Europe\/Londn'/],
+    "no-cron": [{ frequency: "monthly", time: undefined }, /cannot derive cron .*set an explicit cron:/],
+    "no-day": [{ frequency: "weekly" }, /needs a valid day_of_week/],
+    "wrong-cron": [{ cron: "0 24 * * *" }, /not a valid cron expression: '0 24 \* \* \*'/],
+    "broken-here": [{}, /not a valid cron expression/],
+    "switched-on": [{ timezone: "Mars/Base", enabled: false }, /unknown time zone 'Mars\/Base'/],
+  };
+  for (const [name, extra] of [...Object.entries(good), ...Object.entries(bad).map(([n, [e]]) => [n, e] as const)]) define(name, extra);
+  define("off", { timezone: "Europe/Londn", enabled: false });
+  define("elsewhere", { frequency: "whenever", managedBy: "external" });
+  define("refused", { timezone: undefined });
+  writeFileSync(join(ws, "mods", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(ws, "dodd.config.yaml"), `moduleRoots: [mods]\njobs:\n  repaired-cron: { cron: "0 9 1 * *" }\n  repaired-zone: { timezone: Europe/London }\n  broken-here: { cron: "0 25 * * *" }\n  switched-on: { enabled: true }\n`);
+  const oldHome = process.env.DODD_HOME;
+  const registered: string[] = [];
+  let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
+  try {
+    process.env.DODD_HOME = ws;
+    handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "never.db"), cronSchedule: (expr, _fn, opts) => (registered.push(`${expr} ${opts.timezone}`), { stop() {} }) });
+    const said = Object.fromEntries(handle.svc.jobs.map((cfg) => [cfg.name, neverStarts({ workspaceRoot: ws }, cfg)]));
+    const narration = readFileSync(join(ws, ".dodd", "jobs", "scheduler.log"), "utf8");
+    for (const name of Object.keys(good)) check(`schedule ${name}: the scheduler registers it, so there is no warning`, narration.includes(`scheduled ${name}: `) && said[name] === null, String(said[name]));
+    for (const [name, [, reason]] of Object.entries(bad)) check(`schedule ${name}: the scheduler leaves it out, and the warning names it and says why`, !narration.includes(`scheduled ${name}: `) && Boolean(said[name]?.startsWith(`[${name}] does not start by itself: `)) && reason.test(said[name]!), String(said[name]));
+    check("a job that is off, or that another scheduler starts, gets no warning", said.off === null && said.elsewhere === null, JSON.stringify([said.off, said.elsewhere]));
+    check("...and only the good ones were registered", registered.length === Object.keys(good).length, registered.join(" | "));
+
+    // cron-parser finds no next time in Lord Howe for some hours before its clocks go back. The job still runs.
+    const howe = handle.svc.jobs.find((cfg) => cfg.name === "lord-howe")!;
+    let planner = "";
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-04-03T00:00:00Z") });
+    try {
+      try { nextFireIso(howe); } catch (e) { planner = (e as Error).message; }
+      check("the hours in which the planner finds no next time are no reason for a warning", planner !== "" && neverStarts({ workspaceRoot: ws }, howe) === null, planner);
+    } finally {
+      mock.timers.reset();
+    }
+  } finally {
+    await handle?.stop();
+    if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+  }
+
+  const cli = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: ws }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  for (const cmd of ["trigger", "enable"]) {
+    const refused = cli(cmd, "refused");
+    check(`jobs ${cmd} on a refused definition says why`, refused.status === 2 && refused.err.includes("[refused] Invalid job config") && refused.err.includes("timezone: ") && !refused.err.includes("unknown job"), refused.err);
+  }
+  check("jobs trigger still says when no job has the name", cli("trigger", "nobody").err.trim() === "unknown job: nobody");
+  const lost = join(ws, "mods", "newer");
+  mkdirSync(join(lost, "jobs", "lost"), { recursive: true });
+  writeFileSync(join(lost, "jobs", "lost", "config.yaml"), "name: lost\n");
+  writeFileSync(join(lost, "dodd.module.yaml"), "name: newer\nrequires: { core: '>=99.0.0' }\n");
+  const inModule = cli("trigger", "lost");
+  check("jobs trigger on a job of a refused module says why the module is refused", inModule.status === 2 && inModule.err.includes("[module:newer] module 'newer' needs core >=99.0.0"), inModule.err);
+  const zone = cli("trigger", "wrong-zone");
+  check("jobs trigger names a wrong zone in one line and runs nothing", zone.status === 2 && zone.err.trim() === "wrong-zone: not run, unknown time zone 'Europe/Londn'" && zone.out === "", zone.err);
+  const byHand = cli("trigger", "no-cron");
+  check("a job without a usable schedule still runs by hand", byHand.status === 0 && /no-cron: success/.test(byHand.out), byHand.out + byHand.err);
+  const on = cli("enable", "off");
+  check("jobs enable switches the job on and warns that it does not start by itself", on.status === 0 && /off: enabled=true/.test(on.out) && /^warning: \[off\] does not start by itself: unknown time zone 'Europe\/Londn'/m.test(on.err), on.out + on.err);
+  const feed = join(ws, "packs", "acme-feed");
+  mkdirSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync"), { recursive: true });
+  writeFileSync(join(feed, "dodd.pack.yaml"), "schema: dodd.pack/1\nid: acme-feed\nversion: 1.0.0\npackApi: 1\nhost: { core: '>=99.0.0 <100.0.0' }\ncontributions:\n  - { id: acme-sync, type: job, entry: modules/acme-feed/jobs/acme-sync/config.yaml }\n");
+  writeFileSync(join(feed, "package.json"), '{"name":"acme-feed","version":"1.0.0"}\n');
+  writeFileSync(join(feed, "modules", "acme-feed", "dodd.module.yaml"), "name: acme-feed\n");
+  writeFileSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync", "config.yaml"), "name: acme-sync\n");
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods, packs/acme-feed/modules]\n");
+  const inPack = cli("trigger", "acme-sync");
+  check("jobs trigger names the pack that is not loaded", inPack.status === 2 && inPack.err.startsWith("unknown job: acme-sync. Packs that are not loaded: ") && inPack.err.includes("acme-feed"), inPack.err);
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
+  const unread = cli("enable", "off");
+  check("with settings that can't be used, jobs enable names them, since they name the folders of packs", unread.status === 2 && unread.err.startsWith("unknown job: off. The jobs of packs are missing") && unread.err.includes("dodd.config.yaml") && unread.err.includes("job"), unread.err);
 }
 
 // A zone Dodd doesn't know takes only its own job off the schedule. cron-parser accepts UTC+4, so the planner has to ask.

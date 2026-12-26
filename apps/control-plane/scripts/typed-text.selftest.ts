@@ -27,7 +27,7 @@ Object.assign(page.HTMLDialogElement.prototype, { showModal(this: HTMLDialogElem
 Object.assign(globalThis, { window: page, self: page, addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), IS_REACT_ACT_ENVIRONMENT: true });
 
 /** What was asked of the server and not answered yet. */
-interface Asked { url: string; body: Record<string, unknown>; answer: (body: unknown, status?: number) => Promise<void>; drop: () => Promise<void> }
+interface Asked { url: string; body: Record<string, unknown>; answer: (body: unknown, status?: number) => Promise<void>; drop: () => Promise<void>; late: () => Promise<void> }
 const asked: Asked[] = [];
 const went: string[] = [];
 let forms: { unmount: () => void }[] = [];
@@ -50,8 +50,14 @@ const parts = (async () => {
       url: String(url), body: init?.body ? JSON.parse(init.body as string) : {},
       answer: (body, status = 200) => settled(() => done(Response.json(body, { status }))),
       drop: () => settled(() => fail(new TypeError("Failed to fetch"))),
+      late: () => settled(() => fail(new DOMException("The operation was aborted due to timeout", "TimeoutError"))),
     });
   })) as typeof fetch;
+  // As in the browser, where the frame stands: the page's requests are watched.
+  const { holdPages } = await import("@/components/page/page-asks");
+  page.fetch = globalThis.fetch;
+  holdPages(async () => {});
+  globalThis.fetch = page.fetch;
   const router = { push: (to: string) => void went.push(to), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
   /** Draws a form as its page would. Drawing it again changes what the page has read; `leave` goes to another page. */
   const open = async () => {
@@ -763,6 +769,19 @@ test("the reason is said also when the Inbox gives no answer at all", async () =
   await (await send("Buy oats.")).answer({ error: "The Inbox folder is full." }, 500);
   await waiting("/api/inbox").drop();
   assert.match(dialogSays(), /The Inbox folder is full\. It isn't known whether the note was saved\. Dodd isn't answering/);
+});
+
+test("a dashboard that was slow and then is gone is not called slow any more", async () => {
+  const { askDashboard } = await import("@/components/page/page-asks");
+  const { notAnswering } = await import("@/components/page/away");
+  const health = askDashboard();
+  await asked.at(-1)!.late();
+  assert.equal(await health, "away");
+  assert.equal(notAnswering(false), "Dodd is slow to answer.");
+  await capture();
+  await (await send("Buy oats.")).drop();
+  await waiting("/api/inbox").drop();
+  assert.match(dialogSays(), /Dodd isn't answering\./);
 });
 
 for (const [what, left] of [["is still on its way", { text: "Buy oats.", tab: "another", since: 5 }], ["was saved", null]] as const) {

@@ -13,19 +13,32 @@
 // `trigger` (without --dry) and `start` spend real tokens — they are operator
 // actions, not test paths.
 
-import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, runOutcome } from "./service.ts";
+import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
 import { renderPrompt } from "./render.ts";
 import { withActivityActor } from "@dodd/tasks";
 import { resolveCapabilities } from "./capabilities.ts";
 import { localDateInTz } from "./execute.ts";
-import { planRuns } from "./catchup.ts";
+import { planRuns, validTimezone } from "./catchup.ts";
 import { buildNodeInvocation } from "./run-node.ts";
 import { buildClaudeInvocation } from "@dodd/claude-runner";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { diffSnapshots, takeSnapshot, type Snapshot } from "./parity.ts";
 
 function pad(s: string, n: number): string {
   return s.length >= n ? s : s + " ".repeat(n - s.length);
+}
+
+/** Why there is no job of this name to act on: its definition or its module is refused, its pack may be one that is not
+ *  loaded, the settings that name the folders of packs can't be read, or nothing has the name. */
+function noJob(svc: JobsService, name: string): string {
+  const refused = svc.errors.find((e) => e.job === name)
+    ?? svc.errors.find((e) => e.job.startsWith("module:") && existsSync(join(dirname(e.configPath), "jobs", name, "config.yaml")));
+  if (refused) return `[${refused.job}] ${refused.message}`;
+  const held = svc.errors.filter((e) => /^packs?:/.test(e.job));
+  if (held.length) return `unknown job: ${name}. Packs that are not loaded: ${held.map((e) => e.message).join(" | ")}`;
+  const settings = workspaceConfigError(svc);
+  return `unknown job: ${name}${settings ? `. The jobs of packs are missing, because the settings can't be used. ${settings}` : ""}`;
 }
 
 async function main(): Promise<void> {
@@ -72,7 +85,13 @@ async function main(): Promise<void> {
       }
       const detail = jobDetail(svc, name);
       if (!detail) {
-        console.error(`unknown job: ${name}`);
+        console.error(noJob(svc, name));
+        process.exitCode = 2;
+        break;
+      }
+      // A run needs the zone for its date. Without a usable time or cron a job still runs by hand.
+      if (!validTimezone(detail.config.timezone)) {
+        console.error(`${name}: not run, unknown time zone '${detail.config.timezone}'`);
         process.exitCode = 2;
         break;
       }
@@ -138,9 +157,16 @@ async function main(): Promise<void> {
         process.exitCode = 2;
         break;
       }
+      if (!findJob(svc, name)) {
+        console.error(noJob(svc, name));
+        process.exitCode = 2;
+        break;
+      }
       try {
         const r = withActivityActor("cli", () => setJobEnabled(svc, name, cmd === "enable"));
         console.log(`${r.job}: enabled=${r.enabled}${r.skippedCatchup ? " (the fire that had just passed is recorded as skipped, not run)" : ""}`);
+        const never = neverStarts(svc, findJob(svc, name)!);
+        if (never) console.error(`warning: ${never}`);
       } catch (e) {
         console.error((e as Error).message);
         process.exitCode = 2;
