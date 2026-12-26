@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, firstWord, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { argumentsOf, behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -789,7 +789,15 @@ const REMOVES_RE = /\b(?:rm|rmdir|rd|del|erase|unlink|rimraf|shred|mv|move|ri|re
 const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string|head|tail|select-object)$/;
 /** A filter by age or size doesn't say which files are meant, unless it also names some. */
 const BY_AGE_RE = /\b(?:LastWriteTime|LastAccessTime|CreationTime|Length)(?:Utc)?\b/i;
-const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b/i;
+const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b|\$(?:_|PSItem)\s+-[ci]?(?:not)?(?:like|match|eq|in)\b/i;
+/** The paths that a program lists for the next one: [word, how], "top" for only the files that stand in the folder itself. */
+function listedWords(program, words) {
+  const has = (re) => words.some((w) => re.test(w));
+  const named = words.slice(1).filter((w) => !/^-/.test(w));
+  const top = program === "find" ? /^[01]$/.test(words[words.indexOf("-maxdepth") + 1] ?? "") && has(/^-maxdepth$/) && words[words.indexOf("-type") + 1] === "f"
+    : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
+  return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
+}
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -865,7 +873,7 @@ function* writtenReasons(call, command, textOnly, filled) {
         continue;
       }
       const target = look(full);
-      if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
+      if ((how === "gone" && within(live, target)) || ((how === "over" || how === "top") && target === live)) return "folder";
       const kind = kindOf(full, how === "gone");
       if (kind) return kind;
     }
@@ -885,19 +893,21 @@ function* writtenReasons(call, command, textOnly, filled) {
       fewer = false;
     }
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
-    // `a >| b` is one command: what stands behind the bar is the file it writes.
-    if (i > 0 && steps[i - 1].endsWith(">") && (ends[i - 1] ?? "|") === "|") {
-      const kind = reached(firstWord(step), "write", false);
-      if (kind) yield hit(kind, shown(`${steps[i - 1]}|${step}`));
-    }
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
-    if (ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
+    // `a >| b c` is one command, which is cut at its bar: it is judged in one piece too.
+    const joined = i > 0 && steps[i - 1].endsWith(">") && (ends[i - 1] ?? "|") === "|" ? simpleCommands(steps[i - 1] + step) : [];
+    if (!joined.length && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
-    for (const said of simpleCommands(step)) {
+    for (const [at, said] of [...joined, ...simpleCommands(step)].entries()) {
       const words = behindFunction(said, functions);
       const program = programName(words[0]);
       if (CHANGES_FOLDER_RE.test(program)) {
+        for (const word of argumentsOf(words).written) {
+          const kind = word ? reached(word, "write", false) : "";
+          if (kind) yield hit(kind, shown(step));
+        }
+        if (at < joined.length) continue;
         const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
         const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
         folders = next;
@@ -921,13 +931,13 @@ function* writtenReasons(call, command, textOnly, filled) {
         if (kind) yield hit(kind, shown(step));
       }
       if (piped.length && PIPE_REMOVES_RE.test(program) && !writes.some((w) => w.how === "gone")) {
-        for (const word of piped) {
-          const kind = reached(word, fewer ? "write" : "gone", true);
+        for (const [word, how] of piped) {
+          const kind = reached(word, fewer ? "write" : how, true);
           if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
         }
       }
       if ((FILTERS_RE.test(program) && !(BY_AGE_RE.test(step) && !BY_NAME_RE.test(step))) || words.some((w) => /^-(?:i?name|include|exclude|filter)$/i.test(w))) fewer = true;
-      if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...words.slice(1).filter((w) => !/^-/.test(w)));
+      if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...listedWords(program, words));
       const listed = removesList && words.find((w) => STATE_END_RE.test(w));
       if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
     }
