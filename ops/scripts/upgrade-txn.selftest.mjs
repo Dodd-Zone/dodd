@@ -341,6 +341,13 @@ try {
   fs.appendFileSync(ownFile, '# my own line\n');
   fs.appendFileSync(path.join(repos.p.link, namedFile), 'my own line\n');
   const ownPlan = plan();
+  // Only added files: one in a new folder.
+  fs.writeFileSync(ownFile, released);
+  fs.writeFileSync(path.join(repos.p.link, namedFile), 'note\n');
+  const added = 'modules/pm/jobs/mine/config.yaml';
+  put(repos.p.link, added, 'name: mine\n');
+  const addedPlan = plan();
+  fs.rmSync(path.join(repos.p.link, 'modules', 'pm', 'jobs'), { recursive: true });
   fs.writeFileSync(path.join(repos.p.link, namedFile), 'note\n');
   // Checked out with CRLF by an earlier version, and Git no longer converts: every file looks changed, none is.
   fs.writeFileSync(ownFile, released.toString().replaceAll('\n', '\r\n'));
@@ -348,8 +355,10 @@ try {
   const looksChanged = git(repos.p.link, '-c', 'core.autocrlf=false', 'status', '--porcelain', '--untracked-files=no');
   fs.writeFileSync(ownFile, released);
   check('a pack folder that differs only in its line endings is not called changed', looksChanged.includes('dodd.module.yaml') && crlfPlan.packs?.length > 0 && crlfPlan.warnings?.length === 0, JSON.stringify([looksChanged, crlfPlan.warnings]));
+  check('the plan names a file that was added to a pack, in a new folder too, when no file of the pack was changed',
+    addedPlan.warnings?.length === 1 && addedPlan.warnings[0].startsWith(`you changed or added files in pack p (${added}): they are not in 0.5.0. Copy them out of `) && addedPlan.blockers.length === 0, JSON.stringify(addedPlan.warnings));
   check('the plan names the changed files of a pack as they are called and says to copy them out, and says nothing when none is changed',
-    ownPlan.warnings?.some((w) => w.startsWith(`you changed files of pack p (modules/pm/dodd.module.yaml, ${namedFile}): your changes are not in 0.5.0. Copy them out of `) && w.endsWith('p@0.4.0: a later update removes that folder')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
+    ownPlan.warnings?.some((w) => w.startsWith(`you changed or added files in pack p (modules/pm/dodd.module.yaml, ${namedFile}): they are not in 0.5.0. Copy them out of `) && w.endsWith('p@0.4.0: a later update removes that folder')) && ownPlan.blockers.length === 0 && pl.warnings?.length === 0, JSON.stringify([ownPlan.warnings, pl.warnings]));
   const cfgFile = path.join(ws, 'dodd.config.yaml');
   const cfgBefore = fs.readFileSync(cfgFile, 'utf8');
   fs.writeFileSync(cfgFile, `launch:\n  strategy: pl\n${cfgBefore}`);

@@ -530,8 +530,8 @@ const warnings = [
   // The versions layout moves to a new folder, so an edit in this one stops working, and gc removes it with the folder at a later update.
   // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
   ...(VINFO ? packMoves : []).filter((p) => p.dirty.length)
-    .map((p) => ({ p, own: git('-C', p.dir, '-c', 'core.autocrlf=input', '-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD').split('\n').filter(Boolean) })).filter(({ own }) => own.length)
-    .map(({ p, own }) => `you changed files of pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): your changes are not in ${p.target}. Copy them out of ${fs.realpathSync.native(p.dir)}: a later update removes that folder`),
+    .map((p) => ({ p, own: [['diff', '--name-only', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '--exclude=node_modules']].flatMap((args) => git('-C', p.dir, '-c', 'core.autocrlf=input', '-c', 'core.quotePath=false', ...args).split('\n')).filter(Boolean) })).filter(({ own }) => own.length)
+    .map(({ p, own }) => `you changed or added files in pack ${p.name} (${own.slice(0, 5).join(', ')}${own.length > 5 ? ` and ${own.length - 5} more` : ''}): they are not in ${p.target}. Copy them out of ${fs.realpathSync.native(p.dir)}: a later update removes that folder`),
 ];
 
 if (JSON_OUT && flag('--check')) {
