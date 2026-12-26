@@ -27,7 +27,7 @@ Packs bring more.
 
 A job is a folder in a module, `<module>/jobs/<job>/`, with `config.yaml` and a `prompt.md` or a script. The folder's name is the job's `name`. Schema:
 `packages/job-config/src/schema.ts`. Check all with `node --import tsx src/validate-cli.ts` in `<core>/packages/job-config`, with `DODD_HOME` set to the workspace, or with
-`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out). Neither checks that the schedule can be used: for a job that is on, `plan` ([CLI](#cli)) and System > Jobs say that.
+`node ops/scripts/doctor.mjs --ws <workspace>` in the core's folder (not `dodd doctor`, which leaves this check out). Both also warn of a job that is on but that the scheduler can't start, and say why: an unknown `timezone`, or a schedule it can't read. Such a job doesn't start by itself, but **Run now** works unless its zone is the problem. A job that is off gets no warning until `enable` ([CLI](#cli)) switches it on. A date that never comes, such as 30 February, isn't noticed. Nor is a job without `managedBy: jobs`: Dodd leaves it to another scheduler.
 
 ```yaml
 name: inbox-digest

@@ -136,7 +136,17 @@ try {
 
   // The full run (no --quick) reaches the slow checks, the job definitions among them: it must
   // finish with a report (a full run once crashed on an unimported helper there).
-  const full = await doctorReport(makeFixture('full'), [], { quick: false });
+  const fullFx = makeFixture('full');
+  // On, but with a zone that nobody knows: a warning that names the job, beside the row that says the files are valid.
+  const typo = path.join(fullFx.ws, 'mods', 'made-up', 'jobs', 'typo');
+  jsonFile(path.join(typo, 'config.yaml'), { name: 'typo', frequency: 'daily', time: '10:00', timezone: 'Europe/Londn', runner: 'node', model: 'none', exec: { command: 'node', args: ['job.mjs'], base: 'job' }, display: { name: 'Typo', label: 'T', color: '#111111' }, managedBy: 'jobs', outputs: ['x.json'] });
+  fs.writeFileSync(path.join(typo, 'job.mjs'), '');
+  fs.writeFileSync(path.join(fullFx.ws, 'mods', 'made-up', 'dodd.module.yaml'), 'name: made-up\n');
+  fs.writeFileSync(path.join(fullFx.ws, 'dodd.config.yaml'), 'moduleRoots: [mods]\n');
+  const full = await doctorReport(fullFx, [], { quick: false });
+  const schedules = full.rows.filter((row) => row.check === 'job schedule');
+  assert.deepEqual(schedules.map((row) => row.result), ['warn'], JSON.stringify(schedules));
+  assert.match(schedules[0].detail, /^\[typo\] does not start by itself: unknown time zone 'Europe\/Londn'/);
   assert.equal(full.find('Config', 'job definitions')?.result, 'ok', JSON.stringify(full.find('Config', 'job definitions')));
   assert.match(full.find('Config', 'job definitions').detail, /job definition\(s\) valid/);
   assert.equal(node24?.result, 'ok');

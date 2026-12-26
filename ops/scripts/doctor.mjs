@@ -312,14 +312,16 @@ let cfg = null;
     // unimported capturePnpm before, so every full run crashed.)
     const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
     const v = { status: r.status, output: r.out };
-    if (v.status === 0) {
-      ok('job definitions', lastLine(v.output));
-      // validate prints "warning: ..." for a packOverrides entry whose pack is gone (not a config error).
-      for (const l of v.output.split(/\r?\n/)) if (l.startsWith('warning: ')) warn('pack override', l.slice('warning: '.length));
-    } else {
-      const errs = v.output.split(/\r?\n/).filter((l) => /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
+    // validate prints "warning: ..." for what is no config error: "[job] ..." for a job that is on but can't be
+    // scheduled, else a packOverrides entry whose pack is gone.
+    const lines = v.output.split(/\r?\n/);
+    const warnings = lines.filter((l) => l.startsWith('warning: ')).map((l) => l.slice('warning: '.length));
+    if (v.status === 0) ok('job definitions', lastLine(v.output));
+    else {
+      const errs = lines.filter((l) => !l.startsWith('warning: ') && /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
       bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
+    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : 'pack override', w);
   }
 }
 
