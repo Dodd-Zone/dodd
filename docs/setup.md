@@ -117,7 +117,8 @@ node ops/scripts/dodd.mjs setup --yes        # default answers
 | Offers to connect each agent program it finds, and shows the change first. With `--yes` it connects only what `--sync` names. | `--sync claude-code,codex`, `all`, `none` |
 | Opens the dashboard at <http://localhost:38472>. | `--no-start` |
 
-A program without its settings folder isn't found: start it once, then run setup again. Running setup again is
+A program without its settings folder isn't found: start it once, then connect it with `dodd sync` ([§6](#6-register-the-mcp-server)),
+or run setup again. When setup finds none, it says so. Running setup again is
 safe. It adds what is missing and never overwrites a file you have. On Windows, folder names such as `CON` or
 `nul.txt` are refused.
 

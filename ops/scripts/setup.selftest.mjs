@@ -233,7 +233,12 @@ async function main() {
   fs.mkdirSync(path.join(home6, '.claude'), { recursive: true });
   const org6 = path.join(tmp, 'org six');
   const okPreview = (file, args) => ({ status: args.includes('--check') ? 1 : 0, stdout: '', stderr: '' });
+  const none = await runSetup(['--yes', '--org', path.join(tmp, 'org none')], { home: path.join(tmp, 'home none') });
+  assert.match(none.text, /No agent found: looked for the settings folders of Claude Code, Codex and Antigravity\./);
+  assert.match(none.text, /start it once, then connect it: node .*dodd\.mjs["'] sync claude-code --ws ["'].*org none.*["'] /, 'with quotes around a path with a space');
+  assert.doesNotMatch((await runSetup(['--yes', '--org', path.join(tmp, 'org none'), '--sync', 'none'], { home: path.join(tmp, 'home none') })).text, /No agent/, '--sync none is an answer');
   const quiet = await runSetup(['--yes', '--org', org6], { home: home6, runner: okPreview });
+  assert.doesNotMatch(quiet.text, /No agent/);
   assert.deepEqual(quiet.calls.map((c) => [c.script, c.args.at(-1)]), [['claude-sync.mjs', '--check']], '--yes alone only checks');
   assert.match(quiet.text, /claude-code: not changed \(--yes without --sync\)/);
   const asked = await runSetup(['--org', org6], { home: home6, runner: okPreview, answers: [true] });

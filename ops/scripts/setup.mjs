@@ -26,6 +26,7 @@ import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
+import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
@@ -439,6 +440,11 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
   const env = io.env ?? process.env;
   const detected = Object.keys(HARNESSES).filter((h) => HARNESSES[h].homes(env, home).some((d) => d && fs.existsSync(d)));
   const chosen = o.sync ?? detected;
+  if (!o.sync && !detected.length) {
+    const command = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { bare: true }));
+    out('No agent found: looked for the settings folders of Claude Code, Codex and Antigravity.');
+    out(`When you have installed one, start it once, then connect it: node ${command[0]} sync claude-code --ws ${command[1]} (or sync codex, sync antigravity).`);
+  }
   const unfinished = [];
   for (const h of chosen) {
     const { script, apply } = HARNESSES[h];
