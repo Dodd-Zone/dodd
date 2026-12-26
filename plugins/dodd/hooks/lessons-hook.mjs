@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { behindFunction, codeArgs, codeDocs, codeWrites, firstWord, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -787,6 +787,9 @@ const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|
 const REMOVES_RE = /\b(?:rm|rmdir|rd|del|erase|unlink|rimraf|shred|mv|move|ri|remove-item|move-item|rmSync|rmtree|rmdirSync|unlinkSync|renameSync)\b/i;
 /** What makes a list shorter before something is deleted from it. */
 const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string|head|tail|select-object)$/;
+/** A filter by age or size doesn't say which files are meant, unless it also names some. */
+const BY_AGE_RE = /\b(?:LastWriteTime|LastAccessTime|CreationTime|Length)(?:Utc)?\b/i;
+const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b/i;
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -882,6 +885,11 @@ function* writtenReasons(call, command, textOnly, filled) {
       fewer = false;
     }
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
+    // `a >| b` is one command: what stands behind the bar is the file it writes.
+    if (i > 0 && steps[i - 1].endsWith(">") && (ends[i - 1] ?? "|") === "|") {
+      const kind = reached(firstWord(step), "write", false);
+      if (kind) yield hit(kind, shown(`${steps[i - 1]}|${step}`));
+    }
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
     const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
     if (ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
@@ -918,7 +926,7 @@ function* writtenReasons(call, command, textOnly, filled) {
           if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
         }
       }
-      if (FILTERS_RE.test(program) || words.some((w) => /^-(?:i?name|include|exclude|filter|file|newer|mtime|size)$/i.test(w))) fewer = true;
+      if ((FILTERS_RE.test(program) && !(BY_AGE_RE.test(step) && !BY_NAME_RE.test(step))) || words.some((w) => /^-(?:i?name|include|exclude|filter)$/i.test(w))) fewer = true;
       if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...words.slice(1).filter((w) => !/^-/.test(w)));
       const listed = removesList && words.find((w) => STATE_END_RE.test(w));
       if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));

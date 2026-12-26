@@ -121,7 +121,7 @@ function braces(word) {
 const ESCAPED = { n: "\n", t: "\t", r: "\r" };
 /** Every word of a text without its quotes, a redirect and its file as words of their own. */
 function allWords(text) {
-  const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^&>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
+  const spaced = String(text).replace(/"(?:[^"\\]|\\[^])*"|'[^']*'|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])/g, (m) => (m[0] === ">" ? ` ${m}` : m));
   return [...spaced.matchAll(/(?:\$'(?:[^'\\]|\\[^])*'|"(?:[^"\\]|\\[^])*"|'[^']*'|[^\s"'])+/g)].flatMap(([w]) => {
     const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
     if (!/["']/.test(word)) return braces(word);
@@ -140,8 +140,22 @@ function afterValue(words, i) {
   }
   return i;
 }
-/** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
+/** A redirect that stands before the program, with its file in the same word (group 1) or in the next one. `<(a)` is none. */
+const REDIRECT_RE = /^(?:(?:\d|&|\*)?>{1,2}|\d?<{1,3}-?)(?!\()([^]*)$/;
+/** The words from the program on, and behind them the redirects that stand before it: `> a b c` as `b c > a`, `> a` as `: > a`. */
 function fromProgram(words) {
+  let rest = withoutBefore(words);
+  const moved = [];
+  while (REDIRECT_RE.test(rest[0] ?? "")) {
+    let i = 0;
+    for (let m; (m = REDIRECT_RE.exec(rest[i] ?? "")); ) i += m[1] && m[1] !== "&" ? 1 : 2;
+    moved.push(...rest.slice(0, i));
+    rest = withoutBefore(rest.slice(i));
+  }
+  return moved.length ? [...(rest.length ? rest : [":"]), ...moved] : rest;
+}
+/** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
+function withoutBefore(words) {
   let i = 0;
   const labels = /^case$/i.test(words[0] ?? "") ? words.findIndex((w, at) => at > 2 && w.endsWith(")")) : -1;
   if (labels > 0) i = labels + 1;
@@ -182,6 +196,8 @@ function fromProgram(words) {
   return words.slice(i);
 }
 
+/** The first word of a step without its quotes, whatever it is, or "". */
+export const firstWord = (segment) => allWords(segment)[0] ?? "";
 /** The words of one simple command without their quotes, from its program on. */
 export const commandWords = (segment) => fromProgram(allWords(segment));
 /** The same where `&` may stand between two commands: each with its words. */
@@ -873,7 +889,9 @@ function argumentsOf(words) {
   const written = [];
   for (let i = 1; i < words.length; i++) {
     const m = /^(?:\d|&|\*)?>{1,2}\|?(.*)$/.exec(words[i]);
-    if (m && !m[1].startsWith("&")) written.push(m[1] || words[++i]);
+    // `>&2` is no file, `>& a` and `>&a` are.
+    const to = m && !/^&(?:\d+-?|-)$/.test(m[1]) ? m[1].replace(/^&/, "") : null;
+    if (to !== null) written.push(to || words[++i]);
     else if (/^\d?<{1,3}-?$/.test(words[i])) i++;
     else if (!m && !/^\d?<{1,3}/.test(words[i])) args.push(words[i]);
   }
@@ -950,7 +968,11 @@ export function writtenWords(words) {
       const name = after(/^-i?name$/);
       const from = args.slice(0, first);
       if (name) add("gone", (from.length ? from : ["."]).map((dir) => `${dir}/${name}`));
-      else add(has(/^-i?(?:path|wholename|regex|maxdepth|empty|newer\w*|size|[amc](?:time|min))$/) ? "write" : "gone", from.length ? from : ["."]);
+      else {
+        // A path says which files are meant. An age or a size doesn't, so any file there can be one.
+        const says = has(/^-(?:i?(?:path|wholename|regex)|empty)$/) || (has(/^-maxdepth$/) && !has(/^-(?:(?:a|c|m|B)?newer\w*|size|[amcB](?:time|min))$/));
+        add(says ? "write" : "gone", from.length ? from : ["."]);
+      }
     }
   } else if (program === "tar" || program === "bsdtar") {
     const file = after(/^-?\w*f$/);
