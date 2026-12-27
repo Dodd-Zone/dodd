@@ -10,8 +10,8 @@
 //   2. a session folder that already records this session (summary.md, handoff.md or
 //      interaction-log.md with its id): that folder;
 //   3. the session's task: the presence record's `task`, else a task whose `sessions:`
-//      lists the id. Its `links:` resolve to a mission (by folder name, the date-less
-//      slug, or the README's aliases/slug);
+//      lists the id. Its `links:` resolve to a mission: a path with a folder's exact name
+//      first, then by folder name, the date-less slug, or the README's aliases/slug;
 //   4. the parent session's home (presence `parent`, set by the session that started it);
 //   5. the general mission (content/missions/general/sessions/).
 //
@@ -156,7 +156,7 @@ function missionInPath(link) {
 /** A [[link]] (or a bare slug or path) to a mission folder: { kind, home, sessions } or null. */
 export function resolveParentLink(contentDir, link) {
   const text = String(link ?? "").trim();
-  // The whole text first: an alias may hold "/" or "#".
+  // Without a path that is a folder's exact name (below), the whole text comes first: an alias may hold "/" or "#".
   const whole = text.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
   const inPath = missionInPath(text);
   const slugs = [whole, inPath].filter(Boolean);
