@@ -6,7 +6,8 @@ summary: "A new install no longer shows what only the maintainers of Dodd need â
 ## What changed
 
 - The jobs `council-queue-reporter` and `scratch-sweep` have `audience: maintainer`. They are missing from System > Jobs, the search and `jobs list`
-  unless `dodd.config.yaml` has an entry for them under `jobs`. With one, they run as before: same names, settings and history.
+  unless `dodd.config.yaml` has an entry for them under `jobs`. With one, they run as before: same names, settings and history. If you ran `scratch-sweep` only by hand and have no entry,
+  the job and its earlier runs are not shown until you add `jobs.scratch-sweep.enabled: false` to `dodd.config.yaml`; nothing is deleted.
 - The settings `council*` are no longer in the list of the module `updates`; the job's own `config.yaml` describes them. Values you have set still count.
 - The skills `dodd:ship`, `dodd:branch-protection-audit` and `dodd:gha-quoting-audit` are now `dodd-maintainer:ship` and so on, in a second plugin of
   the same marketplace. `dodd sync antigravity` copies them only when the workspace enables that plugin.

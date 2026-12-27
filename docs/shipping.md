@@ -35,7 +35,8 @@ The skill `dodd-maintainer:ship` walks an agent through these steps ([switch it 
    - each page in `docs/` that the change makes untrue is corrected;
    - it has a [changelog fragment](#changelog-fragments), if an install notices the change;
    - what existing workspaces need is a [migration](#workspace-migrations), not an instruction;
-   - a renamed or removed name keeps working for two more minor versions.
+   - a renamed or removed name keeps working for two more minor versions. The one exception: the three skills that moved to `dodd-maintainer`, because their old
+     names would have kept them in every install.
 4. **Scan before the push:** `node ops/scripts/leak-scan.mjs --push` ([below](#the-scan-before-a-push)).
 5. **Open the pull request into `stage`** (`gh pr create --base stage`; the default branch is `main`). Fill in the template. Say what you tested and
    what you did not. Paths in public text are relative or start with a placeholder such as `<workspace>`.

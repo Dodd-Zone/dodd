@@ -86,7 +86,7 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused. `trustedFixedPrompt` lifts this check: don't set it on such a job |
 | `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
-| `audience: maintainer` | Only for people who develop Dodd: in no list until `dodd.config.yaml` has an entry for it under `jobs`. It changes nothing else |
+| `audience: maintainer` | Only for people who develop Dodd: in no list while it is off and `dodd.config.yaml` has no entry for it under `jobs`. It changes nothing else |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
 
 You can change `cron`, `timezone`, `category` and `group` of any job in [dodd.config.yaml](configuration.md) without touching its definition.

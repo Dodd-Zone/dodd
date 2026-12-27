@@ -408,8 +408,20 @@ async function main() {
     assert.doesNotMatch(partly.text, /Done\./);
   }
   assert.deepEqual(yaml.parse(read(org10, 'dodd', 'dodd.config.yaml')).moduleRoots, ['../packages/dodd-pack-github/modules']);
-  const byHand = await runSetup(chosen, { home: home6, gitAvailable: false, inLayout: true });
-  assert.deepEqual([byHand.code, /^Not finished: the pack widget\. /m.test(byHand.text), /Done\./.test(byHand.text)], [1, true, false], 'chosen, but there is no git to install it with');
+  // What helps depends on the reason; "run setup again" is said only where it does.
+  const ending = (r) => [r.code, r.text.match(/^Not (?:finished|installed): .*$/gm), /Done\./.test(r.text)];
+  assert.deepEqual(ending(await runSetup(chosen, { home: home6, gitAvailable: false, inLayout: true })), [1, ['Not finished: the pack widget. Install Git, then run setup again.'], false]);
+  for (const gitAvailable of [true, false]) {
+    const source = await runSetup(chosen, { home: home6, gitAvailable, inLayout: false });
+    assert.deepEqual(ending(source), [1, ["Not finished: the pack widget. This core is a source install, where setup can't install packs: add it by hand (docs/setup.md, section 4)."], false]);
+    assert.match(source.text, /^Packs: this core is not in the versions layout, so/m);
+  }
+  const elsewhere = () => ({ status: 1, stdout: '', stderr: "platform-unsupported: the pack 'widget' runs only on Windows, not on this system; nothing was installed\n" });
+  const notHere = "Not installed: the pack widget. It isn't made for this system, so there is nothing to do.";
+  assert.deepEqual(ending(await runSetup(chosen, { home: home6, gitAvailable: true, inLayout: true, runner: elsewhere })), [1, [notHere], false], 'a script that named the pack sees that it is not there');
+  const picked = await runSetup(['--org', org10, '--sync', 'none', '--no-git', '--no-start'], { home: home6, gitAvailable: true, inLayout: true, runner: elsewhere, answers: ['widget'] });
+  assert.match(picked.asked[0], /^Packs to install/);
+  assert.deepEqual(ending(picked), [0, [notHere], true], 'a person who picked it from the list has nothing left to do');
   const mended = await runSetup(chosen, { home: home6, gitAvailable: true, inLayout: true, runner: failing(() => 'dodd-pack-widget') });
   assert.deepEqual([mended.code, /Done\. /.test(mended.text)], [0, true], mended.text);
   step('packs: a chosen pack that failed is named, and setup does not say Done');

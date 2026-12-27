@@ -95,8 +95,8 @@ export const JobConfigSchema = z
     capabilities: z.array(z.string()).default([]),
     timeoutMin: z.number().int().positive().default(20),
     enabled: z.boolean().default(true),
-    /** maintainer: only the people who develop Dodd need it. It stays out of the lists until dodd.config.yaml has a
-     *  jobs.<name> entry (isListedJob). It is discovered, scheduled and started by name like any other job. */
+    /** maintainer: only the people who develop Dodd need it. It stays out of the lists while it is off and dodd.config.yaml
+     *  has no jobs.<name> entry (isListedJob). It is discovered, scheduled and started by name like any other job. */
     audience: z.literal("maintainer").optional(),
     ingestsExternalContent: z.boolean().default(false),
     // sec.5 control 2 escape hatch: a fixed in-repo prompt (trustedFixedPrompt) may use

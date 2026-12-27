@@ -349,10 +349,23 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   cpSync(join(repoRoot, "modules", "updates"), join(code, "modules", "updates"), { recursive: true });
   for (const name of names) writeFileSync(join(code, "ops", "scripts", `${name}.mjs`),
     'import fs from "node:fs";\nfs.appendFileSync(process.env.DODD_WORKSPACE_ROOT + "/ran.jsonl", JSON.stringify({ job: process.env.DODD_JOB_NAME, args: process.argv.slice(2), config: JSON.parse(process.env.DODD_MODULE_CONFIG) }) + "\\n");\n');
-  const setAudience = (on: boolean) => {
+  // The council's settings as the module listed them before.
+  const councilList = `config:
+  councilRepo: {description: "Made up"}
+  councilAppId: {description: "Made up"}
+  councilAppBotId: {description: "Made up"}
+  councilAuthorAppId: {description: "Made up"}
+  councilAppBot: {description: "Made up"}
+  councilSmallChanges: {description: "Made up", default: false}
+  councilAppTokenCommand: {description: "Made up", default: []}
+`;
+  /** The definitions of the core after the update, or those before it: without `audience`, and with the council's settings in the module's file. */
+  const useCore = (updated: boolean) => {
+    const manifest = readFileSync(join(repoRoot, "modules", "updates", "dodd.module.yaml"), "utf8");
+    writeFileSync(join(code, "modules", "updates", "dodd.module.yaml"), updated ? manifest : `${manifest.trimEnd()}\n${councilList}`);
     for (const name of names) {
       const text = readFileSync(join(repoRoot, "modules", "updates", "jobs", name, "config.yaml"), "utf8");
-      writeFileSync(join(jobsDir, name, "config.yaml"), on ? text : text.replace(/^audience:.*$/m, ""));
+      writeFileSync(join(jobsDir, name, "config.yaml"), updated ? text : text.replace(/^audience:.*$/m, ""));
     }
   };
   const council = { councilRepo: "example/repo", councilAppId: "11", councilAppBotId: "22", councilAppBot: "example[bot]", councilAppTokenCommand: ["node", "token.mjs"], councilSmallChanges: true };
@@ -382,6 +395,7 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
         fired: names.map((n) => runs(n).map((r) => r.status).join()),
         history: names.map((n) => svc.store.recentRuns(n, 50).filter((r) => r.status === "success").length),
         listed: listJobsWithState(listedJobs(svc)).filter((j) => names.includes(j.name)).map((j) => `${j.name}:${j.enabled}:${j.recent.filter((r) => r.status === "success").length > 0}`),
+        declared: Object.keys(svc.modules.find((m) => m.name === "updates")?.manifest?.config ?? {}).length,
         known: svc.jobs.filter((j) => names.includes(j.name)).length,
       };
     } finally {
@@ -400,17 +414,20 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   const settings = readFileSync(join(keeps, "dodd.config.yaml"), "utf8");
   // Fires in the future, so that no boot plan of this test has already handled them.
   const [first, second] = [60_000, 120_000].map((ms) => new Date(Math.ceil(Date.now() / 60_000) * 60_000 + ms));
-  setAudience(false);
+  useCore(false);
   const before = await session(keeps, first);
   const ranBefore = ran(keeps).length;
-  setAudience(true);
+  useCore(true);
   const after = await session(keeps, second);
+  check("the module's file lists the council's settings before the update and none after it", before.declared === 7 && after.declared === 0, `${before.declared} ${after.declared}`);
   check("before the update a maintainer's workspace runs both jobs", before.schedules.join() === "UTC,UTC" && before.fired.join() === "success,success", JSON.stringify(before));
   check("after it, with nothing else done, the scheduler registers both on the same schedule and runs them", after.schedules.join() === "UTC,UTC" && after.fired.join() === "success,success", JSON.stringify(after));
   check("...under the same names, so the history goes on", after.history.every((n, i) => n > before.history[i]), JSON.stringify([before.history, after.history]));
   check("...and both are listed, on, with their runs", after.listed.join() === "council-queue-reporter:true:true,scratch-sweep:true:true", after.listed.join());
   const given = (all: { job: string; args: string[]; config: Record<string, unknown> }[], job: string) => all.filter((r) => r.job === job);
-  const later = ran(keeps).slice(ranBefore);
+  const [earlier, later] = [ran(keeps).slice(0, ranBefore), ran(keeps).slice(ranBefore)];
+  const settled = (all: typeof later) => [...new Set(given(all, names[0]).map((r) => JSON.stringify(Object.entries(r.config).sort())))].join();
+  check("...with the same settings as before it", settled(earlier) !== "" && settled(earlier) === settled(later), `${settled(earlier)} / ${settled(later)}`);
   check("...the council's job still gets its settings from modules.updates.config", given(later, names[0]).length > 0 && given(later, names[0]).every((r) => Object.entries(council).every(([k, v]) => JSON.stringify(r.config[k]) === JSON.stringify(v))), JSON.stringify(later));
   check("...and the sweep its --apply", given(later, names[1]).length > 0 && given(later, names[1]).every((r) => r.args.join() === "--apply"));
   check("the update writes nothing into dodd.config.yaml", readFileSync(join(keeps, "dodd.config.yaml"), "utf8") === settings);
@@ -418,7 +435,7 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   const fresh = workspace("new", {});
   const normal = await session(fresh, second);
   check("a new workspace lists neither job and runs neither", normal.listed.length === 0 && normal.history.join() === "0,0" && ran(fresh).length === 0, JSON.stringify(normal));
-  check("...but the scheduler knows them, so switching one on needs no restart", normal.known === 2);
+  check("...but the scheduler knows and schedules them, so switching one on needs no restart", normal.known === 2 && normal.schedules.join() === "UTC,UTC", JSON.stringify(normal));
   const cli = (...args: string[]) => {
     const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: fresh }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
     return `${r.stdout}${r.stderr}`;

@@ -382,9 +382,12 @@ export async function setup(o, io) {
   // 7. Harness sync: preview each change and apply it only with a yes.
   const unfinished = await syncHarnesses({ o, io, run, out, core, L, childEnv, home });
   // A script sees that the person has to act.
-  const done = unfinished.length || missing.length ? 1 : 0;
+  const done = unfinished.length || missing.some((m) => m.why !== 'system' || o.packs) ? 1 : 0;
 
-  if (missing.length) out(`Not finished: ${missing.length === 1 ? 'the pack' : 'the packs'} ${missing.join(', ')}. See the messages above, then run setup again.`);
+  for (const [why, help] of Object.entries(PACK_HELP)) {
+    const ids = missing.filter((m) => m.why === why).map((m) => m.id);
+    if (ids.length) out(`${why === 'system' ? 'Not installed' : 'Not finished'}: ${ids.length === 1 ? 'the pack' : 'the packs'} ${ids.join(', ')}. ${help(ids.length === 1)}`);
+  }
 
   // 8. Start the dashboard. DODD_NO_BROWSER=1 never opens a browser or starts a dashboard: print the URL.
   const launcher = platform === 'win32' ? path.join(L.ws, 'start.bat') : path.join(L.ws, 'start.sh');
@@ -394,13 +397,24 @@ export async function setup(o, io) {
   return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status || done;
 }
 
-/** Installs the chosen packs. Returns the ones that are not in place afterwards. */
+/** What helps when a chosen pack is missing, by the reason. One that doesn't run on this system leaves nothing to do, so a person who
+ *  picked it from the list is done. A script that named it with --packs still gets exit code 1: it counts on the pack being there. */
+const PACK_HELP = {
+  system: (one) => `${one ? "It isn't" : "They aren't"} made for this system, so there is nothing to do.`,
+  git: () => 'Install Git, then run setup again.',
+  source: (one) => `This core is a source install, where setup can't install packs: add ${one ? 'it' : 'them'} by hand (docs/setup.md, section 4).`,
+  other: () => 'See the messages above, then run setup again.',
+};
+
+/** Installs the chosen packs. Returns the ones that are not in place afterwards, each with its reason (PACK_HELP). */
 async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog }) {
   const free = Object.entries(catalog).filter(([, e]) => !fs.existsSync(path.join(L.org, 'packages', e.repo)));
   if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return [];
-  if (!(io.inLayout ?? versionInfo(core)) || !gitAvailable) {
-    out(`Packs: ${!gitAvailable ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
-    return (o.packs ?? []).filter((id) => free.some(([other]) => other === id));
+  const inLayout = io.inLayout ?? versionInfo(core);
+  if (!inLayout || !gitAvailable) {
+    out(`Packs: ${inLayout ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
+    // Git alone doesn't help a source install.
+    return (o.packs ?? []).filter((id) => free.some(([other]) => other === id)).map((id) => ({ id, why: inLayout ? 'git' : 'source' }));
   }
   let ids = o.packs;
   if (!ids) {
@@ -415,7 +429,7 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
   for (const id of ids) {
     const entry = catalog[id];
     const source = TRUSTED_SOURCES[entry?.source];
-    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); missing.push(id); continue; }
+    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); missing.push({ id, why: 'other' }); continue; }
     const dir = path.join(L.org, 'packages', entry.repo);
     let root = null;
     if (fs.existsSync(dir)) out(`Packs: ${id} is already installed.`);
@@ -423,13 +437,17 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       const url = `https://${source.host}/${source.owner}/${entry.repo}.git`;
       const r = run(path.join(core, 'ops', 'scripts', 'packs.mjs'), ['install', id, '--ws', L.ws, '--core', L.coreLink, '--url', url, '--yes'], { env: childEnv, capture: true });
       out(r.stdout.trimEnd());
-      if (r.status !== 0) { out(`Packs: ${id} was not installed: ${r.stderr.trim()}`); missing.push(id); continue; }
+      if (r.status !== 0) {
+        out(`Packs: ${id} was not installed: ${r.stderr.trim()}`);
+        missing.push({ id, why: /^platform-unsupported: /m.test(r.stderr) ? 'system' : 'other' }); // the code planInstall refuses with
+        continue;
+      }
       root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1] ?? null;
     }
     if (!root && fs.existsSync(path.join(dir, 'modules'))) root = `../packages/${entry.repo}/modules`;
     try {
       if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
-    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); missing.push(id); }
+    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); missing.push({ id, why: 'other' }); }
     const fragment = path.join(L.org, 'packages', entry.repo, 'CLAUDE.fragment.md');
     const md = path.join(L.ws, 'CLAUDE.md');
     const line = `@../packages/${entry.repo}/CLAUDE.fragment.md`;
