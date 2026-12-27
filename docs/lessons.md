@@ -237,7 +237,7 @@ A lesson that is shown and still doesn't help moves up: prompt words, a tool tri
 The job `maintenance-review` (1st of the month, free, only reads) lists what is broken or stale: triggers that never fire, near-duplicates, ideas whose task is done,
 sources that are gone, old backups. The report is in `content/ops-runs/maintenance-review/`. `dodd:maintain` goes through it with you and changes only what you agree
 to. `modules.dodd-improve.config.reviewDays` (60) is how far it looks back, `staleMarkers` your own words for "outdated". Broken lessons and logs also stand on
-Library > Health at any time.
+Knowledge > Health at any time.
 
 ## The CLI
 

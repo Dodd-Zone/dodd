@@ -1,8 +1,9 @@
 # @dodd/view-kit
 
 The script and stylesheet the dashboard inlines into a sandboxed project document (a report or a
-trusted app). Plain files, no build step. The contract is `gh-contract` section 4.3 (isolation and
-the bridge); this package is the kit half.
+trusted app). Plain files, no build step. The contract is in
+[project-hub.md](../../docs/project-hub.md), "How reports and apps are kept apart"; this package is
+the kit half.
 
 - **Channel (D28).** `ready` is the only window message and carries the nonce from the document's
   `#n=` fragment. The host answers with a `port` message transferring a `MessagePort`; the kit sends

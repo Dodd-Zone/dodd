@@ -30,8 +30,8 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 
 ## Quick start
 
-You need **[Node.js](https://nodejs.org) 24 or newer** and **[Git](https://git-scm.com)**, on Windows x64, Linux x64 or a Mac with Apple silicon (nobody has tested
-Dodd on a Mac yet).
+You need **[Node.js](https://nodejs.org) 24 or newer**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
+and Macs with Apple silicon (nobody has tested Dodd on a Mac yet).
 
 ```bash
 npx @dodd-zone/dodd@latest setup
@@ -86,7 +86,7 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 <td width="33%" valign="top">
 <img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
 <b>Review proposed changes</b><br>
-<sub>Review suggested lessons and project knowledge updates before they are applied.</sub>
+<sub>Review suggested lessons before they are used. Agents correct project knowledge themselves: the history keeps the old text, and changes to rules for agents wait for you.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/bulb.svg" width="40" alt=""><br>
@@ -152,7 +152,7 @@ Optional parts. Setup offers them; later run `dodd packs install <id>` to see wh
 | --- | --- | --- |
 | [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and issues | `github` |
 | [Worktrees](https://github.com/Dodd-Zone/dodd-pack-worktree-monitoring) | `dodd wt` and a list of every worktree | `worktree-monitoring` |
-| [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | `dodd sync`, which connects the agents, and Git checks | `agent-integration` |
+| [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | Git checks, and `dodd sync <agent> --uninstall`, which puts an agent's settings back as they were | `agent-integration` |
 | [Workspace Automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of your workspace | `workspace-automation` |
 | [Health Widget](https://github.com/Dodd-Zone/dodd-pack-widget) | A bar on Windows with what needs you | `widget` |
 

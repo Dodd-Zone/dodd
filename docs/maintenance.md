@@ -19,7 +19,7 @@ Run it after you edit the workspace by hand, or when a `dodd:*` skill looks wron
 | What | Where |
 | --- | --- |
 | Failing jobs | System > Jobs |
-| Broken links, missions without a status, incomplete session logs | Library > Health |
+| Broken links, missions without a status, incomplete session logs | Knowledge > Health |
 | What is private and what a backup carries | `node ops/scripts/state-inventory.mjs --ws <workspace>` |
 
 ## Updating

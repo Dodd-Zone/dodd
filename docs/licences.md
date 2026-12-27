@@ -17,9 +17,6 @@ The libraries above are the direct ones. They bring their own dependencies; to
 list every runtime package with its licence, run `pnpm licenses list --prod` in a
 source checkout.
 
-The pictures in this documentation use the same three fonts
-(`docs/assets/src/fonts/`).
-
 ## Rules for contributors
 
 - [Contributing guide](https://github.com/Dodd-Zone/.github/blob/main/CONTRIBUTING.md):

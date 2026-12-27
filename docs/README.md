@@ -29,6 +29,7 @@ Each subject has one page. A page says what Dodd does today; what changed is in 
 | Run the tests | [maintenance.md](maintenance.md#tests-and-ci), [dashboard/tests.md](dashboard/tests.md) |
 | Write a pack | [modules-and-packs.md](modules-and-packs.md#write-your-own-pack), [pack-batch.md](pack-batch.md) |
 | Change what waits for your approval | [activation.md](activation.md) |
+| Know which commands, tools, skills and jobs work with which agent and system | [capability-catalog.md](capability-catalog.md) |
 | Know what Git carries and what only a backup brings back | [state-outcomes.md](state-outcomes.md) |
 | Work in several worktrees | [worktrees.md](worktrees.md) |
 | Read the licences of fonts and libraries | [licences.md](licences.md) |

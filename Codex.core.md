@@ -11,11 +11,11 @@ Project knowledge access is described in `<core>/docs/project-context.md`, where
 `<core>` is the installed Dodd core checkout (normally the workspace's sibling,
 `../dodd-core/docs/project-context.md`). Resolve it from the workspace rather
 than looking for a workspace-local `docs/` folder. Use its
-scoped read tools from an existing user-started conversation. Knowledge edits
-require a persisted proposal, review of its diff and reason, and explicit user
-direction to apply the exact revision. A restore is a new proposal for review.
-Task capture is not
-authorization to launch agents or execute an unspecified task.
+scoped read tools from an existing user-started conversation. Correct wrong
+project knowledge with `knowledge_propose_update` and `apply: true`; leave
+`apply` out for what the user should decide, such as rules for agents. A restore
+is a new proposal for review. Task capture is not authorization to launch agents
+or execute an unspecified task.
 
 ## In a Codex session
 

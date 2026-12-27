@@ -245,7 +245,7 @@ example that isn't on the page fails at once, with its name. Only `ex()` and `pl
 
 ### Link button
 
-`<LinkButton href="/roadmap" label="Open the roadmap" />` and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+`<LinkButton href="/roadmaps" label="Open the roadmaps" />` and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
 somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
 
 | Props | Knobs | Parts |

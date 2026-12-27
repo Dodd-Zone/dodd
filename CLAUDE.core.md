@@ -26,19 +26,19 @@ The workspace is an operational hub, not a code project: **missions** (research 
 
 ## Investigation hygiene
 
-Each recurred across many sessions and has a lesson the hooks inject when it applies:
+Each recurred across many sessions:
 
-- **Verify before you claim** (`verify-before-claiming`): screenshots, ticket comments, a previous session's conclusion and a subagent's report are hypotheses until a direct check confirms them; "no error" is not success, so check the concrete effect.
-- **Don't anchor** (`anchor-candidate-causes`): state the symptom and 2–3 candidate causes, each with the check that would falsify it, before pulling data.
-- **Large MCP results** (`mcp-large-results`): scope fields and limits first; if a response still overflows, query the file the MCP saved.
-- **Multi-line content goes in a file** (`shell-multiline-write-file`): on Windows, heredocs, `node -e` and here-strings mis-escape; write the file, then pass it (`git commit -F`, `--body-file`).
-- **Secrets** (`secrets-redact-by-default`): report key names and missing/different/matches, never values.
+- **Verify before you claim:** screenshots, ticket comments, a previous session's conclusion and a subagent's report are hypotheses until a direct check confirms them; "no error" is not success, so check the concrete effect.
+- **Don't anchor:** state the symptom and 2–3 candidate causes, each with the check that would falsify it, before pulling data.
+- **Large MCP results:** scope fields and limits first; if a response still overflows, query the file the MCP saved.
+- **Multi-line content goes in a file:** on Windows, heredocs, `node -e` and here-strings mis-escape; write the file, then pass it (`git commit -F`, `--body-file`).
+- **Secrets:** report key names and missing/different/matches, never values.
 
 ## Lessons
 
 Lessons (`content/vault/lessons/<id>/README.md`) are injected by the `dodd` plugin's hooks: the `always` set at session start, prompt matches on each message, tool matches before a tool call (a `guard` lesson asks or refuses). The injected block is reference data: apply it where it fits and open its file for detail. Known issues and tool gotchas (`content/vault/learnings/`) are searchable reference: read the entry a lesson points to.
 
-- **A repeat:** record `recurrence-of: <id>` on the friction signal in the session's `interaction-log.md`.
+- **A repeat:** record `recurrence-of: <id>` on the friction signal in the session's `summary.md`.
 - **A new lesson:** propose a `lesson-candidate` there; the user accepts it in Review. Don't say that it then comes by itself: it reaches agents once it is approved on that machine, and Review shows what is left to do. Don't write lesson or memory files yourself unless asked; after a hand edit run `node <core>/ops/scripts/lessons.mjs validate`. Detail: `docs/lessons.md`.
 
 ## Session logging
