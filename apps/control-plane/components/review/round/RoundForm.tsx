@@ -45,16 +45,26 @@ const storeOf = (id: string) => ({
   write: (text: string | null) => { try { if (text === null) sessionStorage.removeItem(`dodd.round:${id}`); else sessionStorage.setItem(`dodd.round:${id}`, text); } catch { /* the page still holds it */ } },
 });
 
-/** What is typed, kept while this page is there and after it was loaded again. */
+/** The keepers of this window, by round. They outlive the page: Back draws it from its first reading, which knows nothing of what was saved since. */
+const keepers = new Map<string, Keeper>();
+function keeperOf(record: RoundPage): Keeper {
+  const id = record.round.id, known = keepers.get(id);
+  if (known) return known;
+  const keeper = new Keeper(record, sendTo, storeOf(id));
+  if (typeof window === "undefined") return keeper; // on the server each drawing has its own
+  keepers.set(id, keeper);
+  window.addEventListener("pagehide", () => keeper.leave()); // also after its page was left: a save can still wait then
+  return keeper;
+}
+
+/** What is typed, kept while this window is there and after it was loaded again. */
 function useKeeper(record: RoundPage) {
-  const [keeper] = useState(() => new Keeper(record, sendTo, storeOf(record.round.id)));
+  const [keeper] = useState(() => keeperOf(record));
   const kept = useSyncExternalStore(keeper.listen, keeper.now, keeper.now);
   useEffect(() => keeper.take(record), [keeper, record]);
   useEffect(() => {
     keeper.restore();
-    const leave = () => keeper.leave();
-    window.addEventListener("pagehide", leave);
-    return () => { window.removeEventListener("pagehide", leave); leave(); };
+    return () => keeper.leave(true);
   }, [keeper]);
   const away = Object.values(kept.typed).some((t) => t.problem === "away");
   useEffect(() => {
