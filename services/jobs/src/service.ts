@@ -433,13 +433,39 @@ export interface TriggerResult {
   result: RunResult | null;
 }
 
+const PACK_JOBS_UNKNOWN = "the jobs of the packs are not known";
+
+/** dodd.config.yaml can't be used, so this start by hand is refused. `problem` is the loader's own text, which can quote
+ *  the file: whoever shows it says it in the words of System > Jobs (apps/control-plane/lib/format/invalid-file.ts). */
+export class SettingsUnusable extends Error {
+  readonly problem: string;
+  constructor(message: string, problem: string) {
+    super(message);
+    this.problem = problem;
+  }
+}
+
+/**
+ * Why nothing may be started by hand under this name, or null: while dodd.config.yaml can't be used, what the owner set
+ * for an agent job (its model, its agent, that it is off) isn't known, and a run costs tokens. A node job costs nothing
+ * and goes by its defaults. A name without a job may be one of a pack, whose folders that file names.
+ */
+export function refusedByHand(svc: JobsService, name: string): SettingsUnusable | null {
+  const cfg = svc.jobs.find((j) => j.name === name);
+  const problem = cfg?.runner === "node" ? null : workspaceConfigError(svc);
+  return problem === null ? null : new SettingsUnusable(`dodd.config.yaml can't be used, so ${cfg ? "no agent job starts" : PACK_JOBS_UNKNOWN}`, problem);
+}
+
 /**
  * Manually trigger one job NOW (trigger: "manual"). Wraps executeJob with the
  * service's store/paths. Ignores the ownership gate BY DESIGN — a manual trigger
  * is an explicit operator action, not the daemon auto-scheduling. Spends tokens
  * for runner: claude jobs; serialized by the lockfile (ran:false if held).
+ * Throws SettingsUnusable where refusedByHand says so.
  */
 export async function triggerJob(svc: JobsService, name: string, opts: TriggerOptions = {}): Promise<TriggerResult> {
+  const refused = refusedByHand(svc, name);
+  if (refused) throw refused;
   const cfg = findJob(svc, name);
   if (!cfg) throw new Error(`unknown job: ${name}`);
   const result = await executeJob(cfg, "manual", {
@@ -631,25 +657,29 @@ export function cronError(expr: string, timezone: string): string | null {
 
 /** How long one discovery answers jobPackHeld; a pack switch reaches a running scheduler within this. */
 export const PACK_CHECK_MS = 10_000;
-const packChecks = new WeakMap<JobsService, { at: number; names: Set<string> }>();
+const packChecks = new WeakMap<JobsService, { at: number; names: Set<string>; unusable: boolean }>();
 
 /**
  * Why a job may not run now because of its pack, or null. This service's job list is fixed when it opens, so a job
  * whose pack was turned off or is held since (or that its pack no longer declares) is still in it; at fire time the
  * job must also be in a fresh discovery, which applies the pack gate and the contributions. Cached for
- * PACK_CHECK_MS. A discovery that fails answers null (the fire proceeds, as before this check).
+ * PACK_CHECK_MS. While dodd.config.yaml can't be used no pack is found, and the reason is that file. A discovery that
+ * fails answers null (the fire proceeds, as before this check).
  */
 export function jobPackHeld(svc: JobsService, cfg: JobConfig, now = Date.now()): string | null {
   let check = packChecks.get(svc);
   if (!check || now - check.at > PACK_CHECK_MS) {
     try {
-      check = { at: now, names: new Set(discoverJobDefinitions(svc.repoRoot, svc.workspaceRoot, svc.workspaceConfigPath).jobs.map((j) => j.name)) };
+      check = { at: now, names: new Set(discoverJobDefinitions(svc.repoRoot, svc.workspaceRoot, svc.workspaceConfigPath).jobs.map((j) => j.name)), unusable: workspaceConfigError(svc) !== null };
     } catch {
       return null;
     }
     packChecks.set(svc, check);
   }
-  return check.names.has(cfg.name) ? null : "its pack is off or held, or the pack no longer declares it (System > Versions and updates)";
+  if (check.names.has(cfg.name)) return null;
+  return check.unusable
+    ? `dodd.config.yaml can't be used, so ${PACK_JOBS_UNKNOWN} (System > Jobs)`
+    : "its pack is off or held, or the pack no longer declares it (System > Versions and updates)";
 }
 
 export function schedulerPaused(svc: JobsService): boolean {

@@ -13,7 +13,7 @@ System > Jobs writes to `dodd.config.yaml` and keeps your comments.
 
 ## dodd.config.yaml
 
-Every key is optional. **A YAML error, an unknown key or a value of the wrong type makes the whole file unusable:** then all Claude jobs are off, jobs of
+Every key is optional. **A YAML error, an unknown key or a value of the wrong type makes the whole file unusable:** then all Claude jobs are off and can't be started by hand, jobs of
 packs don't run, a pause ends, other jobs use their defaults, and System > Jobs names the key, or the line of a YAML error. Not checked: names of jobs and
 modules, other keys directly under `jobs.<name>`, and keys under `modules.<name>.config`. Schema: `packages/job-config/src/workspace-config.ts`.
 

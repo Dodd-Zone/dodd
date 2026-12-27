@@ -28,6 +28,7 @@ import {
   jobDetail,
   ownedJobs,
   triggerJob,
+  SettingsUnusable,
   setJobEnabled,
   setJobNote,
   isJobEnabled,
@@ -397,7 +398,7 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   }
 
   const cli = (...args: string[]) => {
-    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: ws }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: ws, DODD_CLAUDE_BIN: join(ws, "no-claude") }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
   for (const cmd of ["trigger", "enable"]) {
@@ -426,6 +427,16 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods, packs/acme-feed/modules]\n");
   const inPack = cli("trigger", "acme-sync");
   check("jobs trigger names the pack that is not loaded", inPack.status === 2 && inPack.err.startsWith("unknown job: acme-sync. Packs that are not loaded: ") && inPack.err.includes("acme-feed"), inPack.err);
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
+  for (const [name, why] of [["dodd-improve-weekly", "no agent job starts"], ["acme-sync", "the jobs of the packs are not known"]]) {
+    const held = cli("trigger", name);
+    check(`with settings that can't be used, jobs trigger ${name} names the file and the key in one line, and runs nothing`, held.status === 2 && held.out === "" && held.err.trim() === `${name}: not run. dodd.config.yaml can't be used, so ${why}: "job" is no setting that this core knows.`, held.out + held.err);
+  }
+  rmSync(join(ws, "dodd.config.yaml"));
+  mkdirSync(join(ws, "dodd.config.yaml")); // a file that can't be opened, on every system
+  const shut = cli("trigger", "dodd-improve-weekly");
+  check("with settings that can't be opened, jobs trigger names no path", shut.status === 2 && shut.err.trim() === "dodd-improve-weekly: not run. dodd.config.yaml can't be used, so no agent job starts: the system says EISDIR", shut.err);
+  rmSync(join(ws, "dodd.config.yaml"), { recursive: true });
   writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
   const unread = cli("enable", "off");
   check("with settings that can't be used, jobs enable names them, since they name the folders of packs", unread.status === 2 && unread.err.startsWith("unknown job: off. The jobs of packs are missing") && unread.err.includes("dodd.config.yaml") && unread.err.includes("job"), unread.err);
@@ -916,6 +927,37 @@ writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n"); // 
 check("broken/unknown-key config -> Claude job off (fail closed)", isJobEnabled(svc, byName("daily-briefing")) === false);
 check("broken config -> node job keeps its default", isJobEnabled(svc, byName("inbox-digest")) === byName("inbox-digest").enabled);
 check("broken config error is reported", (workspaceConfigError(svc) ?? "").includes("job"));
+// Nor does it start by hand: the switch, the model and the agent that the owner set for it aren't known.
+{
+  let started = 0;
+  const counts: JobRunner = async (...args) => (started++, fakeOk(...args));
+  const byHand = (name: string) => triggerJob(svc, name, { runner: counts }).then((r) => r.ran, (e: Error) => e);
+  const refused = async (label: string, name: string, says: RegExp) => {
+    const was = started;
+    const e = await byHand(name);
+    check(`${label}: ${name} is refused by hand and nothing starts`, e instanceof SettingsUnusable && says.test(e.message) && e.problem === workspaceConfigError(svc) && started === was, String(e));
+  };
+  const put: Record<string, () => void> = {
+    "an unknown key": () => writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n"),
+    "a YAML error": () => writeFileSync(wsConfigPath, "jobs: [\n"),
+    "a wrong type": () => writeFileSync(wsConfigPath, "jobs: 7\n"),
+    "a file that can't be opened": () => mkdirSync(wsConfigPath), // a folder in its place, on every system
+  };
+  for (const [label, breakIt] of Object.entries(put)) {
+    rmSync(wsConfigPath, { recursive: true, force: true });
+    breakIt();
+    await refused(label, "daily-briefing", /^dodd\.config\.yaml can't be used, so no agent job starts$/);
+    await refused(label, "a-job-of-a-pack", /^dodd\.config\.yaml can't be used, so the jobs of the packs are not known$/);
+    const was = started;
+    check(`${label}: a node job still runs by hand`, (await byHand("inbox-digest")) === true && started === was + 1);
+  }
+  for (const [label, text] of [["repaired", baseWsConfig], ["empty", ""], ["missing", null]] as const) {
+    rmSync(wsConfigPath, { recursive: true, force: true });
+    if (text !== null) writeFileSync(wsConfigPath, text);
+    check(`with the file ${label} the agent job runs by hand`, (await byHand("daily-briefing")) === true);
+  }
+}
+writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n");
 let refused = false;
 try {
   setJobEnabled(svc, "daily-briefing", true);

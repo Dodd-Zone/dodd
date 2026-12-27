@@ -24,6 +24,7 @@ import {
   findJob,
   schedulerPaused,
   jobPackHeld,
+  workspaceConfigError,
   liveRunJob,
   noteScheduledJobs,
   runOutcome,
@@ -171,7 +172,8 @@ export async function runOne(
     } catch {
       /* non-derivable schedule; leave next_due as-is */
     }
-    log(`${name}: skipped (disabled)`);
+    // Whether an agent job is off isn't known while the file can't be used: it is held then in any case.
+    log(`${name}: skipped (${cfg.runner !== "node" && workspaceConfigError(svc) ? "dodd.config.yaml can't be used, so no agent job starts (System > Jobs)" : "disabled"})`);
     return;
   }
   // A zone saved in the config after this fire was planned or queued. The job is off its schedule now, and the week

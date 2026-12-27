@@ -213,7 +213,7 @@ Its page on System > Jobs has the log.
 
 ### System > Jobs says that dodd.config.yaml can't be used
 
-The message has the line. Usual causes: a tab, `job:` in place of `jobs:`, or the old `org:` key.
+The message has the key, or the line of a YAML error. Until the file is corrected no agent job runs, also not by hand. Usual causes: a tab, `job:` in place of `jobs:`, or the old `org:` key.
 
 ### Inbound is empty or stale
 

@@ -13,7 +13,7 @@
 // `trigger` (without --dry) and `start` spend real tokens — they are operator
 // actions, not test paths.
 
-import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
+import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, refusedByHand, SettingsUnusable, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
 import { renderPrompt } from "./render.ts";
 import { withActivityActor } from "@dodd/tasks";
 import { resolveCapabilities } from "./capabilities.ts";
@@ -39,6 +39,14 @@ function noJob(svc: JobsService, name: string): string {
   if (held.length) return `unknown job: ${name}. Packs that are not loaded: ${held.map((e) => e.message).join(" | ")}`;
   const settings = workspaceConfigError(svc);
   return `unknown job: ${name}${settings ? `. The jobs of packs are missing, because the settings can't be used. ${settings}` : ""}`;
+}
+
+/** Says that a job was not run because of dodd.config.yaml, in the words of System > Jobs. They never quote the file, and a path of this PC is cut. */
+async function notRun(name: string, refused: SettingsUnusable): Promise<void> {
+  const why: string = await import(new URL("../../../apps/control-plane/lib/format/invalid-file.ts", import.meta.url).href)
+    .then((words) => words.settingsProblem(refused.problem).replace(/\b(E[A-Z]+|UNKNOWN): .*/s, "the system says $1"), () => "System > Jobs says why");
+  console.error(`${name}: not run. ${refused.message}: ${why}`);
+  process.exitCode = 2;
 }
 
 async function main(): Promise<void> {
@@ -83,6 +91,11 @@ async function main(): Promise<void> {
         process.exitCode = 2;
         break;
       }
+      const refused = refusedByHand(svc, name);
+      if (refused) {
+        await notRun(name, refused);
+        break;
+      }
       const detail = jobDetail(svc, name);
       if (!detail) {
         console.error(noJob(svc, name));
@@ -118,7 +131,12 @@ async function main(): Promise<void> {
         break;
       }
       console.log(`triggering ${name} (real run)...`);
-      const { ran, result } = await triggerJob(svc, name);
+      const done = await triggerJob(svc, name).catch((e: unknown) => {
+        if (e instanceof SettingsUnusable) return notRun(name, e); // the file broke since the check above
+        throw e;
+      });
+      if (!done) break;
+      const { ran, result } = done;
       if (!ran || !result) console.log("busy: another run holds the lock");
       else console.log(`${name}: ${result.status}${result.degraded ? " (degraded)" : ""} in ${result.durationMs}ms -> ${result.logPath}`);
       break;
