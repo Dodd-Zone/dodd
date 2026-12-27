@@ -574,13 +574,15 @@ flow("settings.folders", desktop, async ({ page, go }) => {
   // A path that the list on the page has already: nothing is written for it, and a message says so.
   await folders.getByRole("button", { name: `Remove ${second}` }).waitFor();
   const before = read("content/tasks/settings.yaml");
+  const readAfter = page.waitForResponse((r) => r.url().endsWith("/api/projects/SIDE/settings"));
   await add.fill(second);
   await add.press("Tab");
   await page.getByText("The folder already belongs to Side project").waitFor();
+  await readAfter; // else it could bring the next file to the page before the path is typed
   assert.equal(read("content/tasks/settings.yaml"), before);
   // Taken out elsewhere, and the page has not read that yet: the path is added again, not dropped.
   const reading = Promise.withResolvers(), itsPage = (at) => at.pathname === "/projects/SIDE";
-  await page.route(itsPage, async (route) => { await reading.promise; await route.continue(); });
+  await page.route(itsPage, async (route) => { await reading.promise; await route.continue().catch(() => {}); }); // the page may have dropped it
   put("content/tasks/settings.yaml", `projects:\n  - {key: SIDE, name: Side project, description: Only in the settings, color: "#22d3ee", dir: ${JSON.stringify(other)}}\n  - {key: OTHER, name: The other one}\n`);
   await add.fill(second);
   await add.press("Tab");
