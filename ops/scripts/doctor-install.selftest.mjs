@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -470,6 +471,58 @@ try {
   const onePort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
   assert.equal(onePort?.result, 'fail', JSON.stringify(onePort));
   assert.match(onePort.detail, /two services on one port.*DODD_MCP_PORT is 39461.*Unset/);
+  // So are a value that is no port and one that a moved dashboard may not use, each with what to do.
+  portFx.env.DODD_MCP_PORT = 'abc';
+  const noPort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  assert.ok(noPort.result === 'fail' && /invalid DODD_MCP_PORT \(abc\).*does not start\. Unset/.test(noPort.detail), JSON.stringify(noPort));
+  portFx.env.DODD_MCP_PORT = '38474';
+  const keptPort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  assert.ok(keptPort.result === 'warn' && /38472 to 38475.*does not start\. Unset/.test(keptPort.detail), JSON.stringify(keptPort));
+
+  // A port that a silent program has is named, unless the server is off on purpose; so is what to do about one that answers something else.
+  let answer = null;
+  const holder = net.createServer((s) => { s.on('error', () => {}); s.resume(); answer ? s.end(answer) : s.destroy(); });
+  await new Promise((r) => holder.listen(0, '127.0.0.1', r));
+  portFx.env.DODD_MCP_PORT = String(holder.address().port);
+  const mcpRow = async () => (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  let taken = await mcpRow();
+  assert.ok(taken.result === 'warn' && /is in use.*stop that program or set DODD_MCP_PORT/.test(taken.detail), JSON.stringify(taken));
+  portFx.env.DODD_MCP_HTTP = '0';
+  taken = await mcpRow();
+  assert.ok(taken.result === 'skip' && !/stop/.test(taken.detail), JSON.stringify(taken));
+  delete portFx.env.DODD_MCP_HTTP;
+  answer = 'HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n';
+  taken = await mcpRow();
+  assert.ok(taken.result === 'fail' && /http 404.*stop the program that has port \d+ or set DODD_MCP_PORT/.test(taken.detail), JSON.stringify(taken));
+  // The MCP server of another workspace is a healthy Dodd: nobody is told to stop it.
+  const theirs = JSON.stringify({ ok: true, service: 'dodd-mcp', workspace: path.join(tmp, 'another') });
+  answer = `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(theirs)}\r\nconnection: close\r\n\r\n${theirs}`;
+  taken = await mcpRow();
+  assert.ok(taken.result === 'fail' && /not this workspace: set DODD_MCP_PORT to a free port/.test(taken.detail) && !/stop/.test(taken.detail), JSON.stringify(taken));
+  await new Promise((r) => holder.close(r));
+
+  // A launcher that `dodd start` refuses is named here too, but not where a pack's adapter starts the workspace.
+  const launcherFx = makeFixture('launcher');
+  fs.writeFileSync(path.join(launcherFx.ws, 'start.bat'), '@echo off\r\necho mine\r\n');
+  const edited = (await doctorReport(launcherFx)).find('Workspace', 'launchers');
+  assert.ok(edited?.result === 'fail' && /start\.bat is not a launcher that this Dodd knows.*rename it/.test(edited.detail), JSON.stringify(edited));
+  fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), 'launch: { strategy: fixture }\n');
+  assert.equal((await doctorReport(launcherFx)).find('Workspace', 'launchers'), undefined);
+  // Nor in a staging copy, which has launchers of its own, also when the core lies in a folder named dev; and a core without
+  // its templates still reports instead of ending.
+  const devCore = path.join(tmp, 'dev', 'core');
+  fs.cpSync(scripts, path.join(devCore, 'ops', 'scripts'), { recursive: true });
+  fs.copyFileSync(path.join(scripts, '..', '..', 'package.json'), path.join(devCore, 'package.json'));
+  for (const dir of ['packages', 'apps', 'node_modules']) fs.symlinkSync(path.resolve(scripts, '..', '..', dir), path.join(devCore, dir), 'junction');
+  const fromDev = async () => JSON.parse((await runAsync([path.join(devCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', launcherFx.ws, '--quick', '--json'], { env: launcherFx.env })).stdout).rows;
+  const launchersOf = (rows) => rows.find((r) => r.section === 'Workspace' && r.check === 'launchers');
+  fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), '{}\n');
+  const damaged = launchersOf(await fromDev());
+  assert.ok(damaged?.result === 'fail' && /this Dodd is damaged/.test(damaged.detail), JSON.stringify(damaged));
+  fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), 'instance: { staging: true }\n');
+  const stagingRows = await fromDev();
+  assert.ok(stagingRows.length > 10 && launchersOf(stagingRows) === undefined, JSON.stringify(launchersOf(stagingRows)));
+  for (const dir of ['packages', 'apps', 'node_modules']) fs.unlinkSync(path.join(devCore, dir));
 
   // A pack whose git status fails is not reported as a clean release.
   const brokenFx = makeFixture('broken-index');

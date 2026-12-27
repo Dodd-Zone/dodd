@@ -10,7 +10,7 @@
 // in the list, and `healthy` is false in the JSON.
 import fs from 'node:fs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
-import { plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
+import { mcpPortSentence, plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
 import { backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
 import { processSnapshot, startedAtMs } from './dashboard-ownership.mjs';
@@ -115,6 +115,10 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
     else if (report) status.components.push(row('adapter', 'unknown', {}, `its status report ${report.failed ?? 'is not in the dodd.adapter-status/1 form'}`));
     else status.note = `The launch adapter does not report its own parts (a tunnel, a gateway or a proxy, say); see dodd logs.`;
   }
+  // Why the MCP server is not there: the dashboard knows the DODD_MCP_PORT it was started with, this shell may not.
+  const mcp = health?.mcp;
+  const taken = roles.mcp?.refused?.code === 'port-in-use' || mcp?.reason === 'not-dodd-mcp' || (mcp?.reason === 'http-error' && !roles.mcp) ? 'port-in-use' : mcp?.state === 'foreign' ? 'other-workspace' : null;
+  if (strategy === 'standard' && !mcp?.live && (mcp?.portProblem || taken)) status.note = mcpPortSentence(mcp?.portProblem ?? taken, int(roles.mcp?.port));
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: not reported */ }
   const unread = claimUnread(ws);

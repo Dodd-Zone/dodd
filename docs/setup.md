@@ -135,7 +135,8 @@ Copy `templates/workspace/` into the org folder and edit:
 | `.claude/settings.json` | The marketplace `path`: the **absolute** path of `<core>`. |
 | `dodd.config.yaml` | `identity.name`, then your settings ([configuration.md](configuration.md)). |
 
-Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: an edited launcher is refused. If you make the
+Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one `dodd start`, `status`,
+`stop`, `open` and `update` only name the file and say what to do. They never overwrite it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
 workspace a Git repository, ignore `.env`, `.env.*`, `.dodd/`, `.claude/settings.local.json` and `**/_local/`.
 
 ## 4. Optional: a pack
@@ -173,7 +174,8 @@ or a sign-out: run `dodd start --background` again. Jobs that were missed are ca
 **Ports.** The dashboard listens on 127.0.0.1:38472 and the MCP server on 38474. `--port <n>` (before
 `DODD_DASHBOARD_PORT`) moves the dashboard, and the MCP server goes to `<n>` + 2. Give the same `--port` to `stop`,
 `open`, `update`, `rollback` and `doctor`; it isn't saved. Keep two installs at least 3 ports apart. `DODD_MCP_PORT` sets the MCP
-port itself (1024 to 65535, not 38472 to 38475).
+port itself (1024 to 65535, not 38472 to 38475). With one that can't be used, or that another program has, the dashboard
+starts without the MCP server, and the start, `dodd status` and `dodd logs` say why.
 
 **Whose dashboard it is.** Each start notes its owner in `.dodd/run/dashboard-owner.json`. `stop`, `--restart` and `open` act only on
 this workspace's own dashboard and leave any other program on the port alone. If the owner can't be proven, they

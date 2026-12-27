@@ -123,7 +123,7 @@ Set them where the program starts: the shell or your user's environment for the 
 | --- | --- | --- |
 | `DODD_SCHEDULER=0` | on | No scheduled jobs; **Run now** still works |
 | `DODD_SUPERVISOR=0` | on | No supervisor: the scheduler runs inside the dashboard |
-| `DODD_MCP_HTTP=0`, `DODD_MCP_PORT` | on, the dashboard's port + 2 | No shared tool server; its port |
+| `DODD_MCP_HTTP=0`, `DODD_MCP_PORT` | on, the dashboard's port + 2 | No shared tool server; its port. With a port that can't be used Dodd runs without that server, and the start, `dodd status` and `dodd logs` say why |
 | `DODD_WIDGET=0` | on | No widget on Windows |
 | `DODD_NO_BROWSER=1` | off | `dodd open` prints the address only |
 | `DODD_TRUSTED_HOSTS` | none | More names for this computer, such as `dash.dodd` ([Safety rails](architecture.md#safety-rails)) |

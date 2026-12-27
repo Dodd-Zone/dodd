@@ -70,6 +70,33 @@ assert.equal(custom.status, 2);
 assert.match(custom.stdout + custom.stderr, /custom-launcher-use-workspace-shim/);
 fs.rmSync(path.join(ws, 'start.sh'));
 
+// A launcher that is not Dodd's: the code as before, and a sentence that never costs somebody their changes. Each of the
+// four counts on every system. Programs get the sentence as `reason`, inside JSON that still parses.
+for (const name of ['start.bat', 'start.sh', 'open.bat', 'open.sh']) {
+  const file = path.join(ws, name), own = fs.readFileSync(path.join(root, 'templates/workspace', name), 'utf8').replace(/\r\n/g, '\n');
+  const sentence = (text) => text.includes(`${file} is not a launcher that this Dodd knows`) && text.includes('rename it, which keeps your changes') && text.includes(path.join('templates', 'workspace', name));
+  const edited = own + 'echo mine\n';
+  write(file, edited);
+  for (const action of name.startsWith('start') ? ['start', 'status', 'stop'] : ['status']) {
+    const r = cli(action, '--core', root, '--ws', ws);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /"code": "custom-launcher-use-workspace-shim"/);
+    assert.ok(sentence(r.stderr.slice(r.stderr.lastIndexOf('}'))), `${action} says it for a person: ${r.stderr}`);
+  }
+  for (const args of [['status', '--json'], ['start', '--plan', '--json']]) {
+    const r = cli(...args, '--core', root, '--ws', ws), report = JSON.parse(r.stdout || r.stderr);
+    assert.ok(r.status === 2 && report.code === 'custom-launcher-use-workspace-shim' && sentence(report.reason), JSON.stringify(report));
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), edited, 'it is left as it is');
+  // Line ends and blank lines at the end are no edit.
+  for (const text of [own, own.replace(/\n/g, '\r\n'), own + '\n\n']) { write(file, text); assert.equal(jsonPlan('start').strategy, 'standard'); }
+  fs.rmSync(file); // and a missing one is none
+  fs.mkdirSync(file); // cannot be read as a file, on every system
+  const unread = cli('status', '--core', root, '--ws', ws);
+  assert.ok(unread.status === 2 && unread.stderr.includes(`Dodd can't read the launcher ${file} (`) && !unread.stderr.includes('edited'), unread.stderr);
+  fs.rmdirSync(file);
+}
+
 // A release artifact (dodd-release.json at the core's root) starts without pnpm; a source tree still needs it.
 const artifactCore = path.join(tmp, 'artifact core');
 for (const f of ['apps/control-plane/stop-running.mjs', 'apps/control-plane/stop-running.ps1', 'ops/scripts/start-dashboard.mjs']) write(path.join(artifactCore, f), '');
