@@ -334,8 +334,12 @@ section = 'Workspace';
     (exists(WS, f) ? ok : warn)(f.split(path.sep).join('/'), exists(WS, f) ? 'present' : 'missing (templates/workspace has one)');
   }
   // `dodd start` refuses such a launcher, unless a pack's adapter starts this workspace.
-  const launcher = cfg && cfg.launch === undefined && cfg.instance?.staging !== true && !isStagingWorkspace(WS) ? foreignLauncher(WS) : null;
-  if (launcher) bad('launchers', launcherSentence(launcher));
+  if (cfg && cfg.launch === undefined && cfg.instance?.staging !== true && !isStagingWorkspace(WS)) {
+    try {
+      const launcher = foreignLauncher(WS);
+      if (launcher) bad('launchers', launcherSentence(launcher));
+    } catch { bad('launchers', `not compared: ${path.join(CORE, 'templates', 'workspace')} is not complete, so this Dodd is damaged; install it again`); }
+  }
   const claudeMd = read(path.join(WS, 'CLAUDE.md'));
   if (claudeMd !== null) {
     const imports = instructionReferences(claudeMd).filter((r) => r.kind === 'import').map((r) => r.target);
@@ -1039,7 +1043,7 @@ section = 'Dashboard';
     } else if (mcpHealth.result === 'skip' && process.env.DODD_MCP_HTTP !== '0' && await listening(mcpPort)) {
       warn('MCP HTTP', `port ${mcpPort} is in use, but nothing there answered as Dodd's MCP server: if another program has it, stop that program or set DODD_MCP_PORT to a free port, then start Dodd again with --restart`);
     } else if (isManagedMcpPort(mcpPort)) {
-      const advice = mcpHealth.result === 'fail' && process.env.DODD_MCP_HTTP !== '0' ? `: stop the program that has port ${mcpPort} or set DODD_MCP_PORT to a free port, then start Dodd again with --restart` : '';
+      const advice = mcpHealth.result === 'fail' && process.env.DODD_MCP_HTTP !== '0' ? `: ${mcpHealth.foreign ? '' : `stop the program that has port ${mcpPort} or `}set DODD_MCP_PORT to a free port, then start Dodd again with --restart` : '';
       (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail + advice);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');

@@ -494,6 +494,11 @@ try {
   answer = 'HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n';
   taken = await mcpRow();
   assert.ok(taken.result === 'fail' && /http 404.*stop the program that has port \d+ or set DODD_MCP_PORT/.test(taken.detail), JSON.stringify(taken));
+  // The MCP server of another workspace is a healthy Dodd: nobody is told to stop it.
+  const theirs = JSON.stringify({ ok: true, service: 'dodd-mcp', workspace: path.join(tmp, 'another') });
+  answer = `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(theirs)}\r\nconnection: close\r\n\r\n${theirs}`;
+  taken = await mcpRow();
+  assert.ok(taken.result === 'fail' && /not this workspace: set DODD_MCP_PORT to a free port/.test(taken.detail) && !/stop/.test(taken.detail), JSON.stringify(taken));
   await new Promise((r) => holder.close(r));
 
   // A launcher that `dodd start` refuses is named here too, but not where a pack's adapter starts the workspace.
@@ -512,7 +517,8 @@ try {
   const fromDev = async () => JSON.parse((await runAsync([path.join(devCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', launcherFx.ws, '--quick', '--json'], { env: launcherFx.env })).stdout).rows;
   const launchersOf = (rows) => rows.find((r) => r.section === 'Workspace' && r.check === 'launchers');
   fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), '{}\n');
-  assert.equal(launchersOf(await fromDev())?.result, 'fail');
+  const damaged = launchersOf(await fromDev());
+  assert.ok(damaged?.result === 'fail' && /this Dodd is damaged/.test(damaged.detail), JSON.stringify(damaged));
   fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), 'instance: { staging: true }\n');
   const stagingRows = await fromDev();
   assert.ok(stagingRows.length > 10 && launchersOf(stagingRows) === undefined, JSON.stringify(launchersOf(stagingRows)));
