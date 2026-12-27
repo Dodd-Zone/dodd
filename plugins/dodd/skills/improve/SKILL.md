@@ -257,7 +257,7 @@ Every proposal that is not a lesson also goes in the `improvement-candidates` bl
 
 ### 7. Apply Accepted Improvements
 
-After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from Review); a `pack` or `workspace` one is changed there. For each accepted proposal:
+After presenting the report, ask the user which proposals to act on. A `core` one becomes an issue for Dodd, which the user can open from Review (who develops Dodd uses `dodd-maintainer:ship`); a `pack` or `workspace` one is changed there. For each accepted proposal:
 
 | Type | Action |
 |------|--------|

@@ -69,6 +69,7 @@ packages/roadmaps/         roadmaps
 packages/ui/, view-kit/    components; the script and styles for sandboxed reports
 modules/                   the core's own jobs
 plugins/dodd/              the plugin: skills, an agent, hooks
+plugins/dodd-maintainer/   skills for developing Dodd itself; off unless a workspace enables it
 migrations/                changes that existing workspaces need
 templates/workspace/       what a new workspace starts with
 ops/scripts/               setup, update, checks, release

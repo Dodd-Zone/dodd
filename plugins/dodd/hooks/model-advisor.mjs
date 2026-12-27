@@ -278,7 +278,7 @@ const BROWSER_WEAK = /\b(click|screenshot|lcp|core web vitals|a11y|accessibility
 const REVIEW_RE = /\b(independent(ly)? review|verification pass|verify (the |these |their |its )?claims|review (the )?(pr|pull request)\b|review pr ?#?\d+|pr #\d+ review|code review|security audit|audit (the )?security|second opinion|cross[- ](model|family)? ?review)\b/i;
 const ORCH_RE = /\b(swarm|fan[- ]?out|parallel (agents|subagents|workers|sessions)|across all (the )?(repos|modules|services|projects)|\/teamwork|seq-agents|multi[- ]agent|run_workflow)\b/i;
 const RCA_RE = /\b(root[- ]?cause|rca|race condition|deadlock|memory leak|investigat\w*|diagnos\w*|debug\w*|design|architect\w*|security|vulnerab\w*|incident|outage|regression)\b|\bwhy\b[^.?\n]{0,60}\b(fail|break|broke|crash|slow|wrong|missing|stuck|hang)/i;
-const FEATURE_RE = /\b(implement\w*|build|dodd:ship|release\.mjs|migration|new (feature|module|service)|add support|refactor\w*|feature)\b/i;
+const FEATURE_RE = /\b(implement\w*|build|dodd(?:-maintainer)?:ship|release\.mjs|migration|new (feature|module|service)|add support|refactor\w*|feature)\b/i;
 
 export const KIND_LABEL = {
   light: "a quick lookup or question",

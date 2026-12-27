@@ -263,6 +263,21 @@ try {
   assert.ok(defaultRep.find('Antigravity', 'plugin').detail.includes(installedFx.agyHome));
   assert.equal(fs.existsSync(path.join(installedFx.home, '.gemini')), false, 'default Antigravity home was untouched');
 
+  // A workspace that runs the council's job had the skills for developing Dodd in the dodd plugin: it is told where they are now.
+  {
+    const maintainer = async (name, job, plugins) => {
+      const fx = makeFixture(name);
+      setupPluginsBase(fx);
+      if (job) fs.writeFileSync(path.join(fx.ws, 'dodd.config.yaml'), 'jobs:\n  council-queue-reporter: { enabled: true }\n');
+      if (plugins) jsonFile(path.join(fx.ws, '.claude', 'settings.json'), { enabledPlugins: { 'dodd@dodd': true, ...plugins } });
+      return claude((await doctorReport(fx)).find, 'dodd-maintainer plugin');
+    };
+    const [told, has, normal] = await Promise.all([maintainer('maint-told', true), maintainer('maint-has', true, { 'dodd-maintainer@dodd': true }), maintainer('maint-normal', false)]);
+    assert.equal(told?.result, 'info');
+    assert.match(told.detail, /claude plugin install dodd-maintainer@dodd --scope project/);
+    assert.deepEqual([has, normal], [undefined, undefined], 'nothing to say to one that has it, or to a normal install');
+  }
+
   // The installed plugin is a cached copy: an older version, or changed hooks under the same version, is a
   // warning with the exact update command; a matching copy is ok; an unreadable version is skipped, never failed.
   {

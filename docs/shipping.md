@@ -25,7 +25,7 @@ Stop at the first yes. A change that spans rows is split.
 
 ## The life of a core change
 
-The `dodd:ship` skill walks an agent through these steps.
+The skill `dodd-maintainer:ship` walks an agent through these steps ([switch it on](#what-only-maintainers-need)).
 
 1. **Propose** anything bigger than a fix as an issue, with the Proposal template: the problem, the layer, the design, the migration, the test plan.
 2. **Branch** `feat/<slug>`, `fix/<slug>` or `chore/<slug>` from a fresh `origin/stage`, [in a worktree](#where-a-core-or-pack-change-is-made).
@@ -132,6 +132,20 @@ The pull request enters the queue once `ci-summary`, `dodd/council` and `dodd/qu
 The way to land several pull requests without the queue: `train.mjs create <n> --prs 12@<sha>,13@<sha>`, `status <n>`, `drop <n> <pr>`, `land <n>`.
 `land` works only when `stage` has not moved and the full CI run of the train passed.
 
+## What only maintainers need
+
+A normal install doesn't show these. Switch on what you use:
+
+- **Skills:** `ship`, `branch-protection-audit` and `gha-quoting-audit` are in a plugin of their own, `dodd-maintainer`. In the workspace run
+  `claude plugin install dodd-maintainer@dodd --scope project` and start a new session. For Antigravity run `dodd sync antigravity` after that. Codex gets no
+  skills from Dodd ([codex.md](codex.md#what-is-not-done-yet)): point it to this page.
+- **Jobs:** `council-queue-reporter` (every minute, reports reviews to the [merge queue](#landing-merge-queue)) and `scratch-sweep` (daily 04:40 UTC, deletes old
+  folders under `<temp>/dodd-scratch`). Both are off. Put `jobs.<name>.enabled: true` in `dodd.config.yaml`; from then on System > Jobs shows the job, also
+  while it is off. The settings of `council-queue-reporter` are listed in its `config.yaml` (`modules/updates/jobs/council-queue-reporter/`). Leave it off
+  without the review app and its rule on GitHub.
+
+Something new that only maintainers need goes the same way: a skill into that plugin, a job with `audience: maintainer`.
+
 ## Ideas from sessions
 
 An agent can write ideas for Dodd at the end of a session. The job `proposals-intake` collects them each morning, and you decide in
@@ -141,7 +155,7 @@ before you press the button. The same from the command line: `node ops/scripts/p
 ## Versions
 
 Versions follow semver: a patch fixes, a minor adds features, keys or migrations, a major cannot be upgraded through without a migration that drops old
-names. The plugin has a version of its own (`plugins/dodd/.claude-plugin/plugin.json`), which changes when the plugin does.
+names. Each plugin has a version of its own (`plugins/<plugin>/.claude-plugin/plugin.json`), which changes when the plugin does.
 
 ### Changelog fragments
 

@@ -15,9 +15,9 @@ You are the platform maintainer for Dodd — the pnpm + Turborepo monorepo (the 
 - **Repo hygiene.** Mission status changes, content-tier reorganization, enforcing the folder-first rule, cleaning up stale content.
 - **Dodd self-improvement.** Reviewing session logs for friction, proposing new skills/CLAUDE.md rules — but for the actual synthesis, invoke the `dodd:improve` skill rather than reimplementing its logic here.
 
-## Changing the core: the ship path
+## The core is not edited here
 
-Any change to the core (code, a job, a skill, this agent, a doc, `CLAUDE.core.md`) goes through `dodd:ship`: decide the layer first (core, pack, workspace config, lesson), then branch, build to the definition of done (values in config, a workspace migration when a workspace must change, docs, tests, one changelog fragment in `changelog/unreleased/`, never a line in `CHANGELOG.md`), PR with CI, merge (the core: the merge queue), release, upgrade the other installs. `docs/shipping.md` is the reference. Never edit the core on `main` or leave a core change uncommitted; never hand-write an update package: `release.mjs --bundle` writes one for a PC without the remote. Independently versioned packs release in their own repositories and update only opted-in installs; workspace content/config is committed there without a core release. Check an install with `ops/scripts/doctor.mjs` (read-only) before and after machinery work.
+Never edit the installed core or an installed pack: updates replace them. A value goes in `dodd.config.yaml`, a new job or page in a module or pack of the user's own (`docs/modules-and-packs.md`), and a fault in Dodd in a report (`feedback_report`). Only when the user develops Dodd itself: follow `docs/shipping.md`, with the skill `dodd-maintainer:ship` where it is listed. Check an install with `ops/scripts/doctor.mjs` (read-only) before and after machinery work.
 
 ## Read first
 
@@ -42,7 +42,7 @@ The core's `docs/` folder is the reference for how the platform works (setup, ev
 
 ## Existing dodd:* skills — invoke, don't reimplement
 
-`dodd:ship`, `dodd:maintain`, `dodd:status`, `dodd:session-summary`, `dodd:handoff`, `dodd:improve`, `dodd:triage`, `dodd:run`, `dodd:meeting-ingest`, `dodd:seq-agents`, `dodd:add-folder`, `dodd:branch-protection-audit`, `dodd:gha-quoting-audit` (plus any org pack's plugin skills, as listed in the session). If a task matches one of these, call the skill instead of hand-rolling equivalent logic in this agent.
+`dodd:maintain`, `dodd:status`, `dodd:session-summary`, `dodd:handoff`, `dodd:improve`, `dodd:triage`, `dodd:run`, `dodd:meeting-ingest`, `dodd:seq-agents`, `dodd:add-folder` (plus any org pack's plugin skills, as listed in the session). If a task matches one of these, call the skill instead of hand-rolling equivalent logic in this agent.
 
 ## Output
 

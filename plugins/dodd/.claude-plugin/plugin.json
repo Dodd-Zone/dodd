@@ -1,8 +1,8 @@
 {
   "name": "dodd",
-  "version": "0.17.11",
+  "version": "0.18.0",
   "license": "MIT",
-  "description": "Dodd core skills (session logging, handoff, status, self-improvement, routing, audits), the dodd:admin agent, the Dodd band above the prompt, hooks that inject workspace lessons into sessions, and a model/effort advisor that suggests (never switches) a better-fitting model or effort.",
+  "description": "Dodd core skills (session logging, handoff, status, self-improvement, routing), the dodd:admin agent, the Dodd band above the prompt, hooks that inject workspace lessons into sessions, and a model/effort advisor that suggests (never switches) a better-fitting model or effort.",
   "author": { "name": "Dodd" },
   "types": "./types/index.d.ts",
   "keywords": ["dodd", "workspace", "sessions", "learning-loop"]

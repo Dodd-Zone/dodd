@@ -18,10 +18,8 @@ System > Jobs shows all of them, switches them on and off, and has **Run now**. 
 | `proposals-intake` | node | on | daily 07:35 | Collects ideas for Dodd from session logs |
 | `maintenance-review` | node | on | monthly, 1st, 09:30 | Lists what is stale; only reads |
 | `dodd-improve-weekly` | claude | off | weekly 10:00 | Reads session logs, proposes lessons and changes ([settings](configuration.md#agent-settings-for-dodd-improve)) |
-| `scratch-sweep` | node | off | daily 04:40 | Deletes old folders under `<temp>/dodd-scratch` |
-| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)). Leave it off without the review app and its rule on GitHub |
 
-Packs bring more.
+Packs bring more. Two jobs that only the maintainers of Dodd need are in no list until you switch them on ([shipping.md](shipping.md#what-only-maintainers-need)).
 
 ## config.yaml
 
@@ -88,6 +86,7 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused. `trustedFixedPrompt` lifts this check: don't set it on such a job |
 | `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
+| `audience: maintainer` | Only for people who develop Dodd: in no list until `dodd.config.yaml` has an entry for it under `jobs`. It changes nothing else |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
 
 You can change `cron`, `timezone`, `category` and `group` of any job in [dodd.config.yaml](configuration.md) without touching its definition.

@@ -8,7 +8,7 @@ description: |
   the core", "ship this", "release this", "fix this in Dodd", or before editing
   core machinery. Follow another project's own process for its code.
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   domain: dodd
   tags: [dodd, shipping, releases, core, migrations]
 ---
@@ -122,7 +122,9 @@ and confirm with the user before posting from a `work` install. A fix that is ob
 - Every `docs/` page the change touches is updated.
 - The PR adds one changelog fragment, `changelog/unreleased/<YYYY-MM-DD>-<short-slug>.md` (format: `changelog/unreleased/README.md`), and never edits `CHANGELOG.md` or `changelog/unreleased.md`, so parallel PRs do not conflict. Its frontmatter has `type` (Added, Changed, Fixed, Security or Removed) and a one-line `summary`; CI (`changelog-check`) fails a shipped change without a valid fragment, and the `skip-changelog` label passes a change no install needs to hear about. `release.mjs --prepare` writes `- **<type>:** <summary>` into `CHANGELOG.md`, folds the fragments into `changelog/<version>.md` and `git rm`s them. The fragment's optional `## What changed` gets the change's details and its optional `## Upgrade steps` what another install must do: bullets **Before**, **Automatic**, **After**, **Optional**, **Verify** in that order, or `None.`; `<core>`, `<workspace>`, `<pack>` instead of local paths, conditional steps marked, no `###` headings. Think through migrations, manual config, jobs and whether they are on, restarts (dashboard, sessions for hooks and MCP tools), keys an older core rejects, env switches, and the check (`docs/shipping.md`, "Upgrade notes for other installs").
 - The fragment's `summary` is the CHANGELOG line, so write it as a short title and the full text: `<title> — <full text>`. The GitHub release page shows only the title and the PR number, so write the title as one plain line with the user-visible effect first, no file paths or function names; the full text after ` — ` stays in the CHANGELOG. Quote the summary in double quotes when it has a `#` or a `:` (an unquoted ` #` is cut off as a YAML comment, and the check refuses it). A fragment has no `Summary:` or `Highlights:` lines; the page gets a generated summary (`docs/shipping.md`, "Release notes"). The file name must be `<YYYY-MM-DD>-<slug>.md` and the body only the headings `## What changed` and `## Upgrade steps`.
-- A change to the plugin (`plugins/dodd/`) bumps `plugins/dodd/.claude-plugin/plugin.json`.
+- A change to a plugin (`plugins/dodd/`, `plugins/dodd-maintainer/`) bumps the version in its `.claude-plugin/plugin.json`.
+- A new or changed job follows `docs/jobs.md` (validation, the restart rules). For a change that should leave the jobs as they are, compare `jobs snapshot` before and after with `jobs parity`.
+- What only the maintainers of Dodd need stays out of a normal install (`docs/shipping.md`, "What only maintainers need").
 
 Record acceptance through the actual user entry point: action, checkout/build and runtime/tool, observed result, reload/re-entry/persistence when relevant, and unverified boundaries. A passing fixture or adapter is supporting evidence; it does not prove a different public entry point, installed tool or data shape works. Use controlled local copies or representative sanitized cases for sensitive data and keep values out of logs. Distinguish implemented, automatically tested, manually observed, released and installed.
 
