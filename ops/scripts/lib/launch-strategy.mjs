@@ -31,9 +31,10 @@ export function foreignLauncher(ws) {
   for (const [name, old] of Object.entries(previous)) {
     const file = path.join(ws, name);
     if (!fs.existsSync(file)) continue;
-    let hash;
+    let hash, own = null;
     try { hash = fingerprint(file); } catch (error) { return { name, file, error }; }
-    if (hash !== old && hash !== fingerprint(path.join(runtime, 'templates/workspace', name))) return { name, file };
+    try { own = fingerprint(path.join(runtime, 'templates/workspace', name)); } catch { /* an incomplete Dodd knows only the old ones */ }
+    if (hash !== old && hash !== own) return { name, file };
   }
   return null;
 }

@@ -135,8 +135,8 @@ Copy `templates/workspace/` into the org folder and edit:
 | `.claude/settings.json` | The marketplace `path`: the **absolute** path of `<core>`. |
 | `dodd.config.yaml` | `identity.name`, then your settings ([configuration.md](configuration.md)). |
 
-Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one Dodd does nothing but
-name the file and say what to do. It never overwrites it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
+Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one `dodd start`, `status`,
+`stop`, `open` and `update` only name the file and say what to do. They never overwrite it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
 workspace a Git repository, ignore `.env`, `.env.*`, `.dodd/`, `.claude/settings.local.json` and `**/_local/`.
 
 ## 4. Optional: a pack

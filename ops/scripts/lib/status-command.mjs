@@ -117,7 +117,7 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   }
   // Why the MCP server is not there: the dashboard knows the DODD_MCP_PORT it was started with, this shell may not.
   const mcp = health?.mcp;
-  const taken = roles.mcp?.refused?.code === 'port-in-use' || mcp?.reason === 'not-dodd-mcp' ? 'port-in-use' : mcp?.state === 'foreign' ? 'other-workspace' : null;
+  const taken = roles.mcp?.refused?.code === 'port-in-use' || mcp?.reason === 'not-dodd-mcp' || (mcp?.reason === 'http-error' && !roles.mcp) ? 'port-in-use' : mcp?.state === 'foreign' ? 'other-workspace' : null;
   if (strategy === 'standard' && !mcp?.live && (mcp?.portProblem || taken)) status.note = mcpPortSentence(mcp?.portProblem ?? taken, int(roles.mcp?.port));
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: not reported */ }

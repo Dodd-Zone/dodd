@@ -266,25 +266,27 @@ try {
   // A port that the MCP server cannot use: the dashboard starts, and the start, the log and the status say why the server does not run.
   write(path.join(core, 'services/mcp/bin/dodd-mcp.mjs'), `import http from 'node:http'; const arg=(n)=>process.argv[process.argv.indexOf(n)+1];
     http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,service:'dodd-mcp',pid:process.pid,workspace:arg('--ws')}));}).listen(Number(arg('--port')),'127.0.0.1');`);
-  const ws = workspace('mcp port'), port = await freePort(), used = await freePort(), good = await freePort();
+  const ws = workspace('mcp port'), port = await freePort(), used = await freePort(), other = await freePort(), good = await freePort();
   const holder = net.createServer((s) => s.destroy()).listen(used, '127.0.0.1');
+  const web = net.createServer((s) => { s.on('error', () => {}); s.resume(); s.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); }).listen(other, '127.0.0.1');
   const at = ['--port', String(port)], said = /The MCP server does not run/;
-  for (const [value, why] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(good), null]]) {
+  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }], [String(good), null]]) {
     const right = (text) => (why ? why.test(text) && text.match(new RegExp(said, 'g')).length === 1 : !said.test(text));
-    let r = await result(cli(ws, ['start', '--background', ...at], { DODD_MCP_PORT: value }, false));
-    const record = readJson(receipt(ws)); if (record) owners.push({ ws, port, row: record.owner }); // before the check: a failed one leaves nothing running
+    let r = await result(cli(ws, ['start', '--background', ...at], { DODD_MCP_PORT: value, ...more }, false));
+    const record = readJson(receipt(ws)); if (record) owners.push({ ws, port, row: record.owner, background: true }); // before the check: a failed one leaves nothing running
     check(`DODD_MCP_PORT=${why ? value : 'a free port'}: the dashboard starts and the start ${why ? 'says why the MCP server does not run' : 'says nothing about MCP'}`, r.status === 0 && await listening(port) && right(r.output), r.output);
     const status = async (...a) => result(cli(ws, ['status', ...a, ...at], {}, false)); // a shell without DODD_MCP_PORT
     const settled = (s) => (why ? s.note : s.components.find((c) => c.name === 'mcp').state === 'ready');
     let json = null;
     for (let i = 0; i < 20 && !(json && settled(json)); i++) json = JSON.parse((await status('--json')).output);
     const mcp = json.components.find((c) => c.name === 'mcp');
-    check('... dodd status --json has it as its note, with the codes as they were', json.running && (why ? right(json.note) && !json.healthy && ['down no-answer', 'refused port-in-use'].includes(`${mcp.state} ${mcp.detail}`) : json.note === null && mcp.state === 'ready'), JSON.stringify(json));
+    check('... dodd status --json has it as its note, with the codes as they were', json.running && (why ? right(json.note) && !json.healthy && ['down no-answer', 'down http-error', 'refused port-in-use'].includes(`${mcp.state} ${mcp.detail}`) : json.note === null && mcp.state === 'ready'), JSON.stringify(json));
     r = await status(); check('... dodd status says it too', r.status === 0 && right(r.output), r.output);
     r = await result(cli(ws, ['logs', '--lines', '200'], {}, false)); check('... and so does dodd logs', r.status === 0 && right(r.output.slice(r.output.lastIndexOf('background start: port'))), r.output);
     r = await result(cli(ws, ['stop', ...at], {}, false)); check('... and it stops', r.status === 0 && !await listening(port), r.output);
   }
   await new Promise((r) => holder.close(r));
+  await new Promise((r) => web.close(r));
   }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {
@@ -292,7 +294,9 @@ try {
     const snap = processSnapshot();
     for (const owner of owners) {
       if (!sameProcess(owner.row, snap.get(owner.row.pid))) continue;
-      await stop(owner.ws, owner.port);
+      // A background start is stopped with its runner, which would start the dashboard again.
+      if (owner.background) await result(cli(owner.ws, ['stop', '--port', String(owner.port)], {}, false));
+      else await stop(owner.ws, owner.port);
     }
   }
   for (const child of children) {
@@ -301,5 +305,6 @@ try {
     else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } }
     await until(() => !alive(child), 5000);
   }
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // A folder that is still in use must not hide which check failed.
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (error) { console.error(`left behind: ${tmp} (${error.code})`); }
 }

@@ -334,7 +334,7 @@ section = 'Workspace';
     (exists(WS, f) ? ok : warn)(f.split(path.sep).join('/'), exists(WS, f) ? 'present' : 'missing (templates/workspace has one)');
   }
   // `dodd start` refuses such a launcher, unless a pack's adapter starts this workspace.
-  const launcher = cfg && cfg.launch === undefined && ROLE !== 'staging' ? foreignLauncher(WS) : null;
+  const launcher = cfg && cfg.launch === undefined && cfg.instance?.staging !== true && !isStagingWorkspace(WS) ? foreignLauncher(WS) : null;
   if (launcher) bad('launchers', launcherSentence(launcher));
   const claudeMd = read(path.join(WS, 'CLAUDE.md'));
   if (claudeMd !== null) {
@@ -1036,10 +1036,11 @@ section = 'Dashboard';
       warn('MCP HTTP', `DODD_MCP_PORT (${rawMcp}) is one of 38472 to 38475, which are kept for the Dodd on port 38472, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
     } else if (mcpPort === null) {
       skip('MCP HTTP', `none: no MCP server runs with dashboard port ${dashPort} (DODD_MCP_PORT unset, on 38472-38475, or its own port)`);
-    } else if (mcpHealth.result === 'skip' && await listening(mcpPort)) {
+    } else if (mcpHealth.result === 'skip' && process.env.DODD_MCP_HTTP !== '0' && await listening(mcpPort)) {
       warn('MCP HTTP', `port ${mcpPort} is in use, but nothing there answered as Dodd's MCP server: if another program has it, stop that program or set DODD_MCP_PORT to a free port, then start Dodd again with --restart`);
     } else if (isManagedMcpPort(mcpPort)) {
-      (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail);
+      const advice = mcpHealth.result === 'fail' && process.env.DODD_MCP_HTTP !== '0' ? `: stop the program that has port ${mcpPort} or set DODD_MCP_PORT to a free port, then start Dodd again with --restart` : '';
+      (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail + advice);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');
     }

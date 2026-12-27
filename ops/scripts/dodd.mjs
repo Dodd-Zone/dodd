@@ -74,8 +74,9 @@ async function mcpTrouble(ws, port) {
   if (problem) return mcpPortSentence(problem);
   const at = process.env.DODD_MCP_HTTP === '0' ? null : plannedMcpPort(process.env, port);
   if (at === null || !(await listening(at))) return null;
-  const found = await probeMcp(at, ws, { timeoutMs: 5000 }); // one that already serves this workspace is used
-  return found.live ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
+  const found = await probeMcp(at, ws, { timeoutMs: 2000 }); // one that already serves this workspace is used
+  // Asked again: a server that was just ending has left the port by now.
+  return found.live || !(await listening(at)) ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
 }
 /** What is wrong with what was typed, or null; asked before anything else is read or started. */
 function typedWrong(name, argv) {
