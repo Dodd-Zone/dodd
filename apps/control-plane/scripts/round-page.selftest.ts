@@ -119,6 +119,20 @@ async function main() {
     await Promise.resolve();
     assert.match(self.calls.at(-1)!, /Late/);
   }
+  { // left for another page while the first letters are on their way: the rest follows them, and no other window is made up
+    const { self, window } = dashboard(), k = window(), quiet = () => new Promise((r) => setTimeout(r, 5));
+    let go!: () => void;
+    self.hold = new Promise((r) => { go = r; });
+    k.edit("2", { text: "Sh" });
+    await quiet();
+    k.edit("2", { text: "Shelf" }, 60_000);
+    k.leave(true);
+    await quiet();
+    assert.equal(self.calls.length, 1, "one at a time");
+    go(); self.hold = null;
+    assert.equal(await k.settle(), true);
+    assert.deepEqual([self.drafts["2"]?.text, k.now().typed], ["Shelf", {}]);
+  }
   { // the answer to a press is lost: the round itself says whether it was done
     const first: RoundState = { round: round(), drafts: { 1: { key: "k1", choices: ["A"] }, 2: { key: "k2", text: "x", discuss: true } }, looks: {}, stamp: "1" };
     const sent = structuredClone(first), looked = { 1: "a", 2: "b" };

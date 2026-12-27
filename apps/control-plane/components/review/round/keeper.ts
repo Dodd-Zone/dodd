@@ -110,11 +110,11 @@ export class Keeper {
   }
 
   /** One at a time for a question, so that they arrive in the order they were typed. */
-  save(question: string, last = false): Promise<void> {
+  save(question: string, last = false, inTurn = !last): Promise<void> {
     clearTimeout(this.timers.get(question));
     this.timers.delete(question);
     const before = this.flights.get(question);
-    const flight = (before && !last ? before : Promise.resolve()).then(() => this.sendOne(question, last)).finally(() => { if (this.flights.get(question) === flight) this.flights.delete(question); });
+    const flight = (before && inTurn ? before : Promise.resolve()).then(() => this.sendOne(question, last)).finally(() => { if (this.flights.get(question) === flight) this.flights.delete(question); });
     this.flights.set(question, flight);
     return flight;
   }
@@ -162,9 +162,10 @@ export class Keeper {
     }
     return !Object.values(this.kept.typed).some((t) => t.problem !== "closed");
   }
-  /** The page goes: what still waits for its moment is sent now, and goes on without the page. */
-  leave() {
-    for (const id of [...this.timers.keys()]) void this.save(id, true);
+  /** The page goes: what still waits for its moment is sent now, and goes on without the page. `stays`: the window stays, so it can wait for
+   *  an answer on its way; sent beside that one it would be refused as another window's change. */
+  leave(stays = false) {
+    for (const id of [...this.timers.keys()]) void this.save(id, true, stays);
   }
 
   /** One of the owner's presses, after what is typed is saved. When the answer got lost, the round is read again and says whether it was done;

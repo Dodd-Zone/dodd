@@ -208,6 +208,51 @@ flow("review.round.reload", both, async ({ page, go }) => {
   assert.equal(await page.locator(".qf-question").count(), 0);
 });
 
+// Left before the page has read itself again: Back draws it from its first reading, and what was typed since still stands there.
+flow("review.round.back", both, async ({ page, go }) => {
+  const { id, url } = round(), text = q(page, 4).locator("textarea"), choice = q(page, 1).getByRole("radio", { name: /As an app on the phone/ });
+  const away = async () => { await page.locator("a[href='/tasks']:visible").first().click(); await page.waitForURL("**/tasks"); await text.waitFor({ state: "detached" }); };
+  const back = async () => { await page.goBack(); await page.waitForURL(url); await text.waitFor(); };
+  const saved = (words) => eventually(() => assert.equal(readDrafts(ws, id)[4]?.text, words));
+  const noWarning = async () => assert.equal(await page.getByText("Another window changed this answer").count(), 0);
+  await page.route("**/api/rounds/events", (route) => route.abort()); // or a quick machine reads it again before it is left
+  await go(url);
+  await settled(page);
+  await choice.check();
+  await text.fill("Shelf");
+  await away();
+  await saved("Shelf");
+  await back();
+  assert.deepEqual([await text.inputValue(), await choice.isChecked()], ["Shelf", true]);
+  await text.fill("Shelves");
+  await saved("Shelves");
+  await noWarning();
+  // Left while the first letters are on their way: the rest is sent after them, not beside them.
+  let arrive, asked = 0;
+  const held = new Promise((r) => { arrive = r; });
+  await page.route("**/api/rounds/draft", async (route) => { asked++; await held; await route.continue(); });
+  await text.fill("Book");
+  await eventually(() => assert.equal(asked, 1));
+  await text.fill("Bookshelf");
+  await away();
+  await back();
+  assert.equal(await text.inputValue(), "Bookshelf");
+  arrive();
+  await saved("Bookshelf");
+  await text.fill("Bookshelves");
+  await saved("Bookshelves");
+  await noWarning();
+  // Really changed in another window meanwhile: that is still said, and nothing is replaced.
+  await away();
+  typeAnswers(ws, { 4: { key: "other", text: "Pages" } }, id);
+  await back();
+  await text.fill("Shelf");
+  await page.getByText("Another window changed this answer. Yours: “Shelf”. The other: “Pages”.").waitFor();
+  assert.equal(readDrafts(ws, id)[4].text, "Pages");
+  await button(page, "Take the other").click();
+  await eventually(async () => assert.equal(await text.inputValue(), "Pages"));
+});
+
 flow("review.round.keys", desktop, async ({ page, go }) => {
   const { id, url } = round();
   await go(url);
