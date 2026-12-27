@@ -18,12 +18,12 @@ Run the line for each agent you use, once, and start a new session. In Codex, ty
 | MCP tools: tasks, notes, projects, session logs | after the sync | after the sync | after the sync |
 | Hooks: lessons, checks, checkpoints | with attach | after the sync, once you trust them | after the sync |
 | Dodd's skills, such as `dodd:handoff` and `dodd:session-summary` | with attach | no; ask for a handoff, and the agent writes it with `session_log_write` | after the sync |
-| The workspace's own skills | with attach, once approved | with attach, once approved | no |
+| The workspace's own skills | with attach, once approved; in `~/.claude` also add `--skill-links on` | with attach, once approved; in `~/.codex` also add `--skill-links on` | no |
 
-The `dodd` command works in every folder without a sync.
+Connecting an agent in setup runs the plain sync. The `dodd` command works in every folder without one, after `npm install -g @dodd-zone/dodd`.
 
 - **Dodd has to run:** the MCP server belongs to it. `dodd start --background` keeps it running without a terminal. With `--stdio`, each session starts a server of its own.
-- **One profile, one computer:** a second Claude Code or Codex home needs its own sync (`--claude-config-dir`, `--codex-home`). The address of the MCP server works only on the same computer.
+- **One profile, one computer:** a second Claude Code or Codex home needs its own sync (`--claude-config-dir`, `--codex-home`; for Antigravity `--agy-home`). The address of the MCP server works only on the same computer.
 - **A folder isn't a project yet:** the tools work in it, but Dodd knows nothing about it until you or an agent add it.
 
 ## The attach part alone
@@ -49,7 +49,7 @@ Antigravity needs no attach: its plugin already works in every folder.
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Text | A block at the top of `CLAUDE.md`, between `dodd:attach` marks. It imports `CLAUDE.attach.md`: an edit works at once | The same block in `AGENTS.md`, with the text put in: after an edit, sync again |
+| Text | A block at the top of `CLAUDE.md`, between `dodd:attach` marks. It imports `CLAUDE.attach.md`: an edit works at once. Created that file after attaching? Sync again | The same block in `AGENTS.md`, with the text put in: after an edit, sync again |
 | Settings | `env`, enabled plugins and marketplaces of the workspace's `.claude/settings.json`, and `DODD_HOME` | `[shell_environment_policy.set]` of the workspace's `.codex/config.toml` |
 | Skills | Links to the approved copies of `.claude/skills` ([activation.md](activation.md#delivery)) | The same for `.agents/skills`, except one that `~/.agents/skills` has |
 
