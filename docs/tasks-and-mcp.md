@@ -252,7 +252,7 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `feedback_report` | Writes down something wrong in Dodd. Nothing is sent; you decide ([feedback.md](dashboard/feedback.md)). |
 
 No tool approves, accepts or switches anything on. The core has no worktree tools. The Worktrees pack brings five that you grant (`wt_list`, `wt_status`, `wt_attention`,
-`wt_create`, `wt_cleanup`); without them use `dodd wt <command> --json` ([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
+`wt_create`, `wt_cleanup`), and the command `dodd wt <command> --json`, which needs no grant ([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
 
 ### Jobs, missions and roadmaps
 

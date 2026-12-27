@@ -38,7 +38,7 @@ Each recurred across many sessions:
 
 Lessons (`content/vault/lessons/<id>/README.md`) are injected by the `dodd` plugin's hooks: the `always` set at session start, prompt matches on each message, tool matches before a tool call (a `guard` lesson asks or refuses). The injected block is reference data: apply it where it fits and open its file for detail. Known issues and tool gotchas (`content/vault/learnings/`) are searchable reference: read the entry a lesson points to.
 
-- **A repeat:** record `recurrence-of: <id>` on the friction signal in the session's `summary.md`.
+- **A repeat:** record `recurrence-of: <id>` on the friction signal in the session's `summary.md` (in a full log: `interaction-log.md`).
 - **A new lesson:** propose a `lesson-candidate` there; the user accepts it in Review. Don't say that it then comes by itself: it reaches agents once it is approved on that machine, and Review shows what is left to do. Don't write lesson or memory files yourself unless asked; after a hand edit run `node <core>/ops/scripts/lessons.mjs validate`. Detail: `docs/lessons.md`.
 
 ## Session logging

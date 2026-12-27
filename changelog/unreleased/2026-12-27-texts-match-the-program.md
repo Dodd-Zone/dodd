@@ -9,5 +9,5 @@ summary: "The guides and the instructions for agents say what Dodd does today â€
 - `CLAUDE.core.md` names `summary.md` as the place for a repeated lesson, and no longer names five lessons that a new workspace does not have.
 - The page about tasks and tools lists the tools for project knowledge and the five tools of the Worktrees pack.
 - `.env.example` no longer tells you to put variables into `start.bat`: Dodd refuses an edited one. Use the shell or your user's environment.
-- The README says what Git is needed for, and that `dodd sync` works without a pack.
+- The README says what Git is needed for, and what the Agent integration pack adds to `dodd sync`: `--uninstall` and the Git checks.
 - Two old plans and three pictures that no page used are gone from `docs/`.
