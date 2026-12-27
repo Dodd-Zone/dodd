@@ -234,7 +234,7 @@ the workspace, through its `.claude/settings.json`. `/plugin` lists it as enable
 - At the first start Claude Code asks **"Allow external CLAUDE.md imports?"** and preselects No. Choose Yes: the import is
   Dodd's rules, `<core>/CLAUDE.core.md`. `/memory` shows what was loaded.
 - After an update of a profile with an older copy, run `claude plugin update dodd@dodd` and restart Claude Code.
-- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --only attach`.
+- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --attach`, once. What works there, for each agent: [the table](attach.md#what-works-in-any-folder).
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the

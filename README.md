@@ -56,6 +56,8 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 > **Dodd does not start by itself after a restart of the computer.** While it is off, no job runs and your agents have no Dodd tools. Start it with
 > `npx @dodd-zone/dodd@latest start --background`.
 
+- **Work from any folder:** you don't have to start your agent in the workspace. Run `dodd sync claude-code --attach`, `dodd sync codex --attach` or `dodd sync antigravity` once, keep Dodd running, and
+  use your agent in your own projects as usual. What works in which agent: [docs/attach.md](docs/attach.md).
 - You said no to connecting an agent, or installed one later? Run setup again.
 - For the short command `dodd`, run `npm install -g @dodd-zone/dodd` once.
 - Jobs that would cost tokens are off until you switch them on.
