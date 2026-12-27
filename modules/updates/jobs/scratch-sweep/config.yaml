@@ -24,6 +24,8 @@ timeoutMin: 20
 # Off by default: it deletes files. Turn it on with jobs.scratch-sweep.enabled in dodd.config.yaml
 # after a dry run (node ops/scripts/scratch-sweep.mjs) lists what you expect.
 enabled: false
+# Not in the lists of a workspace whose dodd.config.yaml says nothing about it.
+audience: maintainer
 ingestsExternalContent: false
 managedBy: jobs
 outputs:

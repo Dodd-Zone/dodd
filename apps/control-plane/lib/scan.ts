@@ -14,7 +14,7 @@ import {
 import {
   walkMarkdown, extractDateFromName, normalizeDate, safeResolveItem, titleOf,
 } from "./fs-utils";
-import { discoverJobDefinitions } from "@dodd/jobs";
+import { discoverJobDefinitions, isListedJob, loadWorkspaceConfig } from "@dodd/jobs";
 import { taskFileData } from "@dodd/tasks";
 import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
@@ -159,11 +159,13 @@ export interface SearchResult {
 // ---------- Jobs ----------
 // Discover <module>/jobs/*/config.yaml with the scheduler's own
 // parser and schema; return { jobId: { name, label, color, ...config } }.
-// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
+// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder), without the jobs that this workspace doesn't list.
 export const jobDefinitions = () => discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
 export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig {
   const out: JobsConfig = {};
+  const ws = loadWorkspaceConfig(WORKSPACE_ROOT);
   for (const cfg of jobs) {
+    if (!isListedJob(cfg, ws)) continue;
     out[cfg.name] = {
       ...cfg,
       name: cfg.display.name,

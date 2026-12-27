@@ -258,6 +258,12 @@ export function effectiveEnabled(cfg: JobConfig, ws: LoadedWorkspaceConfig): boo
   return override ?? cfg.enabled;
 }
 
+/** Is the job in the lists here? One for the maintainers of Dodd is, once dodd.config.yaml says anything about it, also
+ *  that it is off. Only the lists ask this: the scheduler goes by effectiveEnabled alone. */
+export function isListedJob(cfg: Pick<JobConfig, "name" | "audience">, ws: LoadedWorkspaceConfig): boolean {
+  return cfg.audience !== "maintainer" || ws.config.jobs?.[cfg.name] !== undefined;
+}
+
 /** One text setting of a job (jobs.<name>.<key>), or null. Ignored when the file is broken. */
 function jobText(name: string, ws: LoadedWorkspaceConfig, key: "cron" | "timezone" | "category" | "group" | "note", max?: number): string | null {
   const v = ws.error ? null : ws.config.jobs?.[name]?.[key];

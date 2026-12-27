@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { mock } from "node:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
@@ -24,6 +24,7 @@ import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
   openJobsService,
+  listedJobs,
   listJobsWithState,
   jobDetail,
   ownedJobs,
@@ -335,6 +336,99 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
   }
+}
+
+// An update from a core that listed the jobs for maintainers everywhere: the workspace that runs them goes on, the one that never did no longer
+// sees them. The real definitions, in a code folder with scripts that only write down what they were given.
+{
+  const fixture = join(dir, "maintainer-jobs");
+  const code = join(fixture, "code");
+  const jobsDir = join(code, "modules", "updates", "jobs");
+  const names = ["council-queue-reporter", "scratch-sweep"];
+  mkdirSync(join(code, "ops", "scripts"), { recursive: true });
+  cpSync(join(repoRoot, "modules", "updates"), join(code, "modules", "updates"), { recursive: true });
+  for (const name of names) writeFileSync(join(code, "ops", "scripts", `${name}.mjs`),
+    'import fs from "node:fs";\nfs.appendFileSync(process.env.DODD_WORKSPACE_ROOT + "/ran.jsonl", JSON.stringify({ job: process.env.DODD_JOB_NAME, args: process.argv.slice(2), config: JSON.parse(process.env.DODD_MODULE_CONFIG) }) + "\\n");\n');
+  const setAudience = (on: boolean) => {
+    for (const name of names) {
+      const text = readFileSync(join(repoRoot, "modules", "updates", "jobs", name, "config.yaml"), "utf8");
+      writeFileSync(join(jobsDir, name, "config.yaml"), on ? text : text.replace(/^audience:.*$/m, ""));
+    }
+  };
+  const council = { councilRepo: "example/repo", councilAppId: "11", councilAppBotId: "22", councilAppBot: "example[bot]", councilAppTokenCommand: ["node", "token.mjs"], councilSmallChanges: true };
+  const oldHome = process.env.DODD_HOME;
+  const inWorkspace = async <T>(ws: string, fn: () => Promise<T>): Promise<T> => {
+    process.env.DODD_HOME = ws;
+    try {
+      return await fn();
+    } finally {
+      if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+    }
+  };
+  /** Starts the scheduler, lets each registered job of `names` fire once at `at`, and says what was registered and what stands in the history. */
+  const session = (ws: string, at: Date) => inWorkspace(ws, async () => {
+    const registered: { expr: string; timezone?: string; fire: (c: { date: Date }) => void }[] = [];
+    const handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "run-state.db"), cronSchedule: (expr, fire, opts) => (registered.push({ expr, timezone: opts.timezone, fire }), { stop() {} }) });
+    try {
+      const { svc } = handle;
+      const every = (expr: string) => registered.filter((r) => r.expr === expr);
+      for (const r of [...every("*/1 * * * *"), ...every("40 4 * * *")]) r.fire({ date: at });
+      const on = names.filter((n) => isJobEnabled(svc, svc.jobs.find((j) => j.name === n)!));
+      const until = Date.now() + 30_000;
+      const runs = (n: string) => svc.store.recentRuns(n, 50).filter((r) => r.scheduledAt === at.toISOString() && r.status !== "running");
+      while (on.some((n) => !runs(n).length) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      return {
+        schedules: [every("*/1 * * * *").map((r) => r.timezone).join(), every("40 4 * * *").map((r) => r.timezone).join()],
+        fired: names.map((n) => runs(n).map((r) => r.status).join()),
+        history: names.map((n) => svc.store.recentRuns(n, 50).filter((r) => r.status === "success").length),
+        listed: listJobsWithState(listedJobs(svc)).filter((j) => names.includes(j.name)).map((j) => `${j.name}:${j.enabled}:${j.recent.filter((r) => r.status === "success").length > 0}`),
+        known: svc.jobs.filter((j) => names.includes(j.name)).length,
+      };
+    } finally {
+      await handle.stop();
+    }
+  });
+  const workspace = (name: string, config: object) => {
+    const ws = join(fixture, name);
+    mkdirSync(join(ws, "content"), { recursive: true });
+    writeFileSync(join(ws, "dodd.config.yaml"), JSON.stringify(config));
+    return ws;
+  };
+  const ran = (ws: string) => (existsSync(join(ws, "ran.jsonl")) ? readFileSync(join(ws, "ran.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+
+  const keeps = workspace("maintainer", { jobs: { "council-queue-reporter": { enabled: true }, "scratch-sweep": { enabled: true } }, modules: { updates: { config: council } } });
+  const settings = readFileSync(join(keeps, "dodd.config.yaml"), "utf8");
+  // Fires in the future, so that no boot plan of this test has already handled them.
+  const [first, second] = [60_000, 120_000].map((ms) => new Date(Math.ceil(Date.now() / 60_000) * 60_000 + ms));
+  setAudience(false);
+  const before = await session(keeps, first);
+  const ranBefore = ran(keeps).length;
+  setAudience(true);
+  const after = await session(keeps, second);
+  check("before the update a maintainer's workspace runs both jobs", before.schedules.join() === "UTC,UTC" && before.fired.join() === "success,success", JSON.stringify(before));
+  check("after it, with nothing else done, the scheduler registers both on the same schedule and runs them", after.schedules.join() === "UTC,UTC" && after.fired.join() === "success,success", JSON.stringify(after));
+  check("...under the same names, so the history goes on", after.history.every((n, i) => n > before.history[i]), JSON.stringify([before.history, after.history]));
+  check("...and both are listed, on, with their runs", after.listed.join() === "council-queue-reporter:true:true,scratch-sweep:true:true", after.listed.join());
+  const given = (all: { job: string; args: string[]; config: Record<string, unknown> }[], job: string) => all.filter((r) => r.job === job);
+  const later = ran(keeps).slice(ranBefore);
+  check("...the council's job still gets its settings from modules.updates.config", given(later, names[0]).length > 0 && given(later, names[0]).every((r) => Object.entries(council).every(([k, v]) => JSON.stringify(r.config[k]) === JSON.stringify(v))), JSON.stringify(later));
+  check("...and the sweep its --apply", given(later, names[1]).length > 0 && given(later, names[1]).every((r) => r.args.join() === "--apply"));
+  check("the update writes nothing into dodd.config.yaml", readFileSync(join(keeps, "dodd.config.yaml"), "utf8") === settings);
+
+  const fresh = workspace("new", {});
+  const normal = await session(fresh, second);
+  check("a new workspace lists neither job and runs neither", normal.listed.length === 0 && normal.history.join() === "0,0" && ran(fresh).length === 0, JSON.stringify(normal));
+  check("...but the scheduler knows them, so switching one on needs no restart", normal.known === 2);
+  const cli = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: fresh }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    return `${r.stdout}${r.stderr}`;
+  };
+  const shown = () => ["list", "plan"].map((c) => names.filter((n) => cli(c).includes(n)).join()).join(" / ");
+  check("jobs list and jobs plan leave them out", shown() === " / ", shown());
+  cli("enable", names[1]);
+  check("...until one is switched on by its name", shown() === "scratch-sweep / scratch-sweep", shown());
+  cli("disable", names[1]);
+  check("...and it stays there when it is switched off again", shown() === "scratch-sweep / scratch-sweep", shown());
 }
 
 // The validator's answer is the scheduler's: a job gets the warning when it is on, Dodd's to start, and not registered.

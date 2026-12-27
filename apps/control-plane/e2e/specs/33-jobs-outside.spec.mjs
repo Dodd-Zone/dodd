@@ -18,7 +18,7 @@ import { flow } from "../lib/spec.mjs";
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-jobs-outside-")));
 const ws = path.join(root, "ws");
 const tools = path.join(root, "tools");
-const OWN = 18;
+const OWN = 16;
 const desktop = { server: "empty", kinds: ["desktop"] };
 let dashboard;
 before(async () => {
@@ -115,7 +115,7 @@ flow("jobs.outside.unreadable", desktop, async ({ page, go }) => {
 
     // The filters ask for other jobs: its alert is not among them. Asked for the tool itself, it is.
     await go(url("?runner=script"));
-    await counted(page, `13 of at least ${OWN + 4}`);
+    await counted(page, `11 of at least ${OWN + 4}`);
     assert.equal(await group(page, "T3 Code").count(), 0);
     await go(url("?source=t3"));
     await alertIn(page, "T3 Code").waitFor();
@@ -154,7 +154,7 @@ flow("jobs.outside.none", desktop, async ({ page, go }) => {
 
 flow("jobs.outside.filters", desktop, async ({ page, go }) => {
   const all = OWN + 6;
-  for (const [query, n] of [["?source=claude-code", 2], ["?source=codex,t3", 4], ["?q=triage", 1], ["?q=issues+codex", 1], ["?status=off", 3 + 3], ["?status=on&source=t3", 1], ["?runner=agent", 5 + 6], ["?runner=script", 13], ["?status=failing", 1]]) {
+  for (const [query, n] of [["?source=claude-code", 2], ["?source=codex,t3", 4], ["?q=triage", 1], ["?q=issues+codex", 1], ["?status=off", 1 + 3], ["?status=on&source=t3", 1], ["?runner=agent", 5 + 6], ["?runner=script", 11], ["?status=failing", 1]]) {
     await go(url(query));
     assert.deepEqual(await expectCount(page), [n, all], query);
   }

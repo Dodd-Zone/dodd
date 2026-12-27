@@ -11,6 +11,7 @@ import cron from "node-cron";
 import { CronExpressionParser } from "cron-parser";
 import {
   effectiveEnabled,
+  isListedJob,
   isSchedulerPaused,
   loadWorkspaceConfig,
   scheduleOverride,
@@ -306,6 +307,12 @@ export function failureStreak(runs: (Pick<RunBrief, "status"> & Partial<Pick<Run
     else break;
   }
   return n;
+}
+
+/** The service with only the jobs that this workspace lists (isListedJob), for a list that a person or an agent reads. */
+export function listedJobs(svc: JobsService): JobsService {
+  const ws = loadWorkspaceConfig(svc.workspaceRoot, svc.workspaceConfigPath);
+  return { ...svc, jobs: svc.jobs.filter((j) => isListedJob(j, ws)) };
 }
 
 export function listJobsWithState(svc: JobsService, now: Date = new Date()): JobWithState[] {
