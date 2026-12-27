@@ -391,6 +391,28 @@ async function main() {
   assert.match(rewire.text, /added \.\.\/packages\/dodd-pack-github\/modules to moduleRoots/);
   assert.ok(yaml.parse(read(cfg9)).moduleRoots.includes('../packages/dodd-pack-github/modules'));
   assert.match(read(org9, 'dodd', 'CLAUDE.md'), /^@\.\.\/packages\/dodd-pack-github\/CLAUDE\.fragment\.md$/m, 'the import comes back on a re-run');
+  // A chosen pack that is not there afterwards: named at the end, no "Done", exit code 1. The others are installed all the same.
+  const org10 = path.join(tmp, 'org ten');
+  const failing = (repoOf) => (file, args) => {
+    const repo = repoOf(args[1]);
+    if (!repo) return { status: 1, stdout: '', stderr: 'fetch failed\n' };
+    fs.mkdirSync(path.join(org10, 'packages', repo), { recursive: true });
+    return { status: 0, stdout: `Add it to moduleRoots:\n  - ../packages/${repo}/modules\n`, stderr: '' };
+  };
+  const chosen = ['--yes', '--org', org10, '--sync', 'none', '--no-git', '--packs', 'widget,github'];
+  for (const extra of [[], ['--no-start']]) {
+    const partly = await runSetup([...chosen, ...extra], { home: home6, gitAvailable: true, inLayout: true, runner: failing((id) => (id === 'github' ? 'dodd-pack-github' : null)) });
+    assert.equal(partly.code, 1, partly.text);
+    assert.match(partly.text, /widget was not installed: fetch failed/);
+    assert.match(partly.text, /^Not finished: the pack widget\. /m);
+    assert.doesNotMatch(partly.text, /Done\./);
+  }
+  assert.deepEqual(yaml.parse(read(org10, 'dodd', 'dodd.config.yaml')).moduleRoots, ['../packages/dodd-pack-github/modules']);
+  const byHand = await runSetup(chosen, { home: home6, gitAvailable: false, inLayout: true });
+  assert.deepEqual([byHand.code, /^Not finished: the pack widget\. /m.test(byHand.text), /Done\./.test(byHand.text)], [1, true, false], 'chosen, but there is no git to install it with');
+  const mended = await runSetup(chosen, { home: home6, gitAvailable: true, inLayout: true, runner: failing(() => 'dodd-pack-widget') });
+  assert.deepEqual([mended.code, /Done\. /.test(mended.text)], [0, true], mended.text);
+  step('packs: a chosen pack that failed is named, and setup does not say Done');
   step('packs: manual outside the layout, installed through packs.mjs inside it, unknown ids refused, moduleRoots keeps comments');
 
   // 12. Start: DODD_NO_BROWSER prints; without it, setup runs `dodd open` (a stub here: nothing starts).
