@@ -44,14 +44,53 @@ export function nextWebCommand(dashboard, env, port, dist = 'source') {
   };
 }
 
+// The end of a folder's path, whatever stands before it: a junction reads as an absolute path,
+// at times with \\?\ before it or a backslash after it.
+const linkTail = (p) => p.split(/[\\/]+/).filter(Boolean).slice(-3).join('/').toLowerCase();
+
+function leadsTo(source, target, io) {
+  try { return io.realpathSync.native(target) === io.realpathSync.native(source); }
+  catch { return false; }
+}
+
+/**
+ * Make `target` a link to the dashboard folder `source`. The links are absolute, so after the core was
+ * renamed or moved those of an earlier start point to nothing, or to another core that stands there now:
+ * such a link is made anew. Only the link itself is ever removed (unlink, never a recursive removal), and
+ * only one that Dodd made: it ends like `source` (apps/control-plane/<name>). Anything else stops the start.
+ * A link that already leads to `source` is left alone, because a running dashboard may use it.
+ * `io` is for tests.
+ */
+export function linkFolder(source, target, io = fs) {
+  const wanted = io.existsSync(source);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // lstat, not exists: a link to a folder that is gone does not "exist".
+      const there = io.lstatSync(target, { throwIfNoEntry: false });
+      if (there) {
+        if (wanted && leadsTo(source, target, io)) return;
+        if (!there.isSymbolicLink() || linkTail(io.readlinkSync(target)) !== linkTail(source)) {
+          if (!wanted) return;
+          throw new Error(`${target} is in the way: Dodd needs a link to ${source} there and did not make what is there now, so move it away and start again`);
+        }
+        io.unlinkSync(target); // removes a junction too, and refuses a real folder
+      }
+      if (wanted) io.symlinkSync(source, target, 'junction');
+      return;
+    } catch (error) {
+      // Another start changed the link in between: look again.
+      if (attempt >= 5 || !['EEXIST', 'ENOENT', 'EINVAL'].includes(error.code)) throw error;
+    }
+  }
+}
+
 export function nextProject(dashboard, env, port) {
   if (port === DEFAULT_DASHBOARD_PORT) return dashboard;
   const project = path.join(dashboard, `.next-launch-${port}`);
   if (projects.has(project)) return project;
   fs.mkdirSync(project, { recursive: true });
   for (const name of ['components', 'lib', 'public', 'node_modules', 'scripts']) {
-    const source = path.join(dashboard, name), target = path.join(project, name);
-    if (fs.existsSync(source) && !fs.existsSync(target)) fs.symlinkSync(source, target, 'junction');
+    linkFolder(path.join(dashboard, name), path.join(project, name));
   }
   // Next's route watcher does not traverse a junction used as its app root.
   // Mirror source directories and watch additions, deletions and atomic editor
