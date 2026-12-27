@@ -30,12 +30,15 @@ export const DENIED = new Set([
 
 /** The words of a subcommand that are no options, without the value of an option in `withValue`. */
 const plainWords = (args, withValue = []) => args.filter((a, i) => !a.startsWith("-") && !withValue.includes(args[i - 1]));
-/** The words without redirects: `2>/dev/null`, `> file`. */
-const withoutRedirects = (args) => args.filter((a, i) => !/^[\d*]?[<>]/.test(a) && !/^[\d*]?[<>]{1,2}$/.test(args[i - 1] ?? ""));
+/** The words without redirects, also one that a word ends with (`2>/dev/null`, `> file`, `status>file`), and without the bracket of a block. */
+const withoutRedirects = (args) => args
+  .filter((a, i) => !/[<>]$/.test(args[i - 1] ?? ""))
+  .map((a) => a.replace(/^[\d*](?=[<>])/, "").replace(/[<>][^]*$/, "").replace(/\}$/, ""))
+  .filter(Boolean);
 const dryRun = (args) => {
   const end = args.indexOf("--");
   const options = end < 0 ? args : args.slice(0, end);
-  return options.some((a) => a === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a)) && !options.includes("--no-dry-run");
+  return options.some((a) => a === "--dry-run" || (/^-[a-zA-Z]+$/.test(a) && a.includes("n"))) && !options.includes("--no-dry-run");
 };
 /** The other subcommands that change a checkout: whether this form does. A form that isn't known counts as a change. */
 const CHANGES = {
@@ -51,13 +54,16 @@ const CHANGES = {
   "read-tree": (args) => !dryRun(args),
   // Without a file and another option it only looks at the files again, as `git status` does.
   "update-index": (args) => !args.length || !args.every((a) => /^(?:-q|--refresh|--really-refresh|--ignore-submodules|--ignore-missing|--unmerged|--show-index-version)$/.test(a)),
-  "symbolic-ref": (args) => args.some((a) => /^(?:-d|--delete)$/.test(a)) || plainWords(args, ["-m"]).length > 1,
+  "symbolic-ref": (args) => args.some((a) => /^(?:-[a-zA-Z]*d[a-zA-Z]*|--d[a-z]*)$/.test(a)) || plainWords(args, ["-m"]).length > 1,
   submodule: (args) => !["status", "summary", "foreach", undefined].includes(plainWords(args)[0]),
   bisect: (args) => !["log", "view", "visualize", "terms", "help", undefined].includes(args[0]),
-  notes: (args) => !["list", "show", "get-ref", undefined].includes(plainWords(args, ["--ref"])[0]),
+  notes: (args) => {
+    const action = plainWords(args, ["--ref"])[0];
+    return !["list", "show", "get-ref", undefined].includes(action) && !(action === "prune" && dryRun(args));
+  },
   replace: (args) => args.length > 0 && !args.some((a) => /^(?:-l|--list|--format(?:=.*)?)$/.test(a)),
   "sparse-checkout": (args) => !["list", "check-rules", undefined].includes(plainWords(args)[0]),
-  "merge-file": (args) => !args.some((a) => a === "-p" || a === "--stdout"),
+  "merge-file": (args) => !args.some((a) => /^-q*p[pq]*$/.test(a) || a === "--stdout"),
   refs: (args) => plainWords(args)[0] === "migrate",
   replay: (args) => !args.includes("--ref-action=print"),
 };
@@ -570,7 +576,7 @@ export function isMutating(sub, args) {
   const s = sub.toLowerCase();
   if (DENIED.has(s)) return true;
   // Help is asked for right behind the subcommand or its action; further on `-h` may belong to a message or another program.
-  if (Object.hasOwn(CHANGES, s)) return !args.slice(0, 2).some((a) => a === "-h" || a === "--help") && CHANGES[s](withoutRedirects(args));
+  if (Object.hasOwn(CHANGES, s)) return !args.slice(0, args[0] === "--" ? 0 : 2).some((a) => a === "-h" || a === "--help") && CHANGES[s](withoutRedirects(args));
   if (s === "tag") {
     if (args.length === 0) return false;
     if (!TAG_LIST_MODES.has(args[0].split("=")[0])) return true;

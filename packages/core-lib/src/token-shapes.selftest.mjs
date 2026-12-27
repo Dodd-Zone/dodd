@@ -127,6 +127,9 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   check("every kind of key is reported once and whole", !missed.length, missed.map(([, name]) => name));
   const joined = KEY_SAMPLES.filter(([id]) => !["private-key", "token-telegram"].includes(id)).filter(([id, , key]) => ["\\n", "\\t", "%3D", "\u001b[32m"].some((escape) => !same(found(`x${escape}${key} y`), [[id, key]])));
   check("a key right after an escape is reported", !joined.length, joined.map(([, name]) => name));
+  // Text right behind a key, as Markdown, a file name or a cut leaves it.
+  const touched = KEY_SAMPLES.filter(([id]) => !["private-key", "token-aws", "token-jwt", "token-github"].includes(id)).filter(([id, , key]) => [`**${key}__`, `<!--${key}-->`, `${key}-old`, `${key}_backup.txt`, `${key}xyz`, `${key.slice(0, -4)}…`].some((t) => !found(t).some(([f, k]) => f === id && k.startsWith(key.slice(0, -4)))));
+  check("a key with text right behind it is reported", !touched.length, touched.map(([, name]) => name));
   const byPattern = KEY_SAMPLES.filter(([id, , key]) => !matches(SCAN_RULES.find((r) => r.id === id).re, `a ${key} b`).some(([a, b]) => b - a === key.length));
   check("the pattern of each rule finds its key without the scan", !byPattern.length, byPattern.map(([, name]) => name));
   check("every rule has an example", SCAN_RULES.every((r) => KEY_SAMPLES.some(([id]) => id === r.id)));

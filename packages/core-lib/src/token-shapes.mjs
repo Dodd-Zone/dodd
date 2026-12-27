@@ -172,11 +172,11 @@ export const SCAN_RULES = Object.freeze([
   shape("token-gitlab", "glpat-(?=[\\w-]{0,80}[\\dA-Z])[\\w-]{16,}"),
   shape("token-npm", "npm_[A-Za-z0-9]{30,}"),
   // A webhook secret is base64 at Svix and the services that follow Standard Webhooks.
-  shape("token-stripe", "(?:(?:sk|pk|rk)_(?:live|test)_(?=[A-Za-z0-9]{0,80}\\d)[A-Za-z0-9]{16,}|whsec_(?=[A-Za-z0-9+/]{0,80}\\d)[A-Za-z0-9+/]{16,}={0,2})"),
+  shape("token-stripe", "(?:(?:sk|pk|rk)_(?:live|test)_(?=[A-Za-z0-9]{0,80}[\\dA-Z])[A-Za-z0-9]{16,}|whsec_(?=[A-Za-z0-9+/]{0,80}[\\dA-Z])[A-Za-z0-9+/]{16,}={0,2})"),
   shape("token-google", "AIza[\\w-]{30,}"),
-  // The part behind the number is 35 signs, 34 in Telegram's own examples, and starts with an A; a time and a commit id
-  // ("1735250400:9f8e…") is no token.
-  { id: "token-telegram", re: /(?<!\d)\d{8,10}:A[\w-]{33,34}(?![\w-])/g },
+  // The part behind the number is about 35 signs and starts with an A; a time and a commit id ("1735250400:9f8e…") is no
+  // token. Its end is open, since text may stand right behind it ("__<token>__") or it may be cut.
+  { id: "token-telegram", re: /(?<!\d)\d{8,10}:A[\w-]{29,}/g },
 ]);
 
 /**

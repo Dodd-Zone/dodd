@@ -22,6 +22,7 @@ export const KEY_SAMPLES = [
   ["token-gitlab", "a GitLab token", join("gl", "pat-", run(20))],
   ["token-npm", "an npm token", join("np", "m_", plain(36))],
   ["token-stripe", "a Stripe key", join("s", "k_live_", plain(24))],
+  ["token-stripe", "a Stripe key without a digit", join("r", "k_live_", "aBcDeFgHkLmNpQrStUvWxYza")],
   ["token-stripe", "a Stripe webhook secret", join("wh", "sec_", plain(32))],
   ["token-stripe", "a webhook secret in base64", join("wh", "sec_", "aB3d+", plain(9), "/", plain(16), "=")],
   ["token-google", "a Google key", join("AI", "za", run(35))],
