@@ -18,17 +18,20 @@
 .dodd-source-says { display: grid; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-sm); color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
 /* Beside a long name the word of a state stays whole: it breaks only where it is longer than its cell. */
 .dodd-source-mark { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: break-word; }
-/* A record can have several states: what has no room beside the others goes on a line of its own, as high as the first one. */
-.dodd-row [data-part='cell']:has(> .dodd-source-mark) { flex-wrap: wrap; row-gap: 0; }
-.dodd-row [data-part='cell'] > .dodd-source-mark { min-height: var(--_line); }
+/* Three states or more of one record: what has no room beside the others goes on a line of its own, as high as the first one. */
+.dodd-row [data-part='cell']:has(> .dodd-source-mark:nth-child(3)) { flex-wrap: wrap; row-gap: 0; }
+.dodd-row [data-part='cell']:has(> .dodd-source-mark:nth-child(3)) > .dodd-source-mark { min-height: var(--dodd-size-control); }
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-row [data-part='cell']:has(> .dodd-source-mark:nth-child(3)) > .dodd-source-mark { min-height: var(--dodd-size-control-phone); }
+}
 /* Where the cells stand under the title, all of them begin on the first line. */
 @container (750px < width <= 960px) {
-  .dodd-rows[data-wide] > .dodd-row > [data-part='meta']:has(.dodd-source-mark) { align-items: start; }
-  .dodd-rows[data-wide] > .dodd-row > [data-part='meta']:has(.dodd-source-mark) > [data-part='cell']:nth-child(n) { min-height: var(--_line); }
+  .dodd-rows[data-wide] > .dodd-row > [data-part='meta']:has(.dodd-source-mark:nth-child(3)) { align-items: start; }
+  .dodd-rows[data-wide] > .dodd-row > [data-part='meta']:has(.dodd-source-mark:nth-child(3)) > [data-part='cell']:nth-child(n) { min-height: var(--dodd-size-control); }
 }
 @container (max-width: 750px) {
-  .dodd-row [data-part='cell']:has(> .dodd-source-mark) { row-gap: var(--dodd-space-xs); }
-  .dodd-row [data-part='cell'] > .dodd-source-mark { min-height: 0; }
+  .dodd-row [data-part='cell']:has(> .dodd-source-mark:nth-child(3)) { row-gap: var(--dodd-space-xs); }
+  .dodd-row [data-part='cell']:has(> .dodd-source-mark:nth-child(3)) > .dodd-source-mark { min-height: 0; }
 }
 .dodd-source-says:empty { display: none; }
 .dodd-source-says > :is(p, .dodd-alert) { max-width: var(--dodd-size-reading-width); margin: 0; }

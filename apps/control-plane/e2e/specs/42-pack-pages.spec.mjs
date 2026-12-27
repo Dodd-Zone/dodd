@@ -36,6 +36,7 @@ async function onlyReads(page, other = null) {
   page.on("request", (r) => { if (other && r.method() === "GET" && r.url().startsWith(`${other}/`)) return; if (!["GET", "HEAD"].includes(r.method()) || (/^https?:/.test(r.url()) && new URL(r.url()).origin !== dashboard.base)) wrong.push(`${r.method()} ${r.url()}`); });
   return wrong;
 }
+const high = (page, name) => rows(page).filter({ has: page.getByRole("link", { name, exact: true }) }).evaluate((row) => Math.round(row.getBoundingClientRect().height));
 /** The states in a row, those whose words take more than one line, and the pairs of things in its cells that lie over each other. */
 const marks = (page, name) => rows(page).filter({ has: page.getByRole("link", { name, exact: true }) }).evaluate((row) => {
   const things = [...row.querySelectorAll("[data-part='cell'] > *")].map((e) => {
@@ -45,7 +46,7 @@ const marks = (page, name) => rows(page).filter({ has: page.getByRole("link", { 
   });
   const over = things.flatMap((a, i) => things.slice(i + 1).filter((b) => a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1).map((b) => `${a.text} / ${b.text}`));
   const states = things.filter((t) => t.state);
-  return { states: states.map((t) => t.text), broken: states.filter((t) => t.box.height > 32).map((t) => t.text), over };
+  return { states: states.map((t) => t.text), broken: states.filter((t) => t.box.height > 24).map((t) => t.text), over };
 });
 /** The height of the frame, and whether anything in it is left over. */
 const fits = (page) => frame(page).evaluate((f) => { const e = f.contentDocument.documentElement; return { height: Math.round(f.getBoundingClientRect().height), over: e.scrollHeight - e.clientHeight }; });
@@ -220,6 +221,8 @@ flow("packs.rows", { server: "empty" }, async ({ page, phone, go }) => {
         await expectNotClipped(page);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing scrolls sideways at ${width}px${at}`);
         if (!at) assert.deepEqual(await marks(page, "branch-22"), { states: STATES, broken: [], over: [] }, `many states of one record at ${width}px`);
+        // Two states have their column's one line as before, so such a row is as high as its neighbours.
+        if (!at && width >= 1440) assert.equal(await high(page, "branch-29"), await high(page, "branch-15"), `two states at ${width}px`);
       }
       // A link of several lines has its room for a finger outside its words, which stay under the name of their fact.
       const link = await panel(page).getByRole("link", { name: /^The pull request whose name/ }).evaluate((a) => {

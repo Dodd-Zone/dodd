@@ -59,7 +59,7 @@ export function writeFolders(ws, count = 700) {
   put(ws, ".dodd/cache/fx-letters.json", JSON.stringify({ fetchedAt: new Date().toISOString(), rows: Array.from({ length: count }, (_, i) => {
     const name = i === 7 ? `${"a-branch-without-a-place-to-break-".repeat(4)}end` : `branch-${i + 1}`;
     const [check, tone] = checks[i % checks.length];
-    return { key: `folder-${i}`, type: "worktree", title: name, age_iso: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(), age: `${i + 1}h`, meta: { from: `…/${name}`, folder: `C:/made-up/a-folder-with-a-long-name/project-${i % 7}/${name}`, project: `Project ${i % 7}`, answer: i % 10 === 0, check, tone, pull: i + 1, ...(i === 21 ? { states: STATES } : {}), ...(i === 7 ? { words: "The pull request whose name takes more than one line in the record on a phone" } : {}) } };
+    return { key: `folder-${i}`, type: "worktree", title: name, age_iso: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(), age: `${i + 1}h`, meta: { from: `…/${name}`, folder: `C:/made-up/a-folder-with-a-long-name/project-${i % 7}/${name}`, project: `Project ${i % 7}`, answer: i % 10 === 0, check, tone, pull: i + 1, ...(i === 21 ? { states: STATES } : i === 28 ? { states: [STATES[0], STATES[3]] } : {}), ...(i === 7 ? { words: "The pull request whose name takes more than one line in the record on a phone" } : {}) } };
   }) }));
 }
 
