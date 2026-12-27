@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { focusSeen, LOW } from "../lib/device.mjs";
+import { focusSeen, LOW, scrolled, tabScrollsNothing } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -730,7 +730,7 @@ flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page
 // Tab went on to controls under the Save bar, which then had the focus and could not be seen: the box that scrolls keeps the bar's room free.
 flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   const inBar = () => page.evaluate(() => Boolean(document.activeElement.closest(".dodd-save-bar")));
-  for (const [width, height] of [[390, 844], [640, 400], [844, 390], [1280, 800]]) {
+  for (const [width, height] of [[390, 844], [640, 400], [667, 375], [844, 390], [1280, 800]]) {
     fresh();
     await page.setViewportSize({ width, height });
     await page.goto(url());
@@ -757,5 +757,45 @@ flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ pag
     await page.keyboard.type("y");
     assert.equal(await name.evaluate((e) => e === document.activeElement), true);
     assert.ok(Math.abs(await scroller.evaluate((e) => e.scrollTop) - was) < 1, `${width}x${height}: a click moves nothing`);
+  }
+});
+
+// Firefox and Safari take a control for one in view that is partly under the bar, and scroll nothing. Chrome doesn't, so here the page has to do it alone.
+flow("task-settings.partly", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  const name = names(page, "Status").nth(2);
+  const at = (by) => scrolled(name, ".dodd-draft-bar", by);
+  const still = async (was, when) => { await page.waitForTimeout(100); assert.equal(await at(), was, `${when} moves nothing`); };
+  for (const [width, height] of [[667, 375], [390, 844], [390, 500]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    await names(page, "Status").first().click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    await tabScrollsNothing(page);
+    // Around the field: from the control before it, and back from the one after it.
+    const beside = (step) => name.evaluate((e, step) => { const all = [...document.querySelectorAll("main :is(input, button)")].filter((b) => b.tabIndex >= 0 && !b.disabled && b.checkVisibility()); all[all.indexOf(e) + step].focus({ preventScroll: true }); }, step);
+    for (const [key, step] of [["Tab", -1], ["Shift+Tab", 1]]) {
+      const where = `${width}x${height}, ${key}`;
+      await beside(step);
+      await at(15);
+      await page.keyboard.press(key);
+      assert.equal(await name.evaluate((e) => e === document.activeElement), true);
+      await eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${where}: ${Math.round(share * 100)}% of the field is seen`); }, { timeout: 2000 });
+      // Right over the bar it is seen completely.
+      await beside(step);
+      const was = await at(-2);
+      await page.keyboard.press(key);
+      await still(was, `${where} to a field that is seen`);
+    }
+    // Neither a press nor the page itself, also right after a Tab.
+    await beside(-1);
+    let was = await at(15);
+    await name.click({ position: { x: 20, y: 8 } });
+    await still(was, `${width}x${height}: a click`);
+    await beside(-1);
+    was = await at(15);
+    await name.evaluate((e) => e.focus({ preventScroll: true }));
+    await still(was, `${width}x${height}: a focus that the page sets`);
   }
 });
