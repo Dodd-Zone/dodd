@@ -11,4 +11,4 @@ summary: "The guides and the instructions for agents say what Dodd does today â€
 - `.env.example` no longer tells you to put variables into `start.bat`: Dodd refuses an edited one. Use the shell or your user's environment.
 - The README says what Git is needed for, and what the Agent integration pack adds to `dodd sync`: `--uninstall` and the Git checks.
 - Two old plans and three pictures that no page used are gone from `docs/`.
-- The README shows the Overview, and WSL has its own row: nobody has tested Dodd there.
+- The README shows the Overview, and WSL has its own row, "Unverified": no current version is tested there.

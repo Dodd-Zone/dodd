@@ -81,7 +81,7 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Unverified:** the commands are written from the code. CI has a macOS job, off by default
+- **Unverified:** the commands are written from the code. Nothing runs under WSL. CI has a macOS job, off by default
   ([macOS CI](shipping.md#macos-ci)). Reports are welcome.
 
 ## 2. Get the core
