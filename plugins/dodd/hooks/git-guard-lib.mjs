@@ -54,7 +54,7 @@ const CHANGES = {
   "read-tree": (args) => !dryRun(args),
   // Without a file and another option it only looks at the files again, as `git status` does.
   "update-index": (args) => !args.length || !args.every((a) => /^(?:-q|--refresh|--really-refresh|--ignore-submodules|--ignore-missing|--unmerged|--show-index-version)$/.test(a)),
-  "symbolic-ref": (args) => args.some((a) => /^(?:-[a-zA-Z]*d[a-zA-Z]*|--d[a-z]*)$/.test(a)) || plainWords(args, ["-m"]).length > 1,
+  "symbolic-ref": (args) => args.some((a) => /^--d[a-z]*$/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes("d"))) || plainWords(args).length > 1,
   submodule: (args) => !["status", "summary", "foreach", undefined].includes(plainWords(args)[0]),
   bisect: (args) => !["log", "view", "visualize", "terms", "help", undefined].includes(args[0]),
   notes: (args) => {
