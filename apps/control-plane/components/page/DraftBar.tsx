@@ -19,8 +19,32 @@ export function SavedNow({ show, label, text }: { show: boolean; label: string; 
   return show ? <Disclosure label={label} defaultOpen><pre className="dodd-task-saved">{text || "It is empty."}</pre></Disclosure> : null;
 }
 
+/** Tab may leave a control partly under the bar: Firefox and Safari take it for one in view, and of a text area every browser brings only the caret there. */
+function useSeenAfterTab() {
+  useEffect(() => {
+    let tab = false, pressed: Node | null = null;
+    const onPress = (e: Event) => { tab = e.type === "keydown" && (e as KeyboardEvent).key === "Tab"; pressed = e.type === "pointerdown" ? e.target as Node : null; };
+    const onFocus = ({ target }: FocusEvent) => {
+      const at = target as Element;
+      // Not under a press: the page would move under the pointer. A text area also comes into view by its label, or where the page sets the focus.
+      if (!at.matches("main *") || !(tab || (at.matches("textarea") && !at.contains(pressed)))) return;
+      // After the browser's own scrolling, which Safari does with the next frame.
+      requestAnimationFrame(() => setTimeout(() => {
+        const { left, width, top, bottom } = at.getBoundingClientRect();
+        const seen = (y: number) => { const on = document.elementFromPoint(left + width / 2, y); return on !== null && (at.contains(on) || on.contains(at)); };
+        if (at === document.activeElement && !(seen(top + 1) && seen(bottom - 1))) at.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }));
+    };
+    const presses = ["keydown", "keyup", "pointerdown"];
+    for (const name of presses) addEventListener(name, onPress, true);
+    addEventListener("focusin", onFocus);
+    return () => { for (const name of presses) removeEventListener(name, onPress, true); removeEventListener("focusin", onFocus); };
+  }, []);
+}
+
 /** The Save bar of useDraft(): in the footer of the record around it, or as a strip across a page without one. */
 export function DraftBar({ bar }: { bar: SaveBarProps }) {
+  useSeenAfterTab();
   return useContext(RecordContext) ? <RecordFooter><SaveBar {...bar} /></RecordFooter> : <PageBar bar={bar} />;
 }
 
@@ -39,12 +63,6 @@ function PageBar({ bar }: { bar: SaveBarProps }) {
     size.observe(strip.current!);
     addEventListener("resize", measure);
     return () => { size.disconnect(); removeEventListener("resize", measure); page.style.removeProperty("--toast-bottom"); };
-  }, []);
-  // Of a text area the browser brings only the caret into view, so the bar could cover the half of it. Not under a press: the page would move under the pointer.
-  useEffect(() => {
-    const onFocus = ({ target }: FocusEvent) => { if ((target as Element).matches("main textarea:not(:active)")) (target as Element).scrollIntoView({ block: "nearest", behavior: "instant" }); };
-    addEventListener("focusin", onFocus);
-    return () => removeEventListener("focusin", onFocus);
   }, []);
   return <div ref={strip} className="dodd-draft-bar"><SaveBar layout="page" {...bar} /></div>;
 }

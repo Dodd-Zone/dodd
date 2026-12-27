@@ -17,6 +17,22 @@ export const focusSeen = (page) => page.evaluate(() => {
   return { share: rows.filter((e) => e && at.contains(e)).length / rows.length, name: at.getAttribute("aria-label") ?? at.innerText ?? at.tagName };
 });
 
+/** From now on Tab leaves the scrolling to the page, as Firefox does for a control that is partly in view: the focus moves, and nothing else. */
+export const tabScrollsNothing = (page) => page.evaluate(() => addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll("main :is(a[href], button, input, textarea, select, summary, [tabindex='0'])")].filter((at) => at.tabIndex >= 0 && !at.disabled && at.checkVisibility());
+  all[all.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1)]?.focus({ preventScroll: true });
+}));
+
+/** How far the page is scrolled, by the box around `locator`; with `by`, after it has been scrolled so that the lower edge of `locator` stands that far under the upper edge of `bar`. */
+export const scrolled = (locator, bar, by) => locator.evaluate((e, [bar, by]) => {
+  let box = e.parentElement;
+  while (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) box = box.parentElement;
+  if (by !== undefined) box.scrollTop += e.getBoundingClientRect().bottom - by - document.querySelector(bar).getBoundingClientRect().top;
+  return box.scrollTop;
+}, [bar, by]);
+
 /** Under forced colours: the system's colours as the page computes them, and how the first element of `locator` is drawn. */
 export const systemColours = (page) => page.evaluate(() => Object.fromEntries(["Canvas", "CanvasText", "Highlight", "HighlightText"].map((name) => {
   const probe = document.body.appendChild(document.createElement("i"));
