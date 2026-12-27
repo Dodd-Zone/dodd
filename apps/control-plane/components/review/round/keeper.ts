@@ -42,6 +42,8 @@ export class Keeper {
   private kept: Kept;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly flights = new Map<string, Promise<void>>();
+  /** Left for another page, and still behind a save on its way. */
+  private readonly queued = new Set<string>();
   private readonly listeners = new Set<() => void>();
 
   constructor(first: RoundState, private readonly send: Send, private readonly store: Store) {
@@ -119,6 +121,7 @@ export class Keeper {
     return flight;
   }
   private async sendOne(question: string, last: boolean) {
+    this.queued.delete(question);
     const mine = this.kept.typed[question];
     if (!mine || mine.problem === "changed" || mine.problem === "closed") return;
     const answer = await this.send("draft", { id: this.kept.state.round.id, question, expected: mine.base, input: mine.input }, last);
@@ -163,9 +166,13 @@ export class Keeper {
     return !Object.values(this.kept.typed).some((t) => t.problem !== "closed");
   }
   /** The page goes: what still waits for its moment is sent now, and goes on without the page. `stays`: the window stays, so it can wait for
-   *  an answer on its way; sent beside that one it would be refused as another window's change. */
+   *  an answer on its way; sent beside that one it would be refused as another window's change. When the window goes too, nothing waits any more. */
   leave(stays = false) {
-    for (const id of [...this.timers.keys()]) void this.save(id, true, stays);
+    const waiting = new Set([...this.timers.keys(), ...(stays ? [] : this.queued)]);
+    for (const id of waiting) {
+      if (stays && this.flights.has(id)) this.queued.add(id);
+      void this.save(id, true, stays);
+    }
   }
 
   /** One of the owner's presses, after what is typed is saved. When the answer got lost, the round is read again and says whether it was done;
