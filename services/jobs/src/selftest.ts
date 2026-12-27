@@ -432,6 +432,12 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     const held = cli("trigger", name);
     check(`with settings that can't be used, jobs trigger ${name} names the file and the key in one line, and runs nothing`, held.status === 2 && held.out === "" && held.err.trim() === `${name}: not run. dodd.config.yaml can't be used, so ${why}: "job" is no setting that this core knows.`, held.out + held.err);
   }
+  rmSync(join(ws, "dodd.config.yaml"));
+  mkdirSync(join(ws, "dodd.config.yaml")); // a file that can't be opened, on every system
+  const shut = cli("trigger", "dodd-improve-weekly");
+  check("with settings that can't be opened, jobs trigger names no path", shut.status === 2 && shut.err.trim() === "dodd-improve-weekly: not run. dodd.config.yaml can't be used, so no agent job starts: the system says EISDIR", shut.err);
+  rmSync(join(ws, "dodd.config.yaml"), { recursive: true });
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
   const unread = cli("enable", "off");
   check("with settings that can't be used, jobs enable names them, since they name the folders of packs", unread.status === 2 && unread.err.startsWith("unknown job: off. The jobs of packs are missing") && unread.err.includes("dodd.config.yaml") && unread.err.includes("job"), unread.err);
 }

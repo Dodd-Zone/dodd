@@ -203,6 +203,9 @@ try {
   settingsSaid = "EACCES: permission denied, open '/a/machine/dodd.config.yaml'";
   r = await start("sweep");
   check("a file that can't be opened is named without its path", r.refused && /: EACCES: permission denied\. The user/.test(r.value.error) && !r.value.error.includes("machine"), r);
+  settingsSaid = "EISDIR: illegal operation on a directory, read";
+  r = await start("sweep");
+  check("a reason without a full stop gets one", r.refused && /: EISDIR: illegal operation on a directory, read\. The user/.test(r.value.error), r);
   settingsSaid = null;
   r = await start("sweep");
   check("without the dashboard's reason it still says which file", r.refused && /dodd\.config\.yaml can't be used, so it isn't known which jobs are switched off\. The user/.test(r.value.error) && triggered.length === unstarted, r);

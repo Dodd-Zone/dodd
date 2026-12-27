@@ -176,7 +176,7 @@ export function registerJobTools(server: McpServer, ws: Workspace, opts: JobTool
         if (loadWorkspaceConfig(dirname(ws.contentDir)).error) {
           // What is wrong comes in the dashboard's words, which never quote the file. The system's own end with its path.
           const why = await dash.get("/api/workspace-config").then(({ body }) => object(body).error, () => null);
-          throw new Refused(`Nothing was started: dodd.config.yaml can't be used, so it isn't known which jobs are switched off${typeof why === "string" ? `: ${why.replace(/, \w+ '[\s\S]*$/, ".")}` : "."} The user repairs the file first.`);
+          throw new Refused(`Nothing was started: dodd.config.yaml can't be used, so it isn't known which jobs are switched off${typeof why === "string" ? `: ${why.replace(/, \w+ '[\s\S]*$/, "").replace(/\.?$/, ".")}` : "."} The user repairs the file first.`);
         }
         const jobs = await dash.jobs();
         const job = jobs.find((j) => j.id === a.name);
