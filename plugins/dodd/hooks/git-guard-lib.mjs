@@ -21,12 +21,52 @@ import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../package
 import { askText, exactCommand } from "./guard-answers.mjs";
 import { innerCommands, namesSet, powershellStart, quotesRead, readable, withVariables } from "./guard-shell.mjs";
 
-/** Subcommands denied in a protected checkout. `branch` is denied only with a
- *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
+/** Subcommands denied in a protected checkout: they change its files, its index, HEAD or a ref. `branch` is denied only
+ *  with a mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
 export const DENIED = new Set([
   "switch", "checkout", "merge", "rebase", "reset", "commit", "push", "pull", "cherry-pick",
   "revert", "stash", "clean", "am", "apply", "restore",
 ]);
+
+/** The words of a subcommand that are no options, without the value of an option in `withValue`. */
+const plainWords = (args, withValue = []) => args.filter((a, i) => !a.startsWith("-") && !withValue.includes(args[i - 1]));
+/** The words without redirects, also one that a word ends with (`2>/dev/null`, `> file`, `status>file`), and without the bracket of a block. */
+const withoutRedirects = (args) => args
+  .filter((a, i) => !/[<>]$/.test(args[i - 1] ?? ""))
+  .map((a) => a.replace(/^[\d*](?=[<>])/, "").replace(/[<>][^]*$/, "").replace(/\}$/, ""))
+  .filter(Boolean);
+const dryRun = (args) => {
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  return options.some((a) => a === "--dry-run" || (/^-[a-zA-Z]+$/.test(a) && a.includes("n"))) && !options.includes("--no-dry-run");
+};
+/** The other subcommands that change a checkout: whether this form does. A form that isn't known counts as a change. */
+const CHANGES = {
+  ...Object.fromEntries([
+    "update-ref", "checkout-index", "filter-branch", "fast-import", "quiltimport", "citool",
+    "merge-index", "merge-one-file", "merge-recursive", "merge-recursive-ours", "merge-recursive-theirs", "merge-subtree", "merge-resolve", "merge-octopus",
+  ].map((sub) => [sub, () => true])),
+  mergetool: (args) => !args.includes("--tool-help"),
+  add: (args) => !dryRun(args),
+  stage: (args) => !dryRun(args),
+  rm: (args) => !dryRun(args),
+  mv: (args) => !dryRun(args),
+  "read-tree": (args) => !dryRun(args),
+  // Without a file and another option it only looks at the files again, as `git status` does.
+  "update-index": (args) => !args.length || !args.every((a) => /^(?:-q|--refresh|--really-refresh|--ignore-submodules|--ignore-missing|--unmerged|--show-index-version)$/.test(a)),
+  "symbolic-ref": (args) => args.some((a) => /^--d[a-z]*$/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes("d"))) || plainWords(args).length > 1,
+  submodule: (args) => !["status", "summary", "foreach", undefined].includes(plainWords(args)[0]),
+  bisect: (args) => !["log", "view", "visualize", "terms", "help", undefined].includes(args[0]),
+  notes: (args) => {
+    const action = plainWords(args, ["--ref"])[0];
+    return !["list", "show", "get-ref", undefined].includes(action) && !(action === "prune" && dryRun(args));
+  },
+  replace: (args) => args.length > 0 && !args.some((a) => /^(?:-l|--list|--format(?:=.*)?)$/.test(a)),
+  "sparse-checkout": (args) => !["list", "check-rules", undefined].includes(plainWords(args)[0]),
+  "merge-file": (args) => !args.some((a) => /^-q*p[pq]*$/.test(a) || a === "--stdout"),
+  refs: (args) => plainWords(args)[0] === "migrate",
+  replay: (args) => !args.includes("--ref-action=print"),
+};
 
 /** `git branch` flags that only list. A branch name with none of these creates a branch. */
 const BRANCH_LIST_FLAGS = new Set([
@@ -535,6 +575,8 @@ export function isMutating(sub, args) {
   if (!sub) return false;
   const s = sub.toLowerCase();
   if (DENIED.has(s)) return true;
+  // Help is asked for right behind the subcommand or its action; further on `-h` may belong to a message or another program.
+  if (Object.hasOwn(CHANGES, s)) return !args.slice(0, args[0] === "--" ? 0 : 2).some((a) => a === "-h" || a === "--help") && CHANGES[s](withoutRedirects(args));
   if (s === "tag") {
     if (args.length === 0) return false;
     if (!TAG_LIST_MODES.has(args[0].split("=")[0])) return true;
@@ -1092,7 +1134,7 @@ function branchRefusal(command, dir, opts) {
 }
 
 /** What changes a repository, in the text of a command that is too long to be read step by step. */
-const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
+const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc|read-tree|update-index|symbolic-ref|fast-import|bisect|quiltimport|citool|mergetool)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
 /** Is a command too long for the git guard, without the texts it only saves? Every check of this file then goes by its text (decide). */
 const tooLong = (command) => typeof command === "string" && readable(command).long;
 

@@ -9,8 +9,10 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-settings-")));
@@ -101,6 +103,53 @@ const holdReading = async (page, key) => {
   await read;
   return { letIn: async () => { letIn(); await eventually(async () => assert.notEqual(await text(numbers), before)); }, end };
 };
+
+// A Save by key goes back to the field that was changed, not to the last one passed on the way to the bar, so the next Tab stays in the page.
+flow("settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(url("NOVA"));
+  const name = form(page).getByRole("textbox", { name: /^Name( |$)/ });
+  const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
+  const save = async () => {
+    await settled(page);
+    const save = button(page, "Save changes");
+    for (let i = 0; i < 40 && !(await save.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+  };
+  const was = await name.inputValue();
+  for (const words of ["One", "Two", was]) {
+    await name.fill(words);
+    await save();
+    await on(name);
+    await says(bar(page), /Saved/);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement !== document.body && Boolean(document.activeElement.closest("main"))), true, "Tab stays in the page");
+  }
+  // A draft kept over a reload and typed on: the bar's words stay the same, and the field is still found.
+  await name.fill("Kept");
+  await settled(page);
+  await go(url("NOVA"));
+  await name.press("End");
+  await page.keyboard.type("!");
+  await save();
+  await on(name);
+  await says(bar(page), /Saved/);
+  await name.fill(was);
+  await save();
+  await says(bar(page), /Saved/);
+
+  // A folder is saved as soon as its field is left: the focus never goes back there, but to the field of the form.
+  await go(url("SIDE"));
+  const about = form(page).getByLabel("Description"), add = section(page, "Folders").getByRole("combobox", { name: "Add a folder" }), words = await about.inputValue();
+  for (const typed of ["Typed before the folder", words]) {
+    await about.fill(typed);
+    await add.pressSequentially("x");
+    await add.press("Backspace");
+    await add.press("Escape");
+    await save();
+    await on(about);
+    await says(bar(page), /Saved/);
+  }
+});
 
 flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
   const [key, file] = phone ? ["PULSE", "content/projects/pulse/project.yaml"] : ["NOVA", NOVA];
@@ -589,4 +638,73 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await says(remove, /It isn't known whether the project was removed\. Dodd isn't answering\. If it doesn't come back in a minute, start Dodd again\. Then look in Projects\./);
   assert.match(read("content/tasks/settings.yaml"), /LAST/);
+});
+
+// At 400 % the Save bar covered the field that was typed in: it stands at the end of the form there.
+flow("settings.low", desktop, async ({ page, go }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    await page.setViewportSize(size);
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), was = await name.inputValue();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await settled(page);
+    await seen("typing");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.keyboard.press("Enter");
+    await eventually(async () => assert.equal(await name.evaluate((e) => e === document.activeElement), true));
+    await seen("after Save");
+    await name.fill(was);
+    await settled(page);
+    await button(page, "Save changes").press("Enter");
+    await says(bar(page), /Saved/);
+  }
+});
+
+// Of a text area the browser brings only the caret into view: the Save bar covered the half of the description.
+flow("settings.area", desktop, async ({ page, go }) => {
+  for (const [width, height] of [[390, 844], [640, 400], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await go(url("NOVA"));
+    const name = form(page).getByRole("textbox", { name: /^Name( |$)/ }), area = form(page).getByRole("textbox", { name: "Description" });
+    const has = (field) => field.evaluate((e) => e === document.activeElement);
+    const seen = (key) => eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key}: ${Math.round(share * 100)}% of the text area is seen`); }, { timeout: 2000 });
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    for (let i = 0; i < 8 && !(await has(area)); i++) await page.keyboard.press("Tab");
+    await seen("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await has(area), true);
+    await seen("Shift+Tab");
+    if (height < 500) {
+      // A click on one that is half under the bar moves nothing: the page would go from under the pointer. (At 390 x 844 the page can't be scrolled that far.)
+      await name.focus();
+      const top = () => area.evaluate((e) => e.getBoundingClientRect().top);
+      const half = () => area.evaluate((e) => {
+        let box = e.parentElement;
+        while (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) box = box.parentElement;
+        const at = e.getBoundingClientRect();
+        box.scrollTop += at.top + at.height / 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top;
+      });
+      await half();
+      const [was, at, over] = [await top(), await area.boundingBox(), await page.locator(".dodd-draft-bar").boundingBox()];
+      assert.ok(at.y + 12 < over.y && at.y + at.height > over.y + 12, `${width}x${height}: the text area is half under the bar`);
+      await page.mouse.click(at.x + 20, at.y + 12);
+      assert.equal(await has(area), true);
+      assert.ok(Math.abs(await top() - was) < 1, `${width}x${height}: a click moves nothing`);
+      // A click on its label is none on the area: that comes into view.
+      await name.focus();
+      await half();
+      await (await area.evaluateHandle((e) => e.labels[0])).asElement().click();
+      assert.equal(await has(area), true);
+      await seen("its label");
+    }
+    await button(page, "Discard").press("Enter");
+  }
 });

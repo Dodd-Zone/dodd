@@ -139,16 +139,19 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   const yaml = yamlLib(coreRoot);
   const skipped = [];
   let pick = null;
+  let platforms = [];
   for (const v of [...releaseTagState(store).tags].reverse()) {
     let m = null;
     try { m = yaml.parse(git('--git-dir', store, 'show', `refs/tags/v${v}:dodd.pack.yaml`)); } catch { /* no manifest */ }
     const range = typeof m?.host?.core === 'string' ? m.host.core : null;
     let fits = false;
     try { fits = m?.schema === 'dodd.pack/1' && m.id === id && HOST_PACK_APIS.includes(m.packApi) && range !== null && satisfiesRange(coreVersion, range); } catch { /* bad range */ }
-    if (fits) { pick = v; break; }
+    if (fits) { pick = v; platforms = [m.platforms ?? []].flat(); break; }
     skipped.push(`v${v}${m?.schema === 'dodd.pack/1' ? ` supports core ${range}` : ' has no contract manifest'}`);
   }
   if (!pick) return drop('no-compatible-release', `no release of ${repo} supports core ${coreVersion}${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
+  // The pack gate would hold it (checkHostCompatibility in pack-host.mjs): say so before anything is installed.
+  if (platforms.length && !platforms.includes(process.platform)) return drop('platform-unsupported', `the pack '${id}' runs only on ${platforms.map((p) => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[p] ?? p).join(', ')}, not on this system; nothing was installed`);
   return { ok: true, kind: 'install', root: l.root, org: l.org, repo, id, version: pick, revision: git('--git-dir', store, 'rev-parse', `refs/tags/v${pick}^{commit}`), oldDir, oldVersion: oldDir ? versionOf(oldDir) ?? '0.0.0' : null, url: origin, store, link, madeStore };
 }
 

@@ -17,7 +17,7 @@ A **pack** adds something to Dodd: jobs, pages, skills, commands, tools for agen
 dodd packs install <id>             # shows what it would do; --yes does it
 ```
 
-The ids of the Dodd packs are in `packages/core-lib/src/pack-catalog.json`. By hand:
+The ids of the Dodd packs are in `packages/core-lib/src/pack-catalog.json`. A pack whose `platforms` leave out your system is refused. By hand:
 
 1. Put the pack in `<org>/packages/<pack>` and add `../packages/<pack>/modules` to `moduleRoots` in `dodd.config.yaml`.
 2. If it has a `CLAUDE.fragment.md`, import it in the workspace's `CLAUDE.md`, after the core.

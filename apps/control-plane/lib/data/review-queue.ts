@@ -30,7 +30,7 @@ import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
 import { openUpdates } from "@/lib/data/project-context";
 import { getProposalsState } from "@/lib/data/proposals";
-import { isRefused, loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
+import { isRefused, loadRoadmap, loadRoadmaps, roadmapsNow } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { counted } from "@/lib/pages/words";
 import { pausedLine, pausedWords } from "@/lib/review-paused";
@@ -239,7 +239,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
 
   read("roadmap", "The roadmaps can't be read.", () => {
     const taskOf = (ref: string) => { const t = tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase()); return t ? { id: t.id, project: projectKey(t.project) } : null; };
-    const roadmaps = loadRoadmaps(), r = roadmapOwnerActions(roadmaps, loadRoadmap, taskOf);
+    const now = roadmapsNow(), roadmaps = loadRoadmaps(), r = roadmapOwnerActions(roadmaps, (slug) => loadRoadmap(slug, now), taskOf);
     if (r.unread.length && roadmaps.some(isRefused)) options.storeFailed?.();
     ownerActions = r.ownerActions;
     unread.push(...r.unread);

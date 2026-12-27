@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
 import { z } from "zod";
+import { folderMemory } from "./file-memory.mjs";
 import { writeFileAtomic } from "./fs-atomic.mjs";
 import { releaseLock, takeLock } from "./locks.mjs";
 import { patchYamlText, type YamlPatch } from "./yaml-patch.ts";
@@ -239,6 +240,8 @@ export function readProjectDocuments(workspaceRoot: string, onInvalid?: (manifes
     if (!inspect(workspaceRoot, PROJECTS)) return { canonical, legacy };
     const entries = fs.readdirSync(path.join(workspaceRoot, PROJECTS), { withFileTypes: true });
     const seen = new Set<string>();
+    // One page asks for the projects dozens of times. Only a whole file is kept: a damaged one is read, and named, each time.
+    const known = folderMemory("project-documents", path.resolve(workspaceRoot));
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || /^[_.]/.test(entry.name)) continue;
       const directory = `${PROJECTS}/${entry.name}`;
@@ -247,15 +250,25 @@ export function readProjectDocuments(workspaceRoot: string, onInvalid?: (manifes
       let decoded = false;
       let record: ManifestRecord;
       try {
-        const doc = readDocument(workspaceRoot, file, true, onInvalid ? (value) => { parsed = value; } : undefined);
+        // The folders above are looked at once, before the loop; a link in place of the file is refused on every call.
+        const stat = fs.lstatSync(path.join(workspaceRoot, file), { throwIfNoEntry: false });
+        if (!stat) continue;
+        if (stat.isSymbolicLink()) throw new Error("Symbolic link in registry path.");
+        const doc = known.read(path.join(workspaceRoot, file), (): { legacy: unknown } | { record: ManifestRecord } | undefined => {
+          const read = readDocument(workspaceRoot, file, true, onInvalid ? (value) => { parsed = value; } : undefined);
+          if (!read) return undefined;
+          decoded = true;
+          if (read.legacy) return { legacy: read.data };
+          if (!/^[a-z0-9][a-z0-9-]*$/.test(entry.name)) throw new Error("Canonical project folders need a lowercase slug.");
+          return { record: { directory, manifest: ProjectManifestSchema.parse(read.data), revision: read.revision } };
+        });
         if (!doc) continue;
-        decoded = true;
-        if (doc.legacy) {
-          legacy.push({ directory, data: doc.data });
+        // The caller gets its own copy: nothing it changes reaches the next one.
+        if ("legacy" in doc) {
+          legacy.push({ directory, data: structuredClone(doc.legacy) });
           continue;
         }
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(entry.name)) throw new Error("Canonical project folders need a lowercase slug.");
-        record = { directory, manifest: ProjectManifestSchema.parse(doc.data), revision: doc.revision };
+        record = structuredClone(doc.record);
       } catch (error) {
         if (!onInvalid) throw new ProjectRegistryError("invalid", invalidManifestMessage(file, lineOf(error)));
         onInvalid(invalidManifest(file, decoded, parsed));
@@ -265,6 +278,7 @@ export function readProjectDocuments(workspaceRoot: string, onInvalid?: (manifes
       seen.add(record.manifest.key);
       canonical.push(record);
     }
+    known.done();
     return { canonical, legacy };
   } catch (error) {
     if (error instanceof ProjectRegistryError) throw error;

@@ -11,6 +11,8 @@ import { isStaging } from "@/lib/staging";
 // sends (a Slack digest, Claude's tool calls) still goes out for real, so the
 // call needs body { confirmStaging: true }; without it the answer is 409
 // { staging: true } and the UI asks first.
+//
+// 409 without `staging`: dodd.config.yaml can't be used, so no agent job starts. Nothing was run.
 export async function POST(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   let body: { confirmStaging?: unknown } = {};
@@ -29,6 +31,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
     const result = await triggerJobByName(name);
     return NextResponse.json(result);
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    return NextResponse.json({ error: (e as Error).message }, { status: (e as { status?: number }).status ?? 400 });
   }
 }

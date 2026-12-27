@@ -29,3 +29,8 @@
   color: var(--dodd-color-text-muted);
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
 }
+
+/* A drawing keeps the colours it names under forced colours. The shapes tell the states apart. */
+@media (forced-colors: active) {
+  .dodd-run-dots > [data-part='dot'] { color: CanvasText; }
+}

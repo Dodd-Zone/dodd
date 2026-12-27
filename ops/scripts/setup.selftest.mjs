@@ -141,6 +141,32 @@ async function main() {
   assert.equal(first.calls.length, 0, 'no packs, sync or start under --yes without --packs/--sync and DODD_NO_BROWSER');
   step('--yes makes the org, the workspace and the install record; launchers pass launch-strategy');
 
+  // The branch commit-content needs, whatever Git's own default is; a repository that is there keeps its branch.
+  if (spawnSync('git', ['--version']).status === 0) {
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    const head = (dir) => spawnSync('git', ['symbolic-ref', 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    process.env.GIT_CONFIG_GLOBAL = path.join(tmp, 'gitconfig');
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[init]\n\tdefaultBranch = trunk\n');
+    try {
+      const gitOrg = path.join(tmp, 'org git');
+      const again = () => runSetup(['--yes', '--org', gitOrg], { home: path.join(tmp, 'home git'), gitAvailable: true });
+      assert.match((await again()).text, /git init: done/);
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/main', 'a new workspace starts on main');
+      spawnSync('git', ['checkout', '--quiet', '-b', 'mine'], { cwd: path.join(gitOrg, 'dodd') });
+      assert.doesNotMatch((await again()).text, /git init/);
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/mine', 'a second setup leaves the branch alone');
+      fs.rmSync(path.join(gitOrg, 'dodd', '.git', 'objects'), { recursive: true });
+      await again();
+      assert.equal(head(path.join(gitOrg, 'dodd')), 'refs/heads/mine', 'so does one that finds a .git which Git cannot read');
+      const outer = path.join(tmp, 'outer repo');
+      fs.mkdirSync(outer);
+      spawnSync('git', ['init', '--quiet'], { cwd: outer });
+      await runSetup(['--yes', '--org', path.join(outer, 'org')], { home: path.join(tmp, 'home git'), gitAvailable: true });
+      assert.ok(!fs.existsSync(path.join(outer, 'org', 'dodd', '.git')) && head(outer) === 'refs/heads/trunk', 'nothing is made or renamed inside another repository');
+    } finally { if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before; }
+    step('git init: a new workspace is on main, a repository that is there keeps its branch');
+  }
+
   // 5. A changed launcher would fail that check, so setup must never write one: prove the check bites.
   const probe = path.join(tmp, 'probe');
   fs.mkdirSync(probe);
@@ -207,7 +233,13 @@ async function main() {
   fs.mkdirSync(path.join(home6, '.claude'), { recursive: true });
   const org6 = path.join(tmp, 'org six');
   const okPreview = (file, args) => ({ status: args.includes('--check') ? 1 : 0, stdout: '', stderr: '' });
+  const none = await runSetup(['--yes', '--org', path.join(tmp, 'org none')], { home: path.join(tmp, 'home none') });
+  assert.match(none.text, /No agent found: looked for the settings folders of Claude Code, Codex and Antigravity\./);
+  assert.match(none.text, /start it once, then connect it: node ".*org none.*dodd\.mjs" sync claude-code --ws ".*org none.*" /, 'with quotes around a path with a space');
+  assert.match((await runSetup(['--yes', '--org', path.join(tmp, 'org-none')], { home: path.join(tmp, 'home none') })).text, /connect it: node ".*org-none[^"]*dodd\.mjs" sync claude-code --ws "[^"]*" /, 'and around one without: Git Bash drops bare backslashes');
+  assert.doesNotMatch((await runSetup(['--yes', '--org', path.join(tmp, 'org none'), '--sync', 'none'], { home: path.join(tmp, 'home none') })).text, /No agent/, '--sync none is an answer');
   const quiet = await runSetup(['--yes', '--org', org6], { home: home6, runner: okPreview });
+  assert.doesNotMatch(quiet.text, /No agent/);
   assert.deepEqual(quiet.calls.map((c) => [c.script, c.args.at(-1)]), [['claude-sync.mjs', '--check']], '--yes alone only checks');
   assert.match(quiet.text, /claude-code: not changed \(--yes without --sync\)/);
   const asked = await runSetup(['--org', org6], { home: home6, runner: okPreview, answers: [true] });
@@ -343,6 +375,7 @@ async function main() {
     },
   });
   assert.equal(viaPacks.code, 0, viaPacks.text);
+  assert.match(viaPacks.text, /what each one does: "Packs" in .*README\.md/);
   assert.deepEqual(packRuns.map((a) => a.slice(0, 2)), [['install', 'github'], ['install', 'widget']], 'a number and an id both pick a pack');
   assert.deepEqual(packRuns[0].slice(2), ['--ws', path.join(org9, 'dodd'), '--core', path.join(org9, 'dodd-core'), '--url', 'https://github.com/Dodd-Zone/dodd-pack-github.git', '--yes']);
   assert.deepEqual(yaml.parse(read(org9, 'dodd', 'dodd.config.yaml')).moduleRoots, ['../packages/dodd-pack-github/modules', '../packages/dodd-pack-widget/modules']);

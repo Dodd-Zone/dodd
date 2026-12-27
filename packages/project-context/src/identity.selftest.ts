@@ -145,6 +145,20 @@ try {
   assert.equal(service.resolveTarget({ project: "APP", localPath: clone }).status, "conflict");
   assert.throws(() => service.read({ project: "APP", sourceId: cloneSource.id, offset: 8 }), /Source is not available/);
   assert.equal(readMachineRegistry(root).revision, overlap.revision);
+  // A project file is kept while it stays the same: once it is old enough, an edit, a damaged and a missing one show at once.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2200);
+  const named = () => readProjectDocuments(root).canonical.map(({ manifest }) => manifest.name);
+  const whole = named();
+  readProjectDocuments(root).canonical[0]!.manifest.name = "Changed by a caller";
+  assert.deepEqual(named(), whole);
+  put("content/projects/sample-doc/project.yaml", { ...doc, name: "Workbook, renamed" });
+  assert.deepEqual(named(), whole.map((name) => (name === "Workbook" ? "Workbook, renamed" : name)));
+  put("content/projects/sample-doc/project.yaml", "key: [\n");
+  for (let again = 0; again < 2; again += 1) fails(named, "invalid");
+  fs.rmSync(path.join(root, "content/projects/sample-doc/project.yaml"));
+  assert.deepEqual(named(), whole.filter((name) => name !== "Workbook"));
+  put("content/projects/sample-doc/project.yaml", doc);
+  assert.deepEqual(named(), whole);
   put("content/projects/copy/project.yaml", app);
   fails(() => readProjectDocuments(root), "conflict");
   assert.throws(() => tasks.create({ title: "Duplicate", project: "APP" }), /Duplicate project key/);

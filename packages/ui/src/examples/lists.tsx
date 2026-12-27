@@ -49,7 +49,7 @@ function Register({ choose = false, ...rest }: Partial<RegisterToolbarProps> & {
   return (
     <div className="ex-register">
       <RegisterToolbar
-        label="Filter tasks" search={<SearchField label="Search tasks" value={query} onChange={(e) => setQuery(e.currentTarget.value)} />}
+        label="Filter tasks" search={<SearchField label="Search tasks" placeholder="Search" value={query} onChange={(e) => setQuery(e.currentTarget.value)} />}
         filters={filters} sort={<Pick name="Sort" value={sort} onChange={setSort} from={options('Due', 'Updated')} />}
         active={active} onClear={active || query ? clear : undefined} shown={shown.length} total={TASKS.length}
         action={<Button variant="primary" onClick={() => emit('create')}>Create task</Button>}
@@ -74,7 +74,7 @@ function Register({ choose = false, ...rest }: Partial<RegisterToolbarProps> & {
 }
 
 const choice = (name: string) => <Pick name={name} value="all" onChange={() => {}} from={options('All')} />;
-const search = <SearchField label="Search tasks" placeholder="Search tasks, keys, notes…" />;
+const search = <SearchField label="Search tasks" placeholder="Search" />;
 const more = <Menu items={[{ id: 'settings', label: 'Task settings', icon: 'settings' }]} onSelect={() => {}} />;
 const create = <Button variant="primary">Create task</Button>;
 const three = ['Project', 'Owner', 'Status'].map((name) => ({ id: name, control: choice(name) }));

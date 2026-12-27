@@ -26,6 +26,7 @@ import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
+import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
@@ -351,7 +352,11 @@ export async function setup(o, io) {
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;
   if (gitAvailable && o.git !== false && gitOk(['rev-parse', '--is-inside-work-tree'], L.ws).status !== 0) {
     if (o.git || (await yesNo('Make the workspace a git repository (git init) for your content history?', true))) {
-      const r = gitOk(['init', '--quiet'], L.ws);
+      // On main, the only branch commit-content commits to, whatever init.defaultBranch says. Not `init -b`: Git before
+      // 2.28 doesn't know it. A .git that was there already (one that Git can't read) keeps its branch.
+      const old = !!process.env.GIT_DIR || fs.existsSync(path.join(L.ws, '.git'));
+      let r = gitOk(['init', '--quiet'], L.ws);
+      if (r.status === 0 && !old) r = gitOk(['symbolic-ref', 'HEAD', 'refs/heads/main'], L.ws);
       out(r.status === 0 ? 'git init: done (nothing committed yet).' : `git init failed: ${(r.stderr || '').trim()}`);
     }
   }
@@ -396,7 +401,7 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
   }
   let ids = o.packs;
   if (!ids) {
-    out('Packs from the catalog:');
+    out(`Packs from the catalog (what each one does: "Packs" in ${path.join(L.coreLink, 'README.md')}):`);
     free.forEach(([id, e], i) => out(`  ${i + 1}. ${id} (${e.repo})`));
     const answer = String(await io.ask('Packs to install (numbers or ids, comma-separated; empty for none)', '')).trim();
     ids = answer ? answer.split(',').map((s) => s.trim()).filter(Boolean).map((s) => (/^\d+$/.test(s) ? free[Number(s) - 1]?.[0] ?? s : s)) : [];
@@ -435,6 +440,12 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
   const env = io.env ?? process.env;
   const detected = Object.keys(HARNESSES).filter((h) => HARNESSES[h].homes(env, home).some((d) => d && fs.existsSync(d)));
   const chosen = o.sync ?? detected;
+  if (!o.sync && !detected.length) {
+    // In double quotes always: Git Bash drops the backslashes of a bare Windows path.
+    const command = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { quotes: 'double' }));
+    out('No agent found: looked for the settings folders of Claude Code, Codex and Antigravity.');
+    out(`When you have installed one, start it once, then connect it: node ${command[0]} sync claude-code --ws ${command[1]} (or sync codex, sync antigravity).`);
+  }
   const unfinished = [];
   for (const h of chosen) {
     const { script, apply } = HARNESSES[h];

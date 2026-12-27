@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, simpleCommands, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { AGED_RE, argumentsOf, behindFunction, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -775,6 +775,10 @@ const isLink = (p) => {
 };
 /** Does a path end in the state folder? */
 const STATE_END_RE = /(?:^|[\\/])\.dodd[\\/.]*$/i;
+/** The files of a harness's settings folder that can switch the hooks off. */
+const SETTINGS_FILES = ["settings.json", "settings.local.json", "hooks.json", "config.toml"];
+/** So many folders a step can run in are looked at. */
+const FOLDERS_MAX = 20;
 /** A longer path to the folder a step runs in counts as one that isn't known. */
 const FOLDER_MAX = 260;
 const CHANGES_FOLDER_RE = /^(cd|pushd|set-location|push-location|sl|chdir)$/;
@@ -787,6 +791,17 @@ const PLUGIN_OFF_RE = /(?<![\w-])claude(?:\.exe|\.cmd)?\s+plugins?\s+(?:disable|
 const REMOVES_RE = /\b(?:rm|rmdir|rd|del|erase|unlink|rimraf|shred|mv|move|ri|remove-item|move-item|rmSync|rmtree|rmdirSync|unlinkSync|renameSync)\b/i;
 /** What makes a list shorter before something is deleted from it. */
 const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string|head|tail|select-object)$/;
+/** A filter by age or size doesn't say which files are meant, unless it also names some. */
+const BY_AGE_RE = /\b(?:LastWriteTime|LastAccessTime|CreationTime|Length)(?:Utc)?\b/i;
+const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b|\$(?:_|PSItem)\s+-[ci]?(?:not)?(?:like|match|eq|in)\b/i;
+/** The paths that a program lists for the next one: [word, how], "top" for only the files that stand in the folder itself. */
+function listedWords(program, words) {
+  const has = (re) => words.some((w) => re.test(w));
+  const named = words.slice(1).filter((w) => !/^-/.test(w));
+  const top = program === "find" ? has(AGED_RE) && onlyTopFiles(words)
+    : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
+  return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
+}
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -814,6 +829,28 @@ function* writtenReasons(call, command, textOnly, filled) {
   // The folders the next step can be in: after `cd x &&` only x, after `cd x;` also the one before, because cd can fail.
   let folders = [cwd];
   let all = [cwd];
+  /** One of them isn't known. */
+  let lost = false;
+  /** Each folder once, the first FOLDERS_MAX of them: the newest are in the plain lists below. */
+  const few = (list) => [...new Set(list)].slice(0, FOLDERS_MAX);
+  // The same followed in the plain way, once for each reading: a `cd` always moves, beside a pipe too, but not behind a
+  // redirect. A step is judged in these folders as well, so what the lists above leave out at their limit is still looked at.
+  const plain = [0, 1].map(() => ({ folders: [cwd], all: [cwd] }));
+  let ways = plain;
+  /** Every folder that the step is judged in. */
+  const places = () => {
+    const lists = [folders, ...ways.map((w) => w.folders)];
+    if (lists.length !== seen.lists.length || lists.some((list, i) => list !== seen.lists[i])) seen = { lists, each: [...new Set(lists.flat())] };
+    return seen.each;
+  };
+  let seen = { lists: [], each: [] };
+  /** Where a `cd` to this name leads from each of these folders; none where it can't be read. */
+  const movedFrom = (list, to) => {
+    const known = moves.get(list) ?? moves.set(list, new Map()).get(list);
+    if (!known.has(to)) known.set(to, /[$`*?]/.test(to) ? [] : [...new Set((list.length ? list : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))]);
+    return known.get(to);
+  };
+  const moves = new WeakMap();
   /** What a full path belongs to. */
   const kinds = (call[LOOKS].kinds ??= new Map());
   const kindOf = (full, gone) => {
@@ -832,7 +869,7 @@ function* writtenReasons(call, command, textOnly, filled) {
   const reached = (word, how, dots, into = false, named = false, single = false) => {
     const p = shellPath(word, ws, own, env);
     // A relative name doesn't name the installed Dodd because the step runs in it.
-    const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? folders.filter((f) => !kindOf(f, false)) : folders;
+    const from = path.isAbsolute(p) ? [cwd] : named && word !== "." ? places().filter((f) => !kindOf(f, false)) : places();
     if (UNREAD_RE.test(p)) {
       // Up to the first name that isn't written out: the folder, that name, and what follows.
       const [, dir = "", name = "", rest = ""] = /^((?:[^\\/$`*?[\]{}%]*[\\/]+)*)([^\\/]*)([^]*)$/.exec(p) ?? [];
@@ -862,12 +899,16 @@ function* writtenReasons(call, command, textOnly, filled) {
         continue;
       }
       const target = look(full);
-      if ((how === "gone" && within(live, target)) || (how === "over" && target === live)) return "folder";
+      if (how === "top") {
+        const held = SETTINGS_FILES.map((name) => kindOf(path.join(full, name), false)).find(Boolean);
+        if (held) return held;
+      }
+      if ((how === "gone" && within(live, target)) || ((how === "over" || how === "top") && target === live)) return "folder";
       const kind = kindOf(full, how === "gone");
       if (kind) return kind;
     }
     // In a folder that isn't known: `.dodd` itself, but not a copy of one that gets its place in another folder.
-    return how !== "write" && !path.isAbsolute(p) && (!known || !folders.length) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
+    return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length || ways.some((w) => !w.folders.length)) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
   const patched = patchedFiles(command);
@@ -875,53 +916,94 @@ function* writtenReasons(call, command, textOnly, filled) {
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   let fewer = false;
+  let end = 0;
   for (const [i, step] of steps.entries()) {
-    if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) folders = all;
+    // The sign that cut the step before, also where the quotes aren't balanced and `ends` says nothing.
+    const cutAtBar = i > 0 && text[end] === "|" && text[end + 1] !== "|";
+    if (i > 0) end += /^(?:\|\||&&)/.test(text.slice(end, end + 2)) ? 2 : 1;
+    end += step.length;
+    if (i > 0 && !/^(?:&&|\|)$/.test(ends[i - 1] ?? "")) {
+      folders = all;
+      lost = false;
+      for (const w of plain) w.folders = w.all;
+    }
     if (ends[i - 1] !== "|") {
       piped = [];
       fewer = false;
     }
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
     // The same step in the same folders was judged before; in a pipe it also hands something on, and a `cd` moves.
-    const before = judged.get(folders) ?? judged.set(folders, new Set()).get(folders);
-    if (ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
-    if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.add(step);
-    for (const said of simpleCommands(step)) {
-      const words = behindFunction(said, functions);
-      const program = programName(words[0]);
-      if (CHANGES_FOLDER_RE.test(program)) {
-        const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
-        const next = /[$`*?]/.test(to) ? [] : [...new Set((folders.length ? folders : [cwd]).map((f) => path.resolve(f, to)).filter((f) => f.length < FOLDER_MAX))];
-        folders = next;
-        if (next.some((f) => !all.includes(f))) all = [...new Set([...all, ...next])].slice(-20);
-        continue;
-      }
-      const dots = call.tool === "PowerShell" || program === "find";
-      const writes = writtenWords(words);
-      const single = !words.some((w) => /^(?:-\w*r\w*|--recursive|\/{1,2}s)$/i.test(w));
-      for (const { word, how, into } of writes) {
-        const kind = reached(word, how, dots, into, false, single);
-        if (kind) yield hit(kind, shown(step));
-      }
-      const patches = patched.length ? patchFolder(words) : "";
-      for (const word of patches ? patched : []) {
-        const kind = reached(patches === "." ? word : `${patches}/${word}`, "write", dots);
-        if (kind) yield hit(kind, shown(word));
-      }
-      for (const word of namedWords(words)) {
-        const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
-        if (kind) yield hit(kind, shown(step));
-      }
-      if (piped.length && PIPE_REMOVES_RE.test(program) && !writes.some((w) => w.how === "gone")) {
-        for (const word of piped) {
-          const kind = reached(word, fewer ? "write" : "gone", true);
-          if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
+    const before = [folders, ...plain.map((w) => w.folders)].reduce((at, list) => at.get(list) ?? at.set(list, new Map()).get(list), judged);
+    // `a >| b c` is one command, which is cut at its bar: it is judged in one piece too.
+    const joined = cutAtBar && steps[i - 1].endsWith(">") ? readingsOf(steps[i - 1] + step).flat(2) : [];
+    if (!joined.length && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
+    if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.set(step, true);
+    // Each reading of the step begins where the step does, and the next step can be where any of them ends.
+    const [start, startLost, after] = [folders, lost, []];
+    const readings = readingsOf(step);
+    for (const [reading, commands] of readings.entries()) {
+      ways = readings.length > 1 ? [plain[reading]] : plain;
+      folders = start;
+      lost = startLost;
+      for (const { said, whole, turn, again, last, behind } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((forms, turn) => forms.map((words, way) => ({ said: words, turn, again: way > 0, behind: forms.behind, last: turn === commands.length - 1 })))]) {
+        // Behind `&`: the whole list before it, with its `cd`, runs in a shell of its own.
+        if (turn > 0 && !again && folders !== all) folders = all.every((f) => folders.includes(f)) ? folders : few([...all, ...folders]);
+        const words = behindFunction(said, functions);
+        const program = programName(words[0]);
+        if (CHANGES_FOLDER_RE.test(program)) {
+          for (const word of argumentsOf(words).written) {
+            const kind = word ? reached(word, "write", false) : "";
+            if (kind) yield hit(kind, shown(step));
+          }
+          if (whole || again) continue;
+          const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
+          for (const w of behind ? [] : ways) {
+            w.folders = movedFrom(w.folders, to);
+            if (w.folders.some((f) => !w.all.includes(f))) w.all = [...new Set([...w.all, ...w.folders])].slice(-FOLDERS_MAX);
+          }
+          const next = movedFrom(folders, to);
+          // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
+          const beside = ends[i] === "|" || ends[i - 1] === "|" || !last;
+          lost = beside && (lost || !folders.length || !next.length);
+          folders = beside ? few([...(folders.length ? folders : [cwd]), ...next]) : next;
+          if (all.length < FOLDERS_MAX && next.some((f) => !all.includes(f))) all = few([...all, ...next]);
+          continue;
         }
+        const dots = call.tool === "PowerShell" || program === "find";
+        const writes = writtenWords(words);
+        const single = !words.some((w) => /^(?:-\w*r\w*|--recursive|\/{1,2}s)$/i.test(w));
+        for (const { word, how, into } of writes) {
+          const kind = reached(word, how, dots, into, false, single);
+          if (kind) yield hit(kind, shown(step));
+        }
+        const patches = patched.length ? patchFolder(words) : "";
+        for (const word of patches ? patched : []) {
+          const kind = reached(patches === "." ? word : `${patches}/${word}`, "write", dots);
+          if (kind) yield hit(kind, shown(word));
+        }
+        for (const word of namedWords(words)) {
+          const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
+          if (kind) yield hit(kind, shown(step));
+        }
+        if (piped.length && PIPE_REMOVES_RE.test(program) && !writes.some((w) => w.how === "gone")) {
+          for (const [word, how] of piped) {
+            const kind = reached(word, fewer ? "write" : how, true);
+            if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
+          }
+        }
+        if ((FILTERS_RE.test(program) && !(BY_AGE_RE.test(step) && !BY_NAME_RE.test(step))) || words.some((w) => /^-(?:i?name|include|exclude|filter)$/i.test(w))) fewer = true;
+        if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...listedWords(program, words));
+        const listed = removesList && words.find((w) => STATE_END_RE.test(w));
+        if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
       }
-      if (FILTERS_RE.test(program) || words.some((w) => /^-(?:i?name|include|exclude|filter|file|newer|mtime|size)$/i.test(w))) fewer = true;
-      if (/^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/.test(program)) piped.push(...words.slice(1).filter((w) => !/^-/.test(w)));
-      const listed = removesList && words.find((w) => STATE_END_RE.test(w));
-      if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
+      after.push([folders, lost]);
+    }
+    ways = plain;
+    if (after.length > 1) {
+      lost = after.some(([f, l]) => l || !f.length) && after.some(([f]) => f.length);
+      const joinedFolders = new Set(after.flatMap(([f]) => f));
+      folders = few(joinedFolders);
+      lost ||= folders.length < joinedFolders.size;
     }
   }
   const off = PLUGIN_OFF_RE.exec(text);
@@ -935,6 +1017,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     const writes = codeWrites(code);
     // It isn't known in which of the folders the code runs.
     folders = all;
+    for (const w of plain) w.folders = w.all;
     for (const { word, how, named } of writes) {
       const kind = word.length < 1000 ? reached(word, named && !STATE_END_RE.test(word) ? "write" : how, false, false, true) : "";
       if (kind) yield hit(kind, shown(word));

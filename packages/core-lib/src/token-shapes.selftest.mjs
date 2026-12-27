@@ -2,7 +2,8 @@
 // The patterns each caller used before are kept here as a reference: the new code must find all
 // they found, the same text where no app token is involved, and cost time linear in the text.
 
-import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
+import { findGithubTokens, findJwts, isRedactionMark, replaceTokens, SCAN_RULES, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
+import { KEY_SAMPLES, NO_KEYS } from "./fixtures/key-samples.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, leftOf, LOOSE_TOKENS, PLAIN_APP_TOKEN, TOKENS, unmasked } from "./fixtures/app-token.mjs";
 import { formerOutcomeMask, formerPageMask, LEFT_READABLE, lostSecrets } from "./fixtures/former-masks.mjs";
 import { BARE_ID_TEXTS, changedTexts, EXACT_TEXTS, HOSTILE_TEXTS, ID_TEXTS, LONG_TEXTS, PLAIN_TEXTS, SECRET_TEXTS, shownSecrets } from "./fixtures/secret-texts.mjs";
@@ -118,6 +119,26 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   const marks = ["[redacted", "[redacted]", "[redacted:token-github]", "[REDACTED]", "[redacted].", "[redacted:token-jwt])", "[redacted]\\n", "[redacted]\\"];
   const more = ["", "x", "[redacted]:hunter2", "[redacted:token-github]/more", "[redacted]\\nDB_PASSWORD=hunter2", "[redacted:hunter2", "[redacted][", "x[redacted]"];
   check("a redaction mark is a whole mark and closing punctuation, nothing more", marks.every(isRedactionMark) && !more.some(isRedactionMark), [marks.filter((m) => !isRedactionMark(m)), more.filter(isRedactionMark)]);
+}
+{
+  // SCAN_RULES: every kind of key, by the scan and by the pattern alone (a pack builds its own scan from it), also right after an escape.
+  const found = (t) => SCAN_RULES.flatMap((r) => (r.find ? pairs(r.find(t)) : matches(r.re, t)).map(([a, b]) => [r.id, t.slice(a, b)]));
+  const missed = KEY_SAMPLES.filter(([id, , key]) => ["", 'const k = "', "key=", "https://example.com/?k="].some((before) => !same(found(`${before}${key}" end`), [[id, key]])));
+  check("every kind of key is reported once and whole", !missed.length, missed.map(([, name]) => name));
+  const joined = KEY_SAMPLES.filter(([id]) => !["private-key", "token-telegram"].includes(id)).filter(([id, , key]) => ["\\n", "\\t", "%3D", "\u001b[32m"].some((escape) => !same(found(`x${escape}${key} y`), [[id, key]])));
+  check("a key right after an escape is reported", !joined.length, joined.map(([, name]) => name));
+  // Text right behind a key, as Markdown, a file name or a cut leaves it.
+  const touched = KEY_SAMPLES.filter(([id]) => !["private-key", "token-aws", "token-jwt", "token-github"].includes(id)).filter(([id, , key]) => [`**${key}__`, `<!--${key}-->`, `${key}-old`, `${key}_backup.txt`, `${key}xyz`, `${key.slice(0, -4)}…`].some((t) => !found(t).some(([f, k]) => f === id && k.startsWith(key.slice(0, -4)))));
+  check("a key with text right behind it is reported", !touched.length, touched.map(([, name]) => name));
+  const byPattern = KEY_SAMPLES.filter(([id, , key]) => !matches(SCAN_RULES.find((r) => r.id === id).re, `a ${key} b`).some(([a, b]) => b - a === key.length));
+  check("the pattern of each rule finds its key without the scan", !byPattern.length, byPattern.map(([, name]) => name));
+  check("every rule has an example", SCAN_RULES.every((r) => KEY_SAMPLES.some(([id]) => id === r.id)));
+  check("texts that only look like keys are not reported", NO_KEYS.every((t) => !found(t).length), NO_KEYS.filter((t) => found(t).length));
+  check("what a scan reports, the masker hides", KEY_SAMPLES.every(([, , key]) => !maskSecrets(`gave ${key} back`).includes(key.slice(0, 16))), KEY_SAMPLES.filter(([, , key]) => maskSecrets(`gave ${key} back`).includes(key.slice(0, 16))).map(([, name]) => name));
+  for (const part of ["sk-", "sk-a1", "glpat-", "AIza-", "sk_live_", "1234567890:A"]) {
+    const r = scaling((t) => found(t), (n) => part.repeat(Math.ceil(n / part.length)), 1 << 12);
+    check(`the scan rules: cost scales linearly on ${part} (${r.text})`, r.linear);
+  }
 }
 {
   // Tokens that touch: a mask that took one shape at a time would cut the other in two.
@@ -256,10 +277,12 @@ for (const [name, make] of LONG_TEXTS) {
   check(`cost of the mask on a long text, ${name}: linear (${r.text})`, r.linear);
 }
 for (const [name, make] of HOSTILE_TEXTS) {
+  // A kept log of this test must pass the secret scan, which takes the first line of a key for one: its dashes are not printed.
+  const shown = name.replaceAll("-----", "");
   // Few rounds for the many texts. A busy machine can make one look slow: then the usual number decides.
   let r = scaling(maskSecrets, make, 1 << 11, 4);
   if (!r.linear) r = scaling(maskSecrets, make, 1 << 11);
-  check(`cost of the mask, ${name}: linear (${r.text})`, r.linear);
+  check(`cost of the mask, ${shown}: linear (${r.text})`, r.linear);
 }
 
 console.log(`\n${pass}/${total} passed`);

@@ -591,6 +591,9 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     "Authorization: Bearer abc123xy", "GET https://api.example.org/v1?token=abc123xyz&x=1", "pwd=hunter22opensesame", ["https://user:pw12345", "host.example.org/x"].join("@"),
     ["glpat", "a1b2c3d4e5f6g7h8i9j0"].join("-"), ["npm", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_"), ["sk", "live", "51H8abcDEF12345678"].join("_"), "bot" + ["123456789", "AAH" + "x".repeat(32)].join(":"),
   ].every((t) => findSecrets(t).length >= 1 && !/abc123xy|hunter22open|pw12345|a1b2c3d4e5f6|a1B2c3D4e5F6|51H8abc|AAHxxxx/.test(redactSecrets(t))));
+  const { KEY_SAMPLES, NO_KEYS } = await import("../../core-lib/src/fixtures/key-samples.mjs");
+  const unseen = KEY_SAMPLES.filter(([rule, , key]) => JSON.stringify(findSecrets(`ok\nuse ${key}`)) !== JSON.stringify([{ rule, line: 2, kind: "secret" }]));
+  check("secrets: every kind of key is found by its rule, and texts that only look like one are not", !unseen.length && NO_KEYS.every((t) => !findSecrets(t).length), [unseen.map(([, name]) => name), NO_KEYS.filter((t) => findSecrets(t).length)]);
   check("secrets: 'password is x', a full-width colon and hidden characters are found and redacted", [
     "the password is hunter2opensesame", "password\uff1ahunter2opensesame", "pass\u200bword=hunter2opensesame", "pass\u3164word=hunter2opensesame", "tok\ufe0fen: hunter2opensesame",
   ].every((t) => findSecrets(t).length >= 1 && !/hunter2opensesame/.test(redactSecrets(t))));
@@ -1313,6 +1316,21 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
   fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
   check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
+  const linked = (...links) => {
+    fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), `---\nid: T-0001\nlinks:\n${links.map((l) => `  - "${l}"\n`).join("")}---\n`);
+    return resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home;
+  };
+  for (const link of ["[[missions/remote]]", "missions/remote", "missions/remote/README.md"]) {
+    check(`session home: a task's link written as a path finds its mission: ${link}`, linked(link) === "missions/remote", linked(link));
+  }
+  check("session home: of several links the first that is a mission wins", linked("[[projects/work/remote]]", "[[missions/remote]]") === "missions/remote" && linked("[[missions/remote/evidence/costs]]") === "missions/general");
+  fs.writeFileSync(path.join(content, "missions", "remote", "README.md"), '---\naliases: ["a/b testing", "c#"]\n---\n');
+  fs.mkdirSync(path.join(content, "missions", "c"));
+  check("session home: an alias with a slash or a # still matches as written", linked("[[a/b testing]]") === "missions/remote" && linked("[[C#]]") === "missions/remote");
+  for (const name of ["2026-01-01-notes", "notes", "2026-05-05-later"]) fs.mkdirSync(path.join(content, "missions", name));
+  fs.writeFileSync(path.join(content, "missions", "2026-01-01-notes", "README.md"), '---\naliases: ["2026-05-05-later"]\n---\n');
+  const own = ["notes", "2026-01-01-notes", "2026-05-05-later"].map((name) => linked(`[[missions/${name}]]`));
+  check("session home: a path with a folder's own name finds that folder, not one with the same name behind its date or as an alias", own.join() === "missions/notes,missions/2026-01-01-notes,missions/2026-05-05-later", own.join());
   fs.rmSync(ws, { recursive: true, force: true });
 }
 

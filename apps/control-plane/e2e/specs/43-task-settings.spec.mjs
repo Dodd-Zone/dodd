@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { FILE, SETTINGS, trashed, writeSettings } from "../fixtures/task-settings.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { focusSeen, LOW, scrolled, tabScrollsNothing } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually, keepMine } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -205,6 +206,63 @@ flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await at("Status name");
   assert.equal(await todo.evaluate((field) => field === document.activeElement), true, "the field that lost its text");
   await none();
+});
+
+// A draft kept over a reload has no field that was typed in: a Save by key stays on the bar, and a second Enter restores nothing.
+flow("task-settings.save-focus", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").nth(1).fill("Next");
+  await page.reload();
+  await eventually(async () => assert.equal(await names(page, "Status").nth(1).inputValue(), "Next"));
+  await button(page, "Save changes").waitFor();
+  const trash = () => fs.readdirSync(path.join(ws, "content/.trash"), { recursive: true }).map(String).sort(), was = trash();
+  await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+  for (let i = 0; i < 80 && !(await button(page, "Save changes").evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await saved(/label: Next/);
+  const bar = form(page).getByRole("group", { name: "Save changes" });
+  await bar.getByText("Saved", { exact: true }).waitFor();
+  assert.equal(await bar.evaluate((e) => e === document.activeElement), true, "nothing that acts has the focus");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  assert.deepEqual(trash(), was, "nothing is restored");
+});
+
+// The rows are made anew by a save: the focus goes with the name that was typed, and never to the name of another row.
+flow("task-settings.save-focus-rows", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const at = () => page.evaluate(() => [document.activeElement.getAttribute("aria-label"), document.activeElement.value]);
+  const byKey = async (words) => {
+    await page.waitForTimeout(1000); // the bar ignores a press in the moment it appears
+    await button(page, "Save changes").press("Enter");
+    await saved(words);
+    await form(page).getByRole("group", { name: "Save changes" }).getByText("Saved", { exact: true }).waitFor();
+  };
+  await button(page, "Add priority").press("Enter");
+  await names(page, "Priority").last().fill("Some day");
+  await form(page).getByRole("button", { name: "Move Some day", exact: true }).press("ArrowUp");
+  await byKey(/label: Some day/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Some day", "Later"]));
+  await eventually(async () => assert.equal((await at())[1], "Some day", "the row that was moved"));
+
+  await names(page, "Priority").nth(1).fill("Usual");
+  await button(page, "Remove Usual").press("Enter");
+  await byKey(/^(?![\s\S]*label: Normal)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Some day", "Later"], "typing on changes no other row");
+  const onBar = () => form(page).getByRole("group", { name: "Save changes" }).evaluate((e) => e === document.activeElement);
+  assert.equal(await onBar(), true, "its field is gone: the bar");
+
+  // Its name was also the name of another row, which is not the one that was typed in.
+  await names(page, "Priority").nth(1).fill("Later");
+  await button(page, "Remove Later").first().press("Enter");
+  await byKey(/^(?![\s\S]*id: some-day)/);
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Later"]));
+  await page.keyboard.type("!");
+  assert.deepEqual([await values(names(page, "Priority")), await onBar()], [["Urgent", "Later"], true], "the other row of that name is left alone");
 });
 
 flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
@@ -583,6 +641,30 @@ flow("task-settings.left-early", { server: "empty", kinds: ["desktop"] }, async 
   assert.equal(read(FILE).match(/some-day/g).length, 1);
 });
 
+// A phone held sideways has room for a field and the bar: it says there that something isn't saved, and Save is in reach.
+flow("task-settings.sideways", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    await names(page, "Status").first().click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const { share } = await focusSeen(page);
+    assert.ok(share > 0.95, `${width}x${height}: ${Math.round(share * 100)}% of the field is seen`);
+    for (const part of [form(page).getByText(/^Unsaved: /).first(), button(page, "Save changes")]) {
+      assert.ok(await part.evaluate((e) => { const box = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2)); }), `${width}x${height}: "${await part.innerText()}" is seen`);
+    }
+  }
+  // Made lower and higher with the form open: messages follow the bar, which has no room of its own below 300px.
+  const room = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom"));
+  assert.notEqual(await room(), "");
+  await page.setViewportSize({ width: 568, height: 260 });
+  await eventually(async () => assert.equal(await room(), ""));
+  await page.setViewportSize({ width: 568, height: 320 });
+  await eventually(async () => assert.notEqual(await room(), ""));
+});
+
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
   const other = "---\nid: T-0301\ntitle: Another one\nstatus: review\nowner: me\n---\n";
@@ -608,4 +690,114 @@ flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ p
   await page.goto("about:blank");
   await page.goto(url("#ts-projects"));
   await page.waitForURL("**/projects");
+});
+
+// At 400 % the Save bar and the phone's tab bar filled the window: the bar stands at the end of the form there, and what has the focus is seen.
+flow("task-settings.low", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  for (const size of LOW) {
+    const seen = (when) => eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${size.width}x${size.height}, ${when}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+    fresh();
+    await page.setViewportSize(size);
+    await page.goto(url());
+    const name = names(page, "Status").first();
+    await name.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    await seen("typing");
+    for (const key of ["Tab", "Shift+Tab"]) for (let i = 0; i < 8; i++) {
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement.matches("input, button"))) await seen(key);
+    }
+    // Refused, then typed on, then saved: Save is reached by key and the focus comes back to the field.
+    await names(page, "Status").first().fill("");
+    await save(page);
+    await form(page).getByText(/^Could not save/).waitFor();
+    await names(page, "Status").first().focus();
+    await page.keyboard.type("Next");
+    await seen("after an error");
+    await button(page, "Save changes").focus();
+    await seen("Save");
+    await page.keyboard.press("Enter");
+    await saved(/label: Next/);
+    await eventually(async () => assert.equal(await focused(page), "Status name"));
+    await seen("after Save");
+    // A message has the room that the bar no longer takes.
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "");
+  }
+});
+
+// Tab went on to controls under the Save bar, which then had the focus and could not be seen: the box that scrolls keeps the bar's room free.
+flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  const inBar = () => page.evaluate(() => Boolean(document.activeElement.closest(".dodd-save-bar")));
+  for (const [width, height] of [[390, 844], [640, 400], [667, 375], [844, 390], [1280, 800]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    const first = names(page, "Status").first();
+    await first.click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    const walk = async (key, end) => {
+      for (let stops = 1; ; stops++) {
+        await page.keyboard.press(key);
+        if (await end()) return stops;
+        assert.ok(stops < 100, `${width}x${height}: ${key} comes to an end`);
+        if (!(await inBar())) await eventually(async () => { const { share, name } = await focusSeen(page); assert.ok(share > 0.95, `${width}x${height}, ${key} ${stops}: ${Math.round(share * 100)}% of "${name}" is seen`); }, { timeout: 2000 });
+      }
+    };
+    assert.ok(await walk("Tab", inBar) > 20);
+    await walk("Shift+Tab", () => first.evaluate((e) => e === document.activeElement));
+    // What the page does after the last Tab comes with the next frame: before the page is scrolled from here.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() => setTimeout(done)))));
+    // A click on a field that ends right over the bar, and a letter in it, leave the page where it is.
+    const scroller = await page.evaluateHandle(() => { let e = document.querySelector(".dodd-draft-bar"); while (!/auto|scroll/.test(getComputedStyle(e).overflowY) || e.scrollHeight <= e.clientHeight) e = e.parentElement; return e; });
+    const name = names(page, "Priority").first();
+    await name.evaluate((e, box) => { box.scrollTop += e.getBoundingClientRect().bottom + 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top; }, scroller);
+    const [was, box] = [await scroller.evaluate((e) => e.scrollTop), await name.boundingBox()];
+    await page.mouse.click(box.x + 20, box.y + 10);
+    await page.keyboard.type("y");
+    assert.equal(await name.evaluate((e) => e === document.activeElement), true);
+    assert.ok(Math.abs(await scroller.evaluate((e) => e.scrollTop) - was) < 1, `${width}x${height}: a click moves nothing`);
+  }
+});
+
+// Firefox and Safari take a control for one in view that is partly under the bar, and scroll nothing. Chrome doesn't, so here the page has to do it alone.
+flow("task-settings.partly", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  const name = names(page, "Status").nth(2);
+  const at = (by) => scrolled(name, ".dodd-draft-bar", by);
+  const still = async (was, when) => { await page.waitForTimeout(100); assert.equal(await at(), was, `${when} moves nothing`); };
+  for (const [width, height] of [[667, 375], [390, 844], [390, 500]]) {
+    fresh();
+    await page.setViewportSize({ width, height });
+    await page.goto(url());
+    await names(page, "Status").first().click();
+    await page.keyboard.type("x");
+    await button(page, "Save changes").waitFor();
+    await tabScrollsNothing(page);
+    // Around the field: from the control before it, and back from the one after it.
+    const beside = (step) => name.evaluate((e, step) => { const all = [...document.querySelectorAll("main :is(input, button)")].filter((b) => b.tabIndex >= 0 && !b.disabled && b.checkVisibility()); all[all.indexOf(e) + step].focus({ preventScroll: true }); }, step);
+    for (const [key, step] of [["Tab", -1], ["Shift+Tab", 1]]) {
+      const where = `${width}x${height}, ${key}`;
+      await beside(step);
+      await at(15);
+      await page.keyboard.press(key);
+      assert.equal(await name.evaluate((e) => e === document.activeElement), true);
+      await eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${where}: ${Math.round(share * 100)}% of the field is seen`); }, { timeout: 2000 });
+      // Right over the bar it is seen completely.
+      await beside(step);
+      const was = await at(-2);
+      await page.keyboard.press(key);
+      await still(was, `${where} to a field that is seen`);
+    }
+    // Neither a press nor the page itself.
+    await beside(-1);
+    let was = await at(15);
+    await name.click({ position: { x: 20, y: 8 } });
+    await still(was, `${width}x${height}: a click`);
+    await beside(-1);
+    was = await at(15);
+    await name.evaluate((e) => e.focus({ preventScroll: true }));
+    await still(was, `${width}x${height}: a focus that the page sets`);
+  }
 });

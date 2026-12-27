@@ -10,8 +10,8 @@
 //   2. a session folder that already records this session (summary.md, handoff.md or
 //      interaction-log.md with its id): that folder;
 //   3. the session's task: the presence record's `task`, else a task whose `sessions:`
-//      lists the id. Its `links:` resolve to a mission (by folder name, the date-less
-//      slug, or the README's aliases/slug);
+//      lists the id. Its `links:` resolve to a mission: a path with a folder's exact name
+//      first, then by folder name, the date-less slug, or the README's aliases/slug;
 //   4. the parent session's home (presence `parent`, set by the session that started it);
 //   5. the general mission (content/missions/general/sessions/).
 //
@@ -141,17 +141,36 @@ function taskListing(contentDir, sessionId) {
   return null;
 }
 
-/** A [[link]] (or a bare slug) to a mission folder: { kind, home, sessions } or null. */
+/** The mission a link writes as a path, or "": missions/x, x/README#part, content/missions/x/README.md. It reads a link as
+ *  slugsNamedBy (@dodd/tasks/derive) does, but takes a mission or its README only: no document inside it, no other folder,
+ *  no absolute path and no "..". */
+function missionInPath(link) {
+  const target = /^(?:\[\[)?([^\]|#]*)/.exec(link)[1].trim().replace(/\\/g, "/").replace(/\.md$/i, "");
+  if (target.startsWith("/")) return "";
+  const parts = target.split("/").filter(Boolean);
+  if (parts.length > 1 && /^(README|summary)$/i.test(parts.at(-1))) parts.pop();
+  const name = parts.pop() ?? "";
+  return /^((content\/)?missions)?$/i.test(parts.join("/")) && name !== ".." ? name.toLowerCase() : "";
+}
+
+/** A [[link]] (or a bare slug or path) to a mission folder: { kind, home, sessions } or null. */
 export function resolveParentLink(contentDir, link) {
-  const slug = String(link ?? "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
-  if (!slug) return null;
+  const text = String(link ?? "").trim();
+  // Without a path that is a folder's exact name (below), the whole text comes first: an alias may hold "/" or "#".
+  const whole = text.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim().toLowerCase();
+  const inPath = missionInPath(text);
+  const slugs = [whole, inPath].filter(Boolean);
+  if (!slugs.length) return null;
   let names = [];
   try {
     names = fs.readdirSync(path.join(contentDir, "missions"), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name);
   } catch {
     return null;
   }
-  for (const name of names) {
+  // A path with a folder's own name means that folder, also when another mission has the name without its date or as an alias.
+  const exact = /[\\/]/.test(whole) ? names.find((n) => n.toLowerCase() === inPath) : null;
+  if (exact) return { kind: "mission", home: `missions/${exact}`, sessions: `missions/${exact}/sessions` };
+  for (const slug of slugs) for (const name of names) {
     const lower = name.toLowerCase();
     const bare = lower.replace(/^\d{4}-\d{2}-\d{2}-/, "");
     let hit = lower === slug || bare === slug;

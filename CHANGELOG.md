@@ -12,6 +12,40 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.66.3 (2026-12-27)
+
+- **Added:** A round of questions can link its plan above the questions — `round_ask` takes a `document` for the whole round. Before, an agent could only attach it to one question, so a plan for all of them stood inside the first.
+- **Fixed:** The Questions filter in Review finds every question — Review showed rounds of questions as Questions, but its Kind filter had them under a choice of their own, so Question found none of them. One choice, Questions, now finds single questions and rounds in Waiting. History has the same choice; it does not list rounds.
+- **Fixed:** A document beside the questions stays in view while you scroll — On the page of a round of questions a linked document stood at a fixed place and scrolled out of sight, and in a smaller window it was squeezed or stood below all questions. It now comes along at the right, with its title and its cross, and is a pop-up where the window has no room for both. Closing it leaves the page where it is.
+- **Fixed:** A note on a question can be cancelled — After Add a note the field stayed open with no way back. An empty one now has Cancel, one with words has Remove the note, and a removed note can be brought back.
+- **Fixed:** On a round of questions, "Bring the note back" puts the cursor in the note and the page stays where it was.
+- **Fixed:** Pages of a workspace that has grown open faster — the Overview, a project and Missions read each roadmap with every task, session and project file anew, several times for one page, and every sign of life of an agent had them do it again. Dodd now reads a file again only after it changed, and what several roadmaps share once for a page. The list of knowledge updates in Review is kept the same way, for at most ten minutes. A comment on a task stands there as saved as soon as it is, instead of "Sending…" until the task has been read again.
+- **Fixed:** In Firefox, Enter on the row of a record that is open already leads into the record, as in other browsers — A second Enter on a link within half a second of the first is no longer taken for a double click there either.
+- **Fixed:** With a contrast theme you see which page, tab, view and search result is chosen, and charts and run dots are drawn in its colours; at 300 % and 400 % zoom the Save bar no longer covers the field you type in, and a search warning leaves room for the results. In a window of any size, Tab no longer leads to fields under the Save bar.
+- **Fixed:** A first setup says what it did and what to do next — the workspace starts on `main`, and a missing agent, a pack for another system and the log are named.
+- **Fixed:** In Firefox on a phone, a list stands where it was after Back from a record — Its toolbar was two lines high for a moment, and the rows ended up 52 pixels lower.
+- **Fixed:** On a round of questions, "Clear the answer", "Change the answer" and "Keep what was sent" leave the focus on their question, and so does "Use this" with a mouse or the keyboard. After a tap on "Use this" the phone's keyboard stays closed.
+- **Fixed:** On phones and touch screens the link that opens a round's document takes a tap over at least 44px.
+- **Fixed:** After Save is pressed with the keyboard, the focus goes back to the text field you last typed in, or to "Edit" in a task's or an Inbox note's text, else it stays on the Save bar.
+- **Fixed:** The search field of a list is readable at rest: it says "Search", or shows only its icon where the word has no room.
+- **Fixed:** A start of Dodd no longer runs a job again for a time that passed during its own successful scheduled run. A failed run is still tried once more.
+- **Fixed:** A task with a long file name no longer makes its page scroll sideways — its Details stay on screen.
+- **Fixed:** The update also names the files you added to a pack's folder, not only the ones you changed, so that you can copy them out before a later update removes that folder.
+- **Fixed:** While `dodd.config.yaml` can't be used, no agent job runs by hand either, and the answer names the file and what is wrong in it.
+- **Fixed:** The git guard also stops `git add`, `rm`, `mv`, `update-ref`, `checkout-index`, `submodule update` and other commands that write to a protected checkout or a base clone.
+- **Fixed:** A dashboard that stopped answering and then ended is no longer called slow — the message says it isn't answering, and to start Dodd again.
+- **Fixed:** Session logs of a task made in New task with a mission are filed under that mission — not under general.
+- **Fixed:** A round of questions shows your newest answer after Back — leaving the page within about a second of typing no longer brings the old text and a false "Another window changed this answer".
+- **Fixed:** A clone on a port of its own starts again after its folder was renamed or moved, and never runs another core that stands under the old name.
+- **Fixed:** A start says in a sentence when the MCP server can't run because of its port, and what to do about a launcher that was edited.
+- **Fixed:** In Firefox and Safari, Tab no longer leaves a field or a button of a form partly under the Save bar or the phone's tab bar.
+- **Fixed:** The job check and `doctor` warn of a job that is on but can never start by itself, such as one with a misspelt time zone, and say why. `trigger` and `enable` say why a job is refused.
+- **Security:** The leak scan and the git guard also stop Anthropic, OpenAI, GitLab, Google, npm, Stripe and Telegram keys, as the check of session logs does.
+
+### Upgrade notes
+
+See [`changelog/0.66.3.md`](https://github.com/Dodd-Zone/dodd/blob/v0.66.3/changelog/0.66.3.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.66.2 (2026-12-25)
 
 - **Changed:** Agents correct project knowledge and folder settings themselves, and ask you before they switch a pack.

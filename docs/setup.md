@@ -111,13 +111,14 @@ node ops/scripts/dodd.mjs setup --yes        # default answers
 | Step | Options |
 | --- | --- |
 | Picks the org folder: the one named, else the folder that holds a core named `dodd-core`, else `~/dodd`. With `--yes`, a folder that isn't a Dodd org is used only when you name it. | `--org <folder>`, `--core <folder>` |
-| Creates the workspace from `templates/workspace/`, with your name and the paths filled in. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
+| Creates the workspace from `templates/workspace/`, with your name and the paths filled in. A new Git repository starts on `main`. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
 | Notes the org in `~/.dodd/installs.json`. | |
-| Offers the catalog packs. | `--packs github,widget` or `none` |
+| Offers the catalog packs. One that doesn't run on your system is not installed, and setup says so. | `--packs github,widget` or `none` |
 | Offers to connect each agent program it finds, and shows the change first. With `--yes` it connects only what `--sync` names. | `--sync claude-code,codex`, `all`, `none` |
 | Opens the dashboard at <http://localhost:38472>. | `--no-start` |
 
-A program without its settings folder isn't found: start it once, then run setup again. Running setup again is
+A program without its settings folder isn't found: start it once, then connect it with `dodd sync` ([§6](#6-register-the-mcp-server)),
+or run setup again. When setup finds none, it says so. Running setup again is
 safe. It adds what is missing and never overwrites a file you have. On Windows, folder names such as `CON` or
 `nul.txt` are refused.
 
@@ -134,7 +135,8 @@ Copy `templates/workspace/` into the org folder and edit:
 | `.claude/settings.json` | The marketplace `path`: the **absolute** path of `<core>`. |
 | `dodd.config.yaml` | `identity.name`, then your settings ([configuration.md](configuration.md)). |
 
-Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: an edited launcher is refused. If you make the
+Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one `dodd start`, `status`,
+`stop`, `open` and `update` only name the file and say what to do. They never overwrite it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
 workspace a Git repository, ignore `.env`, `.env.*`, `.dodd/`, `.claude/settings.local.json` and `**/_local/`.
 
 ## 4. Optional: a pack
@@ -172,7 +174,8 @@ or a sign-out: run `dodd start --background` again. Jobs that were missed are ca
 **Ports.** The dashboard listens on 127.0.0.1:38472 and the MCP server on 38474. `--port <n>` (before
 `DODD_DASHBOARD_PORT`) moves the dashboard, and the MCP server goes to `<n>` + 2. Give the same `--port` to `stop`,
 `open`, `update`, `rollback` and `doctor`; it isn't saved. Keep two installs at least 3 ports apart. `DODD_MCP_PORT` sets the MCP
-port itself (1024 to 65535, not 38472 to 38475).
+port itself (1024 to 65535, not 38472 to 38475). With one that can't be used, or that another program has, the dashboard
+starts without the MCP server, and the start, `dodd status` and `dodd logs` say why.
 
 **Whose dashboard it is.** Each start notes its owner in `.dodd/run/dashboard-owner.json`. `stop`, `--restart` and `open` act only on
 this workspace's own dashboard and leave any other program on the port alone. If the owner can't be proven, they
@@ -183,7 +186,8 @@ launcher after 2, 15 and 30 seconds, then stays off and says why in the log. Ten
 count again. Nothing restarts a foreground start. Stop a background start with `dodd stop`: ending its processes by hand
 counts as a crash, and it comes back.
 
-**Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked.
+**Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked. On macOS and Linux, a dashboard that `dodd setup`
+or `dodd open` started writes to `<workspace>/.dodd/dashboard.log`, where not everything is masked; `dodd logs --component` shows its parts.
 
 **On Windows,** a program that ends everything it started (some agent sessions and CI tools) also ends a background
 start. Start Dodd from your own terminal, or let Windows start it:

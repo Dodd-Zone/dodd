@@ -9,7 +9,8 @@
 // so the dashboard and the MCP server never overwrite each other's.
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { folderMemory } from "@dodd/core-lib/file-memory";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { listSessionFolders, parentLabel, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import type { Task } from "./schema.ts";
@@ -77,6 +78,8 @@ const LOG_FILES = ["summary.md", "handoff.md", "interaction-log.md"];
  *  one and can't be looked into; the other logs are still read. Without it such a log is thrown. */
 export function missionsBySession(contentDir: string, onUnread?: (path: string) => void): Map<string, SessionRef[]> {
   const out = new Map<string, SessionRef[]>();
+  // One log that changes would otherwise open all of them again. A log that can't be read is never kept.
+  const known = folderMemory("session-ids", resolve(contentDir));
   const folderUnread = (error: unknown) => onUnread?.(relative(contentDir, (error as NodeJS.ErrnoException).path ?? contentDir).replaceAll("\\", "/"));
   for (const s of listSessionFolders(contentDir, { onError: folderUnread })) {
     for (const f of LOG_FILES) {
@@ -91,15 +94,15 @@ export function missionsBySession(contentDir: string, onUnread?: (path: string) 
         }
         continue;
       }
-      let text: string;
+      let ids: string[];
       try {
-        text = readFileSync(p, "utf8");
+        ids = known.read(p, () => sessionIdsIn(readFileSync(p, "utf8")));
       } catch (error) {
         if (!onUnread) throw error;
         onUnread(`${s.rel}/${f}`);
         continue;
       }
-      for (const id of sessionIdsIn(text)) {
+      for (const id of ids) {
         const refs = out.get(id) ?? [];
         if (!refs.some((r) => r.id === s.parent.slug && r.detail === s.name)) {
           refs.push({ id: s.parent.slug, title: parentLabel(s.parent), detail: s.name, path: s.rel });
@@ -108,6 +111,7 @@ export function missionsBySession(contentDir: string, onUnread?: (path: string) 
       }
     }
   }
+  known.done();
   return out;
 }
 

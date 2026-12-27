@@ -1,6 +1,7 @@
 // The chart components of @dodd/ui in a real browser: names, tab stops, the size of the drawings, phone and forced colours.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
+import { systemColours } from "../lib/device.mjs";
 import { checkOn, rgb, style } from "../lib/examples.mjs";
 
 const check = checkOn("run-dots", "health-strip", "flow-chart", "stream-summary");
@@ -103,10 +104,18 @@ describe("Charts", { concurrency: true }, () => {
     for (const link of [ex("health-strip", "one-failed").getByRole("link"), ex("flow-chart", "two-weeks").getByRole("link").first()]) assert.ok((await boxes(link))[0].height >= 44);
   }, { view: "phone" });
 
-  check("forced colours: the two bars and the dots keep their shapes", async ({ ex }) => {
+  check("forced colours: the two bars and the dots have the colour of the text and keep their shapes", async ({ page, ex }) => {
     const chart = ex("flow-chart", "two-weeks");
     assert.equal(await style(chart.locator("[data-part=bar][data-series=opened]").first(), "fill"), "none");
     assert.notEqual(await style(chart.locator("[data-part=bar][data-series=closed]").first(), "fill"), "none");
-    assert.notEqual(await style(ex("run-dots", "ten-runs").locator("[data-state=ok]").first(), "color"), rgb("surface"));
+    // A drawing isn't recoloured by itself: in the palette's colours it is too pale on a light theme.
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      const text = (await systemColours(page)).CanvasText;
+      for (const part of ["[data-part=bar][data-series=opened]", "[data-part=bar][data-series=closed]", "[data-part=swatch][data-series=opened]", "[data-part=swatch][data-series=closed]"]) assert.equal(await style(chart.locator(part).first(), "color"), text, `${part}, ${colorScheme}`);
+      const dots = await ex("run-dots", "ten-runs").locator("[data-part=dot]").evaluateAll((all) => all.map((e) => ({ state: e.dataset.state, color: getComputedStyle(e).color, shape: e.innerHTML })));
+      assert.ok(dots.every(({ color }) => color === text), colorScheme);
+      assert.equal(new Set(dots.map(({ shape }) => shape)).size, new Set(dots.map(({ state }) => state)).size, "a shape for each state");
+    }
   }, { forcedColors: "active" });
 });

@@ -13,6 +13,7 @@ import {
   listJobsWithState,
   jobDetail,
   triggerJob,
+  SettingsUnusable,
   setJobEnabled,
   setJobNote,
   setJobSchedule,
@@ -25,7 +26,7 @@ import {
   lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
-import { settingsUnwritten } from "@/lib/data/read-error";
+import { settingsUnwritten, withoutPath } from "@/lib/data/read-error";
 import { refusalInWords, settingsProblem } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import type { JobRun } from "@/lib/jobs-data-types";
@@ -116,10 +117,13 @@ async function endsWithDashboard<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Manually trigger a job by name. Spends tokens for runner: claude jobs; the
- *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. */
+ *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. While
+ *  dodd.config.yaml can't be used an agent job is refused; that error has the `status` for the route. */
 export async function triggerJobByName(name: string): Promise<TriggerResult & { run: number | null }> {
   const svc = runningService();
-  const done = await endsWithDashboard(() => triggerJob(svc, name));
+  const done = await endsWithDashboard(() => triggerJob(svc, name)).catch((err: unknown) => {
+    throw err instanceof SettingsUnusable ? Object.assign(new Error(`${err.message}: ${withoutPath(settingsProblem(err.problem))}`), { status: 409 }) : err;
+  });
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 

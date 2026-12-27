@@ -77,11 +77,11 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
   const { values, set, save, dirty, theirs, bar } = draft;
   const { gone = false } = useContext(RecordContext) ?? {};
   const waits = note.status === "waiting" && !gone;
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null), edit = useRef<HTMLButtonElement>(null);
   // The focus goes into the text when somebody asked for it, not when a note with something typed is opened.
   useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
   const open = waits && (editing || dirty);
-  const action = !waits ? undefined : !open ? <Button variant="quiet" onClick={() => setEditing(true)}>Edit</Button> : dirty ? undefined : <Button variant="quiet" onClick={() => setEditing(false)}>Close</Button>;
+  const action = !waits ? undefined : !open ? <Button ref={edit} variant="quiet" onClick={() => setEditing(true)}>Edit</Button> : dirty ? undefined : <Button ref={edit} variant="quiet" onClick={() => setEditing(false)}>Close</Button>;
   return (
     <PanelSection title="Note" action={action} level={level} className="note-text">
       {open ? (
@@ -98,7 +98,7 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
           <SavedNow show={theirs.includes("text")} label="The text as it is saved now" text={note.body} />
         </div>
       ) : note.body ? <RenderedDocument html={note.html} headingLevel={level === 2 ? 3 : 4} /> : <p className="dodd-none">The title is the whole note.</p>}
-      {waits ? <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} /> : null}
+      {waits ? <DraftBar bar={{ ...bar, afterSave: () => edit.current, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} /> : null}
     </PanelSection>
   );
 }

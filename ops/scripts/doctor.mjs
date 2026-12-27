@@ -43,7 +43,7 @@ import { readAttachState } from './lib/attach.mjs';
 import { readableByOthers, userFileTrouble } from './lib/user-file.mjs';
 import { comparePlugin } from './lib/plugin-drift.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
-import { isManagedMcpPort, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { isManagedMcpPort, mcpPortProblem, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 import { takeMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { catalogProblems, loadCatalog, matchModel } from '../../packages/core-lib/src/models.mjs';
 import { readQuotas } from '../../packages/core-lib/src/quotas.mjs';
@@ -57,6 +57,8 @@ import { pendingNotice, pendingTransaction, stillRun } from './lib/update-transa
 import { isStagingWorkspace, sqliteRowCount } from './lib/staging.mjs';
 import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardPort } from './lib/doctor-dashboard.mjs';
 import { loadSqlite } from '../../packages/core-lib/src/scheduler-lease.mjs';
+import { listening } from './lib/action-runtime.mjs';
+import { foreignLauncher, launcherSentence } from './lib/launch-strategy.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
 import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
@@ -312,14 +314,16 @@ let cfg = null;
     // unimported capturePnpm before, so every full run crashed.)
     const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
     const v = { status: r.status, output: r.out };
-    if (v.status === 0) {
-      ok('job definitions', lastLine(v.output));
-      // validate prints "warning: ..." for a packOverrides entry whose pack is gone (not a config error).
-      for (const l of v.output.split(/\r?\n/)) if (l.startsWith('warning: ')) warn('pack override', l.slice('warning: '.length));
-    } else {
-      const errs = v.output.split(/\r?\n/).filter((l) => /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
+    // validate prints "warning: ..." for what is no config error: "[job] ..." for a job that is on but can't be
+    // scheduled, else a packOverrides entry whose pack is gone.
+    const lines = v.output.split(/\r?\n/);
+    const warnings = lines.filter((l) => l.startsWith('warning: ')).map((l) => l.slice('warning: '.length));
+    if (v.status === 0) ok('job definitions', lastLine(v.output));
+    else {
+      const errs = lines.filter((l) => !l.startsWith('warning: ') && /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
       bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
+    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : 'pack override', w);
   }
 }
 
@@ -328,6 +332,13 @@ section = 'Workspace';
 {
   for (const f of ['CLAUDE.md', path.join('.claude', 'settings.json'), process.platform === 'win32' ? 'start.bat' : 'start.sh']) {
     (exists(WS, f) ? ok : warn)(f.split(path.sep).join('/'), exists(WS, f) ? 'present' : 'missing (templates/workspace has one)');
+  }
+  // `dodd start` refuses such a launcher, unless a pack's adapter starts this workspace.
+  if (cfg && cfg.launch === undefined && cfg.instance?.staging !== true && !isStagingWorkspace(WS)) {
+    try {
+      const launcher = foreignLauncher(WS);
+      if (launcher) bad('launchers', launcherSentence(launcher));
+    } catch { bad('launchers', `not compared: ${path.join(CORE, 'templates', 'workspace')} is not complete, so this Dodd is damaged; install it again`); }
   }
   const claudeMd = read(path.join(WS, 'CLAUDE.md'));
   if (claudeMd !== null) {
@@ -1022,13 +1033,18 @@ section = 'Dashboard';
   if (ROLE !== 'staging') {
     const bound = process.env.DODD_MCP_PORT_FOR?.trim();
     if (mcpInvalid) {
-      bad('MCP HTTP', `invalid DODD_MCP_PORT (${rawMcp}): a decimal port from 1024 to 65535`);
+      bad('MCP HTTP', `invalid DODD_MCP_PORT (${rawMcp}): a decimal port from 1024 to 65535, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
     } else if (rawMcp && parseMcpPort(rawMcp) === dashPort && (!bound || bound === String(dashPort))) {
       bad('MCP HTTP', `two services on one port: DODD_MCP_PORT is ${dashPort}, the dashboard's own port, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
+    } else if (mcpPortProblem(process.env, dashPort) === 'reserved-port') {
+      warn('MCP HTTP', `DODD_MCP_PORT (${rawMcp}) is one of 38472 to 38475, which are kept for the Dodd on port 38472, so the MCP server does not start. Unset DODD_MCP_PORT or choose another port`);
     } else if (mcpPort === null) {
       skip('MCP HTTP', `none: no MCP server runs with dashboard port ${dashPort} (DODD_MCP_PORT unset, on 38472-38475, or its own port)`);
+    } else if (mcpHealth.result === 'skip' && process.env.DODD_MCP_HTTP !== '0' && await listening(mcpPort)) {
+      warn('MCP HTTP', `port ${mcpPort} is in use, but nothing there answered as Dodd's MCP server: if another program has it, stop that program or set DODD_MCP_PORT to a free port, then start Dodd again with --restart`);
     } else if (isManagedMcpPort(mcpPort)) {
-      (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail);
+      const advice = mcpHealth.result === 'fail' && process.env.DODD_MCP_HTTP !== '0' ? `: ${mcpHealth.foreign ? '' : `stop the program that has port ${mcpPort} or `}set DODD_MCP_PORT to a free port, then start Dodd again with --restart` : '';
+      (mcpHealth.result === 'ok' ? ok : mcpHealth.result === 'fail' ? bad : skip)('MCP HTTP', mcpHealth.detail + advice);
     } else {
       bad('MCP HTTP', 'invalid DODD_MCP_PORT');
     }

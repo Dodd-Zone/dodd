@@ -15,7 +15,9 @@ process.env.DODD_HOME = fx.ws;
 let close = () => {};
 try {
   // The job is switched on in the workspace, and would run as a node job writing a marker.
-  fs.writeFileSync(path.join(fx.ws, "dodd.config.yaml"), `moduleRoots:\n  - ${fx.moduleRoot.replace(/\\/g, "/")}\njobs:\n  notes-digest:\n    enabled: true\n`);
+  const settings = path.join(fx.ws, "dodd.config.yaml");
+  const good = `moduleRoots:\n  - ${fx.moduleRoot.replace(/\\/g, "/")}\njobs:\n  notes-digest:\n    enabled: true\n`;
+  fs.writeFileSync(settings, good);
   const jobDir = path.join(fx.moduleDir, "jobs", "notes-digest");
   fs.writeFileSync(path.join(jobDir, "run.mjs"), `require("node:fs").writeFileSync(${JSON.stringify(path.join(fx.ws, "ran.txt"))}, "ran");\n`);
   const { openJobsService, jobPackHeld, PACK_CHECK_MS } = await import("./service.ts");
@@ -37,6 +39,28 @@ try {
   const last = svc.store.getLastRun("notes-digest");
   check("runOne records the fire as skipped with the reason", last?.status === "skipped" && /pack is off or held/.test(last.error ?? ""), JSON.stringify(last));
   check("and the job did not run", !fs.existsSync(path.join(fx.ws, "ran.txt")));
+
+  // Without usable settings no pack is found. That is the reason then, whether the pack is on or off.
+  writeMachineFile(fx.ws, "version: 1\n");
+  fs.writeFileSync(settings, `${good}bogus: 1\n`);
+  const agent = { ...job!, name: "notes-agent", runner: "claude" as const, enabled: true };
+  const scheduler = openJobsService({ repoRoot: repoRootFrom(import.meta.url) }); // it has asked for no pack yet
+  scheduler.jobs = [{ ...job!, enabled: true }, agent];
+  const said: string[] = [];
+  const print = console.log;
+  console.log = (line: string) => void said.push(line);
+  try {
+    for (const { name } of scheduler.jobs) await runOne(scheduler, name, "cron", new Date(Date.now() + 60_000));
+  } finally {
+    console.log = print;
+  }
+  const held = scheduler.store.getLastRun("notes-digest");
+  check("with settings that can't be used, the fire is recorded with that reason", held?.status === "skipped" && held.error === "dodd.config.yaml can't be used, so the jobs of the packs are not known (System > Jobs)", JSON.stringify(held));
+  check("and the log says it too, for an agent job as well", said.length === 2 && said.every((line) => /: skipped \(dodd\.config\.yaml can't be used, so /.test(line)), said.join("\n"));
+  const later = Date.now();
+  fs.writeFileSync(settings, good);
+  check("once the file is repaired the pack's job is found again", jobPackHeld(scheduler, scheduler.jobs[0], later + PACK_CHECK_MS + 1) === null);
+  scheduler.close();
 } catch (e) {
   check("selftest threw", false, (e as Error).stack ?? String(e));
 } finally {

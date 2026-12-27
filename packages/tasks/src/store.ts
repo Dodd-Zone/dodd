@@ -13,11 +13,12 @@
 // where restore() finds them; its id stays taken.
 
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
+import { SETTLED_MS, stampOf } from "@dodd/core-lib/file-memory";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
@@ -262,10 +263,6 @@ const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered
   clockLead: number;
 };
 
-/** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
- *  clock (2 seconds on the coarsest) would leave its dates as they are. */
-const SETTLED_MS = 2000;
-
 /** A clock set back can give a later save the dates of an earlier one, so nothing kept from before is used. */
 function forgetAfterClockStepBack(): void {
   const lead = Date.now() - performance.now();
@@ -273,17 +270,6 @@ function forgetAfterClockStepBack(): void {
     memory.remembered.clear();
     memory.clockLead = lead;
   } else memory.clockLead = Math.max(memory.clockLead, lead);
-}
-
-/** A file's dates, size and identity, and when it last changed; undefined when they can't be read. The change date
- *  (ctime) and the file number also catch a file put in place with an old modification date. */
-function stampOf(path: string): { stamp: string; changed: number } | undefined {
-  try {
-    const s = statSync(path, { bigint: true });
-    return { stamp: `${s.mtimeNs} ${s.ctimeNs} ${s.size} ${s.ino} ${s.dev}`, changed: Number(s.mtimeMs > s.ctimeMs ? s.mtimeMs : s.ctimeMs) };
-  } catch {
-    return undefined;
-  }
 }
 
 /** A copy to keep, or undefined when it would not be the same as what was read: odd values in the frontmatter can't

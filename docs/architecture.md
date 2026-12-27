@@ -136,7 +136,7 @@ A list from GitHub is shown at once and refreshed behind it.
 - `DODD_ALLOW_REMOTE_WRITES=1` turns both checks off for writes. A proxy in front must send a loopback Host.
 
 **Jobs that cost money are off** until you switch them on. A broken `dodd.config.yaml` keeps all Claude jobs off, **Run now** asks first, and changing a
-schedule never starts a run. In a job you write yourself, set `enabled: false`: the default is on.
+schedule on System > Jobs never starts a run. In a job you write yourself, set `enabled: false`: the default is on.
 
 **Text is never code.** Raw HTML in Markdown is shown as text, except a few plain tags. Links are http(s), mailto or relative. A picture from another
 website loads after a click.

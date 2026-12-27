@@ -4,6 +4,7 @@
 // boundary and run-state's isHandledForPeriod (epoch compare) to decide whether
 // the last scheduled fire was already handled. An abandoned lease-owned run
 // counts as handled because replaying a partially completed job may repeat side effects.
+// So does a time that passed while the job's own scheduled run went on, if that run succeeded.
 //
 // First-boot policy (the anti-stampede): a never-seen job (no jobs_state row) is
 // SEEDED forward — next_due_at set, no run — so a cold DB doesn't fire every job
@@ -11,7 +12,7 @@
 
 import { CronExpressionParser } from "cron-parser";
 import type { JobConfig } from "@dodd/job-config";
-import type { RunStore } from "@dodd/run-state";
+import type { RunRow, RunStore } from "@dodd/run-state";
 import { toCron } from "./derive-cron.ts";
 import { shouldSkipWeek } from "./week-rules.ts";
 
@@ -78,6 +79,13 @@ function fireIso(dir: "prev" | "next", cron: string, now: Date, tz: string): str
   return CronExpressionParser.parse(plannerCron(cron), { currentDate: now, tz })[dir]().toDate().toISOString();
 }
 
+/** The time passed while this scheduled run of the job went on. Such a time is left out: a job slower than its
+ *  interval would else run without a pause. */
+export function passedDuring(run: RunRow | null, fireIso: string): boolean {
+  const fire = Date.parse(fireIso);
+  return !!run?.scheduledAt && !!run.endedAt && Date.parse(run.startedAt) < fire && fire <= Date.parse(run.endedAt);
+}
+
 /** isEnabled is the caller's effective-enabled check (dodd.config.yaml over the definition default). */
 export function planRuns(
   jobs: JobConfig[],
@@ -122,7 +130,9 @@ export function planRuns(
       continue;
     }
 
-    if (store.isHandledForPeriod(cfg.name, prevFire)) {
+    // A failed run does not settle such a time: the start tries the job once more. A failed Run now after a successful run does not bring the time back.
+    const covered = () => store.recentRuns(cfg.name).some((run) => run.status === "success" && passedDuring(run, prevFire));
+    if (store.isHandledForPeriod(cfg.name, prevFire) || covered()) {
       out.push({ job: cfg.name, reason: "handled", cron, prevFire, nextFire });
     } else if (shouldSkipWeek(cfg, new Date(prevFire))) {
       // biweekly off-week: the missed fire is a deliberate skip, not a catch-up run

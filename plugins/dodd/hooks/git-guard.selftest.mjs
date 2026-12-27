@@ -13,6 +13,7 @@ import { combinePreToolUse } from "./lessons-hook.mjs";
 import { runAgyHook } from "./agy-hook.mjs";
 import { runCodexHook } from "./codex-hook.mjs";
 import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
+import { KEY_SAMPLES } from "../../../packages/core-lib/src/fixtures/key-samples.mjs";
 import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "git-guard.mjs");
@@ -136,6 +137,21 @@ for (const c of ["status", "tag", "tag --list", "log --oneline -5", "diff HEAD~1
 for (const c of ["switch main", "checkout main", "checkout -- a.txt", "merge x", "rebase origin/main", "reset --hard", "reset HEAD~1", "commit -m x", "push", "pull --ff-only", "cherry-pick abc", "revert abc", "stash", "stash list", "clean -fd", "branch -D x", "branch -d x", "branch -m a b", "branch newname", "tag v1.0.0", "tag -d v1.0.0", "am x.patch", "apply x.patch", "restore a.txt"]) {
   check(`deny: git ${c} in prod core`, denied(run(`git -C ${JSON.stringify(core)} ${c}`)));
 }
+
+// What writes the files, the index, HEAD or a ref in another way, in a protected checkout and in a base clone; its reading forms are free.
+for (const c of ["add .", "add -A", "stage a.txt", "add -- -n", "add -- -h", "symbolic-ref -qd refs/heads/x", "symbolic-ref --del refs/heads/x", "symbolic-ref HEAD>x refs/heads/y", 'symbolic-ref -m "to x ->" HEAD refs/heads/x', "submodule 2>x update", "notes prune", "rm a.txt", "rm -r --cached apps", "mv a.txt b.txt", "update-ref refs/heads/x HEAD", "update-ref -d refs/heads/x", "checkout-index -a -f", "submodule update --init", "submodule --quiet update", "submodule add ../x x", "submodule deinit -f x", "read-tree -um HEAD~1", "update-index --assume-unchanged a.txt", "symbolic-ref HEAD refs/heads/x", "symbolic-ref -m why HEAD refs/heads/x", "symbolic-ref -d HEAD", "symbolic-ref HEAD refs/heads/x 2>/dev/null", "bisect start", "notes add -m x", "notes --ref list add -m x", "notes add -m -h", "bisect run grep -h x a.txt", "replace HEAD HEAD~1", "sparse-checkout set apps", "merge-file a.txt b.txt c.txt", "filter-branch -f HEAD", "fast-import", "quiltimport", "mergetool", "merge-index git-merge-one-file -a", "refs migrate --ref-format=reftable", "replay --onto main x..y"]) {
+  const r = decide({ tool_name: "Bash", cwd: core, tool_input: { command: `git ${c}` } }, { home: ws });
+  check(`deny: git ${c} in prod core and in a base clone`, r?.decision === "deny" && r.reason.startsWith(`Dodd git guard: \`git ${c.split(" ")[0]}\` would run in a protected checkout`) && decide({ tool_name: "Bash", cwd: depsight, tool_input: { command: `git ${c}` } }, { home: ws })?.decision === "deny", r?.reason);
+  check(`the workspace and a worktree may: git ${c}`, [ws, wt].every((dir) => decide({ tool_name: "Bash", cwd: dir, tool_input: { command: `git ${c}` } }, { home: ws }) === null));
+}
+for (const c of ["add --dry-run .", "add -nv .", "add . -n>x", "submodule status>out.txt", "submodule status>$null", "bisect log>run.log", "symbolic-ref HEAD> head.txt", "notes prune -n", "merge-file -qp a b c", "rm --dry-run -r apps", "rm -rn apps", "mv -n a.txt b.txt", "submodule", "submodule status --recursive", "submodule --quiet status", "submodule summary", "ls-files", "read-tree -n HEAD", "update-index -q --refresh", "symbolic-ref --short HEAD", "symbolic-ref -q HEAD", "symbolic-ref --short HEAD 2>/dev/null", "symbolic-ref HEAD > head.txt 2>&1", "submodule 2>&1", "notes 2> /dev/null", "replace 2>&1", "update-index -q --refresh 2>&1", "bisect log", "notes", "notes --ref x show HEAD", "replace", "replace -l", "replace --format=long", "sparse-checkout list", "merge-file -p a.txt b.txt c.txt", "refs verify", "replay --ref-action=print --onto main x..y", "rm -h", "add --help", "submodule update --help", "update-ref -h", "checkout-index -h", "mergetool -h", "mergetool --tool-help", "update-index --show-index-version"]) {
+  check(`read-only: git ${c} is allowed`, [core, depsight].every((dir) => decide({ tool_name: "Bash", cwd: dir, tool_input: { command: `git ${c}` } }, { home: ws }) === null));
+}
+for (const c of ["add .", "rm a.txt", "mv a.txt b.txt", "update-ref refs/heads/x HEAD", "checkout-index -a -f", "submodule update --init"]) {
+  check(`hook: git ${c} in prod core is denied, with the message of the others`, run(`git -C ${JSON.stringify(core)} ${c}`).out?.hookSpecificOutput?.permissionDecisionReason === protMsg.replace("`git commit`", `\`git ${c.split(" ")[0]}\``));
+}
+check("read-only: git submodule status in a PowerShell block is allowed", decide({ tool_name: "PowerShell", cwd: core, tool_input: { command: "1 | % {git submodule status}" } }, { home: ws }) === null);
+check("hook: git submodule status and git rm --dry-run in prod core are allowed", allowed(run(`git -C ${JSON.stringify(core)} submodule status && git -C ${JSON.stringify(core)} rm --dry-run a.txt`)));
 
 // Nested and external worktrees are their own checkouts.
 check("linked worktree nested under a base clone is allowed", allowed(run("git commit -m x && git push -u origin HEAD", { cwd: nested })));
@@ -502,7 +518,8 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   passes("the home folder as ~", ["git -C ~ branch -d done", "cd ~/src && git branch -d done"], { homeDir: base });
   refused("moving or renaming a branch, as before", /would run in a base clone/, ["git branch -f done HEAD", "git branch -M open done", "git branch -m done x", "git branch -C open done"]);
   refused("a protected checkout, as before, also when it is a base too", /would run in a protected checkout/, ["git branch -d done"], { env: { ...process.env, DODD_PROTECTED_PATHS: base } });
-  check("branch: a worktree and git update-ref are answered as before", ask("git branch -D open", { cwd: path.join(other, "busy") }) === null && ask("git update-ref -d refs/heads/done") === null);
+  check("branch: a worktree is answered as before", ask("git branch -D open", { cwd: path.join(other, "busy") }) === null);
+  refused("a branch deleted with git update-ref", /`git update-ref` would run in a base clone/, ["git update-ref -d refs/heads/done"]);
 
   // What Git can't say is never "merged".
   const unsaid = /Git didn't say in time, or not without an error/;
@@ -641,6 +658,12 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("hook: the reason does not repeat the name", !/zqalice/.test(hr.stdout), hr.stdout);
   check("hook: DODD_OUTWARD_GUARD=0 turns it off", allowed(run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { DODD_OUTWARD_GUARD: "0" } })));
   check("hook: the same body for another repo is allowed", allowed(run(`gh pr create --repo someone/else --title x --body-file ${JSON.stringify(bodyFile)}`)));
+
+  // Every kind of key, in a comment to dodd-zone/dodd.
+  for (const [rule, name, key] of KEY_SAMPLES) {
+    const kr = run(`gh issue comment 1 --repo dodd-zone/dodd --body 'the key is ${key} here'`, { env: { LEAK_SCAN_IDENTITY: "0" } });
+    check(`hook: ${name} in a comment is blocked, and the answer does not repeat it`, denied(kr) && kr.stdout.includes(` ${rule} `) && !`${kr.stdout}${kr.stderr}`.includes(key.slice(0, 12)), kr.stderr);
+  }
 
   // git commit -m: the repo comes from the checkout's origin, here an ssh host alias.
   const commitRepo = mk("wt", "dodd-core", "commit-test");

@@ -1,7 +1,7 @@
 # Lessons
 
 A lesson is one thing that sessions should know: a tool's quirk, the usual cause of a fault, a way you want things done. Dodd shows it to Claude Code,
-Codex and Antigravity at the moment it fits. You decide what becomes one.
+Codex and Antigravity at the moment it fits (Antigravity: before tool calls only guards). You decide what becomes one.
 
 ```text
 session ──> its log ──> lessons-intake (daily, free) ──> Review: Accept · Merge · Reject
@@ -37,26 +37,27 @@ portable: true                      # holds nothing personal; may go to another 
 ---
 ```
 
-Only the title, the summary and the path are shown to the agent. It opens the file when it needs the rest.
+Only the title, the summary and the path are shown to the agent (a guard: the id and the summary). It opens the file when it needs the rest.
 
 **Good lessons** have one problem, a narrow trigger, and a summary that works alone: the symptom and the fix. Press **Mark verified** when one still holds.
-Set `superseded` when it doesn't; don't delete it.
+Set `superseded` (with `superseded_by`) or `retired` when it doesn't; don't delete it.
 
 ### How triggers match
 
 | Trigger | The lesson is shown |
 | --- | --- |
-| `always` | At each session start, and again after the context was compacted |
-| `prompt` | When a whole word or phrase is in your message; at most 5 lessons |
-| `tools`, `input` | Before the matching call. The agent reads it after that call, so it prevents the next mistake, not the first |
+| `always` | At session start, as many as fit in 2500 characters, and again after the context was compacted |
+| `prompt` | When a whole word or phrase is in your message; the 5 best matches, in 1500 characters. The same words don't bring the others later |
+| `tools`, `input` | Before the matching call (800 characters). The agent reads it after that call, so it prevents the next mistake, not the first |
 | `guard` | Every time: `ask` lets you decide, `deny` stops the call |
 
-A lesson is shown once per session; a subagent gets its own copy. File edits are checked against guards only.
+A lesson is shown once per session; a subagent gets its own copy. Claude Code checks calls of `Bash`, `PowerShell`, `Grep`, `WebFetch` and MCP tools, and
+for guards also `Edit`, `Write` and `MultiEdit`. A trigger on another tool, such as `Read`, never fires.
 
 ### Source citations
 
-`sources:` names where it came from: a path under `content/`, a wiki-link, an address, or free text. A path can carry `lines`, `digest` and `note`; the page then
-says when the source has changed. `lessons.mjs cite <path> [--lines a-b]` writes such an entry.
+`sources:` names where it came from: a path under `content/`, a wiki-link, an address, or free text. A path can carry `lines`, `digest` and `note`; with a `digest` the
+lesson's page says when the source has changed. `lessons.mjs cite <path under content/> [--lines a-b]` writes such an entry.
 
 ## The hooks
 
@@ -64,13 +65,13 @@ They are in the plugin, `plugins/dodd/hooks/hooks.json`. A hook never breaks a s
 
 | When | What happens |
 | --- | --- |
-| Session start | The `always` lessons, the session's id for its log, what waits for your approval, and that Dodd is off when it is |
+| Session start | The `always` lessons, the session's id for its log (once there is a lesson), what waits for your approval, and that Dodd is off when it is |
 | Your message | Matching lessons; the [model advisor](#the-model-advisor) |
 | Before a tool call | Matching lessons, guards, the [approval guard](#the-guard) and the [git guard](#the-git-guard) |
-| End of a turn | After 20 tool calls without a log it offers to write one, and again after 40 more, at most three times; the Worktrees pack's checks |
+| End of a turn | In the workspace, after 20 tool calls without a log it offers to write one, and again after 40 more, at most three times; the Worktrees pack's checks |
 | Around a compaction | The [checkpoint](#the-pre-compaction-checkpoint) |
 
-Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md)). Each tool call costs one start of Node, about 0.3 s on Windows.
+Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md)). Each checked tool call costs one start of Node, about 0.3 s on Windows.
 
 | Variable | Effect |
 | --- | --- |
@@ -81,7 +82,7 @@ Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md
 | `DODD_GIT_GUARD=0`, `DODD_OUTWARD_GUARD=0` | No git guard; no scan of public text |
 | `DODD_PROTECTED_PATHS`, `DODD_PROTECTED_BRANCHES` | More folders; more branches as `owner/name:branch`. Separate with `;` |
 | `DODD_OUTWARD_REPOS` | More repositories whose public text is scanned |
-| `DODD_CHECKPOINT=0`, `DODD_MODEL_ADVICE=0` | No checkpoint; no model advice |
+| `DODD_CHECKPOINT=0`, `DODD_MODEL_ADVICE=0` | No checkpoint and no facts; no model advice |
 
 Set them in the `env` of Claude Code's settings. The command line of an agent cannot switch a guard off.
 
@@ -105,17 +106,17 @@ They run in the workspace, and in every other project after an [attach](attach.m
 It keeps agents from changing checkouts that nobody should edit: the installed core and packs, the `protected` folders of your
 [project profiles](worktrees.md), and `DODD_PROTECTED_PATHS`.
 
-- **Stopped there:** everything that changes the checkout, such as `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash` and `clean`.
-  Reading and `fetch` are free.
+- **Stopped there:** `commit`, `push`, `pull`, `checkout`, `merge`, `rebase`, `reset`, `stash`, `clean`, `add`, `rm`, `mv`, `update-ref`,
+  `checkout-index` and `submodule update`, among others. Reading, `add`, `rm` and `mv` with `--dry-run`, and `fetch` are free.
 - **A base clone** may also go to `main` and `pull --ff-only`.
 - **Finished branches** in a base clone can be deleted when `origin`'s default branch contains them. The deletion stands alone in its call, with the full
   folder and plain names: `git -C <folder> branch -d <branch>`.
-- **Protected branches:** a push to a repository's protected `main`, or of a release tag, is stopped from any folder.
-- **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned for keys, addresses and personal paths
-  first.
+- **Protected branches:** a push to a repository's protected `main`, or of a release tag of Dodd-Zone/dodd, is stopped from any folder.
+- **Public text:** `gh` calls that post to Dodd-Zone/dodd or a repository in `DODD_OUTWARD_REPOS` are scanned first for keys (Anthropic, AWS, GitHub, GitLab,
+  Google, npm, OpenAI, Slack, Stripe, Telegram, JWTs, private keys), addresses and personal paths.
 - **It reads Git** also behind `timeout`, `xargs`, `cmd /c` and `bash -lc`. A wildcard behind `cd` stands for the
   folder it matches. A spelling that can be read in two ways, such as `cd /d x`, is judged both ways.
-- **It does not see** Git inside a script or behind a Git alias. A command it cannot read passes, with a note. It protects against mistakes, not against intent.
+- **It does not see** Git inside a script or behind a Git alias. A command it cannot read passes. It protects against mistakes, not against intent.
 
 ### The guard
 
@@ -173,7 +174,7 @@ summary in `.dodd/sessions/<session>/checkpoint.md`, without keys and addresses,
 - `friction-signals`: at most five, each with `type` and `what`; optional `severity`, `root-cause`, `improvement`, `recurrence-of: <lesson id>`, `lesson-candidate`.
   Types: `tooling-limit`, `wrong-direction`, `iteration-on-content`, `convention-mismatch`, `workaround`, `retry`, `assumption-fail`, `scope-creep`,
   `missed-agent-dispatch`, `user-correction`, `missing-context`.
-- `lesson-candidates`: `title`, `summary` (at most 240 characters), `category`, `severity`, optional `triggers` and `detail`.
+- `lesson-candidates`: `title`, `summary` (at most 240 characters), optional `category`, `severity`, `triggers` and `detail`.
 - `improvement-candidates`: ideas for Dodd ([shipping.md](shipping.md#ideas-from-sessions)).
 
 A full log on request is `interaction-log.md` with `schema: 2`; each signal then also needs `severity`, `root-cause` and `improvement`. Check one with
@@ -181,19 +182,19 @@ A full log on request is `interaction-log.md` with `schema: 2`; each signal then
 
 ## The queue
 
-`lessons-intake` (daily, free) reads new logs and reports, the notes Claude keeps in its memory folder, and repeated failures from the session facts. It never
-writes a lesson. In [Review](dashboard/review.md) you:
+`lessons-intake` (daily, free) reads new logs and reports, new feedback and reference notes in Claude's memory folder, and repeated failures from the session
+facts. It never writes a lesson. In [Review](dashboard/review.md) you:
 
 | Action | Effect |
 | --- | --- |
 | **Accept** | Writes the lesson, with your edits, and approves it |
 | **Merge into** | Adds it as a source to an existing lesson |
 | **Reject** | It is not offered again |
-| **Admit now** | Offers one that waits because of the weekly limit |
+| **Accept** or **Merge** on a held back one | Admits it over the weekly limit, then does that. It has no **Reject** |
 
-- **At most 5 new ones per 7 days.** The others wait under **Held back**: the ones seen in most sessions come first. What stays undecided for long expires, and comes
-  back only with new evidence.
-- **The same title from another session** adds evidence instead of a second item. After a rejection it stays rejected; after an acceptance it counts as a
+- **At most 5 new ones per 7 days.** The others wait under **Held back**: reopened and revised ones come first, then the ones seen in most sessions. What stays
+  undecided for long expires, and comes back only with new evidence.
+- **The same title and category from another session** adds evidence instead of a second item. After a rejection it stays rejected; after an acceptance it counts as a
   recurrence.
 - **A memory** that you accept leaves `MEMORY.md`, which every session loads; a pointer stays in its file.
 - `dodd:improve` can leave a suggestion with a better draft. It decides nothing.
@@ -204,8 +205,8 @@ The page sends back a digest of the item as you saw it (`expected`). If the item
 
 ### The owner's notes
 
-You can add a reason to a rejection, or ask for a change ("Please change this"), at most 800 characters. Agents read these with `lessons.mjs queue`. They stay on
-this computer.
+You can add a reason to a rejection, or **Ask for changes**, at most 800 characters. Agents read a request with `lessons.mjs queue`; it doesn't show a reason,
+which stands in Review's History. Both stay on this computer.
 
 ## Approving lesson changes
 
