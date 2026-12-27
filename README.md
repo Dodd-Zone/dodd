@@ -23,6 +23,10 @@ your computer. Every agent reads the same files. Before you stop, one command wr
   <img src="docs/assets/workspace-dark.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
 </picture>
 
+<img src="docs/assets/overview.webp" width="100%" alt="The Overview of Dōdd in a browser window and on a phone, with made-up projects: decisions that wait, overdue tasks, projects that need attention and the next seven days.">
+
+The Overview shows what waits for you, on the computer and on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
+
 **For you if** you use coding agents on several projects and lose time telling each one what the last one did.
 **Not for you if** you want something for a team (Dodd is for one person, on one computer at a time), or if you use one agent on one project: its own notes file does that.
 
@@ -139,7 +143,8 @@ What the update migrated in your workspace stays migrated, unless you add `--rev
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Windows | Used daily | Used daily | Used daily |
-| Linux, WSL | Self-tested | Self-tested | Self-tested |
+| Linux | Self-tested | Self-tested | Self-tested |
+| WSL | Unverified | Unverified | Unverified |
 | macOS | Unverified | Unverified | Unverified |
 
 What each mark rests on: [docs/setup.md](docs/setup.md#platform-and-harness-support).

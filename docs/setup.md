@@ -75,7 +75,8 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Windows | Used daily | Used daily | Used daily |
-| Linux, WSL | Self-tested | Self-tested | Self-tested |
+| Linux | Self-tested | Self-tested | Self-tested |
+| WSL | Unverified | Unverified | Unverified |
 | macOS | Unverified | Unverified | Unverified |
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
