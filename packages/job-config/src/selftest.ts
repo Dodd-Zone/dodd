@@ -9,11 +9,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadJobConfig } from "./load.ts";
+import { discoverJobs, loadJobConfig } from "./load.ts";
 import { listModules } from "./modules.ts";
 import type { JobConfig } from "./schema.ts";
 import {
   effectiveEnabled,
+  isListedJob,
   loadWorkspaceConfig,
   writeJobSchedule,
   writeJobEnabled,
@@ -163,6 +164,20 @@ try {
   } finally {
     process.emitWarning = emit;
   }
+
+  // --- a job for the maintainers of Dodd is listed once the settings say something about it ---
+  const listed = (yaml: string, audience?: "maintainer", enabled = false) => {
+    writeFileSync(file, yaml);
+    return isListedJob({ name: "digest", audience, runner: "node", enabled }, loadWorkspaceConfig(dir, file));
+  };
+  check("a job for everybody is always listed", listed("{}\n") && listed("jobs:\n  digest: { enabled: false }\n"));
+  check("one for maintainers isn't, whatever the settings say about others", !listed("{}\n", "maintainer") && !listed("jobs:\n  other: { enabled: true }\n", "maintainer"));
+  check("...and is with an entry of its own, on or off", listed("jobs:\n  digest: { enabled: true }\n", "maintainer") && listed("jobs:\n  digest: { enabled: false }\n", "maintainer"));
+  check("...and without one while its definition has it on: nothing runs unseen", listed("{}\n", "maintainer", true) && listed("jobs:\n  digest: { enabled: false }\n", "maintainer", true));
+  const updates = join(import.meta.dirname, "../../../modules/updates");
+  check("the two jobs of the core that only its maintainers need say so, and no other of the module does",
+    discoverJobs(join(updates, "jobs")).jobs.map((j) => `${j.name}:${j.audience ?? ""}`).join() === "council-queue-reporter:maintainer,release-check:,scratch-sweep:maintainer");
+  check("the module's settings no longer name those of the council", !/council/i.test(readFileSync(join(updates, "dodd.module.yaml"), "utf8")));
 
   // --- the validate command names each job that is on but that the scheduler can't start (@dodd/jobs tests which) ---
   const checked = join(dir, "checked");

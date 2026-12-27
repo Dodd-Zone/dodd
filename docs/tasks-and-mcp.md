@@ -303,7 +303,7 @@ Each call runs in its own process, without the server's environment: it gets the
 | `dodd:triage` | Turn the brain dump into tasks, with your yes. |
 | `dodd:improve`, `dodd:maintain` | Review the session logs for what keeps going wrong; the monthly clean-up ([lessons.md](lessons.md)). |
 | `dodd:run` | Send a request to the right skill or agent. |
-| `dodd:ship` | Change the core or a pack ([shipping.md](shipping.md)). |
 | `dodd:add-folder` | Add another worktree's folder to the session. |
 | `dodd:meeting-ingest`, `dodd:seq-agents` | Meeting notes into content; one question worked on by agents in turn. |
-| `dodd:branch-protection-audit`, `dodd:gha-quoting-audit` | Check a repository. |
+
+Who develops Dodd itself gets three more from the plugin `dodd-maintainer` ([shipping.md](shipping.md#what-only-maintainers-need)).

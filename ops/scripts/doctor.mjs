@@ -589,6 +589,10 @@ section = 'Claude Code';
     const observed = scoped.length ? 'no usable plugin cache for this workspace' : 'no installation registered for this workspace';
     (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${usTrouble ? afterRepair : install}`);
   }
+  // Up to 0.66 the skills for developing Dodd came with the dodd plugin: a maintainer's workspace is told where they are now.
+  const devId = 'dodd-maintainer@dodd';
+  if (cfg?.jobs?.['council-queue-reporter']?.enabled === true && !(localPlugins?.[devId] ?? wsPlugins?.[devId] ?? us?.enabledPlugins?.[devId]))
+    info('dodd-maintainer plugin', `not enabled for this workspace, which runs council-queue-reporter: the skills ship, branch-protection-audit and gha-quoting-audit are in it (in the workspace: claude plugin install ${devId} --scope project)`);
   // Claude Code reads skills, agents and the hook list from its cached copy: a core upgrade changes those only after
   // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs).
   for (const entry of scoped) {

@@ -51,6 +51,7 @@ export {
   loadWorkspaceConfig,
   resolveModuleConfig,
   effectiveEnabled,
+  isListedJob,
   writeJobEnabled,
   writeJobSchedule,
   writeSchedulerPaused,

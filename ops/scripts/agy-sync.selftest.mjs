@@ -112,7 +112,7 @@ try {
         Array.isArray(hooks.hooks?.PostInvocation) &&
         Array.isArray(hooks.hooks?.PreToolUse) &&
         Array.isArray(hooks.hooks?.Stop) &&
-        fs.existsSync(path.join(pluginDir, "skills", "ship", "SKILL.md")) &&
+        fs.existsSync(path.join(pluginDir, "skills", "handoff", "SKILL.md")) &&
         fs.existsSync(path.join(pluginDir, "skills", "pack-skill", "SKILL.md")) &&
         adminMd.includes("name: dodd-admin") &&
         adminMd.includes("subagent: true") &&
@@ -129,6 +129,24 @@ try {
     const r = run(["--ws", ws, "--core", CORE, "--agy-home", agyHome, "--check", "--json"]);
     const out = JSON.parse(r.stdout);
     check("--check exits 0 after sync", r.status === 0 && out.ok && out.pieces.plugin.status === "in-sync" && out.pieces.agentsMd.status === "in-sync", r.stdout);
+  }
+
+  // 4b. The skills for developing Dodd come only where the workspace enables their plugin, and go with it.
+  {
+    const skills = ["ship", "branch-protection-audit", "gha-quoting-audit"];
+    const there = () => skills.filter((s) => fs.existsSync(path.join(agyHome, "config", "plugins", "dodd", "skills", s, "SKILL.md"))).length;
+    const settings = (name, value) => fs.writeFileSync(path.join(ws, ".claude", name), JSON.stringify({ enabledPlugins: { "dodd-maintainer@dodd": value } }));
+    const sync = (...args) => run(["--ws", ws, "--core", CORE, "--agy-home", agyHome, "--json", ...args]);
+    check("a normal workspace gets none of the skills for developing Dodd", there() === 0);
+    settings("settings.json", true);
+    check("the plugin switched on: --check says that the sync has something to do", sync("--check").status === 1);
+    sync();
+    check("...and the sync writes them", there() === 3 && sync("--check").status === 0, String(there()));
+    settings("settings.local.json", false);
+    sync();
+    check("switched off in settings.local.json, which goes first: they are gone again", there() === 0, String(there()));
+    fs.rmSync(path.join(ws, ".claude", "settings.local.json"));
+    fs.rmSync(path.join(ws, ".claude", "settings.json"));
   }
 
   // 5. Stale file inside pluginDir is detected by --check and cleaned up by sync

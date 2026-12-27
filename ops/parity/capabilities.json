@@ -1301,13 +1301,13 @@
     {
       "id": "skill:branch-protection-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/branch-protection-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/branch-protection-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
       "id": "skill:gha-quoting-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/gha-quoting-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/gha-quoting-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
@@ -1355,7 +1355,7 @@
     {
       "id": "skill:ship",
       "kind": "skill",
-      "source": "plugins/dodd/skills/ship/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/ship/SKILL.md",
       "profile": "skill-ship"
     },
     {

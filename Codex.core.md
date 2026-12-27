@@ -37,9 +37,6 @@ authorization to launch agents or execute an unspecified task.
 - Worktrees: when the Worktrees pack is installed, use `dodd wt`
   (`node <core>/ops/scripts/wt.mjs`; `--json` for machine-readable output), not the
   Codex app's own worktrees. Without the pack it says so and exits 2.
-- Changelog: a core PR never edits `CHANGELOG.md` or `changelog/unreleased.md`; it
-  adds a fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
-  (`changelog/unreleased/README.md` has the format).
 - In a workspace, `AGENTS.md` is generated from `CLAUDE.md` by
   `node <core>/ops/scripts/codex-sync.mjs` (or `agy-sync.mjs`). Edit `CLAUDE.md`
   and the files it imports, never `AGENTS.md`, then rerun it (`docs/codex.md`,

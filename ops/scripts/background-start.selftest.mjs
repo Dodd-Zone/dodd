@@ -30,6 +30,8 @@ const tmp = fs.realpathSync.native(createScratch('background-start').dir);
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 let passed = 0;
 const check = (name, ok, detail = '') => { assert.ok(ok, `${name}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`); passed++; console.log(`ok ${name}`); };
+/** The dashboard runs with another pid: false while its file is not there, as in the moment between two of them. */
+const replaced = (now, before) => Number.isInteger(now?.pid) && now.pid !== before;
 const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(100); } };
 const listening = (port) => new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
 const picked = new Set();
@@ -584,7 +586,7 @@ async function adapter() {
   await until(() => logText(ws).split(' background start: ').at(-1).includes('[runner] dashboard ready'), 60_000);
   const launcher = Number(fs.readFileSync(path.join(ws, '.dodd/fixture-owner'), 'utf8')), below = startedBy(tree(ws), launcher), crashed = facts().pid;
   process.kill(crashed, 'SIGKILL');
-  check('adapter: a dashboard crash ends the helper, and the runner starts all of it again', await gone(below) && await until(async () => facts().pid !== crashed && await listening(port), 60_000) &&
+  check('adapter: a dashboard crash ends the helper, and the runner starts all of it again', await gone(below) && await until(async () => replaced(facts(), crashed) && await listening(port), 60_000) &&
     liveBackground(ws)?.runner.pid === crashing.record.runner.pid && /the start exited with [1-9]\d*; restart 1 of 3 /.test(logText(ws)), logText(ws).slice(-600));
   await until(() => logText(ws).split('; restart 1 of 3 ').at(-1).includes('[runner] dashboard ready'), 60_000);
   const afterCrash = tree(ws);
@@ -1014,7 +1016,7 @@ async function stock() {
   check('stock: status comes from the supervisor', r.status === 0 && s.healthy && s.strategy === 'standard' && dashboard.pid === first.pid && dashboard.port === port && dashboard.uptimeMs > 0, s);
 
   process.kill(first.pid, 'SIGKILL');
-  check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => replaced(facts(), first.pid) && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
   // No restart by the updater in between: the runner has to have noted the supervisor's new dashboard itself.
   // (Only Linux and macOS can fail this: on Windows the new dashboard ends with its launcher.)
   await sleep(6000);
