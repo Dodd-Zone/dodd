@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { installPath } from './lib/versions.mjs';
 import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
 import { configFileOf } from './lib/legacy-names.mjs';
-import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
+import { HeldLaunchAdapterError, launchStrategy, launcherSentence } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { available, hostTools, listening, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
 import { adapterAction, adapterStatus } from './adapter-action.mjs';
@@ -19,7 +19,8 @@ import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from 
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
 import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem, valueProblem } from './lib/command-options.mjs';
-import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { mcpEnvironmentFor, mcpPortProblem, mcpPortSentence, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { probeMcp } from '../../packages/core-lib/src/service-health.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
 const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
@@ -66,6 +67,15 @@ function hasAdapter(ws) {
   try { text = fs.readFileSync(configFileOf(ws), 'utf8'); } catch { return false; }
   // Read as launchStrategy reads it; a config with a typo is only searched for the line.
   try { return yamlLib(self).parse(text)?.launch !== undefined; } catch { return /^\uFEFF?launch\s*:/m.test(text); }
+}
+/** Why the MCP server will not run beside a stock dashboard on `port`, in a sentence, or null; asked before the start. */
+async function mcpTrouble(ws, port) {
+  const problem = mcpPortProblem(process.env, port);
+  if (problem) return mcpPortSentence(problem);
+  const at = process.env.DODD_MCP_HTTP === '0' ? null : plannedMcpPort(process.env, port);
+  if (at === null || !(await listening(at))) return null;
+  const found = await probeMcp(at, ws, { timeoutMs: 5000 }); // one that already serves this workspace is used
+  return found.live ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
 }
 /** What is wrong with what was typed, or null; asked before anything else is read or started. */
 function typedWrong(name, argv) {
@@ -127,6 +137,7 @@ export async function main(input) {
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
   let execute;
+  let launcher = null;
   const need = (name, ok, version) => { report.prerequisites.push({ name, available: !!ok, ...(version && { version }) }); };
   try {
     options = parse(action, argv);
@@ -308,9 +319,13 @@ export async function main(input) {
           if (flags.restart) { const status = await stop(); if (status) return status; }
           const running = await alreadyRunning(ws, port);
           if (running !== null) return running;
-          if (!flags.background) return launch();
-          return startBackground({ ws, port, strategy: strategy.name, env: process.env, timeoutS: flags.timeoutS, stop,
+          const trouble = strategy.name === 'standard' ? await mcpTrouble(ws, port) : null;
+          // The start that the background runner runs says it too: that is how it gets into the log.
+          if (!flags.background) { if (trouble) console.error(trouble); return launch(); }
+          const status = await startBackground({ ws, port, strategy: strategy.name, env: process.env, timeoutS: flags.timeoutS, stop,
             command: [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, ...startArgs] });
+          if (trouble && status === 0) console.error(trouble);
+          return status;
         };
       }
       if (action === 'open' && !strategy.entry) {
@@ -365,6 +380,9 @@ export async function main(input) {
       report.reason = e.message;
     } else {
       report.code = knownErrors.has(e.message) ? e.message : 'invalid-install-or-configuration';
+      // Programs get the sentence as a field, a person after the report.
+      if (e.launcher && (options.plan || options.args.includes('--json'))) report.reason = launcherSentence(e.launcher);
+      else launcher = e.launcher;
     }
   }
   // A known option with a wrong value, or two that don't go together.
@@ -379,6 +397,7 @@ export async function main(input) {
     if (options?.json && options.plan) console.log(JSON.stringify(report));
     else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));
     if (!options?.plan && !options?.json && sentences[report.code]) console.error(sentences[report.code](workspace(installPath(options.core || process.env.DODD_CORE || self), options.ws), report));
+    if (launcher) console.error(launcherSentence(launcher));
     return report.status === 'ready' ? 0 : 2;
   }
   return execute();

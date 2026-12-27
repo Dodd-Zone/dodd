@@ -23,6 +23,26 @@ function fingerprint(file) {
   return createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd()).digest('hex');
 }
 
+/**
+ * The first launcher in `ws` that is not one of Dodd's, or null: { name, file, error? }. Line ends and blank
+ * lines at the end do not count, the launchers from before the shared CLI are Dodd's own, a missing one is none.
+ */
+export function foreignLauncher(ws) {
+  for (const [name, old] of Object.entries(previous)) {
+    const file = path.join(ws, name);
+    if (!fs.existsSync(file)) continue;
+    let hash;
+    try { hash = fingerprint(file); } catch (error) { return { name, file, error }; }
+    if (hash !== old && hash !== fingerprint(path.join(runtime, 'templates/workspace', name))) return { name, file };
+  }
+  return null;
+}
+
+/** What a person reads about it. Renaming comes first: nothing here may cost somebody their changes. */
+export const launcherSentence = ({ name, file, error }) => (error
+  ? `Dodd can't read the launcher ${file} (${error.code ?? 'error'}), so it does nothing here: make it a file that you can read, then run this again.`
+  : `${file} is not a launcher that this Dodd knows (it was edited, or another version wrote it), so Dodd does nothing here: rename it, which keeps your changes, then copy ${path.join(runtime, 'templates', 'workspace', name)} to its place.`);
+
 function containedEntry(dir, rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\\') || path.win32.parse(rel).root ||
       rel.split('/').some(part => part === '..' || part === '')) throw new Error('invalid-adapter-path');
@@ -81,14 +101,8 @@ export async function launchStrategy(ws, core, { allowWorkspaceShim = false, tar
   if (cfg.launch === undefined) {
     if (staging) return { name: 'staging' };
     if (allowWorkspaceShim) return { name: 'standard' };
-    for (const [name, old] of Object.entries(previous)) {
-      const file = path.join(ws, name);
-      if (!fs.existsSync(file)) continue;
-      const hash = fingerprint(file);
-      if (hash !== old && hash !== fingerprint(path.join(runtime, 'templates/workspace', name))) {
-        throw new Error('custom-launcher-use-workspace-shim');
-      }
-    }
+    const launcher = foreignLauncher(ws);
+    if (launcher) throw Object.assign(launcher.error ?? new Error('custom-launcher-use-workspace-shim'), { launcher });
     return { name: 'standard' };
   }
   if (staging) throw new Error('staging-refuses-launch-adapter');

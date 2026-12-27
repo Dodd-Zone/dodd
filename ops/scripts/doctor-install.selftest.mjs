@@ -470,6 +470,21 @@ try {
   const onePort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
   assert.equal(onePort?.result, 'fail', JSON.stringify(onePort));
   assert.match(onePort.detail, /two services on one port.*DODD_MCP_PORT is 39461.*Unset/);
+  // So are a value that is no port and one that a moved dashboard may not use, each with what to do.
+  portFx.env.DODD_MCP_PORT = 'abc';
+  const noPort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  assert.ok(noPort.result === 'fail' && /invalid DODD_MCP_PORT \(abc\).*does not start\. Unset/.test(noPort.detail), JSON.stringify(noPort));
+  portFx.env.DODD_MCP_PORT = '38474';
+  const keptPort = (await doctorReport(portFx, ['--port', '39461'])).find('Dashboard', 'MCP HTTP');
+  assert.ok(keptPort.result === 'warn' && /38472 to 38475.*does not start\. Unset/.test(keptPort.detail), JSON.stringify(keptPort));
+
+  // A launcher that `dodd start` refuses is named here too, but not where a pack's adapter starts the workspace.
+  const launcherFx = makeFixture('launcher');
+  fs.writeFileSync(path.join(launcherFx.ws, 'start.bat'), '@echo off\r\necho mine\r\n');
+  const edited = (await doctorReport(launcherFx)).find('Workspace', 'launchers');
+  assert.ok(edited?.result === 'fail' && /start\.bat is not a launcher that this Dodd knows.*rename it/.test(edited.detail), JSON.stringify(edited));
+  fs.writeFileSync(path.join(launcherFx.ws, 'dodd.config.yaml'), 'launch: { strategy: fixture }\n');
+  assert.equal((await doctorReport(launcherFx)).find('Workspace', 'launchers'), undefined);
 
   // A pack whose git status fails is not reported as a clean release.
   const brokenFx = makeFixture('broken-index');
