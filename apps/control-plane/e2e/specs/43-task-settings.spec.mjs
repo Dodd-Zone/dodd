@@ -748,6 +748,8 @@ flow("task-settings.keys", { server: "empty", kinds: ["desktop"] }, async ({ pag
     };
     assert.ok(await walk("Tab", inBar) > 20);
     await walk("Shift+Tab", () => first.evaluate((e) => e === document.activeElement));
+    // What the page does after the last Tab comes with the next frame: before the page is scrolled from here.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() => setTimeout(done)))));
     // A click on a field that ends right over the bar, and a letter in it, leave the page where it is.
     const scroller = await page.evaluateHandle(() => { let e = document.querySelector(".dodd-draft-bar"); while (!/auto|scroll/.test(getComputedStyle(e).overflowY) || e.scrollHeight <= e.clientHeight) e = e.parentElement; return e; });
     const name = names(page, "Priority").first();
