@@ -788,7 +788,7 @@ flow("task-settings.partly", { server: "empty", kinds: ["desktop"] }, async ({ p
       await page.keyboard.press(key);
       await still(was, `${where} to a field that is seen`);
     }
-    // Neither a press nor the page itself, also right after a Tab.
+    // Neither a press nor the page itself.
     await beside(-1);
     let was = await at(15);
     await name.click({ position: { x: 20, y: 8 } });

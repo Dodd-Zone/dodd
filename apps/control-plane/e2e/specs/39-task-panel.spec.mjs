@@ -424,10 +424,10 @@ flow("task.save-focus", { server: "empty" }, async ({ page, phone, go }) => {
   }
 });
 
-// In Firefox and Safari Tab leaves a control partly under the footer of a record, too, or over the window's upper edge.
+// In Firefox and Safari Tab leaves a control partly under the footer of a record, too.
 flow("task.partly", desktop, async ({ page, go }) => {
   await go(url());
-  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.setViewportSize({ width: 1280, height: 560 }); // up to 500 the footer goes with the text, and covers nothing
   await open(page, "ATLAS-154");
   await press(page, "Edit");
   await notes(page).press("End");
@@ -436,6 +436,8 @@ flow("task.partly", desktop, async ({ page, go }) => {
   await tabScrollsNothing(page);
   const more = panel(page).locator("summary", { hasText: "More fields" });
   await scrolled(more, ".dodd-panel > [data-part='footer']", 15);
+  const [at, over] = [await more.boundingBox(), await panel(page).locator("> [data-part='footer']").boundingBox()];
+  assert.ok(at.y < over.y - 5 && at.y + at.height > over.y + 5, `"More fields" is partly under the footer: ${JSON.stringify([at, over])}`);
   await page.keyboard.press("Tab");
   assert.equal(await more.evaluate((e) => e === document.activeElement), true);
   await eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${Math.round(share * 100)}% of "More fields" is seen`); }, { timeout: 2000 });

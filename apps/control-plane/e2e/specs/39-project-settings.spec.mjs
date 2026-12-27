@@ -686,17 +686,24 @@ flow("settings.area", desktop, async ({ page, go }) => {
       // A click on one that is half under the bar moves nothing: the page would go from under the pointer. (At 390 x 844 the page can't be scrolled that far.)
       await name.focus();
       const top = () => area.evaluate((e) => e.getBoundingClientRect().top);
-      await area.evaluate((e) => {
+      const half = () => area.evaluate((e) => {
         let box = e.parentElement;
         while (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) box = box.parentElement;
         const at = e.getBoundingClientRect();
         box.scrollTop += at.top + at.height / 2 - document.querySelector(".dodd-draft-bar").getBoundingClientRect().top;
       });
+      await half();
       const [was, at, over] = [await top(), await area.boundingBox(), await page.locator(".dodd-draft-bar").boundingBox()];
       assert.ok(at.y + 12 < over.y && at.y + at.height > over.y + 12, `${width}x${height}: the text area is half under the bar`);
       await page.mouse.click(at.x + 20, at.y + 12);
       assert.equal(await has(area), true);
       assert.ok(Math.abs(await top() - was) < 1, `${width}x${height}: a click moves nothing`);
+      // A click on its label is none on the area: that comes into view.
+      await name.focus();
+      await half();
+      await (await area.evaluateHandle((e) => e.labels[0])).asElement().click();
+      assert.equal(await has(area), true);
+      await seen("its label");
     }
     await button(page, "Discard").press("Enter");
   }

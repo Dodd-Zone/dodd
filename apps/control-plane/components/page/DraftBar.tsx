@@ -22,12 +22,12 @@ export function SavedNow({ show, label, text }: { show: boolean; label: string; 
 /** Tab may leave a control partly under the bar: Firefox and Safari take it for one in view, and of a text area every browser brings only the caret there. */
 function useSeenAfterTab() {
   useEffect(() => {
-    let tab = false;
-    const onPress = (e: Event) => { tab = e.type === "keydown" && (e as KeyboardEvent).key === "Tab"; };
+    let tab = false, pressed: Node | null = null;
+    const onPress = (e: Event) => { tab = e.type === "keydown" && (e as KeyboardEvent).key === "Tab"; pressed = e.type === "pointerdown" ? e.target as Node : null; };
     const onFocus = ({ target }: FocusEvent) => {
       const at = target as Element;
-      // Not after a press, nor where the page itself sets the focus: nothing may move under the pointer.
-      if (!tab || !at.matches("main *")) return;
+      // Not under a press: the page would move under the pointer. A text area also comes into view by its label, or where the page sets the focus.
+      if (!at.matches("main *") || !(tab || (at.matches("textarea") && !at.contains(pressed)))) return;
       // After the browser's own scrolling, which Safari does with the next frame.
       requestAnimationFrame(() => setTimeout(() => {
         const { left, width, top, bottom } = at.getBoundingClientRect();
