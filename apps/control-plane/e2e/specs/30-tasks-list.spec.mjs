@@ -569,6 +569,19 @@ flow("tasks.create", { server: "empty" }, async ({ page, phone, go }) => {
   await button("Cancel").press("Enter");
   await button("Keep editing").press("Enter");
   assert.equal(await text("Title").inputValue(), "Not this one");
+  if (!phone) {
+    // A path that is in the list already: the field says so, and the list keeps it once.
+    for (let i = 0; i < 2; i++) {
+      await box("Files and folders").fill(ws);
+      await box("Files and folders").press("Tab");
+      await dialog.getByRole("button", { name: `Remove ${ws}` }).waitFor();
+    }
+    await dialog.getByText(`${ws} is already in the list`).waitFor();
+    assert.equal(await dialog.getByRole("button", { name: `Remove ${ws}` }).count(), 1);
+    await box("Files and folders").fill("x");
+    await dialog.getByText(`${ws} is already in the list`).waitFor({ state: "detached" });
+    await box("Files and folders").press("Tab");
+  }
   await button("Cancel").press("Enter");
   await button("Discard").press("Enter");
   await dialog.waitFor({ state: "detached" });
