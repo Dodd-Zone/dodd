@@ -36,7 +36,10 @@ const probe = `require("node:fs").writeFileSync(${JSON.stringify(seen)}, JSON.st
 const script = "runner: node\nmodel: none\nexec: { command: node, args: [run.cjs], base: job }\n";
 write("ws/content/README.md", "");
 write("home/.claude.json", JSON.stringify({ mcpServers: { x: { headers: { Authorization: "Bearer ${SERVER_TOKEN}" } } } }));
-write("ws/dodd.config.yaml", "moduleRoots: [modules]\njobs:\n  silent: { enabled: true, secrets: [LISTED_TOKEN, DODD_SERVICE_TOKEN] }\n");
+write("ws/dodd.config.yaml", "moduleRoots: [modules]\njobs:\n  silent: { enabled: true, secrets: [LISTED_TOKEN, DODD_SERVICE_TOKEN] }\n"
+  + "  dodd-improve-weekly: { enabled: true, agent: { harness: claude-code, promptFile: prompts/mine.md } }\n");
+write("ws/prompts/mine.md", "Call it with $PROMPT_TOKEN, then use the skill sell-report.\n");
+write("ws/.claude/skills/sell-report/SKILL.md", "Needs $SKILL_TOKEN.\n");
 write("ws/modules/one/dodd.module.yaml", "name: one\nrequires:\n  secrets: [ONE_SECRET, ONE_ACCOUNT]\n");
 job("one", "declared", script);
 write("ws/modules/one/jobs/declared/run.cjs", probe);
@@ -54,7 +57,7 @@ fs.chmodSync(claudeScript, 0o755);
 const windows = process.platform === "win32";
 
 const env = process.env;
-const MADE_UP = ["ONE_SECRET", "ONE_ACCOUNT", "TWO_KEY", "LISTED_TOKEN", "STRAY_API_TOKEN", "SERVER_TOKEN", "ANTHROPIC_API_KEY"];
+const MADE_UP = ["ONE_SECRET", "ONE_ACCOUNT", "TWO_KEY", "LISTED_TOKEN", "STRAY_API_TOKEN", "SERVER_TOKEN", "ANTHROPIC_API_KEY", "PROMPT_TOKEN", "SKILL_TOKEN"];
 const RESERVED = "DODD_SERVICE_TOKEN";
 const before = { ...env };
 Object.assign(env, {
@@ -88,6 +91,11 @@ try {
   const agent = await run("agent");
   const kept = /Not handed to this job[^:]*: ([^.]*)\./.exec(agent.log)?.[1].split(", ") ?? MADE_UP;
   check("Claude job: its own names and those its configuration names", (windows ? MADE_UP.filter((n) => !kept.includes(n)).join() : agent.got) === "SERVER_TOKEN,ANTHROPIC_API_KEY", agent.got || agent.log);
+
+  const own = await run("dodd-improve-weekly");
+  const ownKept = /Not handed to this job[^:]*: ([^.]*)\./.exec(own.log)?.[1].split(", ") ?? MADE_UP;
+  check("a job with agent.promptFile: the names in that prompt and in the skill it names", !["PROMPT_TOKEN", "SKILL_TOKEN"].some((n) => ownKept.includes(n)) && ownKept.includes("STRAY_API_TOKEN")
+    && (windows || (own.names.includes("PROMPT_TOKEN") && own.names.includes("SKILL_TOKEN"))), own.log);
 
   // Damaged after the start: whether it lists a secret for this job can't be known.
   write("ws/dodd.config.yaml", "moduleRoots: [modules]\njobs: {\n");

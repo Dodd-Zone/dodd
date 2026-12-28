@@ -107,11 +107,14 @@ function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { 
   const moduleDir = dirname(dirname(cfg.defDir));
   const base = cfg.exec?.base === "job" ? cfg.defDir : deps.repoRoot;
   const cwd = join(base, cfg.exec?.cwd ?? "");
+  const { promptFile } = cfg as JobConfig & { promptFile?: string };
   const workspace = deps.render ? loadWorkspaceConfig(deps.render.workspaceRoot, deps.render.workspaceConfigPath) : null;
   const secret = (deps.render?.modules ?? []).filter((m) => m.name !== cfg.module).flatMap((m) => m.manifest.requires?.secrets ?? []);
   const needs = moduleNeeds(existsSync(join(moduleDir, MODULE_MANIFEST_FILE)) ? moduleDir : cfg.defDir, {
     names: [...secret, ...(process.env[WITHHELD] ?? "").split(",").filter(Boolean)],
     files: (cfg.exec?.args ?? []).map((arg) => resolve(cwd, arg)).filter((file) => existsSync(file) && statSync(file).isFile()),
+    // The workspace's own prompt in place of the job's (`agent.promptFile`).
+    prompts: promptFile ? [join(deps.render?.workspaceRoot ?? deps.workspaceRoot ?? deps.repoRoot, promptFile)] : [],
     // Where the programs that the job calls look for their settings.
     cwds: [...new Set([cwd, deps.workspaceRoot ?? deps.repoRoot])],
     // The release check and its like call git in the core and in the packs.

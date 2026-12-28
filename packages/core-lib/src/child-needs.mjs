@@ -169,12 +169,18 @@ function partsFor(look, E, cwds) {
   let plugins = {};
   try { plugins = JSON.parse(look.read(path.join(claude, "plugins", "installed_plugins.json")) ?? "{}")?.plugins ?? {}; } catch { /* claudeSettings says it */ }
   const parts = new Map();
+  const add = (name, file) => parts.set(name, [...(parts.get(name) ?? []), file]);
+  // Agents and commands can lie in subfolders, and an agent goes by the name in its front matter.
+  const nested = (file, depth = 0) => {
+    if (statOf(file)?.isDirectory()) { if (depth < 5) for (const f of inside(file, look)) nested(f, depth + 1); return; }
+    if (!/\.md$/i.test(file)) return;
+    const own = /^---\r?\n(?:(?!---).*\r?\n)*?name:[ \t]*["']?([\w-]+)/.exec(look.read(file) ?? "")?.[1];
+    for (const name of new Set([path.basename(file).replace(/\.md$/i, ""), own])) if (name) add(name, file);
+  };
   for (const dir of new Set([claude, E.CODEX_HOME || path.join(home, ".codex"), path.join(home, ".agents"), ...cwds.flatMap(upwards).flatMap((d) => [".claude", ".codex", ".agents"].map((f) => path.join(d, f))),
     ...Object.values(plugins).flat().map((p) => p?.installPath).filter((p) => typeof p === "string")])) {
-    for (const file of ["skills", "agents", "commands"].flatMap((kind) => inside(path.join(dir, kind), look))) {
-      const name = path.basename(file).replace(/\.md$/i, "");
-      parts.set(name, [...(parts.get(name) ?? []), file]);
-    }
+    for (const file of inside(path.join(dir, "skills"), look)) add(path.basename(file).replace(/\.md$/i, ""), file);
+    for (const kind of ["agents", "commands"]) for (const file of inside(path.join(dir, kind), look)) nested(file);
   }
   return parts;
 }
@@ -221,7 +227,7 @@ function repositoryOf(E, cwd, look) {
 }
 
 /** git: its settings with what they include, the repository's own, and the hooks and helpers that they start. */
-function gitSettings(look, E, cwd) {
+function gitSettings(look, E, cwd, withHooks = true) {
   const home = homeOf(E, true);
   const at = (value, from) => path.resolve(from, value.trim().replace(/^"(.*)"$/, "$1").replace(/\\\\/g, "\\").replace(/^~(?=[\\/])/, () => home));
   const repository = repositoryOf(E, cwd, look);
@@ -230,7 +236,7 @@ function gitSettings(look, E, cwd) {
     ...(E.GIT_CONFIG_NOSYSTEM ? [] : [E.GIT_CONFIG_SYSTEM || (WINDOWS ? path.join(E.PROGRAMFILES ?? "C:\\Program Files", "Git", "etc", "gitconfig") : "/etc/gitconfig")]),
     ...repository.flatMap((dir) => [path.join(dir, "config"), path.join(dir, "config.worktree")]),
   ].map((file) => path.resolve(cwd, file));
-  const hooks = repository.map((dir) => path.join(dir, "hooks"));
+  const hooks = withHooks ? repository.map((dir) => path.join(dir, "hooks")) : [];
   const helpers = new Set();
   const seen = new Set();
   for (const file of todo) {
@@ -247,7 +253,7 @@ function gitSettings(look, E, cwd) {
       if (section !== "branch" && !/^\s*(?:fetch|push|url)\s*=/i.test(line)) commands.push(line);
       const [, key, value] = /^\s*(\w+)\s*=\s*(.+)$/.exec(head ? head[2] : line) ?? [];
       if (/^include(?:if)?$/.test(section) && /^path$/i.test(key)) todo.push(at(value, path.dirname(file)));
-      if (/^hooksPath$/i.test(key)) hooks.push(at(value, cwd));
+      if (withHooks && /^hooksPath$/i.test(key)) hooks.push(at(value, cwd));
       if (/^helper$/i.test(key) && /^[\w-]+/.test(value)) helpers.add(/^[\w-]+/.exec(value)[0]);
     }
     look.uses(text);
@@ -288,17 +294,18 @@ const SKIPPED_FOLDERS = new Set(["node_modules", ".git", ".dodd", "__pycache__",
 const NO_TEXT = /\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|db|sqlite3?|woff2?|ttf|mp[34]|wav|log|map)$/i;
 /** A big file of these is data; another one could be a program. */
 const DATA = /\.(?:jsonl?|ndjson|csv|tsv|txt|md|xml|html?|svg|css|sql|parquet|bin|dat)$/i;
-const NOT_LOADED = /^(?:readme|changelog|license)\b/i;
+/** A text for people. A script can have such a name too: changelog.mjs, license-check.py. */
+const NOT_LOADED = /^(?:readme|changelog|license)(?:$|\b.*\.(?:md|markdown|txt|rst|adoc|html?)$)/i;
 /** Lists the keys of a whole pack for a person: beside the modules it says nothing about one of them. */
-const FOR_PEOPLE = /^(?:readme|changelog|license)\b|^\.env\b.*\.(?:example|sample|template)$/i;
+const FOR_PEOPLE = new RegExp(`${NOT_LOADED.source}|^\\.env\\b.*\\.(?:example|sample|template)$`, "i");
 const MAX_FILES = 5000;
 const MAX_BYTES = 8 * 1024 * 1024;
 /** This file and its neighbour write down every program and are no reason to need one. */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OWN = new Set(["child-needs.mjs", "child-process.mjs"].map((f) => real(path.join(HERE, f))));
 
-/** Looks for the names of `wanted`; `cwds`: the folders a program is started in; `repositories`: further folders that git works in. */
-function search(wanted, env, cwds, repositories = [], managed) {
+/** Looks for the names of `wanted`; `cwds`: the folders a program is started in; `repositories`: further folders that git works in; `theirHooks`: whether the hooks there count. */
+function search(wanted, env, cwds, repositories = [], managed, theirHooks = false) {
   const E = upper(env);
   const names = [...new Set(wanted.map((n) => n.toUpperCase()))].filter((n) => !reserved(n));
   const found = new Set();
@@ -330,10 +337,10 @@ function search(wanted, env, cwds, repositories = [], managed) {
       for (const n of names) if (tool.names.some((own) => own.test(n))) found.add(n);
       if (tool.settings && !done()) for (const cwd of cwds) tool.settings(look, E, cwd);
       // Dodd's own scripts call `git -C <core or pack>`, and a login can stand in that repository's settings alone.
-      if (tool === TOOLS.git) for (const dir of new Set(repositories.map(real))) if (!done()) gitSettings(look, E, dir);
+      if (tool === TOOLS.git) for (const dir of new Set(repositories.map(real))) if (!done()) gitSettings(look, E, dir, theirHooks);
       // Claude Code on Amazon Bedrock signs in with the names of AWS, on Microsoft Foundry with those of Azure.
       if (tool === TOOLS.claude) for (const [cloud, own, on] of [["aws", AWS, "CLAUDE_CODE_USE_BEDROCK"], ["azure", AZURE, "CLAUDE_CODE_USE_FOUNDRY"]]) {
-        if (names.some((n) => own.test(n)) && (E[on] || turnedOn(look, E, cwds, on))) look.tool(cloud);
+        if (names.some((n) => own.test(n)) && (!OFF.test(E[on] ?? "") || turnedOn(look, E, cwds, on))) look.tool(cloud);
       }
     },
     /** Command lines: the programs and the scripts in them. */
@@ -362,12 +369,20 @@ function search(wanted, env, cwds, repositories = [], managed) {
       look.mentions(text);
       if (!NOT_LOADED.test(path.basename(file))) look.calls(text);
       also?.(text);
-      if (path.basename(file) === "prompt.md" || partFiles.has(file)) look.parts(text);
+      if (path.basename(file) === "prompt.md" || partFiles.has(file)) {
+        look.parts(text);
+        if (!done()) for (const named of filesNamedIn(text, [path.dirname(file), ...cwds], homeOf(E))) if (SCRIPT.test(named)) look.script(named);
+      }
       if (!done() && SCRIPT.test(file)) {
         for (const [, ref] of text.matchAll(/["'`](\.{1,2}[\\/][^"'`\s]+)["'`]/g)) {
           for (const end of ["", ".mjs", ".js", ".ts", ".cjs", "/index.js", "/index.mjs", "/index.ts"]) look.script(path.resolve(path.dirname(file), ref + end));
         }
       }
+    },
+    /** A prompt outside the module, under any name: what it mentions, and the skills, agents and commands it names. */
+    prompt(file) {
+      partFiles.add(real(file));
+      look.script(file);
     },
     /** The skills, agents and commands that a prompt names, and those that these name. */
     parts(text) {
@@ -420,11 +435,16 @@ function search(wanted, env, cwds, repositories = [], managed) {
   return look;
 }
 
+/** What a switch of Claude Code says when it is off. */
+const OFF = /^\s*(?:0|false|no|off)?\s*$/i;
 /** Whether Claude Code's settings turn a cloud on, the company's settings included. */
 function turnedOn(look, E, cwds, name) {
   const home = homeOf(E);
   const files = [E.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), ...cwds.flatMap(upwards).map((d) => path.join(d, ".claude"))].flatMap((d) => [path.join(d, "settings.json"), path.join(d, "settings.local.json")]);
-  return [...files, ...managedFiles(look)].some((file) => new RegExp(`["']${name}["']`).test(look.read(file) ?? ""));
+  return [...files, ...managedFiles(look)].some((file) => {
+    const at = new RegExp(`["']${name}["']\\s*:\\s*(?:"([^"]*)"|([\\w.]+))?`).exec(look.read(file) ?? "");
+    return at && (at[1] ?? at[2]) !== undefined && !OFF.test(at[1] ?? at[2]);
+  });
 }
 
 /** What programs need out of `wanted`. */
@@ -466,9 +486,17 @@ function packFileOf(root) {
   return null;
 }
 
+/** The scripts that settings name. A job gets its settings as JSON, so they are read that way here too: a path with a space needs no quotes in YAML. */
+function scriptsNamedBy(look, text, reader, folders, home) {
+  let value;
+  try { value = JSON.stringify(reader?.(text) ?? null); } catch { /* declaration() says it */ }
+  for (const form of [text, value ?? ""]) for (const file of filesNamedIn(form, folders, home)) if (SCRIPT.test(file)) look.script(file);
+}
+
 /** What a module and its jobs declare, and the scripts its jobs start, wherever they lie. */
-function declaredBy(look, moduleDir, coreRoot, reader) {
-  look.declaration(path.join(moduleDir, "dodd.module.yaml"), reader);
+function declaredBy(look, moduleDir, coreRoot, reader, home) {
+  const manifest = look.declaration(path.join(moduleDir, "dodd.module.yaml"), reader);
+  if (home) scriptsNamedBy(look, manifest ?? "", reader, [moduleDir, coreRoot].filter(Boolean), home); // the defaults of its settings
   jobsIn(look, path.join(moduleDir, "jobs"), coreRoot, reader);
 }
 function jobsIn(look, dir, coreRoot, reader) {
@@ -485,9 +513,10 @@ function jobsIn(look, dir, coreRoot, reader) {
  * What one module needs: what it declares, what its own files use and what the files its pack shares use. Another
  * module's folder counts only when this one reaches into it.
  * `names`: further names to look for; `files` and `texts`: further places, such as a job's script and settings;
- * `cwds`: where its programs run; `repositories`: where its git can work besides; `unsure`: reasons the caller already has.
+ * `prompts`: prompts outside the module (`agent.promptFile`);
+ * `cwds`: where its programs run; `repositories`: where its git can fetch besides, so their logins count, but not their hooks; `unsure`: reasons the caller already has.
  */
-export function moduleNeeds(moduleDir, { env = process.env, names = [], files = [], texts = [], cwds = [moduleDir], repositories = [], unsure = [] } = {}) {
+export function moduleNeeds(moduleDir, { env = process.env, names = [], files = [], texts = [], prompts = [], cwds = [moduleDir], repositories = [], unsure = [] } = {}) {
   const look = search([...secretsOf(env), ...names], env, cwds, repositories);
   if (look.done()) return look.answer();
   for (const reason of unsure) look.unsure(reason);
@@ -508,6 +537,7 @@ export function moduleNeeds(moduleDir, { env = process.env, names = [], files = 
     // Its settings can name a script that lies elsewhere: { "script": "/home/me/scripts/fetch.mjs" }.
     for (const file of filesNamedIn(text, [dir, ...cwds], homeOf(upper(env)))) if (SCRIPT.test(file)) look.script(file);
   }
+  for (const file of prompts) look.prompt(file);
   for (const file of files) look.script(file);
   // Where a linked module lies in no pack, its neighbours there are strangers.
   look.tree([dir, packAround(roots[0]), ...roots.slice(1).map((root) => packAround(root, at))], { skip: siblings, also, own: at });
@@ -525,18 +555,21 @@ export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) 
   const reader = yamlReader();
   const { roots, unsure } = moduleSources(workspace, coreRoot, { reader });
   // A job runs in the core's folder or in its own, and the updater and the release check call git in the core and in each pack.
-  const look = search(wanted, env, [workspace, ...(coreRoot ? [coreRoot] : [])], roots.flatMap((root) => [root, ...inside(root).filter(isModule).map((dir) => path.dirname(real(dir)))]));
+  const look = search(wanted, env, [workspace, ...(coreRoot ? [coreRoot] : [])], roots.flatMap((root) => [root, ...inside(root).filter(isModule).map((dir) => path.dirname(real(dir)))]), undefined, true); // an update can run a hook there
   // First what is declared or set, without a limit: requires.secrets, jobs.<job>.secrets, the headers of providers.http.
   for (const reason of unsure) look.unsure(reason);
   const settings = look.declaration(path.join(workspace, "dodd.config.yaml"), unsure.length ? null : reader);
-  for (const file of filesNamedIn(settings ?? "", [workspace], homeOf(upper(env)))) if (SCRIPT.test(file)) look.script(file);
+  const home = homeOf(upper(env));
+  scriptsNamedBy(look, settings ?? "", reader, [workspace, coreRoot].filter(Boolean), home);
+  // A prompt of the workspace that takes the place of a job's own.
+  for (const [, double, single, plain] of (settings ?? "").matchAll(/\bpromptFile["']?\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"',}\n#]+))/g)) look.prompt(path.join(workspace, (double ?? single ?? plain).trim()));
   look.declaration(path.join(workspace, ".dodd", "machine.yaml"), reader);
   const legacy = coreRoot && path.join(coreRoot, "services", "jobs", "definitions");
   if (legacy) jobsIn(look, legacy, coreRoot, reader);
   const packs = new Set();
   for (const root of roots) {
     for (const dir of inside(root, look).filter(isModule)) {
-      declaredBy(look, dir, coreRoot, reader);
+      declaredBy(look, dir, coreRoot, reader, home);
       const at = real(dir);
       if (path.dirname(at) !== real(root)) packs.add(real(packAround(path.dirname(at), at)));
     }

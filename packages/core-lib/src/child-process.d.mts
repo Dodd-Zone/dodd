@@ -71,7 +71,7 @@ export function settingsNotes(who: string, made: Partial<ChildEnv>, because?: st
 export function withWithheld(env: NodeJS.ProcessEnv, removed: string[]): NodeJS.ProcessEnv;
 export function andNames(needs: Needs, names: string[]): Needs;
 export function wholeEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
-export function moduleNeeds(moduleDir: string, options?: { env?: NodeJS.ProcessEnv; names?: string[]; files?: string[]; texts?: string[]; cwds?: string[]; repositories?: string[]; unsure?: string[] }): Needs;
+export function moduleNeeds(moduleDir: string, options?: { env?: NodeJS.ProcessEnv; names?: string[]; files?: string[]; texts?: string[]; prompts?: string[]; cwds?: string[]; repositories?: string[]; unsure?: string[] }): Needs;
 export function installedNeeds(workspace: string, coreRoot?: string | null, options?: { env?: NodeJS.ProcessEnv }): Needs;
 export function restartEnv(workspace: string, coreRoot?: string | null, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function packToolNeeds(workspace: string, coreRoot?: string | null, options?: { env?: NodeJS.ProcessEnv }): Needs;

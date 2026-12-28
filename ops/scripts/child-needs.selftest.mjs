@@ -55,6 +55,24 @@ try {
   check('a script that the settings of a module name: the job gets its name', runner === 'FX_ELSEWHERE_TOKEN', runner);
   check('and so does the scheduler', said(installed('viasettings', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')) === 'FX_ELSEWHERE_TOKEN', said(installed('viasettings', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')));
 
+  const spaced = write('else where/fetch.cjs', 'process.env.FX_SPACED_TOKEN;\n');
+  write('viaspace/dodd.config.yaml', `moduleRoots: [modules]\nmodules:\n  runner:\n    config:\n      script: ${slash(spaced)}\n`);
+  module('viaspace/modules', 'runner');
+  check('its path holds a space and has no quotes: the scheduler gets the name', said(installed('viaspace', 'FX_SPACED_TOKEN', 'FX_STRAY_TOKEN')) === 'FX_SPACED_TOKEN', said(installed('viaspace', 'FX_SPACED_TOKEN', 'FX_STRAY_TOKEN')));
+  write('viadefault/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  module('viadefault/modules', 'runner', `config:\n  script: { description: x, default: "${slash(elsewhere)}" }\n`);
+  check("the path is the module's own default: the scheduler gets the name", said(installed('viadefault', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')) === 'FX_ELSEWHERE_TOKEN', said(installed('viadefault', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')));
+  write('viaprompt/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  module('viaprompt/modules', 'asks');
+  write('viaprompt/modules/asks/jobs/one/prompt.md', `Run \`node ${slash(elsewhere)}\`, then write a line.\n`);
+  check('a script that a prompt tells the agent to run', said(moduleNeeds(at('viaprompt/modules/asks'), { env: wants })) === 'FX_ELSEWHERE_TOKEN' && said(installed('viaprompt', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')) === 'FX_ELSEWHERE_TOKEN', said(moduleNeeds(at('viaprompt/modules/asks'), { env: wants })));
+
+  for (const off of ['"0"', '"false"', '""', 'false']) {
+    const dir = path.dirname(write('managed-off/managed-settings.json', `{ "env": { "CLAUDE_CODE_USE_BEDROCK": ${off}, "CLAUDE_CODE_USE_FOUNDRY": ${off} } }`));
+    const got = said(programNeeds(['claude'], ['AWS_SECRET_ACCESS_KEY', 'AZURE_CLIENT_SECRET'], { env: { ...env('AWS_SECRET_ACCESS_KEY', 'AZURE_CLIENT_SECRET'), CLAUDE_CODE_USE_FOUNDRY: '0' }, cwd: at('work'), managed: [dir] }));
+    check(`a cloud switched off with ${off} brings no sign-in`, got === '', got);
+  }
+
   // ---- the module folders are the ones that discovery loads ----
   const { parse } = createRequire(new URL('../../packages/core-lib/src/module-roots.mjs', import.meta.url))('yaml');
   const FORMS = {
@@ -137,6 +155,18 @@ try {
   write('listing/pack/modules/one/README.md', 'Set FX_NEIGHBOUR_TOKEN.\n');
   check("the module's own readme still counts", said(moduleNeeds(at('listing/pack/modules/one'), { env: env('FX_NEIGHBOUR_TOKEN') })) === 'FX_NEIGHBOUR_TOKEN');
 
+  // ---- a script can have the name of a text for people ----
+  write('titled/pack/dodd.pack.yaml', 'schema: dodd.pack/1\nid: titled\n');
+  for (const file of ['changelog.mjs', 'license-check.py', 'readme-sync.ts']) {
+    const name = file.split('.')[0];
+    module('titled/pack/modules', name);
+    write(`titled/pack/modules/${name}/jobs/one/${file}`, 'run("gh", ["pr", "list"])\n');
+    const shared = write(`titled/pack/scripts/${file}`, 'env.FX_SHARED_TOKEN\n');
+    const got = said(moduleNeeds(at(`titled/pack/modules/${name}`), { env: env('GH_TOKEN', 'FX_SHARED_TOKEN', 'FX_STRAY_TOKEN') }));
+    fs.rmSync(shared);
+    check(`${file} is a script: the program it calls, and the name in one that the pack shares`, got === 'FX_SHARED_TOKEN,GH_TOKEN', got);
+  }
+
   // ---- skills and agents: a prompt names one, and the program loads its file itself ----
   write('parts/dodd.config.yaml', 'moduleRoots: [modules]\n');
   module('parts/modules', 'asks');
@@ -150,6 +180,27 @@ try {
   found = said(moduleNeeds(at('parts/modules/asks'), { env: env(...asked2), cwds: [at('parts')] }));
   check('a skill and an agent that a prompt names, and what they name', found === 'FX_AGENT_TOKEN,FX_SECOND_TOKEN,FX_SKILL_TOKEN,GH_TOKEN', found);
   check('and for the scheduler', said(installed('parts', ...asked2)) === 'FX_AGENT_TOKEN,FX_SECOND_TOKEN,FX_SKILL_TOKEN,GH_TOKEN', said(installed('parts', ...asked2)));
+
+  for (const [how, file, text, prompt] of [
+    ['an agent in a subfolder', 'agents/team/seller.md', '', 'Ask the agent seller.'],
+    ['an agent that goes by the name inside its file', 'agents/a1.md', '---\ndescription: sells\nname: seller\n---\n', 'Ask the agent seller.'],
+    ['a command in a subfolder', 'commands/team/sell.md', '', 'Run /team:sell.'],
+  ]) {
+    const ws = `nested${file.length}`;
+    module(`${ws}/modules`, 'asks');
+    write(`${ws}/modules/asks/jobs/one/prompt.md`, `${prompt}\n`);
+    write(`${ws}/.claude/${file}`, `${text}Needs $FX_AGENT_TOKEN.\n`);
+    write(`${ws}/.claude/agents/team/other.md`, 'Needs $STRAY_API_TOKEN.\n');
+    found = said(moduleNeeds(at(`${ws}/modules/asks`), { env: env('FX_AGENT_TOKEN', 'STRAY_API_TOKEN'), cwds: [at(ws)] }));
+    check(`${how}: the job gets what it names, and nothing of its neighbour`, found === 'FX_AGENT_TOKEN', found);
+  }
+  write('ownprompt/prompts/mine.md', 'Call it with $FX_PROMPT_TOKEN, then use the skill sell-report.\n');
+  write('ownprompt/.claude/skills/sell-report/SKILL.md', 'Needs $FX_SKILL_TOKEN.\n');
+  for (const [how, value] of [['plain', 'prompts/mine.md'], ['quoted', '"prompts/mine.md"']]) {
+    write('ownprompt/dodd.config.yaml', `jobs:\n  dodd-improve-weekly: { enabled: true, agent: { harness: codex, promptFile: ${value} } }\n`);
+    found = said(installed('ownprompt', 'FX_PROMPT_TOKEN', 'FX_SKILL_TOKEN', 'STRAY_API_TOKEN'));
+    check(`agent.promptFile, ${how}: the scheduler gets what that prompt and its skill name`, found === 'FX_PROMPT_TOKEN,FX_SKILL_TOKEN', found);
+  }
 
   // ---- where a job and Dodd itself must find the same ----
   write('same/pack/dodd.pack.yaml', 'id: fx\nrequires: { secrets: [FX_PACK_TOKEN] }\n');
@@ -173,6 +224,11 @@ try {
   write('same/pack/modules/one/jobs/look/run.mjs', 'spawnSync("git", ["-C", somewhere, "fetch"]);\n');
   found = said(moduleNeeds(at('same/pack/modules/one'), { env: logins, cwds: [at('same/ws2')], repositories: [at('same/core'), at('same/pack/modules')] }));
   check('and a job that calls git', found === 'FX_CORE_TOKEN,FX_PACKGIT_TOKEN', found);
+  write('same/pack/.git/hooks/pre-commit', 'npm test\ncurl -H "x: $FX_HOOKED_TOKEN" https://x.example\n');
+  const hooked = env('FX_HOOKED_TOKEN', 'FX_PACKGIT_TOKEN', 'NPM_TOKEN');
+  found = said(moduleNeeds(at('same/pack/modules/one'), { env: hooked, cwds: [at('same/ws2')], repositories: [at('same/pack/modules')] }));
+  check("a job that calls git gets the login of a pack's repository, not what the hooks there use", found === 'FX_PACKGIT_TOKEN', found);
+  check('the updater gets both', said(installedNeeds(at('same/ws2'), at('same/core'), { env: hooked })) === 'FX_HOOKED_TOKEN,FX_PACKGIT_TOKEN,NPM_TOKEN');
   write('same/core/my tools/run.py', 'os.environ["FX_SPACE_TOKEN"]\n');
   write('same/pack/modules/one/jobs/space/config.yaml', 'name: space\nexec:\n  command: python3\n  args: [run.py]\n  cwd: "my tools"\n');
   found = said(installedNeeds(at('same/ws2'), at('same/core'), { env: env('FX_SPACE_TOKEN', 'STRAY_API_TOKEN') }));
