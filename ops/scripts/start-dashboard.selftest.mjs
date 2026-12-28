@@ -255,8 +255,81 @@ try {
     fs.rmSync(inTheWay, { recursive: true, force: true });
     make();
     const why = throwsMsg(() => startLinks(blocked));
-    check(`links: ${what} in the place of one is kept and named`, why?.startsWith(`${inTheWay} is in the way`) && still(), why);
+    check(`links: ${what} in the place of one is kept and named`, why?.startsWith(`${path.dirname(inTheWay)} is in the way: "lib"`) && still(), why);
   }
+
+  // A copy that followed the links: every one is a real folder. One message, and it names the whole folder.
+  const copied = path.join(tmp, 'copied core');
+  makeCore(copied, 'E');
+  const copy = startLinks(copied);
+  for (const name of LINKED) {
+    fs.unlinkSync(path.join(copy, name));
+    fs.cpSync(path.join(dashOf(copied), name), path.join(copy, name), { recursive: true });
+  }
+  const whole = throwsMsg(() => startLinks(copied));
+  check('links: after a copy the message names the whole folder, once', whole?.startsWith(`${copy} is in the way`) && whole.split(copy).length === 2 && whole.includes('move the whole folder away'), whole);
+  fs.rmSync(copy, { recursive: true });
+  check('links: and with that folder gone the start works', throwsMsg(() => startLinks(copied)) === null && linksTo(copy, copied, 'E'));
+
+  // A link that the user made where the mirror writes: the start refuses, and nothing behind it changes.
+  const mine = path.join(tmp, 'my files');
+  const mineLeft = () => fs.readdirSync(mine).sort().join() === 'app,keep.txt,package.json' && fs.readFileSync(path.join(mine, 'keep.txt'), 'utf8') === 'mine'
+    && fs.readdirSync(path.join(mine, 'app')).join() === 'mine.tsx' && fs.readFileSync(path.join(mine, 'package.json'), 'utf8') === 'mine';
+  for (const [what, linkAt, leadsAt] of [
+    ['the whole .next-launch folder', [], []],
+    ['app in it', ['app'], ['app']],
+    ['a folder inside app', ['app', 'sub'], ['app']],
+    // A file link needs a right that Windows does not give everybody.
+    ...(process.platform === 'win32' ? [] : [['a file in it', ['package.json'], ['package.json']]]),
+  ]) {
+    const core = path.join(tmp, `linked ${what}`);
+    makeCore(core, 'F');
+    fs.mkdirSync(path.join(dashOf(core), 'app', 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dashOf(core), 'app', 'sub', 'page.tsx'), 'dodd');
+    fs.writeFileSync(path.join(dashOf(core), 'package.json'), '{}');
+    fs.rmSync(mine, { recursive: true, force: true });
+    fs.mkdirSync(path.join(mine, 'app'), { recursive: true });
+    fs.writeFileSync(path.join(mine, 'app', 'mine.tsx'), 'mine');
+    for (const name of ['keep.txt', 'package.json']) fs.writeFileSync(path.join(mine, name), 'mine');
+    const at = path.join(dashOf(core), '.next-launch-4000', ...linkAt);
+    if (linkAt.length) startLinks(core);
+    fs.rmSync(at, { recursive: true, force: true });
+    fs.symlinkSync(path.join(mine, ...leadsAt), at, leadsAt[0] === 'package.json' ? 'file' : 'junction');
+    const why = throwsMsg(() => startLinks(core));
+    check(`mirror: ${what} as a link refuses, and the files behind it stay`, why?.startsWith(`${at} is a link`) && mineLeft(), why ?? fs.readdirSync(mine, { recursive: true }));
+  }
+
+  // A running `next dev` restarts on a write of next.config.mjs, so a second start writes only what differs.
+  const steady = path.join(tmp, 'steady core');
+  makeCore(steady, 'G');
+  const project = startLinks(steady);
+  const [config, tsconfig] = ['next.config.mjs', 'tsconfig.json'].map((name) => path.join(project, name));
+  const byNext = JSON.parse(fs.readFileSync(tsconfig, 'utf8'));
+  Object.assign(byNext.compilerOptions, { allowJs: true, plugins: [{ name: 'next' }] });
+  fs.writeFileSync(tsconfig, JSON.stringify(byNext, null, 2));
+  const old = new Date('2020-01-01');
+  for (const file of [config, tsconfig]) fs.utimesSync(file, old, old);
+  const untouched = (file) => fs.statSync(file).mtimeMs === old.getTime();
+  startLinks(steady);
+  check('a second start writes neither next.config.mjs nor the tsconfig.json that Next added to', untouched(config) && untouched(tsconfig));
+  closeNextProject(nextProject(dashOf(steady), { DODD_DIST_DIR: '.next-other' }, 4000));
+  check('another DODD_DIST_DIR still arrives in both', [config, tsconfig].every((file) => !untouched(file) && fs.readFileSync(file, 'utf8').includes('../.next-other')));
+
+  // Two starts copy the same file: Windows answers "busy" to one of them for a moment.
+  const both = path.join(tmp, 'copied at once');
+  makeCore(both, 'H');
+  fs.mkdirSync(path.join(dashOf(both), 'app'), { recursive: true });
+  fs.writeFileSync(path.join(dashOf(both), 'app', 'page.tsx'), 'new');
+  const { copyFileSync } = fs;
+  const copyBusy = (times) => {
+    let left = times;
+    fs.copyFileSync = (...args) => { if (left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return copyFileSync(...args); };
+    try { return throwsMsg(() => startLinks(both)); } finally { fs.copyFileSync = copyFileSync; }
+  };
+  const mirrored = path.join(dashOf(both), '.next-launch-4000', 'app', 'page.tsx');
+  check('two starts: a file that the other one is copying is tried again', copyBusy(3) === null && fs.readFileSync(mirrored, 'utf8') === 'new');
+  fs.writeFileSync(mirrored, 'old');
+  check('two starts: a file that stays busy still stops the start', copyBusy(1000)?.includes('EBUSY') === true);
 
   // The same with the answers of Windows, on every system: a junction reads as an absolute path, at times with
   // \\?\ before it or a backslash after it; unlink removes a junction and refuses a real folder.
@@ -292,7 +365,31 @@ try {
   }
   const folder = windows([WIN, AT], {});
   const refused = winLink(folder);
-  check('junctions: a real folder in the way is kept and named', refused.why?.startsWith(`${AT} is in the way`) && folder.dirs.has(plain(AT)) && refused.log === '', refused);
+  check('junctions: a real folder in the way is kept and named', refused.why?.startsWith(`${AT.slice(0, -4)} is in the way: "lib"`) && folder.dirs.has(plain(AT)) && refused.log === '', refused);
+  // Windows makes a junction in two steps: for a moment there is a real, empty folder.
+  const half = windows([WIN, AT], {});
+  const lstat = half.io.lstatSync;
+  let looks = 0;
+  half.io.lstatSync = (p) => { if (++looks === 4) { half.dirs.delete(plain(AT)); half.links.set(plain(AT), WIN); } return lstat(p); };
+  const finished = winLink(half);
+  check('two starts: a junction that is half made is looked at again', finished.why === null && finished.log === '' && looks === 4, finished);
+  for (const code of ['EPERM', 'EBUSY', 'EACCES', 'UNKNOWN']) {
+    for (const step of ['readlink', 'unlink', 'symlink']) {
+      let left = 3;
+      const busy = winLink(windows([WIN], { ...(step === 'symlink' ? {} : { [AT]: OLD }) }, { before: { [step]: () => { if (left-- > 0) fail(code); } } }));
+      check(`two starts: ${code} at ${step} is tried again`, busy.why === null && plain(busy.to ?? '') === plain(WIN), busy);
+    }
+  }
+  const stuck = windows([WIN], {}, { before: { symlink: () => fail('EPERM') } });
+  const gaveUp = winLink(stuck);
+  check('two starts: what stays busy ends with its error after 20 tries', gaveUp.why === 'EPERM' && stuck.log.length === 20, gaveUp);
+  // Busy while it is looked where a right link leads: the link stays.
+  const right = windows([WIN], { [AT]: WIN });
+  const native = right.io.realpathSync.native;
+  let deny = 3;
+  right.io.realpathSync = { native: (p) => { if (deny-- > 0) fail('EBUSY'); return native(p); } };
+  const stayed = winLink(right);
+  check('two starts: a right link is not removed because it was busy', stayed.why === null && stayed.log === '', stayed);
   // Two starts at once: the other one is faster at each step.
   let once = true;
   const quick = (change) => (state) => { if (once) { once = false; change(state); } };
