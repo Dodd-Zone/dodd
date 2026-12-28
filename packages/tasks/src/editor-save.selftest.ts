@@ -80,6 +80,8 @@ test("a whole new text is refused, and what the editor saved stays, also when `u
   // A function that doesn't look at the notes is no better, and a third run neither.
   assert.throws(() => whileSaving(adds(FILE, "Saved 3."), () => store.update(made.id, () => ({ body: "Only mine.\n" }))), TaskConflictError);
   assert.match(read(FILE), /Saved 3\./);
+  // The editor saved the very same notes: nothing gets lost.
+  whileSaving(() => put(FILE, read(FILE).replace(/Two boxes[^]*/, "The same.\n")), () => store.update(made.id, { body: "The same.\n" }));
   // The header alone changed: nothing of the notes gets lost, so both changes are in the file.
   whileSaving(() => put(FILE, read(FILE).replace("title: Order", "title: Orders")), () => store.update(made.id, { body: "All new.\n" }));
   assert.match(read(FILE), /title: Orders[^]*All new\./);
@@ -153,6 +155,8 @@ test("what is saved between two reads of the same change stays", () => {
   const save = () => fs.appendFileSync(at(task.path), "Between.\n");
   afterFirstLook(task.path, save, () => store.update(task.id, { status: "doing" }));
   assert.match(read(task.path), /status: doing[^]*Between\./);
+  assert.throws(() => afterFirstLook(task.path, () => fs.appendFileSync(at(task.path), "And again.\n"), () => store.update(task.id, { body: "Only mine.\n" })), TaskConflictError);
+  assert.match(read(task.path), /Between\.\nAnd again\./);
   put("inbox/c.md", NOTE);
   const seen = readNote(contentDir, "inbox/c.md");
   assert.throws(() => afterFirstLook("inbox/c.md", () => { fs.appendFileSync(at("inbox/c.md"), "Between.\n"); fs.utimesSync(at("inbox/c.md"), new Date(), new Date(Date.now() + 60_000)); },

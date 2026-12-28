@@ -175,6 +175,48 @@ test("a mission's README that an editor saves while its status changes stays as 
   assert.match(read(id), /status: active[\s\S]*From the editor\./);
 });
 
+/** Runs `go` while another program does `save` to a file each time that Dodd is about to replace it. */
+async function neverRests<T>(save: () => void, go: () => T): Promise<Awaited<T>> {
+  const flush = fs.fsyncSync;
+  fs.fsyncSync = (fd) => (flush(fd), save());
+  syncBuiltinESMExports();
+  try {
+    return await go();
+  } finally {
+    fs.fsyncSync = flush;
+    syncBuiltinESMExports();
+  }
+}
+
+test("a file that another program saves all the time stays, and the page is told to try again", async () => {
+  const { PATCH } = await import("../app/api/tasks/[id]/route");
+  const { POST: triage } = await import("../app/api/inbox/triage/route");
+  const { POST: restore } = await import("../app/api/inbox/restore/route");
+  const note = "inbox/busy.md", archived = "inbox/triaged/2026-12/busy.md";
+  put(FILE, task("", "Two boxes.\n"));
+  put(note, "---\ntitle: Busy\n---\n\nCall Ann.\n");
+  put(archived, "---\ntitle: Busy\n---\n\nCall Ann.\n");
+  for (const [id, go] of [
+    [FILE, () => PATCH(send("PATCH", { status: "doing" }), { params: Promise.resolve({ id: "T-0001" }) })],
+    [note, () => triage(send("POST", { noteId: note, tasks: [], reason: "done" }))],
+    [archived, () => restore(send("POST", { id: archived }))],
+  ] as const) {
+    const answer = await json(await neverRests(() => fs.appendFileSync(at(id), "More.\n"), go));
+    assert.equal(answer.status, 409, id);
+    assert.match(answer.error, /changed by another program.*Try again/, id);
+    assert.match(read(id), /More\.\nMore\./, id);
+  }
+  const made = await json(await neverRests(() => fs.existsSync(at(note)) && fs.appendFileSync(at(note), "More.\n"), () => triage(send("POST", { noteId: note, tasks: [{ title: "Call Ann" }] }))));
+  assert.match(made.warning, /^The note is still in the Inbox: another program saved it at this moment\./);
+});
+
+test("a document with a link that an editor has just emptied is named, not passed over", async () => {
+  const { relinkDocuments } = await import("../lib/related-links");
+  const id = "missions/2026-12-03-emptied/README.md";
+  put(id, "See [[order]].\n");
+  assert.deepEqual(await neverRests(() => fs.writeFileSync(at(id), ""), () => relinkDocuments([id], { oldId: "inbox/order.md", newId: "inbox/new-order.md" })), { changed: [], failed: [id] });
+});
+
 test("a document that an editor saves while a link in it follows a renamed note keeps what was saved", async () => {
   const { relinkDocuments } = await import("../lib/related-links");
   const id = "missions/2026-12-02-links/README.md";

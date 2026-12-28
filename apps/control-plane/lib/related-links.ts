@@ -58,7 +58,7 @@ export function relinkDocuments(
       return whole;
     });
     if (next !== raw) {
-      if (readToWrite(file) !== raw) throw new FileChangedError(file); // one that would lose letters stays, and is named
+      readToWrite(file); // one that would lose letters stays, and is named
       replaceFile(file, raw, next);
       changed.push(id);
     }

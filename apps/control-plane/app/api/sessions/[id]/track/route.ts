@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import {
+  StoreBusyError,
   TaskNotFoundError,
   TaskValidationError,
   dismissSession,
@@ -61,6 +62,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     log.error("track failed", { id, action: String(body.action), error: (e as Error).message });
     const what = body.action === "link" || body.action === "create" ? "The task's file" : "The note that this session needs no task";
     return NextResponse.json({ error: writeError(what, e) }, { status: 500 });

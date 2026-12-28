@@ -614,10 +614,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (unread) throw unread;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
+    first.read ??= splitFrontmatter(raw).body; // not `cur`'s: an editor may have saved between the two reads
     // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
     // leaves `updated` alone, so `ifUpdated` doesn't always tell.
-    if (first.read !== undefined && cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body !== cur.body) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
-    first.read ??= cur.body;
+    if (cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body.trim() !== cur.body.trim()) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     first.wanted ??= p.body;
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;

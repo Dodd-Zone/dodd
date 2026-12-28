@@ -8,6 +8,7 @@ export class FileChangedError extends Error {}
 export function stillHolds(file: string, before: string): boolean;
 /** writeFileAtomic that throws FileChangedError when the file no longer holds `before`. */
 export function replaceFile(file: string, before: string, data: string): void;
-/** Does a read-change-write again, from the read on, when another program saved in between. */
+/** Removes a file, and tries again while it is busy (Windows). One that is gone already is fine. */
 export function removeRetrying(file: string): void;
+/** Does a read-change-write again, from the read on, when another program saved in between. */
 export function againWhenChanged<T>(run: () => T, tries?: number): T;
