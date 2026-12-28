@@ -246,7 +246,8 @@ function titleOf(row: SessionTreeRow | undefined): string | null {
 
 const searchIndex = () => sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);
 
-export async function loadSessionList(query: SessionListQuery): Promise<SessionList> {
+/** `most`: how many rows it gives at the most, whatever the query says. */
+export async function loadSessionList(query: SessionListQuery, most?: number): Promise<SessionList> {
   const all = await trees(!!query.q);
   const sources = unread(all);
   let runs: ReturnType<typeof runsBySessionId> | null = null;
@@ -297,7 +298,7 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
 
   const index = searchIndex();
   const terms = searchTerms(query.q ?? "");
-  const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, facts, Date.now());
+  const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, facts, Date.now(), most);
   const answer = index.read((view) => {
     const known = view.sessions();
     const hits = terms.length ? view.hits(matchQuery(terms)) : new Map<string, { matches: number; newest: number }>();

@@ -21,9 +21,10 @@ import {
 } from "@dodd/tasks";
 import fs from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 import { SESSION_TOPS } from "@dodd/lessons/session-roots";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
-import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { reuseWhileRootsUnchanged, reuseWhileUnchanged } from "@/lib/content-watch";
 import { dateInZone, validZone } from "@/lib/zone-time";
 import { makeLogger } from "@/lib/logger";
 
@@ -43,6 +44,10 @@ export function trashedNotes() {
 export function taskStore() {
   return openTaskStore({ contentDir: CONTENT_ROOT, stateDir: STATE_ROOT });
 }
+
+/** Every task for the parts of one page: they show the same read, so nobody may change it. The next request reads again, as does every call
+ *  outside a page. Not for what is kept for later requests (it would be older than its dates say), nor for what decides about a write. */
+export const tasksOfPage = cache((): Task[] => taskStore().list());
 
 /** The readable brain-dump notes, newest first, and the files skipped because they could not be read (@dodd/tasks readNotes). */
 export function inboxNotesChecked() {
@@ -109,7 +114,7 @@ export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTrac
   // under missions/ changes (lib/content-watch.ts). Only the folders that
   // exist are watched: a missing one would turn the reuse off. A read that
   // could not look everywhere is not reused.
-  const logs = reuseWhileUnchanged(
+  const logs = reuseWhileRootsUnchanged(
     "missions-by-session",
     SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
     () => {

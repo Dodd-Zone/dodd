@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { watchFolder, type FolderWatcher } from "./watch-folder";
 
 /** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. `file`: one file outside those folders, looked at every second. */
 export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait, moved, file }: { files?: RegExp; wait?: number; moved?: () => number; file?: string } = {}): Response {
@@ -9,7 +10,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
   let last = moved?.();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ping: ReturnType<typeof setInterval> | null = null;
-  const watchers: fs.FSWatcher[] = [];
+  const watchers: FolderWatcher[] = [];
   let onAbort: (() => void) | null = null;
   let onFile: ((now: fs.Stats, before: fs.Stats) => void) | null = null;
 
@@ -63,13 +64,9 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
 
       for (const dir of dirs) {
         try {
-          const w = fs.watch(dir, { recursive: true, persistent: false }, (_ev, file) => {
-            if (!file || files.test(String(file))) schedule();
-          });
-          w.on("error", () => {
-            /* ignore watcher errors */
-          });
-          watchers.push(w);
+          watchers.push(watchFolder(dir, (_ev, file) => {
+            if (!file || files.test(file)) schedule();
+          }));
         } catch {
           /* ignore unwatched dirs */
         }
