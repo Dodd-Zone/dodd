@@ -75,8 +75,7 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
     'for (const [k, v] of Object.entries(scen)) {',
     '  if (k !== hit) continue;',
     "  if (v.fail) { process.stderr.write('gh: ' + v.fail + '\\n'); process.exit(1); }",
-    '  process.stdout.write(v.raw !== undefined ? v.raw : JSON.stringify(v.json));',
-    '  process.exit(0);',
+    '  return void process.stdout.write(v.raw !== undefined ? v.raw : JSON.stringify(v.json));', // no exit: it would cut a large answer
     '}',
     "process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1);",
     '',
@@ -341,6 +340,9 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
     const pCi = clone(f.pack); pCi.ci.sha = 'd'.repeat(40);
     wantsFail('pack.ci.sha differs from the PR head fails', prCheck(f, prScen(f, { pack: pCi })), 'HEAD_MISMATCH');
     wants('commit API for the same SHA passes (no local clone)', prCheck(f, prScen(f), { cwd: elsewhere }), 0);
+    const large = prScen(f);
+    large[`commits/${f.head}`].json.files = [{ patch: 'x'.repeat(2 << 20) }];
+    wants('a commit with many changes passes (an answer of 2 MB)', prCheck(f, large, { cwd: elsewhere }), 0);
     wantsFail('commit API answering for another SHA fails', prCheck(f, prScen(f, { apiSha: 'f'.repeat(40) }), { cwd: elsewhere }), 'HEAD_MISMATCH');
     wantsFail('PR without an evidence block fails', prCheck(f, { ...prScen(f), 'pulls/7': { json: { head: { sha: f.head }, body: 'no block' } } }), 'NO_PACK');
 
