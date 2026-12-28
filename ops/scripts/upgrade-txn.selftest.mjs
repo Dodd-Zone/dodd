@@ -902,7 +902,7 @@ try {
   fs.mkdirSync(tmpRoot);
   const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
   const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
-  const acc = (extra, timeout = 5 * 60_000, more = {}) => {
+  const acc = (extra, timeout = 15 * 60_000, more = {}) => {
     const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
     // A run with a stalled command: its thread states in full, because tail() below shows only the end of stderr.
     const at = r.stderr?.indexOf('update-acceptance: the threads of ') ?? -1;
@@ -915,7 +915,8 @@ try {
   const ev = path.join(TMP, 'own-out');
   const r = acc(['--out', ev]);
   linksOf(ev);
-  // The run takes seconds. If it stalls, the runner's limit must not be the first to notice: say which row, and which command, held it.
+  // Under a minute on Linux, up to five on a busy Windows PC. If it stalls, the limit here must not be the first to notice:
+  // update-acceptance stops a single command after 3 minutes and says which row, and which command, held it.
   if (r.error) console.log(`  update-acceptance did not finish (${r.error.code ?? r.error.message}); what it printed:\n${String(r.stdout ?? '').split('\n').map((l) => `    ${l}`).join('\n')}\n  and its newest logs: ${(() => { try { return fs.readdirSync(path.join(ev, 'logs')).slice(-3).join(', '); } catch { return 'none'; } })()}`);
   let report = null;
   try { report = JSON.parse(fs.readFileSync(path.join(ev, 'report.json'), 'utf8')); } catch { /* reported below */ }
