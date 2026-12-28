@@ -9,7 +9,8 @@
 //      API lists (when it has them), and the manifest asset and tarball to their
 //      SHA256SUMS lines;
 //   3. the manifest is valid and names this repo, version, tag commit and platform;
-//   4. `gh attestation verify`, when gh can run it (ATTESTATION_POLICY);
+//   4. `gh attestation verify`, when gh can run it; else GitHub's public list of attestations
+//      must name the tarball, this repo's release workflow, the tag and its commit (ATTESTATION_POLICY);
 //   5. only then is the tarball gunzipped (bounded by the manifest's size) and read:
 //      its dodd-release.json must equal the manifest asset byte for byte and its
 //      files must be exactly the manifest's.
@@ -43,9 +44,10 @@ export const RECEIPT_NAME = 'receipt.json';
 /** Fetch locks live in <cacheDir>/.locks/, one per artifact (tombstones in .locks/old/), outside the artifact folders. */
 export const LOCKS_DIR = '.locks';
 /**
- * Owner question Q3, default advisory: an attestation gh cannot check (gh missing or
- * too old, no token, an offline source) is recorded as `not-checked` and the fetch goes
- * on; anything else that is not `verified` stops it. `required` also stops on `not-checked`.
+ * Owner question Q3, default advisory: where gh cannot check the attestation (gh missing or
+ * too old, no token), GitHub's public list must name the file, and that is recorded as `listed`;
+ * an offline source is `not-checked`. Anything else that is not `verified` stops the fetch.
+ * `required` also stops on these two.
  */
 export const ATTESTATION_POLICY = 'advisory';
 const MiB = 2 ** 20;
@@ -362,6 +364,46 @@ export function ghAttest({ file, repo, tag, token, env = process.env, gh = findG
   }
   const line = `${r.stderr || ''}\n${r.stdout || ''}`.split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? `exit ${r.status}`;
   return { result: 'failed', reason: line.slice(0, 200) };
+}
+
+/**
+ * The same question without gh: does GitHub's public list name this file, as built by this repo's release
+ * workflow, on GitHub's machines, from this tag at this commit? { result: listed | failed | not-checked, reason }.
+ * The signature is not checked, so it is never `verified`: this stops files that somebody exchanged who may
+ * write releases but not attestations. An entry in a form not known here is `not-checked`: if GitHub changes
+ * the form, installs and updates must go on. No answer throws, as every other question to the API does.
+ */
+export async function listedAttestation(ctx, { repo, tag, commit, sha256: digest, name }) {
+  const ask = (as) => apiJson(as, `/repos/${repo}/attestations/sha256:${digest}?per_page=100`, `the attestations of ${name}`);
+  let list;
+  try {
+    // The list is public: a token without the right to it must not be in the way.
+    list = (await ask(ctx).catch((e) => { if (!['auth', 'http'].includes(e.code) || !ctx.token) throw e; return ask({ ...ctx, token: null }); }))?.attestations;
+  } catch (e) {
+    if (e.code !== 'not-found') throw e;
+    list = [];
+  }
+  if (!Array.isArray(list)) return { result: 'not-checked', reason: 'GitHub lists its attestations in a form not known here' };
+  const statements = list.map((a) => {
+    try {
+      const s = JSON.parse(Buffer.from(a.bundle.dsseEnvelope.payload, 'base64').toString('utf8'));
+      return Array.isArray(s.subject) && s.predicate.buildDefinition.externalParameters.workflow ? s : null;
+    } catch {
+      return null;
+    }
+  });
+  const home = `https://${GITHUB_HOST}/${repo}`;
+  const ref = `refs/tags/${tag}`;
+  const names = (s) => {
+    const { externalParameters: { workflow: w }, internalParameters, resolvedDependencies } = s.predicate.buildDefinition;
+    return s.subject.some((x) => x?.name === name && x.digest?.sha256 === digest)
+      && w.repository === home && w.path === RELEASE_WORKFLOW && w.ref === ref
+      && internalParameters?.github?.runner_environment === 'github-hosted'
+      && Array.isArray(resolvedDependencies) && resolvedDependencies.some((d) => d?.uri === `git+${home}@${ref}` && d.digest?.gitCommit === commit);
+  };
+  if (statements.some((s) => s && names(s))) return { result: 'listed', reason: 'GitHub lists this file as built from this tag; the signature was not checked' };
+  if (statements.some((s) => !s)) return { result: 'not-checked', reason: 'GitHub lists its attestations in a form not known here' };
+  return { result: 'failed', reason: list.length ? `GitHub lists it as built by another workflow, tag or commit than ${tag}` : 'GitHub lists no attestation for this file' };
 }
 
 // ------------------------------------------------------------------ checks
@@ -769,12 +811,17 @@ async function verifyInto(ctx, { repo, name, version, platform, arch, from, file
   let read;
   try {
     attestation = from ? { result: 'not-checked', reason: 'offline source (--from)' } : await attest({ file: tarball, repo, tag: tagName, token });
-    if (attestation.result !== 'verified' && (attestation.result !== 'not-checked' || policy === 'required')) {
+    if (!from && attestation.result === 'not-checked' && policy !== 'required') {
+      const listed = await listedAttestation(ctx, { repo, tag: tagName, commit, sha256: tarSha, name: names.tarball });
+      attestation = { ...listed, reason: `${attestation.reason ? `${attestation.reason}; ` : ''}${listed.reason}` };
+    }
+    if (attestation.result !== 'verified' && (!['listed', 'not-checked'].includes(attestation.result) || policy === 'required')) {
       fail('attestation', `the attestation of ${names.tarball} is ${attestation.result}${attestation.reason ? `: ${attestation.reason}` : ''}; the download was deleted. Run it again to fetch it anew.`);
     }
     read = await readArtifact(tarball, tarSha, manifest, manifestBuf);
   } catch (e) {
-    discard();
+    // Without an answer from GitHub nothing is wrong with the files: the next run needs no second download.
+    if (!['network', 'rate-limit', 'http', 'auth'].includes(e.code)) discard();
     throw e;
   }
   const receipt = {
