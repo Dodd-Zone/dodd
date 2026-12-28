@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
 import { compareVersions } from './lib/changelog.mjs';
 import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
-import { gitStatusFailure } from './lib/git-status.mjs';
+import { GIT_MAX_BUFFER, readStatus } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
@@ -145,7 +145,7 @@ const runAsync = (cmd, args, opts = {}) => new Promise((resolve) => {
 });
 const git = (...a) => {
   try {
-    return execFileSync('git', a, { cwd: CORE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', a, { cwd: CORE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER }).trim();
   } catch {
     return null;
   }
@@ -206,9 +206,9 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-    const dirty = git('--no-optional-locks', 'status', '--porcelain');
-    if (dirty === null) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${gitStatusFailure(CORE) ?? 'no reason given'})`);
-    else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
+    const { dirty, unread } = readStatus(CORE);
+    if (unread) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${unread})`);
+    else if (dirty.length) devInfo('uncommitted changes', `${dirty.length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
     else ok('uncommitted changes', 'none');
     const remotes = (git('remote') || '').split('\n').filter(Boolean);
     if (!remotes.includes('origin')) {
@@ -224,7 +224,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
       }
     }
     // Only tags on origin's main are releases (S-15); others are named, not offered.
-    const { tags, rejected } = releaseTagState(CORE);
+    const { tags, rejected, unread: tagsUnread } = releaseTagState(CORE);
+    if (tagsUnread) warn('release', 'git could not list the release tags, so whether a newer release is out is not known');
     if (rejected.length) warn('release tags', `${rejected.map((t) => `v${t.version}`).join(', ')} not on origin/main, ignored as releases`);
     const latest = tags[tags.length - 1];
     if (latest && version !== '?' && compareVersions(latest, version) > 0) warn('release', `${latest} is out (this is ${version}): node ops/scripts/upgrade.mjs --check`);
@@ -235,7 +236,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     if (role === 'prod' && latest) {
       const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
       if (dirty === null) warn('pinned to a release', `not known: ${at ? `at v${at}, but ` : ''}git status failed (see checkout)`);
-      else if (at && !dirty) ok('pinned to a release', `v${at}`);
+      else if (at && !dirty.length) ok('pinned to a release', `v${at}`);
       else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
     } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
   }
@@ -942,8 +943,8 @@ section = 'Packs';
   for (const p of yaml && cfg ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
-    const unknown = gitStatusFailure(p.dir);
-    if (unknown) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${unknown})`);
+    if (st.dirtyUnread) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${st.dirtyUnread})`);
+    else if (st.tagsUnread) warn(label, `${st.current ?? '?'}, and whether a newer one is out is not known: git could not list the release tags in ${p.dir}`);
     else if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
     else if (st.newer.length) warn(label, `${st.latest} is out (this is ${st.current}): node ops/scripts/upgrade.mjs --check`);
     else if (prodRole && (!st.atTag || st.dirty.length)) warn(label, `${st.current} but ${st.atTag ? 'with uncommitted changes' : `not at a release tag (${st.head})`}: prod takes only releases; change the pack in <org>/dev/packages/${p.name}`);

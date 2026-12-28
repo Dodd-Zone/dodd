@@ -24,7 +24,7 @@ import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs'
 import { advance, begin, ensureSelection, loadSelection, recoverCommand, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
 import { MANIFEST_FILE, readManifest } from './release-artifact.mjs';
-import { gitStatusFailure } from './git-status.mjs';
+import { changeList } from './git-status.mjs';
 import { folderRevision, prepareVersion, readState, removeVersionDir, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
 import { yamlLib } from './migrations.mjs';
 import { configFileOf } from './legacy-names.mjs';
@@ -63,9 +63,8 @@ export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
   if (isLink(at)) return refuse('wrong-place', `${at} is a link, not a checkout`);
   const st = repoState(at, { name: repo });
   if (!st.hasOrigin) return refuse('no-origin', `${at} has no origin remote`);
-  const unknown = gitStatusFailure(at);
-  if (unknown) return refuse('tree-unknown', `whether ${at} has uncommitted changes is not known: git status failed (${unknown})`);
-  if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${st.dirty.join('\n')}`);
+  if (st.dirtyUnread) return refuse('tree-unknown', `whether ${at} has uncommitted changes is not known: git status failed (${st.dirtyUnread})`);
+  if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${changeList(st.dirty)}`);
   if (!st.atTag || st.atTag !== st.current) return refuse('not-at-tag', `${at} is not exactly at its release tag v${st.current}`);
   const c = classifyPackFolder(at);
   if (!c.manifest) return refuse('not-contract', `${at} has no valid dodd.pack/1 manifest${c.invalid ? ` (${c.invalid})` : ''}: install its converted release instead`);
@@ -140,7 +139,9 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   const skipped = [];
   let pick = null;
   let platforms = [];
-  for (const v of [...releaseTagState(store).tags].reverse()) {
+  const listed = releaseTagState(store);
+  if (listed.unread) return drop('tags-unread', `git could not list the releases of ${repo}, so whether one supports core ${coreVersion} is not known; nothing was installed`);
+  for (const v of [...listed.tags].reverse()) {
     let m = null;
     try { m = yaml.parse(git('--git-dir', store, 'show', `refs/tags/v${v}:dodd.pack.yaml`)); } catch { /* no manifest */ }
     const range = typeof m?.host?.core === 'string' ? m.host.core : null;

@@ -37,6 +37,7 @@ import path from 'node:path';
 import { childEnv, execFileSync, installedNeeds, settingsNotes, spawn, spawnSync, withWithheld } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { askBackgroundStop, endRunner, liveBackground, runnerGone, stopConfirmed, unsureClaim } from './lib/background.mjs';
+import { readStatus } from './lib/git-status.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
@@ -446,9 +447,9 @@ const commands = {
     const row = (label, dir) => {
       if (!fs.existsSync(path.join(dir, '.git'))) return console.log(`  ${label}: not cloned (${dir})`);
       const branch = branchOf(dir);
-      const dirty = (tryGit(dir, 'status', '--porcelain') || '').split('\n').filter(Boolean).length;
+      const { dirty, unread } = readStatus(dir);
       const tag = tryGit(dir, 'describe', '--tags', '--exact-match');
-      console.log(`  ${label}: ${branch}${tag ? ` (release ${tag})` : ''}${dirty ? `, ${dirty} uncommitted` : ''}`);
+      console.log(`  ${label}: ${branch}${tag ? ` (release ${tag})` : ''}${unread ? `, uncommitted changes not known: git status failed (${unread})` : dirty.length ? `, ${dirty.length} uncommitted` : ''}`);
     };
     console.log(`Prod (${L.org}):`);
     row('core', L.prodCore);

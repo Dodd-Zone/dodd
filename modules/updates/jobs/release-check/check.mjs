@@ -34,7 +34,12 @@ if (!WS || !fs.existsSync(path.join(WS, "content"))) {
 function onBranch(dir, latest) {
   const b = fetchReleaseBranch(dir);
   if (!b.ok) return { unreleased: null, unreleasedError: b.error };
-  const u = unreleasedChanges(dir, { ref: b.ref, branch: b.branch, latest });
+  let u;
+  try {
+    u = unreleasedChanges(dir, { ref: b.ref, branch: b.branch, latest });
+  } catch (e) {
+    return { unreleased: null, unreleasedError: `${b.branch} was fetched, but ${e.message}` };
+  }
   return u ? { unreleased: { ...u, url: compareUrl(dir, u.base, u.branch) }, unreleasedError: null } : { unreleased: null, unreleasedError: `${b.branch} was fetched but cannot be read` };
 }
 
@@ -78,7 +83,7 @@ const branchLine = (r) => {
   return u.count ? `; ${u.count} change(s) on ${u.branch}${since}${prepared}` : `; nothing new on ${u.branch}${prepared}`;
 };
 for (const r of results) {
-  console.log(`${r.name}: ${r.current ?? "?"}${r.newer.length ? ` -> ${r.latest} is out` : ", up to date"}${r.fetchError ? ` (fetch failed: ${r.fetchError})` : ""}${r.rejected?.length ? ` (ignored, not on main: ${r.rejected.map((t) => `v${t.version}`).join(", ")})` : ""}${branchLine(r)}`);
+  console.log(`${r.name}: ${r.current ?? "?"}${r.newer.length ? ` -> ${r.latest} is out` : r.fetchError ? "" : ", up to date"}${r.fetchError ? ` (fetch failed: ${r.fetchError})` : ""}${r.rejected?.length ? ` (ignored, not on main: ${r.rejected.map((t) => `v${t.version}`).join(", ")})` : ""}${branchLine(r)}`);
 }
 if (results.every((r) => r.fetchError)) {
   console.error("release-check: no repo could be fetched");

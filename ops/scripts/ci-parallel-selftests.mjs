@@ -43,6 +43,7 @@ export const SUITES = [
   'changelog-fragments.selftest.mjs',
   ...partEntries('upgrade-txn.selftest.mjs', [3]),
   'packs.selftest.mjs',
+  'git-answers.selftest.mjs',
   '../../plugins/dodd/hooks/activation-guard.selftest.mjs',
   '../../plugins/dodd/hooks/knowledge-guard.selftest.mjs',
   'update-transaction.selftest.mjs',

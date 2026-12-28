@@ -53,6 +53,7 @@ import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-proce
 
 import { fileURLToPath } from 'node:url';
 import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative } from './lib/path-rewrite.mjs';
+import { GIT_MAX_BUFFER, gitFailure } from './lib/git-status.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { openSqlite } from './lib/sqlite.mjs';
@@ -521,7 +522,10 @@ for (const m of moves) {
   const repo = ALREADY ? m.to : m.from;
   if (!isDir(path.join(repo, '.git'))) continue;
   let out = '';
-  try { out = execFileSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; }
+  try { out = execFileSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: GIT_MAX_BUFFER }); } catch (e) {
+    console.warn(`  the git worktrees of ${repo} could not be listed (${gitFailure(e)}), so they are not repaired: if it has any, run git worktree repair <each worktree's folder> in ${m.to} after the move`);
+    continue;
+  }
   const paths = [...out.matchAll(/^worktree (.+)$/gm)].map((x) => normalizeWinPath(x[1].trim())).slice(1);
   if (paths.length) worktrees.push({ repo: m.to, paths: paths.map((p) => finalOf(p)) });
 }
