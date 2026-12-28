@@ -240,6 +240,44 @@ test("a folder that was deleted and made again at once is read, and what changes
   fs.rmSync(dir, { recursive: true });
 });
 
+test("a folder inside a watched one that was a file, was made again or was shut: later changes in it show, and it is kept again", async () => {
+  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
+  const dir = at("content/outer"), inner = path.join(dir, "inner"), note = path.join(inner, "note.md");
+  let reads = 0;
+  const read = () => reuseWhileRootsUnchanged("test-outer", [dir], () => { reads += 1; try { return fs.readFileSync(note, "utf8"); } catch { return "none"; } });
+  const later = async (what: string) => {
+    put("content/outer/inner/note.md", `First ${what}`);
+    await shows(what, () => read() === `First ${what}`);
+    await pause(300);
+    read();
+    put("content/outer/inner/note.md", `Later ${what}`);
+    await shows(`${what}, a later change`, () => read() === `Later ${what}`);
+    await pause(100);
+    read();
+    const before = reads;
+    assert.deepEqual([read(), read(), reads], [`Later ${what}`, `Later ${what}`, before], `${what}: not read each time`);
+  };
+  await later("new");
+  fs.rmSync(inner, { recursive: true });
+  fs.writeFileSync(inner, "");
+  await shows("a file in its place", () => read() === "none");
+  fs.rmSync(inner);
+  await later("a folder again");
+  fs.rmSync(inner, { recursive: true });
+  await later("made again at once");
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    fs.chmodSync(inner, 0);
+    try {
+      await shows("shut", () => read() === "none");
+    } finally {
+      fs.chmodSync(inner, 0o755);
+    }
+    await shows("open again", () => read() !== "none");
+    await later("open again");
+  }
+  fs.rmSync(dir, { recursive: true });
+});
+
 test("a file that changes just after a scan began is read again", async () => {
   const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
   const dir = at("content/inbox"), note = path.join(dir, "2026-01-01-one.md");

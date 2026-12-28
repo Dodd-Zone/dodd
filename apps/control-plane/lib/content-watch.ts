@@ -18,11 +18,12 @@ import "server-only";
 //  - the dashboard's own writes call bumpContentGeneration() (through
 //    invalidateLinkCache), so a save-then-refresh never races the watcher;
 //  - MAX_AGE_MS bounds staleness if a watcher misses an event;
-//  - where a watcher cannot be started, nothing is reused at all.
+//  - where a watcher cannot be started, or a folder under it is shut, nothing is reused at all.
 
 import fs from "node:fs";
 import path from "node:path";
 import { makeLogger } from "./logger";
+import { watchFolder, type FolderWatcher } from "./watch-folder";
 
 const log = makeLogger("content-watch");
 const MAX_AGE_MS = 30_000;
@@ -30,7 +31,7 @@ const MAX_AGE_MS = 30_000;
 const CLOCK_LAG_MS = 20;
 
 type WatchGlobal = typeof globalThis & {
-  __doddContentWatch?: { lastChangeAt: number; everywhereAt: number; changedAt: Map<string, number>; roots: Map<string, fs.FSWatcher | null>; folders: Map<string, string> };
+  __doddContentWatch?: { lastChangeAt: number; everywhereAt: number; changedAt: Map<string, number>; roots: Map<string, FolderWatcher | null>; folders: Map<string, string> };
 };
 
 function state() {
@@ -69,7 +70,7 @@ export function closeContentWatchers(): void {
   s.lastChangeAt = s.everywhereAt = Date.now();
 }
 
-function onEvent(root: string, type: string, filename: string | Buffer | null) {
+function onEvent(root: string, type: string, filename: string | null) {
   const s = state();
   if (!fs.existsSync(root)) {
     const w = s.roots.get(root);
@@ -78,7 +79,7 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
     s.lastChangeAt = s.everywhereAt = Date.now();
     return;
   }
-  const file = filename ? path.join(root, String(filename)) : root;
+  const file = filename ? path.join(root, filename) : root;
   if (type === "rename" || !filename) {
     changed(file, Date.now());
     return;
@@ -122,14 +123,11 @@ function watching(roots: string[]): boolean {
         ok = false;
         continue;
       }
-      let w: fs.FSWatcher | null = null;
+      let w: FolderWatcher | null = null;
       s.folders.set(root, folderAt(root)); // before the watcher starts: a folder replaced in between is seen as another one
       try {
-        w = fs.watch(root, { recursive: true, persistent: false }, (type, filename) => onEvent(root, type, filename));
-        w.on("error", (e) => {
-          log.warn("watcher failed; scans are no longer reused", { root, error: (e as Error).message });
-          s.roots.set(root, null);
-        });
+        w = watchFolder(root, (type, filename) => onEvent(root, type, filename),
+          (e) => log.warn("not everything can be watched; scans of this root are not reused until it can", { root, error: e.message }));
       } catch (e) {
         log.warn("cannot watch; scans of this root are not reused", { root, error: (e as Error).message });
       }
@@ -137,7 +135,7 @@ function watching(roots: string[]): boolean {
       // Nobody watched it until now, so what was kept before says nothing about it.
       s.changedAt.set(root, Date.now());
     }
-    if (!s.roots.get(root)) ok = false;
+    if (!s.roots.get(root)?.complete()) ok = false;
   }
   return ok;
 }
