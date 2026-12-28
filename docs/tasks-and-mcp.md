@@ -150,6 +150,8 @@ choice, several, or free text. At most 20 rounds wait at a time.
 - When a question changed while you answered, nothing is sent, and the page names it.
 - A round can name one document that all of it is about, such as the plan, and each question one of its own. Both are Markdown files under `content/`.
 - `.dodd/decisions/R-<id>.json` is the round, `R-<id>.draft.json` your unsent text.
+- `dodd_brief` names each round that waits with how many answers were sent, never what you typed: the first few with their title, the others by id. When one can't be read, the number is "at least". `activity_list` and the Feed have its title and a number only.
+- In the numbers a round is one decision, once an answer was sent and nothing of it is open.
 
 ## Code work fields and PR drift
 

@@ -116,6 +116,11 @@ async function main() {
   const shelf = await loadRoundDocument("missions/x/costs.md"), beside = await loadRoundDocument("reports/costs.md");
   assert.ok(/Five a month/.test(String(shelf.html)) && shelf.inLibrary, JSON.stringify(shelf.error));
   assert.ok(/Ten a month/.test(String(beside.html)) && !beside.inLibrary, "one that the Library doesn't have is there, without a link to it");
+  for (const own of ["modules/x/README.md", "packs/x/README.md"]) {
+    at(`content/${own}`, "# Own\n\nKept here.");
+    const view = await loadRoundDocument(own);
+    assert.ok(/Kept here/.test(String(view.html)) && !view.inLibrary, `${own}: the Library would open Dodd's own`);
+  }
   assert.match(String((await loadRoundDocument("docs/setup.md")).html), /Written by the owner/, "never Dodd's own docs of the same name");
   for (const none of ["CLAUDE.md", "README.md", "docs/architecture.md", "missions/x", "missions/none.md", "missions/../reports/costs.md", "../outside/secret.md", "reports/costs.txt", ""]) assert.equal((await loadRoundDocument(none)).missing, true, none);
   const codeRoot = path.resolve(import.meta.dirname, "..", "..", "..");

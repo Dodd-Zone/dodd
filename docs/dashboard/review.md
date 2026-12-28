@@ -43,6 +43,7 @@ A round is one row, "3 of 8 answered". It opens `/review/round/<id>`.
 - You can change a sent answer until the agent has read it.
 - Dodd can't wake an agent. **Copy a line for the agent** gives you a sentence to paste into its session.
 - **Dismiss this round** closes what is open. What you sent stays.
+- **In the history** a round is one row from its first sent answer on, "4 of 8 answered, 4 still open", or "Withdrawn" with the reason. The row goes when its only sent answer goes back into discussion.
 
 ### Knowledge updates
 

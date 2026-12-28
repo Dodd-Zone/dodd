@@ -15,6 +15,7 @@ What changed, newest first, and who did it. It only reads.
 A row is `{ id, at, type, title, detail, who, whoLabel, project, href, event, ref, change }`:
 
 - `event` is `task.created`, `decision.withdrawn` and so on; from other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started`, `release.installed`. A task that is closed or opened again is `task.closed` or `task.reopened`.
+- A round of questions that was asked, sent, replied to or withdrawn (`round.*`) has its title and a number, never an answer or a note.
 - `ref` is the record's id in its store. `change` is `{ from, to }` for a status and `{ fields }` for an edit. Both are `null` when it isn't known: a row says less rather than guess.
 - `title` is what the record is called now.
 - Runs of a job are folded: `ran 284 times`, `failed 41 of 120 times`. The `id` of such a row stays while it grows.
