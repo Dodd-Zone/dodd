@@ -71,14 +71,17 @@ const collapse = (line) => line
 /** The first line, and the second one behind a heading. */
 function firstLine(text) {
   const lines = [];
+  let coloured = false;
   for (const m of text.matchAll(/\S[^\n]*/g)) {
-    const line = lineHead(m[0]).replace(COLOUR, "").trim();
+    const head = lineHead(m[0]).trim();
+    const line = head.replace(COLOUR, "").trim();
     if (line && lines.push(line) === 2) break;
+    if (line) coloured = line !== head;
   }
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
-  // the line after such a heading says what failed.
-  const heading = /^exit code \d+$/i.test(lines[0] ?? "") || /:$/.test(lines[0] ?? "");
-  return collapse(mask(heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
+  // the line after such a heading says what failed. One in colours counts only as a single word, "Error:": below a sentence can stand a value.
+  const heading = /^exit code \d+$/i.test(lines[0] ?? "") || (coloured ? /^\S+:$/ : /:$/).test(lines[0] ?? "");
+  return collapse(mask(heading && lines[1] && !asksSecret(lines[0]) ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
 }
 
 /** The line at { start, end }, behind the exit code when the text begins with one. */
@@ -102,6 +105,8 @@ const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)?s?\b|pwd|\b(?:p
 // The title of a failed test in vitest and jest, and "all 12 checks pass": they end in such a word and ask for nothing. A title
 // counts only as a sentence of three words or more: "● login › Password" and "› Enter your password" can be a prompt.
 const ASKS_NOTHING = /^\s*(?:(?:FAIL\s{1,4}\S{1,200}\.[cm]?[jt]sx? > (?:[^\n]{1,200} > )?|● [^\n]{1,200} › )(?!(?:please|enter|type|paste|give|set|choose|repeat|confirm|your|the|new|old|current)\b)\w[\w'-]*(?: [\w'"`()-]+){2,}|(?:all )?\d{1,9}(?: tests?| checks?)? pass|(?:all )?(?:the )?(?:tests|checks) pass)$/i;
+/** Whether a heading names a secret, so that the line below it can be the value. A long path in it must not hide the name. */
+const asksSecret = (heading) => ASKS_SECRET.test(heading) || ASKS_SECRET.test(heading.replace(/[\\/][^\s"'`]+/g, "/:"));
 /** What can stand between "password:" and its value: a remark in brackets, a line under a heading, an opening bracket. */
 const BETWEEN = /(?:^|[\r\n])[ \t]*(?:\([^()\r\n]{0,60}\)|[-=_*~]{3,80}|[{[(])$/;
 /** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
@@ -111,10 +116,12 @@ function belowSecretName(text, start) {
   const above = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
   return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
 }
-/** A first line that is only a heading, such as "Error:": the message stands below it, and firstLine() takes both. */
-const isHeading = (text, { start, end }) => /:\s*$/.test(text.slice(Math.max(start, end - 40), end).replace(COLOUR, "")) && !/\S/.test(text.slice(Math.max(0, start - BEFORE_MAX), start).replace(COLOUR, "")) && start <= BEFORE_MAX;
-// Below a heading that names a secret ("Error: Incorrect API key provided:") can stand its value: the heading alone is the name.
-const nameOf = (text, line) => line && !(isHeading(text, line) && !belowSecretName(text, line.end)) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+/**
+ * A first line of one word, such as "Error:": the message stands below it, and firstLine() takes both. A sentence that ends in a
+ * colon says itself what failed, and the line below it can be a value ("Error: Incorrect API key provided:"): it stays alone.
+ */
+const isHeading = (text, { start, end }) => start <= BEFORE_MAX && !/\S/.test(text.slice(0, start).replace(COLOUR, "")) && /^\W{0,10}[\w.]{1,80}\s{0,5}:\s*$/.test(text.slice(start, Math.min(end, start + 200)).replace(COLOUR, ""));
+const nameOf = (text, line) => line && !isHeading(text, line) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
  * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with
