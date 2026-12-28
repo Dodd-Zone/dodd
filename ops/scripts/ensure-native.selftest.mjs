@@ -1,20 +1,26 @@
 // ensure-native must not write through pnpm's hard links: a repair in one
 // checkout may not change the binary the store and other checkouts share.
+// And it takes only a file that lib/native-sums.mjs names: the real prebuild-install, with a server here as the maker's.
 //   node ops/scripts/ensure-native.selftest.mjs
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import http from "node:http";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
-import { sha256File } from "./lib/release-artifact.mjs";
+import { NATIVE_SUMS } from "./lib/native-sums.mjs";
+import { PLATFORMS, describeFile, sha256File, scanTree, writeTarGz } from "./lib/release-artifact.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-native-"));
 let passed = 0;
-const check = (name, run) => {
-  run();
+let maker;
+const check = async (name, run) => {
+  await run();
   passed++;
   console.log(`ok ${passed}: ${name}`);
 };
@@ -31,14 +37,14 @@ function fixture(tag) {
 }
 
 try {
-  check("the fixture really shares one file (writing through the link changes the store)", () => {
+  await check("the fixture really shares one file (writing through the link changes the store)", () => {
     const { store, local } = fixture("control");
     assert.equal(fs.statSync(local).nlink, 2);
     fs.writeFileSync(local, "abi-B");
     assert.equal(fs.readFileSync(store, "utf8"), "abi-B");
   });
 
-  check("a repair after detaching leaves the store copy unchanged", () => {
+  await check("a repair after detaching leaves the store copy unchanged", () => {
     const { store, release, local } = fixture("repair");
     const d = detachSharedFiles(release);
     assert.equal(d.moved.length, 1);
@@ -53,7 +59,7 @@ try {
     assert.deepEqual(fs.readdirSync(release), ["better_sqlite3.node"]);
   });
 
-  check("a failed repair puts the shared link back", () => {
+  await check("a failed repair puts the shared link back", () => {
     const { store, release, local } = fixture("failed");
     const d = detachSharedFiles(release);
     d.restore();
@@ -62,7 +68,7 @@ try {
     assert.deepEqual(fs.readdirSync(release), ["better_sqlite3.node"]);
   });
 
-  check("a file with one link is left in place", () => {
+  await check("a file with one link is left in place", () => {
     const release = path.join(root, "single", "build", "Release");
     fs.mkdirSync(release, { recursive: true });
     fs.writeFileSync(path.join(release, "better_sqlite3.node"), "own");
@@ -71,7 +77,7 @@ try {
     assert.equal(fs.readFileSync(path.join(release, "better_sqlite3.node"), "utf8"), "own");
   });
 
-  check("leftover aside copies from an earlier run are swept", () => {
+  await check("leftover aside copies from an earlier run are swept", () => {
     const { release } = fixture("sweep");
     const stale = path.join(release, "better_sqlite3.node.shared-1-1");
     fs.writeFileSync(stale, "old");
@@ -79,23 +85,94 @@ try {
     assert.equal(fs.existsSync(stale), false);
   });
 
-  check("run by hand in an installed release, a second repair is recorded in the receipt too", () => {
-    const core = path.join(root, "installed");
+  // An installed core whose better-sqlite3 loads only the words "new", with its receipt and the maker's file on a server here.
+  const native = "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
+  const source = fileURLToPath(new URL("../..", import.meta.url));
+  const real = path.dirname(createRequire(fs.realpathSync(path.join(source, "packages/run-state/node_modules/better-sqlite3/package.json"))).resolve("prebuild-install/bin.js"));
+  const abi = process.versions.modules;
+  const asked = [];
+  let served;
+  maker = http.createServer((req, res) => { asked.push(req.url); res.writeHead(served ? 200 : 404).end(served); });
+  maker.listen(0, "127.0.0.1");
+  await once(maker, "listening");
+  async function installed(tag, { words = "new", known = true } = {}) {
+    const core = path.join(root, tag);
     const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(core, rel)), { recursive: true }); fs.writeFileSync(path.join(core, rel), text); };
-    const native = "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
-    const source = fileURLToPath(new URL("../..", import.meta.url));
     for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", "packages/core-lib/src/mcp-bridge-env.mjs"]) put(rel, fs.readFileSync(path.join(source, rel)));
     put("packages/run-state/package.json", "{}");
-    put("node_modules/better-sqlite3/package.json", '{"main":"index.js"}');
-    put("node_modules/better-sqlite3/index.js", 'if (require("fs").readFileSync(__dirname + "/build/Release/better_sqlite3.node", "utf8") !== "new") throw new Error("ABI"); module.exports = class { close() {} };');
-    put("node_modules/prebuild-install/bin.js", 'require("fs").writeFileSync("build/Release/better_sqlite3.node", "new");');
+    put("node_modules/better-sqlite3/package.json", '{"name":"better-sqlite3","version":"9.9.9","main":"index.js"}');
+    // It also notes each load, so that a test can see that a refused file was never one of them.
+    put("node_modules/better-sqlite3/index.js", 'const fs = require("fs"); const is = fs.readFileSync(__dirname + "/build/Release/better_sqlite3.node", "utf8"); fs.appendFileSync(__dirname + "/loads.txt", is + "\\n"); if (is !== "new") throw new Error("ABI"); module.exports = class { close() {} };');
+    fs.symlinkSync(real, path.join(core, "node_modules/prebuild-install"), "junction");
     put(native, "first repair");
     put(".dodd-release-receipt.json", JSON.stringify({ repaired: { [native]: sha256File(path.join(core, native)) } }));
-    assert.equal(spawnSync(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")]).status, 0);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(core, ".dodd-release-receipt.json"), "utf8")).repaired[native], sha256File(path.join(core, native)));
+    put("made/build/Release/better_sqlite3.node", words);
+    const tar = path.join(core, "made.tar.gz");
+    await writeTarGz(path.join(core, "made"), scanTree(path.join(core, "made")).files.map((e) => describeFile(e)), tar, { mtime: 0 });
+    served = fs.readFileSync(tar);
+    const libc = process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime ? "musl" : "";
+    const file = `better-sqlite3-v9.9.9-node-v${abi}-${process.platform}${libc}-${process.arch}.tar.gz`;
+    put("ops/scripts/lib/native-sums.mjs", `export const NATIVE_SUMS = ${JSON.stringify({ [known ? file : "another.tar.gz"]: sha256File(tar) })};`);
+    asked.length = 0;
+    const run = async () => {
+      const child = spawn(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")], { windowsHide: true, env: { ...process.env, npm_config_cache: path.join(core, "cache"), npm_config_better_sqlite3_binary_host: `http://127.0.0.1:${maker.address().port}` } });
+      let said = "";
+      for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said += d; });
+      const [status] = await once(child, "close");
+      return { status, said };
+    };
+    return { core, run, file, now: () => fs.readFileSync(path.join(core, native), "utf8"), loads: () => fs.readFileSync(path.join(core, "node_modules/better-sqlite3/loads.txt"), "utf8"), receipt: () => JSON.parse(fs.readFileSync(path.join(core, ".dodd-release-receipt.json"), "utf8")).repaired[native] };
+  }
+
+  await check("the known file is fetched and put in, and a second repair by hand is recorded in the receipt too", async () => {
+    const it = await installed("installed");
+    const { status, said } = await it.run();
+    assert.equal(status, 0, said);
+    assert.deepEqual([it.now(), asked], ["new", [`/v9.9.9/${it.file}`]]);
+    assert.equal(it.receipt(), sha256File(path.join(it.core, native)));
   });
 
-  check("a missing build directory is not an error", () => {
+  await check("a file with another sum is refused, is never loaded and isn't kept for the next run", async () => {
+    const it = await installed("exchanged");
+    const good = served;
+    await installed("exchanged-by", { words: "new, and more" });
+    const bad = served;
+    served = bad;
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /is not the file that this version of Dodd knows/);
+    assert.equal(it.now(), "first repair");
+    assert.doesNotMatch(it.loads(), /and more/);
+    served = good;
+    assert.equal((await it.run()).status, 0);
+    assert.equal(it.now(), "new");
+  });
+
+  await check("a Node without a checked file is told so, and nothing is asked", async () => {
+    const it = await installed("unknown", { known: false });
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /there is no checked file for Node .* Use Node 24 or 26\./);
+    assert.deepEqual([it.now(), asked], ["first repair", []]);
+  });
+
+  await check("without an answer the old file stays", async () => {
+    const it = await installed("away");
+    served = null;
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /could not be fetched/);
+    assert.equal(it.now(), "first repair");
+  });
+
+  await check("the sums are those of the version in pnpm-lock.yaml, for Node 24 and 26 on each system", () => {
+    const version = /^ {2}better-sqlite3@(\S+):$/m.exec(fs.readFileSync(path.join(source, "pnpm-lock.yaml"), "utf8"))[1];
+    for (const system of [...PLATFORMS, "win32-arm64", "linux-arm64", "linuxmusl-x64"]) for (const node of [137, 147]) assert.match(NATIVE_SUMS[`better-sqlite3-v${version}-node-v${node}-${system}.tar.gz`] ?? "", /^[0-9a-f]{64}$/, `lib/native-sums.mjs: ${version}, ABI ${node}, ${system}`);
+    const { onlyBuiltDependencies = [], ignoredBuiltDependencies } = JSON.parse(fs.readFileSync(path.join(source, "package.json"), "utf8")).pnpm;
+    assert.ok(!onlyBuiltDependencies.includes("better-sqlite3") && ignoredBuiltDependencies.includes("better-sqlite3"), "its own install script would fetch the file unchecked");
+  });
+
+  await check("a missing build directory is not an error", () => {
     const d = detachSharedFiles(path.join(root, "absent", "build", "Release"));
     assert.equal(d.moved.length, 0);
     d.restore();
@@ -103,5 +180,6 @@ try {
 
   console.log(`ensure-native selftest: ${passed} passed`);
 } finally {
+  maker?.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

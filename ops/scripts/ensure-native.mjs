@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 // Make sure better-sqlite3 (run-state's SQLite) has its native binary.
 //
-// pnpm runs the package's install script (prebuild-install, which downloads a
-// prebuilt binary) only when install scripts are allowed. With
-// `ignore-scripts=true` in an .npmrc, common on managed machines, the package
-// installs without its binary and every job, the scheduler and the System page fail
-// with "Could not locate the bindings file". `pnpm rebuild` does not help
-// there either. This runs the same prebuild-install directly.
+// The binary comes from the maker's release on GitHub, which can be changed at any time. So the package's
+// own install script is switched off (package.json, ignoredBuiltDependencies), and this script fetches the file with
+// the same prebuild-install: into an empty folder, and it goes into the package only when its SHA-256 is the one
+// in lib/native-sums.mjs. Nothing loads it before.
 //
 //   node ops/scripts/ensure-native.mjs     (start.bat runs it after pnpm install)
 //
@@ -14,16 +12,21 @@
 
 import { createRequire } from "node:module";
 import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
 import { ensureNativeRecorded } from "./lib/native-repair.mjs";
+import { NATIVE_SUMS } from "./lib/native-sums.mjs";
+import { sha256File } from "./lib/release-artifact.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), "..", "..");
 const fromRunState = createRequire(path.join(root, "packages", "run-state", "package.json"));
 const childEnv = withoutMcpBridgeCredentials(process.env);
+const BINARY = "better_sqlite3.node";
 
 function loads() {
   try {
@@ -36,6 +39,34 @@ function loads() {
 }
 
 if (process.argv[2] === "--probe") process.exit(loads() ? 0 : 1);
+if (process.argv[2] === "--fetch") {
+  try {
+    await fetchChecked(process.argv[3], process.argv[4]);
+    process.exit(0);
+  } catch (e) {
+    console.error(`[ensure-native] ${e.message}`);
+    process.exit(1);
+  }
+}
+
+/** The file for this system and this Node into the empty folder `into`, unpacked. Throws when it isn't the known one. */
+async function fetchChecked(pkgDir, into) {
+  const fromPkg = createRequire(path.join(pkgDir, "package.json"));
+  const part = (name) => createRequire(fromPkg.resolve("prebuild-install/bin.js"))(`./${name}`);
+  const pkg = fromPkg("./package.json");
+  const util = part("util");
+  const opts = { ...part("rc")(pkg), pkg, abi: process.versions.modules, path: into, nolocal: true };
+  const url = util.getDownloadUrl(opts);
+  const name = path.posix.basename(new URL(url).pathname);
+  const sum = Object.hasOwn(NATIVE_SUMS, name) ? NATIVE_SUMS[name] : null;
+  if (!sum) throw new Error(`there is no checked file for Node ${process.versions.node} on this system (${name}). Use Node 24 or 26.`);
+  // Another runtime than "node", or prebuild-install loads the file as soon as it is unpacked.
+  await new Promise((done, failed) => part("download")(url, { ...opts, runtime: "not loaded here" }, (e) => (e ? failed(new Error(`${name} could not be fetched: ${e.message}`)) : done())));
+  const kept = util.cachedPrebuild(url);
+  if (sha256File(kept) === sum) return;
+  fs.rmSync(kept, { force: true }); // the next run asks again
+  throw new Error(`${name} is not the file that this version of Dodd knows (SHA-256). It was not used.`);
+}
 
 function probe() {
   // Trying to load an addon from a different Node ABI can hold the DLL open
@@ -63,9 +94,17 @@ function repair() {
   }
 
   console.log("[ensure-native] better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.");
+  const into = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-native-"));
+  try {
+    execFileSync(process.execPath, [script, "--fetch", pkgDir, into], { cwd: pkgDir, stdio: "inherit", env: childEnv });
+  } catch {
+    fs.rmSync(into, { recursive: true, force: true });
+    return failed();
+  }
   // pnpm hard-links the binary into every checkout; detach this one first so the
-  // download writes a new file instead of replacing the store copy for all of them.
-  const detached = detachSharedFiles(path.join(pkgDir, "build", "Release"));
+  // copy is a new file instead of replacing the store copy for all of them.
+  const release = path.join(pkgDir, "build", "Release");
+  const detached = detachSharedFiles(release);
   if (detached.moved.length) {
     console.log(`[ensure-native] detached ${detached.moved.length} file(s) shared with other checkouts.`);
   }
@@ -73,11 +112,12 @@ function repair() {
     console.error(`[ensure-native] could not detach ${f.file} (${f.error}); the repair may fail or affect other checkouts.`);
   }
   try {
-    const bin = createRequire(path.join(pkgDir, "package.json")).resolve("prebuild-install/bin.js");
-    execFileSync(process.execPath, [bin], { cwd: pkgDir, stdio: "inherit", env: childEnv });
+    fs.mkdirSync(release, { recursive: true });
+    fs.copyFileSync(path.join(into, "build", "Release", BINARY), path.join(release, BINARY));
   } catch (e) {
-    console.error(`[ensure-native] prebuild-install failed: ${e.message}`);
+    console.error(`[ensure-native] ${BINARY} could not be put into ${release}: ${e.message}`);
   }
+  fs.rmSync(into, { recursive: true, force: true });
 
   if (probe()) {
     detached.done();
@@ -85,10 +125,14 @@ function repair() {
     return 0;
   }
   detached.restore();
-  console.error(
-    "[ensure-native] better-sqlite3 still does not load. Build it from source in\n" +
-      `  ${pkgDir}\n` +
-      "with `npx node-gyp rebuild --release` (needs the C++ build tools), or allow install scripts and run pnpm install again.",
-  );
-  return 1;
+  return failed();
+
+  function failed() {
+    console.error(
+      "[ensure-native] better-sqlite3 still does not load. You can build it from source in\n" +
+        `  ${pkgDir}\n` +
+        "with `npx node-gyp rebuild --release` (needs the C++ build tools).",
+    );
+    return 1;
+  }
 }
