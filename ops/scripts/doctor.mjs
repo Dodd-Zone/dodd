@@ -594,7 +594,11 @@ section = 'Claude Code';
   if (cfg?.jobs?.['council-queue-reporter']?.enabled === true && !(localPlugins?.[devId] ?? wsPlugins?.[devId] ?? us?.enabledPlugins?.[devId]))
     info('dodd-maintainer plugin', `not enabled for this workspace, which runs council-queue-reporter: the skills ship, branch-protection-audit and gha-quoting-audit are in it (in the workspace: claude plugin install ${devId} --scope project)`);
   // Claude Code reads skills, agents and the hook list from its cached copy: a core upgrade changes those only after
-  // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs).
+  // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs). From a marketplace that is a local
+  // folder it reads the plugin in place, and the copy is only a record (code.claude.com/docs/en/plugins/loading.md,
+  // "In-place and copied plugins"). Which version began that is not documented: `claude plugin list` shows it.
+  const market = readJson(path.join(CLAUDE_DIR, 'plugins', 'known_marketplaces.json'))?.dodd?.source;
+  const inPlace = market?.source === 'directory' && typeof market.path === 'string' && [CORE, CORE_PATH].some((dir) => sameReal(market.path, dir));
   for (const entry of scoped) {
     if (typeof entry.installPath !== 'string' || !path.isAbsolute(entry.installPath)
       || readJson(path.join(entry.installPath, '.claude-plugin', 'plugin.json'))?.name !== 'dodd') continue;
@@ -603,8 +607,11 @@ section = 'Claude Code';
     if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
     // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
     const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
-    const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
-    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
+    // In another folder the command can update another project's entry instead, and still says that it worked.
+    const folder = entry.scope === 'user' ? '' : `, run from this project's folder (${entry.projectPath})`;
+    const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}${folder}`;
+    if (inPlace && cmp.state !== 'current') devInfo('dodd plugin version', `${where}: the recorded copy (${cmp.installed}) differs from this core's plugin (${cmp.core}), but Claude Code reads the plugin from this core's folder: start a new session or /reload-plugins. Only if claude plugin list shows no "Read from" line for dodd@dodd (an older Claude Code): ${update}, then restart the session`);
+    else if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
   }
