@@ -319,6 +319,13 @@ try {
     left(there, 120);
     fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (String(from) === lock) throw Object.assign(new Error("no"), { code: "EACCES" }); return rename(from, to); }) as typeof rename;
     try { saves("Old folder of another user."); } finally { fs.renameSync = rename; }
+    // ...but not one that another save has made since, while the move was tried.
+    left(there, 120);
+    const newer = JSON.stringify({ pid: process.ppid, at: place(), token: "newer" });
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (String(from) === lock) { fs.writeFileSync(lock, newer); throw Object.assign(new Error("no"), { code: "EACCES" }); } return rename(from, to); }) as typeof rename;
+    try { refused(); } finally { fs.renameSync = rename; }
+    assert.equal(fs.readFileSync(lock, "utf8"), newer);
+    fs.rmSync(lock);
     // Nothing stays behind: no lock, no unfinished file, no file for each save.
     assert.deepEqual([fs.readdirSync(path.dirname(saved)), fs.readdirSync(path.dirname(lock)).filter((n) => n !== "old")], [["notes.json"], []]);
     const olds = () => { try { return fs.readdirSync(path.join(path.dirname(lock), "old")).length; } catch { return 0; } }, count = olds();

@@ -145,6 +145,8 @@ export function takeLock(file, record, { isStale = () => false, now = () => time
         if (e?.code === 'ENOENT') continue;
         if (e?.code !== 'EACCES' && e?.code !== 'EPERM') throw e;
         // old/ can belong to another user (a container's root): the lock goes without a trace, or it would block for good.
+        // The tries above took a moment: a lock that is another one by now stays.
+        if (!same(readLock(file), holder)) continue;
         retrying(() => fs.rmSync(file, { force: true }));
       }
       if (create(file, record)) return { ok: true, record, previous: holder };
