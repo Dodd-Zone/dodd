@@ -22,6 +22,7 @@
 // its exact time back where the copy from its backup keeps it (Windows), since the intakes
 // compare mtimes exactly.
 import { writeFileAtomic } from '../../../packages/core-lib/src/fs-atomic.mjs';
+import { NotUtf8Error, readToWrite } from '../../../packages/core-lib/src/read-to-write.mjs';
 import { trimTrailingSlashes } from '../../../packages/core-lib/src/trim-text.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -260,6 +261,10 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     const inside = path.relative(content, at);
     return inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside) && fs.existsSync(at);
   };
+  // A file that is written back has to be UTF-8, or letters are lost. One that only moves may be anything.
+  const canWrite = (rel) => {
+    try { readToWrite(path.join(content, ...rel.split('/')), `content/${rel}`); } catch (e) { if (!(e instanceof NotUtf8Error)) throw e; errors.push(e.message); }
+  };
   const files = [];
   const steps = new Map();
   for (const oldRel of walk(content, '', [])) {
@@ -272,7 +277,9 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     if (oldRel !== newRel && oldRel.endsWith('.md')) {
       for (const s of text.matchAll(STEP_RE)) steps.set(stepKey(oldRel, s[1]), stepKey(newRel, s[1]));
     }
-    if (n) files.push({ oldRel, newRel, n, text: next });
+    if (!n) continue;
+    canWrite(oldRel);
+    files.push({ oldRel, newRel, n, text: next });
   }
   // Tasks made from a moved file's open step point at it by key.
   for (const f of walk(path.join(content, 'tasks'), 'tasks', [])) {
@@ -283,7 +290,10 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     if (entry) {
       entry.text = next;
       entry.n++;
-    } else files.push({ oldRel: f, newRel: f, n: 1, text: next });
+    } else {
+      canWrite(f);
+      files.push({ oldRel: f, newRel: f, n: 1, text: next });
+    }
   }
   const state = [];
   const stateDir = stateDirOf(ws);

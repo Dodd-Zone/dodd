@@ -16,6 +16,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { stateDirOf } from "./activity.ts";
 import { InboxNoteNotFoundError, archiveLocked, archivedIdFor, findTriaged, readNote, whyNotMoved } from "./inbox.ts";
 import { TaskValidationError, type Task } from "./schema.ts";
@@ -98,6 +99,8 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
     }
     return { fields, body: input.body ?? "" };
   });
+  // Before the first task: a note that is not UTF-8 can't leave the Inbox, and saved as UTF-8 it can count as another one.
+  const raw = inputs.length ? readToWrite(join(contentDir, ...noteId.split("/")), `content/${noteId}`) : undefined;
   const note = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
   const unfinished = readUnfinished(contentDir);
   const made = inputs.length ? (unfinished[note] ?? []).flatMap((id) => store.get(id) ?? []) : [];
@@ -115,7 +118,7 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
       to: archivedAs,
       became: tasks.map((t) => t.id),
       reason: tasks.length ? undefined : reason ?? "no task",
-    });
+    }, raw);
   } catch (e) {
     if (!tasks.length) throw e;
     result.warning = `${whyNotMoved(e)} ${known ? "Process it again to finish: no second task is made." : "Archive or delete it there: processing it again would make a second task."}`;

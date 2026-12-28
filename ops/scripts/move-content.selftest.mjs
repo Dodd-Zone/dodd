@@ -84,6 +84,23 @@ try {
     check('backslash and absolute forms of a content path are rewritten', w.text === 'C:\\Lab\\dodd\\content\\projects\\work\\a\\README.md and content/projects/work/a/x', w.text);
   }
 
+  // ---- a file that isn't UTF-8 would lose letters when it is written back
+  {
+    const ws = workspace('not-utf8');
+    const from = 'missions/2026-01-01-dodd-tasks';
+    const args = ['--ws', ws, '--move', `${from}=projects/tasks`, '--apply', '--allow-running'];
+    const pointing = path.join(ws, 'content', 'vault', 'old.md');
+    const inside = Buffer.from('The caf\xe9, no link\n', 'latin1');
+    put(path.join(ws, 'content', ...from.split('/'), 'old.md'), inside);
+    put(pointing, Buffer.from(`Caf\xe9: ${from}/README.md\n`, 'latin1'));
+    const before = snapshot(ws);
+    const refused = script(args);
+    check('a file that names the folder and is not UTF-8 stops the move before it changes anything, and is named', refused.status !== 0 && refused.out.includes("content/vault/old.md isn't saved as UTF-8") && !refused.out.includes(ws + path.sep + 'content') && !differences(before, snapshot(ws)).length, refused.out + differences(before, snapshot(ws)).join('\n'));
+    put(pointing, `Café: ${from}/README.md\n`);
+    const moved = script(args);
+    check('saved as UTF-8 it follows the move; one that only moves keeps every byte', moved.status === 0 && read(pointing) === 'Café: projects/tasks/README.md\n' && fs.readFileSync(path.join(ws, 'content', 'projects', 'tasks', 'old.md')).equals(inside), moved.out);
+  }
+
   // ---- what a move must not change, and what it keeps as it was written
   {
     const moves = [{ from: 'missions/m', to: 'archive/x/m' }];

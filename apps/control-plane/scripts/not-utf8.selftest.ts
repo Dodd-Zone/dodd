@@ -44,6 +44,11 @@ const cases: Record<string, Case> = {
     file: "content/inbox/order.md", text: "---\ntitle: Order\n---\nThe café in Zürich\n",
     change: async () => said(await (await import("../app/api/inbox/note/route")).PATCH(post({ id: "inbox/order.md", title: "Another title" }, "PATCH"))),
   },
+  "turn a note into a task": {
+    file: "content/inbox/order.md", text: "---\ntitle: Order\n---\nThe café in Zürich\n",
+    change: async () => said(await (await import("../app/api/inbox/triage/route")).POST(post({ noteId: "inbox/order.md", tasks: [{ title: "Order coffee" }] }))),
+    after: () => assert.deepEqual(fs.existsSync(at("content/tasks")) ? fs.readdirSync(at("content/tasks")).filter((name) => name.endsWith(".md")) : [], [], "no task, so another try makes no second one"),
+  },
   "take a note out of the archive": {
     file: "content/inbox/triaged/2026-12/order.md", text: "---\ntitle: Order\ntriaged_from: inbox/order.md\n---\nThe café in Zürich\n",
     change: async () => said(await (await import("../app/api/inbox/restore/route")).POST(post({ id: "inbox/triaged/2026-12/order.md" }))),
@@ -127,6 +132,48 @@ test("Claude Code's list of memories that isn't UTF-8 stays, when one of them be
   put("content/memory/coffee.md", "---\nname: coffee\n---\nThe café\n");
   assert.equal(markMemoryMoved(at("content/memory/coffee.md"), "coffee").indexLineRemoved, false);
   assert.ok(fs.readFileSync(at("content/memory/MEMORY.md")).equals(list));
+});
+
+const TASK = "---\nid: T-0001\ntitle: Order\nstatus: todo\nupdated: 2026-12-01T10:00:00.000Z\n---\n";
+const comment = (id: string, text: string) => `${JSON.stringify({ id, at: "2026-12-01T10:00:00.000Z", author: { kind: "me", name: "me" }, text })}\n`;
+for (const [encoding, encode] of Object.entries(ENCODINGS)) {
+  test(`a new comment beside older ones in ${encoding}: every byte of those stays`, async () => {
+    clean();
+    const { addComment, listComments } = await import("@dodd/tasks");
+    const { taskStore } = await import("../lib/data/tasks");
+    put("content/tasks/T-0001-order.md", TASK);
+    const bytes = encode(comment("C-1", "The café in Zürich"));
+    put("content/tasks/comments/T-0001.jsonl", bytes);
+    addComment(taskStore(), content, path.join(ws, ".dodd"), "T-0001", { text: "Ordered at the café", author: { kind: "me" } });
+    assert.ok(fs.readFileSync(at("content/tasks/comments/T-0001.jsonl")).subarray(0, bytes.length).equals(bytes));
+    assert.ok(listComments(content, "T-0001").some((c) => c.text === "Ordered at the café"), "and the new one can be read");
+  });
+}
+
+for (const [encoding, encode] of Object.entries(ENCODINGS)) test(`comments in ${encoding} that are joined when a task is deleted keep every byte`, async () => {
+  clean();
+  const { taskStore } = await import("../lib/data/tasks");
+  put("content/tasks/T-0001-order.md", TASK);
+  const [older, newer] = [encode(comment("C-1", "The café")), encode(comment("C-2", "Zürich"))];
+  put("content/.trash/tasks/comments/T-0001.jsonl", older);
+  put("content/tasks/comments/T-0001.jsonl", newer);
+  taskStore().trash("T-0001");
+  assert.ok(fs.readFileSync(at("content/.trash/tasks/comments/T-0001.jsonl")).equals(Buffer.concat([older, newer])));
+});
+
+test("the first new comment stays readable when an older UTF-16 file without a line end is joined to it", async () => {
+  clean();
+  const { listComments } = await import("@dodd/tasks");
+  const { taskStore } = await import("../lib/data/tasks");
+  put("content/tasks/T-0001-order.md", TASK);
+  const older = Buffer.from("\uFEFF" + comment("C-1", "The café").trimEnd(), "utf16le");
+  put("content/.trash/tasks/comments/T-0001.jsonl", older);
+  put("content/tasks/comments/T-0001.jsonl", comment("C-2", "Zürich"));
+  taskStore().trash("T-0001");
+  const joined = fs.readFileSync(at("content/.trash/tasks/comments/T-0001.jsonl"));
+  assert.ok(joined.subarray(0, older.length).equals(older));
+  put("content/tasks/comments/T-0001.jsonl", joined);
+  assert.deepEqual(listComments(content, "T-0001").map((c) => c.text), ["Zürich"]);
 });
 
 test("a note that isn't UTF-8 can still be deleted: it is only moved, with every byte", async () => {

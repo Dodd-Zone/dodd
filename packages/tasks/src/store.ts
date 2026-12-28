@@ -721,8 +721,13 @@ export function openTaskStore(opts: TaskStoreOptions) {
     try {
       if (!hasComments(from, id)) return;
       if (hasComments(to, id)) {
-        const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
-        writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
+        // latin1 gives every byte back as it was, also those of a file that isn't UTF-8.
+        const both = [there, comments].map((f) => readFileSync(f, "latin1"));
+        const lines = both.flatMap((text) => text.split("\n").filter(Boolean));
+        // UTF-16 has a zero byte beside each line end: taken apart and put together it would be broken.
+        const [older, newer] = both as [string, string];
+        const whole = `${older}${older.endsWith("\n") || newer.includes("\0") ? "" : "\n"}${newer}`;
+        writeFileAtomic(comments, whole.includes("\0") ? whole : `${[...new Set(lines)].join("\n")}\n`, "latin1");
         rmSync(there);
       }
       renameSync(comments, there);

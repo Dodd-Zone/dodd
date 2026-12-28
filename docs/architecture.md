@@ -121,7 +121,7 @@ was based on (`ifUpdated` for tasks, `ifMtime` for notes) and gets 409 when it i
 dashboard also sends what it saw (`ifValues`), and the MCP tools end `updated` with a mark of the properties and notes. Processing a note and renaming one touch several files; each file is
 safe, the whole is not.
 
-**A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work.
+**A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work. A task's new comment is only added to the older ones, whatever their encoding.
 The code for it is `packages/core-lib/src/read-to-write.mjs`.
 
 **The disk is the truth.** Memory holds only caches that can be built again. The content folders are watched; a cached result lives at most 30 seconds.
