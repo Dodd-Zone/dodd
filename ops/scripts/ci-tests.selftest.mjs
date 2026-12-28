@@ -93,6 +93,12 @@ for (const f of ['pnpm-lock.yaml', 'package.json', '.github/workflows/ci.yml', '
 check('a new code file that nothing uses: every test', chooses('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
 check('one unknown file among known ones: every test', chooses('apps/control-plane/app/tasks/page.tsx', 'ops/scripts/nobody-knows-this.ps1').skip.length === 0);
 check('a text that no test reads: no test', chooses('docs/shipping.md', 'packages/ui/README.md').everything === null, chooses('docs/shipping.md', 'packages/ui/README.md').everything);
+const texts = ['.env.example', 'CLAUDE.core.md', 'Codex.core.md', 'docs/assets/src/render.mjs', 'docs/assets/src/fonts/x.woff2', 'docs/licences.md'];
+const forTexts = affectedTests({ graph, tests, changed: texts, nearest: true });
+check('the texts of the core and the files in docs/ start only the tests near them', forTexts.everything === null && forTexts.run.length < tests.length / 4 && !forTexts.run.some((n) => n.startsWith('e2e/')), forTexts.everything ?? forTexts.run);
+check('each instruction text alone starts the self-test that builds AGENTS.md from it', ['CLAUDE.core.md', 'Codex.core.md'].every((f) => affectedTests({ graph, tests, changed: [f], nearest: true }).why['agy-sync.selftest.mjs']));
+check('they hide nothing: code beside them brings its tests', chooses(...texts, 'packages/ui/src/button/Button.tsx').why['e2e/20-ui-actions.spec.mjs'] !== undefined && chooses(...texts, 'pnpm-lock.yaml').skip.length === 0);
+check('only docs/ of the root and the one example count as text', ['apps/control-plane/docs/x.mjs', 'packages/tasks/.env.example', '.env', '.env.example.local'].every((f) => chooses(f).everything), ['apps/control-plane/docs/x.mjs', 'packages/tasks/.env.example', '.env', '.env.example.local'].filter((f) => !chooses(f).everything));
 const page = chooses('apps/control-plane/app/tasks/page.tsx');
 check('a page runs the specs that open it', ['e2e/30-tasks-list.spec.mjs', 'e2e/03-tasks-crud.spec.mjs', 'e2e/42-tasks-board.spec.mjs'].every((n) => page.why[n]), page.run);
 check('a page leaves out the specs of other pages and of the component library', ['e2e/12-inbound.spec.mjs', 'e2e/21-ui-status.spec.mjs'].every((n) => page.skip.includes(n)), page.run);
