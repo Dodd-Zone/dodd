@@ -48,7 +48,7 @@ What was checked, where, and what is still open.
 | `estimate`, `jira`, `waiting_on`, `source` | short texts; leaving the status `waiting` clears `waiting_on` |
 | `sessions`, `links`, `refs` | up to 500, 50 and 50; `refs` are paths on this PC |
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
-| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named (`presence_set` stores the `id` for a key, and refuses a key that no task or more than one carries), except in the `task` field of `session_log_write` and the roadmap tools: give the `id` there. |
+| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named (`presence_set` stores the `id` for a key, and refuses a key that no task or more than one carries), except in the `task` field of `session_log_write` and the roadmap tools: give the `id` there. (`dodd log write --task` takes both.) |
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
   wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
@@ -91,6 +91,7 @@ priorities:                       # highest first
 
 - `dodd task-get T-0042 --ws <workspace>` prints one task as JSON, without the dashboard. `--if-updated <revision>` fails with
   `stale` when it changed.
+- `dodd log write --file <summary.md>` saves a session log ([below](#without-the-mcp-server-dodd-log-write)).
 - `dodd setting-names <file>` prints the names in an env, compose, JSON, YAML or TOML file, never a value. Use it
   instead of reading a file with secrets.
 
@@ -188,6 +189,24 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
 - Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again. If the lock itself is
   damaged, the log is saved with a warning.
 - Nothing is committed. The answer names the folder for `commit-content.mjs --paths`.
+
+### Without the MCP server (`dodd log write`)
+
+```sh
+dodd log write --file <summary.md> [--task <id or key>] --ws <workspace>
+```
+
+The command runs the code of `session_log_write`: the same folder, the same refusals, the same lock. It works while Dodd runs and while it doesn't.
+
+- **The file** may lie anywhere. It must be UTF-8, and it stays as it is; the log is a copy.
+- **`--if-version <version>`** is the tool's `if_version`: the version you have read. Each save prints a new one, and a refusal prints the present one.
+  A checkpoint has none: each save replaces the last.
+- **The session** is `--session`, else `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, else the one session that the file's header names.
+- **The kind** is `--kind`, else what the file's name says (`handoff.md`, say), else `summary`. `--home`, `--slug` and `--date` are the tool's fields.
+- **`--task`** also takes a key such as `ATLAS-12`. A key that no task carries is refused. An id that doesn't exist is not: the log goes where it goes
+  without a task, as with the tool.
+- **Exit 0** only when the log was written; its path and version (a checkpoint has no version) are on stdout, as JSON. 1: it was refused, and stderr says why. 2: the command was typed
+  wrong, or there is no workspace. (`--help` and `--plan` write nothing and end with 0, as in every command.)
 
 ### Saving a structured next action
 

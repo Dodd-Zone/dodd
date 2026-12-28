@@ -90,7 +90,7 @@ export function mcpPortSentence(code, port = null) {
     "port-in-use": [`${at} is used by another program`, "stop that program or set DODD_MCP_PORT to a free port"],
     "other-workspace": [`${at} serves the MCP server of another workspace`, "set DODD_MCP_PORT to a free port"],
   }[code];
-  return `The MCP server does not run, so agents have no Dodd tools: ${why}; ${fix}, then start Dodd again with --restart.`;
+  return `The MCP server does not run, so agents have no Dodd tools: ${why}; ${fix}, then start Dodd again with --restart. A session log can be saved without it: dodd log write --help.`;
 }
 
 /**

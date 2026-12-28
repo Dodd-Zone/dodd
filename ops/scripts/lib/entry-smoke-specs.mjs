@@ -20,7 +20,7 @@ const json = (keys, exit = [0]) => ({ json: keys, exit });
 // dodd.mjs: one plan per registry action, so an action without a backend (or a backend that
 // moved) shows up as a missing script, not as a user's failed command.
 // The actions the documentation promises, pinned here: cases derived from the registry alone could not notice a row deleted from it.
-const PROMISED_ACTIONS = ['setup', 'start', 'stop', 'open', 'logs', 'status', 'update', 'upgrade', 'rollback', 'versions', 'release', 'publish', 'doctor', 'staging', 'wt', 'task-get', 'pack-grant', 'packs', 'sync', 'hook'];
+const PROMISED_ACTIONS = ['setup', 'start', 'stop', 'open', 'logs', 'log', 'status', 'update', 'upgrade', 'rollback', 'versions', 'release', 'publish', 'doctor', 'staging', 'wt', 'task-get', 'pack-grant', 'packs', 'sync', 'hook'];
 const planCases = [...new Set([...PROMISED_ACTIONS, ...Object.keys(actions.actions)])].map((action) => ({
   name: `${action} --plan`,
   args: (e) => [action, ...(action === 'sync' ? ['claude-code'] : action === 'hook' ? ['claude-code', 'session-start'] : []), '--plan', '--json', '--ws', e.ws],
@@ -186,6 +186,9 @@ export const ENTRY_SPECS = {
   },
   'ops/scripts/task-get.mjs': {
     cases: [{ name: 'a task', args: ['T-0001'], exit: [0, 1], env: (e) => ({ DODD_HOME: e.ws }) }],
+  },
+  'ops/scripts/log-write.mjs': {
+    cases: [{ name: 'a file that is not there', args: (e) => ['write', '--file', path.join(e.dir, 'no-such-log.md')], exit: [1], stderr: /There is no file/, env: (e) => ({ DODD_HOME: e.ws }) }],
   },
   'plugins/dodd/hooks/lessons-hook.mjs': {
     cases: ['session-start', 'prompt', 'tool', 'stop'].map((mode) => ({

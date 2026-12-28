@@ -582,6 +582,12 @@
       "profile": "shared"
     },
     {
+      "id": "action:log",
+      "kind": "action",
+      "source": "ops/scripts/log-write.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:logs",
       "kind": "action",
       "source": "ops/scripts/dodd.mjs",

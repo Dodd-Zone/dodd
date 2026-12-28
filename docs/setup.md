@@ -223,6 +223,7 @@ server to a repository's `.mcp.json`.
 - **A second install:** the entry is per user. A sync with `DODD_MCP_PORT=<n + 2>` moves every session to that install;
   a sync without it moves them back.
 - **Without the dashboard:** `claude-sync.mjs --only mcp --stdio --ws <workspace>` starts a server for each session.
+- **No connection** in a session: `dodd log write` still saves its log ([tasks-and-mcp.md](tasks-and-mcp.md#without-the-mcp-server-dodd-log-write)).
 - **A settings file that can't be read** is named and left as it is. Repair it and sync again.
 - The server refuses to start without `DODD_HOME`, without `<workspace>/content`, or on the core folder.
 

@@ -30,7 +30,8 @@ or execute an unspecified task.
   where a tool asks for one (`task_link_session`, `session_log_write`). If you have
   neither, say so and leave it out; never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
-  folder and works from any working folder). Before a `/compact` in a long
+  folder and works from any working folder). When the tools are missing, use
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.
@@ -54,7 +55,8 @@ or execute an unspecified task.
   installed). Pass it with `harness: "antigravity"` where a tool asks for one
   (`task_link_session`); never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
-  folder and works from any working folder). Before a `/compact` in a long
+  folder and works from any working folder). When the tools are missing, use
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.
