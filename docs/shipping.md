@@ -61,7 +61,16 @@ A change to Dodd's machinery says in its pull request which pairs it affects: Cl
 
 ### macOS CI
 
-A small macOS job runs for release pull requests, pushes to `main` and manual runs while the repository variable `MACOS_CI` is `1`. For one branch:
+The workflow `macos-flow` walks a user's whole way on a clean Mac, every Monday and by hand, with the newest release and with a build of the commit:
+
+```sh
+gh workflow run macos-flow.yml --repo Dodd-Zone/dodd --ref <branch> -f what=both      # or released, commit
+```
+
+Run it with `what=commit` on `stage` before a release. The summary of the run lists each check; logs and pictures are its artifacts, kept five days. What it does stands in
+`ops/scripts/install-flow.mjs`, which also takes `--only <check,...>`. It is no required check, and pull requests don't run it unless they change it: only five Macs run at a time.
+
+In `ci.yml`, a small macOS job runs for release pull requests, pushes to `main` and manual runs while the repository variable `MACOS_CI` is `1`. For one branch:
 
 ```sh
 gh workflow run ci.yml --repo Dodd-Zone/dodd --ref <branch> -f macos=true
