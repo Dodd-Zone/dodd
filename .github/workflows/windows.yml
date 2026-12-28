@@ -5,6 +5,8 @@ name: windows
 # of a built dashboard with every page. In the merge queue, so a pull request doesn't wait for it, and by hand.
 # For information only: `ci-summary` doesn't know it, and no rule asks for it. Not for a pull request into `main`:
 # there evidence.mjs counts every check on the commit, so a red one here would hold up the release.
+# A run by hand on the branch of a pull request can hold that one up for the same reason, while it runs and when it
+# is red: start it on a branch without one. Two parts at a time, so that `ci` keeps its places at GitHub's runners.
 on:
   merge_group:
   workflow_dispatch:
@@ -23,6 +25,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - part: install and update
