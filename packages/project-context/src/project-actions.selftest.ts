@@ -6,6 +6,7 @@
 //
 //   node --import tsx src/project-actions.selftest.ts
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import { syncBuiltinESMExports } from "node:module";
@@ -18,6 +19,7 @@ import { taskActionContext, taskGetAction, taskUpdateAction } from "@dodd/tasks/
 import { openTaskStore } from "@dodd/tasks";
 import { knowledgeProposeAction, projectDataSaveAction, projectFeedReadAction, projectTriggerAction, reviewLink, type ProjectActionContext } from "./actions.ts";
 import { refreshFeed } from "./project-feeds.ts";
+import { readProjectFile } from "./project-files.ts";
 import type { ToolInputSchema } from "@dodd/core-lib/pack-tools";
 import { createProjectContextService } from "./index.ts";
 import { place } from "./update-lock.ts";
@@ -231,17 +233,91 @@ try {
       syncBuiltinESMExports();
       try { return run(); } finally { fs.openSync = open; syncBuiltinESMExports(); }
     };
-    // The lock names its place while the save writes, and one of a process that runs here stays, however old it is.
+    // The lock names its place while the save writes. One of a process that runs here stays while it is new.
     let held = "";
     during(() => { held = fs.readFileSync(lock, "utf8"); }, () => save.invoke({ name: "notes", value: { text: "Second." } }));
     assert.deepEqual([JSON.parse(held).pid, JSON.parse(held).at], [process.pid, place()]);
-    fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, at: place() }));
-    fs.utimesSync(lock, old, old);
-    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
-    // 50 seconds are not enough for one of another system.
-    fs.writeFileSync(lock, JSON.stringify({ pid: gone, at: "another-system this-pc" }));
-    fs.utimesSync(lock, new Date(Date.now() - 50_000), new Date(Date.now() - 50_000));
-    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
+    if (process.platform === "linux") assert.equal(JSON.parse(held).boot, fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim());
+    const left = (holder: object | string, secondsAgo: number) => { fs.writeFileSync(lock, typeof holder === "string" ? holder : JSON.stringify(holder)); const at = new Date(Date.now() - secondsAgo * 1000); fs.utimesSync(lock, at, at); };
+    const saves = (text: string) => { save.invoke({ name: "notes", value: { text } }); assert.equal(JSON.parse(fs.readFileSync(saved, "utf8")).text, text); };
+    const refused = () => { const before = fs.readFileSync(saved, "utf8"); assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale")); assert.equal(fs.readFileSync(saved, "utf8"), before); };
+    const there = { pid: gone, at: "another-system this-pc" };
+    left({ pid: process.ppid, at: place() }, 50);
+    refused();
+    // 50 seconds are not enough for one of another system either.
+    left(there, 50);
+    refused();
+    // A process number that runs here can be another program's by now, and a container that starts again gives its program the same one.
+    for (const pid of [process.ppid, process.pid]) { left({ pid, at: place() }, 120); saves(`Number ${pid === process.pid ? "of its own" : "used again"}.`); }
+    // The clock was set back since: a lock, one without a text and a takeover guard that are dated ahead don't block for good.
+    left(there, -10_800);
+    saves("Dated ahead.");
+    left("", -10_800);
+    saves("Empty and dated ahead.");
+    left({ pid: gone, at: place() }, 0);
+    fs.writeFileSync(`${lock}.takeover`, "1\n");
+    fs.utimesSync(`${lock}.takeover`, new Date(Date.now() + 10_800_000), new Date(Date.now() + 10_800_000));
+    saves("Guard dated ahead.");
+    // This system's clock is wrong: a new lock of another system is still new, and an old one old.
+    const now = Date.now;
+    for (const [off, age] of [[120_000, 0], [-10_800_000, 120]]) {
+      left(there, age);
+      Date.now = () => now() + off;
+      try { if (age) saves("Own clock behind."); else refused(); } finally { Date.now = now; }
+    }
+    // Nor is a takeover guard that another process has just made taken for an old one: the save waits until it is gone.
+    const wait = Atomics.wait, guard = `${lock}.takeover`;
+    for (const off of [120_000, -120_000]) {
+      left({ pid: gone, at: place() }, 0);
+      fs.writeFileSync(guard, "1\n");
+      let waited = false;
+      Atomics.wait = (() => { waited ||= fs.existsSync(guard); fs.rmSync(guard, { force: true }); return "timed-out"; }) as typeof wait;
+      Date.now = () => now() + off;
+      try { saves(`Guard, ${off}.`); } finally { Date.now = now; Atomics.wait = wait; }
+      assert(waited);
+    }
+    // Another machine with the same name and place is told apart by its start.
+    if (process.platform === "linux") { left({ pid: gone, at: place(), boot: "another-start" }, 0); refused(); }
+    fs.rmSync(lock, { force: true });
+    // Paused for so long that another save took the lock, before its temporary file is made or right before the rename: it is told, and the other's file and lock stay.
+    const theirs = JSON.stringify({ pid: process.ppid, at: place(), token: "theirs" });
+    const beforeText = fs.readFileSync(saved, "utf8");
+    assert.throws(() => during(() => fs.writeFileSync(lock, theirs), () => save.invoke({ name: "notes", value: { text: "Too late." } })), code("stale"));
+    assert.deepEqual([fs.readFileSync(saved, "utf8"), fs.readFileSync(lock, "utf8")], [beforeText, theirs]);
+    fs.rmSync(lock);
+    const rename = fs.renameSync;
+    let paused = true;
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+      if (paused && /notes\.json\..*\.tmp$/.test(String(from))) { paused = false; const at = new Date(Date.now() - 120_000); fs.utimesSync(lock, at, at); saves("The later one."); }
+      return rename(from, to);
+    }) as typeof rename;
+    syncBuiltinESMExports();
+    try { assert.throws(() => save.invoke({ name: "notes", value: { text: "Too late." } }), code("stale")); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    assert.equal(JSON.parse(fs.readFileSync(saved, "utf8")).text, "The later one.");
+    // The paused one goes on so late that it drops the unfinished file of the one that has the lock now: that one is told to save again, not that it has no right.
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (/notes\.json\..*\.tmp$/.test(String(from))) fs.rmSync(from); return rename(from, to); }) as typeof rename;
+    syncBuiltinESMExports();
+    try { refused(); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    // A file that is replaced right after it was opened (another save) is read as it was, not refused. Windows doesn't replace a file that is open.
+    const fstat = fs.fstatSync, was = fs.readFileSync(saved, "utf8");
+    if (process.platform !== "win32") fs.fstatSync = ((fd: number) => { fs.writeFileSync(`${saved}.new`, was); fs.renameSync(`${saved}.new`, saved); return fstat(fd); }) as typeof fstat;
+    try { assert.equal(readProjectFile(path.join(contentDir, "projects/atlas"), "_local/app/notes.json", 1000).bytes.toString("utf8"), was); } finally { fs.fstatSync = fstat; }
+    // A paused save that still gets its rename in, right before its unfinished file would go: the next one sees that revision.
+    const seen = createHash("sha256").update(fs.readFileSync(saved)).digest("hex"), unfinished = `${saved}.1.1.tmp`, remove = fs.rmSync;
+    fs.writeFileSync(unfinished, '{"text":"Just in time."}\n');
+    fs.rmSync = ((file: fs.PathLike, options?: fs.RmOptions) => { if (String(file) === unfinished) fs.renameSync(unfinished, saved); return remove(file, options); }) as typeof remove;
+    syncBuiltinESMExports();
+    try { assert.throws(() => save.invoke({ name: "notes", value: { text: "Too early." }, ifRevision: seen }), code("stale")); } finally { fs.rmSync = remove; syncBuiltinESMExports(); }
+    assert.equal(JSON.parse(fs.readFileSync(saved, "utf8")).text, "Just in time.");
+    // Nothing stays behind: no lock, no unfinished file, no file for each save.
+    assert.deepEqual([fs.readdirSync(path.dirname(saved)), fs.readdirSync(path.dirname(lock)).filter((n) => n !== "old")], [["notes.json"], []]);
+    const olds = () => { try { return fs.readdirSync(path.join(path.dirname(lock), "old")).length; } catch { return 0; } }, count = olds();
+    saves("One more.");
+    assert.equal(olds(), count);
+    // A lock that can't be given back doesn't undo the save.
+    const rm = fs.rmSync;
+    fs.rmSync = ((file: fs.PathLike, options?: fs.RmOptions) => { if (String(file) === lock) throw Object.assign(new Error("no"), { code: "EROFS" }); return rm(file, options); }) as typeof rm;
+    try { saves("Kept."); } finally { fs.rmSync = rm; }
     fs.rmSync(lock);
     // ORBIT's view has its own folder; a _local link out of the project is refused.
     const orbitLocal = path.join(contentDir, "projects/orbit/_local");

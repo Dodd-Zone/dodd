@@ -13,3 +13,5 @@ export function updateLock(file: string, record: LockRecord): void;
 export function releaseLock(file: string): boolean;
 export function retrying<T>(fn: () => T, options?: { retries?: number }): T;
 export function pruneTombstones(dir: string, maxAgeMs?: number, now?: number): void;
+/** The time by the clock that dates the files beside `file`. */
+export function timeBeside(file: string): number;

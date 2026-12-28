@@ -106,6 +106,13 @@ try {
     writeLesson(ws, "gate", { always: false, guard: "deny", triggers: { tools: ["^Bash$"], input: ["rm -rf"] } });
     const r = loadLessons(ws, { useCache: false });
     check("a fresh workspace with lessons serves none of them", r.activation.status === "none" && r.activation.paused === 2 && r.lessons.length === 0, JSON.stringify(r.activation));
+    const early = cli(ws, ["approve", "alpha", "--print"]);
+    check("lessons.mjs approve <id> names the first approval, and doesn't say that nothing waits", early.status === 0 && /"Approve current set"/.test(early.stdout) && !/no change waiting/.test(early.stdout) && /\/review\/lessons\?lesson=alpha/.test(early.stdout), early.stdout + early.stderr);
+    const damaged = makeWorkspace("damaged-cli");
+    fs.mkdirSync(path.join(damaged, ".dodd", "lessons"), { recursive: true });
+    fs.writeFileSync(path.join(damaged, ".dodd", "lessons", "activations.json"), "{broken");
+    const lost = cli(damaged, ["approve", "alpha", "--print"]);
+    check("lessons.mjs approve <id> says that a damaged record is damaged, not that nothing waits", lost.status === 0 && /record is damaged/.test(lost.stdout) && !/no change waiting/.test(lost.stdout), lost.stdout + lost.stderr);
     const start = runHook("session-start", { session_id: "s-none", cwd: ws, source: "startup" });
     check("session start says lessons are paused until the user approves the current set", start.status === 0 && !start.context.includes("Title alpha") && /lessons are paused on this machine/.test(start.context) && /"Approve current set"/.test(start.context), start.context);
     check("the paused line tells the agent to print the link and not to approve or migrate", /lessons\.mjs approve --print` ?;? ?never open it in their browser|lessons\.mjs approve --print`; never open it in their browser/.test(start.context) && /Do not try to approve them yourself or run the migration/.test(start.context), start.context);

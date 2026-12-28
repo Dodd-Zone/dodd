@@ -138,6 +138,14 @@ async function loading() {
   assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
 
+  // A key that two tasks have is neither's: the page and Health say why, not that there is no task.
+  for (const n of [3, 4]) put(`content/tasks/T-000${n}-twin.md`, `---\nid: T-000${n}\nkey: DUP-1\ntitle: Twin\nstatus: todo\nowner: me\n---\n`);
+  put("content/roadmaps/twins/README.md", "---\ntype: roadmap\ntitle: Twins\n---\n");
+  put("content/roadmaps/twins/streams/one.yaml", 'stream: one\ntitle: One\nphases:\n  - { id: "1", title: Work, items: [{ step: "1.1", title: Open, status: todo, task: dup-1 }] }\n');
+  assert.equal(stepsOf((await loadRoadmapPage("twins")).streams[0]!)[0]!.task?.lost, "More than one task has this key.");
+  const { auditRoadmaps } = await import("@dodd/roadmaps");
+  assert.match(auditRoadmaps(path.join(root, "content"), path.join(root, ".dodd")).find((p) => p.slug === "twins")?.message ?? "", /more than one task has that key/);
+
   // An active roadmap with no change for long says since when; one without a date says nothing.
   put("content/roadmaps/still/README.md", "---\ntype: roadmap\ntitle: Still\nupdated: 2026-01-05\n---\n");
   put("content/roadmaps/still/streams/one.yaml", 'stream: one\ntitle: One\nphases:\n  - { id: "1", title: Work, items: [{ step: "1.1", title: Open, status: doing }] }\n');
