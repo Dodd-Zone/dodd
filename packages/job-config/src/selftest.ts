@@ -5,28 +5,24 @@
 //
 //   pnpm --filter @dodd/job-config selftest
 
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadJobConfig } from "./load.ts";
+import { discoverJobs, loadJobConfig } from "./load.ts";
 import { listModules } from "./modules.ts";
 import type { JobConfig } from "./schema.ts";
 import {
   effectiveEnabled,
+  isListedJob,
   loadWorkspaceConfig,
   writeJobSchedule,
   writeJobEnabled,
   writeJobNote,
   writeSchedulerPaused,
 } from "./workspace-config.ts";
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
 function throws(fn: () => void): string | null {
   try {
     fn();
@@ -168,6 +164,44 @@ try {
   } finally {
     process.emitWarning = emit;
   }
+
+  // --- a job for the maintainers of Dodd is listed once the settings say something about it ---
+  const listed = (yaml: string, audience?: "maintainer", enabled = false) => {
+    writeFileSync(file, yaml);
+    return isListedJob({ name: "digest", audience, runner: "node", enabled }, loadWorkspaceConfig(dir, file));
+  };
+  check("a job for everybody is always listed", listed("{}\n") && listed("jobs:\n  digest: { enabled: false }\n"));
+  check("one for maintainers isn't, whatever the settings say about others", !listed("{}\n", "maintainer") && !listed("jobs:\n  other: { enabled: true }\n", "maintainer"));
+  check("...and is with an entry of its own, on or off", listed("jobs:\n  digest: { enabled: true }\n", "maintainer") && listed("jobs:\n  digest: { enabled: false }\n", "maintainer"));
+  check("...and without one while its definition has it on: nothing runs unseen", listed("{}\n", "maintainer", true) && listed("jobs:\n  digest: { enabled: false }\n", "maintainer", true));
+  const updates = join(import.meta.dirname, "../../../modules/updates");
+  check("the two jobs of the core that only its maintainers need say so, and no other of the module does",
+    discoverJobs(join(updates, "jobs")).jobs.map((j) => `${j.name}:${j.audience ?? ""}`).join() === "council-queue-reporter:maintainer,release-check:,scratch-sweep:maintainer");
+  check("the module's settings no longer name those of the council", !/council/i.test(readFileSync(join(updates, "dodd.module.yaml"), "utf8")));
+
+  // --- the validate command names each job that is on but that the scheduler can't start (@dodd/jobs tests which) ---
+  const checked = join(dir, "checked");
+  const define = (name: string, schedule: object) => {
+    const at = join(checked, "mods", "made-up", "jobs", name);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "job.mjs"), "");
+    writeFileSync(join(at, "config.yaml"), JSON.stringify({ name, timezone: "UTC", runner: "node", model: "none", exec: { command: "node", args: ["job.mjs"], base: "job" }, display: { name, label: "X", color: "#111111" }, managedBy: "jobs", outputs: ["x.json"], ...schedule }));
+  };
+  define("fine", { frequency: "daily", time: "10:00" });
+  define("typo", { frequency: "daily", time: "10:00", timezone: "Europe/Londn" });
+  define("monthly", { frequency: "monthly" });
+  define("off", { frequency: "monthly", enabled: false });
+  writeFileSync(join(checked, "mods", "made-up", "dodd.module.yaml"), "name: made-up\n");
+  writeFileSync(join(checked, "dodd.config.yaml"), "moduleRoots: [mods]\n");
+  const validate = () => spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "validate-cli.ts")], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: checked }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  const warned = (out: string) => out.split(/\r?\n/).filter((l) => l.startsWith("warning: "));
+  const v = validate();
+  check("the validate command warns of the two jobs that can't be scheduled, with the reason, and of no other", v.status === 0 && warned(v.stdout).length === 2
+    && warned(v.stdout).some((l) => l.startsWith("warning: [typo] does not start by itself: unknown time zone 'Europe/Londn'"))
+    && warned(v.stdout).some((l) => /^warning: \[monthly\] does not start by itself: .*set an explicit cron:/.test(l)), `${v.status} ${v.stdout.slice(-600)} ${v.stderr.slice(0, 300)}`);
+  define("refused", { frequency: "daily", timezone: undefined });
+  const w = validate();
+  check("...also beside a definition that is refused", w.status === 1 && warned(w.stdout).length === 2 && /\[refused\]/.test(w.stderr), `${w.status} ${w.stderr.slice(0, 300)}`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

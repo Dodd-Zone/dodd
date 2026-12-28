@@ -89,7 +89,7 @@ test("what the server refuses stands at its field", async () => {
 
   put("content/projects/broken/project.yaml", "version: 1\nkey: [\n");
   const broken = refusedAt((await add({ key: "NEW", name: "New one" })).issues ?? []);
-  assert.match(broken.rest.join(), /^Project manifest \S*broken\/project\.yaml is invalid\.$/, "a broken project file is named, and not the settings");
+  assert.match(broken.rest.join(), /^Project manifest \S*broken\/project\.yaml is invalid \(line \d+\)\.$/, "a broken project file is named, and not the settings");
   fs.rmSync(path.join(root, "content/projects/broken"), { recursive: true });
 
   put(SETTINGS, "projects: [\n");

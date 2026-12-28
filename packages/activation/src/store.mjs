@@ -127,15 +127,15 @@ export function withLock(ws, fn, { waitMs = 10_000 } = {}) {
   }
 }
 
-/** Read a private file: a regular file with one link (and mode 0600 off Windows), opened then checked. */
+/** Read a private file: a regular file with one link (and mode 0600 off Windows), opened then checked. A file's number can need all 64 bits. */
 function readPrivate(file, max) {
-  const before = fs.lstatSync(file);
-  const ok = (s) => s.isFile() && s.nlink === 1 && s.size <= max && (process.platform === "win32" || (s.mode & 0o077) === 0);
+  const before = fs.lstatSync(file, { bigint: true });
+  const ok = (s) => s.isFile() && s.nlink === 1n && s.size <= max && (process.platform === "win32" || (s.mode & 0o077n) === 0n);
   if (!ok(before)) throw Object.assign(new Error("not a private regular file"), { code: "EINVALID" });
   return retry(() => {
     const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
     try {
-      const s = fs.fstatSync(fd);
+      const s = fs.fstatSync(fd, { bigint: true });
       if (!ok(s) || s.ino !== before.ino || s.dev !== before.dev) throw Object.assign(new Error("changed while opening"), { code: "EINVALID" });
       return fs.readFileSync(fd, "utf8");
     } finally {

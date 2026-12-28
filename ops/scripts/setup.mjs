@@ -24,13 +24,12 @@ import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
 import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
-import { yamlLib } from './lib/migrations.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { ensureNativeRecorded } from './lib/native-repair.mjs';
+import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 
-export { addModuleRoot };
 const SELF_CORE = fileURLToPath(new URL('../../', import.meta.url));
 /** Owner decision Q4: the org folder when --org is not given (the npm CLI uses the same). */
 export const DEFAULT_ORG_NAME = 'dodd';
@@ -353,7 +352,11 @@ export async function setup(o, io) {
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;
   if (gitAvailable && o.git !== false && gitOk(['rev-parse', '--is-inside-work-tree'], L.ws).status !== 0) {
     if (o.git || (await yesNo('Make the workspace a git repository (git init) for your content history?', true))) {
-      const r = gitOk(['init', '--quiet'], L.ws);
+      // On main, the only branch commit-content commits to, whatever init.defaultBranch says. Not `init -b`: Git before
+      // 2.28 doesn't know it. A .git that was there already (one that Git can't read) keeps its branch.
+      const old = !!process.env.GIT_DIR || fs.existsSync(path.join(L.ws, '.git'));
+      let r = gitOk(['init', '--quiet'], L.ws);
+      if (r.status === 0 && !old) r = gitOk(['symbolic-ref', 'HEAD', 'refs/heads/main'], L.ws);
       out(r.status === 0 ? 'git init: done (nothing committed yet).' : `git init failed: ${(r.stderr || '').trim()}`);
     }
   }
@@ -374,39 +377,59 @@ export async function setup(o, io) {
     else if (native.recorded) out(`Native SQLite: better-sqlite3 rebuilt for Node ${io.nodeVersion ?? process.versions.node}; recorded in the install receipt.`);
     if (native.note) out(`Native SQLite: ${native.note}.`);
   }
-  await installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog });
+  const missing = await installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog });
 
   // 7. Harness sync: preview each change and apply it only with a yes.
-  await syncHarnesses({ o, io, run, out, core, L, childEnv, home });
+  const unfinished = await syncHarnesses({ o, io, run, out, core, L, childEnv, home });
+  // A script sees that the person has to act.
+  const done = unfinished.length || missing.some((m) => m.why !== 'system' || o.packs) ? 1 : 0;
+
+  for (const [why, help] of Object.entries(PACK_HELP)) {
+    const ids = missing.filter((m) => m.why === why).map((m) => m.id);
+    if (ids.length) out(`${why === 'system' ? 'Not installed' : 'Not finished'}: ${ids.length === 1 ? 'the pack' : 'the packs'} ${ids.join(', ')}. ${help(ids.length === 1)}`);
+  }
 
   // 8. Start the dashboard. DODD_NO_BROWSER=1 never opens a browser or starts a dashboard: print the URL.
   const launcher = platform === 'win32' ? path.join(L.ws, 'start.bat') : path.join(L.ws, 'start.sh');
-  if (!o.start) { out(`Done. Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return 0; }
-  if (noBrowser(env)) { out(`Done. DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return 0; }
+  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return done; }
+  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return done; }
   out(`Starting the dashboard (${PROD_URL}).`);
-  return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status;
+  return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status || done;
 }
 
+/** What helps when a chosen pack is missing, by the reason. One that doesn't run on this system leaves nothing to do, so a person who
+ *  picked it from the list is done. A script that named it with --packs still gets exit code 1: it counts on the pack being there. */
+const PACK_HELP = {
+  system: (one) => `${one ? "It isn't" : "They aren't"} made for this system, so there is nothing to do.`,
+  git: () => 'Install Git, then run setup again.',
+  source: (one) => `This core is a source install, where setup can't install packs: add ${one ? 'it' : 'them'} by hand (docs/setup.md, section 4).`,
+  other: () => 'See the messages above, then run setup again.',
+};
+
+/** Installs the chosen packs. Returns the ones that are not in place afterwards, each with its reason (PACK_HELP). */
 async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog }) {
   const free = Object.entries(catalog).filter(([, e]) => !fs.existsSync(path.join(L.org, 'packages', e.repo)));
-  if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return;
-  if (!(io.inLayout ?? versionInfo(core)) || !gitAvailable) {
-    out(`Packs: ${!gitAvailable ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
-    return;
+  if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return [];
+  const inLayout = io.inLayout ?? versionInfo(core);
+  if (!inLayout || !gitAvailable) {
+    out(`Packs: ${inLayout ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
+    // Git alone doesn't help a source install.
+    return (o.packs ?? []).filter((id) => free.some(([other]) => other === id)).map((id) => ({ id, why: inLayout ? 'git' : 'source' }));
   }
   let ids = o.packs;
   if (!ids) {
-    out('Packs from the catalog:');
+    out(`Packs from the catalog (what each one does: "Packs" in ${path.join(L.coreLink, 'README.md')}):`);
     free.forEach(([id, e], i) => out(`  ${i + 1}. ${id} (${e.repo})`));
     const answer = String(await io.ask('Packs to install (numbers or ids, comma-separated; empty for none)', '')).trim();
     ids = answer ? answer.split(',').map((s) => s.trim()).filter(Boolean).map((s) => (/^\d+$/.test(s) ? free[Number(s) - 1]?.[0] ?? s : s)) : [];
   }
   // Loaded here: pack-host needs the core's node_modules, which a fresh clone has only after its first start.
   const { TRUSTED_SOURCES } = await import('../../packages/core-lib/src/pack-host.mjs');
+  const missing = [];
   for (const id of ids) {
     const entry = catalog[id];
     const source = TRUSTED_SOURCES[entry?.source];
-    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); continue; }
+    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); missing.push({ id, why: 'other' }); continue; }
     const dir = path.join(L.org, 'packages', entry.repo);
     let root = null;
     if (fs.existsSync(dir)) out(`Packs: ${id} is already installed.`);
@@ -414,13 +437,17 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       const url = `https://${source.host}/${source.owner}/${entry.repo}.git`;
       const r = run(path.join(core, 'ops', 'scripts', 'packs.mjs'), ['install', id, '--ws', L.ws, '--core', L.coreLink, '--url', url, '--yes'], { env: childEnv, capture: true });
       out(r.stdout.trimEnd());
-      if (r.status !== 0) { out(`Packs: ${id} was not installed: ${r.stderr.trim()}`); continue; }
+      if (r.status !== 0) {
+        out(`Packs: ${id} was not installed: ${r.stderr.trim()}`);
+        missing.push({ id, why: /^platform-unsupported: /m.test(r.stderr) ? 'system' : 'other' }); // the code planInstall refuses with
+        continue;
+      }
       root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1] ?? null;
     }
     if (!root && fs.existsSync(path.join(dir, 'modules'))) root = `../packages/${entry.repo}/modules`;
     try {
       if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
-    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); }
+    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); missing.push({ id, why: 'other' }); }
     const fragment = path.join(L.org, 'packages', entry.repo, 'CLAUDE.fragment.md');
     const md = path.join(L.ws, 'CLAUDE.md');
     const line = `@../packages/${entry.repo}/CLAUDE.fragment.md`;
@@ -429,12 +456,20 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       out(`Packs: added ${line} to CLAUDE.md.`);
     }
   }
+  return missing;
 }
 
 async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
   const env = io.env ?? process.env;
   const detected = Object.keys(HARNESSES).filter((h) => HARNESSES[h].homes(env, home).some((d) => d && fs.existsSync(d)));
   const chosen = o.sync ?? detected;
+  if (!o.sync && !detected.length) {
+    // In double quotes always: Git Bash drops the backslashes of a bare Windows path.
+    const command = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { quotes: 'double' }));
+    out('No agent found: looked for the settings folders of Claude Code, Codex and Antigravity.');
+    out(`When you have installed one, start it once, then connect it: node ${command[0]} sync claude-code --ws ${command[1]} (or sync codex, sync antigravity).`);
+  }
+  const unfinished = [];
   for (const h of chosen) {
     const { script, apply } = HARNESSES[h];
     const file = path.join(core, 'ops', 'scripts', `${script}.mjs`);
@@ -444,11 +479,15 @@ async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {
     if (o.yes && !o.sync) { out(`${h}: not changed (--yes without --sync). Preview with: node ${file} --dry-run --ws ${L.ws}`); continue; }
     out(`${h}: the changes ${script} would make:`);
     const preview = run(file, [...base, '--dry-run'], { env: childEnv });
-    if (preview.status !== 0) { out(`${h}: the preview failed (exit ${preview.status}); nothing changed.`); continue; }
+    // One file that must be left alone doesn't hold back the others: the sync names it and writes the rest.
+    if (preview.status !== 0) out(`${h}: the preview reports a problem (exit ${preview.status}), see above. What it could read can still be applied.`);
     if (!(await confirm(o, io, `Apply these ${h} changes?`, true))) { out(`${h}: not changed.`); continue; }
     const r = run(file, [...base, ...apply], { env: childEnv });
     out(r.status === 0 ? `${h}: done.` : `${h}: ${script} failed (exit ${r.status}).`);
+    if (r.status !== 0) unfinished.push(h);
   }
+  if (unfinished.length) out(`Not finished: ${unfinished.join(', ')}. See the messages above, then run ${unfinished.length === 1 ? 'its sync' : 'their syncs'} again.`);
+  return unfinished;
 }
 /** A question; --yes takes its default. */
 const confirm = async (o, io, q, def) => (o.yes ? def : io.ask(q, def));

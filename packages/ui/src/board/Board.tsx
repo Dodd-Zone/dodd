@@ -1,6 +1,7 @@
 'use client';
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ElementType, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
 import { Icon } from '../icons/Icon.tsx';
+import { isKeyPress } from '../is-key-press.ts';
 import { Key } from '../key/Key.tsx';
 import type { HeadingLevel } from '../section-header/tree.ts';
 import { textOf, textOr } from '../text.ts';
@@ -314,7 +315,7 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
         data-part="columns"
         onClick={onClick}
         // The click at the end of a move opens nothing.
-        onClickCapture={(e) => { if (dragged.current && e.detail !== 0) { dragged.current = false; e.preventDefault(); e.stopPropagation(); } }}
+        onClickCapture={(e) => { if (dragged.current && !isKeyPress(e.nativeEvent)) { dragged.current = false; e.preventDefault(); e.stopPropagation(); } }}
         onKeyDown={onKeyDown}
         onFocus={onFocus}
         onBlur={onBlur}

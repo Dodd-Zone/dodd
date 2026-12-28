@@ -10,6 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { AGENTS, commentsFile, fileOf, MINE, put, writeAround, writeComment, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
+import { focusSeen, scrolled, tabScrollsNothing } from "../lib/device.mjs";
 import { eventually, keepMine, settle } from "../lib/page.mjs";
 import { expectRecord, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -429,6 +430,82 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
   writeAround(ws, homes.CLAUDE_CONFIG_DIR);
 });
 
+// A Save by key leaves the focus on "Edit", where the work was; a failed one, a press of the pointer and a focus that has moved on stay.
+flow("task.save-focus", { server: "empty" }, async ({ page, phone, go }) => {
+  // A low window, so that "Edit" can be scrolled out of sight before the save.
+  if (!phone) await page.setViewportSize({ width: 1440, height: 420 });
+  try {
+    await go(url("?group=project"));
+    await open(page, "ATLAS-154");
+    const edit = button(page, "Edit"), save = bar(page).getByRole("button", { name: /^(Save|Retry)$/ });
+    const on = (locator) => eventually(async () => assert.equal(await locator.evaluate((e) => e === document.activeElement), true));
+    const type = async (words) => {
+      await edit.press("Enter");
+      await on(notes(page));
+      await notes(page).fill(words);
+    };
+    for (const words of ["One", "Two", "Three"]) {
+      await type(words);
+      await settled(page);
+      await comment(page).evaluate((e) => e.scrollIntoView());
+      await save.press("Enter");
+      await on(edit);
+      await eventually(async () => assert.equal(await edit.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), true, "and in sight"));
+      await page.keyboard.press("Tab");
+      assert.equal(await panel(page).evaluate((e) => e.contains(document.activeElement)), true, "Tab stays in the panel");
+    }
+    await type("With the keys");
+    await notes(page).press("Control+s");
+    await on(edit);
+
+    await page.route(isTask("ATLAS-154"), (route) => route.abort());
+    await type("Refused");
+    await settled(page);
+    await save.press("Enter");
+    await panel(page).getByText(/^Could not save/).first().waitFor();
+    await on(save);
+    await page.unroute(isTask("ATLAS-154"));
+    const letGo = await hold(page, "ATLAS-154");
+    await settled(page);
+    await save.press("Enter");
+    await comment(page).focus();
+    await letGo();
+    await edit.waitFor();
+    await bar(page).getByText("Saved", { exact: true }).waitFor();
+    await on(comment(page));
+    await page.unroute(isTask("ATLAS-154"));
+    if (!phone) {
+      await type("With the pointer");
+      await settled(page);
+      await save.click();
+      await edit.waitFor();
+      await bar(page).getByText("Saved", { exact: true }).waitFor();
+      assert.equal(await edit.evaluate((e) => e === document.activeElement), false, "nothing is moved for the pointer");
+    }
+  } finally {
+    writeTasks(ws);
+  }
+});
+
+// In Firefox and Safari Tab leaves a control partly under the footer of a record, too.
+flow("task.partly", desktop, async ({ page, go }) => {
+  await go(url());
+  await page.setViewportSize({ width: 1280, height: 560 }); // up to 500 the footer goes with the text, and covers nothing
+  await open(page, "ATLAS-154");
+  await press(page, "Edit");
+  await notes(page).press("End");
+  await page.keyboard.type("x");
+  await button(page, "Save").waitFor();
+  await tabScrollsNothing(page);
+  const more = panel(page).locator("summary", { hasText: "More fields" });
+  await scrolled(more, ".dodd-panel > [data-part='footer']", 15);
+  const [at, over] = [await more.boundingBox(), await panel(page).locator("> [data-part='footer']").boundingBox()];
+  assert.ok(at.y < over.y - 5 && at.y + at.height > over.y + 5, `"More fields" is partly under the footer: ${JSON.stringify([at, over])}`);
+  await page.keyboard.press("Tab");
+  assert.equal(await more.evaluate((e) => e === document.activeElement), true);
+  await eventually(async () => { const { share } = await focusSeen(page); assert.ok(share > 0.95, `${Math.round(share * 100)}% of "More fields" is seen`); }, { timeout: 2000 });
+});
+
 // The task becomes an agent's while its owner is typing: the words stay in sight until they are thrown away. The panel itself hands over none.
 flow("task.handed-over", { server: "empty" }, async ({ page, go }) => {
   await go(url());
@@ -544,6 +621,29 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await said.waitFor({ state: "attached" });
   assert.equal(meanwhile, 0);
   await page.unroute(at);
+  // Saved is saved: reading the task again can take a while, and holds up neither the words nor the next comment.
+  const record = (u) => u.pathname === "/api/tasks/record", lines = panel(page).locator(".dodd-task-comments > li");
+  let read;
+  const held = new Promise((done) => { read = done; });
+  await page.route(record, async (route) => { await held; await route.continue(); });
+  const before = await lines.count();
+  for (const [i, words] of ["While it is read", "And straight after"].entries()) {
+    await comment(page).fill(words);
+    await press(page, "Comment");
+    await lines.nth(before + i).getByText(words).waitFor();
+    await eventually(async () => assert.deepEqual([await panel(page).locator("[data-part='out']").count(), await lines.count()], [0, before + i + 1]));
+  }
+  // The same words once more, and this one is refused: the one before is not taken for it.
+  await page.route(at, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+  await comment(page).fill("And straight after");
+  await press(page, "Comment");
+  read();
+  await panel(page).getByText(/Not saved: The file is locked/).waitFor();
+  assert.equal(await comment(page).inputValue(), "And straight after");
+  await page.unroute(at);
+  await comment(page).fill("");
+  await eventually(async () => assert.deepEqual([await panel(page).locator(".dodd-task-comments > li > p[data-part='text']").count(), await lines.count()], [0, before + 2]), "each is there once, as it was read");
+  await page.unroute(record);
 
   // Comments that can't be read are not "None yet", and the words go away with the next good reading.
   const comments = commentsFile(ws, id("ATLAS-154")), kept = fs.readFileSync(comments);
@@ -551,10 +651,14 @@ flow("task.comment", desktop, async ({ page, go }) => {
   fs.mkdirSync(comments);
   await page.reload();
   await panel(page).getByText("They can't be read.").waitFor();
+  await button(page, "Retry").waitFor(); // while the file is broken: the press below may not come to it
   fs.rmdirSync(comments);
   fs.writeFileSync(comments, kept);
-  await press(page, "Retry");
-  await panel(page).getByText("And one more").waitFor();
+  // The page hears of the repaired file by itself, too, and may have read it: then Retry is gone already.
+  await eventually(async () => {
+    if (!(await panel(page).getByText("And one more").count())) await button(page, "Retry").press("Enter", { timeout: 1000 });
+    await panel(page).getByText("And one more").waitFor({ timeout: 3000 });
+  });
   assert.equal(await panel(page).getByText("can't be read").count(), 0);
 
   // In a list of links each says whose session it is, and when.
@@ -730,4 +834,28 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL("**/tasks");
   await page.getByRole("button", { name: "Undo" }).press("Enter");
   await row(page, "NOVA-104").waitFor();
+});
+
+// A path has no place to break: a long file name must not make the Details column wider than its page.
+flow("task.long-file", { server: "empty" }, async ({ page, phone, go }) => {
+  const name = "T-0090-rename-the-nightly-export-verification-pipeline.md";
+  const at = path.join(ws, "content", "tasks", name);
+  put(at, "---\nid: T-0090\ntitle: Long file name\nstatus: todo\nowner: me\n---\n");
+  try {
+    for (const width of phone ? [360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await go(url("/T-0090"));
+      await panel(page).locator(".dodd-linked .dodd-path").waitFor();
+      const seen = await page.evaluate(() => ({
+        // The page scrolls in a box of its own, so the document's width says nothing.
+        sideways: [...document.querySelectorAll("*")].filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.tagName}.${e.className}: ${e.scrollWidth} in ${e.clientWidth}`),
+        past: [...document.querySelectorAll(".dodd-linked dd")].filter((e) => e.getBoundingClientRect().right > innerWidth).length,
+      }));
+      assert.deepEqual(seen, { sideways: [], past: 0 }, `${width} px`);
+      // Shortened on screen, the whole path stays with the button that copies it.
+      assert.equal(await panel(page).locator(".dodd-linked .dodd-path [data-part=full]").textContent(), `content/tasks/${name}`);
+    }
+  } finally {
+    fs.rmSync(at, { force: true });
+  }
 });

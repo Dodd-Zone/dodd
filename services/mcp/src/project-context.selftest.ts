@@ -1,5 +1,6 @@
 // MCP/HTTP parity against a throwaway workspace. No model calls or live jobs.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -8,7 +9,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { fileURLToPath } from "node:url";
 import { createDoddServer } from "./server.ts";
 import { projectContextResponse } from "../../../apps/control-plane/lib/project-context-api.ts";
-import { loadProjectInspector, groupSources, leadOf } from "../../../apps/control-plane/lib/project-context-inspector.ts";
 import { knowledgeUpdateResponse } from "../../../apps/control-plane/lib/knowledge-updates-api.ts";
 
 let total = 0;
@@ -123,43 +123,6 @@ try {
   check("task capture does not rewrite project knowledge configuration", readFileSync(join(workspace, "project-context.yaml"), "utf8").includes("purpose: Remember errands"));
   const names = (await client.listTools()).tools.map((tool) => tool.name);
   check("knowledge slice adds no task-launch or dispatch tool", !names.some((name) => /launch|dispatch|spawn/.test(name)));
-  check("inspector does not select a project implicitly", loadProjectInspector(workspace, {}).project === undefined);
-  const inspector = loadProjectInspector(workspace, { project: "money", query: "Quarterly" });
-  check("inspector resolves aliases and returns only selected evidence", inspector.project?.key === "BUDGET" && inspector.evidence.length === 2 && !JSON.stringify(inspector).includes("NEVER_LEAK_APP"));
-  check("inspector whole-word search drops matches inside words", loadProjectInspector(workspace, { project: "BUDGET", query: "Quarter" }).evidence.length > 0 && loadProjectInspector(workspace, { project: "BUDGET", query: "Quarter", wholeWord: true }).evidence.length === 0);
-  check("inspector displays non-repository reminders with empty knowledge", loadProjectInspector(workspace, { project: "REMIND" }).sources.length === 0);
-  check("inspector clears evidence after a forbidden source request", Boolean(loadProjectInspector(workspace, { project: "BUDGET", sourceId: "app-private" }).error) && loadProjectInspector(workspace, { project: "BUDGET", sourceId: "app-private" }).evidence.length === 0);
-  check("inspector reads an explicitly selected source with revision", Boolean(loadProjectInspector(workspace, { project: "BUDGET", sourceId: "budget-guide" }).read?.source.provenance?.digest));
-  const overview = loadProjectInspector(workspace, { project: "BUDGET" });
-  check("inspector overview gives each source a title and a lead line, not a wall of text", overview.preview.length > 0 && overview.preview.every((e) => e.lead.length > 0 && e.lead.length <= 220 && !e.lead.startsWith("#")) && overview.evidence.length === 0);
-  check("inspector separates shared sources from the project's own", overview.shared.every((s) => s.shared) && overview.groups.flatMap((g) => g.items).every((s) => !s.shared) && overview.setup?.registryPresent === true);
-  const grouped = groupSources([
-    { id: "m", path: "missions/m1/README.md", title: "Mission one", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-01T00:00:00Z" },
-    { id: "s1", path: "missions/m1/sessions/2026-01-02-a/summary.md", title: "A", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-02T00:00:00Z" },
-    { id: "s2", path: "missions/m1/sessions/2026-01-05-b/summary.md", title: "B", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2026-01-05T00:00:00Z" },
-    { id: "o", path: "vault/old/README.md", title: "Old note", owner: "BUDGET", shared: false, status: "not_read", origin: "frontmatter", modifiedAt: "2025-01-01T00:00:00Z" },
-  ]);
-  check("inspector groups sessions under their mission, newest first", grouped.map((g) => g.title).join("|") === "Mission one|Old note" && grouped[0].items.map((s) => s.id).join(",") === "m,s2,s1" && grouped[0].latest === "2026-01-05T00:00:00Z");
-  check("inspector lead skips headings, tables, metadata lines and markup", leadOf("# Title\n\n| a | b |\n**Status:** draft\n> **Bold** start of [prose](x).\n") === "Bold start of prose.");
-  // A long source: the formatted view and Show all hold all of it; raw parts page through it.
-  const longWs = mkdtempSync(join(tmpdir(), "dodd-project-long-"));
-  const longText = "---\nproject: LONG\n---\n# Long guide\n" + Array.from({ length: 900 }, (_, i) => `Line ${i} of the long guide.`).join("\r\n") + "\r\nTHE_END\r\n";
-  for (const [rel, text] of [["content/tasks/settings.yaml", "projects:\n  - key: LONG\n    name: Long\n"], ["content/projects/long/README.md", longText],
-    ["project-context.yaml", "version: 1\nsources:\n  - id: long\n    path: projects/long/README.md\n    owner: LONG\n"]] as const) {
-    mkdirSync(join(longWs, rel, ".."), { recursive: true }); writeFileSync(join(longWs, rel), text, "utf8");
-  }
-  const formatted = loadProjectInspector(longWs, { project: "LONG", sourceId: "long" });
-  check("inspector formatted view holds the whole long source", formatted.readView?.mode === "formatted" && formatted.readView.fullText === longText && formatted.readView.totalChars === longText.length && longText.length > 16000);
-  const part1 = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw" });
-  const part2 = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", offset: part1.readView?.nextOffset ?? -1 });
-  check("inspector raw view pages in parts with previous and next", part1.read?.text.length === 8000 && part1.readView?.prevOffset === null && part1.readView?.nextOffset === 8000
-    && part2.readView?.offset === 8000 && part2.readView?.prevOffset === 0 && part2.read?.text === longText.slice(8000, 16000));
-  const all = loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", all: true });
-  check("inspector raw Show all holds the whole source", all.readView?.all === true && all.readView.fullText?.endsWith("THE_END\r\n") === true && all.readView.nextOffset === null);
-  check("inspector overview marks a partial excerpt with its full length", (() => { const o = loadProjectInspector(longWs, { project: "LONG" }).preview[0]; return o?.truncated === true && o.totalChars === longText.length; })());
-  check("inspector out-of-range raw offset is clamped, not an error", !loadProjectInspector(longWs, { project: "LONG", sourceId: "long", view: "raw", offset: 1e12 }).error);
-  rmSync(longWs, { recursive: true, force: true });
-  check("inspector has a useful state without registered projects", loadProjectInspector(join(workspace, "empty-workspace"), {}).projects.length === 0);
   const current = unpack(await call("knowledge_read", { project: "BUDGET", sourceId: "budget-guide" }));
   const beforeConflict = snapshot();
   const mixed = { project: "BUDGET", linkedProjects: ["APP"], sourceId: "budget-guide", expectedDigest: current.source.provenance.digest, text: "# Refused\n", reason: "Check project conflict." };
@@ -209,6 +172,49 @@ A correction from APP.
   check("the shared proposal is reviewed in the project that made it", knowledgeUpdateResponse({ action: "get", project: "APP", proposalId: sharedProposal.id }, workspace).status === 200 && knowledgeUpdateResponse({ action: "get", project: "BUDGET", proposalId: sharedProposal.id }, workspace).status === 400);
   check("a project the source is not shared with cannot propose", (await call("knowledge_propose_update", { project: "REMIND", sourceId: "shared-method", expectedDigest: sharedNow.source.provenance.digest, text: "x", reason: "Not shared." })).isError === true);
   check("MCP proposes a restore without changing current text", !restoreResponse.isError && restore.nextDigest === proposal.baseDigest && readFileSync(join(contentDir, "projects/personal/budget/README.md"), "utf8").includes("document unresolved differences"));
+
+  // `apply`: an agent puts its own correction in place, with every check of the service.
+  const guide = join(contentDir, "projects/personal/budget/README.md"), shared = join(contentDir, "vault/learnings/shared/README.md");
+  const digestOf = async (project: string, sourceId: string) => unpack(await call("knowledge_read", { project, sourceId })).source.provenance.digest as string;
+  const receiptOf = (id: string) => JSON.parse(readFileSync(join(stateDir, "knowledge-updates", `${id}.receipt.json`), "utf8"));
+  const correct = async (more: Record<string, unknown>, project = "BUDGET", sourceId = "budget-guide") =>
+    call("knowledge_propose_update", { project, sourceId, expectedDigest: await digestOf(project, sourceId), text: "# Workbook guide\nCorrected totals.\n", reason: "The totals changed.", ...more });
+  const oldText = readFileSync(guide, "utf8");
+  const waiting = unpack(await correct({ apply: false, text: "# Workbook guide\nFor the user to decide.\n" }));
+  check("without apply the update waits as before", waiting.status === "proposed" && !("applied" in waiting) && readFileSync(guide, "utf8") === oldText);
+  const direct = await correct({ apply: true }), corrected = unpack(direct);
+  check("with apply the correction is in place, and the receipt says that an agent did it", !direct.isError && corrected.applied === true && corrected.status === "applied" &&
+    readFileSync(guide, "utf8") === "# Workbook guide\nCorrected totals.\n" && receiptOf(corrected.id).status === "applied" && receiptOf(corrected.id).decidedBy === "agent");
+  const undone = unpack(await call("knowledge_propose_restore", { project: "BUDGET", proposalId: corrected.id, expectedDigest: corrected.nextDigest, reason: "The first text was right." }));
+  check("the restore tool has the old text and only proposes it", undone.nextDigest === corrected.baseDigest && undone.status === "proposed" && readFileSync(guide, "utf8").includes("Corrected totals"));
+  check("the user's click says nothing about an agent", !("decidedBy" in receiptOf(proposal.id)));
+  const early = readFileSync(guide, "utf8");
+  check("a stale digest changes nothing", (await correct({ apply: true, expectedDigest: "0".repeat(64), text: "x" })).isError === true && readFileSync(guide, "utf8") === early);
+  check("a source of another project is refused", (await call("knowledge_propose_update", { project: "REMIND", sourceId: "shared-method", expectedDigest: await digestOf("APP", "shared-method"), text: "x", reason: "Not shared.", apply: true })).isError === true);
+  check("a change that a review can't show whole is refused", (await correct({ apply: true, text: "long line\n".repeat(4000) })).isError === true && readFileSync(guide, "utf8") === early);
+  const no = unpack(await correct({ text: "# Workbook guide\nDeclined text.\n" }));
+  check("the user declines it", knowledgeUpdateResponse({ action: "decline", project: "BUDGET", id: no.id, expected: no.nextDigest }, workspace, owner).status === 200);
+  const again = await correct({ apply: true, text: "# Workbook guide\nDeclined text.\n" }), asked = unpack(again);
+  check("a declined text isn't applied: the update waits, and the answer says why", !again.isError && asked.applied === false && /declined this text/.test(asked.error) && asked.status === "proposed" && readFileSync(guide, "utf8") === early);
+  const set = unpack(await call("knowledge_propose_related_update", { project: "BUDGET", reason: "Both say it.", apply: true, files: [
+    { sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "# Workbook guide\nBoth.\n" },
+    { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nBoth.\n" }] }));
+  check("a set is applied together", set.applied === true && set.status === "applied" && [guide, shared].every((file) => readFileSync(file, "utf8").endsWith("\nBoth.\n")) && receiptOf(set.id).decidedBy === "agent");
+  // A write that fails half way: the second file can't be replaced.
+  const rename = fs.renameSync, stuck = fs.realpathSync(shared);
+  const half = async (tool: string, args: Record<string, unknown>) => {
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (String(to) === stuck) throw Object.assign(new Error("locked"), { code: "EPERM" }); rename(from, to); }) as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try { return unpack(await call(tool, { project: "BUDGET", reason: "Both again.", apply: true, ...args })); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+  };
+  const partly = await half("knowledge_propose_related_update", { files: [
+    { sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "# Workbook guide\nAgain.\n" },
+    { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nAgain.\n" }] });
+  check("a set that stops half way is answered as interrupted, not as waiting", partly.applied === false && partly.status === "interrupted" && readFileSync(guide, "utf8").endsWith("\nAgain.\n"));
+  const failed = await half("knowledge_propose_update", { sourceId: "shared-method", expectedDigest: await digestOf("BUDGET", "shared-method"), text: "# Shared method\nAlone.\n" });
+  check("a write that fails keeps the id of the proposal", failed.applied === false && failed.status === "interrupted" && typeof failed.id === "string");
+
+  check("the page's route takes no apply with a proposal", knowledgeUpdateResponse({ action: "propose", project: "BUDGET", sourceId: "budget-guide", expectedDigest: await digestOf("BUDGET", "budget-guide"), text: "x", reason: "y", apply: true }, workspace).status === 400);
 
   // A real process/stdio connection exercises host wiring without calling a model.
   const launcher = fileURLToPath(new URL("../bin/dodd-mcp.mjs", import.meta.url));

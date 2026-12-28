@@ -515,7 +515,7 @@ function readUpdates(): Stored {
         if (typeof receipt.declinedAt !== "string") throw new Error("not a decision");
         return add(declinedRow({ id, project: record.project, reason: record.reason, declinedAt: receipt.declinedAt, decidedBy: receipt.decidedBy, why: receipt.reason }, projectKey(record.project)));
       }
-      applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null }, files: files as { path: string; baseDigest: string }[] });
+      applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null, decidedBy: receipt.decidedBy }, files: files as { path: string; baseDigest: string }[] });
     }, (name) => [name, name.replace(".receipt.json", ".json")].map((file) => path.join(UPDATES, file)));
     if (!applied.length) return;
     // Today's route restores an update whose sources it can still write; the engine's listing says which those are.

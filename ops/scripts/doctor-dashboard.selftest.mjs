@@ -13,16 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDashboard, checkSchedulerHealth, dashboardPort, selectedDashboardPort } from './lib/doctor-dashboard.mjs';
 import { MARKER, PROD_PORT, SERVING_FILE, STAGING_PORT } from './lib/staging.mjs';
 import { buildHealthReport } from '../../packages/core-lib/src/service-health.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const root = path.join(os.tmpdir(), 'doctor-dashboard-selftest');
 const prodWs = path.join(root, 'dodd');

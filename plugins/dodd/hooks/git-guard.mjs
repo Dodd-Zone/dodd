@@ -1,6 +1,7 @@
 // Claude Code hook (PreToolUse, Bash and PowerShell): deny mutating git commands
 // (switch, checkout, merge, rebase, reset, commit, push, pull, cherry-pick, revert,
-// stash, clean, tag, am, apply, restore, and branch create/delete/rename) when they
+// stash, clean, tag, am, apply, restore, add, rm, mv, update-ref, submodule update and
+// the like, and branch create/delete/rename; DENIED and CHANGES in the lib) when they
 // would run inside a protected checkout or a repo's base clone. The reason it gives
 // points at a worktree: `wt create`, or `git worktree add` plus absolute `git -C`.
 //
@@ -62,7 +63,7 @@ const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const require = createRequire(import.meta.url);
 // require() of an ES module needs Node 22.12+ (the repo requires 24+). If the scanner cannot
 // load, the outward text is unchecked, so fail closed: a finding makes the guard deny.
-function scan(text) {
+export function scan(text) {
   let rules;
   try {
     rules = require("../../../ops/scripts/lib/leak-rules.mjs");

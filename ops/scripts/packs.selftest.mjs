@@ -11,13 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gatherPacks, main } from './packs.mjs';
 import { installRelease, makeOrigin } from './fixtures/pack-release-fixture.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, '../..');
 const FIXTURE = path.join(HERE, 'fixtures', 'two-module-pack');
@@ -65,6 +60,34 @@ try {
       && p.modules.join() === 'fx-alpha,fx-beta' && p.pinned === null && p.release?.ok && p.release.repo === 'dodd-pack-fx-two', r.out + r.err);
     const text = await run('status');
     check('status in text names the lock and the release', text.code === 0 && text.out.includes('Lock: none') && text.out.includes('release of dodd-zone/dodd-pack-fx-two'), text.out);
+  }
+
+  // ------------------------------------------------------------------ every form of the list, and why there are no packs
+  {
+    const settings = path.join(ws, 'dodd.config.yaml');
+    const kept = fs.readFileSync(settings, 'utf8');
+    const root = '../packages/dodd-pack-fx-two/modules';
+    for (const [name, text] of [['in brackets', `moduleRoots: [${root}, ../lost/modules]\n`], ['in brackets over several lines', `moduleRoots: [\n  ${root},\n]\n`], ['without an indentation', `moduleRoots:\n- ${root}\n`]]) {
+      fs.writeFileSync(settings, text);
+      const r = json(await run('status', '--json'));
+      check(`status finds the packs of a list ${name}`, r.packs.some((x) => x.id === 'fx-two'), JSON.stringify(r));
+    }
+    for (const [name, text, says] of [['a folder that is not there', 'moduleRoots:\n  - ../lost/modules\n', "moduleRoots names a folder that isn't there: ../lost/modules"], ['a path that is no list', `moduleRoots: ${root}\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"], ['a list that never ends', `moduleRoots: [${root}\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"],
+      ['settings saved as UTF-16', Buffer.from(`\ufeffmoduleRoots:\n  - ${root}\n`, 'utf16le'), "dodd packs can't read dodd.config.yaml in this form"], ['a word alone', 'dodd\n', "dodd packs can't read dodd.config.yaml in this form"],
+      ['a list in brackets on the next line', `moduleRoots:\n  [${root}]\n`, "dodd packs can't read moduleRoots of dodd.config.yaml in this form"], ['a mapping', 'moduleRoots: {}\n', "dodd packs can't read moduleRoots of dodd.config.yaml in this form"]]) {
+      fs.writeFileSync(settings, text);
+      const r = await run('status');
+      check(`status says why it finds no packs: ${name}`, r.code === 0 && r.out.includes(says) && !r.out.includes('No pack folders'), r.out + r.err);
+    }
+    fs.writeFileSync(settings, `moduleRoots:\n  - ${root}\n  -\n`);
+    const half = json(await run('status', '--json'));
+    check('an empty entry is named, and the packs beside it stay', half.packs.some((x) => x.id === 'fx-two') && half.rootProblems.join() === 'moduleRoots in dodd.config.yaml has an entry that is not a path', JSON.stringify(half));
+    for (const [name, text] of [['without any moduleRoots', '{}\n'], ['with nothing under moduleRoots', `moduleRoots:\n#  - ${root}\n`], ['with an empty file', '']]) {
+      fs.writeFileSync(settings, text);
+      const none = await run('status');
+      check(`status ${name} says only that there are no pack folders`, none.code === 0 && /^No pack folders in moduleRoots\.$/m.test(none.out) && !none.out.includes('dodd.config.yaml'), none.out + none.err);
+    }
+    fs.writeFileSync(settings, kept);
   }
 
   // ------------------------------------------------------------------ preview: deterministic, writes nothing
@@ -152,5 +175,5 @@ try {
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;
 
-// `trust` and `untrust` have their own file. It counts for itself and sets the exit code when a check fails.
+// `trust` and `untrust` have their own file. It counts on with the same counter, so its last line holds the checks above too, and sets the exit code when a check fails.
 await import('./pack-trust.selftest.mjs');

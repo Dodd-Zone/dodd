@@ -4,7 +4,7 @@
 import { redirect } from "next/navigation";
 import { InboundList } from "@/components/inbound/InboundList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { packPageOfSource } from "@/lib/data/packs";
 import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
@@ -30,7 +30,7 @@ export default async function InboundPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Inbound" />
+      <PageTitle title="Inbound" />
       <InboundList view={loadInboundPage()} />
     </>
   );

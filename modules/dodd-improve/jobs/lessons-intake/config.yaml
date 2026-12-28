@@ -1,11 +1,9 @@
 name: lessons-intake
 description: >
   Reads lesson candidates, recurrence signals and relevant memories from local session artifacts, then updates the Lessons review queue.
-platform: local
 frequency: daily
 time: "07:30"
 timezone: UTC
-created: 2026-10-23
 
 display:
   name: "Lessons Intake"

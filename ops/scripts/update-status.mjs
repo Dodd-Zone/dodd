@@ -30,7 +30,14 @@ if (!wsArg || !fs.existsSync(wsArg)) {
 }
 const WS = path.resolve(wsArg);
 
-const installed = [installedRevision(CORE), ...packRepos(WS, yamlLib(CORE)).map((p) => installedRevision(p.dir, p.name))];
+let packs;
+try {
+  packs = packRepos(WS, yamlLib(CORE));
+} catch (e) {
+  console.error(`update-status: ${e.message}`);
+  process.exit(1);
+}
+const installed = [installedRevision(CORE), ...packs.map((p) => installedRevision(p.dir, p.name))];
 const o = updateOutcome(stateDirOf(WS), installed);
 const brief = (s, superseded) => (s ? { state: s.state, at: s.at, error: s.error ?? null, superseded } : null);
 const result = {

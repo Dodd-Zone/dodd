@@ -7,7 +7,7 @@ import { updateRoadmapStep, type ResolvedRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { bumpContentGeneration } from "@/lib/content-watch";
 import { toRepair } from "@/lib/data/read-error";
-import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
+import { loadRoadmap, loadRoadmaps, roadmapsNow } from "@/lib/data/roadmaps";
 import type { PageError } from "@/lib/pages/page-view";
 
 export interface FreeStep {
@@ -32,8 +32,9 @@ function stepsOf(roadmap: ResolvedRoadmap): FreeStep[] {
 
 /** Of every roadmap that is not over. */
 export function freeSteps(partial: PageError[]): FreeStep[] {
+  const now = roadmapsNow();
   return loadRoadmaps().filter((r) => !OVER.includes(r.status)).flatMap(({ slug }) => {
-    const roadmap = loadRoadmap(slug);
+    const roadmap = loadRoadmap(slug, now);
     if (!roadmap) return [];
     for (const broken of [roadmap, ...roadmap.streams]) if (broken.error) partial.push({ name: `content/roadmaps/${slug}`, reason: toRepair(broken.error) });
     return stepsOf(roadmap);

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { satisfies } from './lib/changelog.mjs';
+import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
@@ -131,16 +131,16 @@ const fxStatus = (ws, home) => JSON.parse(fx(ws, home, ['--json']).out).migratio
 try {
   if (want('1')) {
   // ---- version ranges (requires.core)
-  check('satisfies: lower bound', satisfies('0.3.0', '>=0.3.0') && !satisfies('0.2.9', '>=0.3.0'));
-  check('satisfies: every comparator must hold', satisfies('0.4.2', '>=0.3.0 <0.5.0') && !satisfies('0.5.0', '>=0.3.0 <0.5.0'));
-  check('satisfies: a bare version is exact', satisfies('1.2.3', '1.2.3') && !satisfies('1.2.4', '=1.2.3'));
+  check('satisfiesRange: lower bound', satisfiesRange('0.3.0', '>=0.3.0') && !satisfiesRange('0.2.9', '>=0.3.0'));
+  check('satisfiesRange: every comparator must hold', satisfiesRange('0.4.2', '>=0.3.0 <0.5.0') && !satisfiesRange('0.5.0', '>=0.3.0 <0.5.0'));
+  check('satisfiesRange: a bare version is exact', satisfiesRange('1.2.3', '1.2.3') && !satisfiesRange('1.2.4', '=1.2.3'));
   let threw = false;
   try {
-    satisfies('0.3.0', '~0.3');
+    satisfiesRange('0.3.0', '~0.3');
   } catch {
     threw = true;
   }
-  check('satisfies: a malformed range throws', threw);
+  check('satisfiesRange: a malformed range throws', threw);
 
   // ---- the core's own chain: a workspace from the templates needs nothing, and nothing is written
   {

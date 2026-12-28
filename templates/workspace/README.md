@@ -1,22 +1,12 @@
 # Dodd workspace template
 
-Copy this folder to where you want your workspace. Keep it outside the core
-checkout. Then:
+`setup.mjs` makes a workspace for you (`<core>/docs/setup.md`). By hand, copy this
+folder next to the core checkout, outside it, and edit what "By hand" in that page
+lists. Leave the launchers (`start.*`, `open.*`) as they are: when the core is not the
+`dodd-core` folder beside the workspace, set the `DODD_CORE` environment variable. An
+edited launcher is refused.
 
-1. `start.bat` and `open.bat`: set `DODD_CORE` to your core checkout.
-2. `CLAUDE.md`: point the `@` import at `<core>/CLAUDE.core.md`.
-3. `.claude/settings.json`: set the marketplace path to the core checkout, as an
-   absolute path.
-4. `dodd.config.yaml`: your name, module values, capability map, which jobs run.
-5. `content/`: the template ships it with one mission, `content/missions/general/`,
-   where session logs go when no other mission fits, so copying this folder
-   brings it. The MCP server refuses to start without `content/`.
-6. Optional `.env` (see the core's `.env.example`).
-
-The dashboard creates the other folders inside `content/`, and `.dodd/`, as it
-needs them.
-
-Keep this folder in its own private git repo if you want history for your
+Keep the workspace in its own private git repo if you want history for your
 content. Ignore `.env` and `.dodd/`.
 
 Full guide: `<core>/docs/setup.md`.

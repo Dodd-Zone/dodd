@@ -6,13 +6,8 @@ import { chartExamples } from './examples/charts.tsx';
 import { NOW, ZONE } from './examples/status.tsx';
 import { FlowChart, flowChartHtml, HealthStrip, HEALTH_STATES, RunDots, RUN_STATES, type FlowChartOptions, type HealthLine, type RunDotsProps } from './index.ts';
 import { textInMarkup as words } from './markup-text.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', 5] as never[];
 const part = (html: string, name: string) => new RegExp(`data-part="${name}"[^>]*>(.*?)</`).exec(html)?.[1];
 const dots = (options: Partial<RunDotsProps>) => render(createElement(RunDots, { runs: [], ...options }));
@@ -133,5 +128,3 @@ test('Flow chart: only a safe address is a link, and the host picks the link com
   const Link = (props: object) => createElement('a', { ...props, 'data-router': '' });
   assert.equal(render(createElement(FlowChart, { label: 'Tasks', days: days([1, 1]), openedHref: '#o', closedHref: '#c', now: NOW, timeZone: ZONE, as: Link })).match(/data-router/g)?.length, 2);
 });
-
-console.log(`${passed} tests passed`);

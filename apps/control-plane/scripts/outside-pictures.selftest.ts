@@ -5,13 +5,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import * as React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { marked } from "marked";
-import { SafeMarkdown } from "../components/ui/SafeMarkdown";
 import "../lib/marked-safe";
 
-// What lib/markdown.ts does; that file is server-only, and React's renderer is not.
+// What lib/markdown.ts does; that file is server-only.
 const renderMarkdown = (md: string) => marked.parse(md, { async: false }) as string;
 
 let passed = 0;
@@ -27,7 +24,6 @@ const check = (name: string, fn: () => void) => {
   }
 };
 
-(globalThis as { React?: typeof React }).React = React; // tsx compiles JSX to React.createElement
 const count = (html: string, re: RegExp) => [...html.matchAll(re)].length;
 const boxes = (html: string) => count(html, /data-place="box"/g);
 const buttons = (html: string) => count(html, /<button /g);
@@ -123,10 +119,6 @@ check("the workspace's own and built-in pictures are the same HTML as before", (
 });
 
 check("a placeholder has no inline handler", () => assert.doesNotMatch(waits("![x](https://example.com/a.png)"), /\son\w+=|javascript:/i));
-
-check("text shown as elements (transcripts, notes, comments) has no pictures at all", () => {
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(SafeMarkdown, { text: "![x](https://example.com/a.png)\n\nand ![y](https://example.com/b.png)" })), FETCHES);
-});
 
 check("rendered Markdown reaches a page only through RenderedDocument, which has the click", () => {
   const app = path.resolve(import.meta.dirname, "..");

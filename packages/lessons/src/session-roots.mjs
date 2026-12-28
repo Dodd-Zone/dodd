@@ -108,10 +108,32 @@ function withoutComment(value) {
   return value;
 }
 
-/** The session ids in a markdown file's frontmatter (pass its head: the first 2000 characters
- *  are enough), under any SESSION_ID_KEYS key: `key: <id>`, `key: [a, b]`, or a block list. */
+/** How much of a log is read for its frontmatter, and how much when that isn't closed by then (many tags or sessions). */
+const HEAD_BYTES = 8192, LONG_HEAD_BYTES = 131_072;
+
+/** The beginning of a log, with its whole frontmatter, or "" when it can't be read. Every reader that looks for a log by its
+ *  session uses this one: a log that one of them misses is saved a second time. */
+export function logHead(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const read = (n) => {
+      const buf = Buffer.alloc(n);
+      return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, n, 0));
+    };
+    const head = read(HEAD_BYTES);
+    return /^\uFEFF?---\r?\n/.test(head) && !head.includes("\n---") ? read(LONG_HEAD_BYTES) : head;
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/** The session ids in a markdown file's frontmatter (pass its text or its logHead), under any SESSION_ID_KEYS key:
+ *  `key: <id>`, `key: [a, b]`, or a block list. Some editors put a byte-order mark first. */
 export function sessionIdsInHead(head) {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(head ?? ""))?.[1];
+  const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(String(head ?? ""))?.[1];
   if (!fm) return [];
   const lines = fm.split(/\r?\n/);
   const out = [];

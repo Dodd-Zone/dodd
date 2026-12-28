@@ -501,33 +501,22 @@ void (async () => {
 
   await check("U8: a project's detail, and no detail for an unknown key", () => {
     const d = detail("ATL")!;
-    assert.equal(d.openTasks.length, 6);
-    assert.equal(d.recentClosed.length, 1);
-    assert.equal(d.questionList.length, 1);
-    assert.match(d.openTasks[0].title, /Provider health checks/);
     assert.ok(d.revision, "a manifest project carries its revision");
     assert.equal(detail("WEB")!.revision, undefined);
     assert.equal(detail("ZZZ"), null);
     assert.equal(detail("atl"), null, "keys are exact");
   });
 
-  await check("Recent work holds tasks, missions and sessions, newest first, for a project with no manifest too", () => {
-    const web = detail("WEB")!;
-    assert.equal(web.source, "tasks");
-    assert.deepEqual([...new Set(web.recent.map((r) => r.kind))].sort(), ["mission", "session", "task"]);
-    assert.ok(web.recent.every((r, i) => i === 0 || web.recent[i - 1].when >= r.when), "newest first");
-    const mission = web.recent.find((r) => r.kind === "mission")!;
-    const session = web.recent.find((r) => r.kind === "session")!;
-    assert.equal(mission.title, "Relaunch the site");
-    assert.equal(session.title, "First pass on the site");
-    assert.match(session.meta, /^Session · site · /);
-    assert.match(session.href, /^\/library\?item=missions%2F2026-12-02-site%2Fsessions/);
-    assert.equal(new Date(mission.when).toISOString().slice(0, 7), "2026-12", "the day the mission was recorded for, not the date of its file");
-    assert.deepEqual([...new Set(detail("ATL")!.recent.map((r) => r.kind))], ["task"], "seven tasks of today come before a mission of December 1, also when its file is new");
+  await check("a project's last activity is the newest of its tasks and missions", () => {
+    const last = (task: number, mission: number) => buildProjects({
+      manifests: [], invalid: [], settingsProjects: [{ key: "ATL", name: "Atlas" }], tasks: [{ id: "T-1", project: "ATL", status: "todo", updated: new Date(task).toISOString() }], projectOf: (p) => p ?? null,
+      missions: [{ slug: "m", id: "missions/m/README.md", title: "M", status: "active", project: "ATL", lastActivity: mission }], questions: [], today: "2026-12-14",
+    } as unknown as Parameters<typeof buildProjects>[0]).detail("ATL")!.lastActivity;
+    assert.deepEqual([last(9, 2), last(1, 9)], [9, 9]);
   });
 
   await check("the empty workspace has no projects and no failure", () => {
-    const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, statusLabels: {}, missions: [], sessions: [], questions: [], today: "2026-12-14" });
+    const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, missions: [], questions: [], today: "2026-12-14" });
     assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.otherLabels], [[], [], 0, []]);
     assert.equal(empty.detail("ATL"), null);
   });

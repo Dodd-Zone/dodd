@@ -30,12 +30,12 @@ import { listSessionFolders } from "./session-roots.mjs";
 import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { ShownStateError, assertShown, assertTarget } from "./shown-state.mjs";
 import { writeFileAtomic } from "./store.mjs";
+import { clip, suggestAll } from "./small.mjs";
 
 /** owner/name from a git remote URL (https or ssh), or null. */
 export { repoFromRemoteUrl as repoFromRemote } from "../../core-lib/src/repo-url.mjs";
 
 const VERSION = 1;
-export const PROPOSAL_STATUSES = ["pending", "issue", "task", "lesson", "merged", "rejected", "done"];
 /** What a suggestion can recommend for a proposal ("keep": leave it waiting, with a note on what decides it). */
 export const PROPOSAL_SUGGESTIONS = ["done", "merge", "issue", "task", "lesson", "reject", "keep"];
 // Items still open: waiting, or sent to an issue or a task that may not be built yet.
@@ -322,11 +322,6 @@ export function proposalToTask(ws, cid, task, opts = {}) {
   return decide(ws, cid, "task", typeof task === "function" ? (item) => ({ ref: task(item) }) : { ref: task }, opts);
 }
 
-const clip = (s, n) => {
-  const t = String(s ?? "").trim();
-  return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
-};
-
 /**
  * Record that an idea is built: from pending, or after its issue or task. `ref` is where
  * it landed (a PR, a commit, a release, a file); `note` says how. An earlier ref (the
@@ -387,19 +382,7 @@ export function suggestProposal(ws, cid, suggestion) {
  * clears). Returns { applied, errors: [{ cid, error }] }; a bad entry does not stop the rest.
  */
 export function suggestProposals(ws, entries, { by } = {}) {
-  return mutate(ws, (q) => {
-    const at = new Date().toISOString();
-    const out = { applied: 0, errors: [] };
-    for (const e of Array.isArray(entries) ? entries : []) {
-      try {
-        setSuggestion(q, e?.cid, e?.action === null ? null : { ...e, by: e?.by ?? by }, at);
-        out.applied++;
-      } catch (err) {
-        out.errors.push({ cid: e?.cid ?? null, error: err.message });
-      }
-    }
-    return out;
-  });
+  return mutate(ws, (q) => suggestAll(q, entries, by, setSuggestion));
 }
 
 /**

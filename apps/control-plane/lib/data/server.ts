@@ -26,6 +26,7 @@ import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/da
 import { releasesWaiting } from "@/lib/data/install";
 import { loadCounts } from "@/lib/data/counts";
 import { inboxNotes } from "@/lib/data/tasks";
+import { withDeadline } from "@/lib/deadline";
 
 // The server-side data layer.
 //
@@ -65,27 +66,8 @@ export const getReports = cache(async (): Promise<Report[]> => timed("reports sc
  *  the render contract already knows how to show that. */
 const SOURCE_TIMEOUT_MS = 8_000;
 
-function withTimeout<T>(source: string, work: Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`${source} did not respond within ${SOURCE_TIMEOUT_MS}ms`)),
-      SOURCE_TIMEOUT_MS,
-    );
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
-}
-
 export const getInbound = cache(
-  async (): Promise<InboundFeed> => timed("inbound feed", () => withTimeout("inbound feed", buildInboundFeed())),
+  async (): Promise<InboundFeed> => timed("inbound feed", () => withDeadline("inbound feed", buildInboundFeed(), SOURCE_TIMEOUT_MS)),
 );
 
 export const getJobs = cache(async () => {

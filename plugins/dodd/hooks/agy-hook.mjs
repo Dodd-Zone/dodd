@@ -5,7 +5,7 @@
 // PreInvocation, PreToolUse, Stop) into Dodd's hook pipeline:
 //   - lessons-hook.mjs (always-on, prompt and tool lessons, guard lessons,
 //     presence feed, change notices, Stop session-log reminder)
-//   - git-guard.mjs    (destructive git commands, push to main/master, merge to main)
+//   - git-guard.mjs    (destructive git commands, push to main/master, merge to main, outward text)
 //   - verify-hook.mjs  (records test/typecheck runs and checks verification tier before push/PR)
 //
 // Invoked by <agy-home>/config/plugins/dodd/hooks.json:
@@ -17,8 +17,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStdin } from "./hook-input.mjs";
-import { decide as decideGitGuard, holdDecision, mergesByTool, repoOfOrigin } from "./git-guard-lib.mjs";
-import { runLessons } from "./lessons-hook.mjs";
+import { scan } from "./git-guard.mjs";
+import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { TOO_LONG } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
+import { runLessons, sessionOffLine } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
@@ -135,11 +138,11 @@ export function toClaudeInput(mode, input = {}, fallbackCwd = process.cwd()) {
   return base;
 }
 
-function runLessonsHook(args, payload, env) {
+function runLessonsHook(args, payload, env, offLine) {
   try {
     const mode = args[0];
     const guardsOnly = args.includes("--guards-only");
-    return runLessons(mode, payload, { env, guardsOnly });
+    return runLessons(mode, payload, { env, guardsOnly, offLine });
   } catch {
     return null;
   }
@@ -198,8 +201,8 @@ function parseWsArg(argv) {
   return idx >= 0 && argv[idx + 1] ? path.resolve(argv[idx + 1]) : null;
 }
 
-/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. */
-function toolAnswer(claudeInput, env, folderKnown) {
+/** The answer to one tool call: { decision: "deny" | "ask", reason }, or null. `runsHere`: the command runs in this folder, so a text without a repo goes to the one of the folder. */
+function toolAnswer(claudeInput, env, folderKnown, runsHere) {
   const toolName = claudeInput.tool_name;
   const decisions = [];
 
@@ -214,6 +217,13 @@ function toolAnswer(claudeInput, env, folderKnown) {
             holdFor: (repo) => activeHold(stateDir, repo),
             cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
           });
+        }
+        if (!g && runsHere && env.DODD_OUTWARD_GUARD !== "0") {
+          try {
+            g = outwardDecision(claudeInput, { scan, repoOf: (dir) => gitInfo(dir, repoOfOrigin).repo, env });
+          } catch {
+            // its own fail-open
+          }
         }
         if (g?.decision) decisions.push(g);
       } catch {
@@ -240,13 +250,10 @@ function toolAnswer(claudeInput, env, folderKnown) {
   return null;
 }
 
-export function runAgyHook(mode, rawInput, baseEnv = process.env) {
-  const wsArg = parseWsArg(process.argv);
-  const env = {
-    ...baseEnv,
-    DODD_HARNESS: "antigravity",
-    ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}),
-  };
+const envFor = (baseEnv, wsArg = parseWsArg(process.argv)) => ({ ...baseEnv, DODD_HARNESS: "antigravity", ...(wsArg && !baseEnv.DODD_HOME ? { DODD_HOME: wsArg } : {}) });
+
+export function runAgyHook(mode, rawInput, baseEnv = process.env, { offLine } = {}) {
+  const env = envFor(baseEnv);
   const resolvedMode = normalizeMode(mode, rawInput?.hookEventName);
   if (!resolvedMode) return null;
 
@@ -258,7 +265,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
   }
 
   if (resolvedMode === "session-start") {
-    const out = runLessonsHook(["session-start"], claudeInput, env);
+    const out = runLessonsHook(["session-start"], claudeInput, env, offLine);
     const ctx = out?.hookSpecificOutput?.additionalContext ?? "";
     // The lessons hook names the session as `session_id: <id> with harness: antigravity` when
     // the workspace has lessons; otherwise say it here, with the same key.
@@ -291,7 +298,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
     const folders = [claudeInput.cwd, ...(named ? [path.resolve(claudeInput.cwd, own)] : [])];
     const answers = [];
     for (const cwd of new Set(folders)) {
-      const answer = toolAnswer({ ...claudeInput, cwd }, env, named);
+      const answer = toolAnswer({ ...claudeInput, cwd }, env, named, cwd === folders.at(-1));
       if (answer?.decision === "deny") return answer;
       if (answer) answers.push(answer);
     }
@@ -336,7 +343,11 @@ async function main() {
   } catch {
     return;
   }
-  const result = runAgyHook(modeArg, input, process.env);
+  const started = normalizeMode(modeArg, input?.hookEventName);
+  const offLine = started === "session-start" ? await sessionOffLine(started, toClaudeInput(started, input).cwd, envFor(process.env)) : "";
+  const args = input?.toolCall?.args ?? input?.tool_input;
+  const answer = needsClock(args?.CommandLine ?? args?.command) ? answerInTime(import.meta.url, "runAgyHook", [modeArg, input]) : null;
+  const result = answer?.late ? { decision: "deny", reason: TOO_LONG } : answer ? answer.value : runAgyHook(modeArg, input, process.env, { offLine });
   if (result) process.stdout.write(JSON.stringify(result));
 }
 

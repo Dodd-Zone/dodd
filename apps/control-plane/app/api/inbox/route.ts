@@ -3,7 +3,7 @@
 //                   the response; the first line becomes its title.
 
 import { NextResponse } from "next/server";
-import { captureNote } from "@dodd/tasks";
+import { StoreBusyError, captureNote, isLockFault } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { inboxNotesChecked } from "@/lib/data/tasks";
 import { inWords } from "@/lib/data/read-error";
@@ -34,10 +34,12 @@ export async function POST(req: Request) {
     log.info("captured", { id: note.id });
     return NextResponse.json(note, { status: 201 });
   } catch (e) {
+    // Below 500: nothing was saved, so the dialog keeps the text and doesn't look for the note.
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: "Another program is saving at this moment. Save again." }, { status: 409 });
     const err = e as NodeJS.ErrnoException;
     if (!err.code) return NextResponse.json({ error: plain(err.message) }, { status: 400 });
     // The disk refused: the path and the system's own words are for the log. 500, so that Capture looks whether the note is there.
     log.error("capture failed", { error: err.message });
-    return NextResponse.json({ error: inWords(`The note could not be written to the Inbox folder (${err.code}). Check that the folder can be written to, then save again.`) }, { status: 500 });
+    return NextResponse.json({ error: inWords(`The note could not be written to ${isLockFault(e) ? "Dodd's folder .dodd" : "the Inbox folder"} (${err.code}). Check that the folder can be written to, then save again.`) }, { status: 500 });
   }
 }

@@ -20,7 +20,7 @@ import type { PackState, Reason } from "@dodd/core-lib/pack-host";
 import type { JobConfigError } from "./load.ts";
 import type { ModuleInfo } from "./modules.ts";
 
-export { HOST_CAPABILITIES, PACK_MANIFEST_FILE, installedIdentity, moduleNamesOfFolder, packGateFiles } from "@dodd/core-lib/pack-gate";
+export { moduleNamesOfFolder, packGateFiles } from "@dodd/core-lib/pack-gate";
 
 export interface PackStatus {
   id: string;
@@ -125,12 +125,4 @@ export function applyContributionGate(modules: ModuleInfo[], gate: GateResult): 
     kept.push({ ...m, manifest: applyModuleParts(m.manifest, mapping), jobs: mapping.jobs });
   }
   return { modules: kept, errors, notes };
-}
-
-/** Keep the loaded modules the gate allows. For callers that already hold a ModuleInfo list. */
-export function gateModules(modules: ModuleInfo[], opts: PackGateOptions): { modules: ModuleInfo[]; errors: JobConfigError[]; packs: PackStatus[]; notes: PackNote[] } {
-  const gate = gateCandidates(modules.map((m) => ({ name: m.name, root: m.root, dir: m.dir })), opts);
-  const allowed = modules.filter((m) => !gate.byDir.get(folderKey(m.dir))?.held);
-  const parts = applyContributionGate(allowed, gate);
-  return { modules: parts.modules, errors: [...gate.errors, ...parts.errors], packs: gate.packs, notes: [...gate.notes, ...parts.notes] };
 }

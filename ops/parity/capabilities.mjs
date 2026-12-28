@@ -8,6 +8,8 @@ export const SCHEMA_VERSION = 1;
 export const HARNESSES = ["claude-code", "codex", "antigravity"];
 export const OS = ["windows", "macos", "linux"];
 export const KINDS = ["action", "hook", "skill", "agent", "mod", "mcp-tool", "job-runner", "module"];
+/** The skills for developing Dodd itself: a plugin of their own, which a workspace enables (docs/shipping.md). */
+export const MAINTAINER_SKILLS = "plugins/dodd-maintainer/skills";
 const limited = ["partial", "missing", "not-possible"];
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -89,8 +91,7 @@ export function enumerateCapabilities(coreRoot = root) {
     add("hook", mode, registry, { handlers, native: native.get(mode) ?? [] });
   }
 
-  for (const kind of ["skill", "agent"]) {
-    const dir = "plugins/dodd/" + kind + "s";
+  for (const [kind, dir] of [["skill", "plugins/dodd/skills"], ["skill", MAINTAINER_SKILLS], ["agent", "plugins/dodd/agents"]]) {
     for (const ent of entries(absolute(dir))) {
       const skill = kind === "skill";
       if (skill ? !ent.isDirectory() : !ent.isFile() || !ent.name.endsWith(".md")) continue;

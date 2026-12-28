@@ -7,3 +7,7 @@ export function runsMcpServer(dashboardPort: number, env: NodeJS.ProcessEnv): bo
 export function mcpPortFor(env: NodeJS.ProcessEnv, dashboardPort?: number): number | null;
 export function mcpEnvironmentFor(env: NodeJS.ProcessEnv, dashboardPort: number): NodeJS.ProcessEnv;
 export function plannedMcpPort(env: NodeJS.ProcessEnv, dashboardPort: number): number | null;
+export type McpPortProblem = "invalid-port" | "dashboard-port" | "reserved-port";
+export const MCP_PORT_PROBLEMS: readonly McpPortProblem[];
+export function mcpPortProblem(env: NodeJS.ProcessEnv, dashboardPort: number): McpPortProblem | null;
+export function mcpPortSentence(code: McpPortProblem | "port-in-use" | "other-workspace", port?: number | null): string;

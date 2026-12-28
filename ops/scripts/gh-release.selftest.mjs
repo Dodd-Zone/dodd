@@ -9,16 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resetGhTokens } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { ghReleaseArgs, publishGithubRelease, releaseGhAccount, releaseGhEnv, rerunCommand } from './lib/gh-release.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const TOKEN = 'fake-token-gr-0000';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-release-selftest-'));

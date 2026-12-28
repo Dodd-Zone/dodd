@@ -143,10 +143,9 @@ test("the tabs under the top bar: three tabs, one Back, the page before", async 
   }
 });
 
-test("a pack's pages: one Back leads to the page before, and a filter is an entry of its own", async () => {
+test("a pack's pages: one Back leads to the page before", async () => {
   const { React: { createElement: h } } = await parts;
   const { PackPage } = await import("@/components/packs/PackPage");
-  const { FilterChips } = await import("@/components/ui/Segmented");
   const pages = ["board", "list", "more"].map((id) => ({ id, label: `Page ${id}`, href: `/packs/demo/${id}` }));
   const view = { own: true, snapshot: null, sources: [], absent: [], why: { kind: "not installed" as const, reason: "" }, partial: [], counts: {}, asOf: "2026-01-03T00:00:00Z" };
   const pack = await browser(["/projects", "/packs/demo/board"], (at) => h(PackPage, { key: at.pathname, around: { ...pages.find((p) => p.href === at.pathname)!, description: null, pack: { id: "demo", label: "Demo" }, pages }, view, query: {} }));
@@ -155,10 +154,6 @@ test("a pack's pages: one Back leads to the page before, and a filter is an entr
     assert.equal(document.activeElement, pack.link(name), `${name}: the focus stays, though the page is a new one`);
   }
   assert.deepEqual(pack.urls(), ["/projects", "/packs/demo/more"]);
-  await close!();
-  const chips = await browser(["/projects", "/demo"], () => h(FilterChips, { label: "State", selected: "all", options: [{ id: "open", label: "Open", href: "/demo?state=open" }] }));
-  await chips.press("Open");
-  assert.deepEqual(chips.urls(), ["/projects", "/demo", "/demo?state=open"], "a filter is no tab");
 });
 
 test("a record open beside the list: the tab takes its entry, and Back leads to the list", async () => {

@@ -9,17 +9,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scratch } from './lib/hostile-fixtures.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = path.join(HERE, 'lib', 'no-background-compile.mjs');
 const OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];
 const restarts = process.platform !== 'win32';
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail = '') {
-  if (ok) passed += 1; else failed += 1;
-  console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${ok ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const s = scratch('no-background-compile');

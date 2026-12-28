@@ -27,7 +27,6 @@ import path from "node:path";
 
 import { CACHE_ROOT, ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundDecision, inboundItemId } from "@dodd/core-lib/inbound-contract";
-import { withoutContent } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import { closed, contributions } from "@/lib/data/contributions";
 import { codeOf, messageOf } from "@/lib/data/read-error";
@@ -331,15 +330,6 @@ export function visibleCount(s: SourceResult | undefined): number {
   return (s?.rows ?? []).filter((r) => !r.archived).length;
 }
 
-/** A source tab's count as text: a number, "N+" when the source failed part-way (it has rows and an error), and
- *  "could not read" when it failed with none, so a failure is never read as nothing waiting. */
-export function countLabel(s: SourceResult | undefined): string {
-  const n = visibleCount(s);
-  if (!s?.error) return String(n);
-  // "0+" would say nothing: a failed read whose rows are all archived reads like one that returned none.
-  return n ? `${n}+` : "could not read";
-}
-
 // ============ Helpers ============
 
 function ageLabel(iso?: string): string {
@@ -498,7 +488,7 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
   return {
     sources,
     all,
-    tabs: registered.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })),
+    tabs: registered.map((s) => ({ id: s.id, label: s.label, table: sources[s.id]?.table })),
     problems: problems.inbound,
     ...(tasks.unread ? { tasksUnread: tasks.unread } : {}),
   };
@@ -541,7 +531,7 @@ async function readSources(regs: InboundSource[]): Promise<{ tabs: SourceTab[]; 
     const p = s.producer ? producers(s.producer) : undefined;
     sources[s.id] = p ? { ...results[i], producer: p } : results[i];
   });
-  return { tabs: regs.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })), sources };
+  return { tabs: regs.map((s) => ({ id: s.id, label: s.label, table: sources[s.id]?.table })), sources };
 }
 
 // ============ Review's view of Inbound ============

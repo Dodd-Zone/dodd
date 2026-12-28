@@ -16,38 +16,41 @@ Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The
 needs the CSS files named at the top of its own (Metric needs `focus.css` and `sparkline.css`). The two generated
 inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 
+React components come from `@dodd/ui`. The table names them by folder: `tag` has its stylesheet at `@dodd/ui/tag.css` and its plain form, where there is one, at
+`@dodd/ui/tag/html`.
+
 | Entry | What it gives |
 | --- | --- |
 | `@dodd/ui/tokens.css` | Every token as a `--dodd-*` custom property on `:root` (Dodd Carbon v2, dark only): colour, type, spacing, radius, border, focus ring, motion, sizes. Motion collapses to 0 under `prefers-reduced-motion`. |
 | `@dodd/ui/tokens` | The same values as a typed export: `cssVariables`, `tokens`, `cssVar("color-canvas")`. |
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
-| `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
-| `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
-| `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
-| `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
-| `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
-| `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
-| `@dodd/ui/board`, `/board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
+| `status`, `status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `count-badge`, `key`, `tag`, `owner-mark`, `working-now`, `risk-mark`, `time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
+| `metric`, `sparkline`, `value-widget`, `progress`, `steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
+| `run-dots`, `health-strip`, `flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
+| `row`, `row/html`, `row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
+| `disclosure`, `disclosure/html`, `disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
+| `board`, `board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
-| `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
-| `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
-| `@dodd/ui/tooltip`, `@dodd/ui/tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
-| `@dodd/ui/copy`, `@dodd/ui/copy/html`, `@dodd/ui/copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
-| `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
-| `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
-| `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
-| `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
-| `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
-| `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
-| `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
-| `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
-| `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
-| `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
-| `@dodd/ui/dialog`, `/dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
-| `@dodd/ui/file-button` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
-| `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
-| `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
+| `button`, `button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
+| `text-link`, `text-link/html`, `text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
+| `tooltip`, `tooltip.css` | `<Tooltip text="Close panel">` around one control (React only). |
+| `copy`, `copy/html`, `copy.css` | `<CopyButton value={command} label="Copy command" />` and `copyButtonHtml({ … })`. |
+| `path`, `path/html`, `path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
+| `menu`, `menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
+| `confirm`, `confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
+| `field`, `text-field`, `search-field`, `choice`, `choice-chips`, `switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `select`, `multi-select`, `combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
+| `date-picker`, `time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
+| `path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
+| `colour-field`, `editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
+| `schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
+| `sheet`, `sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
+| `dialog`, `dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
+| `FileButton` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
+| `toast`, `inline-alert`, `freshness`, `form-section`, `save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
+| `document`, `code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -67,17 +70,16 @@ It never throws; `Status` itself refuses a `kind` that does not exist.
 
 ## Adding a component
 
-A component lives in its own folder, `src/<name>/`, and needs no line in `package.json`. These files are its entries:
+A component lives in its own folder, `src/<name>/`, is exported from `src/index.ts` and needs no line in `package.json`:
 
 | File | Entry |
 |---|---|
-| `src/<name>/index.ts`: exports the React component | `@dodd/ui/<name>` |
+| `src/<name>/<Name>.tsx`: the React component | `@dodd/ui` |
 | `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
 | `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
 
-Every other file is internal: it is not meant to be imported from outside, unless you give it a line in `package.json`. The components that have a line there keep it,
-and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
-self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
+Every other file is internal.
+A component is also named in `CSS` in
 `scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
 
 ## Status and labels
@@ -197,7 +199,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. Not so when a `Sheet`
+  or `Dialog` opened with its focus on the control: nobody asked for that tip, and the first Escape is the dialog's, unless the pointer is on the control or somebody has gone to it since. A button that opens a popup
   (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as
   "Collapse sidebar", keeps it.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
@@ -242,7 +245,7 @@ example that isn't on the page fails at once, with its name. Only `ex()` and `pl
 
 ### Link button
 
-`<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+`<LinkButton href="/roadmaps" label="Open the roadmaps" />` and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
 somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
 
 | Props | Knobs | Parts |
@@ -535,6 +538,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
 - The toolbar holds no values: the controls in it are the host's, and so are `active`, the counts and the address. Pass `onClear` only while there is something to clear, and
   give the Search field no `results`: the toolbar announces the count.
+- Give it `placeholder="Search"`; its `label` says what is searched. Where the field has no room for the word, it shows the icon alone.
 - In a place at most 750px wide the filters fold behind "Filters · 2". There a filter shows its `chips` under its `label`; one without them keeps its `control`. The count is not
   on screen there, but still announced.
 - `onSelect` adds "Select". While the host passes a `selection`, "2 selected", what it holds and Cancel take the place of the tools, which stay in the page with what was typed in them.
@@ -657,7 +661,7 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`, `blocked`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`, `blocked`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onKeep`, `afterSave`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
@@ -670,16 +674,18 @@ export function ProjectName({ send }: { send: (name: string, over: string) => Pr
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
   until it is saved; it is cut after three lines, in a conflict after six, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
+- It stays at the lower edge of what it stands in. In a window lower than 300px it would cover the field in use: there it stands at the end of the form.
 - `blocked` is for a form that nobody can save now, such as over a settings file that is damaged: `message` says why, and only Discard is offered.
 - Pass `onKeep` and `onDiscard`, or a conflict has no way out. Keep the other text in view until one of the two is saved or discarded.
 - Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away. After Discard, and after "Discard mine", the focus goes to what was thrown away: the field it came from, if that lost its text, else the first field or choice that did. Where that is gone with what was typed, or can only be read, as the name of a picked picture, it goes to a control beside it, such as Browse.
+- After a save by key the focus goes to what `afterSave` returns, such as the button that opens a form that has just closed, else to the text field that was last typed in, in the same panel or page. A combobox doesn't count: it can save as soon as it is left. If the save made that field anew, as in a row that was moved, it is the one with the same text. Where there is none, it stays on the bar: after a choice when nothing was typed, with a kept draft that was not typed on, or when the row of the field was removed or its text stood in two fields. It never goes to a button, a link, a checkbox or a switch on its own. After a press of a pointer it stays on the bar, so that no field opens a phone's keyboard.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
 - The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
   reached with Tab is not under it.
 - Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move. The second press of a double click on Save, Discard, Retry, Undo or Dismiss
   is refused too where it would hit the page under them, and a key that is held down presses once.
 - `useToasts` joins equal toasts without an action: a failure that repeats stands there once and is announced each time.
-- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared.
+- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself; `usePressGuard(shown, around)` refuses a key, too, when the focus was in `around` as it appeared. `isKeyPress(e.nativeEvent)` tells whether a click came without a pointer: its `detail` alone does not, because Firefox says 1 for Enter on a link.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
 

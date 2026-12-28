@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { StagingConfirmNeeded, triggerJobRun } from "@/lib/api-client";
-import { pollIntervalMs, shouldRefreshForRun } from "@/lib/release-check-refresh";
+import { lastRun, pollIntervalMs, shouldRefreshForRun, stillRuns } from "@/lib/release-check-refresh";
 
 const JOB = "release-check";
 
@@ -44,19 +44,16 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
   const following = useRef<number | null>(null);
   const after = useRef<number | null>(null);
 
-  /** A run that is older than its time limit never finished: the dashboard stopped during it. */
-  const runs = (r: CheckRun | null, minutes: number) => r?.status === "running" && Date.now() - Date.parse(r.startedAt) < (minutes + 2) * 60_000;
-
   const ask = useCallback(async () => {
     try {
       const answer = await fetch(`/api/jobs/${JOB}`, { cache: "no-store" });
       if (!answer.ok) return false;
       const { config, recent } = (await answer.json()) as { config?: { timeoutMin?: number }; recent?: CheckRun[] };
-      const r = recent?.[0] ?? null;
+      const r = lastRun(recent);
       const minutes = Number(config?.timeoutMin) || 3;
       setRun(r);
       setTimeoutMin(minutes);
-      const now = runs(r, minutes);
+      const now = stillRuns(r, minutes);
       if (!now && r && shown.current !== undefined && !seen.has(r.id) && (wasRunning.current || shouldRefreshForRun(shown.current, r, seen))) {
         seen.add(r.id);
         void refreshWhenBack(router);
@@ -94,7 +91,7 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, [ask]);
-  const running = runs(run, timeout);
+  const running = stillRuns(run, timeout);
   const every = pollIntervalMs({ running, posting, visible });
   useEffect(() => {
     if (every === null) return;

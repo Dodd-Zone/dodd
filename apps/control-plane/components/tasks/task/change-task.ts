@@ -21,7 +21,9 @@ const last = new Map<string, Promise<unknown>>();
  */
 export function changeTask(shown: Task, patchOf: (now: Task) => TaskPatch): Promise<Task> {
   const save = async (now: Task) => {
-    const stored = await patchTask(now.id, patchOf(now), now.updated);
+    const patch = patchOf(now);
+    const seen = Object.fromEntries((Object.keys(patch) as (keyof TaskPatch & keyof Task)[]).map((name) => [name, now[name] ?? null]));
+    const stored = await patchTask(now.id, patch, now.updated, seen);
     newest.set(now.id, stored);
     return stored;
   };

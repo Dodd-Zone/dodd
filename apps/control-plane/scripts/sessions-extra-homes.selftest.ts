@@ -98,7 +98,7 @@ async function main() {
     fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
 
     const { GET } = await import("../app/api/sessions/route");
-    const { sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
+    const { sessionAgentOf, sessionResumeInfo, untrackedSessions } = await import("../lib/data/sessions");
     const get = (query = "") => GET(new Request("http://localhost/api/sessions" + query));
     const rows = async (query = "") => (await (await get(query)).json()) as Array<{ sessionId: string; root?: string; tracked?: boolean }>;
     const ids = async (query = "") => (await rows(query)).map((r) => r.sessionId).sort();
@@ -106,7 +106,6 @@ async function main() {
     // Key unset: today's behaviour. Only the primary home, and rows carry no root.
     assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort());
     assert.ok((await rows()).every((r) => r.root === undefined), "no root field while the key is unset");
-    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 2);
     // Which agent a session id belongs to (a task lists ids only; its resume command depends on the agent).
     assert.equal(sessionAgentOf(ID.onlyA), "claude");
     assert.equal(sessionAgentOf(ID.codexA), "codex");
@@ -148,8 +147,7 @@ async function main() {
     assert.equal((await (await get("?detail=" + ID.onlyA)).json()).root, claudeA);
     assert.equal((await get("?detail=c1aude00-0000-4000-8000-0000000000ff")).status, 404);
 
-    // Tabs and untracked detection count every root.
-    assert.equal(sessionAgentTabs().find((t) => t.id === "claude")?.count, 4, "tab counts files of every root");
+    // Untracked detection counts every root.
     assert.deepEqual((await untrackedSessions()).map((s) => s.sessionId).sort(), [ID.onlyA, ID.onlyB, ID.dup].sort());
 
     // A session log that names the extra root's session accounts for it (session_log_write only checks the id's shape).

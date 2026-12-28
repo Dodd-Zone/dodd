@@ -135,7 +135,6 @@ export function documentTitle(path: string, query: TitleQuery = {}, named: Named
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${ownPart()}${ownName()} · Projects`;
     else if (seg[0] === "roadmaps" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/roadmaps"]}`;
-    // The redesign's record pages; until each exists its address opens today's page (lib/redirects.mjs).
     else if (seg[0] === "tasks" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/tasks"]}`;
     else if (seg[0] === "missions" && seg.length === 2) base = `${ownName()} · ${PAGE_TITLES["/missions"]}`;
     else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) {

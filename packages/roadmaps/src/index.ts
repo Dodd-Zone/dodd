@@ -1,5 +1,5 @@
 export * from "./types.ts";
-export { listRoadmaps, getRoadmap, updateRoadmapStep, syncRoadmap, auditRoadmaps } from "./store.ts";
+export { listRoadmaps, getRoadmap, roadmapReader, updateRoadmapStep, syncRoadmap, auditRoadmaps } from "./store.ts";
 export { createRoadmap, moveIntoPlace, newFolderBeside, type NewRoadmap, type NewRoadmapStep, type NewRoadmapStream } from "./create.ts";
 export { hasProof } from "./proof.ts";
 export { roadmapsBriefLine } from "./brief.ts";

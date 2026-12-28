@@ -12,14 +12,7 @@ import { inspect, isDeepStrictEqual } from "node:util";
 import { answerPreconditionOf, askDecision, claimAnswer, getDecision, listDecisions, taskResolver } from "./decisions.ts";
 import { DEFAULT_SETTINGS, saveTaskSettings } from "./settings.ts";
 import { openTaskStore, TaskConflictError, TaskNotFoundError } from "./store.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, ok: boolean, detail = "") {
-  total += 1;
-  if (ok) pass += 1;
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || !detail ? "" : `: ${detail}`}`);
-}
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 // What the store sees of the disk and the clock can be changed here, to make the rare cases happen every time.
 const realRead = fs.readFileSync;

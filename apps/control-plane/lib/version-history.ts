@@ -227,6 +227,9 @@ export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[
   } else if (last && OUTCOME[last.state as UpdateOutcome]?.kind === "failed") {
     out.push(failedAlert(last));
   }
+  if (last?.state === "updated" && last.codex?.length) {
+    out.push({ key: "codex", tone: "warning", clear: true, text: "Codex's settings no longer fit this version of Dodd. Details says what to change.", sources: last.codex.map((reason) => ({ name: "Codex", reason })) });
+  }
   if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) {
     const { end, sources } = whyFailed(s.lastCliUpgrade.error, "Upgrade");
     out.push({ key: "command-line", tone: "error", text: `The last command-line upgrade failed${end} The log is under Update history.`, sources });

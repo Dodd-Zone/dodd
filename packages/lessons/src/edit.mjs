@@ -2,10 +2,10 @@
 // (comments, key order and quoting stay), the body is left byte for byte, and the
 // write is atomic. Used for lessons, vault items and memory files.
 
-import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic, yamlLib } from "./store.mjs";
 
+import { readToWrite } from "../../core-lib/src/read-to-write.mjs";
 import { HeaderTooLargeError, isHeaderTooLarge, joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
 
 export function splitFrontmatter(text) {
@@ -19,14 +19,14 @@ export function splitFrontmatter(text) {
  * Apply `mutate(doc)` to the YAML Document of a file's frontmatter and write it back.
  * `doc` is a `yaml` Document: use doc.set / doc.setIn / doc.get / doc.getIn / doc.toJS.
  * `mutate` also gets the text the edit is made on, so it can refuse one it doesn't expect.
- * Throws when the file has no frontmatter, it does not parse or is above the limit for its size: never guesses. The message
+ * Throws when the file is not UTF-8 or has no frontmatter, it does not parse or is above the limit for its size: never guesses. The message
  * names the file by its folder and name (a page shows it), never by its full path.
  */
 export function editFrontmatter(file, mutate) {
   const yaml = yamlLib();
   if (!yaml) throw new Error("the yaml parser is not available");
-  const text = fs.readFileSync(file, "utf8");
-  const parts = split(text), name = `${path.basename(path.dirname(file))}/${path.basename(file)}`;
+  const name = `${path.basename(path.dirname(file))}/${path.basename(file)}`;
+  const text = readToWrite(file, name), parts = split(text);
   if (!parts) throw new Error(`${name} has no frontmatter`);
   if (parts.language === "json") {
     const before = readData(parts);

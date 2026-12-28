@@ -10,6 +10,7 @@
 
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -19,8 +20,8 @@ import { childEnv, createSupervisor, httpJson, sleep } from "./lib/service-super
 import { mcpRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles.mjs";
 import { DASHBOARD_PORT, mcpServiceFor, productionMcpPlan, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { isPidAlive } from "./pack-services.mjs";
-import { buildHealthReport } from "../../packages/core-lib/src/service-health.mjs";
-import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, parseMcpPort, plannedMcpPort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
+import { buildHealthReport, collectHealth } from "../../packages/core-lib/src/service-health.mjs";
+import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, mcpPortProblem, mcpPortSentence, parseMcpPort, plannedMcpPort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
@@ -28,13 +29,11 @@ const OPTS = { backoff: FAST, healthIntervalMs: 300, heartbeatMs: 200, stopGrace
 let passed = 0;
 let failed = 0;
 let last = "start";
-const trace = process.env.SELFTEST_TRACE === "1";
 // A hung case must fail the run with its position, not hang the runner.
 const watchdog = setTimeout(() => { console.log(`FAIL selftest timed out after the check "${last}"`); process.exit(1); }, Number(process.env.SELFTEST_TIMEOUT_MS ?? 240000));
 watchdog.unref();
 function check(name, ok, detail = "") {
   last = name;
-  if (trace) console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
   if (ok) passed++;
   else {
     failed++;
@@ -98,6 +97,26 @@ try {
   check("runsMcpServer: 38472 always; a moved port only bound and outside 38472-38475",
     runsMcpServer(38472, {}) && runsMcpServer(48472, { DODD_MCP_PORT: " 48474 ", DODD_MCP_PORT_FOR: "48472" }) && !runsMcpServer(48472, { DODD_MCP_PORT: "48474" }) && !runsMcpServer(48472, {}));
   check("an invalid DODD_MCP_PORT is refused with its reason", /invalid DODD_MCP_PORT/.test(plan({ DODD_MCP_PORT: "80" }).reason ?? "") && !plan({ DODD_MCP_PORT: "80" }).quiet);
+  // Why there is none, for a person: exactly when a DODD_MCP_PORT that counts here is what leaves the dashboard without a server.
+  const why = (value, port = 48000, more = {}) => mcpPortProblem({ DODD_MCP_PORT: value, ...more }, port);
+  for (const value of ["abc", "0", "-1", "80", "1023", "65536", "70000", "41 950", "0xBB82"]) for (const port of [38472, 48000]) check(`mcpPortProblem: '${value}' beside ${port}`, why(value, port) === "invalid-port", why(value, port));
+  check("mcpPortProblem: the dashboard's own port", why("48000") === "dashboard-port" && why("38472", 38472) === "dashboard-port");
+  check("mcpPortProblem: a port kept for the default install, for a moved one only", ["38472", "38473", "38474", "38475"].every((v) => why(v) === "reserved-port") && why("38474", 38472) === null);
+  check("mcpPortProblem: none for a good, an empty or no value, one bound to another dashboard, or with the server off",
+    [why("40000"), why(" 40000 "), why(""), why("  "), why(undefined), why("abc", 48000, { DODD_MCP_PORT_FOR: "38472" }), why("abc", 48000, { DODD_MCP_HTTP: "0" }), why(undefined, 38473)].every((x) => x === null));
+  check("mcpPortProblem: the same after dodd start has bound it", ["abc", "80", "38474", "48000", "40000"].every((v) => mcpPortProblem(mcpEnvironmentFor({ DODD_MCP_PORT: v }, 48000), 48000) === why(v)));
+  check("each code has one sentence with what to do", ["invalid-port", "dashboard-port", "reserved-port", "port-in-use", "other-workspace"].every((c) => /^The MCP server does not run, .*; .*DODD_MCP_PORT|^The MCP server does not run, .*unset it/.test(mcpPortSentence(c, 40000)) && !/undefined|null/.test(mcpPortSentence(c))));
+  const healthOf = async (env) => (await collectHealth({ workspace: ws, dashboardDir: ws, version: "1.0.0", embedded: null, mcpPort: 1, env: { DODD_DASHBOARD_PORT: "48000", ...env } })).roles.mcp;
+  const told = await healthOf(mcpEnvironmentFor({ DODD_MCP_PORT: "abc" }, 48000));
+  check("health carries the code beside the reason it had, never the value", told.portProblem === "invalid-port" && told.state === "down" && told.reason === "no-answer" && !JSON.stringify(told).includes("abc"), JSON.stringify(told));
+  let asked = 0;
+  const itself = http.createServer((req, res) => { asked++; res.end("{}"); }).listen(0, "127.0.0.1");
+  await new Promise((r) => itself.once("listening", r));
+  const ownPort = itself.address().port, ownEnv = { DODD_MCP_PORT: String(ownPort), DODD_MCP_PORT_FOR: String(ownPort), DODD_DASHBOARD_PORT: String(ownPort) };
+  const own = (await collectHealth({ workspace: ws, dashboardDir: ws, version: "1.0.0", embedded: null, mcpPort: ownPort, env: ownEnv })).roles.mcp;
+  check("health does not ask the dashboard itself when DODD_MCP_PORT is its own port", asked === 0 && own.portProblem === "dashboard-port" && own.state === "down" && own.reason === "no-answer", `${asked} ${JSON.stringify(own)}`);
+  await new Promise((r) => itself.close(r));
+  check("health has no such field for a good port, or for a dashboard that dodd start did not bind", !("portProblem" in await healthOf(mcpEnvironmentFor({ DODD_MCP_PORT: "40000" }, 48000))) && !("portProblem" in await healthOf({ DODD_MCP_PORT: "abc" })));
   check("a workspace without content/ is refused", /no content/.test(plan({}, { workspace: path.join(tmpRoot, "empty") }).reason ?? ""));
   check("a core without the server script is refused", /script is missing/.test(plan({}, { coreRoot: tmpRoot }).reason ?? ""));
 

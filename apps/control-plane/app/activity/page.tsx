@@ -3,7 +3,7 @@
 
 import { redirect } from "next/navigation";
 import { Feed } from "@/components/activity/Feed";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
 import { loadFeedPage } from "@/lib/pages/feed";
@@ -17,7 +17,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   if (moved !== null) redirect(moved ? `/activity?${moved}` : "/activity");
   return (
     <>
-      <PageHeading title="Activity" />
+      <PageTitle title="Activity" />
       <Feed view={loadFeedPage(address.toString())} />
     </>
   );

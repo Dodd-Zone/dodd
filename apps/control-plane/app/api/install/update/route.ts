@@ -45,10 +45,14 @@ function onlyPack(value: unknown): string | null | undefined {
   return typeof value === "string" && ONE_PACK.test(value) ? value : null;
 }
 const NOT_A_PACK = "Only a pack can be updated alone: the core moves together with its packs.";
+const TOOK_TOO_LONG = "Looking at what an update would do took more than 60 seconds and was stopped, so nothing is known and nothing was changed. A release server or a pack's folder is slow. Try again, or run node ops/scripts/update.mjs --check --ws <workspace> to see where it waits.";
+const NOT_THAT_PLAN = "The answer is not a plan for this pack alone, so nothing was started. The installed core can't update one pack: use Update now.";
 
 async function preflight(only?: string) {
-  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) });
-  return JSON.parse(stdout) as { plan: { upToDate?: boolean; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
+  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) })
+    // What a killed call says is only its command line.
+    .catch((e: Error & { killed?: boolean }) => { throw e.killed ? new Error(TOOK_TOO_LONG) : e; });
+  return JSON.parse(stdout) as { plan: { upToDate?: boolean; only?: string; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
 }
 
 function readStatus() {
@@ -84,13 +88,14 @@ export async function POST(req: Request) {
   const stopMcp = body.stopMcp === true;
   let planId: string | undefined;
   if (isStaging() && !restartOnly) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
-  // A restart installs nothing, so it has no pack of its own.
-  const only = restartOnly ? undefined : onlyPack(body.only);
+  // A restart installs nothing, so it has no pack of its own. A body says null only where it lost the pack's id: that is not "everything".
+  const only = restartOnly ? undefined : body.only === null ? null : onlyPack(body.only);
   if (only === null) return NextResponse.json({ error: NOT_A_PACK }, { status: 400 });
   if (!restartOnly) {
     const pre = await preflight(only).catch((e: Error) => ({ error: e.message }));
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
+    if (only && pre.plan.only !== only) return NextResponse.json({ error: NOT_THAT_PLAN }, { status: 409 });
     if (pre.plan.upToDate) return NextResponse.json({ error: "Up to date: nothing to install." }, { status: 409 });
     if (pre.plan.blockers?.length) return NextResponse.json({ error: "The update can't start yet.", blockers: pre.plan.blockers }, { status: 409 });
     if (pre.blockers.length && !(stopMcp && pre.mcpOnly)) return NextResponse.json({ error: "Close these first: they run from the folders that the update replaces.", blockers: pre.blockers, mcpOnly: pre.mcpOnly === true }, { status: 409 });

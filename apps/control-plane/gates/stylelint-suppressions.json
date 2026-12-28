@@ -4,66 +4,22 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 27
-    }
-  },
-  "apps/control-plane/app/styles/atlas.css": {
-    "selector-disallowed-list": {
-      "count": 20
+      "count": 1
     }
   },
   "apps/control-plane/app/styles/components.css": {
-    "color-no-hex": {
-      "count": 2
-    },
-    "function-disallowed-list": {
-      "count": 1
-    },
-    "selector-disallowed-list": {
-      "count": 5
-    }
-  },
-  "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
       "count": 1
-    }
-  },
-  "apps/control-plane/app/styles/page-frame.css": {
-    "selector-disallowed-list": {
-      "count": 6
-    }
-  },
-  "apps/control-plane/app/styles/primitives.css": {
-    "selector-disallowed-list": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/styles/sessions.css": {
-    "color-no-hex": {
-      "count": 2
-    },
-    "selector-disallowed-list": {
-      "count": 21
     }
   },
   "apps/control-plane/app/styles/shell.css": {
     "selector-disallowed-list": {
-      "count": 6
+      "count": 2
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {
     "selector-disallowed-list": {
-      "count": 43
-    }
-  },
-  "apps/control-plane/app/styles/system.css": {
-    "selector-disallowed-list": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/styles/text.css": {
-    "selector-disallowed-list": {
-      "count": 24
+      "count": 17
     }
   }
 }

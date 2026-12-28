@@ -1203,6 +1203,30 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:round_ask",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_get",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_reply",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
+      "id": "mcp-tool:round_withdraw",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/round-tools.ts",
+      "profile": "shared-untried-elsewhere"
+    },
+    {
       "id": "mcp-tool:session_find",
       "kind": "mcp-tool",
       "source": "services/mcp/src/session-log-tools.ts",
@@ -1277,13 +1301,13 @@
     {
       "id": "skill:branch-protection-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/branch-protection-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/branch-protection-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
       "id": "skill:gha-quoting-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/gha-quoting-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/gha-quoting-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
@@ -1331,7 +1355,7 @@
     {
       "id": "skill:ship",
       "kind": "skill",
-      "source": "plugins/dodd/skills/ship/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/ship/SKILL.md",
       "profile": "skill-ship"
     },
     {

@@ -13,14 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BRIEF_WORKSPACE_HEADER, localDate, workspaceFingerprint } from "@dodd/tasks";
 import { createDoddServer } from "./server.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail: unknown = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`);
-}
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "dodd-mcp-jobs-"));
 const ws = { contentDir: join(root, "content"), stateDir: join(root, ".dodd") };
@@ -65,6 +58,7 @@ const misshapen = new Set<string>(); // jobs whose log route answers JSON of ano
 const triggered: string[] = [];
 let mode: "ok" | "staging" | "other-workspace" | "not-json" | "slow-brief" = "ok";
 let nextRun = 1;
+let settingsSaid: string | null = "It is not valid YAML at line 2, column 1.";
 const held: http.ServerResponse[] = [];
 const unreadable = new Set<string>(); // jobs whose record of runs can't be read
 
@@ -76,6 +70,7 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/api/brief" && mode === "slow-brief") return void held.push(res);
   if (url.pathname === "/api/brief") return send(200, "brief", { [BRIEF_WORKSPACE_HEADER]: mode === "other-workspace" ? "another" : workspaceFingerprint(ws) });
+  if (url.pathname === "/api/workspace-config") return settingsSaid === null ? send(500, "<html>") : send(200, { path: "/a/machine/dodd.config.yaml", error: settingsSaid });
   if (url.pathname === "/api/jobs") return mode === "not-json" ? send(500, "<html>") : send(200, jobs);
   const detail = /^\/api\/jobs\/([^/]+)$/.exec(url.pathname);
   if (detail) return send(200, { recent: [...(runs.get(detail[1]) ?? [])].reverse().map((r) => ({ id: r.id })) });
@@ -202,7 +197,18 @@ try {
   writeFileSync(config, "jobs: [\n");
   const unstarted = triggered.length;
   r = await start("sweep");
-  check("with a damaged dodd.config.yaml not even a script job is started", r.refused && /Nothing was started.*dodd\.config\.yaml/.test(r.value.error) && !JSON.stringify(r.value).includes("dodd-mcp-jobs-") && triggered.length === unstarted, r);
+  check("with a damaged dodd.config.yaml not even a script job is started, and the place is named", r.refused && /Nothing was started: dodd\.config\.yaml can't be used.*: It is not valid YAML at line 2, column 1\. /.test(r.value.error) && !JSON.stringify(r.value).includes("dodd-mcp-jobs-") && triggered.length === unstarted, r);
+  r = await start("job-of-a-pack", { confirm_tokens: true });
+  check("nor is a job of a pack said not to be there, since the list lacks them then", r.refused && /dodd\.config\.yaml can't be used/.test(r.value.error) && triggered.length === unstarted, r);
+  settingsSaid = "EACCES: permission denied, open '/a/machine/dodd.config.yaml'";
+  r = await start("sweep");
+  check("a file that can't be opened is named without its path", r.refused && /: EACCES: permission denied\. The user/.test(r.value.error) && !r.value.error.includes("machine"), r);
+  settingsSaid = "EISDIR: illegal operation on a directory, read";
+  r = await start("sweep");
+  check("a reason without a full stop gets one", r.refused && /: EISDIR: illegal operation on a directory, read\. The user/.test(r.value.error), r);
+  settingsSaid = null;
+  r = await start("sweep");
+  check("without the dashboard's reason it still says which file", r.refused && /dodd\.config\.yaml can't be used, so it isn't known which jobs are switched off\. The user/.test(r.value.error) && triggered.length === unstarted, r);
   rmSync(config);
   const tools = await call.tools();
   const hints = (name: string) => tools.find((t) => t.name === name)?.annotations;

@@ -5,13 +5,8 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { AFTER, LOOKALIKES, readingExamples } from './examples/reading.tsx';
 import { textInMarkup } from './markup-text.ts';
 import { asCleanHtml, CodeBlock, codeBlockHtml, Document, documentHtml, outsideAddress, pictureHtml, type DocumentOptions, type OutsidePictureOptions } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 5] as never[];
 const doc = (html: string, options: Partial<DocumentOptions> = {}) => documentHtml({ html: asCleanHtml(html), ...options });
 const inside = (html: string) => /<div data-part="text">([\s\S]*)<\/div><\/article>$/.exec(doc(html))![1];
@@ -214,5 +209,3 @@ test('Code block: empty and unread are not the same, and neither can be copied',
   assert.equal(render(createElement(CodeBlock, { code: null })), code(null));
   assert.ok(render(createElement(Document, { html: asCleanHtml('<p>x</p>') })).startsWith('<article'));
 });
-
-console.log(`${passed} tests passed`);

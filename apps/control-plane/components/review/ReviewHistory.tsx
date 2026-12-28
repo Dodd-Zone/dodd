@@ -21,7 +21,7 @@ import type { DecidedItem, HistoryPage, HistoryRow } from "@/lib/pages/review-hi
 import { counted } from "@/lib/pages/words";
 import { outcomeOf, send } from "@/lib/review-decision";
 import type { ReviewHistoryRow, ReviewOutcome, ReviewRestore } from "@/lib/review-history";
-import { KIND_NAMES, kindChoice, REVIEW_KINDS, type ReviewAskedBy } from "@/lib/review-queue";
+import { choicesOf, KIND_CHOICES, KIND_NAMES, type ReviewAskedBy } from "@/lib/review-queue";
 import { Asking, MarkDone, NotMarked } from "./Asking";
 import { Asked, Compare, Facts, Files, Panes, Revision, Since, Texts, Words } from "./parts";
 
@@ -36,7 +36,7 @@ const WHO: Record<NonNullable<ReviewHistoryRow["decidedBy"]>, string> = { me: "M
 const projectOf = (r: HistoryRow) => r.project ?? NONE;
 const FIELDS = (view: HistoryPage | undefined): ListFields<HistoryRow> => ({
   q: search("Search decided items", (r) => [r.title, r.detail, r.words, r.project, r.target?.label, OUTCOME[r.outcome].label]),
-  kind: several("Kind", REVIEW_KINDS.map((value) => ({ value, label: kindChoice(value) })), (r) => r.kind),
+  kind: several("Kind", KIND_CHOICES, (r) => choicesOf(r.kind)),
   // Those there are. "Made a task" and "Sent as an issue" are the ideas that nobody has marked as done yet: a link asks for them also when none is left.
   outcome: several("Outcome", Object.entries(OUTCOME).filter(([value]) => value === "issue" || value === "task" || view?.rows.some((r) => r.outcome === value)).map(([value, { label }]) => ({ value, label: String(label) })), (r) => r.outcome),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),

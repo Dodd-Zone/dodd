@@ -165,7 +165,8 @@ async function readPage(send: () => Promise<Response>, to: URL, kind: "asked" | 
 let installed = false;
 /**
  * Watches the reads of Next's router. It changes nothing about one that is answered, or about any other request, but for one: a page that was
- * left again before it came. `readAgain` reads the page that is there now.
+ * left again before it came. `readAgain` reads the page that is there now. Of every request it also notes one that failed without an
+ * answer: then the dashboard is taken for gone, not for slow, until a question about its health runs out of time again.
  */
 export function holdPages(readAgain: () => Promise<void>): void {
   if (installed || typeof window === "undefined") return;
@@ -173,7 +174,10 @@ export function holdPages(readAgain: () => Promise<void>): void {
   window.addEventListener("popstate", () => { moves++; link = null; moved = { to: window.location.href, at: performance.now() }; });
   const real = window.fetch;
   window.fetch = (input, init) => {
-    const send = () => real.call(window, input, init);
+    const send = () => real.call(window, input, init).catch((err: unknown) => {
+      if (err instanceof TypeError) tookLong(false);
+      throw err;
+    });
     const headers = init?.headers as Record<string, string> | undefined;
     if (!headers?.[RSC_HEADER]) return send();
     const to = new URL(String(input), window.location.href);

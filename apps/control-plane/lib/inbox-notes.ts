@@ -1,6 +1,6 @@
 // The words and the times of an Inbox note, for the page and its panel. Pure and client-safe; pinned by scripts/inbox.selftest.ts.
 
-import { stampInZone, zoneLabel } from "@/lib/zone-time";
+import { stampInZone } from "@/lib/zone-time";
 
 /** `processed` became one or more tasks, or an item of another kind; `archived` left the Inbox and became nothing. */
 export type NoteStatus = "waiting" | "processed" | "archived";
@@ -39,12 +39,6 @@ export const sourceLabel = (source?: string) => (source ? (CAPTURES.has(source.t
  *  names no zone, so it is shown as written: reading it as UTC or as the reader's own zone would invent a time
  *  (or the day before) and make the server and the browser disagree. */
 export const noteStamp = (iso: string, timeZone?: string) => (INSTANT.test(iso) ? stampInZone(iso, timeZone) : "") || asWritten(iso);
-
-/** The same, naming its zone: "2026-12-12 13:12 GMT+4", or "2026-12-12 (no zone)" for one shown as written. */
-export const noteStampZoned = (iso: string, timeZone?: string) => {
-  const stamp = INSTANT.test(iso) ? stampInZone(iso, timeZone) : "";
-  return stamp ? `${stamp} ${zoneLabel(iso, timeZone)}` : DAY.test(iso) ? `${asWritten(iso)} (no zone)` : iso;
-};
 
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;

@@ -13,6 +13,7 @@ import { combinePreToolUse } from "./lessons-hook.mjs";
 import { runAgyHook } from "./agy-hook.mjs";
 import { runCodexHook } from "./codex-hook.mjs";
 import { createBaseline } from "../../../packages/lessons/src/activation.mjs";
+import { KEY_SAMPLES } from "../../../packages/core-lib/src/fixtures/key-samples.mjs";
 import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "git-guard.mjs");
@@ -137,6 +138,21 @@ for (const c of ["switch main", "checkout main", "checkout -- a.txt", "merge x",
   check(`deny: git ${c} in prod core`, denied(run(`git -C ${JSON.stringify(core)} ${c}`)));
 }
 
+// What writes the files, the index, HEAD or a ref in another way, in a protected checkout and in a base clone; its reading forms are free.
+for (const c of ["add .", "add -A", "stage a.txt", "add -- -n", "add -- -h", "symbolic-ref -qd refs/heads/x", "symbolic-ref --del refs/heads/x", "symbolic-ref HEAD>x refs/heads/y", 'symbolic-ref -m "to x ->" HEAD refs/heads/x', "submodule 2>x update", "notes prune", "rm a.txt", "rm -r --cached apps", "mv a.txt b.txt", "update-ref refs/heads/x HEAD", "update-ref -d refs/heads/x", "checkout-index -a -f", "submodule update --init", "submodule --quiet update", "submodule add ../x x", "submodule deinit -f x", "read-tree -um HEAD~1", "update-index --assume-unchanged a.txt", "symbolic-ref HEAD refs/heads/x", "symbolic-ref -m why HEAD refs/heads/x", "symbolic-ref -d HEAD", "symbolic-ref HEAD refs/heads/x 2>/dev/null", "bisect start", "notes add -m x", "notes --ref list add -m x", "notes add -m -h", "bisect run grep -h x a.txt", "replace HEAD HEAD~1", "sparse-checkout set apps", "merge-file a.txt b.txt c.txt", "filter-branch -f HEAD", "fast-import", "quiltimport", "mergetool", "merge-index git-merge-one-file -a", "refs migrate --ref-format=reftable", "replay --onto main x..y"]) {
+  const r = decide({ tool_name: "Bash", cwd: core, tool_input: { command: `git ${c}` } }, { home: ws });
+  check(`deny: git ${c} in prod core and in a base clone`, r?.decision === "deny" && r.reason.startsWith(`Dodd git guard: \`git ${c.split(" ")[0]}\` would run in a protected checkout`) && decide({ tool_name: "Bash", cwd: depsight, tool_input: { command: `git ${c}` } }, { home: ws })?.decision === "deny", r?.reason);
+  check(`the workspace and a worktree may: git ${c}`, [ws, wt].every((dir) => decide({ tool_name: "Bash", cwd: dir, tool_input: { command: `git ${c}` } }, { home: ws }) === null));
+}
+for (const c of ["add --dry-run .", "add -nv .", "add . -n>x", "submodule status>out.txt", "submodule status>$null", "bisect log>run.log", "symbolic-ref HEAD> head.txt", "notes prune -n", "merge-file -qp a b c", "rm --dry-run -r apps", "rm -rn apps", "mv -n a.txt b.txt", "submodule", "submodule status --recursive", "submodule --quiet status", "submodule summary", "ls-files", "read-tree -n HEAD", "update-index -q --refresh", "symbolic-ref --short HEAD", "symbolic-ref -q HEAD", "symbolic-ref --short HEAD 2>/dev/null", "symbolic-ref HEAD > head.txt 2>&1", "submodule 2>&1", "notes 2> /dev/null", "replace 2>&1", "update-index -q --refresh 2>&1", "bisect log", "notes", "notes --ref x show HEAD", "replace", "replace -l", "replace --format=long", "sparse-checkout list", "merge-file -p a.txt b.txt c.txt", "refs verify", "replay --ref-action=print --onto main x..y", "rm -h", "add --help", "submodule update --help", "update-ref -h", "checkout-index -h", "mergetool -h", "mergetool --tool-help", "update-index --show-index-version"]) {
+  check(`read-only: git ${c} is allowed`, [core, depsight].every((dir) => decide({ tool_name: "Bash", cwd: dir, tool_input: { command: `git ${c}` } }, { home: ws }) === null));
+}
+for (const c of ["add .", "rm a.txt", "mv a.txt b.txt", "update-ref refs/heads/x HEAD", "checkout-index -a -f", "submodule update --init"]) {
+  check(`hook: git ${c} in prod core is denied, with the message of the others`, run(`git -C ${JSON.stringify(core)} ${c}`).out?.hookSpecificOutput?.permissionDecisionReason === protMsg.replace("`git commit`", `\`git ${c.split(" ")[0]}\``));
+}
+check("read-only: git submodule status in a PowerShell block is allowed", decide({ tool_name: "PowerShell", cwd: core, tool_input: { command: "1 | % {git submodule status}" } }, { home: ws }) === null);
+check("hook: git submodule status and git rm --dry-run in prod core are allowed", allowed(run(`git -C ${JSON.stringify(core)} submodule status && git -C ${JSON.stringify(core)} rm --dry-run a.txt`)));
+
 // Nested and external worktrees are their own checkouts.
 check("linked worktree nested under a base clone is allowed", allowed(run("git commit -m x && git push -u origin HEAD", { cwd: nested })));
 check("external worktree via absolute git -C is allowed", allowed(run(`git -C ${JSON.stringify(wt)} commit -m x`, { cwd: depsight })));
@@ -197,12 +213,45 @@ check("win: backslash git -C push is denied", wdecide('git -C "C:\\work\\package
 check("win: case-insensitive match", wdecide("git -C c:/WORK/Dodd-Core merge x")?.decision === "deny");
 check("win: Set-Location; git switch is denied", wdecide("Set-Location C:\\work\\dodd-core; git switch x", W.home, {}, "PowerShell")?.decision === "deny");
 check("win: Set-Location -LiteralPath forward slashes", wdecide("Set-Location -LiteralPath 'C:/work/dodd-core/apps'; git stash", W.home, {}, "PowerShell")?.decision === "deny");
+{
+  const all = (name, want, commands) => {
+    const wrong = commands.filter((c) => (wdecide(c, "C:\\work\\dodd-core")?.decision === "deny") !== want);
+    check(name, wrong.length === 0, wrong.join(" || "));
+  };
+  const scripts = ["powershell -NoProfile -ExecutionPolicy Bypass -File", "powershell /f", "pwsh -NoProfile", "pwsh -wd . -File", "powershell $OPTS -File", "powershell `opts` -File", "pwsh -NoProfile $env:TOOLS/y.ps1 -File"];
+  const texts = ["wait; git push", "git reset|git clean", "usage (git merge stage)", "a && git stash"];
+  all("win: the arguments of a PowerShell script are no git commands", false, scripts.flatMap((p) => texts.map((t) => `${p} ./x.ps1 -Note "${t}"`)));
+  const known = ["", "/NoProfile", "/nologo /noprofile", "-if Text", "-ep Bypass", "-w Hidden", "\u2013nop"];
+  const options = [...known.flatMap((o) => [`${o} -c`, `${o} -command`, `${o} /c`, o]), ...["-ea x", "-wd .", "-other", "$OPTS", "2>/dev/null"].flatMap((o) => [`${o} -c`, `${o} -command`])];
+  all("win: git behind PowerShell's options is judged, with -Command and without", true, options.map((o) => `powershell ${o} "git -C C:/work/dodd-core push"`));
+  all("win: PowerShell without -File runs its words", true, ['powershell ./x.ps1 -Note "wait; git push"', "powershell -ep Bypass git push"]);
+}
 check("win: workspace commit allowed", wdecide("git -C C:/work/dodd commit -m x") === null);
 check("win: relative ..\\dodd-core from the workspace is denied", wdecide("cd ..\\dodd-core; git push")?.decision === "deny");
 check("win: incident with DODD_PROTECTED_PATHS", wdecide("cd C:/work/nope/x; git merge main", "C:\\work\\depsight", { DODD_PROTECTED_PATHS: "C:/work/depsight" })?.decision === "deny");
 check("win: $env: variable expands in Set-Location", wdecide("Set-Location $env:CORE; git commit -m x", W.home, { CORE: "C:\\work\\dodd-core" }, "PowerShell")?.decision === "deny");
 check("win: unknown variable makes the dir unknown, allowed", wdecide("cd $NOPE && git commit -m x") === null);
 check("win: /mnt/c path", wdecide("git -C /mnt/c/work/dodd-core reset --hard")?.decision === "deny");
+for (const c of ["! git -C C:/work/dodd-core reset --hard", "timeout 60s git -C C:/work/dodd-core reset --hard", "xargs -n 1 git -C C:/work/dodd-core branch -D", "xargs -I {} git -C C:/work/dodd-core branch -D {}", "cmd /c git -C C:/work/dodd-core reset --hard", 'cmd //c "cd /d C:\\work\\dodd-core && git reset --hard"', "bash -lc 'git -C C:/work/dodd-core reset --hard'", "cd /d C:/work/dodd-core && git merge x", "cd C:/work/dodd-core/ap* && git merge x"]) {
+  check(`win: another spelling is denied: ${c}`, wdecide(c)?.decision === "deny");
+}
+for (const c of ["cd C:/work/tools/none*; git reset --hard", "cd C:/work/tools/none* || git reset --hard", "cd C:/work/tools/none* && ls; git reset --hard", "cd /d C:/work/tools; git reset --hard", "timeout 5 cd C:/work/tools; git reset --hard", "bash -norc -c 'git reset --hard'"]) {
+  check(`win: git stays where it was: ${c}`, wdecide(c, "C:\\work\\dodd-core")?.decision === "deny");
+}
+check("win: curly quotes count in PowerShell", wdecide("cd \u201cC:\\work\\dodd-core\u201d; git merge x", W.home, {}, "PowerShell")?.decision === "deny");
+for (const c of ["timeout 60 git -C C:/work/dodd-core status", "cmd /c git -C C:/work/dodd-core log", "cd C:/work/to* && git commit -m x", 'cd C:/work/dodd-core; cd "$(ls -d */ | head -1)"; git commit -m x', "cd /d C:/work/tools && git commit -m x", "bash -e script.sh 'git -C C:/work/dodd-core reset'"]) {
+  check(`win: still allowed: ${c}`, wdecide(c) === null);
+}
+{
+  const readDir = (d) => (/^C:[\\/]work[\\/]?$/i.test(d) ? ["dodd", "dodd-core", "tools"] : /worktrees[\\/]?$/.test(d) ? ["fix-a"] : []);
+  const at = (command) => decide({ tool_name: "Bash", cwd: W.home, tool_input: { command } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists: (p) => exists(p) || /worktrees([\\/]fix-a([\\/]\.git)?)?[\\/]?$/.test(p), realpath: () => { throw new Error("no"); }, readDir, homeDir: "C:\\home\\u" })?.decision;
+  check("win: a wildcard that stands for a protected checkout", at("cd ../dodd-c* && git merge x") === "deny" && at("cd C:/work/dodd-c*/apps && git merge x") === "deny");
+  check("win: a wildcard that stands for a worktree inside one", at("cd C:/work/dodd-core/.claude/worktrees/fix* && git merge x") === undefined);
+  const long = Array.from({ length: 300 }, (_, i) => `${"a".repeat(100)}${i}`);
+  const started = Date.now();
+  const names = decide({ tool_name: "Bash", cwd: W.home, tool_input: { command: "cd C:/work/*a*a*a*b; git -C C:/work/dodd-core merge x" } }, { home: W.home, env: { DODD_PROTECTED_PATHS: "" }, win: true, exists, realpath: () => { throw new Error("no"); }, readDir: () => long, homeDir: "C:\\home\\u" });
+  check("win: a wildcard over many long names is answered at once", names?.decision === "deny" && Date.now() - started < 1000);
+}
 check("win: other folder allowed", wdecide("cd C:/work/tools && git commit -m x") === null);
 
 // Unit checks on the pieces.
@@ -304,6 +353,21 @@ check("pushTargets: refspec forms", JSON.stringify(pushTargets(["-o", "ci.skip",
       process.stderr.write = write;
     }
     check("protectedCheckouts: an unparsable machine.yaml is skipped without quoting its contents", err.includes("skipped .dodd/machine.yaml") && !err.includes("/r/private-clone"), err.trim());
+  }
+  // The real parser, in a process of its own, so that all output is seen.
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-quiet-"));
+  try {
+    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true }); fs.writeFileSync(path.join(ws, rel), text); };
+    put("content/projects/twice/project.yaml", "version: 1\nmade-up-value: 1\nmade-up-value: 2\n");
+    put("content/projects/alias/project.yaml", "version: 1\nname: *made-up-value\n");
+    put("content/projects/tag/project.yaml", "version: 1\nname: !made-up-value 1\n");
+    put(".dodd/machine.yaml", "version: 1\n? [made-up-value]\n: !made-up-value 1\n");
+    const lib = JSON.stringify(new URL("./git-guard-lib.mjs", import.meta.url).href);
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { protectedCheckouts } from ${lib}; protectedCheckouts({ home: ${JSON.stringify(ws)}, env: {} });`], { encoding: "utf8", timeout: 60_000 });
+    check("protectedCheckouts: a damaged registry file is named with the kind of mistake and the line",
+      r.status === 0 && !(r.stdout + r.stderr).includes("made-up-value") && /twice.project\.yaml \(DUPLICATE_KEY, line 3\)/.test(r.stderr) && /alias.project\.yaml \(/.test(r.stderr), r.stderr);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
   }
 }
 check("protectedBranches: built-in main of dodd-zone/dodd", protectedBranches({ home: null, env: {} }).some((b) => b.repo === "dodd-zone/dodd" && b.branch === "main"));
@@ -454,7 +518,8 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   passes("the home folder as ~", ["git -C ~ branch -d done", "cd ~/src && git branch -d done"], { homeDir: base });
   refused("moving or renaming a branch, as before", /would run in a base clone/, ["git branch -f done HEAD", "git branch -M open done", "git branch -m done x", "git branch -C open done"]);
   refused("a protected checkout, as before, also when it is a base too", /would run in a protected checkout/, ["git branch -d done"], { env: { ...process.env, DODD_PROTECTED_PATHS: base } });
-  check("branch: a worktree and git update-ref are answered as before", ask("git branch -D open", { cwd: path.join(other, "busy") }) === null && ask("git update-ref -d refs/heads/done") === null);
+  check("branch: a worktree is answered as before", ask("git branch -D open", { cwd: path.join(other, "busy") }) === null);
+  refused("a branch deleted with git update-ref", /`git update-ref` would run in a base clone/, ["git update-ref -d refs/heads/done"]);
 
   // What Git can't say is never "merged".
   const unsaid = /Git didn't say in time, or not without an error/;
@@ -594,6 +659,12 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("hook: DODD_OUTWARD_GUARD=0 turns it off", allowed(run(`gh pr create --repo dodd-zone/dodd --title x --body-file ${JSON.stringify(bodyFile)}`, { env: { DODD_OUTWARD_GUARD: "0" } })));
   check("hook: the same body for another repo is allowed", allowed(run(`gh pr create --repo someone/else --title x --body-file ${JSON.stringify(bodyFile)}`)));
 
+  // Every kind of key, in a comment to dodd-zone/dodd.
+  for (const [rule, name, key] of KEY_SAMPLES) {
+    const kr = run(`gh issue comment 1 --repo dodd-zone/dodd --body 'the key is ${key} here'`, { env: { LEAK_SCAN_IDENTITY: "0" } });
+    check(`hook: ${name} in a comment is blocked, and the answer does not repeat it`, denied(kr) && kr.stdout.includes(` ${rule} `) && !`${kr.stdout}${kr.stderr}`.includes(key.slice(0, 12)), kr.stderr);
+  }
+
   // git commit -m: the repo comes from the checkout's origin, here an ssh host alias.
   const commitRepo = mk("wt", "dodd-core", "commit-test");
   spawnSync("git", ["-C", commitRepo, "init", "-q", "-b", "feat/x"], { encoding: "utf8" });
@@ -682,6 +753,12 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
     try { out = r.stdout ? JSON.parse(r.stdout) : null; } catch { out = { unparsed: r.stdout }; }
     return { status: r.status, out, stdout: r.stdout, stderr: r.stderr };
   };
+
+  // A long command is checked in a worker thread (guard-clock.mjs) with the same answers.
+  const longStart = "echo a; ".repeat(700);
+  const longPlain = runCombined(`${longStart}git -C ${JSON.stringify(ws)} status`, { session: "c-long" });
+  check("combined: a long command that is stopped", runCombined(`${longStart}git -C ${JSON.stringify(core)} reset --hard`, { session: "c-long" }).out?.hookSpecificOutput?.permissionDecision === "deny");
+  check("combined: a long command that goes through", longPlain.status === 0 && longPlain.out?.hookSpecificOutput?.permissionDecision === undefined, longPlain.stdout);
 
   // Deny + plain lesson context in one process (Bash & PowerShell)
   const combDenyCtx = runCombined(`git -C ${JSON.stringify(core)} reset --hard`, { session: "c-deny-ctx" });

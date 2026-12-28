@@ -54,7 +54,7 @@ export const REASONS: readonly (readonly [string, ...string[]])[] = [
   ["The update failed, and the way back did not finish. Its record says how to recover.",
     "rollback did not finish", "its rollback was refused", "recovery did not finish", "previous release did not start either", "nothing was rolled back"],
   ["The rollback left files that a migration had changed. They have to be restored or kept.", "changed since the migration ran", "left files a migration changed"],
-  ["An unfinished update is left over and has to be recovered.", "could not be abandoned", "run node ops/scripts/upgrade.mjs --recover"],
+  ["An unfinished update is left over and has to be recovered.", "could not be abandoned", " --recover --ws "],
   ["The dashboard did not start again.", "restart failed: "],
   ["The new release did not start, so the previous one runs again.", "the new release did not start: "],
   ["The workspace's migrations failed.", "workspace migrations exited"],

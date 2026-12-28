@@ -9,6 +9,7 @@ import { activeMissions, BRIEF_MAX_CHARS, buildBrief, BRIEF_WORKSPACE_HEADER, pr
 import { taskStore } from "@/lib/data/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { roadmapsBriefLine } from "@dodd/roadmaps";
+import { unreadAnswersLine, withSavedNextActions } from "@dodd/tasks";
 import { loadNeedsYou } from "@/lib/data/needs-you";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
 import { allJobsPaused } from "@/lib/jobs";
@@ -59,7 +60,7 @@ export async function GET(req: Request) {
       ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
-    nextActions: presenceNextActions(STATE_ROOT),
+    nextActions: withSavedNextActions(presenceNextActions(STATE_ROOT, new Date(), 50), CONTENT_ROOT, new Date(), ny.tasks.status === "fulfilled" ? ny.tasks.value : []),
     projectOf: (() => {
       try {
         return projectResolver(taskStore().settings());
@@ -70,7 +71,7 @@ export async function GET(req: Request) {
     needsYou: ny.attention.map((a) => ({ title: a.title, reason: a.reason })),
     unread,
     notChecked: ny.unchecked,
-    extras: roadmapsLine ? [roadmapsLine] : [],
+    extras: [unreadAnswersLine(STATE_ROOT), roadmapsLine].filter(Boolean),
     maxChars: BRIEF_MAX_CHARS,
     source: `from the dashboard${ny.unchecked.length ? `; could not read: ${ny.unchecked.join(", ")}` : ""}`,
   });

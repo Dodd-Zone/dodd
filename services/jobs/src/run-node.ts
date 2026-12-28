@@ -27,11 +27,6 @@ export interface NodeInvocation {
  *  the code root (default) or the job's definition folder (exec.base: job).
  *  The schema guarantees exec.cwd is relative with no '..'. */
 export function buildNodeInvocation(cfg: JobConfig, ctx: RunContext): NodeInvocation {
-  if (cfg.runner !== "node") {
-    throw new Error(
-      `buildNodeInvocation: job '${cfg.name}' has runner: ${cfg.runner}; only 'node' jobs spawn a command directly (claude jobs run claude -p).`,
-    );
-  }
   if (!cfg.exec) {
     throw new Error(`buildNodeInvocation: node job '${cfg.name}' has no exec block (schema should have rejected this).`);
   }
@@ -59,7 +54,7 @@ export function interpretNodeResult(res: SpawnResult): RunResult {
     costUsd: 0,
     permissionDenials: [], // nothing is prompted or denied
     degraded: false,
-    warning: res.cleanupWarning,
+    warning: [res.cleanupWarning, res.logWarning].filter(Boolean).join("\n") || undefined,
     cancelled: res.cancelled === true,
     cleanupError: res.cleanupError,
     error: res.cleanupError ?? res.spawnError ?? (ok ? undefined : res.cancelled ? CANCELLED_AT_SHUTDOWN : res.timedOut ? "timed out" : `exit ${res.exitCode}`),
@@ -75,6 +70,7 @@ export async function runNodeJob(cfg: JobConfig, ctx: RunContext, opts: RunJobOp
     logPath: opts.logPath,
     env: opts.env,
     signal: opts.signal,
+    onSpawn: opts.onSpawn,
   });
   return interpretNodeResult(res);
 }

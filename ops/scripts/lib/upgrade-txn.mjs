@@ -13,13 +13,13 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
-import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
+import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingNotice, pendingTransaction, recover, recoverCommand, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';
 import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
 import { artifactOf, folderKind, folderRevision, linkTarget, readState, samePath, takeInstallLock, versionDirName } from './versions.mjs';
-import { inspectDashboardOwner } from './dashboard-ownership.mjs';
+import { inspectDashboardOwner, startedAtMs } from './dashboard-ownership.mjs';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -286,7 +286,7 @@ const revertMigrations = (ws) => (run) => {
     images = new Map(record.entries.filter((e) => e.before?.file).map((e) => [e.path, path.join(dir, e.before.file)]));
   } catch { /* the run folder is gone: name the files only */ }
   const files = r.conflicts.map((c) => `${c}${images.has(c) ? ` (its version from before the update: ${images.get(c)})` : ''}`);
-  return { ok: false, conflicts: r.conflicts, message: `changed since the migration ran, so left alone: ${files.join('; ')}. Restore either version of each (the one from before the update, or the migrated one you have now), then run upgrade.mjs --recover --ws "${ws}" --yes; or keep them as they are: --recover --yes --keep-changes` };
+  return { ok: false, conflicts: r.conflicts, message: `changed since the migration ran, so left alone: ${files.join('; ')}. Restore either version of each (the one from before the update, or the migrated one you have now), then run ${recoverCommand(ws)}; or keep them as they are: ${recoverCommand(ws)} --keep-changes` };
 };
 const runFinder = (ws) => (j) => runOfTxn(ws, j.id);
 
@@ -327,8 +327,9 @@ export function dashboardOnTo(ws, port) {
   return (j) => {
     try {
       const proof = inspectDashboardOwner(ws, port);
-      const born = Date.parse(proof?.targets.find((p) => p.pid === proof.root)?.birth ?? '');
-      return Number.isFinite(born) && born >= Date.parse(j.updatedAt);
+      const root = proof?.targets.find((p) => p.pid === proof.root);
+      // macOS gives the start in whole seconds. The old dashboard was stopped long before `verified`.
+      return !!root && startedAtMs(root) + 1000 > Date.parse(j.updatedAt);
     } catch { return false; }
   };
 }
@@ -345,6 +346,7 @@ export function recoverWs(ws, { port, restoreSingle = () => {}, ownerPid, fault,
   if (pending?.pid && pending.state !== 'invalid' && pending.pid !== (ownerPid ?? process.pid) && !lockHolderGone({ pid: pending.pid, birth: pending.birth ?? null })) {
     return { ok: false, code: 'txn-live', message: `transaction ${pending.id} is still being run (pid ${pending.pid})` };
   }
+  if (pending?.state === 'invalid') return { ok: false, code: pending.code, message: pendingNotice(pending, ws) };
   let release;
   try { release = root ? takeInstallLock(root) : () => {}; } catch (e) { return { ok: false, code: e.code, message: e.message }; }
   try {
@@ -362,7 +364,7 @@ export function phaseTxn(ws, id) {
   const pending = pendingTransaction(ws);
   if (!pending || pending.id !== id) throw coded('txn-unknown', `transaction ${id} is not the unfinished transaction of this workspace${pending ? ` (${pending.id} is ${pending.state})` : ''}`);
   if (pending.state === 'invalid') throw coded(pending.code, pending.message);
-  if (readLock(updateLockFile({ workspace: ws, root: pending.root }))?.journal !== id) throw coded('txn-lock', `the update lock does not name transaction ${id}: run upgrade.mjs --recover`);
+  if (readLock(updateLockFile({ workspace: ws, root: pending.root }))?.journal !== id) throw coded('txn-lock', `the update lock does not name transaction ${id}: run ${recoverCommand(ws)}`);
   return { txn: txnOf(ws, id, pending.root), journal: pending };
 }
 

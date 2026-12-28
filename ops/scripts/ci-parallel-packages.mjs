@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { runBatch, suiteConcurrency } from './lib/parallel-runner.mjs';
+import { runChosen } from './lib/ci-skip.mjs';
+import { suiteConcurrency } from './lib/parallel-runner.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -37,6 +38,7 @@ const DIRECT = [
   '../../packages/core-lib/src/token-shapes.selftest.mjs',
   '../../packages/core-lib/src/repo-url.selftest.mjs',
   '../../packages/core-lib/src/scaling-cost.selftest.mjs',
+  '../../packages/core-lib/src/file-memory.selftest.mjs',
 ];
 
 /** Expand one package's `scripts.selftest` string into runnable pool entries. */
@@ -83,7 +85,7 @@ export function buildPackageSuites() {
 }
 
 if (isMainModule(import.meta.url)) {
-  process.exitCode = await runBatch(buildPackageSuites(), {
+  process.exitCode = await runChosen(buildPackageSuites(), {
     label: 'ci-parallel-packages',
     baseDir: HERE,
     concurrency: suiteConcurrency(process.env, { max: 8 }),

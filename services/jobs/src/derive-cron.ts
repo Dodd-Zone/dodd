@@ -32,6 +32,12 @@ export function parseTime(t: string | undefined): { hour: number | null; minute:
 export function toCron(cfg: JobConfig): string {
   if (cfg.cron) return cfg.cron.trim();
   const freq = cfg.frequency.toLowerCase();
+  // Before the time is read: for such a job a missing time is not what is wrong.
+  if (!/^(hourly|daily|weekly)/.test(freq)) {
+    throw new Error(
+      `cannot derive cron for job '${cfg.name}' (frequency '${cfg.frequency}'); set an explicit cron: in its config.yaml`,
+    );
+  }
   const { hour, minute } = parseTime(cfg.time);
 
   if (freq.startsWith("hourly")) return `${minute} * * * *`;
@@ -41,16 +47,10 @@ export function toCron(cfg: JobConfig): string {
     return `${minute} ${hour} * * *`;
   }
 
-  if (freq.startsWith("weekly")) {
-    if (hour === null) throw new Error(`weekly job '${cfg.name}' needs an HH:MM time, got '${cfg.time}'`);
-    const dow = DOW[(cfg.day_of_week ?? "").toLowerCase()];
-    if (dow === undefined) {
-      throw new Error(`weekly job '${cfg.name}' needs a valid day_of_week, got '${cfg.day_of_week}'`);
-    }
-    return `${minute} ${hour} * * ${dow}`;
+  if (hour === null) throw new Error(`weekly job '${cfg.name}' needs an HH:MM time, got '${cfg.time}'`);
+  const dow = DOW[(cfg.day_of_week ?? "").toLowerCase()];
+  if (dow === undefined) {
+    throw new Error(`weekly job '${cfg.name}' needs a valid day_of_week, got '${cfg.day_of_week}'`);
   }
-
-  throw new Error(
-    `cannot derive cron for job '${cfg.name}' (frequency '${cfg.frequency}'); set an explicit cron: in its config.yaml`,
-  );
+  return `${minute} ${hour} * * ${dow}`;
 }

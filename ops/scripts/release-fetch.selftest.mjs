@@ -20,18 +20,10 @@ import {
   FETCH_LIMITS, RECEIPT_NAME, findGh, lockFileFor, RELEASE_WORKFLOW, TRUSTED_OWNER, assetNames, attestationArgs, fetchRelease, ghAttest, listReleases, parseSums, resolveToken,
 } from './lib/release-fetch.mjs';
 import { parseArgs } from './fetch-release.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WIN = process.platform === 'win32';
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail) {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-  }
-}
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 /** true when `fn` throws a FetchError with `code` and a message matching `re`; else prints what happened (before the FAIL line) and returns false. */
 async function rejects(fn, code, re = /./) {

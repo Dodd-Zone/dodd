@@ -150,12 +150,12 @@ export function activationRow(r: Receipt, project: string | null): ReviewHistory
   });
 }
 
-export interface AppliedUpdate { id: string; project: string; reason: string; paths: string[]; appliedAt: string | null; canRestore: boolean }
+export interface AppliedUpdate { id: string; project: string; reason: string; paths: string[]; appliedAt: string | null; canRestore: boolean; decidedBy?: string }
 
-/** An applied or reconciled knowledge update. Its receipt doesn't say who applied it. */
+/** An applied or reconciled knowledge update. Its receipt says who applied it only when that was an agent. */
 export function updateRow(u: AppliedUpdate, project: string | null): ReviewHistoryRow {
   return row("update", `${u.project}/${u.id}`, {
-    title: u.reason, project: project ?? u.project, outcome: "applied", decidedAt: u.appliedAt, canRestore: u.canRestore,
+    title: u.reason, project: project ?? u.project, outcome: "applied", decidedAt: u.appliedAt, decidedBy: u.decidedBy === "agent" ? "agent" : null, canRestore: u.canRestore,
     detail: u.paths.length === 1 ? u.paths[0] : `${u.paths.length} files: ${u.paths.join(", ")}`,
   });
 }

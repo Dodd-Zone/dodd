@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { coreDist } from "./core-dist.mjs";
+import { MCP_PORT_PROBLEMS, mcpPortProblem } from "./mcp-ports.mjs";
 import { publicSchedulerState } from "./embedded-scheduler.mjs";
 import { describeSchedulerLease, pidAlive, readJson, schedulerLeaseFile } from "./scheduler-lease.mjs";
 import { trimTrailingSeparators } from "./trim-text.mjs";
@@ -132,6 +133,7 @@ export function buildHealthReport({
   supervisor = null,
   lease = null,
   mcp = null,
+  mcpProblem = null,
   scope = "all",
   jobs = null,
 }) {
@@ -193,6 +195,9 @@ export function buildHealthReport({
     };
   }
 
+  // A fixed code, never the value of DODD_MCP_PORT; `dodd status` makes a sentence of it.
+  if (mcpProblem && !mcpRole.live) mcpRole.portProblem = pick(mcpProblem, MCP_PORT_PROBLEMS);
+
   return {
     schema: HEALTH_SCHEMA,
     ok: true,
@@ -219,8 +224,12 @@ export async function collectHealth({ workspace, coreRoot = null, dashboardDir, 
   // default shared port, which may serve the daily workspace). Embedded: the shared port.
   // scope "web" never probes MCP, so web readiness cannot wait on a slow MCP.
   const supervisedMcpPort = supervisor ? roleByKind(supervisor, "mcp")?.port : null;
+  // Only `dodd start` binds the port to its dashboard: a staging copy runs no MCP server, whatever the variable says.
+  const mcpProblem = scope !== "web" && env.DODD_MCP_PORT_FOR ? mcpPortProblem(env, Number(env.DODD_DASHBOARD_PORT)) : null;
   let mcp;
-  if (scope === "web") mcp = supervisor ? null : { live: false, state: "not-probed", reason: "not-probed" };
+  // The dashboard's own port: asking it would be asking this process, and `next dev` hangs for seconds over a page it has not got.
+  if (mcpProblem === "dashboard-port") mcp = { live: false, state: "down", reason: "no-answer" };
+  else if (scope === "web") mcp = supervisor ? null : { live: false, state: "not-probed", reason: "not-probed" };
   else if (supervisor) mcp = Number.isInteger(supervisedMcpPort) ? await probeMcp(supervisedMcpPort, workspace) : mcpEnabled ? await probeMcp(mcpPort, workspace) : null;
   else mcp = mcpEnabled ? await probeMcp(mcpPort, workspace) : { live: false, state: "disabled", reason: "DODD_MCP_HTTP=0" };
   return buildHealthReport({
@@ -235,6 +244,7 @@ export async function collectHealth({ workspace, coreRoot = null, dashboardDir, 
     supervisor,
     lease,
     mcp,
+    mcpProblem,
     scope,
     jobs,
   });

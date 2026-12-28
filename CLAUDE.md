@@ -8,6 +8,21 @@ the core itself.
 
 ## Rules for this repo
 
+- **How a change is made:** read `docs/shipping.md` first; the skill
+  `dodd-maintainer:ship` walks through it. Decide the layer (core, pack,
+  workspace, lesson), work in a worktree branched from `origin/stage`, open the
+  pull request into `stage`, and release only through `release.mjs <version>
+  --prepare` / `--finish`. Never push `main`, and never edit the checkouts that
+  a dashboard runs from.
+- **Platform and harness support:** before you edit Dodd's machinery, record the
+  changed actions or capabilities, the affected pairs of Claude Code, Codex and
+  Antigravity with Windows, macOS and Linux/WSL, unsupported pairs with the reason
+  and a way around, and the checks you intend. Cite that record and the evidence
+  of the final head in the pull request (`docs/shipping.md`).
+- **Changelog:** a pull request adds one fragment,
+  `changelog/unreleased/<YYYY-MM-DD>-<slug>.md` (`changelog/unreleased/README.md`),
+  and never edits `CHANGELOG.md` or `changelog/unreleased.md`. What existing
+  workspaces need is a migration (`migrations/`).
 - **No content, config or secrets here.** Workspaces hold `content/`,
   `dodd.config.yaml`, `.env` and `.dodd/`; packs hold org-specific modules
   and plugins. `.gitignore` blocks the workspace paths in case the core is run

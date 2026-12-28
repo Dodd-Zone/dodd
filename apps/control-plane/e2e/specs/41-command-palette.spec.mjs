@@ -3,7 +3,7 @@
 // e2e/lab/states/palette.mjs.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { escapeIsBack } from "../lib/device.mjs";
+import { drawn, escapeIsBack, LOW, systemColours } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -216,4 +216,52 @@ flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
   // One Escape closes, with words in the field too.
   await input(page).press("Escape");
   await box(page).waitFor({ state: "detached" });
+});
+
+flow("palette.forced-colours", { kinds: ["desktop"] }, async ({ page, go }) => {
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await go("/tasks");
+    await open(page);
+    await input(page).fill("runbook");
+    await eventually(async () => assert.ok((await groups(page)).includes("Tasks")));
+    const { Highlight, HighlightText } = await systemColours(page);
+    const row = page.locator("#palette [role=option][aria-selected=true]");
+    for (const part of [row, row.locator("svg")]) assert.equal((await drawn(part)).color, HighlightText, colorScheme);
+    assert.equal((await drawn(row)).backgroundColor, Highlight, colorScheme);
+    assert.notEqual((await drawn(page.locator("#palette [role=option][aria-selected=false]"))).backgroundColor, Highlight, colorScheme);
+  }
+});
+
+// The made-up workspace has a damaged job, so an alert stands over the results. In a low window it took all of their room.
+flow("palette.low", { kinds: ["desktop"] }, async ({ page, go }) => {
+  for (const size of [...LOW, { width: 1280, height: 200 }]) {
+    const at = `${size.width}x${size.height}`;
+    await page.setViewportSize(size);
+    await go("/tasks");
+    await open(page);
+    await input(page).fill("e");
+    const alert = box(page).locator(".dodd-alert"), list = page.locator("#palette-results"), chosen = page.locator("#palette [role=option][aria-selected=true]");
+    await alert.waitFor();
+    const whole = async (locator, name) => {
+      const share = await locator.evaluate((e) => { const b = e.getBoundingClientRect(), n = Math.floor(b.height) - 2; return Array.from({ length: n }, (_, i) => e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 1.5 + i))).filter(Boolean).length / n; });
+      assert.ok(share > 0.95, `${at}: ${Math.round(share * 100)}% of ${name} is seen`);
+    };
+    await eventually(() => whole(chosen, "the first result"));
+    const room = await list.boundingBox();
+    assert.ok(room.height >= 88 && room.y + room.height <= size.height + 1, `${at}: the results have ${room.height}px`);
+    await page.mouse.move(size.width / 2, room.y + room.height / 2);
+    await page.mouse.wheel(0, 120);
+    await eventually(async () => assert.ok(await list.evaluate((e) => e.scrollTop) > 0, `${at}: the wheel moves the results`));
+    for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowDown");
+    await whole(chosen, "the chosen result");
+    await whole(input(page), "the field");
+    // What can't be searched is read by scrolling in it, to its last line.
+    const seen = await alert.boundingBox();
+    assert.ok(seen.height >= 40, `${at}: the alert has ${seen.height}px`);
+    await page.mouse.move(size.width / 2, seen.y + seen.height / 2);
+    await page.mouse.wheel(0, 1000);
+    await eventually(async () => assert.ok(await alert.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop) <= 1, `${at}: the end of the alert`));
+    await whole(input(page), "the field");
+  }
 });

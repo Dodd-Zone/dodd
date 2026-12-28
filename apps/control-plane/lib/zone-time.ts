@@ -42,17 +42,15 @@ export function zoneOffsetMinutes(at: Date, timeZone?: string): number {
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
-function format(timeZone: string | undefined, zoneName: boolean): Intl.DateTimeFormat {
-  const key = `${timeZone ?? ""}|${zoneName}`;
+function format(timeZone: string | undefined): Intl.DateTimeFormat {
+  const key = timeZone ?? "";
   let f = formats.get(key);
   if (!f) {
     // A zone this runtime does not know (a browser older than the server's zone data) falls back to its own
     // zone rather than failing the page.
     f = new Intl.DateTimeFormat("en-US", {
       timeZone: validZone(timeZone),
-      ...(zoneName
-        ? { timeZoneName: "shortOffset" }
-        : { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     });
     formats.set(key, f);
   }
@@ -62,7 +60,7 @@ function format(timeZone: string | undefined, zoneName: boolean): Intl.DateTimeF
 function parts(at: Date, timeZone?: string): Record<string, string> {
   const off = fallbackOffset(timeZone);
   const [when, zone] = off === undefined ? [at, timeZone] : [new Date(at.getTime() + off * 60_000), "UTC"];
-  return Object.fromEntries(format(zone, false).formatToParts(when).map((p) => [p.type, p.value]));
+  return Object.fromEntries(format(zone).formatToParts(when).map((p) => [p.type, p.value]));
 }
 
 const toDate = (at: Date | string | number) => (at instanceof Date ? at : new Date(at));
@@ -79,19 +77,6 @@ export function stampInZone(at: Date | string | number, timeZone?: string): stri
   if (Number.isNaN(d.getTime())) return "";
   const p = parts(d, timeZone);
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
-}
-
-/** The zone's offset at that instant, as people read it: "GMT+4", "GMT-7", "UTC". */
-export function zoneLabel(at: Date | string | number, timeZone?: string): string {
-  const d = toDate(at);
-  if (Number.isNaN(d.getTime())) return "";
-  const off = fallbackOffset(timeZone);
-  if (off !== undefined) {
-    const m = Math.abs(off) % 60;
-    return off === 0 ? "UTC" : `GMT${off < 0 ? "-" : "+"}${Math.floor(Math.abs(off) / 60)}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
-  }
-  const name = format(timeZone, true).formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
-  return name === "GMT" || name === "GMT+0" ? "UTC" : name;
 }
 
 /** "15 Dec", "15 Dec 2025" outside the year `today` is in. */

@@ -35,6 +35,8 @@ export function buildHealthReport(input: {
   supervisor?: any;
   lease?: LeaseDescription | null;
   mcp?: McpProbe | null;
+  /** Why DODD_MCP_PORT leaves this dashboard without an MCP server (mcp-ports.mjs mcpPortProblem). */
+  mcpProblem?: string | null;
   scope?: "web" | "all";
   jobs?: { cleanupNotVerified: number } | null;
 }): HealthReport;

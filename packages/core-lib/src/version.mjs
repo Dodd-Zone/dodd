@@ -1,6 +1,5 @@
 // Core version helpers: the version in the code root's package.json, and the
-// range check a module manifest's requires.core uses. Twin of satisfies() in
-// ops/scripts/lib/changelog.mjs; keep the two in step.
+// range check a module manifest's requires.core uses.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { preToolUse } from "./lessons-hook.mjs";
 import { approveCurrentGroups, currentSetPreview } from "../../../packages/activation/src/index.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -41,7 +42,7 @@ function hook(script, args, payload) {
   }
 }
 function decide(tool, input, edit = false) {
-  const out = hook(HOOK, ["tool", ...(edit ? ["--guards-only"] : [])], { tool_name: tool, tool_input: input });
+  const out = preToolUse({ session_id: "ag", cwd: ws, tool_name: tool, tool_input: input }, { env: ENV, guardsOnly: edit, gitGuardOn: !edit });
   return { decision: out?.hookSpecificOutput?.permissionDecision, reason: out?.hookSpecificOutput?.permissionDecisionReason ?? "" };
 }
 const blocks = (tool, input, edit) => decide(tool, input, edit).decision === "deny";

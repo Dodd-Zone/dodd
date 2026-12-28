@@ -28,7 +28,7 @@ ROLE: PASS
 REASON: Workers 1 and 2 already covered security and correctness; the only remaining lens I would add is accessibility, and the provided diff doesn't include UI changes.
 ```
 
-### Bad example (DO NOT do this — this is what broke parsing on run 1)
+### Bad example (DO NOT do this)
 
 ```
 Let me look at what prior workers covered. Worker 1 did security, Worker 2 did performance, so I'll take a look at correctness.

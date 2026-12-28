@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Walks ~/.claude/projects/*/*.jsonl and emits session metadata as JSON.
-// Used by the dashboard's Sessions page (app/api/sessions) and the Pulse usage
-// panel (app/api/pulse), which spawn it as a child process so a deep scan of
+// Used by the dashboard's Sessions page (app/api/sessions), which spawns it as a child process so a deep scan of
 // every transcript never runs inside the dashboard (and scheduler) process.
 //
 // Vendored 2026-10-21 from the list-sessions.js of the sessions skill the
