@@ -581,6 +581,96 @@ try {
     check('the upgrade-steps cases leave origin/stage as it was', originRev('refs/heads/stage') === sh(work, ['rev-parse', 'HEAD']));
   }
 
+  // ---------- --prepare and the dodd plugin's own version: a repository of its own, whose main has the
+  // release v1.0.0 with the plugin at 0.5.0. Each case is one commit on stage.
+  if (want('2')) {
+    const P = path.join(tmp, 'plugin');
+    const bare = path.join(P, 'origin.git');
+    const dir = path.join(P, 'work');
+    const plug = (rel) => path.join(dir, 'plugins', 'dodd', rel);
+    const setVersion = (v) => put(plug('.claude-plugin/plugin.json'), `${JSON.stringify({ name: 'dodd', version: v }, null, 2)}\n`);
+    fs.mkdirSync(P, { recursive: true });
+    sh(P, ['clone', '-q', '--bare', seed, bare]);
+    sh(P, ['clone', '-q', bare, dir]);
+    sh(dir, ['switch', '-q', '-C', 'main', 'origin/main']);
+    setVersion('0.5.0');
+    put(plug('hooks/a.mjs'), 'export const a = 1;\n');
+    put(plug('hooks/a.selftest.mjs'), '// a test\n');
+    put(plug('skills/s/SKILL.md'), 'A skill that is long enough for git to see a rename.\nIt has a second line.\n');
+    put(path.join(dir, 'packages', 'lib', 'x.mjs'), 'export const x = 1;\n');
+    sh(dir, ['add', '-A']);
+    sh(dir, ['commit', '-q', '-m', 'Release 1.0.0 (fixture)']);
+    sh(dir, ['tag', '-a', '-m', 'v1.0.0', 'v1.0.0']);
+    const released = sh(dir, ['rev-parse', 'HEAD']);
+    sh(dir, ['push', '-q', 'origin', 'main', 'v1.0.0']);
+    sh(dir, ['switch', '-q', '-C', 'stage']);
+    const prepare = (change, args = ['--dry-run']) => {
+      sh(dir, ['reset', '-q', '--hard', released]);
+      change();
+      sh(dir, ['add', '-A']);
+      sh(dir, ['commit', '-q', '--allow-empty', '-m', 'Plugin case']);
+      sh(dir, ['push', '-q', '-f', 'origin', 'HEAD:refs/heads/stage']);
+      const [head, notices] = [sh(dir, ['rev-parse', 'HEAD']), noticeLines().length];
+      fs.rmSync(log, { force: true });
+      const r = spawnSync(process.execPath, [RELEASE, '1.1.0', '--prepare', '--no-smoke', ...args, '--dir', dir, '--repo', 'o/r', '--gh-user', 'tester'], { encoding: 'utf8', env: baseEnv(), timeout: 120_000 });
+      const out = `${r.stdout}\n${r.stderr}`;
+      const untouched = sh(dir, ['rev-parse', 'HEAD']) === head && sh(dir, ['status', '--porcelain']) === '' && !fs.existsSync(lockFile) && noticeLines().length === notices &&
+        sh(dir, ['ls-remote', 'origin', 'refs/heads/stage']).startsWith(head) && !r.stdout.includes('== Release lock');
+      return { status: r.status, out, untouched, calls: calls() };
+    };
+    const changeHook = () => put(plug('hooks/a.mjs'), 'export const a = 2;\n');
+    const refused = (r, ...lines) => r.status === 2 && r.untouched && lines.every((l) => r.out.includes(l));
+    const passes = (r, line) => r.status === 0 && r.out.includes(`  dodd plugin version: ok (${line}`);
+
+    let p = prepare(changeHook, []);
+    check('plugin changed, same version: a real --prepare refuses before the lock and any change, names the file and the version',
+      refused(p, 'it changed since v1.0.0, but its version is still 0.5.0:\n  changed plugins/dodd/hooks/a.mjs\n'), p.out);
+    p = prepare(changeHook);
+    check('plugin changed, same version: --dry-run refuses too', refused(p, 'is still 0.5.0'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.5.1'); });
+    check('plugin changed with a new version: passes, names both versions and the file',
+      passes(p, '0.5.0 -> 0.5.1 since v1.0.0:') && p.out.includes('  changed plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.4.9'); });
+    check('plugin version went down: refused with both versions', refused(p, 'went down from 0.5.0 to 0.4.9', 'changed plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.10.0'); });
+    check('plugin version 0.10.0 is above 0.5.0', passes(p, '0.5.0 -> 0.10.0'), p.out);
+    p = prepare(() => { changeHook(); setVersion('next'); });
+    check('plugin version unreadable: refused', refused(p, 'has no readable version'), p.out);
+    p = prepare(() => { put(plug('hooks/a.selftest.mjs'), '// another test\n'); put(plug('hooks/b.test.tsx'), '// new\n'); });
+    check('only self-tests of the plugin changed: passes and says so', passes(p, 'unchanged since v1.0.0, except for self-tests)'), p.out);
+    p = prepare(() => put(plug('skills/s/x.test.mjs'), '// a file of a skill\n'));
+    check('a file of a skill with the name of a test counts', refused(p, 'added plugins/dodd/skills/s/x.test.mjs'), p.out);
+    p = prepare(() => {});
+    check('nothing changed: passes', passes(p, 'unchanged since v1.0.0)'), p.out);
+    p = prepare(() => put(path.join(dir, 'packages', 'lib', 'x.mjs'), 'export const x = 2;\n'));
+    check('only a file outside the plugin changed: passes', passes(p, 'unchanged since v1.0.0)'), p.out);
+    p = prepare(() => fs.rmSync(plug('hooks/a.mjs')));
+    check('a deleted plugin file counts', refused(p, 'deleted plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => sh(dir, ['mv', 'plugins/dodd/skills/s', 'plugins/dodd/skills/né w']));
+    check('a renamed plugin file counts under both names, spelled as they are',
+      refused(p, 'deleted plugins/dodd/skills/s/SKILL.md', 'added plugins/dodd/skills/né w/SKILL.md'), p.out);
+    p = prepare(() => sh(dir, ['mv', 'plugins/dodd/hooks/a.mjs', 'plugins/dodd/hooks/a2.selftest.mjs']));
+    check('a hook renamed to a self-test is a deleted hook', refused(p, 'deleted plugins/dodd/hooks/a.mjs') && !p.out.includes('a2.selftest'), p.out);
+    p = prepare(() => fs.rmSync(plug(''), { recursive: true }));
+    check('the whole plugin deleted: refused', refused(p, 'has no readable version', 'deleted plugins/dodd/.claude-plugin/plugin.json'), p.out);
+    // A tag beside main is no release: v1.0.5 has the change already, so against it nothing would differ.
+    p = prepare(() => { changeHook(); sh(dir, ['add', '-A']); sh(dir, ['commit', '-q', '-m', 'Side']); sh(dir, ['tag', 'v1.0.5']); });
+    check('a newer tag that is not on main is not the last release', refused(p, 'since v1.0.0, but its version is still 0.5.0'), p.out);
+    sh(dir, ['tag', '-d', 'v1.0.5']);
+
+    sh(dir, ['tag', '-d', 'v1.0.0']);
+    sh(dir, ['push', '-q', 'origin', ':refs/tags/v1.0.0']);
+    p = prepare(changeHook);
+    check('no release tag: --dry-run goes on, says not checked, and never ok', p.status === 0 && p.out.includes('dodd plugin version: unchecked (not checked: no earlier release tag') &&
+      /NOT everything was checked: dodd plugin version/.test(p.out) && !p.out.includes('dodd plugin version: ok'), p.out);
+    p = prepare(changeHook, []);
+    const body = p.calls.find((c) => ghSub(c) === 'pr create')?.body ?? '';
+    check('no release tag: the release PR says NOT CHECKED', p.status === 0 && body.includes('| dodd plugin version | NOT CHECKED | not checked: no earlier release tag') &&
+      body.includes('**Not everything was checked: dodd plugin version'), p.out + body);
+    // That release is left open on purpose: take its lock away for the cases below.
+    fs.rmSync(lockFile, { force: true });
+  }
+
   // Fresh prepares must render the written, dated section, including folded
   // fragments. A resumed prepare already reads it, so compare both paths.
   if (want('2')) for (const mixed of [false, true]) {

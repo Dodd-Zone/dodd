@@ -11,7 +11,8 @@
 //   1. refuses unless <version> is above package.json's, "## Unreleased" has
 //      content or changelog/unreleased/ has fragments (all valid), the tag is new
 //      and stage contains main; without fragments, also unless
-//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts);
+//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts), and unless
+//      the dodd plugin has a higher version when it changed since the last release;
 //   2. runs the leak scan with --untracked --require-denylist and checks the current
 //      HEAD: reuse a passed stage push of ci.yml, or run the CI commands locally;
 //   3. sets the version in package.json, dates the changelog section, and either
@@ -77,6 +78,7 @@ import { TEMPLATE_FILE, UNRELEASED_FILE, collectUpgradeNotes, compareVersions, c
 import { CI_FILE, ciCommands, parseCiCommands, runCiCommand } from './lib/ci-commands.mjs';
 import { runGh } from './lib/gh.mjs';
 import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
+import { pluginSinceRelease } from './lib/plugin-drift.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
 import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, endedBadly, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseCommitPassed, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
@@ -384,6 +386,12 @@ async function prepare() {
     }
   }
   if (g.try('rev-parse', '--verify', '--quiet', `refs/tags/v${version}`)) fail(`tag v${version} already exists: that release is made (--finish, if it is not finished)`);
+  // Only tags on main are releases. This script never raises the plugin's version itself.
+  const lastRelease = previousTag(g.run('tag', '--list', 'v*', '--merged', remoteMain).split('\n'), version);
+  const since = pluginSinceRelease(g, { tag: lastRelease });
+  const plugin = evidence('dodd plugin version', since.result, since.detail);
+  if (plugin.result === 'failed') fail(`the dodd plugin: ${plugin.detail}\nAn installed copy changes only with a new version: raise "version" in plugins/dodd/.claude-plugin/plugin.json by a PR into ${STAGE} (docs/shipping.md, "Versions"). Nothing was changed.`);
+  console.log(`  ${plugin.check}: ${plugin.result} (${plugin.detail})`);
   console.log(`  ${resumed ? '' : `${pkg.version} -> `}${version}, ${STAGE} at ${head.slice(0, 7)}, gh as ${account.user ?? account.source}, repo ${repo}`);
 
   step('Release lock (GitHub, then this machine)');
@@ -422,7 +430,7 @@ async function prepare() {
 
   step('Checks (the leak scan with the denylist and the CI commands)');
   // A resumed commit may contain edits besides release metadata. Check HEAD itself.
-  const rows = runChecks(head);
+  const rows = [...runChecks(head), plugin];
   const where = resolveOrg(DIR);
   const L = where.error ? null : layoutOf(where.base, undefined, { org: where.org });
   // An explicit preview workspace never redirects the release lock or notices.
@@ -435,8 +443,8 @@ async function prepare() {
 
   if (DRY) {
     step('Pack compatibility preview (read-only)');
-    const preview = notCheckedRows([await packPlan(head, L?.prodCore)]);
-    if (preview.length) console.log(`\n  note: NOT everything was checked: ${preview.join(', ')}. The row above says why.`);
+    const preview = notCheckedRows([plugin, await packPlan(head, L?.prodCore)]);
+    if (preview.length) console.log(`\n  note: NOT everything was checked: ${preview.join(', ')}. The output above says why.`);
     step('Dry run: stopping before any change');
     if (!resumed) {
       if (fragments.length) {

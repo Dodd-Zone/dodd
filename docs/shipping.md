@@ -158,6 +158,15 @@ before you press the button. The same from the command line: `node ops/scripts/p
 Versions follow semver: a patch fixes, a minor adds features, keys or migrations, a major cannot be upgraded through without a migration that drops old
 names. Each plugin has a version of its own (`plugins/<plugin>/.claude-plugin/plugin.json`), which changes when the plugin does.
 
+Claude Code copies the folder `plugins/dodd` and nothing else, and `claude plugin update` replaces that copy only when the version is another one. (From a
+marketplace that is a local folder it reads the plugin there, without a copy.) So `release.mjs --prepare` compares the folder with the last release tag on `main`, and refuses when it changed and its version did not go up:
+
+- **What counts:** every file in `plugins/dodd`, also a deleted or renamed one. Raise the version in the pull request that changes the plugin; once
+  between two releases is enough.
+- **What doesn't:** the hooks' self-tests (`hooks/*.selftest.mjs`, `hooks/*.test.tsx`), which no session loads, and everything outside the folder. The hooks
+  load code from `packages/` and `ops/scripts/`, but always from the installed core, which an upgrade replaces without a new plugin version.
+- **Without an earlier release tag** the check says "not checked", in the output and in the release pull request.
+
 ### Changelog fragments
 
 Each pull request adds one new file, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`, and never edits `CHANGELOG.md`. The format is in
@@ -189,7 +198,7 @@ node ops/scripts/release.mjs <version> --finish
 ```
 
 - **`--prepare`** folds the fragments, sets the version, pushes `stage`, waits for CI and opens the pull request with its evidence. It can be run again
-  after a stop. It refuses when the checkout is behind, a fragment is invalid, or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
+  after a stop. It refuses when the checkout is behind, a fragment is invalid, the dodd plugin changed without a [new version](#versions), or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.
 - **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow. When the same content
   has passed the full CI already, it doesn't wait for the run on the merge and prints its address: look at it when it ends. If it turns red, the release is out
