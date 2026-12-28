@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { SETTLED_MS, stampOf } from "@dodd/core-lib/file-memory";
-import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { replaceFile, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
@@ -37,7 +37,7 @@ import {
 import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
-import { withStoreWrite } from "./write-lock.ts";
+import { overSaves, withStoreWrite } from "./write-lock.ts";
 import {
   DEFAULT_SETTINGS,
   TaskSettingsInvalidError,
@@ -106,6 +106,9 @@ export class TaskConflictError extends Error {
     super(`task ${id} changed since it was read (now updated ${current})`);
   }
 }
+
+/** The notes that the first run of an update read, those it wanted to write, and the key it took. */
+interface FirstRun { read?: string; wanted?: string; key?: string }
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -581,10 +584,12 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
    *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
-    return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
+    // An editor that saves meanwhile knows no lock: then the patch goes into the text it saved, or it is refused.
+    const first: FirstRun = {};
+    return withStoreWrite(opts.stateDir, "task", () => overSaves("task", () => updateLocked(ref, patchInput, ifUpdated, log, first)));
   }
 
-  function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
+  function updateLocked(ref: string, patchInput: unknown, ifUpdated: string | undefined, log: "auto" | "none", first: FirstRun): Task {
     const id = idOf(ref);
     const s = settings();
     const check = (input: unknown): TaskPatch => {
@@ -597,18 +602,27 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
+    // The text first: when the task read after it is a newer one, the write sees that the file isn't `raw` any more.
+    let raw = "", unread: unknown;
+    try {
+      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
+    } catch (e) {
+      unread = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    let raw: string;
-    try {
-      raw = readToWrite(join(dir, file), `content/${cur.path}`);
-    } catch (e) {
-      throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
-    }
+    if (unread) throw unread;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
+    first.read ??= splitFrontmatter(raw).body; // not `cur`'s: an editor may have saved between the two reads
+    // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
+    // leaves `updated` alone, so `ifUpdated` doesn't always tell.
+    if (cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body.trim() !== cur.body.trim()) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
+    first.wanted ??= p.body;
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
+    // One number for all runs: a second one would leave a gap.
+    const newKey = (project: string) => (first.key?.startsWith(`${project}-`) ? first.key : (first.key = reserveKey(project)));
     const next: Task = { ...cur };
     for (const [k, v] of Object.entries(p) as [keyof TaskPatch, unknown][]) {
       if (k === "body") continue;
@@ -631,19 +645,19 @@ export function openTaskStore(opts: TaskStoreOptions) {
       needSettings(s);
       const registered = findProject(s, next.project);
       // A task that only changes from a project's name to its key keeps the number it has there.
-      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : reserveKey(registered.key);
+      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : newKey(registered.key);
     } else if (!next.key && settingsReadable(s) && findProject(s, next.project)) {
       // A free-text project that a settings project now matches (added after
       // the task): store its key, and give the task a key there.
       const registered = findProject(s, next.project)!;
       next.project = registered.key;
-      next.key = reserveKey(registered.key);
+      next.key = newKey(registered.key);
     }
     // The legacy revision must advance even within a clock tick or after a
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
+    replaceFile(join(dir, file), raw, rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;

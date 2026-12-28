@@ -11,7 +11,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { NextResponse } from "next/server";
 import { ActionError } from "@dodd/core-lib/actions";
-import { TaskConflictError, TaskNotFoundError, TaskValidationError, type Task } from "@dodd/tasks";
+import { StoreBusyError, TaskConflictError, TaskNotFoundError, TaskValidationError, type Task } from "@dodd/tasks";
 import { taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { dashboardRequestError } from "@/lib/dashboard-request";
@@ -73,6 +73,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof TaskConflictError) return NextResponse.json({ error: e.message, current: store.get(id) }, { status: 409 });
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     log.error("task update failed", { id, error: (e as Error).message });
     return NextResponse.json({ error: writeError("The task's file", e) }, { status: 500 });
   }
