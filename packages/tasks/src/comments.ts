@@ -154,8 +154,12 @@ export function addComment(store: TaskStore, contentDir: string, stateDir: strin
       ...(session ? { session } : {}),
     };
     const file = fileOf(contentDir, taskId);
-    const before = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
-    writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify(comment)}\n`);
+    // The older lines stay byte for byte: read as text, a file that isn't UTF-8 would lose letters.
+    const before = existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
+    let end = before.length;
+    // Only the blanks at the very end go: space, tab and the line ends.
+    while (end && (before[end - 1] === 32 || (before[end - 1]! >= 9 && before[end - 1]! <= 13))) end--;
+    writeFileAtomic(file, Buffer.concat([before.subarray(0, end), Buffer.from(`${end ? "\n" : ""}${JSON.stringify(comment)}\n`)]));
     return { task, comment };
   });
   recordActivity(stateDir, {

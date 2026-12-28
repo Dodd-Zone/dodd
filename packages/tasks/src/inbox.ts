@@ -393,9 +393,9 @@ export const whyNotMoved = (err: unknown): string => (err instanceof NotUtf8Erro
   : err instanceof StoreBusyError ? "The note is still in the Inbox: another program saved it at this moment."
   : `The note is still in the Inbox, because it could not be moved (${(err as NodeJS.ErrnoException).code ?? "unknown error"}).`);
 
-/** The same for triage, which holds the lock already. */
-export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
-  const first: FirstLook = {};
+/** The same for triage, which holds the lock already. `raw` is the text it read before it wrote the tasks. */
+export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions, raw?: string): string {
+  const first: FirstLook = { raw };
   return overSaves("task", () => archiveOnce(contentDir, noteId, opts, first));
 }
 

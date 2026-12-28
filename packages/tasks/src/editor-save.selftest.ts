@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { againWhenChanged, FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
-import { archiveNote, openTaskStore, readNote, revisionOf, StoreBusyError, TaskConflictError, unarchiveNote, updateNote } from "./index.ts";
+import { archiveNote, openTaskStore, readNote, revisionOf, StoreBusyError, TaskConflictError, triageNote, unarchiveNote, updateNote } from "./index.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-editor-save-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -191,6 +191,26 @@ test("a note that an editor has just emptied waits for its new text", () => {
     assert.throws(() => whileEmptied(id, false, () => go(id)), StoreBusyError, id);
     assert.equal(fs.readdirSync(contentDir, { recursive: true }).length, before, "no copy stays");
   }
+});
+
+test("a note that is emptied while its task is written is not archived empty", () => {
+  put("inbox/g.md", NOTE);
+  const { warning, tasks } = whileSaving(() => fs.writeFileSync(at("inbox/g.md"), ""), () => triageNote(store, contentDir, "inbox/g.md", [{ fields: { title: "Call Ann" } }]));
+  assert.match(warning!, /^The note is still in the Inbox/);
+  put("inbox/g.md", `${NOTE}New text.\n`);
+  const again = triageNote(store, contentDir, "inbox/g.md", [{ fields: { title: "Call Ann" } }]);
+  assert.deepEqual(again.tasks.map((t) => t.id), tasks.map((t) => t.id), "no second task");
+  assert.match(read(again.archivedAs), /Call Ann\.\nNew text\./);
+});
+
+test("a note that stays empty after its task was written makes no second task", () => {
+  put("inbox/h.md", NOTE.replace("---\n", "---\ncaptured: 2026-12-01T10:00:00.000Z\n"));
+  const inputs = [{ fields: { title: "Call Ben" } }];
+  const first = whileSaving(() => fs.writeFileSync(at("inbox/h.md"), ""), () => triageNote(store, contentDir, "inbox/h.md", inputs));
+  assert.match(first.warning!, /no second task is made/);
+  const again = triageNote(store, contentDir, "inbox/h.md", inputs);
+  assert.deepEqual(again.tasks.map((t) => t.id), first.tasks.map((t) => t.id));
+  assert.equal(again.warning, undefined);
 });
 
 test("a task that moves to a project takes one number, however often it is written", () => {
