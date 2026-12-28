@@ -82,7 +82,8 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
 - **Tested on a clean Mac:** a [check](shipping.md#macos-ci) walks the whole way on GitHub's Apple silicon Macs: install, start, dashboard in Chromium and in Safari's engine, agent
-  programs, jobs, packs, update, rollback, removal. The agent programs are not signed in there, so it proves that they find Dodd and that the hooks run, not what a model does with it.
+  programs, jobs, packs, update, rollback, removal. The agent programs are not signed in there, so it proves that Claude Code
+  reaches Dodd, that Codex lists it, and that the hooks do their work when they are called as the program calls them; not what a model does with it.
   **Its files only:** Antigravity itself is not started. Nobody has reported daily use on a Mac, a restart or sleep yet: reports are welcome.
 - **Unverified:** the commands are written from the code. No current version is tested under WSL.
 

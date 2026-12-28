@@ -60,11 +60,12 @@ async function run(cmd, args, { cwd = HOME, codes = [0], timeoutMs = 300_000, in
   child.stderr.on('data', (d) => { stderr += d; });
   child.stdin.on('error', () => {});
   child.stdin.end(input ?? '');
+  const closed = new Promise((done) => child.on('close', done));
   const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } }, timeoutMs);
   // `exit`, not `close`: a dashboard started in the background may keep the pipes open.
   const code = await new Promise((done, fail) => { child.on('exit', (c, s) => done(c ?? s)); child.on('error', fail); });
   clearTimeout(timer);
-  await sleep(100);
+  await Promise.race([closed, sleep(1000)]);
   const text = `${stdout}${stderr}`;
   log(`${text}\n[exit ${code}]\n`);
   assert.ok(!late, `${path.basename(cmd)} ${args.join(' ')} did not end in ${timeoutMs / 1000} s:\n${tail(text)}`);
@@ -217,9 +218,12 @@ async function inBrowser(kind) {
   const at = `http://localhost:${PORT}`;
 
   // Every page that the menu and the pages behind it lead to.
-  const seen = new Set(['/']), todo = ['/'];
-  while (todo.length && seen.size < 60) {
+  const seen = new Set(['/']), todo = ['/'], variants = {};
+  let opened = 0;
+  while (todo.length) {
+    assert.ok(opened < 150, `${todo.length} pages were not opened: ${todo.slice(0, 10).join(', ')}`);
     const route = todo.shift();
+    opened += 1;
     const open = () => page.goto(at + route, { waitUntil: 'load' });
     // The page before may still be setting its own address when this test, faster than a person, goes on.
     const res = await open().catch((e) => { if (!/interrupted by another navigation/.test(e.message)) throw e; return sleep(1000).then(open); });
@@ -228,9 +232,20 @@ async function inBrowser(kind) {
     assert.doesNotMatch(await page.locator('body').innerText(), /Application error|Internal Server Error|Unhandled Runtime Error/i, route);
     if (['/', '/system'].includes(route)) await page.screenshot({ path: path.join(OUT, 'pictures', `${kind}${route.replaceAll('/', '-')}.png`) });
     for (const href of await page.locator('a[href^="/"]').evaluateAll((all) => all.map((a) => a.getAttribute('href').split('#')[0]))) {
-      if (!seen.has(href) && !href.startsWith('/api/') && seen.size < 60) { seen.add(href); todo.push(href); }
+      if (seen.has(href) || href.startsWith('/api/')) continue;
+      seen.add(href);
+      const page = href.split('?')[0]; // of one page's filters, four are enough
+      if ((variants[page] = (variants[page] ?? 0) + 1) <= 4) todo.push(href);
     }
   }
+
+  // The menu, clicked as a person does: the page changes without loading anew.
+  await page.goto(at, { waitUntil: 'load' });
+  await page.evaluate(() => { window.stayed = true; });
+  await page.locator('a[href="/projects"]:visible').first().click();
+  await page.waitForURL(`${at}/projects`, { timeout: 20_000 });
+  await page.locator('h1').first().waitFor({ timeout: 20_000 });
+  assert.equal(await page.evaluate(() => window.stayed), true, 'the click loaded the whole page');
 
   // A task, made with the keyboard as on this system, is a file; what changes in the file shows by itself.
   const title = `Flow task ${kind}`, tasks = path.join(WS, 'content', 'tasks');
@@ -258,7 +273,7 @@ async function inBrowser(kind) {
   await page.getByText(`${title} new file`, { exact: true }).first().waitFor({ state: 'detached', timeout: 20_000 });
   await context.close();
   assert.deepEqual(errors, [], `errors in the browser:\n${[...new Set(errors)].slice(0, 10).join('\n')}`);
-  return `${seen.size} pages, a task made, changed, added and deleted`;
+  return `${opened} pages, a task made, changed, added and deleted`;
 }
 check('chromium', 'Dashboard in Chromium: every page, a task, changes in files', ['start'], () => inBrowser('chromium'));
 check('webkit', "Dashboard in Safari's engine: the same", ['start'], () => inBrowser('webkit'));
@@ -277,7 +292,7 @@ check('mcp', 'MCP tools write tasks, notes and session logs', ['start'], async (
   return `${tools.length} tools`;
 });
 check('logwrite', 'dodd log write, without the MCP server', ['command'], async () => {
-  if (!/^\s+log\s/m.test((await dodd(['--help'])).stdout)) return 'this version has no such command yet';
+  if (!fs.existsSync(path.join(CORE, 'ops', 'scripts', 'log-write.mjs'))) return 'this version has no such command yet';
   const file = path.join(OUT, 'summary.md');
   fs.writeFileSync(file, '# Flow by hand\n\n## What changed\n\n- Written from the command line.\n');
   await dodd(['log', 'write', '--file', file, '--session', '0f0e0d0c-1111-4222-8333-444455557777']);
@@ -288,19 +303,26 @@ check('claude', 'Claude Code: connect, its own check of the connection, hooks, s
   await run('claude', ['--version']);
   fs.mkdirSync(path.join(HOME, '.claude'), { recursive: true });
   await dodd(['sync', 'claude-code', '--yes']);
-  assert.match((await run('claude', ['mcp', 'list'], { cwd: WS })).text, /dodd:.*connected/i);
+  assert.match((await run('claude', ['mcp', 'list'], { cwd: WS })).text, /dodd:.*✔ Connected/);
   await dodd(['sync', 'claude-code', '--attach', '--yes']);
   await dodd(['sync', 'claude-code', '--check', '--json']);
   // The hooks as Claude Code runs them: the command line through /bin/sh, the event as JSON on stdin.
   const root = path.join(CORE, 'plugins', 'dodd');
   const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.json'), 'utf8'));
-  let ran = 0;
+  let ran = 0, proofs = 0;
+  // A hook that cannot load ends with 0 and says nothing (run-hook.mjs), so look at what the hooks do.
+  const presence = path.join(WS, '.dodd', 'presence', `${SESSION}.json`);
+  fs.rmSync(presence, { force: true });
   for (const [event, groups] of Object.entries(hooks)) for (const { command } of groups.flatMap((g) => g.hooks)) {
-    const input = JSON.stringify({ session_id: SESSION, hook_event_name: event, cwd: WS, transcript_path: path.join(OUT, 'none.jsonl'), source: 'startup', trigger: 'auto', prompt: 'Look at the tasks', tool_name: command.includes('--guards-only') ? 'Write' : 'Bash', tool_input: command.includes('--guards-only') ? { file_path: path.join(WS, 'content', 'x.md'), content: 'x' } : { command: 'ls' } });
+    const input = JSON.stringify({ session_id: SESSION, hook_event_name: event, cwd: WS, transcript_path: path.join(OUT, 'none.jsonl'), source: 'startup', trigger: 'auto', prompt: 'Look at the tasks', tool_name: command.includes('--guards-only') ? 'Write' : 'Bash', tool_input: command.includes('--guards-only') ? { file_path: path.join(WS, 'content', 'x.md'), content: 'x' } : { command: 'echo x > .dodd/lessons/activations.json' } });
     const r = await run('/bin/sh', ['-c', command], { cwd: WS, input, more: { CLAUDE_PLUGIN_ROOT: root, CLAUDE_PROJECT_DIR: WS, DODD_HOME: WS } });
     assert.doesNotMatch(r.stderr, /Error|not found/, `${event}: ${tail(r.stderr)}`);
+    if (command.endsWith('lessons-hook.mjs" session-start')) { proofs += 1; assert.ok(fs.existsSync(presence), 'the session was not recorded'); }
+    if (command.endsWith('lessons-hook.mjs" tool')) { proofs += 1; assert.match(r.stdout, /"permissionDecision":"deny"/, 'the guard let a forbidden command through'); }
+    if (command.endsWith('checkpoint-hook.mjs" precompact')) { proofs += 1; assert.match(r.stdout, /summarizing/, 'the compaction hook said nothing'); }
     ran += 1;
   }
+  assert.ok(proofs >= 3, `only ${proofs} hooks were looked at closely: their names have changed`);
   const { statusLine } = JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8'));
   const line = await run('/bin/sh', ['-c', statusLine.command], { cwd: WS, input: JSON.stringify({ session_id: SESSION, cwd: WS, model: { display_name: 'Test' }, workspace: { current_dir: WS } }) });
   assert.match(line.stdout, /Test/, 'the status line does not show the model');
@@ -316,7 +338,8 @@ check('codex', 'Codex: connect, its own list, disconnect', ['start'], async () =
   const { hooks } = JSON.parse(fs.readFileSync(path.join(HOME, '.codex', 'hooks.json'), 'utf8'));
   const start = JSON.stringify(hooks).match(/"command":"((?:[^"\\]|\\.)*codex-hook\.mjs(?:[^"\\]|\\.)*session-start(?:[^"\\]|\\.)*)"/)?.[1];
   assert.ok(start, 'no session-start hook for Codex');
-  await run('/bin/sh', ['-c', JSON.parse(`"${start}"`)], { cwd: WS, input: JSON.stringify({ session_id: SESSION, cwd: WS, hook_event_name: 'SessionStart', source: 'startup' }) });
+  const said = await run('/bin/sh', ['-c', JSON.parse(`"${start}"`)], { cwd: WS, input: JSON.stringify({ session_id: SESSION, cwd: WS, hook_event_name: 'SessionStart', source: 'startup' }) });
+  assert.match(said.stdout, /additionalContext/, 'the session-start hook said nothing');
   await dodd(['sync', 'codex', '--attach']);
   await dodd(['sync', 'codex', '--only', 'attach', '--detach']);
 });
@@ -350,6 +373,8 @@ check('ontime', 'A job of the user runs at its time', ['start'], async () => {
   await dodd(['stop']);
   await dodd(['start', '--background']);
   const ran = await until('the job', () => fs.existsSync(done) && fs.readFileSync(done, 'utf8'), 240_000);
+  const late = (Date.parse(ran) - Date.parse(`${at.toISOString().slice(0, 16)}:00Z`)) / 1000;
+  assert.ok(late >= 0 && late < 120, `it ran ${late} s after its time`);
   return `planned ${at.toISOString().slice(11, 16)}, ran ${ran.slice(11, 19)}`;
 });
 check('crash', 'A crashed dashboard comes back by itself', ['start'], async () => {
@@ -417,8 +442,14 @@ check('packsrun', 'Each pack does its work once', ['packs'], async () => {
     const names = (Array.isArray(all) ? all : all.jobs).map((j) => j.id);
     for (const job of ['worktree-scan', 'remote-heads', 'worktree-health', 'content-commit', 'upstream-watch', 'task-pr-drift']) {
       if (!names.includes(job)) { failed.push(`job ${job} is not listed`); continue; }
-      // Without a GitHub login the two jobs of the GitHub pack can only say so; the others must complete.
-      await step(`job ${job}`, async () => { const r = await trigger(job); if (!['upstream-watch', 'task-pr-drift'].includes(job)) completed(job, r); jobs.push(job); });
+      // upstream-watch has no watchlist here and must say so; the others must complete.
+      await step(`job ${job}`, async () => { 
+        const r = await trigger(job);
+        if (job !== 'upstream-watch') { completed(job, r); jobs.push(job); return; }
+        assert.equal(r.result?.status, 'failed');
+        assert.match(fs.readFileSync(r.result.logPath, 'utf8'), /watchlist not found/);
+        jobs.push('upstream-watch (only that it asks for its watchlist)');
+      });
     }
   });
   await step('content-commit', async () => assert.match((await git(WS, 'log', '--format=%B')).stdout, /commit-content/, 'no commit'));
@@ -455,7 +486,7 @@ check('terminal', 'Setup as a new user does it: questions in a terminal, the das
   const before = fs.existsSync(OPENED) ? fs.readFileSync(OPENED, 'utf8').length : 0;
   const shell = MAC ? ['/bin/zsh', '-f', '-i'] : ['/bin/bash', '--norc', '-i'], more = { HOME: home, TERM: 'xterm-256color' };
   const how = await setup('expect', [script, `npx @dodd-zone/dodd@latest setup${FROM ? ` --from '${FROM}'` : ''}`, ...shell], { cwd: home, timeoutMs: 1_000_000, more });
-  const answers = Number(/answers: (\d+)/.exec(fs.readFileSync(path.join(LOGS, 'terminal.txt'), 'utf8'))?.[1]);
+  const answers = Number([...fs.readFileSync(path.join(LOGS, 'terminal.txt'), 'utf8').matchAll(/answers: (\d+)/g)].at(-1)?.[1]); // of the last try
   assert.ok(answers >= 4, `only ${answers} questions were seen`);
   assert.match(fs.readFileSync(OPENED, 'utf8').slice(before), /localhost:38472/, 'the browser was not opened');
   await sleep(5000); // what closing the window ends is gone by now
@@ -506,7 +537,7 @@ check('update', 'Update from the release before, back, and forward again', ['com
   await dodd(['stop', ...port], at);
   return `${older}, ${target}, ${older}, ${target}`;
 });
-check('remove', 'Remove Dodd by the steps of the README', ['command'], async () => {
+check('remove', 'Remove Dodd by the steps of the README, with Claude Code connected', ['command'], async () => {
   await dodd(['stop'], { codes: null });
   // The others still run only when their check failed.
   for (const [org, port] of [['second org', '38672'], ['older org', '38572']]) if (fs.existsSync(path.join(HOME, org, 'dodd'))) await dodd(['stop', '--port', port], { cwd: path.join(HOME, org, 'dodd'), codes: null });
@@ -535,12 +566,12 @@ for (const { id, title, needs, body } of CHECKS.filter((c) => wanted.has(c.id)))
   else try { row.note = (await body()) ?? ''; } catch (e) { Object.assign(row, { result: 'failed', note: e.message }); log(e.stack); }
   row.seconds = Math.round((Date.now() - t0) / 1000);
   results.push(row);
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2)); // after each: the machine may stop this program
   console.log(`${row.result.padEnd(8)}${String(row.seconds).padStart(4)} s  ${title}${row.note ? `\n              ${row.note.replaceAll('\n', '\n              ')}` : ''}`);
   if (row.result === 'failed' && process.env.GITHUB_ACTIONS) console.log(`::error title=${title}::${row.note.replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
 }
 for (const b of Object.values(browsers)) await b.close().catch(() => {});
 keepLogs();
-fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| Check | Result | Seconds | |\n| --- | --- | --- | --- |\n${results.map((r) => `| ${r.title} | ${r.result} | ${r.seconds} | ${r.note.split('\n')[0].replaceAll('|', '\\|').slice(0, 300)} |`).join('\n')}\n`);
 const bad = results.filter((r) => r.result !== 'ok');
 console.log(bad.length ? `\n${bad.length} of ${results.length} checks did not pass: ${bad.map((r) => r.id).join(', ')}` : `\nall ${results.length} checks passed`);
