@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { SETTLED_MS, stampOf } from "@dodd/core-lib/file-memory";
-import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { againWhenChanged, replaceFile, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
@@ -581,7 +581,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
    *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
-    return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
+    // An editor that saves meanwhile knows no lock: then the patch goes into the text it saved, or `ifUpdated` refuses.
+    return withStoreWrite(opts.stateDir, "task", () => againWhenChanged(() => updateLocked(ref, patchInput, ifUpdated, log)));
   }
 
   function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
@@ -597,14 +598,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
+    // The text first: when the task read after it is a newer one, the write sees that the file isn't `raw` any more.
+    let raw = "", unread: unknown;
+    try {
+      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
+    } catch (e) {
+      unread = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    let raw: string;
-    try {
-      raw = readToWrite(join(dir, file), `content/${cur.path}`);
-    } catch (e) {
-      throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
-    }
+    if (unread) throw unread;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
@@ -643,7 +646,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
+    replaceFile(join(dir, file), raw, rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;

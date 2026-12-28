@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -150,4 +151,26 @@ test("a capture waits for another program, and says so when that takes too long"
   // Below 500 the dialog keeps the text and says "Your text is still here."
   assert.deepEqual(refused, { status: 409, error: "Another program is saving at this moment. Save again." });
   assert.equal(fs.readdirSync(at("inbox")).some((name) => name.includes("not-saved")), false);
+});
+
+test("a mission's README that an editor saves while its status changes stays as saved", async () => {
+  const { POST: move } = await import("../app/api/missions/move/route");
+  const id = "missions/2026-12-01-lease/README.md", text = "---\ntitle: Lease\nstatus: draft\n---\n\n# Lease\n";
+  put(id, text);
+  const flush = fs.fsyncSync;
+  fs.fsyncSync = (fd) => (flush(fd), fs.appendFileSync(at(id), "From the editor.\n"));
+  syncBuiltinESMExports();
+  const change = () => move(send("POST", { slug: "2026-12-01-lease", toStatus: "active" }));
+  let refused;
+  try {
+    refused = await json(await change());
+  } finally {
+    fs.fsyncSync = flush;
+    syncBuiltinESMExports();
+  }
+  assert.equal(refused.status, 409);
+  assert.match(refused.error, /try again/);
+  assert.equal(read(id), `${text}From the editor.\n`);
+  assert.equal((await json(await change())).ok, true);
+  assert.match(read(id), /status: active[\s\S]*From the editor\./);
 });
