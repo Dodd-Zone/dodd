@@ -222,16 +222,17 @@ for (const [name, key, holds] of HELD) {
       await go(url(`?task=${id(key)}`));
       await panel(page).getByText(`Notes of ${key}`).first().waitFor();
       await settled(page);
+      // Held back: the page's next read of the task (Enter then comes before it has seen the half file), or the save itself.
+      // Before a key is pressed: a request sent right after `page.route` can pass it by.
+      let release;
+      const gate = new Promise((done) => { release = done; });
+      const address = holds === "read" ? (u) => u.pathname === "/api/tasks/record" : isTask(key);
+      await page.route(address, async (route) => { await gate; await route.continue().catch(() => {}); });
       await panel(page).locator("[data-part=rename]").click();
       const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
       const kept = async (words) => assert.deepEqual([await field.evaluate((e) => e === document.activeElement, null, { timeout: 1000 }).catch(() => false), await field.inputValue({ timeout: 1000 }).catch(() => null)], [true, "Mine"], words);
       await page.keyboard.type("Mine");
       const whole = file(key);
-      // Held back: the page's next read of the task (Enter then comes before it has seen the half file), or the save itself.
-      let release;
-      const gate = new Promise((done) => { release = done; });
-      const address = holds === "read" ? (u) => u.pathname === "/api/tasks/record" : isTask(key);
-      await page.route(address, async (route) => { await gate; await route.continue().catch(() => {}); });
       if (holds === "read") put(fileOf(ws, numbers[key]), "---\ntitle: [half\n");
       const sent = page.waitForRequest((r) => r.method() === "PATCH" && isTask(key)(new URL(r.url())));
       await page.keyboard.press("Enter");

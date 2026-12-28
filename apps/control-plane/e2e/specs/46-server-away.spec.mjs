@@ -410,6 +410,7 @@ const leftAgain = async (page, go, move, { other = false } = {}) => {
     await box(name).fill("");
   };
   await go("/missions");
+  await box("missions").waitFor(); // the page before has rows as well
   await rows(page).first().waitFor();
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.next.router.push("/tasks"));
