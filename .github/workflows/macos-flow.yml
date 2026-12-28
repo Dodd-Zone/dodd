@@ -67,7 +67,7 @@ jobs:
           FROM: ${{ github.job == 'commit' && format('{0}/dist', runner.temp) || '' }}
         run: node ops/scripts/install-flow.mjs --out "$RUNNER_TEMP/flow" ${FROM:+--from "$FROM"}
       - name: Logs and pictures
-        if: ${{ !cancelled() }}
+        if: ${{ always() }} # also after the time limit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-flow-${{ github.job }}-node${{ matrix.node }}
@@ -77,6 +77,7 @@ jobs:
             ${{ runner.temp }}/flow/pictures
           if-no-files-found: ignore
           retention-days: 5
+          overwrite: true
 
   build:
     if: ${{ inputs.what != 'released' }}
@@ -105,6 +106,7 @@ jobs:
           path: ${{ runner.temp }}/dist
           if-no-files-found: error
           retention-days: 5
+          overwrite: true
           compression-level: 0
 
   commit:

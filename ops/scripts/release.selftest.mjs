@@ -29,7 +29,7 @@ const GATE = path.join(HERE, 'release-pr-check.mjs');
  * hosted, is a problem; so is a called workflow (`uses:`) outside this folder, which nothing here reads.
  */
 function runnerProblems(text) {
-  const HOSTED = ['ubuntu-latest', 'macos-latest', 'windows-latest'];
+  const HOSTED = ['ubuntu-latest', 'macos-latest', 'macos-15-intel', 'windows-latest'];
   const problems = [];
   if (/vars\.[A-Z_]*RUNNER/.test(text)) problems.push('reads a runner variable');
   if (/\r(?!\n)|[\x85\u2028\u2029]/.test(text)) problems.push('a line break other than a line feed');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Walks a user's whole way through Dodd on this machine: install with the public command, doctor, start, the dashboard
 // in real browsers, the MCP tools, the agent programs, jobs, packs, update, rollback and removal. Made for a clean macOS
-// machine (.github/workflows/macos-flow.yml); it also runs on Linux.
+// machine (.github/workflows/macos-flow.yml); it also runs on Linux, not on Windows.
 //
 //   node ops/scripts/install-flow.mjs --out <new folder> [--from <folder>] [--only <id,id,...>]
 //
@@ -41,7 +41,7 @@ for (const dir of [LOGS, SHIMS, HOME, path.join(OUT, 'pictures')]) fs.mkdirSync(
 for (const name of ['open', 'xdg-open']) fs.writeFileSync(path.join(SHIMS, name), `#!/bin/sh\necho "$@" >> '${OPENED}'\n`, { mode: 0o755 });
 
 const TOKEN = process.env.FLOW_GITHUB_TOKEN;
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DODD|JARVIS|CLAUDE|CODEX|FLOW|GITHUB|GH|ACTIONS|RUNNER|AGY|CI$|npm_)/.test(k)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DODD|JARVIS|CLAUDE|CODEX|FLOW|GITHUB|GH|ACTIONS|RUNNER|AGY|ANTIGRAVITY|GEMINI|CI$|npm_)/.test(k)));
 Object.assign(env, { HOME, PATH: [SHIMS, BIN, process.env.PATH].join(path.delimiter), npm_config_registry: NPM, npm_config_prefix: path.join(HOME, '.npm-global'), NO_COLOR: '1' });
 
 const ORG = path.join(HOME, 'dodd'), WS = path.join(ORG, 'dodd'), CORE = path.join(ORG, 'dodd-core'), PORT = 38472;
@@ -266,7 +266,7 @@ async function inBrowser(kind) {
   await sleep(3000); // the page hears of changes once its event stream is open
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll(title, `${title} changed`));
   await shows(`${title} changed`);
-  const second = file.replace(/T-\d+/, 'T-0900');
+  const second = path.join(path.dirname(file), path.basename(file).replace(/T-\d+/, 'T-0900'));
   fs.writeFileSync(second, fs.readFileSync(file, 'utf8').replace(/^id: .*$/m, 'id: T-0900').replace(/^key: .*\n/m, '').replaceAll(`${title} changed`, `${title} new file`));
   await shows(`${title} new file`);
   fs.rmSync(second);
