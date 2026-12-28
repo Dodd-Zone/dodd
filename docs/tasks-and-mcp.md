@@ -48,7 +48,7 @@ What was checked, where, and what is still open.
 | `estimate`, `jira`, `waiting_on`, `source` | short texts; leaving the status `waiting` clears `waiting_on` |
 | `sessions`, `links`, `refs` | up to 500, 50 and 50; `refs` are paths on this PC |
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
-| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named, except in the `task` field of `session_log_write`, `presence_set` and the roadmap tools: give the `id` there. |
+| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named (`presence_set` stores the `id` for a key, and refuses a key that no task or more than one carries), except in the `task` field of `session_log_write` and the roadmap tools: give the `id` there. |
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
   wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.

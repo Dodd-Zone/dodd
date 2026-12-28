@@ -260,6 +260,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   const scan = opts.scan ?? defaultScan(codeRoot);
   registerPresenceTools(server, ws.stateDir, {
     scan,
+    tasks: () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }),
     now: opts.now ? () => opts.now!().getTime() : undefined,
     defaultHarness,
     allowEnvSessionId,
