@@ -509,6 +509,15 @@ try {
     check('lock: an empty lock is being written: busy', await rejects(() => fetchRelease(o), 'busy', /being written/));
     putLock('', 2 * 60_000);
     check('lock: an empty lock past the grace period is stale (no wedge)', (await got(o)).receipt.tag === 'v9.8.7' && liveLocks().length === 0, liveLocks());
+    // The clock here differs from the folder's: a lock that is being written right now is still new.
+    const { lockArtifact } = await import('./lib/release-fetch.mjs'), clock = Date.now, wrong = [];
+    for (const off of [120_000, -120_000]) {
+      fs.writeFileSync(lockFile, '');
+      Date.now = () => clock() + off;
+      try { lockArtifact(lockFile); wrong.push(off); } catch (e) { if (e.code !== 'busy') wrong.push(e.message); } finally { Date.now = clock; }
+      fs.rmSync(lockFile, { force: true });
+    }
+    check('lock: a new one that is being written stays, also when the clock here is wrong', wrong.length === 0, wrong);
     putLock(JSON.stringify({ pid: dead }));
     fs.writeFileSync(`${lockFile}.takeover`, 'x');
     const past = (Date.now() - 60_000) / 1000;
