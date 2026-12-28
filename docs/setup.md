@@ -18,7 +18,7 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon (there is no release for Intel Macs).
+You need Node 24 or newer, on Windows x64, Linux x64 or macOS (Apple silicon; Intel with a release after 0.66.3).
 Install Git too: packs, their updates and project folders need it.
 
 ```bash

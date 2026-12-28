@@ -238,7 +238,7 @@ node ops/scripts/release.mjs <version> --finish
 
 ## Release artifacts
 
-Each release has the core ready to run for `win32-x64`, `linux-x64` and, when a runner was free, `darwin-arm64`:
+Each release has the core ready to run for `win32-x64`, `linux-x64` and, when a runner was free, for Macs: `darwin-arm64` (Apple silicon) and `darwin-x64` (Intel):
 
 | File | What it is |
 | --- | --- |
