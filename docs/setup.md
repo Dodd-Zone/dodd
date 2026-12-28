@@ -87,6 +87,8 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
   reaches Dodd, that Codex lists it, that the hooks
   run without an error when they are called as the program calls them (of Codex: the one at the start of a session), and that the session record, the guard and the compaction text work;
   not what a model does with it.
+  On a Mac with Intel the same way was walked once, in December 2026 with a build made for the test: all of it but update and rollback, which need an older release for Intel.
+  Since then each build for Intel is checked and started on such a Mac, no more.
   **Its files only:** Antigravity itself is not started. Nobody has reported daily use on a Mac, a restart or sleep yet: reports are welcome.
 - **Unverified:** the commands are written from the code. No current version is tested under WSL.
 
