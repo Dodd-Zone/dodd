@@ -78,11 +78,11 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 | Windows | Used daily | Used daily | Used daily |
 | Linux | Self-tested | Self-tested | Self-tested |
 | WSL | Unverified | Unverified | Unverified |
-| macOS | Tested on a clean Mac | Tested on a clean Mac | Its files only |
+| macOS | Tested | Tested | Its files only |
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Tested on a clean Mac:** a [check](shipping.md#macos-ci) walks the whole way on GitHub's Apple silicon Macs: install, start, dashboard in Chromium and in Safari's engine, agent
+- **Tested:** a [check](shipping.md#macos-ci) walks the whole way on GitHub's Apple silicon Macs: install, start, dashboard in Chromium and in Safari's engine, agent
   programs, jobs, packs, update, rollback, removal. The agent programs are not signed in there, so it proves that Claude Code
   reaches Dodd, that Codex lists it, that the hooks
   run without an error when they are called as the program calls them (of Codex: the one at the start of a session), and that the session record, the guard and the compaction text work;
