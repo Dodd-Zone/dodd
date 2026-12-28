@@ -33,11 +33,12 @@ import "@/lib/workspace-settings"; // the workspace names its acronyms before ti
 /** Inbox items older than this are flagged. */
 const STALE_DAYS = 14;
 
-/** What a session folder must hold: its summary.md. The lean log (schema 3) is
+/** What a session folder must hold: its summary.md, or the handoff.md of
+ *  unfinished work (dodd:handoff). The lean log (schema 3) is
  *  summary.md alone; learnings.md and interaction-log.md are the optional full
  *  log, so their absence is not a gap. A folder with only a local checkpoint.md
  *  (the pre-compaction save) is listed as missing summary.md. */
-const SESSION_FILE = "summary.md";
+const SESSION_FILES = ["summary.md", "handoff.md"];
 
 export interface BrokenLink {
   /** Item id of the document holding the link. */
@@ -123,6 +124,10 @@ function withoutCode(body: string): string {
   return out.join("\n");
 }
 
+/** The job maintenance-review lists memory links that resolve nowhere. Its older reports wrote them as [[name]], not as code. */
+const REVIEW_REPORTS = "ops-runs/maintenance-review/";
+const MEMORY_LINK = /^- .+\.md: \[\[[^\]\n]+\]\]\r?$/gm;
+
 // ---------------------------------------------------------------- health
 
 function brokenLinks(items: Item[]): BrokenLink[] {
@@ -133,7 +138,8 @@ function brokenLinks(items: Item[]): BrokenLink[] {
     // Content documents only. Job prompts are items too, but they are code,
     // and a prompt may well show [[name]] as syntax for the model to write.
     if (!CONTENT_DIRS.has(it.id.split("/")[0])) continue;
-    const body = bodyOf(it.id);
+    let body = bodyOf(it.id);
+    if (body && it.id.startsWith(REVIEW_REPORTS)) body = body.replace(MEMORY_LINK, "");
     if (body == null || !body.includes("[[")) continue;
     const seen = new Set<string>();
     for (const m of withoutCode(body).matchAll(re)) {
@@ -169,7 +175,7 @@ function sessionGaps(): SessionGap[] {
     } catch {
       continue;
     }
-    if (files.includes(SESSION_FILE)) continue;
+    if (SESSION_FILES.some((f) => files.includes(f))) continue;
     const prefix = `${s.rel}/`;
     const first = files.sort()[0];
     rows.push({

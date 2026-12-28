@@ -483,7 +483,7 @@ export function renderMaintenanceReview(r, { date = r.generatedAt.slice(0, 10) }
   L.push("## Stale content", "");
   list(`Stale phrases (${r.staleness.markers.map((m) => `\`${m}\``).join(", ")}) in ${r.staleness.files} knowledge files`, r.staleness.hits.map((x) => `${x.path}:${x.line} \`${x.marker}\`: ${x.text}`), "None.");
   list("Content paths that no longer resolve", r.staleness.deadPaths.map((x) => `${x.path}:${x.line}: \`${x.target}\``), "Every path resolves.");
-  list("Memory links that resolve nowhere", r.staleness.memLinks.map((x) => `${x.file}: [[${x.link}]]`), "None.");
+  list("Memory links that resolve nowhere", r.staleness.memLinks.map((x) => `${x.file}: \`[[${x.link}]]\``), "None.");
 
   L.push("## Knowledge health", "");
   const { knownIssues, logs, vaultSources, instructions, staleDays } = r.health;

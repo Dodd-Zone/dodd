@@ -20,7 +20,7 @@ import { ActivationError, activationRecord, recordDigest } from "./activation.mj
 import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
 import { clip, suggestAll } from "./small.mjs";
-import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
+import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, triggerLint, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
 export const CANDIDATE_EXPIRY_DAYS = 30;
@@ -401,12 +401,16 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
       }
       if (added >= FACTS_MAX_NEW) continue;
       const sig = x.sig.length > 110 ? `${x.sig.slice(0, 109)}…` : x.sig;
+      // Plain lessons are shown before some tools only (triggerLint). For another tool the draft gets no trigger: its name
+      // as a prompt word ("edit", "read") would fit nearly any message, and a guard would stop each of its calls.
+      const triggers = { tools: [`^${reEscape(x.tool)}$`] };
+      const dead = triggerLint(triggers).neverFires;
       const draft = {
         title: `${x.kind === "denied" ? "Repeatedly denied" : "Repeated failure"}: ${x.tool}: ${sig}`.slice(0, 160),
         summary: `${x.tool} ${x.kind === "denied" ? "was denied" : "failed"} with "${sig}" in ${x.sessions} sessions. Find the usual cause and say how to avoid it.`.slice(0, 240),
         category: x.kind === "denied" ? "behaviour" : "action",
         severity: "medium",
-        triggers: { tools: [`^${reEscape(x.tool)}$`] },
+        ...(dead ? {} : { triggers }),
       };
       if (validateCandidate(draft).length) continue;
       const pushed = pushCandidate(q, {
@@ -416,7 +420,7 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
         claim: cid, // a facts candidate is its own claim: its signature
         source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: localDate(new Date(now)) },
         draft,
-        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)`,
+        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)${dead ? `. It has no trigger, because a lesson can't be shown before a call of ${x.tool}. No session gets it until you add one, such as words of a message.` : ""}`,
       });
       if (pushed) added++;
     }
