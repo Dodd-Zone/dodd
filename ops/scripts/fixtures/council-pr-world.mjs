@@ -23,7 +23,9 @@ export const packBody = (head, tier, over = {}) => {
 // extraBases: more commits to answer the contents API for (the base a council PASS was bound to); jobs: { name: conclusion } of the head's ci.yml
 // run (a name set to null is missing); headCi: the head's ci.yml text; run: false for a head with no run
 // (GitHub lists the pull request as it is now); timeline: the pull request's timeline events.
-export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, rule = RULE_TEXT, packTier = 'T1', body, ciConclusion = 'success', jobs = {}, headCi = CI_TEXT, run = true, runs, timeline = [], canned = {} }) => {
+const checkRuns = (list, head) => ({ total_count: list.length, check_runs: list.map((o, i) => ({ id: i + 1, app: { id: 15368 }, check_suite: { id: i + 1 }, head_sha: head, status: 'completed', conclusion: 'success', html_url: `https://example.test/run/${i + 1}`, ...o })) });
+// prText: the runs of the check pr-text on the head.
+export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, rule = RULE_TEXT, packTier = 'T1', body, ciConclusion = 'success', prText = [{ name: 'pr-text' }], jobs = {}, headCi = CI_TEXT, run = true, runs, timeline = [], canned = {} }) => {
   const tree = (side) => ({ truncated: false, tree: files.filter((f) => (side === 'head' ? f.status !== 'removed' : f.status !== 'added')).map((f) => ({ path: f.filename, mode: '100644', type: 'blob', sha: blobSha(`${side}:${f.filename}`), size: 1 })) });
   const R = `repos/${repo}`;
   const contents = (text) => ({ type: 'file', encoding: 'base64', content: b64(text) });
@@ -52,7 +54,7 @@ export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [
       ...jobsCanned,
       ...timelineCanned,
       [`${R}/commits/${head}`]: { sha: head, commit: { committer: { date: '2026-12-01T00:00:00Z' } } },
-      [`${R}/commits/${head}/check-runs`]: { total_count: 1, check_runs: [{ id: 1, name: 'ci-summary', head_sha: head, status: 'completed', conclusion: ciConclusion, html_url: 'https://example.test/run/1' }] },
+      [`${R}/commits/${head}/check-runs`]: checkRuns([{ name: 'ci-summary', conclusion: ciConclusion }, ...prText], head),
       ...canned,
     },
   };

@@ -158,7 +158,9 @@ for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(na
   check('ci.yml: the first job shows as "leak-scan" (the council looks for that name), chooses the tests and scans, the scan also after a failed choice',
     first.name === 'leak-scan' && first.if === undefined && select?.if === undefined && always(leak) === '${{ !cancelled() }}', first);
   check('ci.yml: outside a pull request the leak scan needs the denylist',
-    /!= "pull_request" \]; then\n\s+node ops\/scripts\/leak-scan\.mjs --require-denylist\nelse\n\s+node ops\/scripts\/leak-scan\.mjs\n/.test(leak?.run) && leak.env.LEAK_SCAN_DENYLIST === '${{ secrets.LEAK_SCAN_DENYLIST }}', leak);
+    leak?.run.trim() === 'if [ "$EVENT_NAME" != "pull_request" ]; then\n  node ops/scripts/leak-scan.mjs --require-denylist\nelse\n  node ops/scripts/leak-scan.mjs\nfi' &&
+    leak.env.EVENT_NAME === '${{ github.event_name }}' && leak.env.LEAK_SCAN_DENYLIST === '${{ secrets.LEAK_SCAN_DENYLIST }}', leak);
+  check('ci.yml: the leak scan reads the commit of the run itself: the checkout names no other one', Object.keys(first.steps[0].with ?? {}).join() === 'fetch-depth', first.steps[0]);
   const prText = parsed('pr-text.yml');
   const job = prText.jobs['pr-text'];
   const entry = job.steps.find((s) => s.name === 'Changelog entry');
@@ -166,7 +168,10 @@ for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(na
     ['opened', 'edited', 'reopened', 'synchronize'].every((e) => prText.on.pull_request.types.includes(e)) && job.if === undefined && job.name === undefined, prText.on);
   check('pr-text.yml: asks for the changelog entry in every pull request but the release one, also after a failed scan, with the whole history',
     always(entry) === "${{ !cancelled() && github.event.pull_request.base.ref != 'main' }}" && entry.run === 'node ops/scripts/changelog-check.mjs --base "$BASE"' &&
-    entry.env.BASE === '${{ github.event.pull_request.base.sha }}' && /'skip-changelog'\)/.test(entry.env.SKIP) && job.steps[0].with?.['fetch-depth'] === 0, entry);
+    entry.env.BASE === 'origin/${{ github.event.pull_request.base.ref }}' && /'skip-changelog'\)/.test(entry.env.SKIP) && job.steps[0].with?.['fetch-depth'] === 0, entry);
+  check('pr-text.yml: nothing leaves the check out or makes a red step green',
+    Object.keys(prText.on).join() === 'pull_request' && Object.keys(prText.on.pull_request).join() === 'types' &&
+    [job, ...job.steps].every((x) => x['continue-on-error'] === undefined) && entry.env.SKIP === "${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}", prText);
   check('no other workflow job runs the changelog check', !text.includes('changelog-check.mjs'));
 }
 check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));

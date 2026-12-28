@@ -43,6 +43,7 @@ const OTHER = 'd'.repeat(40);
 const TEXT = `small change, no review needed pr=7 base=stage@${BASE}`;
 const verdict = (over = {}) => ({ context: 'dodd/council', state: 'failure', description: `FIX pr=7 base=stage@${BASE}`, creator: { login: 'council-app[bot]', id: 5001 }, ...over });
 
+check('the checks that must have succeeded by name', NEEDED_CHECKS.join() === 'ci-summary,leak-scan,pr-text', NEEDED_CHECKS);
 let id = 0;
 const run = (name, over = {}) => ({ id: ++id, name, head_sha: HEAD, status: 'completed', conclusion: 'success', app: { id: 15368 }, ...over });
 const green = () => [...NEEDED_CHECKS.map((n) => run(n)), run('checks-dashboard', { conclusion: 'skipped' })];

@@ -128,6 +128,9 @@ per pull request in `.dodd/cache/council-scan/`; `lib/council-scan.mjs` defines 
 gh pr merge <n> --repo Dodd-Zone/dodd --auto --merge
 ```
 
+The check `pr-text` (the text of the pull request and its changelog entry) is not in the ruleset: the council gives no PASS
+and no small-change approval on a head where it is missing or red. An approval that stands, or is carried over a clean merge of `stage`, does not look at it again.
+
 The pull request enters the queue once `ci-summary`, `dodd/council` and `dodd/queue-authorization` are green on its head. The queue tests it on top of
 `stage` together with what is ahead of it, then merges exactly the commit it tested.
 

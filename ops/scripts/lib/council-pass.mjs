@@ -5,6 +5,7 @@
 //   - computeTier: `review-tier --pr` classifies the files of the PR with this checkout's classifier and
 //     the path map committed at the PR's BASE commit (read through the API), so a PR cannot edit its way to a lower tier.
 //   - evidenceCheck: `evidence check --pr <url>`: pack head == PR head == CI head, CI green, every criterion covered.
+//   - prTextProblem: the check pr-text succeeded on the exact head. No ruleset asks for it, and a check that never ran is not a red one.
 //   - scanPullRequest (lib/council-scan.mjs): the content of the exact head, checked as data against this machine's private word list, is clean.
 //   - lintHeadWorkflow (lib/ci-attest.mjs): when the PR changes ci.yml, the head's file must pass the BASE's workflow lint.
 // A failure of any (including a tool that cannot run or prints something unreadable) refuses the PASS.
@@ -14,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
 import { scanPullRequest, scanRefusal } from './council-scan.mjs';
+import { ghApi } from './council.mjs';
 import { waitAtMost } from './gh.mjs';
 import { REVIEW_WORD } from './review-gate.mjs';
 
@@ -77,6 +79,16 @@ export function evidenceCheck(repo, pr, env = process.env) {
   return { ok: false, tier: null, why: why || `evidence check exit ${r.status}` };
 }
 
+const ACTIONS_APP = 15368;
+/** Why the check pr-text (the text of the pull request and its changelog entry) does not allow a PASS on <sha>, or null. The newest run counts. Throws when it cannot be read. */
+export function prTextProblem(repo, sha, env = process.env) {
+  const r = ghApi(`repos/${repo}/commits/${sha}/check-runs?check_name=pr-text&per_page=100`, { env });
+  if (!Array.isArray(r?.check_runs) || !Number.isInteger(r.total_count) || r.check_runs.length < r.total_count) throw new Error('unreadable list of check runs');
+  const last = r.check_runs.filter((c) => c?.name === 'pr-text' && c.app?.id === ACTIONS_APP).reduce((a, b) => (a && a.id > b.id ? a : b), null);
+  if (!last) return 'the check pr-text never ran there';
+  return last.conclusion === 'success' ? null : `the check pr-text is ${last.conclusion ?? last.status}`;
+}
+
 /**
  * The reporter's attestation for PR <number> at <head> (given the base commit its council PASS was bound to): { ok, why }. When the base
  * classifier selects every group for the PR, every heavy job of the head's run must have concluded success (Actions API). Throws when
@@ -131,6 +143,13 @@ export function passPreconditions({ repo, pr, sha, declared, scores, before, rer
   }
   const ev = evidenceCheck(repo, pr, env);
   if (!ev.ok) throw refuse(`evidence check --pr ${pr} does not pass on ${sha.slice(0, 7)} (${ev.why})`);
+  let text;
+  try {
+    text = prTextProblem(repo, sha, env);
+  } catch (e) {
+    throw refuse(`cannot read the check pr-text of ${sha.slice(0, 7)} (${e.message}), so no PASS is recorded`);
+  }
+  if (text) throw refuse(`${text} (${sha.slice(0, 7)}): edit the text of the pull request to start it`);
   if (lighter(ev.tier, computed.tier)) throw refuse(`the evidence pack says ${ev.tier}, which is lighter than the computed tier ${computed.tier}; rebuild the pack with --tier ${computed.tier}`);
   const unclean = scanRefusal(scanPullRequest({ repo, pr, head: sha, env }), { head: sha, baseSha: before.baseSha });
   if (unclean) throw refuse(unclean);
