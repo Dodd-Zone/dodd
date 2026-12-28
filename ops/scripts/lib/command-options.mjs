@@ -49,6 +49,8 @@ export const COMMANDS = {
     '--prepare': 'commit the release on stage, push it and open the pull request', '--finish': 'after its merge: tag it and publish the release', '--dry-run': 'check everything and show the plan; change nothing',
     '--gh-user <login>': 'the GitHub account', '--candidate-ref <ref>': 'with --prepare', '--no-smoke': "no check of the staging dashboard", '--no-publish': 'with --finish: no snapshot repositories',
     '--bundle <folder>': 'with --finish: also write a bundle', '--ci-timeout <minutes>': 'how long to wait for CI', '--session <id>': 'the name in the release lock',
+    '--installed-core <folder>': 'with --prepare: the installed core, when it is not beside the workspace', '--staging <folder>': 'with --prepare: the staging copy, when it is not <org>/dev/<workspace>',
+    '--accept-skipped <check,...>': 'with --finish: go on without these checks: doctor, upgrade-plan, smoke, packs',
     '--dir <checkout>': 'another checkout', '--remote <name>': 'default origin', '--repo <owner/name>': "default: the remote's" }, inner: ['--no-push', '--skip-ci'] },
   publish: { about: 'Publish a release as a snapshot without history (maintainers)', usage: '<version>', words: 1, options: {
     '--repo <owner/name|url|path>': 'where to', '--dry-run': 'stop before the push', '--dir <checkout>': 'another checkout', '--remote <name>': 'default origin' } },
@@ -56,7 +58,7 @@ export const COMMANDS = {
     '--json': 'as JSON', '--home <folder>': 'another home folder', '--agy-home <folder>': 'another Antigravity home' }, inner: ['--quick'] },
   staging: { about: 'A copy of the workspace to try changes on', usage: '<setup|refresh|start|stop|status>', words: 1, options: {
     '--org <folder>': 'the org folder', '--core <checkout>': 'the checkout to serve', '--pack <checkout>': 'a pack checkout to use', '--artifact <pack[=folder]>': 'with setup: a pack installed without Git',
-    '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
+    '--copy <folder>': 'with start: another staging copy, served from any clone', '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
   wt: { about: "The Worktrees pack's command; `dodd wt help` lists what it does", usage: '<command>', passes: true, options: {} },
   'task-get': { about: 'Print one task as JSON', usage: '<id>', words: 1, options: { '--if-updated <revision>': 'only when it is newer' } },
   'pack-grant': { about: 'What an installed pack may do', usage: 'list | task <pack> | revoke-task <pack> | tool <pack> <tool> | revoke-tool <pack> <tool>', words: 3, options: {
