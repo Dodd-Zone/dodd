@@ -177,6 +177,12 @@ for (const heading of ["Incorrect API key provided:", "Enter your pin:"]) {
   for (const [how, text] of [["plain", heading], ["in colours", `\x1b[31m${heading}\x1b[0m`], ["with a colour code below", `${heading}\n\x1b[0m`]]) names(`no error word, ${how}: the line below ${JSON.stringify(heading)} stays out`, `${text}\nharmless-value-one`, heading);
 }
 names("a sentence in colours stays alone, whatever it asks for", "\x1b[31mConnection string:\x1b[0m\nharmless-value-one", "Connection string:");
+names("a sentence of other letters is no single word", "\u041a\u043b\u044e\u0447 Error:\nharmless-value-one", "\u041a\u043b\u044e\u0447 Error:");
+names("a sign before the single word", "\u2716 Error:\nodd message", "\u2716 Error: odd message");
+names("a colour code alone below a sentence", "Error in line:\n\x1b[0m\nharmless-value-one", "Error in line:");
+names("a colour code alone above a sentence", "\x1b[0m\nError in line:\nharmless-value-one", "Error in line:");
+names("a progress line keeps its text", "step 1\rstep 2 stopped\nmore", "step N step N stopped");
+for (const text of ["\x1b[31m\nConnection string:", "Connection string:\n\x1b[0m", "\x1b[31m\nConnection string:\n\x1b[0m"]) names(`a colour code alone on a line counts too: ${JSON.stringify(text)}`, `${text}\nharmless-value-one`, "Connection string:");
 names("a heading further down is taken as it is", "Exit code 1\nstart\nError:\nodd message", "Exit code N: Error:");
 
 // --- cost: this runs in a hook

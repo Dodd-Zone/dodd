@@ -76,7 +76,7 @@ function firstLine(text) {
     const head = lineHead(m[0]).trim();
     const line = head.replace(COLOUR, "").trim();
     if (line && lines.push(line) === 2) break;
-    if (line) coloured = line !== head;
+    coloured ||= line !== head; // also a colour code alone on its line, before the heading or below it
   }
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
   // the line after such a heading says what failed. One in colours counts only as a single word, "Error:": below a sentence can stand a value.
@@ -120,7 +120,7 @@ function belowSecretName(text, start) {
  * A first line of one word, such as "Error:": the message stands below it, and firstLine() takes both. A sentence that ends in a
  * colon says itself what failed, and the line below it can be a value ("Error: Incorrect API key provided:"): it stays alone.
  */
-const isHeading = (text, { start, end }) => start <= BEFORE_MAX && !/\S/.test(text.slice(0, start).replace(COLOUR, "")) && /^\W{0,10}[\w.]{1,80}\s{0,5}:\s*$/.test(text.slice(start, Math.min(end, start + 200)).replace(COLOUR, ""));
+const isHeading = (text, { start, end }) => start <= BEFORE_MAX && !/\S/.test(text.slice(0, start).replace(COLOUR, "")) && /^[^\p{L}\p{N}]{0,10}[\p{L}\p{N}_.]{1,80}\s{0,5}:\s*$/u.test(text.slice(start, Math.min(end, start + 200)).replace(COLOUR, ""));
 const nameOf = (text, line) => line && !isHeading(text, line) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
