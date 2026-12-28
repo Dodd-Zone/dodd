@@ -692,6 +692,21 @@ try {
       s = save(two, "Both, rewritten.", { if_version: first });
       check(`a ${kind} is replaced by a session that names the version it has read`, !s.err && s.v.replaced === true && s.v.version !== first && on().includes("Both, rewritten."), JSON.stringify(s.v));
       const second = s.v.version;
+      s = save(one, "Both, rewritten.\n\nMore.", { if_version: first });
+      check(`a ${kind} with an older version is refused also when its text holds the old one`, s.err && s.v.version === second, JSON.stringify(s.v));
+      // What stands only in the header counts like the rest.
+      writeFileSync(file, both("Both, rewritten.").replace("type: session", "type: session\nowner_note: call the bank first"));
+      s = save(one, "Both, rewritten.\n\nMore.");
+      check(`a ${kind} keeps a line that stands only in its header`, s.err && /header included/.test(s.v.error) && on().includes("call the bank first"), JSON.stringify(s.v));
+      const bare = both("").replace("type: session", "type: session\nowner_note: call the bank first");
+      writeFileSync(file, bare);
+      s = save(one, "Mine.");
+      check(`a ${kind} that is only a header is not replaced unread`, s.err && on() === bare, JSON.stringify(s.v));
+      const latin = Buffer.concat([Buffer.from(both("Caf").trimEnd()), Buffer.from([0xe9])]);
+      writeFileSync(file, latin);
+      s = save(one, "Caf\uFFFD and more.");
+      check(`a ${kind} that isn't UTF-8 is not replaced by a text that only looks the same`, s.err && readFileSync(file).equals(latin), JSON.stringify(s.v));
+      writeFileSync(file, both("Both, rewritten."));
       s = save(one, "From one, again.", { if_version: first });
       check(`a ${kind} is not replaced with the version of an older text`, s.err && s.v.version === second && on().includes("Both, rewritten."), JSON.stringify(s.v));
       s = save(two, "Two goes on.", { if_version: second });
@@ -716,6 +731,27 @@ try {
       rmSync(file);
       s = save(two, "New.", { if_version: first });
       check(`a ${kind} that is gone is written anew, whatever version is named`, !s.err && s.v.replaced === false, JSON.stringify(s.v));
+      rmSync(file);
+      try {
+        fs.mkdirSync = ((p: string, options?: object) => {
+          if (String(p).endsWith("2026-11-17-both")) writeFileSync(file, both("Made in between."));
+          return mk(p, options);
+        }) as typeof fs.mkdirSync;
+        syncBuiltinESMExports();
+        s = save(two, "New.");
+      } finally {
+        fs.mkdirSync = mk;
+        syncBuiltinESMExports();
+      }
+      check(`a ${kind} that appears between the check and the write is kept`, s.err && on().includes("Made in between."), JSON.stringify(s.v));
+      if (kind === "summary" || kind === "handoff") {
+        writeFileSync(file, both("Of two."));
+        const alone = { session_id: one, kind, content: `---\ntype: session\nsession_id: ${one}\n---\n\nReworded.\n` };
+        s = res(saveOnce(lw, alone));
+        const said = s.v.version;
+        s = save(one, "Reworded.", { if_version: said });
+        check(`doing what the refusal of a ${kind} without one of its sessions says works at once`, /^[0-9a-f]{12}$/.test(said) && !s.err && on().includes("Reworded."), JSON.stringify(s.v));
+      }
     }
     rmSync(join(lw, folder), { recursive: true });
   }
@@ -781,7 +817,7 @@ try {
   const lockFile = join(lw, ".dodd", "run", "session-log-writes.sqlite");
   writeFileSync(lockFile, "This is no database. ".repeat(500));
   r = res(writeSessionLog(lw, turn));
-  check("a damaged lock file doesn't keep a log from being saved", !r.err && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
+  check("a damaged lock file doesn't keep a log from being saved, and the answer says so", !r.err && /take turns/.test(r.v.warnings?.[0]) && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
   rmSync(lockFile);
 
   // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
@@ -947,7 +983,7 @@ try {
     rmSync(file);
     const prose = "---\nSome words.\n---\n\nMore words.\n";
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: prose }));
-    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
+    r = res(saveOnce(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
     check(`a ${kind} that opens with prose between rules can be sent again with an addition`, !r.err && ["Some words.", "More words.", "And an addition."].every((x) => readFileSync(file, "utf8").includes(x)), JSON.stringify(r.v));
     // Broken YAML: any other row that can name a session makes the list incomplete.
     for (const [form, rows] of Object.entries({
@@ -1136,6 +1172,12 @@ try {
       check("session_log_write rejects invalid continuation metadata without replacing the saved summary",
         rejected.every(Boolean) && !!before && readFileSync(join(root, blockedFile), "utf8") === before,
         JSON.stringify(rejected));
+      // Through the tool as an agent calls it: the version it is told is taken.
+      const again = (more: object) => producer.callTool({ name: "session_log_write", arguments: { session_id: blocked, kind: "summary", content: before.replace("# Handoff", "# Reworded"), ...more } });
+      const told = await again({});
+      const saved = await again({ if_version: body(told).version });
+      check("an agent that saves again with the version from the refusal is let through", told.isError === true && !saved.isError && readFileSync(join(root, blockedFile), "utf8").includes("# Reworded"), JSON.stringify([body(told), body(saved)]));
+      writeFileSync(join(root, blockedFile), before);
     } finally {
       await producer.close();
     }

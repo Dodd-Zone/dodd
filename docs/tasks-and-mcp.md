@@ -174,15 +174,17 @@ The MCP tool writes into the workspace, whatever folder the session runs in. It 
   session's, else the general mission.
   A task's link counts when it names the mission itself (`[[<name>]]`, `[[missions/<name>]]`, the same with `/README`), not a document
   inside it; the first link that does wins.
-- **A log that is there** is replaced only by a save that names the version it has read: every answer has a `version`, and the next save passes it as
-  `if_version`. Without it, or when the file has changed since, nothing is written and the answer names the file and its present `version`: read it, carry
-  over what is still needed, save again with that. A text that holds all of the old one needs no version. So two sessions that share a log, or a line
-  you typed yourself, don't replace each other.
+- **A log that is there** (not a checkpoint) is replaced only by a save that names the version it has read. Every save of these four logs answers with a
+  `version`, and the next save passes it as `if_version`. When the file has changed since, nothing is written, and the answer names the file and its
+  present `version`: read it, carry over what is still needed, save again with that. Without a version, the new text has to hold all of the old one, its
+  frontmatter included. So two sessions that share a log don't replace each other, nor a line you typed yourself. What an editor saves in the very moment
+  of the write can still be lost.
 - **It refuses** a text that holds a token (a value beside a key such as `password:` only warns), that leaves out a session named in the file there,
   a `schema: 3` summary or `schema: 2` interaction log that doesn't pass its schema, or a text over 64 KB (checkpoint: 12 KB).
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.
-- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again.
+- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again. If the lock itself is
+  damaged, the log is saved with a warning.
 - Nothing is committed. The answer names the folder for `commit-content.mjs --paths`.
 
 ### Saving a structured next action
