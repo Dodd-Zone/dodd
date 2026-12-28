@@ -133,8 +133,9 @@ const yaml = yamlLib(ROOT);
 for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
   const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}'
-      : file === 'release-artifacts.yml' && name === 'build' ? '24' : '26';
+    const matrix = { 'ci.yml': ['checks'], 'macos-flow.yml': ['released', 'commit'] }[file]?.includes(name);
+    const expected = matrix ? '${{ matrix.node }}'
+      : ['release-artifacts.yml', 'macos-flow.yml'].includes(file) && name === 'build' ? '24' : '26';
     const steps = job.steps ?? [];
     // Include shell blocks and command substitutions such as $(node -p ...).
     const firstUse = steps.findIndex((step) => /(?:^|[\s(;|&])(?:node|npm|npx|pnpm)(?=\s|$)/.test(step.run ?? ''));

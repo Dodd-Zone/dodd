@@ -212,6 +212,7 @@ export const ENTRY_SPECS = {
 
 /** Entry points with no smoke case, and why. */
 export const SKIPPED = {
+  'ops/scripts/install-flow.mjs': 'installs Dodd for real, from the network; run by .github/workflows/macos-flow.yml',
   'ops/scripts/acceptance-runner.mjs': 'drives a full acceptance run; covered by acceptance-runner.selftest.mjs',
   'ops/scripts/adapter-action.mjs': 'a library of dodd.mjs; its plans are the dodd.mjs cases',
   'ops/scripts/build-artifact.mjs': 'builds a release artifact (minutes, writes a tarball); covered by release-artifact.selftest.mjs',
