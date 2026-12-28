@@ -362,7 +362,7 @@ From a core checkout: `node ops/scripts/upgrade.mjs --check`, then `node ops/scr
 ### Release artifacts from GitHub
 
 An install made by `dodd setup` downloads releases. Each file is checked before it is unpacked: the tag is on `main`, the digests fit, and with a
-signed-in `gh` the attestation too. Without `gh`, GitHub's public list of attestations must name the file, the release workflow, the tag and its commit (`listed`; the signature isn't checked). Offline, or when the list has a form that Dodd doesn't know, it is `not-checked`, and only the release's own sums tie the bytes to the repository.
+signed-in `gh` the attestation too. For an update without `gh`, GitHub's public list of attestations must name the file, the release workflow, the tag and its commit (`listed`; the signature isn't checked). Offline, or when the list has a form that Dodd doesn't know, it is `not-checked`, and only the release's own sums tie the bytes to the repository.
 GitHub allows 60 requests an hour without a sign-in. To only fetch and check:
 
 ```sh
