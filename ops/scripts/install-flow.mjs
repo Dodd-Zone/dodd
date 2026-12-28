@@ -98,7 +98,7 @@ const ours = async (org, pids = []) => {
 
 /** Dodd's own logs, beside the ones of the checks; again before the check that deletes them. */
 const keepLogs = () => {
-  for (const ws of [WS, path.join(HOME, 'second org', 'dodd'), path.join(HOME, 'older org', 'dodd')]) for (const from of ['logs', 'jobs/logs', 'updates']) if (fs.existsSync(path.join(ws, '.dodd', from))) fs.cpSync(path.join(ws, '.dodd', from), path.join(LOGS, path.basename(path.dirname(ws)), from), { recursive: true });
+  for (const ws of [WS, path.join(HOME, 'second org', 'dodd'), path.join(HOME, 'older org', 'dodd'), path.join(OUT, 'new user', 'dodd', 'dodd')]) for (const from of ['logs', 'jobs/logs', 'updates']) if (fs.existsSync(path.join(ws, '.dodd', from))) fs.cpSync(path.join(ws, '.dodd', from), path.join(LOGS, path.relative(OUT, path.dirname(ws)).replaceAll(path.sep, ' - '), from), { recursive: true });
 };
 
 const CHECKS = [];
@@ -136,7 +136,7 @@ async function setup(cmd, args, options = {}) {
   const first = await run(cmd, args, { codes: null, timeoutMs: 600_000, ...options });
   if (first.code === 0) return 'without a GitHub login';
   assert.ok(/rate limit/i.test(first.text) && TOKEN, `setup ended with ${first.code}:\n${tail(first.text, 20)}`);
-  await run(cmd, args, { timeoutMs: 600_000, ...options, more: { GH_TOKEN: TOKEN } });
+  await run(cmd, args, { timeoutMs: 600_000, ...options, more: { ...options.more, GH_TOKEN: TOKEN } });
   return "with a login: GitHub's free calls of this address were used up";
 }
 const api = async (what) => {
@@ -428,6 +428,43 @@ check('packsrun', 'Each pack does its work once', ['packs'], async () => {
 });
 
 // ---------------------------------------------------------------- a second install: downloaded files, update, back
+/** Types one command into a shell in a real terminal, answers each question with Enter, then closes the window. */
+const TYPED = String.raw`
+set timeout 900
+set n 0
+spawn -noecho {*}[lrange $argv 1 end]
+after 1000
+send -- "[lindex $argv 0]; echo setup-ended:\$?\r"
+expect {
+  -re {Ok to proceed\? \(y\)|\[Y/n\]|\[y/N\]|Your name \(for dodd\.config\.yaml\)|empty for none\)} { incr n; after 500; send "\r"; exp_continue }
+  -re {setup-ended:([0-9]+)} { set code $expect_out(1,string) }
+  timeout { puts "\nno end in 900 s"; exit 98 }
+  eof { puts "\nthe terminal closed by itself"; exit 97 }
+}
+puts "\nanswers: $n"
+close
+exit $code
+`;
+check('terminal', 'Setup as a new user does it: questions in a terminal, the dashboard opens, the window is closed', ['command'], async () => {
+  if (fs.existsSync(WS)) await dodd(['stop'], { codes: null });
+  const home = path.join(OUT, 'new user'), org = path.join(home, 'dodd'), ws = path.join(org, 'dodd'), script = path.join(OUT, 'typed.exp');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); // as Claude Code leaves it: setup asks to connect it
+  fs.writeFileSync(script, TYPED);
+  const before = fs.existsSync(OPENED) ? fs.readFileSync(OPENED, 'utf8').length : 0;
+  const shell = MAC ? ['/bin/zsh', '-f', '-i'] : ['/bin/bash', '--norc', '-i'], more = { HOME: home, TERM: 'xterm-256color' };
+  const how = await setup('expect', [script, `npx @dodd-zone/dodd@latest setup${FROM ? ` --from '${FROM}'` : ''}`, ...shell], { cwd: home, timeoutMs: 1_000_000, more });
+  const answers = Number(/answers: (\d+)/.exec(fs.readFileSync(path.join(LOGS, 'terminal.txt'), 'utf8'))?.[1]);
+  assert.ok(answers >= 4, `only ${answers} questions were seen`);
+  assert.match(fs.readFileSync(OPENED, 'utf8').slice(before), /localhost:38472/, 'the browser was not opened');
+  await sleep(5000); // what closing the window ends is gone by now
+  const s = JSON.parse((await dodd(['status', '--json'], { cwd: ws, codes: [0, 3], more })).stdout);
+  assert.ok(s.healthy, 'the dashboard ended with the terminal window');
+  assert.ok((await fetch(`http://localhost:${PORT}/`)).ok, 'the first page does not answer');
+  assert.ok(files(path.join(home, '.claude')).concat(path.join(home, '.claude.json')).some((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('38474')), 'Claude Code was not connected');
+  await dodd(['stop'], { cwd: ws, more });
+  await until('the end of its processes', async () => !(await ours(home + path.sep)).length, 20_000);
+  return `${answers} questions, ${how}`;
+});
 check('downloaded', 'Install from files a browser downloaded (with Apple’s mark), beside the first one', ['command'], async () => {
   const version = versionOf(ORG), org = path.join(HOME, 'second org'), ws = path.join(org, 'dodd'), dir = path.join(OUT, 'Downloads');
   fs.mkdirSync(dir);
@@ -469,6 +506,8 @@ check('update', 'Update from the release before, back, and forward again', ['com
 });
 check('remove', 'Remove Dodd by the steps of the README', ['command'], async () => {
   await dodd(['stop'], { codes: null });
+  // The others still run only when their check failed.
+  for (const [org, port] of [['second org', '38672'], ['older org', '38572']]) if (fs.existsSync(path.join(HOME, org, 'dodd'))) await dodd(['stop', '--port', port], { cwd: path.join(HOME, org, 'dodd'), codes: null });
   keepLogs();
   for (let i = 0; i < 6 && !/nothing to undo/i.test((await dodd(['sync', 'claude-code', '--undo', '--yes'], { codes: null })).text); i++);
   await dodd(['sync', 'claude-code', '--detach', '--yes'], { codes: null });
