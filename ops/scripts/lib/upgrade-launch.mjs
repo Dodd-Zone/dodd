@@ -344,6 +344,8 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       chosen.set(id, { version: p.current, manifest: installed });
     } else if (stopped.has(id)) {
       Object.assign(row, { choice: 'stopped', reason: `${p.current} ${here.why}; kept installed and held on core v${target} (--allow-stopped)` });
+      // In a pack-only update it is held already, and so is a pack that needs it: nothing new stops, so it counts like a kept one.
+      if (!coreMoves) chosen.set(id, { version: p.current, manifest: installed });
     } else {
       Object.assign(row, { choice: 'keep', reason: `${p.current} ${here.why}${keptAdopted ? `; ${keptAdopted}` : ''}` });
       problems.push({ code: 'pack-incompatible', pack: id, message: (adopted
