@@ -66,6 +66,25 @@ const press = async (page, name) => {
   await settled(page);
   await button(page, name).click();
 };
+/**
+ * Does `act`, which decides, and waits until the bar has said `words`. They stand for two seconds, and then the next item opens by itself: a look
+ * that comes later finds nothing, however long it waits. So the page writes down what the bar says, from before the press on.
+ */
+const hears = async (page, act, words) => {
+  const told = await page.evaluateHandle(() => {
+    const all = [];
+    new MutationObserver(() => {
+      const box = document.querySelector(".dodd-panel .dodd-applied"), now = box?.checkVisibility() ? box.textContent : "";
+      if (now && all.at(-1) !== now) all.push(now);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    return all;
+  });
+  await act();
+  await eventually(async () => {
+    const all = await told.jsonValue();
+    assert.ok(all.some((one) => words.test(one)), `the bar says ${words}, not only ${JSON.stringify(all)}`);
+  }, { timeout: 15_000 });
+};
 /** Holds the requests to a route back until the function it returns is called. */
 async function hold(page, pathname, then = "continue") {
   let go;
@@ -156,9 +175,7 @@ flow("review.leftover", desktop, async ({ page, go }) => {
   await heading(page).filter({ hasText: /^Can't be applied any more: / }).waitFor();
   await button(page, "Decline").waitFor();
   assert.equal(await bar(page).locator("[data-variant='primary']").count(), 0, "closing it is offered, not advised");
-  await press(page, "Decline");
-  await said(page).filter({ hasText: "Closes it for good" }).waitFor();
-  await button(page, "Next · 1 left to close").waitFor(); // it isn't counted, so it doesn't "wait"
+  await hears(page, () => press(page, "Decline"), /Closes it for good.*Next · 1 left to close/s); // it isn't counted, so it doesn't "wait"
   await opened(page, second.id, "Can't be applied any more");
   assert.equal(await count(page), `${waiting} of ${waiting}`, "it was never counted");
   await press(page, "Decline");
@@ -216,8 +233,7 @@ flow("review.next", both, async ({ page, phone, go }) => {
   const n = phone ? "one" : "two", ids = [3, 2, 1].map((i) => addQuestion(ws, `fig${n}${i}`, `Fig ${n}, part ${4 - i}?`, { hours: i }));
   await go(url(`?q=fig+${n}`));
   await openRow(page, `Fig ${n}, part 1`);
-  await press(page, "Yes");
-  await said(page).filter({ hasText: 'Yes: Answers "Yes".' }).waitFor();
+  await hears(page, () => press(page, "Yes"), /Yes: Answers "Yes"\./);
   await opened(page, ids[1], `Fig ${n}, part 2`);
   assert.equal(await panel(page).evaluate((e) => e.contains(document.activeElement)), true, "the focus is in the next item");
   assert.equal(await state(page), "open", "nothing is chosen for it");
@@ -686,8 +702,7 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   assert.equal(await seenAt.getAttribute("href"), "/tasks?task=T-0001");
   if (phone) assert.ok((await seenAt.boundingBox()).height >= 44, "a finger can hit the address");
   assert.equal(await bar(page).locator("[data-variant='destructive']").innerText(), "Reject", "it deletes the report");
-  await press(page, "Keep");
-  await said(page).filter({ hasText: "Nothing is sent." }).waitFor();
+  await hears(page, () => press(page, "Keep"), /Nothing is sent\./);
   await eventually(async () => assert.equal((await stored(keep)).status, "decided"));
   const { rows: past } = await (await fetch(`${dashboard.base}/api/review/history?kind=feedback`)).json();
   assert.deepEqual(past.filter((r) => r.id === keep).map((r) => [r.title, r.outcome, r.decidedBy]), [[`Peach ${n}, to keep`, "kept", "me"]]);
@@ -696,8 +711,7 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await go(at(reject));
   await press(page, "Reject");
   assert.equal(writes().length, 1, "the first press only asks");
-  await press(page, "Reject");
-  await said(page).filter({ hasText: "Deletes the report for good." }).waitFor();
+  await hears(page, () => press(page, "Reject"), /Deletes the report for good\./);
   await eventually(() => assert.equal(fs.existsSync(folder(reject)), false));
   assert.equal(await page.getByText("nothing records a decision").count(), 0, "it was decided here");
   await go(at(reject));
@@ -1153,9 +1167,7 @@ flow("review.decide", desktop, async ({ page, go }) => {
     await control.waitFor();
     await settled(page);
     await give();
-    await control.click();
-    await said(page).waitFor();
-    assert.match(await said(page).textContent(), words, id);
+    await hears(page, () => control.click(), words);
     await eventually(async () => assert.equal((await stored(id)).status, "decided", id));
     await eventually(async () => assert.equal(await count(page), `${waited - 1} of ${waited - 1}`, id));
     await eventually(async () => assert.equal(parseInt(await menu(page, false), 10), waited - 1, `the menu after ${id}`));
