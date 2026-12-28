@@ -86,7 +86,7 @@ import { listenerPids, liveDashboardClaim } from './lib/dashboard-ownership.mjs'
 import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
 import { GIT_MAX_BUFFER, gitFailure } from './lib/git-status.mjs';
-import { keepChanges, undoHalfway } from './lib/way-back.mjs';
+import { keepChanges, keepCommits, undoHalfway } from './lib/way-back.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { codexMisfits, codexText } from './lib/codex-doctor-rows.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
@@ -249,15 +249,17 @@ let keptNote = '';
 function restoreSingle(j) {
   for (const f of j.from.repos) {
     const head = execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const to = j.to?.repos.find((t) => t.name === f.name)?.revision;
     if (head === f.revision) {
-      const to = j.to?.repos.find((t) => t.name === f.name)?.revision;
       if (to && to !== f.revision) undoHalfway(f.dir, f.revision, to);
       continue;
     }
-    const kept = path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name);
-    const files = keepChanges(f.dir, head, kept);
-    if (files.length) {
-      const note = `${files.length} file(s) of ${f.name} were changed since the update looked, copied to ${kept}: ${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}.`;
+    const { files, kept } = keepChanges(f.dir, head, f.revision, path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name));
+    const commits = keepCommits(f.dir, head, to, j.id);
+    for (const note of [
+      files.length && `${files.length} file(s) of ${f.name} were changed since the update looked, copied to ${kept}: ${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}.`,
+      commits && `${f.name} was at a commit that is not of this update (${head.slice(0, 7)}): git keeps it as ${commits} in ${f.dir}.`,
+    ].filter(Boolean)) {
       say(note);
       keptNote += ` ${note}`;
     }

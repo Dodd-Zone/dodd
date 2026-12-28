@@ -14,6 +14,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
+import { keepChanges, keepCommits, undoHalfway } from './lib/way-back.mjs';
 import { changelogBetween, fetchReleaseBranch, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -149,6 +150,73 @@ try {
     check('a package.json of the branch that git can\'t read is said, not "no release prepared"', /^threw: package\.json at [0-9a-f]+ can't be read: /.test(noVersion), JSON.stringify(noVersion));
   }
 
+  // ---------- the way back, its functions ----------
+  const wb = path.join(TMP, 'way-back');
+  initRepo(wb);
+  git(wb, 'config', 'diff.autoRefreshIndex', 'false'); // with it git diff names every file of a fresh index
+  release(wb, '1.0.0', { 'gone.txt': 'old\n', 'swap': 'a file\n', 'turn/x.txt': 'x\n', 'dir/a.txt': 'a\n', 'same.txt': 'same\n', 'text.txt': 'old\n' });
+  for (const f of ['gone.txt', 'swap', 'turn']) fs.rmSync(path.join(wb, f), { recursive: true });
+  release(wb, '1.1.0', { 'swap/in.txt': 'in\n', 'turn': 'a file\n', 'text.txt': 'new\n', 'new.txt': 'new\n' });
+  const [r0, r1] = ['v1.0.0', 'v1.1.0'].map((t) => git(wb, 'rev-parse', `${t}^{commit}`));
+  const keepIn = path.join(TMP, 'kept', 'core');
+  const saved = (dir, f) => { try { return fs.readFileSync(path.join(dir ?? '', f), 'utf8'); } catch { return null; } };
+  const fresh = () => { git(wb, 'reset', '-q', '--hard', r1); git(wb, 'clean', '-q', '-ffdx'); fs.rmSync(path.join(TMP, 'kept'), { recursive: true, force: true }); };
+  const keep = () => said(() => keepChanges(wb, r1, r0, keepIn));
+  let k = keep();
+  check('nothing of the release itself is copied, a folder where a file was neither', k.files?.length === 0 && !fs.existsSync(keepIn), JSON.stringify(k));
+  put(wb, 'gone.txt', 'mine\n');
+  put(wb, 'swap/own.txt', 'mine\n');
+  put(wb, 'swap/in.txt', 'mine\n');
+  put(wb, 'staged.txt', 'mine\n');
+  git(wb, 'add', 'staged.txt');
+  put(wb, 'meant.txt', 'mine\n');
+  git(wb, 'add', '-N', 'meant.txt');
+  initRepo(path.join(wb, 'repo'));
+  release(path.join(wb, 'repo'), '1.0.0');
+  git(wb, 'add', 'repo'); // a reset leaves this folder
+  k = keep();
+  check('untracked files where the old release has one, staged ones, and a changed file that only the new release has are copied', k.files?.join() === 'gone.txt,meant.txt,staged.txt,swap/in.txt,swap/own.txt' && k.files.every((f) => saved(k.kept, f) === 'mine\n'), JSON.stringify(k));
+  if (posix) check('and nobody else may open the copy', fs.existsSync(keepIn) && (fs.statSync(keepIn).mode & 0o777) === 0o700);
+  fresh();
+  fs.rmSync(path.join(wb, 'dir'), { recursive: true });
+  put(wb, 'dir', 'mine\n');
+  k = keep();
+  check('a file of one\'s own in place of a folder is copied', k.files?.join() === 'dir' && saved(k.kept, 'dir') === 'mine\n', JSON.stringify(k));
+  fresh();
+  put(wb, 'text.txt', 'mine\n');
+  keep();
+  put(wb, 'text.txt', 'old\n'); // as a reset that was stopped halfway leaves it
+  k = keep();
+  check('a second way back leaves the first copy alone', k.files?.length === 0 && saved(keepIn, 'text.txt') === 'mine\n', JSON.stringify(k));
+  put(wb, 'text.txt', 'mine again\n');
+  k = keep();
+  check('and copies a new change beside it', saved(k.kept, 'text.txt') === 'mine again\n' && saved(keepIn, 'text.txt') === 'mine\n', JSON.stringify(k));
+  fresh();
+  git(wb, 'commit', '-q', '--allow-empty', '-m', 'My own');
+  const mineAt = git(wb, 'rev-parse', 'HEAD');
+  const ref = keepCommits(wb, mineAt, r1, 'txn');
+  check('a commit made during the update keeps a name', git(wb, 'rev-parse', ref) === mineAt && keepCommits(wb, r1, r1, 'none') === null);
+  fresh();
+  git(wb, 'reset', '-q', '--hard', r0);
+  put(wb, 'new.txt', 'new\n');
+  git(wb, 'update-index', '--skip-worktree', 'text.txt'); // as a sparse checkout does
+  fs.rmSync(path.join(wb, 'text.txt'));
+  const undone = said(() => undoHalfway(wb, r0, r1));
+  check('a refused fast-forward wrote nothing: a new file stays, though the release has the same, and a sparse checkout stays sparse', undone === undefined && saved(wb, 'new.txt') === 'new\n' && saved(wb, 'text.txt') === null, undone);
+  git(wb, 'update-index', '--no-skip-worktree', 'text.txt');
+  git(wb, 'checkout', '-q', '--', 'text.txt');
+  for (const f of ['swap', 'turn', 'text.txt']) fs.rmSync(path.join(wb, f), { recursive: true }); // text.txt: git had not written the new one yet
+  put(wb, 'swap/in.txt', 'in\n');
+  put(wb, 'turn', 'a file\n');
+  undoHalfway(wb, r0, r1);
+  check('a half-finished fast-forward goes back where a file became a folder, and the other way round', git(wb, 'status', '--porcelain') === '', git(wb, 'status', '--porcelain'));
+  put(wb, 'text.txt', 'ne'); // cut by a full disk, both
+  put(wb, 'new.txt', '');
+  put(wb, 'swap2', 'mine\n');
+  put(wb, 'same.txt', 'mine\n');
+  undoHalfway(wb, r0, r1);
+  check('so do files that a full disk cut, and files of one\'s own stay', saved(wb, 'text.txt') === 'old\n' && saved(wb, 'new.txt') === null && saved(wb, 'swap2') === 'mine\n' && saved(wb, 'same.txt') === 'mine\n', git(wb, 'status', '--porcelain'));
+
   // ---------- a whole upgrade of a single checkout ----------
   const org = path.join(TMP, 'org');
   const core = path.join(org, 'dodd-core');
@@ -263,6 +331,11 @@ try {
     goBack();
     git(core, 'clean', '-q', '-f', '-d', 'docs');
   }
+  publish('1.4.0', { 'ops/scripts/migrate.mjs': `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'My own'], { cwd: ${JSON.stringify(core)} });\nprocess.exit(1);\n` });
+  const committed = upgrade(['--yes']);
+  const [, name] = /git keeps it as (refs\/dodd\/kept\/\S+) in /.exec(committed.stderr) ?? [];
+  check('the last line names the ref of a commit made during the update', committed.status === 2 && head() === from && Boolean(name) && git(core, 'log', '-1', '--format=%s', name) === 'My own', tail(committed));
+  goBack();
 
   put(pack, 'modules/m/dodd.module.yaml', 'name: m\n');
   put(ws, 'dodd.config.yaml', 'moduleRoots:\n  - ../../pack/modules\n');
