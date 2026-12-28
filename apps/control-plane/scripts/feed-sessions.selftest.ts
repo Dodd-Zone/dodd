@@ -17,7 +17,7 @@ Object.assign(process.env, { DODD_HOME: ws, DODD_SCHEDULER: "0" });
 for (const name of ["DODD_ACTOR", "DODD_WORKSPACE"]) delete process.env[name];
 process.on("exit", () => {
   try {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (err) {
     if (process.platform !== "win32") throw err; // Windows keeps a watched folder until the process has ended
   }

@@ -9,7 +9,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { HEADER_TOO_LARGE, isHeaderTooLarge } from "@dodd/core-lib/frontmatter";
@@ -309,14 +309,19 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date, notes:
   }
   const linkedSince = refuseLink(); // a folder swapped for a link since the first check
   if (linkedSince) return linkedSince;
-  if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
-  // An editor doesn't wait for the turn: look once more, just before the write.
-  const since = logBytes(fileAbs);
-  if (since && !(before && since.equals(before))) {
-    return fail(`content/${fileRel} was changed by another program at this moment. ${READ_IT}. Nothing was changed`, { file: `content/${fileRel}`, version: versionOf(since) });
+  try {
+    if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
+    // An editor doesn't wait for the turn: look once more, just before the write.
+    const since = logBytes(fileAbs);
+    if (since && !(before && since.equals(before))) {
+      return fail(`content/${fileRel} was changed by another program at this moment. ${READ_IT}. Nothing was changed`, { file: `content/${fileRel}`, version: versionOf(since) });
+    }
+    writeFileAtomic(fileAbs, text);
+    return ok({ ...result, replaced: since !== null, version: versionOf(text) });
+  } catch (e) {
+    if (!home.folder) try { rmdirSync(folderAbs); } catch { /* not empty, or not to be removed: it stays */ }
+    throw e;
   }
-  writeFileAtomic(fileAbs, text);
-  return ok({ ...result, replaced: since !== null, version: versionOf(text) });
 }
 
 /** What session_log_write takes. `dodd log write` checks its options against the same. */

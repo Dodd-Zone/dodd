@@ -22,6 +22,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { closeHeardChanges } from "./heard-changes";
 import { makeLogger } from "./logger";
 import { folderAt, watchFolder, type FolderWatcher } from "./watch-folder";
 
@@ -66,6 +67,7 @@ export function closeContentWatchers(): void {
     try { w?.close(); } catch { /* already closed */ }
   }
   s.roots.clear();
+  closeHeardChanges();
   memo.clear();
   s.lastChangeAt = s.everywhereAt = Date.now();
 }

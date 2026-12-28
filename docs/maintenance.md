@@ -42,6 +42,7 @@ dodd start --background
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
+- **A release without a build for your system is not offered.** `dodd update` then says "Up to date". The builds for Macs are optional, so a release can lack one.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code reads it from the core's folder when that folder is its marketplace: start a new session after an update. If
   `claude plugin list` shows no "Read from" line for it, Claude Code uses a copy: run `claude plugin update dodd@dodd --scope <scope>` for new skills,
@@ -263,7 +264,7 @@ GitHub's own runners are free for public repositories. A private fork has a mont
 
 - `.github/path-map.json` maps paths to test groups. A changed path that no rule names runs everything. Only documentation runs almost nothing.
   `.env.example`, `CLAUDE.core.md` and `Codex.core.md` run only the group `scripts`.
-- **A pull request runs only the tests nearest to its change:** for each changed file about four minutes of browser specs, side by side, and a minute of self-tests. A changed or new test runs, and so do
+- **A pull request runs only the tests nearest to its change:** for each changed file about four minutes of browser specs, side by side, and a minute of self-tests, and up to a minute more of quick self-tests that import a user of the file themselves. A changed or new test runs, and so do
   the quick self-tests that read the source itself. The log of the job `changes` names each chosen test with its reason; `node ops/scripts/ci-select.mjs --files <a>,<b>` shows it here.
 - **A doubt runs every test:** a code file that no test is known to use, a self-test that nobody starts, a file of the root that is no text (`.env.example` counts as one), the workflows, the choice itself (`ops/scripts/lib/ci-tests.mjs`).
 - **The merge queue always runs every test, so a green pull request is not a full run.** Replayed on 353 failed runs with 236 real failures: 125 ran everything. Of the 111 with a choice, 34 left out at least

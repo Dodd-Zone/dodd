@@ -207,13 +207,22 @@ try {
   const last = join(tmp, "last.mjs");
   writeFileSync(last, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
 const mv = fs.renameSync;
-fs.renameSync = (a, b) => { if (!String(b).endsWith("handoff.md")) return mv(a, b); if (process.env.LAST === "kill") process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); };
+fs.renameSync = (a, b) => { if (!String(b).endsWith(process.env.LAST === "mission" ? "README.md" : "handoff.md")) return mv(a, b); if (process.env.LAST === "kill") process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); };
 syncBuiltinESMExports();\n`);
   const lastStep = { NODE_OPTIONS: `--import=${pathToFileURL(last).href}` };
   const saves = () => JSON.stringify(Object.keys(filesOf(cmdWs)).filter((f) => f.endsWith(".md")));
   const untouched = saves();
   r = from({ CLAUDE_CODE_SESSION_ID: id(58), ...lastStep });
   check("a full disk: exit 1 and the reason", readable(r) && /ENOSPC/.test(r.text) && saves() === untouched, r.text);
+  const sessions = join(cmdWs, "content", "missions", "general", "sessions");
+  const left = () => readdirSync(sessions).filter((d) => !readdirSync(join(sessions, d)).length);
+  check("...and no empty folder is left", left().length === 0, left());
+  const readme = join(sessions, "..", "README.md");
+  const readmeText = readFileSync(readme);
+  rmSync(readme);
+  r = from({ CLAUDE_CODE_SESSION_ID: id(58), LAST: "mission", ...lastStep });
+  check("nor when the disk is full at the README of the mission", readable(r) && /ENOSPC/.test(r.text) && !existsSync(readme) && left().length === 0, [r.text, left()]);
+  writeFileSync(readme, readmeText);
   r = from({ CLAUDE_CODE_SESSION_ID: id(59), LAST: "kill", ...lastStep });
   check("a save that is ended in the middle: exit 1, and it says so", r.status === 1 && r.out === "" && saves() === untouched && (process.platform === "win32" || /ended before it was done/.test(r.err)), r);
   // Nobody reads the answer: printing it fails with EPIPE, on every platform and each time.

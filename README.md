@@ -35,7 +35,7 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 ## Quick start
 
 You need **[Node.js](https://nodejs.org) 24 or newer**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
-and Macs with Apple silicon (tested on clean machines; [what that covers](docs/setup.md#platform-and-harness-support)).
+and macOS, and is tested on all three. Does something not work on your computer? [Tell us](https://github.com/Dodd-Zone/dodd/issues/new?template=bug_report.yml).
 
 ```bash
 npx @dodd-zone/dodd@latest setup
@@ -149,7 +149,7 @@ What the update migrated in your workspace stays migrated, unless you add `--rev
 | Windows | Used daily | Used daily | Used daily |
 | Linux | Self-tested | Self-tested | Self-tested |
 | WSL | Unverified | Unverified | Unverified |
-| macOS | Tested on a clean Mac | Tested on a clean Mac | Its files only |
+| macOS | Tested | Tested | Its files only |
 
 What each mark rests on: [docs/setup.md](docs/setup.md#platform-and-harness-support).
 

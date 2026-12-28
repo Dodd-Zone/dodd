@@ -192,8 +192,21 @@ const words = (text) => new Set(text.replace(/([a-z])([A-Z])/g, '$1-$2').toLower
 /** The name that a file and its own test share: "src/settings-text.ts" and "src/settings-text.selftest.ts". */
 const nameOf = (file) => path.posix.basename(file).replace(/^\d+-/, '').replace(/(?:\.selftest|\.spec)?\.[^.]+$/, '').toLowerCase().replaceAll('-', '');
 
-/** The nearest of the tests that reach a file: [{ test, at, steps }] -> tests. `steps`: how many files lie between, a listed folder half a step more. */
-function nearest(file, users) {
+/**
+ * Does the test itself import the file, or a file that imports it? Such a test checks what the changed code does for its user
+ * (codex-sync.selftest.mjs runs the Codex hook, which takes its failure names from facts.mjs). A package's index stands for the
+ * whole package and says nothing about one file of it.
+ */
+function importsUserOf(graph, test, file) {
+  const own = graph.uses(test.entry).imports;
+  return own.has(file) || [...own].some((user) => !/\/index\.[cm]?[jt]sx?$/.test(user) && graph.uses(user).imports.has(file));
+}
+
+/**
+ * The nearest of the tests that reach a file: [{ test, at, steps }] -> tests. `steps`: how many files lie between, a listed folder
+ * half a step more. Up to a minute of self-tests more for those that import a user of the file: the first minute can be full of others.
+ */
+function nearest(graph, file, users) {
   const about = words(file.split('/').slice(-3).join('/'));
   const out = [];
   for (const kind of ['spec', 'script']) {
@@ -205,6 +218,14 @@ function nearest(file, users) {
       if (left <= 0 && u.far > 0) break;
       out.push(u.test);
       left -= secondsOf(u.test);
+    }
+    if (kind === 'spec') continue;
+    left = NEAR.script;
+    for (const { test } of list) {
+      if (left <= 0) break;
+      if (out.includes(test) || SLOW[test.name] || !importsUserOf(graph, test, file)) continue;
+      out.push(test);
+      left -= secondsOf(test);
     }
   }
   return out;
@@ -250,7 +271,7 @@ export function affectedTests({ graph, tests, changed, nearest: near = false }) 
   }
   const unknown = files.find((f) => !known.has(f) && !PROSE.test(f) && !TYPES.test(f) && !(SELFTEST.test(f) && hasOwnStep(graph, f)));
   if (unknown) return all(SELFTEST.test(unknown) ? `no runner, step of ci.yml or other test starts ${unknown}` : `no test is known to use ${unknown}`);
-  for (const [f, list] of users) for (const t of near ? nearest(f, list) : list.map((u) => u.test)) why[t.name] ??= f;
+  for (const [f, list] of users) for (const t of near ? nearest(graph, f, list) : list.map((u) => u.test)) why[t.name] ??= f;
   for (const t of tests) if (ALWAYS.includes(t.name)) why[t.name] ??= 'always: it reads the source itself';
   // The self-test jobs build the dashboard only for a test that reads the build. A changed page is built by the browser jobs.
   const standing = NEEDS_BUILD.find((name) => why[name]);
