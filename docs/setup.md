@@ -104,7 +104,8 @@ node ops/scripts/ensure-native.mjs
 pnpm -r typecheck
 ```
 
-`ensure-native.mjs` fetches the SQLite binary and compares its SHA-256 with the one in the repository. Keep optional
+`ensure-native.mjs` fetches the SQLite binary when none loads yet, and compares the SHA-256 of the download with the one in the repository.
+Behind a proxy set `HTTPS_PROXY`: it does not read `.npmrc`. Keep optional
 dependencies on: `esbuild` needs them. The scripts check the pnpm version against `packageManager` in
 `package.json` and name the fix when it differs.
 

@@ -12,15 +12,17 @@
 
 import { createRequire } from "node:module";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
 import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 import { NATIVE_SUMS } from "./lib/native-sums.mjs";
-import { sha256File } from "./lib/release-artifact.mjs";
+import { readTar } from "./lib/release-artifact.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), "..", "..");
@@ -49,23 +51,33 @@ if (process.argv[2] === "--fetch") {
   }
 }
 
-/** The file for this system and this Node into the empty folder `into`, unpacked. Throws when it isn't the known one. */
+/** The program file for this system and this Node into the empty folder `into`. Throws when what was fetched isn't the known one. */
 async function fetchChecked(pkgDir, into) {
   const fromPkg = createRequire(path.join(pkgDir, "package.json"));
   const part = (name) => createRequire(fromPkg.resolve("prebuild-install/bin.js"))(`./${name}`);
   const pkg = fromPkg("./package.json");
   const util = part("util");
-  const opts = { ...part("rc")(pkg), pkg, abi: process.versions.modules, path: into, nolocal: true };
+  const opts = { ...part("rc")(pkg), pkg, abi: process.versions.modules, path: path.join(into, "unchecked"), nolocal: true };
   const url = util.getDownloadUrl(opts);
   const name = path.posix.basename(new URL(url).pathname);
   const sum = Object.hasOwn(NATIVE_SUMS, name) ? NATIVE_SUMS[name] : null;
   if (!sum) throw new Error(`there is no checked file for Node ${process.versions.node} on this system (${name}). Use Node 24 or 26.`);
   // Another runtime than "node", or prebuild-install loads the file as soon as it is unpacked.
-  await new Promise((done, failed) => part("download")(url, { ...opts, runtime: "not loaded here" }, (e) => (e ? failed(new Error(`${name} could not be fetched: ${e.message}`)) : done())));
+  const failure = await new Promise((done) => part("download")(url, { ...opts, runtime: "not loaded here" }, (e) => done(e ?? null)));
+  // Compared also when it did not unpack: a damaged file would stay in the cache, and every later run would take it again.
   const kept = util.cachedPrebuild(url);
-  if (sha256File(kept) === sum) return;
-  fs.rmSync(kept, { force: true }); // the next run asks again
-  throw new Error(`${name} is not the file that this version of Dodd knows (SHA-256). It was not used.`);
+  // prebuild-install has unpacked it already, unchecked, and the cache can change meanwhile. So the bytes that
+  // are compared here are also the ones that are unpacked, and nothing of "unchecked" is used.
+  const bytes = fs.existsSync(kept) ? fs.readFileSync(kept) : null;
+  if (bytes && createHash("sha256").update(bytes).digest("hex") !== sum) {
+    fs.rmSync(kept, { force: true });
+    throw new Error(`${name} is not the file that this version of Dodd knows (SHA-256). It was not used, and it is deleted from the npm cache. Run this again; if it comes again, a proxy, a mirror or the maker's release has another file.`);
+  }
+  if (failure) throw new Error(`${name} could not be fetched: ${failure.message}. If this computer needs a proxy, set HTTPS_PROXY; for a mirror, npm_config_better_sqlite3_binary_host. An .npmrc is not read for this file.`);
+  if (!bytes) throw new Error(`${name} could not be compared: it is not at ${kept}. It was not used.`);
+  const file = readTar(gunzipSync(bytes)).find((e) => e.type === "file" && e.path === `build/Release/${BINARY}`);
+  if (!file) throw new Error(`${name} has no ${BINARY}.`);
+  fs.writeFileSync(path.join(into, BINARY), file.data, { mode: 0o755 });
 }
 
 function probe() {
@@ -113,7 +125,7 @@ function repair() {
   }
   try {
     fs.mkdirSync(release, { recursive: true });
-    fs.copyFileSync(path.join(into, "build", "Release", BINARY), path.join(release, BINARY));
+    fs.copyFileSync(path.join(into, BINARY), path.join(release, BINARY));
   } catch (e) {
     console.error(`[ensure-native] ${BINARY} could not be put into ${release}: ${e.message}`);
   }

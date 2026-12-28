@@ -1,5 +1,5 @@
 // What the files of better-sqlite3 must be: the maker's name of each and its SHA-256. ensure-native.mjs takes no other.
-// Their release on GitHub can be changed at any time, so these sums are what a release of Dodd was tested with.
+// Their release on GitHub can be changed at any time, so these sums pin what it held when they were written down.
 // ABI 137 is Node 24, 141 is Node 25 and 147 is Node 26. After a new version of better-sqlite3 in pnpm-lock.yaml (the self-test says so):
 //   gh api repos/WiseLibs/better-sqlite3/releases/tags/v<version> --jq '.assets[] | select(.name | test("-node-v(137|141|147)-")) | "  \"\(.name)\": \"\(.digest[7:])\","'
 export const NATIVE_SUMS = {

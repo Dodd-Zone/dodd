@@ -114,8 +114,8 @@ try {
     const file = `better-sqlite3-v9.9.9-node-v${abi}-${process.platform}${libc}-${process.arch}.tar.gz`;
     put("ops/scripts/lib/native-sums.mjs", `export const NATIVE_SUMS = ${JSON.stringify({ [known ? file : "another.tar.gz"]: sha256File(tar) })};`);
     asked.length = 0;
-    const run = async () => {
-      const child = spawn(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")], { windowsHide: true, env: { ...process.env, npm_config_cache: path.join(core, "cache"), npm_config_better_sqlite3_binary_host: `http://127.0.0.1:${maker.address().port}` } });
+    const run = async (more = {}) => {
+      const child = spawn(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")], { windowsHide: true, env: { ...process.env, npm_config_cache: path.join(core, "cache"), npm_config_better_sqlite3_binary_host: `http://127.0.0.1:${maker.address().port}`, ...more } });
       let said = "";
       for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said += d; });
       const [status] = await once(child, "close");
@@ -148,6 +148,33 @@ try {
     assert.equal(it.now(), "new");
   });
 
+  await check("a file exchanged in the cache while it is unpacked is never loaded", async () => {
+    const it = await installed("swapped");
+    const good = path.join(it.core, "made.tar.gz");
+    await installed("swapped-by", { words: "new, and more" });
+    // The server sends the other file; as soon as prebuild-install has read it from the cache, the known one is in its place.
+    const swap = `import fs from "node:fs"; import { Readable } from "node:stream"; const real = fs.createReadStream; fs.createReadStream = (p, ...a) => { if (!String(p).includes("_prebuilds")) return real(p, ...a); const was = fs.readFileSync(p); fs.copyFileSync(${JSON.stringify(good)}, p); return Readable.from([was]); };`;
+    const { status, said } = await it.run({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(swap)}` });
+    assert.doesNotMatch(it.loads(), /and more/);
+    assert.equal(status, 0, said);
+    assert.equal(it.now(), "new");
+  });
+
+  await check("a damaged file that does not even unpack isn't kept for the next run either", async () => {
+    const it = await installed("damaged");
+    const good = served;
+    served = Buffer.from(good);
+    served[served.length >> 1] ^= 1;
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /is not the file that this version of Dodd knows/);
+    assert.equal(it.now(), "first repair");
+    served = good;
+    const again = await it.run();
+    assert.equal(again.status, 0, again.said);
+    assert.equal(it.now(), "new");
+  });
+
   await check("a Node without a checked file is told so, and nothing is asked", async () => {
     const it = await installed("unknown", { known: false });
     const { status, said } = await it.run();
@@ -161,15 +188,18 @@ try {
     served = null;
     const { status, said } = await it.run();
     assert.equal(status, 1);
-    assert.match(said, /could not be fetched/);
+    assert.match(said, /could not be fetched.* set HTTPS_PROXY/);
     assert.equal(it.now(), "first repair");
   });
 
   await check("the sums are those of the version in pnpm-lock.yaml, for Node 24 and 26 on each system", () => {
     const version = /^ {2}better-sqlite3@(\S+):$/m.exec(fs.readFileSync(path.join(source, "pnpm-lock.yaml"), "utf8"))[1];
     for (const system of [...PLATFORMS, "win32-arm64", "linux-arm64", "linuxmusl-x64"]) for (const node of [137, 147]) assert.match(NATIVE_SUMS[`better-sqlite3-v${version}-node-v${node}-${system}.tar.gz`] ?? "", /^[0-9a-f]{64}$/, `lib/native-sums.mjs: ${version}, ABI ${node}, ${system}`);
-    const { onlyBuiltDependencies = [], ignoredBuiltDependencies } = JSON.parse(fs.readFileSync(path.join(source, "package.json"), "utf8")).pnpm;
-    assert.ok(!onlyBuiltDependencies.includes("better-sqlite3") && ignoredBuiltDependencies.includes("better-sqlite3"), "its own install script would fetch the file unchecked");
+    const { onlyBuiltDependencies, ignoredBuiltDependencies } = JSON.parse(fs.readFileSync(path.join(source, "package.json"), "utf8")).pnpm;
+    assert.ok(ignoredBuiltDependencies.includes("better-sqlite3"), "pnpm would ask to allow its install script");
+    // Written out, or a list of the user's own (~/.npmrc) and pnpm 9 let its install script fetch the file unchecked.
+    assert.deepEqual(onlyBuiltDependencies, []);
+    assert.match(fs.readFileSync(path.join(source, "pnpm-workspace.yaml"), "utf8"), /^dangerouslyAllowAllBuilds: false$/m);
   });
 
   await check("a missing build directory is not an error", () => {
