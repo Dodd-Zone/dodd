@@ -23,7 +23,7 @@ import { busyBriefInput, seedBusyWorkspace } from "../../../packages/tasks/src/b
 import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
-import { writeSessionLog } from "./session-log-tools.ts";
+import { writeSessionLog as writeSessionLogTool } from "./session-log-tools.ts";
 import { findSessionLogs, missionsBySession, withStoreWrite } from "@dodd/tasks";
 
 let pass = 0;
@@ -660,6 +660,101 @@ try {
   writeFileSync(join(lc, "tasks", "T-0900-something.md"), `---\nid: T-0900\ntitle: x\nlinks:\n  - "[[review-x]]"\nsessions:\n  - ${sid}\n---\n`);
   const lean = (extra = "") => `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\n---\n\n# Lean\n\nDone.\n${extra}`;
   const res = (r: any) => ({ err: !!r.isError, v: JSON.parse(r.content[0].text) });
+  const saveOnce = writeSessionLogTool;
+  /** Saves like an agent that reads the log it is refused for, then saves again with the version it has read. */
+  const writeSessionLog: typeof saveOnce = (root, args, now) => {
+    const first = saveOnce(root, args, now);
+    const { err, v } = res(first);
+    return err && v.version ? saveOnce(root, { ...args, if_version: v.version }, now) : first;
+  };
+
+  // Two sessions share one log and both are named in it: a save never replaces a text its writer has not read.
+  {
+    const [one, two] = ["5a5a0001-0000-1111-2222-333344445555", "5a5a0002-0000-1111-2222-333344445555"];
+    const folder = "content/missions/2026-11-16-review-x/sessions/2026-11-17-both";
+    mkdirSync(join(lw, folder), { recursive: true });
+    const both = (body: string) => `---\ntype: session\nsession_ids: [${one}, ${two}]\n---\n\n${body}\n`;
+    writeFileSync(join(lw, folder, "summary.md"), both("Start."));
+    writeFileSync(join(lw, folder, "handoff.md"), both("Start."));
+    for (const kind of ["summary", "handoff", "learnings", "interaction-log"] as const) {
+      const file = join(lw, folder, `${kind}.md`);
+      const on = () => readFileSync(file, "utf8");
+      writeFileSync(file, both("Start."));
+      const save = (session_id: string, body: string, more: object = {}) => res(saveOnce(lw, { session_id, kind, content: both(body), ...more }));
+      let s = save(one, "Start.\n\nFrom one.");
+      check(`a ${kind} that holds the whole old text is saved without a version, and the answer names the new one`, !s.err && /^[0-9a-f]{12}$/.test(s.v.version), JSON.stringify(s.v));
+      const first = s.v.version;
+      for (const dry_run of [true, false]) {
+        s = save(two, "From two.", { dry_run });
+        check(`a ${kind} does not replace the text of another session that its writer has not read${dry_run ? ", as a dry run says" : ""}`,
+          s.err && s.v.file === `${folder}/${kind}.md` && s.v.version === first && /read it/i.test(s.v.error) && on().includes("From one."), JSON.stringify(s.v));
+      }
+      s = save(two, "Both, rewritten.", { if_version: first });
+      check(`a ${kind} is replaced by a session that names the version it has read`, !s.err && s.v.replaced === true && s.v.version !== first && on().includes("Both, rewritten."), JSON.stringify(s.v));
+      const second = s.v.version;
+      s = save(one, "Both, rewritten.\n\nMore.", { if_version: first });
+      check(`a ${kind} with an older version is refused also when its text holds the old one`, s.err && s.v.version === second, JSON.stringify(s.v));
+      // What stands only in the header counts like the rest.
+      writeFileSync(file, both("Both, rewritten.").replace("type: session", "type: session\nowner_note: call the bank first"));
+      s = save(one, "Both, rewritten.\n\nMore.");
+      check(`a ${kind} keeps a line that stands only in its header`, s.err && /header included/.test(s.v.error) && on().includes("call the bank first"), JSON.stringify(s.v));
+      const bare = both("").replace("type: session", "type: session\nowner_note: call the bank first");
+      writeFileSync(file, bare);
+      s = save(one, "Mine.");
+      check(`a ${kind} that is only a header is not replaced unread`, s.err && on() === bare, JSON.stringify(s.v));
+      const latin = Buffer.concat([Buffer.from(both("Caf").trimEnd()), Buffer.from([0xe9])]);
+      writeFileSync(file, latin);
+      s = save(one, "Caf\uFFFD and more.");
+      check(`a ${kind} that isn't UTF-8 is not replaced by a text that only looks the same`, s.err && readFileSync(file).equals(latin), JSON.stringify(s.v));
+      writeFileSync(file, both("Both, rewritten."));
+      s = save(one, "From one, again.", { if_version: first });
+      check(`a ${kind} is not replaced with the version of an older text`, s.err && s.v.version === second && on().includes("Both, rewritten."), JSON.stringify(s.v));
+      s = save(two, "Two goes on.", { if_version: second });
+      check(`a session that saves its ${kind} again needs only the version of its last answer`, !s.err && on().includes("Two goes on."), JSON.stringify(s.v));
+      writeFileSync(file, both("Two goes on.\n\nTyped by hand."));
+      s = save(two, "Two is done.", { if_version: s.v.version });
+      check(`a line typed by hand into a ${kind} is not replaced either`, s.err && on().includes("Typed by hand."), JSON.stringify(s.v));
+      // An editor saves after the check, before the write.
+      const mk = fs.mkdirSync;
+      try {
+        fs.mkdirSync = ((p: string, options?: object) => {
+          if (String(p).endsWith("2026-11-17-both")) writeFileSync(file, both("Saved in between."));
+          return mk(p, options);
+        }) as typeof fs.mkdirSync;
+        syncBuiltinESMExports();
+        s = save(two, "Two is done.", { if_version: s.v.version });
+      } finally {
+        fs.mkdirSync = mk;
+        syncBuiltinESMExports();
+      }
+      check(`a ${kind} that changes between the check and the write is kept`, s.err && /^[0-9a-f]{12}$/.test(s.v.version) && on().includes("Saved in between."), JSON.stringify(s.v));
+      rmSync(file);
+      s = save(two, "New.", { if_version: first });
+      check(`a ${kind} that is gone is written anew, whatever version is named`, !s.err && s.v.replaced === false, JSON.stringify(s.v));
+      rmSync(file);
+      try {
+        fs.mkdirSync = ((p: string, options?: object) => {
+          if (String(p).endsWith("2026-11-17-both")) writeFileSync(file, both("Made in between."));
+          return mk(p, options);
+        }) as typeof fs.mkdirSync;
+        syncBuiltinESMExports();
+        s = save(two, "New.");
+      } finally {
+        fs.mkdirSync = mk;
+        syncBuiltinESMExports();
+      }
+      check(`a ${kind} that appears between the check and the write is kept`, s.err && on().includes("Made in between."), JSON.stringify(s.v));
+      if (kind === "summary" || kind === "handoff") {
+        writeFileSync(file, both("Of two."));
+        const alone = { session_id: one, kind, content: `---\ntype: session\nsession_id: ${one}\n---\n\nReworded.\n` };
+        s = res(saveOnce(lw, alone));
+        const said = s.v.version;
+        s = save(one, "Reworded.", { if_version: said });
+        check(`doing what the refusal of a ${kind} without one of its sessions says works at once`, /^[0-9a-f]{12}$/.test(said) && !s.err && on().includes("Reworded."), JSON.stringify(s.v));
+      }
+    }
+    rmSync(join(lw, folder), { recursive: true });
+  }
 
   let r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean() }, new Date("2026-11-19T10:00:00Z")));
   check("session_log_write files a session under its task's linked mission", !r.err && r.v.path === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md", JSON.stringify(r.v));
@@ -722,7 +817,7 @@ try {
   const lockFile = join(lw, ".dodd", "run", "session-log-writes.sqlite");
   writeFileSync(lockFile, "This is no database. ".repeat(500));
   r = res(writeSessionLog(lw, turn));
-  check("a damaged lock file doesn't keep a log from being saved", !r.err && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
+  check("a damaged lock file doesn't keep a log from being saved, and the answer says so", !r.err && /take turns/.test(r.v.warnings?.[0]) && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
   rmSync(lockFile);
 
   // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
@@ -888,7 +983,7 @@ try {
     rmSync(file);
     const prose = "---\nSome words.\n---\n\nMore words.\n";
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: prose }));
-    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
+    r = res(saveOnce(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
     check(`a ${kind} that opens with prose between rules can be sent again with an addition`, !r.err && ["Some words.", "More words.", "And an addition."].every((x) => readFileSync(file, "utf8").includes(x)), JSON.stringify(r.v));
     // Broken YAML: any other row that can name a session makes the list incomplete.
     for (const [form, rows] of Object.entries({
@@ -1077,6 +1172,12 @@ try {
       check("session_log_write rejects invalid continuation metadata without replacing the saved summary",
         rejected.every(Boolean) && !!before && readFileSync(join(root, blockedFile), "utf8") === before,
         JSON.stringify(rejected));
+      // Through the tool as an agent calls it: the version it is told is taken.
+      const again = (more: object) => producer.callTool({ name: "session_log_write", arguments: { session_id: blocked, kind: "summary", content: before.replace("# Handoff", "# Reworded"), ...more } });
+      const told = await again({});
+      const saved = await again({ if_version: body(told).version });
+      check("an agent that saves again with the version from the refusal is let through", told.isError === true && !saved.isError && readFileSync(join(root, blockedFile), "utf8").includes("# Reworded"), JSON.stringify([body(told), body(saved)]));
+      writeFileSync(join(root, blockedFile), before);
     } finally {
       await producer.close();
     }

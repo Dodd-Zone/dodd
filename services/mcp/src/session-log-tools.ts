@@ -8,6 +8,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
@@ -103,25 +104,46 @@ function namedSessions(text: string): { ids: string[]; complete: boolean; frontm
   return { ids, complete: ids.length > 0 && rows.every(isSessionId) && nothingElse, frontmatter: data !== null };
 }
 
+/** The bytes of the log that is there, or null. */
+const logBytes = (file: string) => (existsSync(file) ? readFileSync(file) : null);
+
+/** What a log's text is recognised by: a change by hand counts like one by a session. */
+const versionOf = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+
+/** How a refusal ends that a second call can answer: agents without the workspace's files read the log with `content_read`. */
+const WITH_VERSION = "with the `version` below as `if_version`";
+const READ_IT = `Read it (\`content_read\` shows it, too), carry over what is still needed, and save again ${WITH_VERSION}`;
+
+/** Why `text` must not replace a log its writer has not read, or null. The writer names the version it has read, or names
+ *  none and sends a text that holds the whole old one, frontmatter included. Bytes that aren't UTF-8 can't be held by a text. */
+function unread(bytes: Buffer, text: string, sent: string, ifVersion: string | undefined): string | null {
+  if (ifVersion === versionOf(bytes)) return null;
+  if (ifVersion) return `has changed since the version you name. ${READ_IT}`;
+  const old = bytes.toString("utf8");
+  const kept = lines(old).trim();
+  if (kept && Buffer.from(old).equals(bytes) && (lines(text).includes(kept) || lines(sent).includes(kept))) return null;
+  return `is there already, and your text doesn't hold all of it, header included. ${READ_IT}`;
+}
+
 /** Why the summary or handoff at `file` must not be replaced with `text`, or null. One file can
  *  cover several sessions, so a new text has to name every session the old one names. When the old
  *  one's sessions cannot all be read, it can be anyone's: the new text also has to hold all of its
  *  body, or the whole old text when its frontmatter cannot be told from its body. That is looked for
  *  in the text as it was `sent` too: a `session_id` row added inside it takes nothing away. */
-function wouldDrop(file: string, text: string, sent: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
-  const old = lines(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+function wouldDrop(bytes: Buffer, text: string, sent: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
+  const old = lines(bytes.toString("utf8"));
   const next = lines(text);
   const has = namedSessions(old);
   const named = new Set(namedSessions(next).ids);
   const missing = has.ids.filter((id) => id !== sessionId && !named.has(id));
   if (missing.length) {
-    return { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again", extra: { missing_sessions: missing } };
+    return { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again " + WITH_VERSION, extra: { missing_sessions: missing } };
   }
   if (has.complete) return null;
   const kept = (has.frontmatter ? old.replace(/^---\n[\s\S]*?\n---/, "") : old).trim();
   return next.includes(kept) || lines(sent).includes(kept)
     ? null
-    : { why: `does not say in a readable way which sessions it covers, so it can be any session's log. Read it and write again with ${has.frontmatter ? "everything below its frontmatter kept unchanged in your text" : "new frontmatter first, naming your session and any it mentions in `session_ids: [<id>, <id>]`, and below that its whole text, the first lines included, unchanged"}. If this tool refuses that text (too long, or it looks like a credential), the file has to be edited by hand`, extra: {} };
+    : { why: `does not say in a readable way which sessions it covers, so it can be any session's log. Read it and write again ${WITH_VERSION}, and with ${has.frontmatter ? "everything below its frontmatter kept unchanged in your text" : "new frontmatter first, naming your session and any it mentions in `session_ids: [<id>, <id>]`, and below that its whole text, the first lines included, unchanged"}. If this tool refuses that text (too long, or it looks like a credential), the file has to be edited by hand`, extra: {} };
 }
 
 export interface SessionLogArgs {
@@ -133,6 +155,7 @@ export interface SessionLogArgs {
   task?: string;
   date?: string;
   dry_run?: boolean;
+  if_version?: string;
 }
 
 /** The tool's work, without the MCP wrapper (the selftest calls it directly). One save at a time: from choosing the folder
@@ -143,12 +166,12 @@ export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, no
     return withStoreWrite(stateDirOf(join(workspaceRoot, "content")), "session log", () => saveLog(workspaceRoot, given, now));
   } catch (e) {
     if (e instanceof StoreBusyError) return fail(`${e.message} Nothing was written.`);
-    if (isLockFault(e)) return saveLog(workspaceRoot, given, now); // a log is worth more than its turn
+    if (isLockFault(e)) return saveLog(workspaceRoot, given, now, ["the lock that lets saves take turns can't be used (.dodd/run/session-log-writes.sqlite): a save by another session at the same moment could replace this one, so read the log once more"]); // a log is worth more than its turn
     throw e;
   }
 }
 
-function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallToolResult {
+function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date, notes: string[] = []): CallToolResult {
   const a = { ...given, content: (given.content ?? "").replace(/^\uFEFF/, "") };
   if (!isSessionId(a.session_id)) return fail("session_id is not a session id (CLAUDE_CODE_SESSION_ID, the Codex thread id or the Antigravity conversation id)");
   const kind = LOG_KINDS[a.kind];
@@ -181,7 +204,7 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallT
   }
 
   // Schema: a lean summary (schema: 3) and a full interaction log (schema: 2) are validated.
-  const warnings: string[] = [...keyValues];
+  const warnings: string[] = [...notes, ...keyValues];
   const parsed = parseLog(text);
   if (a.kind === "summary" || a.kind === "handoff") {
     const data = parsed.frontmatter as Record<string, unknown>;
@@ -220,7 +243,7 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallT
     return fail("home must be missions/<mission> and exist", { home: a.home });
   }
   if (home.elsewhere) {
-    return fail("this session is already logged in another mission. Without home the log goes to that folder and replaces the file of this kind there: read that file first and carry over its content (a summary or handoff that names other sessions must keep naming them)", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
+    return fail("this session is already logged in another mission. Without home the log goes to that folder. A file of this kind there is replaced only with its version, which the next answer names: read that file and carry over its content (a summary or handoff that names other sessions must keep naming them)", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
   }
   const contentDir = join(workspaceRoot, "content");
   // The general mission is created on first use; any other home must exist.
@@ -232,7 +255,7 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallT
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));
   /** Another session took the folder's name since it was chosen: its log stays, this one gets the next free name. */
-  const again = () => saveLog(workspaceRoot, a, now);
+  const again = () => saveLog(workspaceRoot, a, now, notes);
   if (!home.folder && existsSync(folderAbs)) return again();
   const fileAbs = join(folderAbs, kind.file);
   const fileRel = `${folderRel}/${kind.file}`;
@@ -247,26 +270,27 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallT
   const linked = refuseLink();
   if (linked) return linked;
 
-  let replaced = false;
-  if (existsSync(fileAbs)) {
-    replaced = true;
-    if (isHeaderTooLarge(readFileSync(fileAbs, "utf8"))) {
+  const before = logBytes(fileAbs);
+  if (before) {
+    if (isHeaderTooLarge(before.toString("utf8"))) {
       return fail(`the log that is there can't be read: ${HEADER_TOO_LARGE}. Nothing was changed: shorten its header by hand, then write again`, { file: `content/${fileRel}` });
     }
     if (a.kind === "interaction-log") {
-      const old = sessionIdsInHead(readFileSync(fileAbs, "utf8"));
+      const old = sessionIdsInHead(before.toString("utf8"));
       if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);
     }
     if (a.kind === "summary" || a.kind === "handoff") {
-      const drop = wouldDrop(fileAbs, text, a.content, a.session_id);
-      if (drop) return fail(`content/${fileRel} ${drop.why}; nothing was changed`, { file: `content/${fileRel}`, ...drop.extra });
+      const drop = wouldDrop(before, text, a.content, a.session_id);
+      if (drop) return fail(`content/${fileRel} ${drop.why}; nothing was changed`, { file: `content/${fileRel}`, version: versionOf(before), ...drop.extra });
     }
+    const why = unread(before, text, a.content, a.if_version);
+    if (why) return fail(`content/${fileRel} ${why}. Nothing was changed`, { file: `content/${fileRel}`, version: versionOf(before) });
   }
   const result = {
     path: `content/${folderRel}/${kind.file}`,
     folder: `content/${folderRel}`,
     created: !home.folder,
-    replaced,
+    replaced: before !== null,
     ...(general && !existsSync(generalReadme) ? { created_mission: `content/missions/${GENERAL_MISSION}/README.md` } : {}),
     why: home.why,
     ...(warnings.length ? { warnings } : {}),
@@ -286,8 +310,13 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date): CallT
   const linkedSince = refuseLink(); // a folder swapped for a link since the first check
   if (linkedSince) return linkedSince;
   if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
+  // An editor doesn't wait for the turn: look once more, just before the write.
+  const since = logBytes(fileAbs);
+  if (since && !(before && since.equals(before))) {
+    return fail(`content/${fileRel} was changed by another program at this moment. ${READ_IT}. Nothing was changed`, { file: `content/${fileRel}`, version: versionOf(since) });
+  }
   writeFileAtomic(fileAbs, text);
-  return ok(result);
+  return ok({ ...result, replaced: since !== null, version: versionOf(text) });
 }
 
 export function registerSessionLogTools(server: McpServer, workspaceRoot: string, contentDir: string): void {
@@ -336,6 +365,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
         "A summary or handoff that names other sessions is replaced only by a text that names them all: read it, carry over its content and list them in session_ids. " +
+        "A log that is there is replaced only by a call that names the version it has read (if_version), or by a text that holds all of the old one, frontmatter included. " +
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
         "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
         "Nothing is committed: run commit-content.mjs on the returned folder.",
@@ -348,6 +378,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),
         dry_run: z.boolean().optional().describe("Say where it would write and what the checks found, and write nothing."),
+        if_version: z.string().optional().describe("To replace a log: the `version` from your last save, or from the refusal after you have read the file."),
       },
     },
     async (a) => {
