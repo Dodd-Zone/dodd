@@ -7,7 +7,8 @@ import { GIT_MAX_BUFFER } from './git-status.mjs';
 
 const git = (dir, args, more = {}) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER, ...more });
 const names = (text) => text.split('\0').filter(Boolean);
-const at = (file) => fs.lstatSync(file, { throwIfNoEntry: false });
+/** What is at `file`, or undefined. With a file where one of its folders would be, Node throws ENOTDIR: nothing is there either. */
+const at = (file) => { try { return fs.lstatSync(file, { throwIfNoEntry: false }); } catch (e) { if (e.code === 'ENOTDIR') return undefined; throw e; } };
 /** What stands at `file` or, being no folder, where one of its folders would be: a path in `dir`, or null. */
 function standing(dir, file) {
   const parts = file.split('/');
@@ -20,17 +21,21 @@ function standing(dir, file) {
   return null;
 }
 
-/** The tracked files of `rev` that are not as it has them, missing ones too. Read with an index of its own: in the checkout's, a file can be marked as unchanged. */
-function unlike(dir, rev) {
+/** `fn` with the environment for an index of its own that holds `rev`: the checkout's can be of either release, and in it a file can be marked as unchanged. */
+function withIndexOf(dir, rev, fn) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-way-back-'));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
     git(dir, ['read-tree', rev], { env });
-    return new Set(names(git(dir, ['-c', 'diff.autoRefreshIndex=true', 'diff', '--name-only', '--no-ext-diff', '--ignore-submodules=all', '-z'], { env })));
+    return fn(env);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+/** The tracked files of `rev` that are not as it has them, missing ones too. */
+const unlike = (dir, rev) => withIndexOf(dir, rev, (env) => new Set(names(git(dir, ['-c', 'diff.autoRefreshIndex=true', 'diff', '--name-only', '--no-ext-diff', '--ignore-submodules=all', '-z'], { env }))));
+/** A folder without a file in it: git makes one before it writes the first file there. */
+const hollow = (p) => at(p)?.isDirectory() === true && fs.readdirSync(p).every((name) => hollow(path.join(p, name)));
 
 /**
  * Copy what a reset of `dir` from `head` to `from` would take and neither release has: changed files, files that were only
@@ -62,10 +67,13 @@ export function keepChanges(dir, head, from, base) {
   return { files: [...files].sort(), kept };
 }
 
-/** Commits made in `dir` since the update moved it to `to` leave their branch with the reset: a ref keeps them. Returns its name, or null. */
+/** Commits made in `dir` since the update moved it to `to` leave their branch with the reset: a ref keeps them, a new one
+ *  each time, so a second way back never moves the first. Returns its name, or null. */
 export function keepCommits(dir, head, to, id) {
   if (head === to) return null;
-  const ref = `refs/dodd/kept/${id}`;
+  const heldBy = (name) => git(dir, ['for-each-ref', '--format=%(objectname)', name]).trim();
+  let ref = `refs/dodd/kept/${id}`;
+  for (let n = 2; ![head, ''].includes(heldBy(ref)); n += 1) ref = `refs/dodd/kept/${id}-${n}`;
   git(dir, ['update-ref', ref, head]);
   return ref;
 }
@@ -82,16 +90,22 @@ function cut(dir, rev, file) {
  * A fast-forward that stops halfway (a file that can't be written, a full disk) leaves files of the new release under the
  * old HEAD. Those go back to `from`; a file that is like neither release is somebody's own and stays. One that was refused
  * wrote nothing: while no file of `from` is gone or replaced, a new file is somebody's own, whatever it holds.
+ * One that could not move the branch (a lock file left over, a log that can't be written) has the new release in the index too.
  */
 export function undoHalfway(dir, from, to) {
   const listed = names(git(dir, ['diff-tree', '-r', '--no-renames', '--name-status', '-z', from, to]));
+  const notNew = new Set(names(git(dir, ['diff-index', '--cached', '--name-only', '--no-renames', '-z', to, '--'])));
+  // Each file by itself: somebody can have staged one since. And with paths: a reset without them wants to move the branch as well.
+  const inNew = listed.filter((f, i) => i % 2 && !notNew.has(f));
+  if (inNew.length) git(dir, ['--literal-pathspecs', 'reset', '--quiet', from, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: inNew.join('\0') + '\0' });
   const [old, next] = [unlike(dir, from), unlike(dir, to)];
   // A sparse checkout leaves these out: not lost, and git won't write them.
   const skipped = new Set(names(git(dir, ['ls-files', '-t', '-z'])).filter((l) => l.startsWith('S ')).map((l) => l.slice(2)));
   const rows = [];
   for (let i = 0; i < listed.length; i += 2) rows.push({ how: listed[i], file: listed[i + 1] });
   const own = (file) => next.has(file) && !cut(dir, to, file);
-  const lost = () => rows.filter(({ how, file }) => how !== 'A' && old.has(file) && !skipped.has(file) && (!standing(dir, file) || (how !== 'D' && !own(file)))).map((r) => r.file);
+  const gone = (file) => !standing(dir, file) || hollow(path.join(dir, file));
+  const lost = () => rows.filter(({ how, file }) => how !== 'A' && old.has(file) && !skipped.has(file) && (gone(file) || (how !== 'D' && !own(file)))).map((r) => r.file);
   if (!lost().length) return;
   // The new files first: one can stand where an old file was a folder, or the other way round.
   for (const { how, file } of rows) {
@@ -100,5 +114,5 @@ export function undoHalfway(dir, from, to) {
     // The folders that it leaves empty: the old release may have a file there.
     for (let up = path.dirname(file); up !== '.'; up = path.dirname(up)) { try { fs.rmdirSync(path.join(dir, up)); } catch { break; } }
   }
-  git(dir, ['checkout-index', '--force', '-z', '--stdin'], { input: lost().join('\0') + '\0' });
+  withIndexOf(dir, from, (env) => git(dir, ['checkout-index', '--force', '-z', '--stdin'], { env, input: lost().join('\0') + '\0' }));
 }

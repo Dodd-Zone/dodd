@@ -13,6 +13,6 @@ summary: "An upgrade never takes changes that it couldn't read for no changes �
   repository's worktrees.
 - In a single checkout an update stops at a file that Git ignores when the new release has a file there, and names it. It used to replace yours without a word, and still does in a sparse checkout.
 - In a single checkout a failed update copies files that you changed since it looked to `.dodd/updates/kept/` in the workspace before it goes back, and says so. Commits you made meanwhile stay under `refs/dodd/kept/`. One that stopped halfway through the files leaves none of the new release behind.
-- `dodd update` and `upgrade.mjs` no longer end with "Up to date" when a pack's releases couldn't be listed or, in `dodd update`, fetched. `dodd packs install` says so, too, instead of "no release supports core …".
+- `dodd update` and `upgrade.mjs` no longer end with "Up to date" when a pack's releases couldn't be fetched or listed. `dodd packs install` says so, too, instead of "no release supports core …".
 - The history of updates in the dashboard names these reasons.
 - For maintainers: `evidence.mjs check` says when `gh` wrote more than 64 MB or did not finish within 30 seconds.

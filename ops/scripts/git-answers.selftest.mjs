@@ -217,6 +217,34 @@ try {
   undoHalfway(wb, r0, r1);
   check('so do files that a full disk cut, and files of one\'s own stay', saved(wb, 'text.txt') === 'old\n' && saved(wb, 'new.txt') === null && saved(wb, 'swap2') === 'mine\n' && saved(wb, 'same.txt') === 'mine\n', git(wb, 'status', '--porcelain'));
 
+  // Git writes the files and the index first, and moves the branch last.
+  const startOver = () => { git(wb, 'reset', '-q', '--hard', r0); git(wb, 'clean', '-q', '-ffdx'); };
+  startOver();
+  const branchLock = path.join(wb, '.git', 'refs', 'heads', 'main.lock');
+  fs.writeFileSync(branchLock, '');
+  const noBranch = said(() => git(wb, 'merge', '-q', '--ff-only', r1));
+  put(wb, 'staged.txt', 'mine\n');
+  put(wb, 'text.txt', 'mine\n');
+  git(wb, 'add', 'staged.txt', 'text.txt');
+  const backAgain = said(() => undoHalfway(wb, r0, r1)); // the lock file is still there
+  check('a fast-forward that could not move the branch goes back, its index too, and what somebody staged stays', /main\.lock/.test(noBranch) && backAgain === undefined && git(wb, 'status', '--porcelain') === 'A  staged.txt\nM  text.txt', `${backAgain} ${git(wb, 'status', '--porcelain')}`);
+  fs.rmSync(branchLock);
+  startOver();
+  git(wb, 'commit', '-q', '--allow-empty', '-m', 'The same files');
+  const sameFiles = git(wb, 'rev-parse', 'HEAD');
+  startOver();
+  put(wb, 'staged.txt', 'mine\n');
+  git(wb, 'add', 'staged.txt');
+  const nothingToDo = said(() => undoHalfway(wb, r0, sameFiles));
+  check('two releases with the same files: nothing to take back, and a staged file stays', nothingToDo === undefined && git(wb, 'status', '--porcelain') === 'A  staged.txt', nothingToDo);
+  startOver();
+  fs.rmSync(path.join(wb, 'swap'));
+  fs.mkdirSync(path.join(wb, 'swap')); // git was stopped before it wrote swap/in.txt
+  undoHalfway(wb, r0, r1);
+  check('so does an old file where git had only made the folder of a new one', git(wb, 'status', '--porcelain') === '', git(wb, 'status', '--porcelain'));
+  const [one, two] = ['one', 'two'].map((m) => { git(wb, 'reset', '-q', '--hard', r1); git(wb, 'commit', '-q', '--allow-empty', '-m', m); const c = git(wb, 'rev-parse', 'HEAD'); return { c, ref: keepCommits(wb, c, r1, 'twice') }; });
+  check('a second way back leaves the commit of the first its name', one.ref !== two.ref && git(wb, 'rev-parse', one.ref) === one.c && git(wb, 'rev-parse', two.ref) === two.c, JSON.stringify([one, two]));
+
   // ---------- a whole upgrade of a single checkout ----------
   const org = path.join(TMP, 'org');
   const core = path.join(org, 'dodd-core');
@@ -335,6 +363,10 @@ try {
   const committed = upgrade(['--yes']);
   const [, name] = /git keeps it as (refs\/dodd\/kept\/\S+) in /.exec(committed.stderr) ?? [];
   check('the last line names the ref of a commit made during the update', committed.status === 2 && head() === from && Boolean(name) && git(core, 'log', '-1', '--format=%s', name) === 'My own', tail(committed));
+  goBack();
+  upgrade(['--yes'], { DODD_UPGRADE_FAULT: 'rollback:migrations' }); // the way back stops at its start
+  const recovered = upgrade(['--recover', '--yes']);
+  check('so does the last line of --recover', recovered.status === 0 && head() === from && /: rolled-back\. [^\n]*git keeps it as refs\/dodd\/kept\/\S+ in [^\n]*$/.test(recovered.stdout.trim()), tail(recovered));
   goBack();
 
   put(pack, 'modules/m/dodd.module.yaml', 'name: m\n');

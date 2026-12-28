@@ -369,7 +369,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     }
     const r = recoverWs(WS, { port, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
     if (!r.ok) fail(`${r.code}: ${r.message}`);
-    say(pending ? `Transaction ${pending.id}: ${r.action}.` : `Nothing to recover${r.selections === 'saved' ? ' (saved the selections of the last commit)' : ''}.`);
+    say(pending ? `Transaction ${pending.id}: ${r.action}.${keptNote}` : `Nothing to recover${r.selections === 'saved' ? ' (saved the selections of the last commit)' : ''}.`);
     if (r.journal?.result?.conflicts?.length) say(r.journal.result.message ?? `Left alone, changed since the migration ran: ${r.journal.result.conflicts.join(', ')}`);
     if (r.journal?.result?.keptChanges?.length) say(`Finished as rolled-back; kept as they are: ${r.journal.result.keptChanges.join(', ')}`);
     process.exit(r.action === 'rollback-incomplete' ? 1 : 0);
@@ -398,7 +398,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
       if (e.code !== 'busy') throw e;
       fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: once the other installer has finished, run ${recoverCommand(WS)}`);
     }
-    say(`Transaction ${t.txn.id}: ${j.state}.`);
+    say(`Transaction ${t.txn.id}: ${j.state}.${keptNote}`);
     if (j.result?.message) say(j.result.message);
     if (j.state !== 'rolled-back' && j.state !== 'abandoned') process.exit(1);
   }
