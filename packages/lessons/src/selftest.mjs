@@ -659,6 +659,38 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("the intake turns a failure in 3 sessions into a candidate, with no log at all", c1.facts === 2 && factItems.length === 2 && factItems.some((i) => i.draft.triggers?.tools?.[0] === "^Bash$"), JSON.stringify(factItems.map((i) => i.draft)));
   check("a facts candidate is offered once", runIntake(wf, { memDir: null }).facts === 0);
   check("a facts candidate is a valid draft", factItems.every((i) => validateCandidate(i.draft).length === 0));
+
+  // The trigger it drafts is one that the hook asks for lessons at (hooks.json), whatever the tool is called; else it has none and says so.
+  const hooked = new RegExp(JSON.parse(fs.readFileSync(path.join(path.dirname(HOOK), "hooks.json"), "utf8")).hooks.PreToolUse.map((h) => h.matcher).find((m) => m.includes("mcp__")));
+  let made = 0;
+  const draftFor = (tool, kind = "errors") => {
+    const w = makeWorkspace(`facts-tool-${++made}`);
+    for (const s of ["a", "b", "c"]) {
+      const dir = factsDir(w, `${s.repeat(8)}-1111-2222-3333-444455556666`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify({ v: 1, at: new Date().toISOString(), session: path.basename(dir), errors: [], denied: [], [kind]: [{ tool, sig: "It broke", n: 1 }] })}\n`);
+    }
+    runIntake(w, { memDir: null });
+    const [item] = readQueue(w).items;
+    return { w, item, dead: maintenanceReview(w, { memDir: null }).queue.deadDrafts.length };
+  };
+  for (const tool of ["Bash", "PowerShell", "Grep", "WebFetch", "mcp__made-up__get.item", "mcp__plugin_x_y__do_it"]) {
+    const { item, dead } = draftFor(tool);
+    const [re] = item.draft.triggers?.tools ?? [];
+    check(`a facts candidate for ${tool} keeps its tool trigger`, hooked.test(tool) && new RegExp(re).test(tool) && !new RegExp(re).test(`${tool}x`) && !dead && !/without a trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const tool of ["exec_command", "shell_command", "shell"]) {
+    const { item } = draftFor(tool);
+    check(`a failure of Codex's ${tool} gets the trigger of the name that its hook gives: Bash`, item.draft.triggers?.tools?.[0] === "^Bash$" && !/trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const [tool, kind] of [["Edit"], ["Edit", "denied"], ["Write"], ["MultiEdit"], ["Read"], ["WebSearch"], ["ReadMcpResourceTool"], ["ListMcpResourcesTool"], ["read_mcp_resource"], ["call_mcp_tool"], ["unknown"], ["write_stdin"], ["odd.tool+(x)[1]$"]]) {
+    const { w, item, dead } = draftFor(tool, kind);
+    check(`a facts candidate for ${tool}${kind ? ` (${kind})` : ""} has no dead trigger, and says so`, !hooked.test(tool) && !item.draft.triggers && !dead && item.why.includes(`before a call of ${tool}. It reaches a session only with one`), JSON.stringify(item));
+    if (tool !== "Edit" || kind) continue;
+    const { file } = acceptCandidate(w, item.cid, { triggers: { prompt: ["made up"] } });
+    check("a trigger can be added when it is accepted", /made up/.test(fs.readFileSync(file, "utf8")));
+    check("then the lesson doesn't say that it has no trigger", !/has no trigger|until you add one/.test(fs.readFileSync(file, "utf8")));
+  }
 }
 
 // ---- the checkpoint hook, end to end (T-0118 slice 5)
@@ -1071,6 +1103,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("review: cleanup lists a session without a summary and an empty folder, not a review with its report", r.cleanup.noSummary.some((p) => p.includes("m-tagged")) && !r.cleanup.noSummary.some((p) => p.includes("old-review")) && r.cleanup.empty.some((p) => p.endsWith("m-tagged/evidence")), JSON.stringify(r.cleanup));
   const md = renderMaintenanceReview(r);
   check("review: counted and rendered", reviewFindingCount(r) >= 10 && /## Lessons/.test(md) && /## Cleanup candidates \(nothing is deleted\)/.test(md));
+  check("review: a memory link is quoted as code, so that it is no link of the report", md.includes("\n- feedback_a.md: `[[nowhere]]`\n"), md);
   const healthSection = md.split("## Knowledge health\n")[1]?.split("\n## Cleanup")[0] ?? "";
   check("review: the knowledge health section surfaces the former standalone checks", [
     "KI-001 Old bug", `${day}-invalid/summary.md`, "vault/learnings/missing/README.md",

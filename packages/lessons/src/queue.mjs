@@ -20,7 +20,7 @@ import { ActivationError, activationRecord, recordDigest } from "./activation.mj
 import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
 import { clip, suggestAll } from "./small.mjs";
-import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
+import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, triggerLint, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
 export const CANDIDATE_EXPIRY_DAYS = 30;
@@ -374,6 +374,9 @@ export const FACTS_WINDOW_DAYS = 30;
 /** At most this many new facts candidates per intake run: the queue is decided by hand. */
 export const FACTS_MAX_NEW = 3;
 
+/** Codex's transcript names its shell tools so; its hook calls each of them Bash (codex-hook.mjs). */
+const CODEX_SHELL = new Set(["exec_command", "shell_command", "shell"]);
+
 const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -401,12 +404,17 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
       }
       if (added >= FACTS_MAX_NEW) continue;
       const sig = x.sig.length > 110 ? `${x.sig.slice(0, 109)}…` : x.sig;
+      // Plain lessons are shown before some tools only (triggerLint). For another tool the draft gets no trigger: its name
+      // as a prompt word ("edit", "read") would fit nearly any message, and a guard would stop each of its calls.
+      const triggers = { tools: [`^${reEscape(CODEX_SHELL.has(x.tool) ? "Bash" : x.tool)}$`] };
+      // triggerLint lets any name with "mcp" pass, because it reads patterns; this is one exact name, such as ReadMcpResourceTool.
+      const dead = triggerLint(triggers).neverFires || (/mcp/i.test(x.tool) && !x.tool.startsWith("mcp__"));
       const draft = {
         title: `${x.kind === "denied" ? "Repeatedly denied" : "Repeated failure"}: ${x.tool}: ${sig}`.slice(0, 160),
         summary: `${x.tool} ${x.kind === "denied" ? "was denied" : "failed"} with "${sig}" in ${x.sessions} sessions. Find the usual cause and say how to avoid it.`.slice(0, 240),
         category: x.kind === "denied" ? "behaviour" : "action",
         severity: "medium",
-        triggers: { tools: [`^${reEscape(x.tool)}$`] },
+        ...(dead ? {} : { triggers }),
       };
       if (validateCandidate(draft).length) continue;
       const pushed = pushCandidate(q, {
@@ -416,7 +424,7 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
         claim: cid, // a facts candidate is its own claim: its signature
         source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: localDate(new Date(now)) },
         draft,
-        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)`,
+        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)${dead ? `. It came without a trigger, because a lesson can't be shown before a call of ${x.tool}. It reaches a session only with one, such as words of a message.` : ""}`,
       });
       if (pushed) added++;
     }

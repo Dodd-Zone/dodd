@@ -21,6 +21,7 @@ Open an item to see its text, the files that would change and where it came from
 
 - **A decision counts for what you saw.** If the item changed meanwhile, nothing is written and you see the new text first.
 - **Ask for changes** sends a candidate, an idea or an update back to the agent with a note. It decides nothing.
+- **A repeated failure** of a tool that lessons aren't shown before, such as `Edit`, comes as a lesson candidate without a trigger, and its text says so. No session gets it until you add one.
 - **Select** lets you reject several candidates and ideas with one reason.
 - **An issue on GitHub is public.** You see the exact text and the result of the leak scan before you confirm. After a finding the button is **Post anyway**.
 - **An idea that was sent before without an answer from GitHub** may have its issue already. Look at the issues before you confirm it again.
