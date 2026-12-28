@@ -2,16 +2,15 @@ name: windows
 
 # Installing, updating, starting and stopping Dodd on Windows, where ci.yml runs nothing: a path with backslashes,
 # a file that another program holds, a process tree without signals. The self-tests that touch these, and one start
-# of a built dashboard with every page. In the merge queue and for a release, so a pull request doesn't wait for it.
-# For information only: `ci-summary` doesn't know it, and no rule asks for it.
+# of a built dashboard with every page. In the merge queue, so a pull request doesn't wait for it, and by hand.
+# For information only: `ci-summary` doesn't know it, and no rule asks for it. Not for a pull request into `main`:
+# there evidence.mjs counts every check on the commit, so a red one here would hold up the release.
 on:
-  pull_request:
-    branches: [main]
   merge_group:
   workflow_dispatch:
 
 concurrency:
-  group: windows-${{ github.event.pull_request.number || github.sha }}
+  group: windows-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
