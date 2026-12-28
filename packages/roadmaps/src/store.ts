@@ -1529,7 +1529,9 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
               kind: "missing-task",
               streamId: s.id,
               taskId: it.task,
-              message: `Step "${it.title}" references missing task ${it.task}`,
+              message: allTasks.filter((t) => t.key?.toUpperCase() === it.task!.trim().toUpperCase()).length > 1
+                ? `Step "${it.title}" names the task ${it.task}, and more than one task has that key: write the id of the one you mean`
+                : `Step "${it.title}" references missing task ${it.task}`,
             });
           }
         }

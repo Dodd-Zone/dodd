@@ -120,7 +120,7 @@ jobs:
     timeout-minutes: 45
     steps: *flow
 
-  # There is no release for Intel Macs: setup must say so in words and leave nothing behind.
+  # An Intel Mac. An npm tool or a release that has nothing for it yet must say so in words and leave nothing behind; else Dodd must install, start and stop.
   intel:
     if: ${{ inputs.what != 'commit' }}
     runs-on: macos-15-intel
@@ -130,11 +130,19 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - name: setup refuses in words
+      - name: setup works, or refuses in words
         run: |
           code=0
           npx --yes @dodd-zone/dodd@latest setup --yes --packs none --no-start > said.txt 2>&1 || code=$?
           cat said.txt
-          test "$code" -ne 0
-          grep -q "no Dodd release for" said.txt
-          test ! -e "$HOME/dodd/dodd-core"
+          if [ "$code" -ne 0 ]; then
+            grep -q "no Dodd release for\|has no dodd-core-.*-darwin-x64" said.txt
+            test ! -e "$HOME/dodd/dodd-core"
+            echo "::warning::setup refused this Intel Mac: the npm tool or the latest release has nothing for it"
+            exit 0
+          fi
+          cd "$HOME/dodd/dodd"
+          /bin/bash ./start.sh --background
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://localhost:38472/tasks
+          npx --yes @dodd-zone/dodd@latest status
+          npx --yes @dodd-zone/dodd@latest stop

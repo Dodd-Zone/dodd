@@ -334,8 +334,11 @@ const commands = {
     if (id !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(id)) fail("usage: lessons.mjs approve [lesson-id] [--print]   (opens lesson approval under Review in the browser; --print or DODD_NO_BROWSER=1 only prints it)", 2);
     // Lesson approval is under Review (v0.53, Q84); ?lesson= selects the named change.
     const page = id ? `/review/lessons?lesson=${id}` : "/review/lessons";
-    const rows = readActivationState(ws).status === "ok" ? pendingApprovals(ws) : [];
-    if (id && !rows.some((p) => p.id === id)) console.log(`${id} has no change waiting for approval`);
+    const { status } = readActivationState(ws);
+    const rows = status === "ok" ? pendingApprovals(ws) : [];
+    if (id && status === "none") console.log("no lesson is approved on this machine yet: approve the current set on that page first (\"Approve current set\")");
+    else if (id && status === "corrupt") console.log("the lesson approval record is damaged, so no lesson is served: that page says what to do");
+    else if (id && !rows.some((p) => p.id === id)) console.log(`${id} has no change waiting for approval`);
     if (flag("--print")) return console.log(page);
     const dodd = path.join(path.dirname(fileURLToPath(import.meta.url)), "dodd.mjs");
     const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", page], { env: wholeEnv(), stdio: "inherit" });

@@ -54,6 +54,10 @@ const g = small();
 const behind = (entry, options) => [...g.behind([entry], options).keys()].sort();
 check('imports are followed: relative, an alias and a package through its exports', ['packages/kit/src/index.ts', 'packages/kit/src/size.ts', 'web/lib/data.ts'].every((f) => behind('web/app/(home)/page.tsx').includes(f)), behind('web/app/(home)/page.tsx'));
 check('a stylesheet of a package with a pattern, and what it imports', behind('web/app/layout.tsx').includes('packages/kit/src/button/colours.css'), behind('web/app/layout.tsx'));
+{
+  const repo = { ...REPO, 'web/package.json': '{ "name": "web" }', 'web/tests/inline.test.mjs': `spawnSync(process.execPath, ["-e", "import('./lib/store.ts')"]);\n` };
+  check('a program written into a test imports from the folder of the package', small(repo).behind(['web/tests/inline.test.mjs']).has('web/lib/store.ts'), [...small(repo).behind(['web/tests/inline.test.mjs']).keys()]);
+}
 check('a line of comment names nothing', !behind('web/app/(home)/page.tsx').includes('web/lib/never.ts'));
 check('a script that a test starts by its name counts, with its own imports', behind('scripts/tool.test.mjs').includes('scripts/part.mjs'), behind('scripts/tool.test.mjs'));
 check('a script that product code only names does not count, unless the caller says so', !behind('web/app/(home)/page.tsx').includes('scripts/tool.mjs') && behind('web/app/(home)/page.tsx', { strings: () => true }).includes('scripts/tool.mjs'));
@@ -106,6 +110,7 @@ for (const [file, ...names] of [
   ['services/mcp/bin/dodd-mcp.mjs', 'e2e/36-health.spec.mjs'],
   ['services/mcp/src/http.ts', '../parity/capabilities.selftest.mjs'],
   ['apps/control-plane/app/styles/dodd-tasks.css', 'scripts/status-tones.selftest.ts'],
+  ['apps/control-plane/lib/data/tasks.ts', 'scripts/zone-time.selftest.ts'],
 ]) check(`a file that code reads by its name runs the tests of that code: ${file}`, names.every((n) => chooses(file).why[n]), names.filter((n) => !chooses(file).why[n]));
 const notice = 'apps/control-plane/components/review/PausedNotice.tsx';
 for (const n of ALWAYS) check(`${n} reads the source itself, so it always runs`, tests.some((t) => t.name === n) && chooses(notice).run.includes(n) && affectedTests({ graph, tests, changed: [notice], nearest: true }).run.includes(n));
@@ -171,6 +176,13 @@ for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.
 // One more self-test in the package must not push a file's own test out: they all share the package's name ("tasks").
 const crowded = [...tests, ...['aa', 'ab'].map((n) => ({ name: `@dodd/tasks src/${n}.selftest.ts`, entry: 'packages/tasks/src/list-memory.selftest.ts', kind: 'script' }))];
 for (const n of ['settings-text', 'task-usage']) check(`the test with the file's own name always runs: ${n}`, affectedTests({ graph, tests: crowded, changed: [`packages/tasks/src/${n}.ts`], nearest: true }).run.includes(`@dodd/tasks src/${n}.selftest.ts`));
+for (const f of ['packages/lessons/src/facts.mjs', 'packages/lessons/src/session-home.mjs', 'plugins/dodd/hooks/verify-hook.mjs']) check(`a quick self-test that imports a user of the changed file runs: ${f}`, nearBy(f).run.includes('codex-sync.selftest.mjs'), nearBy(f).run);
+for (const [f, n] of [['activation', '../../plugins/dodd/hooks/pretool-timing.selftest.mjs'], ['small', 'scripts/lesson-delivery.selftest.ts']]) check(`a command that a test only holds as a text pushes no other test out: ${f}.mjs`, nearBy(`packages/lessons/src/${f}.mjs`).run.includes(n), nearBy(`packages/lessons/src/${f}.mjs`).run);
+{
+  // Half the repository stands on this file: a minute of such tests more, not all of them.
+  const r = nearBy('packages/core-lib/src/fs-atomic.mjs');
+  check('a file that everything uses still leaves most self-tests to the merge queue', r.run.filter((n) => !n.startsWith('e2e/')).length < 60 && r.far.filter((n) => !n.startsWith('e2e/')).length > 100, [r.run.length, r.far.length]);
+}
 check('a doubt still means every test', nearBy('pnpm-lock.yaml').skip.length === 0 && nearBy('packages/tasks/src/nobody-knows-this.ts').skip.length === 0);
 check('without `nearest` nothing is far away', affectedTests({ graph, tests, changed: ['packages/tasks/src/store.ts'] }).far.length === 0);
 

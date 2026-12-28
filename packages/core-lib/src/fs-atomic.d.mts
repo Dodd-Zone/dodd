@@ -1,5 +1,5 @@
 /** Write `data` to a temp file, flush it, and rename it over `file`; a busy file is tried again (Windows). */
-export function writeFileAtomic(file: string, data: string | Uint8Array, encoding?: BufferEncoding, mode?: number): void;
+export function writeFileAtomic(file: string, data: string | Uint8Array, encoding?: BufferEncoding, mode?: number, check?: () => void): void;
 /** `renameSync` that is tried again while the file is busy (Windows). */
 export function renameRetrying(from: string, to: string, check?: () => void): void;
 /** Another program saved the file between Dodd's read and its write. Nothing was written. */

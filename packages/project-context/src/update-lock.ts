@@ -24,18 +24,22 @@ export function dead(holder: LockHolder): boolean {
   try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
+/** Whether the lock is still the one taken with this token. One that can't be read may be another's: no. */
+export function holds(file: string, token: string): boolean {
+  try { return (readLock(file) as { token?: unknown } | null)?.token === token; } catch { return false; }
+}
+/** Gives the lock back: never another one's, and a lock that can't be removed doesn't undo what was done under it. */
+export function giveBack(file: string, token: string): void {
+  try { if (holds(file, token)) retrying(() => fs.rmSync(file)); } catch { /* its process is named in it */ }
+}
+
 /** Takes the lock and returns how to give it back, or says why it is busy and what to do. */
 export function takeUpdateLock(file: string): { release: () => void } | { busy: string } {
   const token = randomUUID();
   let holder: LockHolder | null = null;
   try {
     const taken = takeLock(file, { pid: process.pid, at: place(), token }, { isStale: dead });
-    if (taken.ok) {
-      return { release: () => {
-        // Never another one's lock, and a lock that can't be removed doesn't undo what was done under it.
-        try { if ((readLock(file) as { token?: unknown } | null)?.token === token) retrying(() => fs.rmSync(file)); } catch { /* its process is named in it */ }
-      } };
-    }
+    if (taken.ok) return { release: () => giveBack(file, token) };
     holder = taken.holder;
   } catch { /* it can't be read or made */ }
   const remove = `remove .dodd/knowledge-updates/${path.basename(file)} and try again.`, pid = pidHere(holder);

@@ -26,8 +26,9 @@
 //      dated section with the "### Upgrade notes" pointer to that file (unless it has a block),
 //      commits "Release <version>" on stage and pushes stage;
 //   4. waits for CI on that commit (it must pass), then runs the four checks of
-//      the install, which only read it: doctor (doctor --quick on the staging
-//      copy), upgrade-plan (what an upgrade of the installed core would do and what
+//      the install, which only read it, except that the dashboard of smoke writes its
+//      run database and serving record into the staging copy: doctor (doctor --quick
+//      on the staging copy), upgrade-plan (what an upgrade of the installed core would do and what
 //      would block it), smoke (the staging dashboard, started from this checkout) and
 //      packs (do the installed packs fit). A checkout in <org>/dev has its install
 //      around it. For any other checkout --ws, else DODD_HOME, names the workspace:
