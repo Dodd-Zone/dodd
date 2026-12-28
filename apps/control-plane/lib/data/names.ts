@@ -25,7 +25,6 @@ import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameQuery, type NameRecord, type NameSearch, type NameUnread, type PreparedName } from "@/lib/names";
 import { reviewStamp } from "@/lib/review-reader";
 import { buildItem, classifyItem, itemRoots, loadJobsConfig, type Item } from "@/lib/scan";
-import { LOADER_LIMIT, type SessionRow } from "@/lib/session-list";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
@@ -484,16 +483,8 @@ function readReview(): Promise<Loaded> {
 function readSessions(): Promise<Loaded> {
   return kept("session", new Stamp(), async () => {
     try {
-      const rows: SessionRow[] = [];
-      let before: string | undefined, sources: { where: string; reason: string }[];
-      do {
-        const page = await loadSessionList({ by: "all", limit: LOADER_LIMIT, before });
-        rows.push(...page.rows);
-        sources = page.sources;
-        before = page.next ?? undefined;
-        // While the list is fresh a page is made without waiting for anything: other requests get their turn here.
-        if (before) await new Promise((resolve) => setImmediate(resolve));
-      } while (before);
+      // All in one: whatever it gives, a list reads every session with its task and mission first.
+      const { rows, sources } = await loadSessionList({ by: "all", limit: Infinity }, Infinity);
       return loaded(
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
         // A session log or a task file that can't be read takes missions and tasks from the list, no name from here.

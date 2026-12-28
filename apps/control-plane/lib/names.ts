@@ -59,17 +59,29 @@ export function fold(text: string): { text: string; map: [from: number, to: numb
   let out = "";
   const map: [number, number][] = [];
   for (const m of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
-    const composed = m[0].normalize("NFC"), parts = composed.normalize("NFD");
-    const plain = /^[\p{Script=Latin}\p{Script=Greek}]|^[Ее]̈/u.test(parts) ? parts.replace(/\p{M}/gu, "") : composed;
-    const lower = plain.toLowerCase().replace(/ς/g, "σ").replace(/և/g, "եվ");
+    const lower = foldLetter(m[0]);
     out += lower;
     for (let i = 0; i < lower.length; i += 1) map.push([m.index, m.index + m[0].length]);
   }
   return { text: out, map };
 }
 
+/** One letter with its marks. Thousands of titles are folded at once and hold the same few hundred letters, so each is worked out once. */
+const folded = new Map<string, string>();
+function foldLetter(letter: string): string {
+  const known = folded.get(letter);
+  if (known !== undefined) return known;
+  const composed = letter.normalize("NFC"), parts = composed.normalize("NFD");
+  const plain = /^[\p{Script=Latin}\p{Script=Greek}]|^[Ее]̈/u.test(parts) ? parts.replace(/\p{M}/gu, "") : composed;
+  const lower = plain.toLowerCase().replace(/ς/g, "σ").replace(/և/g, "եվ");
+  if (folded.size >= 5_000) folded.clear();
+  folded.set(letter, lower);
+  return lower;
+}
+
 export function prepareName(record: NameRecord): PreparedName {
-  return { ...record, folded: fold(record.title).text, whole: fold(cleanQuery(record.title)).text, foldedKeys: record.keys.filter(Boolean).map((k) => fold(k).text) };
+  const text = fold(record.title).text, clean = cleanQuery(record.title);
+  return { ...record, folded: text, whole: clean === record.title ? text : fold(clean).text, foldedKeys: record.keys.filter(Boolean).map((k) => fold(k).text) };
 }
 
 /** A query as it is searched: at most 100 characters, one space between words. */

@@ -28,18 +28,27 @@ const log = makeLogger("content-watch");
 const MAX_AGE_MS = 30_000;
 
 type WatchGlobal = typeof globalThis & {
-  __doddContentWatch?: { lastChangeAt: number; roots: Map<string, fs.FSWatcher | null> };
+  __doddContentWatch?: { lastChangeAt: number; everywhereAt: number; changedAt: Map<string, number>; roots: Map<string, fs.FSWatcher | null> };
 };
 
 function state() {
   const g = globalThis as WatchGlobal;
-  g.__doddContentWatch ??= { lastChangeAt: Date.now(), roots: new Map() };
+  // `changedAt`: by root, the last change in it that any watcher saw; `everywhereAt`: the last one that may be in any of them.
+  g.__doddContentWatch ??= { lastChangeAt: Date.now(), everywhereAt: Date.now(), changedAt: new Map(), roots: new Map() };
   return g.__doddContentWatch;
 }
 
 /** Something changed now: every reused result is recomputed on its next read. */
 export function bumpContentGeneration(): void {
-  state().lastChangeAt = Date.now();
+  const s = state();
+  s.lastChangeAt = s.everywhereAt = Date.now();
+}
+
+/** `file` changed at `at`: that is a change in each root that holds it or lies in it, whichever root's watcher told of it. */
+function changed(file: string, at: number): void {
+  const s = state(), within = (inner: string, outer: string) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+  s.lastChangeAt = Math.max(s.lastChangeAt, at);
+  for (const root of s.roots.keys()) if (within(file, root) || within(root, file)) s.changedAt.set(root, Math.max(s.changedAt.get(root) ?? 0, at));
 }
 
 /** A number that moves when something under a watched root changes. */
@@ -55,7 +64,7 @@ export function closeContentWatchers(): void {
   }
   s.roots.clear();
   memo.clear();
-  s.lastChangeAt = Date.now();
+  s.lastChangeAt = s.everywhereAt = Date.now();
 }
 
 function onEvent(root: string, type: string, filename: string | Buffer | null) {
@@ -64,20 +73,21 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
     const w = s.roots.get(root);
     try { w?.close(); } catch { /* already closed */ }
     s.roots.delete(root);
-    s.lastChangeAt = Date.now();
+    s.lastChangeAt = s.everywhereAt = Date.now();
     return;
   }
+  const file = filename ? path.join(root, String(filename)) : root;
   if (type === "rename" || !filename) {
-    s.lastChangeAt = Date.now();
+    changed(file, Date.now());
     return;
   }
   try {
-    const st = fs.statSync(path.join(root, String(filename)));
+    const st = fs.statSync(file);
     // A read only moves the access time; a write moves the mtime, new rights only the ctime.
     const at = process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
-    if (st.isFile() && at > s.lastChangeAt) s.lastChangeAt = at;
+    if (st.isFile()) changed(file, at);
   } catch {
-    s.lastChangeAt = Date.now(); // gone: a delete reported as a change
+    changed(file, Date.now()); // gone: a delete reported as a change
   }
 }
 
@@ -114,13 +124,24 @@ const memo = new Map<string, { startedAt: number; value: unknown }>();
 
 /** `compute()`, reused while nothing under `roots` changed since it started
  *  (and for at most 30 s). `since`: when it uses something that was read earlier, the time of that read. Arrays come back as a fresh copy so a caller
- *  sorting or filtering in place cannot change what the next request sees. */
+ *  sorting or filtering in place cannot change what the next request sees.
+ *  A change under any watched folder counts, as some results also come from files beside their roots. */
 export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true, since = Infinity): T {
   const fresh = (v: T) => (Array.isArray(v) ? ([...v] as T) : v);
+  return reuse(key, roots, compute, keep, since, () => state().lastChangeAt, fresh);
+}
+
+/** The same for a result that comes from the files under `roots` and from nothing else: a change in another folder says nothing about it.
+ *  An agent writes tasks, records and logs all day, and each of them would have every document of the workspace looked at again. The value
+ *  itself comes back each time, so nobody may change it. */
+export const reuseWhileRootsUnchanged = <T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true): T =>
+  reuse(key, roots, compute, keep, Infinity, () => { const s = state(); return Math.max(s.everywhereAt, ...roots.map((root) => s.changedAt.get(root) ?? 0)); });
+
+function reuse<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean, since: number, lastChange: () => number, fresh = (v: T) => v): T {
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
   const now = Date.now();
-  if (hit && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
+  if (hit && lastChange() < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
   // A change while computing has an mtime after startedAt, so the next call
   // computes again.
   const startedAt = Math.min(now, since);

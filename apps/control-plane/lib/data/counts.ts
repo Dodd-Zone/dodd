@@ -10,6 +10,7 @@ import "server-only";
 
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { cache } from "react";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readFeedback } from "@dodd/tasks/feedback";
@@ -21,7 +22,7 @@ import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { keepUpdates, keptUpdates } from "@/lib/data/kept-updates";
 import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
-import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
+import { tasksOfPage, taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
 import { isOpen, type ReviewInput } from "@/lib/review-index";
 import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
@@ -39,6 +40,9 @@ export async function loadCounts(now = new Date()): Promise<Counts> {
   return buildCounts({ now, zone: workspaceTimeZone(), ...tasks, waiting: waiting.source, jobs: readJobs(now) });
 }
 
+/** The same for the parts of one page, which then show the same numbers. */
+export const countsOfPage = cache(() => loadCounts());
+
 /** The time before which nothing counted can have ended: the days shown, and two more. */
 const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
@@ -55,7 +59,7 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
     tasksOpen();
     const store = taskStore(), settings = store.settings();
-    return { tasks: { items: store.list() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
+    return { tasks: { items: tasksOfPage() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
   } catch {
     return { tasks: { items: null, unread: [{ source: "tasks", reason: "The tasks can't be read." }] } };
   }

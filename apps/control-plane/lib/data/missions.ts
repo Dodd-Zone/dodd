@@ -6,6 +6,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 import { projectResolver, splitFrontmatter, type LoadedSettings, type Task, type TaskStatusDef } from "@dodd/tasks";
 import type { ResolvedRoadmap } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
@@ -19,7 +20,7 @@ import { someRefused } from "./counts";
 import { readListing } from "./doc-cache";
 import { cantRead, codeOf, withoutPath } from "./read-error";
 import { loadRoadmap, roadmapsNow } from "./roadmaps";
-import { taskStore, workspaceTimeZone } from "./tasks";
+import { tasksOfPage, taskStore, workspaceTimeZone } from "./tasks";
 import { entriesIn, statOf } from "./ties";
 
 export interface Mission {
@@ -86,6 +87,12 @@ export function readMissions(partial: PageError[]): Mission[] {
   });
 }
 
+/** Every mission once for the parts of a page, and those that can't be read. Nobody may change it. */
+export const missionsOfPage = cache((): { missions: Mission[]; lost: PageError[] } => {
+  const lost: PageError[] = [];
+  return { missions: readMissions(lost), lost };
+});
+
 /** When the sessions of the mission were logged, in ms. */
 export function sessionLogs(slug: string, partial: PageError[]): number[] {
   const folder = `missions/${slug}/sessions`;
@@ -128,7 +135,7 @@ function readStore(partial: PageError[]): Store {
     // Named only where the folder is fine: else the folder is what is wrong.
     const error = settings.error && withoutPath(settings.error.split("\n")[0]!).replace(/[:.]$/, "");
     if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
-    const all = taskStore().list(), broken = all.filter((t) => t.broken);
+    const all = tasksOfPage(), broken = all.filter((t) => t.broken);
     for (const t of broken) partial.push({ name: `content/${t.path}`, reason: `${withoutPath(t.broken!)}. Which tasks belong to a mission, and when they changed, may be missing here.` });
     return { tasks: all.filter((t) => !t.broken), settings, refused: someRefused(all) };
   } catch (err) {

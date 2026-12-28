@@ -10,10 +10,10 @@ import { loadTaskSettings, projectResolver } from "@dodd/tasks";
 import { mayLack, type CountFlow, type CountSeries, type CountsUnread, type ProjectCountRow } from "@dodd/tasks/counts";
 import { slugsNamedBy } from "@dodd/tasks/derive";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { loadCounts } from "@/lib/data/counts";
-import { missionProject, readMissions, type Mission } from "@/lib/data/missions";
+import { countsOfPage } from "@/lib/data/counts";
+import { missionProject, missionsOfPage, type Mission } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
-import { taskStore } from "@/lib/data/tasks";
+import { tasksOfPage, taskStore } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
 import { resolveBranding, type Branding } from "@/lib/project-branding";
 import type { Tie } from "@/lib/ties";
@@ -42,10 +42,9 @@ export type FoundProject = { project: OpenProject } | { none: true } | { unread:
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The missions as the Missions page reads them. `lost`: those whose file can't be used; whose they are can't be said, so each project's page names them. */
-const everyMission = cache((): { missions: Mission[]; lost: PageError[] } => {
-  const lost: PageError[] = [];
+const everyMission = cache((): ReturnType<typeof missionsOfPage> => {
   try {
-    return { missions: readMissions(lost), lost };
+    return missionsOfPage();
   } catch {
     return { missions: [], lost: [] }; // whyUnread() says so for the whole folder
   }
@@ -178,8 +177,8 @@ const NO_NUMBERS: ProjectNumbers = { figures: null, short: { tasks: "", waiting:
 /** The project's numbers from the shared counter. They are never counted here. Which of them are "at least" is what the Projects list says:
  *  the counter doesn't know whose a damaged file is. */
 export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (key: string) => {
-  const counts = await loadCounts(), { projects, unread } = counts;
-  const read = await loadProjects(counts), own = read.ok ? read.model.projects.find((p) => p.key === key) : undefined;
+  const counts = await countsOfPage(), { projects, unread } = counts;
+  const read = await loadProjects(), own = read.ok ? read.model.projects.find((p) => p.key === key) : undefined;
   const files = read.ok ? read.model.unreadable.filter((t) => !t.project || t.project === key).length : 0;
   const row = projects.find((p) => p.key === key);
   const tasks = whyUnread("tasks");
@@ -204,7 +203,7 @@ const NO_TIES: ProjectTies = { waiting: [], working: [], missions: {}, steps: {}
 function namedByTasks(key: string): string[] {
   if (whyUnread("tasks")) return []; // the page says so already
   const store = taskStore(), projectOf = projectResolver(store.settings());
-  return store.list().flatMap((t) => (!t.broken && projectOf(t.project) === key ? [...slugsNamedBy(t)] : []));
+  return tasksOfPage().flatMap((t) => (!t.broken && projectOf(t.project) === key ? [...slugsNamedBy(t)] : []));
 }
 
 /** The slow one: what it says is filled in where it belongs. Often a source of it is partial, so a page says so only where it matters. */

@@ -151,7 +151,7 @@ const compare = (a: Cursor, b: Cursor) => (a.at === b.at ? (a.id < b.id ? 1 : a.
 const placeOf = (s: FoundSession): Cursor => ({ at: s.lastAt ?? "", id: s.sessionId });
 
 /** The page a query asks for. `searching`: words were typed (a search for signs alone finds nothing). */
-export function buildSessionList(found: FoundSession[], query: SessionListQuery, index: IndexFacts, now: number): Omit<SessionList, "sources" | "search"> & { searched: number; of: number } {
+export function buildSessionList(found: FoundSession[], query: SessionListQuery, index: IndexFacts, now: number, most = LOADER_LIMIT): Omit<SessionList, "sources" | "search"> & { searched: number; of: number } {
   const searching = !!query.q;
   const by = query.by ?? "me";
   const isLive = (at: string | null) => !!at && now - Date.parse(at) < LIVE_MS;
@@ -167,7 +167,7 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
   const ordered = [...hits].sort((a, b) => compare(placeOf(a), placeOf(b)));
   const cursor = query.before ? readCursor(query.before) : null;
   const rest = cursor ? ordered.filter((s) => compare(cursor, placeOf(s)) < 0) : ordered;
-  const page = rest.slice(0, Math.min(Math.max(1, query.limit ?? SESSION_LIST_LIMIT), LOADER_LIMIT));
+  const page = rest.slice(0, Math.min(Math.max(1, query.limit ?? SESSION_LIST_LIMIT), most));
   const hit = (key: string) => (searching ? { matches: index.matches(key) ?? 0, excerpt: index.excerpt(key) } : { matches: null, excerpt: null });
   return {
     rows: page.map(({ key, sessionId, children, ...s }) => ({

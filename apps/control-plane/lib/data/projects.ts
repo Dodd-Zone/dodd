@@ -12,9 +12,9 @@ import { loadTaskSettings, projectResolver, readDecisions, type Decision, type P
 import { mayLack, type Counts } from "@dodd/tasks/counts";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
-import { loadCounts } from "@/lib/data/counts";
+import { countsOfPage } from "@/lib/data/counts";
 import { missionRecorded } from "@/lib/data/missions";
-import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
+import { tasksOfPage, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
 import { whyUnread } from "@/lib/pages/unread";
@@ -32,9 +32,6 @@ import { missionHomes } from "@/lib/ties";
 export type ProjectsRead =
   | { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; questionFiles?: UnreadDecision[]; items?: string; activity?: string; lost?: { mission: string | null; reason: string }[]; waiting?: string[]; settings?: string } }
   | { ok: false; error: string };
-
-/** One read of the shared counter for a request; null: it failed as a whole. */
-const counter = cache(() => loadCounts().catch(() => null));
 
 /** The stores whose items belong to projects: with one of them read in part, none found is not none. */
 const OF_PROJECTS = new Set(["waiting", "update", "activation", "roadmap", "project"]);
@@ -123,7 +120,7 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
     const settings = loadTaskSettings(CONTENT_ROOT, invalid.length ? undefined : canonical);
     const unread: Extract<ProjectsRead, { ok: true }>["unread"] = settings.error && settings.error !== settings.identityError ? { settings: settings.error } : {};
     const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
-    const tasks = taskStore().list();
+    const tasks = tasksOfPage();
     // Not the whole Library: the Overview asks for this, too, and each change of a task would read all of it again.
     const { items, problems } = ((): ItemScan => {
       try {
@@ -155,13 +152,17 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
     const projectOf = projectResolver(settings);
     // Without the folder of the questions no number is right: the project's page says so for every project.
     const shut = whyUnread("tasks");
-    const waiting = waitingIn(counted ?? (await counter()), unread.questions ? "The questions can't be read." : shut, lostQuestions(skipped, questions, tasks, projectOf));
+    const waiting = waitingIn(counted ?? (await countsOfPage().catch(() => null)), unread.questions ? "The questions can't be read." : shut, lostQuestions(skipped, questions, tasks, projectOf));
     if (waiting.why.length) unread.waiting = waiting.why;
     const timeZone = workspaceTimeZone();
-    const sessions = items.flatMap((i) => {
+    const logsOf = new Map<string, number[]>();
+    for (const i of items) {
       const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)\/summary\.md$/.exec(i.id)) || [];
-      return mission && folder ? [{ mission, mtime: loggedAt(folder, i.mtime, timeZone) }] : [];
-    });
+      if (!mission || !folder) continue;
+      const logs = logsOf.get(mission), at = loggedAt(folder, i.mtime, timeZone);
+      if (logs) logs.push(at);
+      else logsOf.set(mission, [at]);
+    }
     const missions = items.filter((i) => i.kind === "mission").map((i) => {
       const slug = (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id;
       return {
@@ -185,7 +186,7 @@ export const loadProjects = cache(async (counted?: Counts): Promise<ProjectsRead
         waiting: waiting.of,
         tasksShut: Boolean(shut),
         lostIn: unread.items ? [null] : unread.lost?.map((l) => l.mission),
-        missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime), tasksOf.get(m.slug) ?? []) })),
+        missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, logsOf.get(m.slug) ?? [], tasksOf.get(m.slug) ?? []) })),
         questions: questions.map((q) => ({ id: q.id, question: q.question, taskId: q.task_id })),
         today: workspaceToday(),
       }),
