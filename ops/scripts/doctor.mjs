@@ -610,7 +610,8 @@ section = 'Claude Code';
     // In another folder the command can update another project's entry instead, and still says that it worked.
     const folder = entry.scope === 'user' ? '' : `, run from this project's folder (${entry.projectPath})`;
     const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}${folder}`;
-    if (inPlace && cmp.state !== 'current') devInfo('dodd plugin version', `${where}: the recorded copy (${cmp.installed}) differs from this core's plugin (${cmp.core}), but Claude Code reads the plugin from this core's folder: start a new session or /reload-plugins. Only if claude plugin list shows no "Read from" line for dodd@dodd (an older Claude Code): ${update}, then restart the session`);
+    // Only a note: a new session reads this core's plugin and leaves the record as it was, so a warning would stay for good.
+    if (inPlace && cmp.state !== 'current') info('dodd plugin version', `${where}: the recorded copy (${cmp.installed}) differs from this core's plugin (${cmp.core}), but Claude Code reads the plugin from this core's folder: start a new session or /reload-plugins. Only if claude plugin list shows no "Read from" line for dodd@dodd (an older Claude Code): ${update}, then restart the session`);
     else if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);

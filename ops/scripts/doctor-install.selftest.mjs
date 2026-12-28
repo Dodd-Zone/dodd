@@ -362,7 +362,7 @@ try {
       assert.doesNotMatch(row, /only with the plugin update/);
     }
     assert.ok(inPlace.rows[1].includes(inPlace.folder));
-    assert.deepEqual([...inPlace.results, ...drifted.results], ['warn', 'warn', 'warn']);
+    assert.deepEqual([...inPlace.results, ...drifted.results], ['info', 'info', 'info'], 'nothing is wrong, and a new session does not change the record');
     for (const one of [elsewhere, github]) assert.match(one.rows[0], /only with the plugin update: claude plugin update/);
   }
 
