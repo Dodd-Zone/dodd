@@ -58,6 +58,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
     if (!events) return;
     let stream: EventSource | null = null;
     let lost = false;
+    let first = true;
     const turn = () => {
       if (document.hidden) {
         stream?.close();
@@ -66,13 +67,15 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
       } else if (!stream) {
         stream = new EventSource(events);
         stream.onmessage = ({ data }) => {
-          if (Number(data) < Date.parse(readAt.current ?? "")) return; // this page knows of it
-          setChanges((n) => n + 1);
+          const known = first && Number(data) < Date.parse(readAt.current ?? "");
+          first = false;
+          if (!known) setChanges((n) => n + 1);
         };
         stream.onerror = () => { lost = true; };
         stream.onopen = () => {
           if (lost) setChanges((n) => n + 1);
           lost = false;
+          first = true;
         };
       }
     };

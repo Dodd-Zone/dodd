@@ -12,8 +12,8 @@ interface Heard {
   folder: string;
   /** When the last change was heard; at first the newest time among the files. */
   last: number;
-  /** That newest time is known. */
-  ready: Promise<void>;
+  /** That newest time is known. Looked up for the first one who asks. */
+  ready?: Promise<void>;
   tell: Set<() => void>;
 }
 
@@ -25,6 +25,12 @@ const CLOCK_LAG_MS = 20;
 // The routes are bundles of their own, so the watchers hang on globalThis.
 const KEY = Symbol.for("dodd.heard-changes");
 const all = ((globalThis as Record<symbol, unknown>)[KEY] ??= new Map()) as Map<string, Heard>;
+
+/** When a file or a folder changed last, not earlier than it did; 0 for none. A folder's moves when something in it comes or goes. */
+export function timeOf(file: string): number {
+  const st = fs.statSync(file, { throwIfNoEntry: false });
+  return !st ? 0 : CLOCK_LAG_MS + (process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs));
+}
 
 /** The newest time of a folder, the folders in it (something came or went) and the files that count. It gives way: a workspace can hold thousands. */
 async function newest(dir: string, files: RegExp, root = dir): Promise<number> {
@@ -49,8 +55,7 @@ function start(dir: string, files: RegExp, tell: Set<() => void>): Heard {
     if (!onlyRead(type, file && path.join(dir, file))) heard.last = Date.now();
     for (const one of tell) one();
   });
-  const heard: Heard = { watcher, folder, last: 0, tell, ready: Promise.resolve() };
-  heard.ready = newest(dir, files).then((at) => { heard.last = Math.max(heard.last, Math.min(at + CLOCK_LAG_MS, Date.now())); });
+  const heard: Heard = { watcher, folder, last: 0, tell };
   return heard;
 }
 
@@ -72,14 +77,16 @@ export function hearChanges(dir: string, files: RegExp, tell: () => void): { las
     all.delete(key);
     heard = start(dir, files, heard?.tell ?? new Set());
     all.set(key, heard);
+    for (const one of heard.tell) one(); // what the watcher before had not told yet is lost with it
   }
   const { tell: listeners } = heard;
   listeners.add(tell);
   return {
     last: async () => {
       const now = all.get(key);
-      await now?.ready;
-      return now?.watcher.complete() ? now.last : Date.now();
+      if (!now) return Date.now();
+      await (now.ready ??= newest(dir, files).then((at) => { now.last = Math.max(now.last, Math.min(at + CLOCK_LAG_MS, Date.now())); }));
+      return now.watcher.complete() ? now.last : Date.now();
     },
     close: () => void listeners.delete(tell),
   };

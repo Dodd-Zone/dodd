@@ -13,7 +13,10 @@ import { folderEvents } from "../lib/folder-events";
 import { closeHeardChanges } from "../lib/heard-changes";
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-heard-")));
+/** Also after a test that failed: the clock of an open stream keeps this process alive. */
+const streams = new Set<AbortController>();
 after(() => {
+  for (const stream of streams) stream.abort();
   closeHeardChanges();
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
@@ -27,9 +30,10 @@ function folder(name: string) {
 }
 
 /** A page's stream. `began`: the time it begins with. */
-async function open(dir: string) {
+async function open(dir: string, file?: string) {
   const stop = new AbortController();
-  const reader = folderEvents(new Request("http://localhost/api/x/events", { signal: stop.signal }), [dir]).body!.getReader();
+  streams.add(stop);
+  const reader = folderEvents(new Request("http://localhost/api/x/events", { signal: stop.signal }), [dir], { file }).body!.getReader();
   const next = async () => /^data: (\d+)$/m.exec(new TextDecoder().decode((await reader.read()).value))?.[1];
   return { began: Number(await next()), next, close: () => stop.abort() };
 }
@@ -66,9 +70,29 @@ for (const [what, change, counts] of CHANGES) {
     await pause(300); // macOS tells of the files above a little later
     const read = Date.now();
     change(dir);
-    await pause(300);
-    const now = await open(dir);
-    assert.equal(now.began >= read, counts);
+    // A busy Mac tells later: a page that opens then is told by its stream. Here the next stream is asked.
+    let began = 0;
+    for (const end = Date.now() + (counts ? 10_000 : 300); began < read && Date.now() < end; await pause(50)) {
+      const now = await open(dir);
+      began = now.began;
+      now.close();
+    }
+    assert.equal(began >= read, counts);
+  });
+}
+
+for (const [what, change] of [
+  ["deleted", (file) => fs.rmSync(file)],
+  ["replaced by an older one", (file) => { fs.writeFileSync(`${file}.old`, "z"); fs.utimesSync(`${file}.old`, 1e9, 1e9); fs.renameSync(`${file}.old`, file); }],
+] as [string, (file: string) => void][]) {
+  test(`between the reading of a page and its stream: the one file outside the folders ${what}`, async () => {
+    const dir = folder(`file ${what}`), file = path.join(folder(`beside ${what}`), "report.html");
+    fs.writeFileSync(file, "x");
+    await pause(60);
+    const read = Date.now();
+    change(file);
+    const now = await open(dir, file);
+    assert.ok(now.began >= read);
     now.close();
   });
 }
@@ -76,6 +100,8 @@ for (const [what, change, counts] of CHANGES) {
 test("streams share a watcher, and each hears for as long as it is open", async () => {
   const dir = folder("shared");
   const [one, two] = [await open(dir), await open(dir)];
+  const watched = (globalThis as Record<symbol, unknown>)[Symbol.for("dodd.heard-changes")] as Map<string, unknown>;
+  assert.equal([...watched.keys()].filter((key) => key.endsWith(dir)).length, 1);
   one.close();
   await pause(300);
   let heard = two.next();

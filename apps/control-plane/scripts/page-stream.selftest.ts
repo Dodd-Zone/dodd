@@ -107,7 +107,12 @@ test("a change after the page was read and before its stream was open is not mis
   await it.connect();
   await it.say("2026-12-01T09:59:59.999Z");
   assert.equal(it.reads(), 0, "the page knows of it");
-  await it.say("2026-12-01T10:00:00.300Z");
-  assert.equal(it.reads(), 1, "the page is older");
+  await it.say("2026-12-01T09:59:59.999Z");
+  assert.equal(it.reads(), 1, "a later message is a change, whatever the clocks say");
   await it.leave();
+  const old = await tab();
+  await old.connect();
+  await old.say("2026-12-01T10:00:00.300Z");
+  assert.equal(old.reads(), 1, "the page is older");
+  await old.leave();
 });
