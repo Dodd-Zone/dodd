@@ -6,11 +6,14 @@ import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData 
 
 /** From this length on a command is checked against the clock. A shorter one is checked faster than a worker starts. */
 const LONG = 4000;
+/** And from so many changes of the folder on: each file that follows is looked up in every folder it can be in. */
+const MOVES = 5;
+const MOVE_RE = /\b(?:cd|pushd|chdir|sl|set-location|push-location)\b/gi;
 /** Under the time limit of the hook in each program (10 s and more), with room for the start and for a question to GitHub that is still open. */
 const ANSWER_MS = 5500;
 
 /** Is this the text of a command that is checked against the clock? */
-export const needsClock = (command) => typeof command === "string" && command.length > LONG;
+export const needsClock = (command) => typeof command === "string" && (command.length > LONG || (command.match(MOVE_RE)?.length ?? 0) >= MOVES);
 
 /**
  * What the function `name` of the module `url` answers to `args`, worked out in a worker thread: { value }, { late: true }
