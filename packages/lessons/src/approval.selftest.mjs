@@ -121,7 +121,7 @@ try {
     check("approving one by one needs the first approval (nothing written)", throws(() => approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }), "no-baseline") && !fs.existsSync(activationsFile(ws)));
     let advice = "";
     try { approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }); } catch (e) { advice = e.message; }
-    check("...and says where the first approval is, not a migration that makes none", /"Approve current set"/.test(advice) && !/migrat/.test(advice), advice);
+    check("...and says where the first approval is, not a migration that makes none", /on Review \("Approve current set"\)/.test(advice) && !/migrat/.test(advice), advice);
   }
 
   // ---- 1. after the baseline, a new lesson folder is pending and not injected

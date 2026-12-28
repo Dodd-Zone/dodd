@@ -108,7 +108,7 @@ function create(file, record) {
  *   { ok: true, record, previous }    taken; previous is the record taken over, or null
  *   { ok: false, holder, why }        held by someone else
  */
-export function takeLock(file, record, { isStale = () => false, now = () => Date.now() } = {}) {
+export function takeLock(file, record, { isStale = () => false, now = () => timeBeside(file) } = {}) {
   const judge = (holder) => {
     const fresh = holder.unreadable && Math.abs(now() - holder.mtimeMs) < UNREADABLE_GRACE_MS;
     const verdict = fresh ? false : isStale(holder);
@@ -138,12 +138,14 @@ export function takeLock(file, record, { isStale = () => false, now = () => Date
       }
       if (!same(again, holder)) continue; // it changed meanwhile: judge it again
       const tomb = tombstonePath(file);
-      fs.mkdirSync(path.dirname(tomb), { recursive: true });
       try {
+        fs.mkdirSync(path.dirname(tomb), { recursive: true });
         retrying(() => fs.renameSync(file, tomb));
       } catch (e) {
         if (e?.code === 'ENOENT') continue;
-        throw e;
+        if (e?.code !== 'EACCES' && e?.code !== 'EPERM') throw e;
+        // old/ can belong to another user (a container's root): the lock goes without a trace, or it would block for good.
+        retrying(() => fs.rmSync(file, { force: true }));
       }
       if (create(file, record)) return { ok: true, record, previous: holder };
     } finally {

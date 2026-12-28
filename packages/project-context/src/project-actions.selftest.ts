@@ -249,6 +249,8 @@ try {
     refused();
     // A process number that runs here can be another program's by now, and a container that starts again gives its program the same one.
     for (const pid of [process.ppid, process.pid]) { left({ pid, at: place() }, 120); saves(`Number ${pid === process.pid ? "of its own" : "used again"}.`); }
+    left(there, 70);
+    saves("Seventy seconds are enough.");
     // The clock was set back since: a lock, one without a text and a takeover guard that are dated ahead don't block for good.
     left(there, -10_800);
     saves("Dated ahead.");
@@ -302,6 +304,10 @@ try {
     const fstat = fs.fstatSync, was = fs.readFileSync(saved, "utf8");
     if (process.platform !== "win32") fs.fstatSync = ((fd: number) => { fs.writeFileSync(`${saved}.new`, was); fs.renameSync(`${saved}.new`, saved); return fstat(fd); }) as typeof fstat;
     try { assert.equal(readProjectFile(path.join(contentDir, "projects/atlas"), "_local/app/notes.json", 1000).bytes.toString("utf8"), was); } finally { fs.fstatSync = fstat; }
+    // One with a second name (a hard link) can be a file of another place: it isn't read.
+    fs.linkSync(saved, `${saved}.twin`);
+    assert.throws(() => readProjectFile(path.join(contentDir, "projects/atlas"), "_local/app/notes.json", 1000), (e: unknown) => (e as { code?: string }).code === "invalid");
+    fs.rmSync(`${saved}.twin`);
     // A paused save that still gets its rename in, right before its unfinished file would go: the next one sees that revision.
     const seen = createHash("sha256").update(fs.readFileSync(saved)).digest("hex"), unfinished = `${saved}.1.1.tmp`, remove = fs.rmSync;
     fs.writeFileSync(unfinished, '{"text":"Just in time."}\n');
@@ -309,6 +315,10 @@ try {
     syncBuiltinESMExports();
     try { assert.throws(() => save.invoke({ name: "notes", value: { text: "Too early." }, ifRevision: seen }), code("stale")); } finally { fs.rmSync = remove; syncBuiltinESMExports(); }
     assert.equal(JSON.parse(fs.readFileSync(saved, "utf8")).text, "Just in time.");
+    // The folder for old locks can belong to another user (a container's root): a lock that was left is taken over all the same.
+    left(there, 120);
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (String(from) === lock) throw Object.assign(new Error("no"), { code: "EACCES" }); return rename(from, to); }) as typeof rename;
+    try { saves("Old folder of another user."); } finally { fs.renameSync = rename; }
     // Nothing stays behind: no lock, no unfinished file, no file for each save.
     assert.deepEqual([fs.readdirSync(path.dirname(saved)), fs.readdirSync(path.dirname(lock)).filter((n) => n !== "old")], [["notes.json"], []]);
     const olds = () => { try { return fs.readdirSync(path.join(path.dirname(lock), "old")).length; } catch { return 0; } }, count = olds();
