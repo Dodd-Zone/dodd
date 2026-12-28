@@ -84,7 +84,7 @@ try {
     const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(core, rel)), { recursive: true }); fs.writeFileSync(path.join(core, rel), text); };
     const native = "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
     const source = fileURLToPath(new URL("../..", import.meta.url));
-    for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", "packages/core-lib/src/mcp-bridge-env.mjs"]) put(rel, fs.readFileSync(path.join(source, rel)));
+    for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", ...["child-process", "child-needs", "module-roots"].map((f) => `packages/core-lib/src/${f}.mjs`)]) put(rel, fs.readFileSync(path.join(source, rel)));
     put("packages/run-state/package.json", "{}");
     put("node_modules/better-sqlite3/package.json", '{"main":"index.js"}');
     put("node_modules/better-sqlite3/index.js", 'if (require("fs").readFileSync(__dirname + "/build/Release/better_sqlite3.node", "utf8") !== "new") throw new Error("ABI"); module.exports = class { close() {} };');
