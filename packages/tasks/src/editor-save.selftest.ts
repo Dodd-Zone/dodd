@@ -203,6 +203,16 @@ test("a note that is emptied while its task is written is not archived empty", (
   assert.match(read(again.archivedAs), /Call Ann\.\nNew text\./);
 });
 
+test("a note that stays empty after its task was written makes no second task", () => {
+  put("inbox/h.md", NOTE.replace("---\n", "---\ncaptured: 2026-12-01T10:00:00.000Z\n"));
+  const inputs = [{ fields: { title: "Call Ben" } }];
+  const first = whileSaving(() => fs.writeFileSync(at("inbox/h.md"), ""), () => triageNote(store, contentDir, "inbox/h.md", inputs));
+  assert.match(first.warning!, /no second task is made/);
+  const again = triageNote(store, contentDir, "inbox/h.md", inputs);
+  assert.deepEqual(again.tasks.map((t) => t.id), first.tasks.map((t) => t.id));
+  assert.equal(again.warning, undefined);
+});
+
 test("a task that moves to a project takes one number, however often it is written", () => {
   store.addProject({ key: "ATLAS", name: "Atlas" });
   const moved = store.create({ title: "Moves" }, "x\n");

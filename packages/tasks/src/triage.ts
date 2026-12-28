@@ -101,8 +101,10 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
   });
   // Before the first task: a note that is not UTF-8 can't leave the Inbox, and saved as UTF-8 it can count as another one.
   const raw = inputs.length ? readToWrite(join(contentDir, ...noteId.split("/")), `content/${noteId}`) : undefined;
-  const note = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
   const unfinished = readUnfinished(contentDir);
+  const own = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
+  // Emptied since its tasks were made, a note has lost its capture time, too: it is known by its name then.
+  const note = raw === undefined || raw.trim() || own in unfinished ? own : Object.keys(unfinished).filter((k) => k.startsWith(`${noteId}@`)).at(-1) ?? own;
   const made = inputs.length ? (unfinished[note] ?? []).flatMap((id) => store.get(id) ?? []) : [];
   const missing = made.length >= inputs.length ? [] : prepared.filter(({ fields }) => !made.some((t) => t.title === String(fields.title).trim()));
   const tasks = [...made];

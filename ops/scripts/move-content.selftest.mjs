@@ -2,6 +2,7 @@
 // Self-test for move-content.mjs and lib/content-move.mjs. Temp workspaces only.
 //
 //   node ops/scripts/move-content.selftest.mjs
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,6 +100,29 @@ try {
     put(pointing, `Café: ${from}/README.md\n`);
     const moved = script(args);
     check('saved as UTF-8 it follows the move; one that only moves keeps every byte', moved.status === 0 && read(pointing) === 'Café: projects/tasks/README.md\n' && fs.readFileSync(path.join(ws, 'content', 'projects', 'tasks', 'old.md')).equals(inside), moved.out);
+  }
+
+  // ---- also where the path or the key is found only in the file's own encoding
+  {
+    const ws = workspace('not-utf8-hidden');
+    const from = 'missions/caf\u00e9';
+    const at = (rel) => path.join(ws, 'content', ...rel.split('/'));
+    put(at(`${from}/README.md`), '# Caf\u00e9\n\n- [ ] Call Ann\n');
+    const key = crypto.createHash('sha1').update(`${from}/README.md\nCall Ann`).digest('hex').slice(0, 12);
+    const wide = (s) => Buffer.from(`\uFEFF${s}`, 'utf16le');
+    const hidden = {
+      'vault/accent.md': Buffer.from(`[m](../${from}/README.md)\n`, 'latin1'),
+      'vault/wide.md': wide(`[m](../${from}/README.md)\n`),
+      'vault/wide-be.md': wide(`[m](../${from}/README.md)\n`).swap16(),
+      'tasks/T-9001-latin.md': Buffer.from(`---\nid: T-9001\ntitle: \u00fc\nsource: next-step:${key}\n---\n`, 'latin1'),
+      'tasks/T-9002-wide.md': wide(`---\nid: T-9002\ntitle: \u00fc\nsource: next-step:${key}\n---\n`),
+    };
+    for (const [rel, bytes] of Object.entries(hidden)) put(at(rel), bytes);
+    put(at('vault/quiet.md'), wide('The caf\u00e9, no link\n'));
+    const before = snapshot(ws);
+    const { status, out } = script(['--ws', ws, '--move', `${from}=projects/cafe`, '--apply', '--allow-running']);
+    const named = [...out.matchAll(/content\/(\S+) isn't saved as UTF-8/g)].map((m) => m[1]).sort();
+    check('a link or step key that shows only in UTF-16 or with an accent stops the move, too, each file named once', status !== 0 && JSON.stringify(named) === JSON.stringify(Object.keys(hidden).sort()) && !differences(before, snapshot(ws)).length, out);
   }
 
   // ---- what a move must not change, and what it keeps as it was written

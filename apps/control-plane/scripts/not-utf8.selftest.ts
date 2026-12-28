@@ -6,6 +6,7 @@
 //   node --conditions=react-server --import tsx scripts/not-utf8.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -174,6 +175,42 @@ test("the first new comment stays readable when an older UTF-16 file without a l
   assert.ok(joined.subarray(0, older.length).equals(older));
   put("content/tasks/comments/T-0001.jsonl", joined);
   assert.deepEqual(listComments(content, "T-0001").map((c) => c.text), ["Zürich"]);
+});
+
+test("the last older comment stays readable when a newer UTF-16 file is joined to a file without a line end", async () => {
+  clean();
+  const { listComments } = await import("@dodd/tasks");
+  const { taskStore } = await import("../lib/data/tasks");
+  put("content/tasks/T-0001-order.md", TASK);
+  put("content/.trash/tasks/comments/T-0001.jsonl", comment("C-1", "The café").trimEnd());
+  put("content/tasks/comments/T-0001.jsonl", ENCODINGS["UTF-16"](comment("C-2", "Zürich")));
+  taskStore().trash("T-0001");
+  taskStore().restore("T-0001");
+  assert.deepEqual(listComments(content, "T-0001").map((c) => c.text), ["The café"]);
+});
+
+test("comments in UTF-16 are joined once, also when the first try was refused after it wrote them", async () => {
+  clean();
+  const { taskStore } = await import("../lib/data/tasks");
+  put("content/tasks/T-0001-order.md", TASK);
+  const [older, newer] = [comment("C-1", "The café"), comment("C-2", "Zürich")].map(ENCODINGS["UTF-16"]);
+  const there = at("content/.trash/tasks/comments/T-0001.jsonl");
+  put("content/.trash/tasks/comments/T-0001.jsonl", older);
+  put("content/tasks/comments/T-0001.jsonl", newer);
+  const real = fs.rmSync;
+  fs.rmSync = (file, options) => {
+    if (file === there) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+    real(file, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => taskStore().trash("T-0001"), /EBUSY/);
+  } finally {
+    fs.rmSync = real;
+    syncBuiltinESMExports();
+  }
+  taskStore().trash("T-0001");
+  assert.ok(fs.readFileSync(there).equals(Buffer.concat([older, newer])));
 });
 
 test("a note that isn't UTF-8 can still be deleted: it is only moved, with every byte", async () => {

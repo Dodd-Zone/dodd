@@ -9,4 +9,5 @@ summary: "Task comments and moved content keep their letters too when a file isn
 - `move-content.mjs` names a file that it would have to rewrite and that isn't saved as UTF-8, and moves nothing until it is.
 - A note that isn't saved as UTF-8 is refused before a task is made from it. Before, the task was made, the note stayed in the Inbox,
   and with a note in UTF-16, another try after saving it as UTF-8 could make the task a second time.
-- A note that an editor has just emptied while its task is written stays in the Inbox. Before, it was archived without its text.
+- A note that an editor has just emptied while its task is written stays in the Inbox. Before, it was archived without its text. Processed again,
+  it makes no second task, also when it is still empty.

@@ -726,7 +726,11 @@ export function openTaskStore(opts: TaskStoreOptions) {
         const lines = both.flatMap((text) => text.split("\n").filter(Boolean));
         // UTF-16 has a zero byte beside each line end: taken apart and put together it would be broken.
         const [older, newer] = both as [string, string];
-        const whole = `${older}${older.endsWith("\n") || newer.includes("\0") ? "" : "\n"}${newer}`;
+        // One byte more between two UTF-16 parts would shift the second. Everywhere else a last line without an end gets one.
+        const wide = (two: string) => two.includes("\0") || two === "\xff\xfe" || two === "\xfe\xff";
+        const gap = older.endsWith("\n") || (wide(older.slice(-2)) && wide(newer.slice(0, 2))) ? "" : "\n";
+        // A try that was refused after this write has put the older ones in front already.
+        const whole = newer.startsWith(older) ? newer : `${older}${gap}${newer}`;
         writeFileAtomic(comments, whole.includes("\0") ? whole : `${[...new Set(lines)].join("\n")}\n`, "latin1");
         rmSync(there);
       }
