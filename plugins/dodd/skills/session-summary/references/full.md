@@ -2,7 +2,7 @@
 
 Read this only when the user asks for a full or detailed log, or before a `dodd:improve` review. The default log is the lean `summary.md` (schema 3) in `../SKILL.md`. A full log adds two files beside `summary.md`. When `interaction-log.md` exists it is the folder's log, so the full log's `summary.md` carries **no** YAML block (the friction list lives here only and is never counted twice).
 
-Write both files with `session_log_write` (`kind: "learnings"` and `kind: "interaction-log"`) when the tool is available.
+Write both files with `session_log_write` (`kind: "learnings"` and `kind: "interaction-log"`) when the tool is available, else with `dodd log write --kind learnings` and `--kind interaction-log` (`../SKILL.md`, step 3).
 
 ## 1. Write `learnings.md`
 

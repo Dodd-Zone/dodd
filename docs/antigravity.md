@@ -38,7 +38,7 @@ node <core>/ops/scripts/agy-sync.mjs --ws <workspace> --check     # exit 0 all r
 | Stop | The checks of changed worktrees (Worktrees pack), session facts, and after 20 tool calls without a log the reminder to log; no reminder for a delegated T3 Code thread |
 
 **Antigravity has no compaction event and gives no summary.** The checkpoint holds files, tasks, PRs and the branch only: save decisions yourself in a long session
-with `session_log_write` (`kind: "checkpoint"`). `DODD_CHECKPOINT=0` turns facts and checkpoint off.
+with `session_log_write` (`kind: "checkpoint"`), or without the tools with `dodd log write --kind checkpoint --session <id> --file <file>`. `DODD_CHECKPOINT=0` turns facts and checkpoint off.
 
 **Sessions:** the Sessions page does not list Antigravity's; the Feed shows when one started. `apps/control-plane/scripts/agy-sessions.cjs` reads the transcripts in
 `<home>/antigravity/brain/`.

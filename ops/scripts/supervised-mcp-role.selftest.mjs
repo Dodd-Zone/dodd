@@ -105,7 +105,7 @@ try {
   check("mcpPortProblem: none for a good, an empty or no value, one bound to another dashboard, or with the server off",
     [why("40000"), why(" 40000 "), why(""), why("  "), why(undefined), why("abc", 48000, { DODD_MCP_PORT_FOR: "38472" }), why("abc", 48000, { DODD_MCP_HTTP: "0" }), why(undefined, 38473)].every((x) => x === null));
   check("mcpPortProblem: the same after dodd start has bound it", ["abc", "80", "38474", "48000", "40000"].every((v) => mcpPortProblem(mcpEnvironmentFor({ DODD_MCP_PORT: v }, 48000), 48000) === why(v)));
-  check("each code has one sentence with what to do", ["invalid-port", "dashboard-port", "reserved-port", "port-in-use", "other-workspace"].every((c) => /^The MCP server does not run, .*; .*DODD_MCP_PORT|^The MCP server does not run, .*unset it/.test(mcpPortSentence(c, 40000)) && !/undefined|null/.test(mcpPortSentence(c))));
+  check("each code has one sentence with what to do", ["invalid-port", "dashboard-port", "reserved-port", "port-in-use", "other-workspace"].every((c) => /dodd log write/.test(mcpPortSentence(c)) && /^The MCP server does not run, .*; .*DODD_MCP_PORT|^The MCP server does not run, .*unset it/.test(mcpPortSentence(c, 40000)) && !/undefined|null/.test(mcpPortSentence(c))));
   const healthOf = async (env) => (await collectHealth({ workspace: ws, dashboardDir: ws, version: "1.0.0", embedded: null, mcpPort: 1, env: { DODD_DASHBOARD_PORT: "48000", ...env } })).roles.mcp;
   const told = await healthOf(mcpEnvironmentFor({ DODD_MCP_PORT: "abc" }, 48000));
   check("health carries the code beside the reason it had, never the value", told.portProblem === "invalid-port" && told.state === "down" && told.reason === "no-answer" && !JSON.stringify(told).includes("abc"), JSON.stringify(told));

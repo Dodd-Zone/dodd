@@ -319,6 +319,28 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date, notes:
   return ok({ ...result, replaced: since !== null, version: versionOf(text) });
 }
 
+/** What session_log_write takes. `dodd log write` checks its options against the same. */
+export const SESSION_LOG_INPUT = {
+  session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
+  kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
+  content: z.string().describe("The whole file, frontmatter included."),
+  home: z.string().optional().describe("missions/<mission>, when the session has no folder yet. Refused when the session already has a folder in another mission."),
+  slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
+  task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),
+  dry_run: z.boolean().optional().describe("Say where it would write and what the checks found, and write nothing."),
+  if_version: z.string().optional().describe("To replace a log: the `version` from your last save, or from the refusal after you have read the file."),
+};
+
+/** The tool's answer: writeSessionLog, and whatever goes wrong there as a refusal. `dodd log write` calls it, too. */
+export function sessionLogWrite(workspaceRoot: string, args: SessionLogArgs): CallToolResult {
+  try {
+    return writeSessionLog(workspaceRoot, args);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+}
+
 export function registerSessionLogTools(server: McpServer, workspaceRoot: string, contentDir: string): void {
   server.registerTool(
     "session_find",
@@ -369,24 +391,8 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
         "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
         "Nothing is committed: run commit-content.mjs on the returned folder.",
-      inputSchema: {
-        session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
-        kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
-        content: z.string().describe("The whole file, frontmatter included."),
-        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet. Refused when the session already has a folder in another mission."),
-        slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
-        task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),
-        dry_run: z.boolean().optional().describe("Say where it would write and what the checks found, and write nothing."),
-        if_version: z.string().optional().describe("To replace a log: the `version` from your last save, or from the refusal after you have read the file."),
-      },
+      inputSchema: SESSION_LOG_INPUT,
     },
-    async (a) => {
-      try {
-        return writeSessionLog(workspaceRoot, a as SessionLogArgs);
-      } catch (e) {
-        return fail(e instanceof Error ? e.message : String(e));
-      }
-    },
+    async (a) => sessionLogWrite(workspaceRoot, a),
   );
 }

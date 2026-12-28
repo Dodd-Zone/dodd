@@ -31,6 +31,12 @@ export const COMMANDS = {
   stop: { about: "Stop this workspace's dashboard", equals: true, adapter: true, options: PORT },
   open: { about: 'Open the dashboard in the browser', equals: true, adapter: true, options: { ...PORT, '--path <page>': 'a page of it, such as /review/lessons' } },
   logs: { about: "Show the dashboard's log", options: { '-f, --follow': 'go on with new lines', '--lines <n>': 'how many', '--component <name>': 'only one part' } },
+  log: { about: 'Save a session log without the MCP server, by the rules of its tool session_log_write', usage: 'write --file <summary.md>', words: 1, hints: { '--dry-run': 'It writes, or says why not.' }, options: {
+    '--file <file>': 'the text to save, UTF-8, header included; it may lie anywhere', '--task <id or key>': "the task the session worked on; its links pick the mission",
+    '--if-version <version>': 'replace the log that is there: the version you have read, from your last save or from the refusal',
+    '--kind <kind>': "summary, handoff, learnings, interaction-log or checkpoint (default: by the file's name, else summary)",
+    '--session <id>': "the session (default: CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID, else the one the text's header names)",
+    '--home <missions/name>': 'the mission, when the session has no folder yet', '--slug <words>': "2-4 words for a new folder's name", '--date <YYYY-MM-DD>': "for a new folder's name (default today)" } },
   status: { about: 'Say whether the dashboard runs, and where', equals: true, options: { ...PORT, '--json': 'as JSON' } },
   update: { about: 'Update Dodd and its packs, and start the dashboard again', equals: true, hints: { '--dry-run': 'Did you mean --check?' }, options: { ...PORT,
     '--check': 'show what would change and what blocks it, as JSON; change nothing', '--only <pack>': 'that pack alone', '--from <folder>': 'offline: a folder with downloaded release files',

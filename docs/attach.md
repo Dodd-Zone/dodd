@@ -17,7 +17,7 @@ Run the line for each agent you use, once, and start a new session. In Codex, ty
 | --- | --- | --- | --- |
 | MCP tools: tasks, notes, projects, session logs | after the sync | after the sync | after the sync |
 | Hooks: lessons, checks, checkpoints | with attach | after the sync, once you trust them | after the sync |
-| Dodd's skills, such as `dodd:handoff` and `dodd:session-summary` | with attach | no; ask for a handoff, and the agent writes it with `session_log_write` | after the sync |
+| Dodd's skills, such as `dodd:handoff` and `dodd:session-summary` | with attach | no; ask for a handoff, and the agent writes it with `session_log_write` (or `dodd log write`) | after the sync |
 | The workspace's own skills | with attach, once approved; in `~/.claude` also add `--skill-links on` | with attach, once approved; in `~/.codex` also add `--skill-links on` | no |
 
 Connecting an agent in setup runs the plain sync. The `dodd` command works in every folder without one, after `npm install -g @dodd-zone/dodd`.

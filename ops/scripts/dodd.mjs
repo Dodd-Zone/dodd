@@ -164,7 +164,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'status'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'log', 'status'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -385,6 +385,10 @@ export async function main(input) {
       if (e.launcher && (options.plan || options.args.includes('--json'))) report.reason = launcherSentence(e.launcher);
       else launcher = e.launcher;
     }
+  }
+  if (!planned && action === 'log' && report.code === 'workspace-required') {
+    console.error('dodd: there is no Dodd workspace here. Name its folder with --ws <folder>, or set DODD_HOME. Nothing was written.');
+    return 2;
   }
   // A known option with a wrong value, or two that don't go together.
   if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) {

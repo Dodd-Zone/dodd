@@ -54,7 +54,7 @@ Each handler runs `node <core>/plugins/dodd/hooks/codex-hook.mjs <mode> --ws <wo
 - **They fail open:** the adapter always ends with 0, and an event that runs out of time lets the call through.
 - **Trust** holds for one definition at one place in the file. A new core path or workspace asks again; an update of the core at the same path does not. `codex-sync` never trusts for you.
 - **Its own file, not the plugin:** `plugins/dodd/hooks/hooks.json` is Claude Code's. Codex refuses it (`unknown field modules`); that message is harmless.
-- **The checkpoint is often facts only,** because Codex encrypts its own summary. In a long session, save decisions yourself before `/compact` with `session_log_write` (`kind: "checkpoint"`).
+- **The checkpoint is often facts only,** because Codex encrypts its own summary. In a long session, save decisions yourself before `/compact` with `session_log_write` (`kind: "checkpoint"`), or without the tools with `dodd log write --kind checkpoint --file <file>`.
 - **Switches:** `DODD_CHECKPOINT=0`, `DODD_LESSONS=0`, `DODD_LESSONS_TOOL=0`, `DODD_GIT_GUARD=0`, `DODD_OUTWARD_GUARD=0`, `DODD_VERIFY_ON_STOP=0`. What each turns off: [the table](lessons.md#the-hooks).
 
 ### Checking the real payloads

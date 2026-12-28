@@ -47,16 +47,17 @@ const TASK_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
 /**
  * What presence_set stores for `task`: a key becomes its task's id, because whoever
  * reads the record (where a session log goes) knows tasks by id only. Anything that is
- * not a key is kept as given. `error` when the key does not name exactly one task.
+ * not a key is kept as given. `error` when the key does not name exactly one task;
+ * `find` says there how to look one up. `dodd log write --task` reads a key the same way.
  */
-function presenceTask(store: Pick<TaskStore, "idOf" | "listFromDisk">, ref: string): { task: string } | { error: string } {
+export function presenceTask(store: Pick<TaskStore, "idOf" | "listFromDisk">, ref: string, find = "find the task with task_list and pass its key or id"): { task: string } | { error: string } {
   const key = ref.trim().toUpperCase();
   if (!TASK_KEY_RE.test(key)) return { task: ref };
   const id = store.idOf(key);
   const tasks = store.listFromDisk();
   if (id === key) {
     const broken = tasks.filter((t) => t.broken && !t.key).map((t) => `content/${t.path}`);
-    const hint = broken.length ? `repair ${broken.join(", ")}, which may carry it, or pass the task's id` : "find the task with task_list and pass its key or id";
+    const hint = broken.length ? `repair ${broken.join(", ")}, which may carry it, or pass the task's id` : find;
     return { error: `no task has the key ${key}: ${hint}; nothing was written` };
   }
   const ids = tasks.filter((t) => t.key === key).map((t) => t.id).sort();
