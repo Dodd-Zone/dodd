@@ -59,6 +59,8 @@ function lineHead(line) {
 
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 
+const COLOUR = /\x1b\[[0-9;?]{0,20}[A-Za-z]/g;
+
 const collapse = (line) => line
   .replace(/(?:[A-Za-z]:)?[\\/][^\s"'`]+/g, "<path>")
   .replace(/\b[0-9a-f]{7,}\b/gi, "<id>")
@@ -69,11 +71,17 @@ const collapse = (line) => line
 /** The first line, and the second one behind a heading. */
 function firstLine(text) {
   const lines = [];
-  for (const m of text.matchAll(/\S[^\n]*/g)) if (lines.push(lineHead(m[0]).trim()) === 2) break;
+  let coloured = false;
+  for (const m of text.matchAll(/\S[^\n]*/g)) {
+    const head = lineHead(m[0]).trim();
+    const line = head.replace(COLOUR, "").trim();
+    if (line && lines.push(line) === 2) break;
+    coloured ||= line !== head; // also a colour code alone on its line, before the heading or below it
+  }
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
-  // the line after such a heading says what failed.
-  const heading = /^exit code \d+$/i.test(lines[0] ?? "") || /:$/.test(lines[0] ?? "");
-  return collapse(mask(heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
+  // the line after such a heading says what failed. One in colours counts only as a single word, "Error:": below a sentence can stand a value.
+  const heading = /^exit code \d+$/i.test(lines[0] ?? "") || (coloured ? /^\S+:$/ : /:$/).test(lines[0] ?? "");
+  return collapse(mask(heading && lines[1] && !asksSecret(lines[0]) ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
 }
 
 /** The line at { start, end }, behind the exit code when the text begins with one. */
@@ -97,6 +105,8 @@ const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)?s?\b|pwd|\b(?:p
 // The title of a failed test in vitest and jest, and "all 12 checks pass": they end in such a word and ask for nothing. A title
 // counts only as a sentence of three words or more: "● login › Password" and "› Enter your password" can be a prompt.
 const ASKS_NOTHING = /^\s*(?:(?:FAIL\s{1,4}\S{1,200}\.[cm]?[jt]sx? > (?:[^\n]{1,200} > )?|● [^\n]{1,200} › )(?!(?:please|enter|type|paste|give|set|choose|repeat|confirm|your|the|new|old|current)\b)\w[\w'-]*(?: [\w'"`()-]+){2,}|(?:all )?\d{1,9}(?: tests?| checks?)? pass|(?:all )?(?:the )?(?:tests|checks) pass)$/i;
+/** Whether a heading names a secret, so that the line below it can be the value. A long path in it must not hide the name. */
+const asksSecret = (heading) => ASKS_SECRET.test(heading) || ASKS_SECRET.test(heading.replace(/[\\/][^\s"'`]+/g, "/:"));
 /** What can stand between "password:" and its value: a remark in brackets, a line under a heading, an opening bracket. */
 const BETWEEN = /(?:^|[\r\n])[ \t]*(?:\([^()\r\n]{0,60}\)|[-=_*~]{3,80}|[{[(])$/;
 /** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
@@ -106,7 +116,12 @@ function belowSecretName(text, start) {
   const above = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
   return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
 }
-const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+/**
+ * A first line of one word, such as "Error:": the message stands below it, and firstLine() takes both. A sentence that ends in a
+ * colon says itself what failed, and the line below it can be a value ("Error: Incorrect API key provided:"): it stays alone.
+ */
+const isHeading = (text, { start, end }) => start <= BEFORE_MAX && !/\S/.test(text.slice(0, start).replace(COLOUR, "")) && /^[^\p{L}\p{N}]{0,10}[\p{L}\p{N}_.]{1,80}\s{0,5}:\s*$/u.test(text.slice(start, Math.min(end, start + 200)).replace(COLOUR, ""));
+const nameOf = (text, line) => line && !isHeading(text, line) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
  * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with

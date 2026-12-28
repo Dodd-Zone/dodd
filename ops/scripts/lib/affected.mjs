@@ -3,7 +3,7 @@
 // web routes and the aliases come from the caller (lib/ci-tests.mjs). No dependency, no build step, no network.
 //
 // What counts as "uses" (each one only adds files, so a doubt makes a test run, never skip):
-//   - import, export from, require and import() of a relative file, of a workspace package (its "exports") or of an alias ("@/");
+//   - import, export from, require and import() of a relative file (one that is not beside the file: from its package's folder), of a workspace package (its "exports") or of an alias ("@/");
 //   - a string that names a tracked file, from the file's own folder, any folder above it, or the root: a script that is
 //     started, a fixture that is read. Neighbouring strings are also joined (path.join(ROOT, "a", "b.mjs"));
 //   - a string that names a folder, when the file lists folders (readdir, glob) or puts a name behind it in a template
@@ -140,7 +140,13 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
     const imports = new Set();
     const out = new Set();
     const m = mention(file);
-    for (const s of m.imports) { const f = fromImport(file, s); if (f) imports.add(f); }
+    const beside = packageOf(file);
+    for (const s of m.imports) {
+      // `node -e "import('./lib/a.ts')"` in a test: the program starts in the package's folder, not beside the test.
+      // Outside every package there is no such folder, and the text is mostly a sample (knowledge-guard.selftest.mjs).
+      const f = fromImport(file, s) ?? (beside && s.startsWith('./') ? code(join(beside, s)) : null);
+      if (f) imports.add(f);
+    }
     const above = [];
     for (let d = path.posix.dirname(file); ; d = path.posix.dirname(d)) { above.push(d === '.' ? '' : d); if (d === '.') break; }
     for (const w of [...m.words, ...(m.built ?? [])]) {

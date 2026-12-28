@@ -160,6 +160,31 @@ try {
   check("an error line below it does too", /Error: made up/.test(codex("one step\nError: made up")), codex("one step\nError: made up"));
 }
 
+names("a message below a first line that is only a heading", "Error:\nodd message", "Error: odd message");
+for (const heading of ["Error: Incorrect API key provided:", "Error: wrong pin:", "Error: this token was refused:", "Error: enter password (hidden):"]) {
+  for (const end of ["\n", "\r\n", "\n\n"]) names(`the line below ${JSON.stringify(heading + end)} can be the value, so it stays out`, `${heading}${end}harmless-value-one`, heading);
+}
+for (const heading of ["wrong pin:", "API key in use:", "enter password (hidden):"]) for (const below of ["harmless-value-one", "Error: harmless-value-one"]) {
+  const got = signature(`\x1b[31m${heading}\x1b[0m\n${below}`);
+  check(`name: a value below ${JSON.stringify(heading)} in colours stays out (${below.slice(0, 5)})`, got === heading, got);
+}
+for (const heading of ["Error: connection string:", "Error: license key:", `Error: the API key from /srv/${"folder/".repeat(20)}settings:`]) {
+  const got = signature(`${heading}\nharmless-value-one`);
+  check(`name: a sentence that ends in a colon stays alone: ${heading.slice(0, 30)}`, got.startsWith("Error: ") && !got.includes("harmless"), got);
+}
+names("the same in colours", "\x1b[31mError:\x1b[0m\r\n\x1b[31modd message\x1b[0m", "Error: odd message");
+for (const heading of ["Incorrect API key provided:", "Enter your pin:"]) {
+  for (const [how, text] of [["plain", heading], ["in colours", `\x1b[31m${heading}\x1b[0m`], ["with a colour code below", `${heading}\n\x1b[0m`]]) names(`no error word, ${how}: the line below ${JSON.stringify(heading)} stays out`, `${text}\nharmless-value-one`, heading);
+}
+names("a sentence in colours stays alone, whatever it asks for", "\x1b[31mConnection string:\x1b[0m\nharmless-value-one", "Connection string:");
+names("a sentence of other letters is no single word", "\u041a\u043b\u044e\u0447 Error:\nharmless-value-one", "\u041a\u043b\u044e\u0447 Error:");
+names("a sign before the single word", "\u2716 Error:\nodd message", "\u2716 Error: odd message");
+names("a colour code alone below a sentence", "Error in line:\n\x1b[0m\nharmless-value-one", "Error in line:");
+names("a colour code alone above a sentence", "\x1b[0m\nError in line:\nharmless-value-one", "Error in line:");
+names("a progress line keeps its text", "step 1\rstep 2 stopped\nmore", "step N step N stopped");
+for (const text of ["\x1b[31m\nConnection string:", "Connection string:\n\x1b[0m", "\x1b[31m\nConnection string:\n\x1b[0m"]) names(`a colour code alone on a line counts too: ${JSON.stringify(text)}`, `${text}\nharmless-value-one`, "Connection string:");
+names("a heading further down is taken as it is", "Exit code 1\nstart\nError:\nodd message", "Exit code N: Error:");
+
 // --- cost: this runs in a hook
 const SHAPES = { "short lines": "a b\n", "blank lines": "\n", "one line": "a error (b ", "words of errors": "no error\n", "an npm block": "npm error 404 x\n", "digits": "0 ", "colour codes": "\x1b[", "carriage returns": "abcd\r", "one long word": "a", "near misses": "Errorx cannot-fail 0 error x: (\n" };
 for (const [name, piece] of Object.entries(SHAPES)) {
