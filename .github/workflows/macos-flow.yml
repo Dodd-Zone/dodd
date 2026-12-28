@@ -138,6 +138,7 @@ jobs:
           if [ "$code" -ne 0 ]; then
             grep -q "no Dodd release for\|has no dodd-core-.*-darwin-x64" said.txt
             test ! -e "$HOME/dodd/dodd-core"
+            echo "::warning::setup refused this Intel Mac: the npm tool or the latest release has nothing for it"
             exit 0
           fi
           cd "$HOME/dodd/dodd"

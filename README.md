@@ -35,7 +35,8 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 ## Quick start
 
 You need **[Node.js](https://nodejs.org) 24 or newer**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
-and Macs with Apple silicon or Intel (tested on clean machines; [what that covers](docs/setup.md#platform-and-harness-support)).
+and Macs with Apple silicon (tested on clean machines; [what that covers](docs/setup.md#platform-and-harness-support)). A Mac with Intel needs a newer
+release: [Install](docs/setup.md#install).
 
 ```bash
 npx @dodd-zone/dodd@latest setup

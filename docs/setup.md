@@ -18,7 +18,8 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or macOS (Apple silicon; Intel with a release after 0.66.3).
+You need Node 24 or newer, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
+after 0.2.1. If setup says there is no Dodd release for `darwin-x64`, install [from source](#from-source).
 Install Git too: packs, their updates and project folders need it.
 
 ```bash

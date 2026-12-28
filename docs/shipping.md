@@ -247,7 +247,8 @@ Each release has the core ready to run for `win32-x64`, `linux-x64` and, when a 
 | `SHA256SUMS` | The sums of all files |
 | An attestation per file | Proof that this workflow built it from this tag; GitHub keeps it |
 
-`.github/workflows/release-artifacts.yml` builds, tests, attests and uploads them, 10 to 30 minutes after the release. If a runner failed, use **Re-run
+`.github/workflows/release-artifacts.yml` builds, tests, attests and uploads them, 10 to 30 minutes after the release, or later when a build waits
+for a Mac: the upload waits for all four. If a runner failed, use **Re-run
 failed jobs** within 7 days. If the scripts failed, release the next patch.
 
 Build and check one yourself, on the platform it is for:

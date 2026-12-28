@@ -19,7 +19,8 @@ name: release-artifacts
 # macOS are optional, because GitHub's macOS runners are often unavailable: when a build fails
 # or never gets a runner, the release ships without it, with a warning. Re-running that
 # build job, or all jobs, on that run later adds it: sums and publish run again, and
-# --clobber replaces SHA256SUMS. darwin-x64 (Intel) ends with GitHub's last Intel runner.
+# --clobber replaces SHA256SUMS. GitHub ends macos-15-intel in
+# 2027 (announced for August): take darwin-x64 out before, or each release waits for a runner.
 #
 # workflow_dispatch and pull_request: a dry run of the same jobs but `publish` (no
 # attestation, no upload; artifact names start with dryrun-). With `tag` empty (always,
@@ -160,7 +161,7 @@ jobs:
             optional: true
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.optional }}
-    timeout-minutes: 60
+    timeout-minutes: 30 # a build takes 2 to 7; the upload waits for all of them
     permissions:
       contents: read
     defaults:
