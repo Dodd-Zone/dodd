@@ -15,7 +15,7 @@ import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useRegularRead } from "@/components/page/use-regular-read";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
 import { counted, eachOnce, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
@@ -141,7 +141,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
 
   return (
     <>
-      <PageHeading
+      <PageTitle
         title="Overview"
         sub={good ? <OverviewUpdated asOf={good.asOf} {...clock} retrying={retrying("page")} onRetry={press("page")} watch={watch} /> : view ? "Not read yet" : "Loading…"}
       />

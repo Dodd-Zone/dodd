@@ -14,17 +14,10 @@ import { fileURLToPath } from 'node:url';
 import { GENERIC, TEXT_RULES, identityRulesFor, localIdentityRules, scanOutward, scanText, textRulesFor } from './lib/leak-rules.mjs';
 import { redactLocal } from '../../packages/core-lib/src/redact-local.mjs';
 import { APP_TOKEN, JWT_TOKEN, TOKENS, around, cuts, leftOf } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { KEY_SAMPLES, NO_KEYS } from '../../packages/core-lib/src/fixtures/key-samples.mjs';
+import { SECRET_RULES } from '../../packages/lessons/src/secrets.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const ME = { home: 'C:\\Users\\zqalice', user: 'zqalice', host: 'WS-ZQ7781' };
 const NONE = { tmp: '', home: '', host: '' };
@@ -73,6 +66,14 @@ const rules = (r) => r.map((h) => h.rule);
   check('token-github: an app token is found at every cut from ten characters after eyJ', cuts(APP_TOKEN, 10).every((t) => rules(scanText(`gave ${t}`, secret)).includes('token-github')));
   const names = ['a `ghs_` token', 'ghs_<app id>_<jwt>', 'ghs_12345_eyJ...', 'ghs_07_harmful.svg', 'ghs_09_environmental_hazard.svg', 'highs_52_week_rolling_average', 'df.highs_20_day.rolling.mean()', 'highs_52_week.min.js'];
   check('token rules: ordinary names and mentions of the format are not findings', scanText(names.join('\n'), secret).length === 0, scanText(names.join('\n'), secret));
+  for (const [rule, name, key] of KEY_SAMPLES) {
+    const hits = scanText(`the key is ${key} here`, secret);
+    check(`key rules: ${name} is one finding that shows its first four characters`, hits.length === 1 && hits[0].rule === rule && hits[0].shown === `${key.slice(0, 4)}…(${key.length} chars)`, hits);
+  }
+  check('key rules: texts that only look like keys are not findings', scanText(NO_KEYS.join('\n'), secret).length === 0, scanText(NO_KEYS.join('\n'), secret));
+  // One list: a kind of key that session logs are checked for is also looked for in what leaves.
+  const ids = (list) => list.map((r) => `${r.id} ${r.re}`);
+  check('key rules: the leak scan and the session logs have the same ones', JSON.stringify(SECRET_RULES.map((r) => r.id).filter((id) => !secret.some((r) => r.id === id))) === '["authorization","url-userinfo"]' && ids(secret).every((r) => ids(SECRET_RULES).includes(r)), SECRET_RULES.map((r) => r.id));
   // The contract with the readers of GENERIC that build their own RegExp.
   check('every secret rule keeps a global RegExp', secret.every((r) => r.re instanceof RegExp && r.re.flags.includes('g')));
   check('the patterns alone find each token in every place', texts.every(([, text, token]) => secret.some((r) => [...text.matchAll(new RegExp(r.re.source, r.re.flags))].some((m) => m[0] === token))));

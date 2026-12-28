@@ -4,7 +4,7 @@ import "server-only";
 // so that a job without an entry, or a count of 0, is never taken for "all is well".
 
 import {
-  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runningJobs, runOutcome, standsAt, unreadableDefinitions,
+  discoverJobDefinitions, effectiveJob, isJobEnabled, isListedJob, loadWorkspaceConfig, lockBusy, runningJobs, runOutcome, standsAt, unreadableDefinitions,
   type JobDefinition, type JobsService,
 } from "@dodd/jobs";
 import { runFailed } from "@dodd/tasks/counts";
@@ -70,6 +70,7 @@ export async function loadJobFacts(): Promise<JobFacts> {
 
   const running = new Map(runningJobs(svc).map((job) => [job.name, job]));
   for (const defined of found.jobs) {
+    if (!isListedJob(defined, settings)) continue;
     try {
       const one = factsOf(svc, defined, running.get(defined.name));
       facts.jobs[defined.name] = one;

@@ -18,6 +18,7 @@ import { fetchTags, repoState } from './lib/releases.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { freePort } from './lib/free-port.mjs';
+import { needsPackages } from './lib/pnpm.mjs';
 import { spawnSync } from 'node:child_process';
 import { packMoveSteps, packMoves } from './lib/pack-moves.mjs';
 import http from 'node:http';
@@ -90,6 +91,13 @@ try {
   fs.rmSync(ignored);
   const addPlan = planAdd({ coreRoot: core, dir: fy });
   check('add plans a clean checkout at its release tag', addPlan.ok && addPlan.version === '1.0.0' && addPlan.id === 'fy-two', JSON.stringify(addPlan));
+  // A git status that fails is not a clean checkout.
+  const index = path.join(fy, '.git', 'index');
+  const kept = fs.readFileSync(index);
+  fs.writeFileSync(index, 'not an index');
+  const unread = planAdd({ coreRoot: core, dir: fy });
+  check('add refuses a checkout whose git status fails, with the reason', !unread.ok && unread.code === 'tree-unknown' && /not known: git status failed \(.+\)/.test(unread.message), JSON.stringify(unread));
+  fs.writeFileSync(index, kept);
   // The second guard: a covered file edited after the plan (Git sees it, but the plan was made before).
   const covered = path.join(fy, 'modules', 'fx-alpha', 'jobs', 'alpha-digest', 'run.mjs');
   const original = fs.readFileSync(covered);
@@ -105,6 +113,22 @@ try {
   check('add refuses a pack already in the layout', planAdd({ coreRoot: core, dir: fy }).code === 'already-in-layout');
 
   // ---------- install (case C) ----------
+  // A pack for another system is refused before anything is installed; one that also names this system is planned.
+  const elsewhere = process.platform === 'win32' ? 'linux' : 'win32';
+  const forPlatforms = (version, list) => (src) => {
+    put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', 'id: fw-two').replace('version: 1.0.0', `version: ${version}\nplatforms: [${list.join(', ')}]`));
+    put(src, 'package.json', JSON.stringify({ name: 'fw-two', version, private: true }));
+  };
+  const fw = makeOrigin(TMP, 'dodd-pack-fw', FIXTURE, { edit: forPlatforms('1.0.0', [elsewhere]) });
+  fs.appendFileSync(gitconfig, `[url "${fwd(fw.bare)}"]\n\tinsteadOf = ${url('dodd-pack-fw')}\n`);
+  const planFw = () => planInstall({ ...opts, id: 'fw-two', url: url('dodd-pack-fw'), catalog: { packs: { 'fw-two': { source: 'dodd-zone', repo: 'dodd-pack-fw', modules: [] } } } });
+  const otherSystem = planFw();
+  check('install refuses a pack that does not run on this system, by name, and leaves no store',
+    otherSystem.code === 'platform-unsupported' && otherSystem.message === `the pack 'fw-two' runs only on ${elsewhere === 'win32' ? 'Windows' : 'Linux'}, not on this system; nothing was installed` && !fs.existsSync(path.join(V, 'dodd-pack-fw.git')), JSON.stringify(otherSystem));
+  release(fw.src, '1.1.0', forPlatforms('1.1.0', [elsewhere, process.platform]));
+  const thisSystem = planFw();
+  check('install plans a pack whose platforms name this system', thisSystem.ok && thisSystem.version === '1.1.0', JSON.stringify(thisSystem));
+  discardPlan(thisSystem);
   // An old non-Git copy with both modules, version 0.9.0.
   const fx = path.join(org, 'packages', 'dodd-pack-fx');
   fs.cpSync(FIXTURE, fx, { recursive: true });
@@ -179,7 +203,8 @@ try {
   // Case C: a real catalog id (its module names identify the old copy). Case B: a release checkout.
   const autoFixture = path.join(TMP, 'auto-fixture');
   put(autoFixture, 'dodd.pack.yaml', 'schema: dodd.pack/1\nid: workspace-automation\nversion: 1.0.0\npackApi: 1\nhost:\n  core: ">=0.50.0 <1.0.0"\ncontributions: []\n');
-  put(autoFixture, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '1.0.0', private: true }));
+  put(autoFixture, 'package.json', JSON.stringify({ name: 'dodd-pack-workspace-automation', version: '1.0.0', private: true, devDependencies: { esbuild: '0.28.1' } }));
+  put(autoFixture, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n"); // its author's tools only: the moves below run without pnpm
   put(autoFixture, 'modules/workspace-automation/dodd.module.yaml', 'name: workspace-automation\n');
   origins['dodd-pack-workspace-automation'] = makeOrigin(TMP, 'dodd-pack-workspace-automation', autoFixture);
   origins['dodd-pack-fz'] = makeOrigin(TMP, 'dodd-pack-fz', FIXTURE, { edit: (src) => put(src, 'dodd.pack.yaml', fs.readFileSync(path.join(FIXTURE, 'dodd.pack.yaml'), 'utf8').replace('id: fx-two', 'id: fz-two')) });
@@ -199,8 +224,14 @@ try {
     m1?.add.length === 1 && samePath(m1.add[0], fz) && m1.install.length === 1 && m1.install[0].id === 'workspace-automation' && samePath(m1.install[0].dir, oldAuto) && m1.unknown.length === 0, JSON.stringify(m1));
   const steps = packMoveSteps(m1);
   check('the steps add checkouts first, then install catalog packs', steps.map(([v]) => v).join() === 'add,install', JSON.stringify(steps));
+  // A pnpm that always fails stands first, so a call of it fails the move.
+  const noPnpm = path.join(TMP, 'no-pnpm');
+  put(noPnpm, 'pnpm.cmd', '@exit /b 1\r\n');
+  put(noPnpm, 'pnpm', '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(path.join(noPnpm, 'pnpm'), 0o755);
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: noPnpm + path.delimiter + process.env.PATH, APPDATA: noPnpm, npm_config_prefix: noPnpm };
   for (const [verb, arg] of steps) {
-    const code = spawnSync(process.execPath, [path.join(HERE, 'packs.mjs'), verb, arg, '--ws', ws2, '--core', core2, '--yes', '--port', port], { stdio: 'inherit' }).status;
+    const code = spawnSync(process.execPath, [path.join(HERE, 'packs.mjs'), verb, arg, '--ws', ws2, '--core', core2, '--yes', '--port', port], { stdio: 'inherit', env }).status;
     check(`dodd packs ${verb} ${path.basename(arg)} exits 0`, code === 0, String(code));
   }
   check('the moves put both behind links to their release folders, the old copy kept as -legacy',
@@ -208,6 +239,14 @@ try {
     fs.existsSync(path.join(V2, 'dodd-pack-workspace-automation@0.1.0-legacy')) && readState(V2).repos['dodd-pack-fz']?.current === '1.0.0');
   const m2 = packMoves(ctx);
   check('after the moves nothing is listed (doctor is quiet)', m2 && !m2.add.length && !m2.install.length && !m2.unknown.length, JSON.stringify(m2));
+
+  const needs = (files) => needsPackages((f) => files[f] ?? null);
+  const lock = { 'pnpm-lock.yaml': '' };
+  check('a release without a lock file, or with only its author\'s tools, needs no pnpm',
+    !needs({ 'package.json': '{"dependencies":{"yaml":"2.9.0"}}' }) && !needs({ ...lock, 'package.json': '{"devDependencies":{"yaml":"2.9.0"},"scripts":{"build":"x"}}' }));
+  check('one with packages to run with, a workspace, an install script or an unreadable package.json does',
+    ['{"dependencies":{"yaml":"2.9.0"}}', '{"optionalDependencies":{"yaml":"2.9.0"}}', '{"peerDependencies":{"yaml":"2.9.0"}}', '{"scripts":{"postinstall":"x"}}', '{', 'null'].every((t) => needs({ ...lock, 'package.json': t })) &&
+    needs({ ...lock, 'package.json': '{}', 'pnpm-workspace.yaml': '' }) && needs(lock));
 
   // A fresh install: the org has no packages/ folder yet (the CLI makes only dodd-core, versions/ and the
   // workspace). `dodd packs install` makes it for the pack's link instead of failing with ENOENT.
@@ -247,6 +286,10 @@ try {
     check('this workspace\'s dashboard blocks it', /the dashboard of .* listens on port \d+: stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = path.join(org3, 'second');
     check('another workspace of the same org blocks it (it loads the same packages/)', /stop it first/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
+    // The same name in capitals: the same folder on Windows, another one on Linux.
+    const capitals = path.join(path.dirname(org3), path.basename(org3).toUpperCase());
+    serves = path.join(capitals, 'dodd');
+    check('a folder that differs only in upper and lower case blocks it only where it is the same folder', (await dashboardBlocks({ port: standPort, org: org3 }) !== null) === fs.existsSync(capitals));
     serves = path.join(path.dirname(org3), 'elsewhere', 'notes.txt');
     check('a listener whose config path is not a Dodd config file is not taken at its word', /does not say which workspace/.test(await dashboardBlocks({ port: standPort, org: org3 }) ?? ''));
     serves = 'not-json';
@@ -263,6 +306,15 @@ try {
     check('a live claim on the probed port blocks it before anything listens', releaseClaim.claimed && new RegExp(`listens on port ${standPort}: stop it first`).test(building ?? ''), building);
   } finally { releaseClaim(); }
   check('a released claim no longer blocks it', await dashboardBlocks({ port: standPort, org: org3 }) === null);
+  // A workspace that still has its config under the old name runs from the same pack folders.
+  const oldName = path.join(org3, 'old name');
+  fs.mkdirSync(path.join(oldName, '.dodd'), { recursive: true });
+  fs.writeFileSync(path.join(oldName, 'jarvis.config.yaml'), 'instance:\n  name: old\n');
+  const releaseOld = registerDashboardOwner(oldName, 48473);
+  try {
+    const old = await dashboardBlocks({ port: standPort, org: org3 });
+    check('a live claim of a workspace with the old config name blocks it', releaseOld.claimed && /listens on port 48473: stop it first/.test(old ?? ''), old);
+  } finally { releaseOld(); fs.rmSync(oldName, { recursive: true, force: true }); }
   const errs = [];
   for (const bad of ['0', 'abc', '70000', '0xBB82']) {
     const code = await packsMain(['install', 'fx-two', '--ws', ws3, '--core', core3, '--port', bad, '--yes'], { out: () => {}, err: (m) => errs.push(m) });

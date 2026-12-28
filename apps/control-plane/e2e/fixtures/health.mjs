@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { approveCurrentLessons, currentSetPreview } from "@dodd/lessons";
 
-const day = (ago) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+// The day here, as the page counts it (not the one of UTC).
+const day = (ago) => new Date(Date.now() - ago * 86_400_000).toLocaleDateString("sv");
 const md = (front, body = "Text.\n") => `---\n${front}\n---\n${body}`;
 const lesson = (id, title, extra) => md(`type: lesson\nid: ${id}\ntitle: ${title}\ncategory: action\nstatus: active\nseverity: low\ncreated: 2026-01-02\ntriggers:\n  prompt: [made up]\n${extra}`, `# ${title}\n`);
 const report = (ago, title) => [`content/ops-runs/daily/${day(ago).slice(0, 7)}/${day(ago)}-daily.md`, md(`title: ${title}\ndate: ${day(ago)}`)];

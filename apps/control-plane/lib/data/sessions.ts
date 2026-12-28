@@ -22,7 +22,7 @@ import { isMachinePath, readMachineRegistry, writeMachineRegistry } from "@dodd/
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
 import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, HOME_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
-import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
+import { SESSION_AGENTS, type SessionAgentId } from "@/lib/session-agents";
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
@@ -710,19 +710,7 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
   return withFolder(data, transcripts);
 }
 
-// ---- Which agents have sessions (the page's tabs) ----
-
-/** The agents with at least one transcript on this machine, with how many
- *  (files, before the readers hide empty and subagent ones). Claude Code's tab
- *  stays when no agent has any, so the page has something to say. Counting is
- *  a directory listing; no transcript is opened. */
-export function sessionAgentTabs(): SessionAgentTab[] {
-  const workspaceScoped = workspaceSessionMode();
-  const tabs = SESSION_AGENTS.map((a) => ({ id: a.id, label: a.label, count: sessionHomes(a.id, workspaceScoped).reduce((n, home) => n + sessionFiles(a.id, home).files.length, 0) })).filter((t) => t.count > 0);
-  return tabs.length ? tabs : [{ id: "claude", label: SESSION_AGENTS[0].label, count: 0 }];
-}
-
-/** Harnesses with a home on this machine whose transcripts cannot be listed. sessionAgentTabs() counts such a home as no files, which would read as an empty week. */
+/** Harnesses with a home on this machine whose transcripts cannot be listed. Such a home counts as no files, which would read as an empty week. */
 export function unreadableAgents(): SessionAgentId[] {
   const scoped = workspaceSessionMode();
   return SESSION_AGENTS.filter((a) => sessionHomes(a.id, scoped).some((home) => homeUnreadable(home, TRANSCRIPT_DIR[a.id]))).map((a) => a.id);

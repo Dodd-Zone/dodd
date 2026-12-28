@@ -12,16 +12,7 @@ import { applyContentMove, planContentMove } from './lib/content-move.mjs';
 import {
   dirLink, hostileNames, judgeOutput, leakedSecrets, listTree, longPath, makeCanary, makeWorkspace, removeTree, scratch, secretForms, secretValues, treeHash,
 } from './lib/hostile-fixtures.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 // The detectors, aimed at planted defects.
 const secrets = secretValues();

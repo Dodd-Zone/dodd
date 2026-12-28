@@ -3,8 +3,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { stringifyFrontmatter } from "@/lib/frontmatter.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { headerDocument, readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
+import { patchYamlText } from "@dodd/core-lib/yaml-patch";
 import { localDate } from "@dodd/tasks/derive";
 
 import { CONTENT_ROOT } from "./config";
@@ -122,8 +126,38 @@ const isEmpty = (value: unknown) => value === "" || value == null || (Array.isAr
 const withCarried = (own: Record<string, unknown>, carried: Record<string, unknown>) =>
   ({ ...own, ...Object.fromEntries(Object.entries(carried).filter(([key, value]) => !isEmpty(value) && isEmpty(own[key]) && (key !== "title" || key in own))) });
 
-// Scaffold one item. `existingBody` carries inbox body content into the new item, `carried` the note's own properties.
-export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: string | null = null, carried: Record<string, unknown> = {}): ScaffoldResult {
+/** The new document: the fields that the kind sets, then the lines of the note's header (`typed`) as they were typed, without those that the kind
+ *  sets, the note's type and its title. Where that can't be done, all of it is written anew from the values. */
+function documentWith(body: string, own: Record<string, unknown>, carried: Record<string, unknown>, typed: string): string {
+  const all = withCarried(own, carried);
+  const anew = stringifyFrontmatter(body, all);
+  try {
+    const doc = headerDocument(typed);
+    const note = doc.toJS() as Record<string, unknown>;
+    let lines = typed;
+    if (doc.contents && "flow" in doc.contents && doc.contents.flow) {
+      doc.contents.flow = false; // { a: 1 } and JSON: a line for each field first
+      lines = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+    }
+    const goesAlong = (key: string) => Object.hasOwn(carried, key) && key !== "title" && (!Object.hasOwn(own, key) || (isEmpty(own[key]) && !isEmpty(carried[key])));
+    const [stay, go] = [Object.keys(note).filter(goesAlong), Object.keys(note).filter((key) => !goesAlong(key))];
+    if (!stay.length) return anew;
+    const set = Object.fromEntries(Object.entries(all).filter(([key]) => key in own && !stay.includes(key)));
+    const eol = typed.includes("\r\n") ? "\r\n" : "\n";
+    const first = (splitFrontmatter(stringifyFrontmatter("", set))?.yaml ?? "").replace(/\n/g, eol);
+    const rest = patchYamlText(lines, Object.fromEntries(go.map((key) => [key, null])));
+    const text = `---${eol}${first}${rest}---${eol}${body.endsWith("\n") ? body : `${body}\n`}`;
+    parseFrontmatter(text); // the pages read it with another parser
+    const parts = splitFrontmatter(text);
+    const meant = { ...set, ...Object.fromEntries(stay.map((key) => [key, note[key]])) };
+    return parts && isDeepStrictEqual(readData(parts), meant) && anew.endsWith(parts.body) ? text : anew;
+  } catch {
+    return anew;
+  }
+}
+
+// Scaffold one item. `existingBody` carries inbox body content into the new item, `carried` the note's own properties, `typed` its header as it was typed.
+export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: string | null = null, carried: Record<string, unknown> = {}, typed = ""): ScaffoldResult {
   const spec = captureSpecFor(kind);
   if (!spec) throw new Error(`unsupported kind: ${kind}`);
   const v = validateCapture(spec, opts);
@@ -150,7 +184,7 @@ export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: stri
   } else {
     body = `# ${r.title}\n` + (spec.body ?? "\n");
   }
-  const fmHeader = stringifyFrontmatter(body, withCarried(r.frontmatter, carried));
+  const fmHeader = documentWith(body, r.frontmatter, carried, typed);
   writeFileAtomic(absFile, fmHeader);
 
   log.info(`scaffolded ${kind}`, { folder: r.folder, file: r.file });
@@ -163,7 +197,7 @@ export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: stri
 // To have read a report is no change of it, so it keeps its age: a second more, because a file with
 // the same time counts as read already (lib/data/doc-cache.ts).
 export function writeReviewed(filePath: string, reviewed: unknown): void {
-  const raw = fs.readFileSync(filePath, "utf8");
+  const raw = readToWrite(filePath, `content/${path.relative(CONTENT_ROOT, filePath).replaceAll("\\", "/")}`);
   const out = patchFrontmatter(raw, {
     reviewed: reviewed !== false,
     reviewed_at: reviewed === false ? null : new Date().toISOString(),

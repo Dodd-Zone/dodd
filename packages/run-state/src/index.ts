@@ -10,5 +10,4 @@ export type {
   RunUsage,
 } from "./store.ts";
 
-export { jobRuns, jobsState, CREATE_SQL, ADDED_COLUMNS } from "./schema.ts";
 export type { RunRow, JobStateRow, Trigger, RunStatus } from "./schema.ts";

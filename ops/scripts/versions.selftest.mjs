@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import {
   artifactOf, cacheGcPlan, flipLink, folderKind, folderRevision, gcPlan, installArtifact, installPath, isJunction, linkTarget, liveLeases,
   parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
-  takeInstallLock, versionInfo, writeLease, writeState, artifactFolderProblems, installHolderGone, processBirth, replaceFromCache,
+  takeInstallLock, versionInfo, writeState, inspectArtifactFolder, installHolderGone, processBirth, replaceFromCache,
 } from './lib/versions.mjs';
 import { readLock } from '../../packages/core-lib/src/locks.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
@@ -129,6 +129,44 @@ check('status: single checkouts', /Single checkouts/.test(r.stdout), r.stdout + 
 r = cli('adopt');
 check('adopt without --yes changes nothing', r.status === 0 && /Nothing changed/.test(r.stdout) && !fs.existsSync(path.join(ORG, 'versions')), r.stdout + r.stderr);
 
+// Settings that can't be read say nothing about packs: adopt names the file, and moves no core without its packs.
+const settings = path.join(WS, 'dodd.config.yaml');
+const readableSettings = fs.readFileSync(settings, 'utf8');
+fs.writeFileSync(settings, 'moduleRoots: [\n  broken: {');
+r = cli('adopt');
+check("adopt refuses while the workspace's settings can't be read", r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known/.test(r.stderr), r.stdout + r.stderr);
+r = spawnSync(process.execPath, [path.join(path.dirname(CLI), 'update-status.mjs'), '--ws', WS, '--json'], { encoding: 'utf8', cwd: tmp });
+check('update-status says so too, in one line', r.status === 1 && r.stdout === '' && /^update-status: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
+for (const [name, text] of [['a path without the dash', 'moduleRoots: ../packages/dodd-acme/modules\n'], ['a number', 'moduleRoots: 3\n'], ['a map', 'moduleRoots:\n  a: ../packages/dodd-acme/modules\n']]) {
+  fs.writeFileSync(settings, text);
+  r = cli('adopt');
+  check(`adopt refuses when moduleRoots is ${name}`, r.status !== 0 && /dodd\.config\.yaml can't be read, so its packs aren't known: moduleRoots is not a list/.test(r.stderr), r.stdout + r.stderr);
+}
+for (const [name, bytes, why] of [['settings saved as UTF-16', Buffer.from('\ufeffmoduleRoots:\n  - ../packages/dodd-acme/modules\n', 'utf16le'), 'it holds no settings'], ['a word alone', 'dodd\n', 'it holds no settings'], ['an entry without a path', 'moduleRoots:\n  - ../packages/dodd-acme/modules\n  -\n', 'moduleRoots has an entry that is not a path']]) {
+  fs.writeFileSync(settings, bytes);
+  r = cli('adopt');
+  check(`adopt refuses for ${name}`, r.status !== 0 && r.stderr.includes(`its packs aren't known: ${why}`), r.stdout + r.stderr);
+}
+fs.writeFileSync(settings, 'moduleRoots: [\n  broken: {');
+fs.mkdirSync(path.join(WS, 'content'), { recursive: true });
+r = spawnSync(process.execPath, [path.join(path.dirname(CLI), '..', '..', 'modules', 'updates', 'jobs', 'release-check', 'check.mjs')], { encoding: 'utf8', cwd: tmp, env: { ...process.env, DODD_HOME: WS } });
+check('the release check says so too, and leaves its last answer', r.status === 1 && /^release-check: .*can't be read[^\n]*\n$/.test(r.stderr), r.stdout + r.stderr);
+fs.writeFileSync(settings, readableSettings);
+
+// Windows: a scanner that holds the folder for a moment. The link must not stay away.
+if (process.platform === 'win32') {
+  const [link, one, two] = ['held-link', 'held-one', 'held-two'].map((n) => path.join(tmp, n));
+  for (const d of [one, two]) fs.mkdirSync(d);
+  flipLink(link, one);
+  const { symlinkSync, unlinkSync } = fs;
+  const held = { unlink: 1, link: 1 };
+  const busy = (kind, fn) => (...a) => { if (held[kind]-- > 0) throw Object.assign(new Error('held'), { code: 'EPERM' }); return fn(...a); };
+  Object.assign(fs, { unlinkSync: busy('unlink', unlinkSync), symlinkSync: busy('link', symlinkSync) });
+  let failed = null;
+  try { flipLink(link, two); } catch (e) { failed = e; } finally { Object.assign(fs, { symlinkSync, unlinkSync }); }
+  check('a link is switched although its folder is held for a moment', failed === null && samePath(linkTarget(link), two), String(failed));
+}
+
 // A process running from the checkout before adopt (cwd elsewhere) survives it.
 const runner = spawn(process.execPath, ['-e', `const fs=require('fs');const p=${JSON.stringify(path.join(coreDir, 'version.txt'))};setInterval(()=>{},1000);process.stdout.write('up\\n')`], { cwd: tmp, stdio: ['ignore', 'pipe', 'ignore'] });
 await new Promise((res) => runner.stdout.once('data', res));
@@ -173,6 +211,22 @@ const installs = [];
 const d110 = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) });
 check('prepareVersion: a detached worktree at v1.1.0', fs.readFileSync(path.join(d110, 'version.txt'), 'utf8') === '1.1.0' && installs.length === 1);
 check('prepareVersion reuses a finished folder', prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }) === d110 && installs.length === 1);
+let other = null;
+try { prepareVersion(V, repo, '1.1.0', { revision: '0'.repeat(40) }); } catch (e) { other = e; }
+check('prepareVersion: a folder with another commit says how to go on', /differs from the planned revision/.test(other?.message ?? '') && /gc --ws <workspace> --yes/.test(other.message) && /is deleted/.test(other.message) && /run the update again/.test(other.message), other?.message);
+fs.rmSync(d110, { recursive: true, force: true });
+let again = null;
+try { again = prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) }); } catch (e) { again = e.message; }
+check('prepareVersion makes a folder again that was deleted by hand, as the hint after a rollback says', again === d110, again);
+// The default of Git for Windows: a release folder still has the release's own bytes, and Git calls it clean.
+fs.rmSync(d110, { recursive: true, force: true });
+const crlf = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' };
+Object.assign(process.env, crlf);
+try {
+  prepareVersion(V, repo, '1.1.0', { install: (d) => installs.push(d) });
+  const ignore = fs.readFileSync(path.join(d110, '.gitignore'), 'utf8');
+  check('prepareVersion keeps the release\'s line endings with core.autocrlf=true', ignore.includes('\n') && !ignore.includes('\r') && git(d110, 'status', '--porcelain') === '', JSON.stringify(ignore));
+} finally { for (const k of Object.keys(crlf)) delete process.env[k]; }
 const smokeStart = Date.now();
 const smoke = smokeMcp(d110, WS, { timeoutMs: 30000 });
 const smokeMs = Date.now() - smokeStart;
@@ -202,7 +256,8 @@ const crashMs = Date.now() - crashStart;
 check('smokeMcp: a server that crashes fails at once, not after the timeout', !crash.ok && crashMs < 15000, `${JSON.stringify(crash)} after ${crashMs} ms with a 30000 ms timeout`);
 // A "session" running from 1.0.0 with a lease, started through the junction like Claude Code does.
 const session = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
-writeLease(path.join(V, 'dodd-core@1.0.0'), { kind: 'test', pid: session.pid });
+fs.mkdirSync(path.join(V, 'leases'), { recursive: true });
+fs.writeFileSync(path.join(V, 'leases', `${session.pid}.json`), JSON.stringify({ pid: session.pid, kind: 'test', dir: path.join(V, 'dodd-core@1.0.0'), startedAt: new Date().toISOString() })); // as the Dodd MCP server writes it
 flipLink(coreDir, d110);
 check('flip: the link now resolves to 1.1.0', fs.readFileSync(path.join(coreDir, 'version.txt'), 'utf8') === '1.1.0');
 const s2 = readState(V);
@@ -283,6 +338,12 @@ fs.rmSync(V, { recursive: true, force: true });
 fs.writeFileSync(path.join(coreDir, 'dirty.txt'), 'x');
 r = cli('adopt');
 check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /not exactly at a release tag/.test(r.stderr) && /uncommitted/.test(r.stderr), r.stderr);
+const coreIndex = path.join(coreDir, '.git', 'index');
+const indexBytes = fs.readFileSync(coreIndex);
+fs.writeFileSync(coreIndex, 'not an index');
+r = cli('adopt');
+check('adopt says that a failed git status leaves the changes unknown', r.status !== 0 && /not known: git status failed \(/.test(r.stderr), r.stderr);
+fs.writeFileSync(coreIndex, indexBytes);
 
 // ------------------------------------------------------------------ release artifacts (kind artifact)
 // Fixture releases of a small core tree (a workspace link, better-sqlite3's binary and another native
@@ -342,6 +403,9 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   let e = await refused(() => prep('1.0.0'));
   check('artifact install: refused while another installer holds versions/.install.lock', e?.code === 'busy' && fs.existsSync(cliLock), e?.message);
   fs.rmSync(cliLock);
+  const build = { ...rc, assets: { ...rc.assets, tarball: { ...rc.assets.tarball, sha256: '0'.repeat(64) } } };
+  e = await refused(() => installArtifact(AV, 'dodd-core', { receipt: build }));
+  check('artifact install: another build of the same version says how to go on', e?.code === 'exists' && /gc --ws <workspace> --yes/.test(e.message) && /run the update again/.test(e.message), e?.message);
   e = await refused(() => prep('1.0.0', { expect: { commit: commitOf('other') } }));
   check('artifact install: a release whose commit is not the planned one is refused', e?.code === 'plan-changed', e?.message);
 
@@ -587,8 +651,8 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
     artifactOf(path.join(AV, 'dodd-core@6.6.6')) === null && (await refused(async () => folderKind(path.join(AV, 'dodd-core@6.6.6'))))?.code === 'incomplete');
   // R7. The anchor carries the manifest digest, and a receipt pinning another manifest is refused.
   check('artifactOf records the manifest digest; a receipt pinning another manifest than the recorded one is refused',
-    artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && artifactFolderProblems(d100).length === 0
-    && /another manifest/.test(artifactFolderProblems(d100, { manifestSha256: 'e'.repeat(64) })[0] ?? ''));
+    artifactOf(d100)?.manifestSha256 === readReceipt(d100).manifestSha256 && inspectArtifactFolder(d100).problems.length === 0
+    && /another manifest/.test(inspectArtifactFolder(d100, { manifestSha256: 'e'.repeat(64) }).problems[0] ?? ''));
 
   // R6. A reused pid: judged only on the core's own records, by an exact birth that does not follow the wall clock.
   const myBirth = processBirth(process.pid);
@@ -675,7 +739,7 @@ check('adopt refuses a checkout off a tag or with changes', r.status !== 0 && /n
   fs.renameSync(`${cache100}.hidden`, cache100);
   check('rollback to a changed folder whose release is not cached names the way out (fetch-release.mjs, then --reextract)', rbNoCache.status !== 0 && /fetch-release\.mjs --org/.test(rbNoCache.stderr) && /--tag v1\.0\.0/.test(rbNoCache.stderr), rbNoCache.stderr);
   const replaced = await replaceFromCache(AV, { name: 'dodd-core', artifact: anchor100, version: '1.0.0' }, { ensureNative: noNative });
-  check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && artifactFolderProblems(d100).length === 0);
+  check('replaceFromCache: replaced from the cache, the changed copy removed', !replaced.reused && fs.readFileSync(x100, 'utf8') !== changedBytes && !asides().length && inspectArtifactFolder(d100).problems.length === 0);
 
   // A changed folder set aside and never put back: gc lists it and keeps it (it may be the only copy).
   const aside = path.join(AV, `.${'dodd-core@0.2.0'}.changed-5`);

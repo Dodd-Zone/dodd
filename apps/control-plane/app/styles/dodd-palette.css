@@ -49,7 +49,22 @@
   .dodd-palette > [data-part='foot'], .dodd-palette kbd { display: none; }
 }
 
+/* In a low window the box is the window's height, and what can't be searched gives way to two results: it scrolls by itself. */
+@media (height < 400px) {
+  #palette { padding-top: 0; }
+  .dodd-palette { height: 100%; max-height: none; }
+  .dodd-palette > [data-part='head'] { flex: none; }
+  .dodd-palette > .dodd-alert { min-height: 0; overflow-y: auto; }
+  .dodd-palette > [data-part='foot'] { display: none; }
+  #palette-results:not(:empty) { min-height: calc(2 * var(--dodd-size-control-phone)); }
+}
+
 /* A finger needs more of a row than a pointer, on a tablet too. */
 @media (max-width: 760px), (pointer: coarse) {
   #palette-results [data-part='result'] { min-height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  #palette-results [data-part='result'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  #palette-results [data-part='result'][aria-selected='true'] > :is(svg, .dodd-key, [data-part='hint'], kbd) { background: none; color: inherit; }
 }

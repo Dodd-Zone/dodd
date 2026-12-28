@@ -12,8 +12,9 @@
 //   lease held elsewhere state "standby": one log line per change of owner or reason,
 //                        a retry every `retryMs`, takeover once the owner is gone.
 //   lease taken          state "owner": `start(signal)` runs; the record is refreshed
-//                        every `refreshMs`. LOST_AFTER_FAILURES consecutive failed
-//                        refreshes count as a lost lease.
+//                        every `refreshMs`. LOST_AFTER_FAILURES consecutive
+//                        refreshes that find another record, or none, count as a lost
+//                        lease. One that can't be written (a full disk) doesn't.
 //   lost lease / stop()  state "stopping": the signal aborts, so nothing new is
 //                        dispatched; the run in progress finishes and is recorded,
 //                        the run-state store closes, and only then is the lease
@@ -44,7 +45,7 @@ const STATUS_KEY = Symbol.for("dodd.embeddedScheduler");
 
 export const DEFAULT_RETRY_MS = 30_000;
 export const DEFAULT_REFRESH_MS = 10_000;
-/** Consecutive failed heartbeats before the lease counts as lost. */
+/** Consecutive heartbeats without our record before the lease counts as lost. */
 export const LOST_AFTER_FAILURES = 3;
 
 export const SCHEDULER_STATES = Object.freeze(["acquiring", "disabled", "refused", "standby", "owner", "stopping", "failed", "stopped"]);
@@ -355,16 +356,19 @@ export function startEmbeddedScheduler(opts) {
     log(`[dodd] scheduler lease taken (pid ${process.pid}); starting the scheduler`);
     let refreshFailures = 0;
     cur.refreshTimer = setInterval(() => {
-      // This process still holds the SQLite writer lock, so a single failed
-      // heartbeat (a transient read or rename error, common on Windows with
-      // scanners or concurrent readers) is not proof of a lost lease. Never let
-      // it throw out of the timer, and give up ownership only after
-      // LOST_AFTER_FAILURES consecutive failures.
+      // This process still holds the SQLite writer lock, so a single heartbeat
+      // that doesn't find our record (a transient read error, common on Windows
+      // with scanners or concurrent readers) is not proof of a lost lease. Give up
+      // ownership only after LOST_AFTER_FAILURES in a row.
       let ok = false;
       try {
         ok = refreshSchedulerLease(file, instanceId);
-      } catch {
-        ok = false;
+      } catch (err) {
+        // Our record is there and can't be written: the disk is full or refuses.
+        // Nobody else can dispatch, and stopping would end the running job.
+        refreshFailures = 0;
+        if (++status.heartbeatFailures === LOST_AFTER_FAILURES) logError(`[dodd] the scheduler can't write its heartbeat (${errorCode(err)}); it goes on`);
+        return;
       }
       if (ok) {
         refreshFailures = status.heartbeatFailures = 0;
@@ -375,7 +379,7 @@ export function startEmbeddedScheduler(opts) {
       // Lost: the record changed under us. Stop dispatching first; the lock is
       // still held, so the lease is released only once dispatch has unwound.
       status.heartbeatFailures = 0;
-      logError("[dodd] scheduler lease lost; stopping dispatch (the running job, if any, finishes first)");
+      logError("[dodd] scheduler lease lost; stopping dispatch (a running job is ended if it doesn't finish in time)");
       void relinquish(cur, "lease-lost").then(() => {
         if (stopped) return;
         logError("[dodd] scheduler dispatch stopped and the lease released; back to standby");

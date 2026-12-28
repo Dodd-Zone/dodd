@@ -10,7 +10,6 @@ import os from "node:os";
 import path from "node:path";
 import { captureNote, listNotes, readNotes } from "@dodd/tasks";
 import { describeIssues, parseDashboardTable, parseTaskChip } from "../lib/dashboard-table";
-import { joinMessages } from "../lib/page-format";
 
 void (async () => {
 let passed = 0;
@@ -76,11 +75,6 @@ check("at most three problems are named and the rest are counted", () => {
 
 check("a bad task chip reads as a sentence too", () => {
   assert.throws(() => parseTaskChip({ label: "" }), /^Error: Task chip is invalid: .*\.$/);
-});
-
-check("a message that ends in a period is not given a second one", () => {
-  assert.equal(joinMessages(["broken: Dashboard provider returned an invalid source result.", "Inbound: slow"]), "broken: Dashboard provider returned an invalid source result; Inbound: slow");
-  assert.equal(`These could not be read in full: ${joinMessages(["a."])}.`, "These could not be read in full: a.");
 });
 
 console.log(`\nfinal UI fixes selftest: ${passed} passed, ${failed.length} failed`);

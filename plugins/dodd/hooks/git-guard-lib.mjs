@@ -19,14 +19,54 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
-import { innerCommands, namesSet, readable, withVariables } from "./guard-shell.mjs";
+import { innerCommands, namesSet, powershellStart, quotesRead, readable, withVariables } from "./guard-shell.mjs";
 
-/** Subcommands denied in a protected checkout. `branch` is denied only with a
- *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
+/** Subcommands denied in a protected checkout: they change its files, its index, HEAD or a ref. `branch` is denied only
+ *  with a mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
 export const DENIED = new Set([
   "switch", "checkout", "merge", "rebase", "reset", "commit", "push", "pull", "cherry-pick",
   "revert", "stash", "clean", "am", "apply", "restore",
 ]);
+
+/** The words of a subcommand that are no options, without the value of an option in `withValue`. */
+const plainWords = (args, withValue = []) => args.filter((a, i) => !a.startsWith("-") && !withValue.includes(args[i - 1]));
+/** The words without redirects, also one that a word ends with (`2>/dev/null`, `> file`, `status>file`), and without the bracket of a block. */
+const withoutRedirects = (args) => args
+  .filter((a, i) => !/[<>]$/.test(args[i - 1] ?? ""))
+  .map((a) => a.replace(/^[\d*](?=[<>])/, "").replace(/[<>][^]*$/, "").replace(/\}$/, ""))
+  .filter(Boolean);
+const dryRun = (args) => {
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  return options.some((a) => a === "--dry-run" || (/^-[a-zA-Z]+$/.test(a) && a.includes("n"))) && !options.includes("--no-dry-run");
+};
+/** The other subcommands that change a checkout: whether this form does. A form that isn't known counts as a change. */
+const CHANGES = {
+  ...Object.fromEntries([
+    "update-ref", "checkout-index", "filter-branch", "fast-import", "quiltimport", "citool",
+    "merge-index", "merge-one-file", "merge-recursive", "merge-recursive-ours", "merge-recursive-theirs", "merge-subtree", "merge-resolve", "merge-octopus",
+  ].map((sub) => [sub, () => true])),
+  mergetool: (args) => !args.includes("--tool-help"),
+  add: (args) => !dryRun(args),
+  stage: (args) => !dryRun(args),
+  rm: (args) => !dryRun(args),
+  mv: (args) => !dryRun(args),
+  "read-tree": (args) => !dryRun(args),
+  // Without a file and another option it only looks at the files again, as `git status` does.
+  "update-index": (args) => !args.length || !args.every((a) => /^(?:-q|--refresh|--really-refresh|--ignore-submodules|--ignore-missing|--unmerged|--show-index-version)$/.test(a)),
+  "symbolic-ref": (args) => args.some((a) => /^--d[a-z]*$/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes("d"))) || plainWords(args).length > 1,
+  submodule: (args) => !["status", "summary", "foreach", undefined].includes(plainWords(args)[0]),
+  bisect: (args) => !["log", "view", "visualize", "terms", "help", undefined].includes(args[0]),
+  notes: (args) => {
+    const action = plainWords(args, ["--ref"])[0];
+    return !["list", "show", "get-ref", undefined].includes(action) && !(action === "prune" && dryRun(args));
+  },
+  replace: (args) => args.length > 0 && !args.some((a) => /^(?:-l|--list|--format(?:=.*)?)$/.test(a)),
+  "sparse-checkout": (args) => !["list", "check-rules", undefined].includes(plainWords(args)[0]),
+  "merge-file": (args) => !args.some((a) => /^-q*p[pq]*$/.test(a) || a === "--stdout"),
+  refs: (args) => plainWords(args)[0] === "migrate",
+  replay: (args) => !args.includes("--ref-action=print"),
+};
 
 /** `git branch` flags that only list. A branch name with none of these creates a branch. */
 const BRANCH_LIST_FLAGS = new Set([
@@ -305,8 +345,13 @@ export function expandWord(word, env, home) {
 const CD_COMMANDS = new Set(["cd", "chdir", "pushd", "set-location", "sl", "push-location"]);
 const POP_COMMANDS = new Set(["popd", "pop-location"]);
 const WRAPPERS = new Set(["command", "builtin", "exec", "nohup", "time", "sudo", "env", "nice"]);
+/** These too, but a `cd` behind one may move nothing (`plain` in findGitInvocations). */
+const MORE_WRAPPERS = new Set(["!", "timeout", "xargs", "watch", "winpty", "stdbuf", "setsid"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "bash.exe", "sh.exe"]);
 const POWERSHELLS = new Set(["powershell", "pwsh", "powershell.exe", "pwsh.exe"]);
+const CMDS = new Set(["cmd", "cmd.exe"]);
+/** The option behind which a shell gets its command, in its plain spelling. */
+const GIVEN_RE = /^(?:-c|-command|--command)$/i;
 
 const baseName = (w) => w.replace(/^.*[\\/]/, "").toLowerCase();
 const isGit = (w) => {
@@ -314,12 +359,20 @@ const isGit = (w) => {
   return b === "git" || b === "git.exe";
 };
 
+/** The names in a folder, read once for each command: a long one can ask for the same folder many times. */
+const namesOnce = () => {
+  const known = new Map();
+  return (d) => known.get(d) ?? known.set(d, fs.readdirSync(d)).get(d);
+};
+
 /**
  * Every git invocation in `command`, with the directory it runs in.
  * Returns [{ dir, args, sub, raw }] where dir is null when it cannot be worked out.
  * Throws on input it cannot parse (the caller fails open).
+ * Some spellings can be read in two ways: `cd app*` fails when nothing matches, `cd /d x` works in cmd only, and a `cd`
+ * behind `timeout` moves nothing. Then both count: `plain` reads them as if the shell didn't know them.
  */
-export function findGitInvocations(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync, depth = 0 } = {}) {
+export function findGitInvocations(command, { cwd, env = process.env, home = os.homedir(), win = process.platform === "win32", exists = fs.existsSync, readDir = namesOnce(), depth = 0, plain = false, inCmd = false } = {}) {
   const fl = pathFlavor(win);
   const found = [];
   const cmds = splitCommands(tokenize(command));
@@ -328,7 +381,35 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
   const stack = [];
   const scopes = [];
   let skipChain = false; // after a failed cd joined by &&
+  let twoWays = false; // a spelling that `plain` reads in another way
 
+  /** The one folder that a path with a wildcard stands for, or null when there is none, or more than one. */
+  const matchOf = (target) => {
+    if (target.length > 1000) return null;
+    const parts = target.split(/[\\/]+/);
+    const first = parts.findIndex((p) => /[*?[]/.test(p));
+    let at = resolveDir(parts.slice(0, first).join("/") + (first ? "/" : "."));
+    try {
+      for (const part of parts.slice(first)) {
+        if (at === null || !part) continue;
+        if ((part.match(/\*/g) ?? []).length > 4) return null;
+        if (!/[*?[]/.test(part) || exists(fl.p.join(at, part))) {
+          at = fl.p.join(at, part);
+          continue;
+        }
+        // Each text between two stars is looked for once, from the left: trying every place of each takes seconds for long names.
+        const texts = part.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("[!", "[^").replaceAll("?", ".").split(/\*+/);
+        const body = texts.map((t, i) => (i === 0 ? t : i === texts.length - 1 ? `.*${t}` : `(?=(.*?${t}))\\${i}`)).join("");
+        const re = new RegExp(`^${part.startsWith(".") ? "" : "(?!\\.)"}${body}$`, win ? "i" : "");
+        const names = readDir(at).filter((n) => re.test(n));
+        if (names.length !== 1) return null;
+        at = fl.p.join(at, names[0]);
+      }
+      return at !== null && exists(at) ? at : null;
+    } catch {
+      return null; // no such folder, or no pattern
+    }
+  };
   const resolveDir = (target) => {
     if (dir === null) return null;
     const ex = expandWord(target, env, home);
@@ -349,36 +430,50 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       skipChain = c.sep === "&&";
       continue;
     }
-    let words = c.words.slice();
+    // Counted, not taken off one by one: that would move the whole list each time, seconds for a very long command.
+    let at = 0;
     // Leading VAR=value assignments (bash) and wrappers.
     let gitDirEnv = null;
     let workTreeEnv = null;
-    while (words.length) {
-      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(words[0]);
+    while (at < c.words.length) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(c.words[at]);
       if (m) {
         if (m[1] === "GIT_DIR") gitDirEnv = m[2];
         if (m[1] === "GIT_WORK_TREE") workTreeEnv = m[2];
-        words.shift();
+        at++;
         continue;
       }
-      if (WRAPPERS.has(baseName(words[0])) && words.length > 1) {
-        words.shift();
-        while (words.length && /^-/.test(words[0])) words.shift();
+      const more = !plain && MORE_WRAPPERS.has(baseName(c.words[at]));
+      if ((more || WRAPPERS.has(baseName(c.words[at]))) && at + 1 < c.words.length) {
+        at++;
+        while (at < c.words.length && /^-/.test(c.words[at])) at++;
+        // A time or a count (`timeout 60s`, `xargs -n 1`) and the place that xargs fills.
+        const values = at;
+        while (!plain && at < c.words.length && /^(?:-|[\d.]+[smhd]?$|\{\}$)/.test(c.words[at])) at++;
+        if (more || at > values) twoWays = true;
         continue;
       }
       break;
     }
+    const words = c.words.slice(at);
     if (!words.length) continue;
     const head = baseName(words[0]);
 
     if (CD_COMMANDS.has(head)) {
       // Skip flags: bash `cd -L/-P/-e/-@`, PowerShell `-Path`/`-LiteralPath`/`-PassThru`.
-      const target = words.slice(1).find((a) => a === "-" || !a.startsWith("-")) ?? null;
+      const targets = words.slice(1).filter((a) => a === "-" || !a.startsWith("-"));
+      // cmd writes `cd /d <folder>`. A wildcard stands for the one folder it matches, else the one that holds it is judged.
+      const drive = (!plain || inCmd) && targets[1] !== undefined && /^\/{1,2}d$/i.test(targets[0]);
+      const named = (drive ? targets[1] : targets[0]) ?? null;
+      const wild = plain || !named || /[$`]/.test(named) ? -1 : named.search(/[*?[]/);
+      if ((drive && !inCmd) || wild >= 0) twoWays = true;
+      const match = wild < 0 ? null : matchOf(named);
+      const target = wild < 0 ? named : named.slice(0, Math.max(named.lastIndexOf("/", wild), named.lastIndexOf("\\", wild)) + 1) || ".";
       const before = dir;
       let next;
       if (target === null) next = home;
       else if (target === "-") next = prevDir;
-      else next = resolveDir(target);
+      else next = match ?? resolveDir(target);
       const ok = next !== null && (next === home || exists(next));
       if (head === "pushd" || head === "push-location") stack.push(before);
       if (ok) {
@@ -398,11 +493,23 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
       if (stack.length) dir = stack.pop();
       continue;
     }
-    if (SHELLS.has(head) || POWERSHELLS.has(head)) {
-      // bash -c "...", powershell -Command "...": parse the inner command too.
-      const i = words.findIndex((w, k) => k > 0 && /^(-c|-command|-Command|--command)$/i.test(w));
-      if (i > 0 && words[i + 1] !== undefined && depth < 3 && dir !== null) {
-        found.push(...findGitInvocations(words.slice(i + 1).join(" "), { cwd: dir, env, home, win, exists, depth: depth + 1 }));
+    if (SHELLS.has(head) || POWERSHELLS.has(head) || (CMDS.has(head) && !plain)) {
+      // bash -lc "...", powershell -Command "...", cmd /c "...": parse the inner command too.
+      const ps = POWERSHELLS.has(head);
+      const given = plain || ps ? GIVEN_RE : SHELLS.has(head) ? /^(?:-(?!norc$)[A-Za-z]*c|--command)$/ : /^\/{1,2}[ck]$/i;
+      const at = words.findIndex((w, k) => k > 0 && given.test(w));
+      if (!ps && !plain && words.some((w, k) => k > 0 && k !== at && GIVEN_RE.test(w))) twoWays = true;
+      const starts = new Set([at + 1]);
+      // PowerShell also runs what stands behind its options, but the arguments of a script are no commands: behind -File, and
+      // for PowerShell 7 behind a script as the first word. Bash and PowerShell read a backtick differently.
+      if (ps && !command.includes("`")) {
+        const { start, file } = powershellStart(words.slice(1));
+        if (start >= 0 && !file && !(head.startsWith("pwsh") && /\.ps1$/i.test(words[start + 1] ?? ""))) starts.add(start + 1);
+      }
+      for (const i of starts) {
+        if (i > 0 && words[i] !== undefined && depth < 3 && dir !== null) {
+          found.push(...findGitInvocations(words.slice(i).join(" "), { cwd: dir, env, home, win, exists, readDir, depth: depth + 1, plain, inCmd: CMDS.has(head) }));
+        }
       }
       continue;
     }
@@ -455,6 +562,11 @@ export function findGitInvocations(command, { cwd, env = process.env, home = os.
     const sub = args[k] ?? null;
     found.push({ dir: gdir, sub, args: args.slice(k + 1), raw: words.join(" ") });
   }
+  if (twoWays) {
+    const key = (f) => JSON.stringify([f.raw, f.dir]);
+    const known = new Set(found.map(key));
+    found.push(...findGitInvocations(command, { cwd, env, home, win, exists, readDir, depth, inCmd, plain: true }).filter((f) => !known.has(key(f))));
+  }
   return found;
 }
 
@@ -463,6 +575,8 @@ export function isMutating(sub, args) {
   if (!sub) return false;
   const s = sub.toLowerCase();
   if (DENIED.has(s)) return true;
+  // Help is asked for right behind the subcommand or its action; further on `-h` may belong to a message or another program.
+  if (Object.hasOwn(CHANGES, s)) return !args.slice(0, args[0] === "--" ? 0 : 2).some((a) => a === "-h" || a === "--help") && CHANGES[s](withoutRedirects(args));
   if (s === "tag") {
     if (args.length === 0) return false;
     if (!TAG_LIST_MODES.has(args[0].split("=")[0])) return true;
@@ -488,7 +602,7 @@ export function isMutating(sub, args) {
 
 let yamlMod;
 /** The `yaml` package, from the lessons package beside this plugin; null when absent. */
-function yamlLib() {
+export function yamlLib() {
   if (yamlMod !== undefined) return yamlMod;
   try {
     const req = createRequire(new URL("../../../packages/lessons/package.json", import.meta.url));
@@ -518,15 +632,18 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
   } catch {
     // A workspace without project content can still use legacy profiles.
   }
-  const parse = files.length ? (parseYaml ?? yamlLib()?.parse) : null;
+  const yaml = parseYaml || !files.length ? null : yamlLib();
+  // Parsed as every reader of these files does.
+  const parse = files.length ? (parseYaml ?? (yaml && ((text) => yaml.parse(text, { logLevel: "error" })))) : null;
+  // The kind of error and its line.
+  const why = (e) => `${e.code ?? e.name ?? "unreadable"}${e.linePos?.[0]?.line ? `, line ${e.linePos[0].line}` : ""}`;
   const out = [];
   let machine;
   if (parse) {
     try {
       machine = parse(readFile(fl.p.join(fl.toNative(home), ".dodd", "machine.yaml")));
     } catch (e) {
-      // The parser's message can quote the file's private paths; name only the error kind.
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${e.code ?? e.name ?? "unreadable"})\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped .dodd/machine.yaml (${why(e)})\n`);
     }
   }
   for (const { file, label } of files) {
@@ -535,7 +652,7 @@ function profileEntries(home, { win, readDir, readFile, parseYaml }) {
     try {
       doc = parse(readFile(file));
     } catch (e) {
-      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file}: ${e.message}\n`);
+      if (e.code !== "ENOENT") process.stderr.write(`dodd git-guard: skipped ${file} (${why(e)})\n`);
       continue;
     }
     for (const repo of canonicalRepos(doc, machine) ?? profileRepos(doc)) out.push({ file: label, repo });
@@ -1017,7 +1134,7 @@ function branchRefusal(command, dir, opts) {
 }
 
 /** What changes a repository, in the text of a command that is too long to be read step by step. */
-const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
+const CHANGES_RE = /\bgit(?:\.exe)?\b[^\n]{0,300}?\b(?:push|commit|merge|rebase|reset|checkout|switch|restore|clean|stash|pull|cherry-pick|revert|am|apply|branch|tag|worktree|rm|mv|add|update-ref|config|remote|submodule|filter-branch|gc|read-tree|update-index|symbolic-ref|fast-import|bisect|quiltimport|citool|mergetool)\b|\bgh(?:\.exe)?\b[^\n]{0,300}?\b(?:create|edit|comment|merge|review|api|upload|delete|close|reopen|ready)\b|api\.github\.com/i;
 /** Is a command too long for the git guard, without the texts it only saves? Every check of this file then goes by its text (decide). */
 const tooLong = (command) => typeof command === "string" && readable(command).long;
 
@@ -1031,6 +1148,15 @@ export function decide(input, opts = {}) {
   if (tool !== "Bash" && tool !== "PowerShell") return null;
   const whole = input?.tool_input?.command;
   if (typeof whole !== "string") return null;
+  for (const text of quotesRead(tool, whole)) {
+    const verdict = decideText(input, text, opts);
+    if (verdict) return verdict;
+  }
+  return null;
+}
+
+/** decide() for one reading of the command. */
+function decideText(input, whole, opts) {
   const { text: command, long } = readable(whole);
   if (long) {
     return !CHANGES_RE.test(command.replace(/[\\`]\r?\n/g, " ")) ? null : {
@@ -1043,7 +1169,7 @@ export function decide(input, opts = {}) {
   const win = opts.win ?? process.platform === "win32";
   const exists = opts.exists ?? fs.existsSync;
   const cwd = input.cwd || process.cwd();
-  const invs = findGitInvocations(command, { cwd, env, home: opts.homeDir ?? os.homedir(), win, exists });
+  const invs = findGitInvocations(command, { cwd, env, home: opts.homeDir ?? os.homedir(), win, exists, readDir: opts.readDir });
   // A push to a protected branch (main of dodd-zone/dodd) is denied from any checkout,
   // worktrees included, so this runs before the protected-checkout set is consulted.
   const pushes = invs.filter((i) => i.dir !== null && String(i.sub ?? "").toLowerCase() === "push");

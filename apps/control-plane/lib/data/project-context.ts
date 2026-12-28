@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseFrontmatter, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { createProjectContextService, ProjectContextError, type ProjectContextService, type ProjectRelationship, type SourceDescriptor, type SourceStatus } from "@dodd/project-context";
 import { contextHeads } from "@/lib/data/context-heads";
+import { keepUpdates, keptUpdates } from "@/lib/data/kept-updates";
 import { loadTaskSettings } from "@dodd/tasks";
 import { cutAtWord, plainWords, plainWordsOfCut } from "@dodd/tasks/excerpt";
 import type { PageError } from "@/lib/pages/page-view";
@@ -102,7 +103,7 @@ function whyRelated({ from, type, note }: ProjectRelationship, key: string): str
 /** The knowledge service has one code for several files, and which one it means stands only in its words. These are the ones that don't name the
  *  file; the others pass as they are, because a guess would send the reader to a file that is fine. */
 const FILES: [says: RegExp, file: string][] = [
-  [/^(project-context\.yaml must|Project metadata must|An alias may not|Source IDs must|exceptProjects applies|A primary source must|Relationships must)/, "project-context.yaml can't be opened, is damaged, or names a project that doesn't exist."],
+  [/^(project-context\.yaml must|An alias may not|Source IDs must|exceptProjects applies|A primary source must|Relationships must)/, "project-context.yaml can't be opened, is damaged, or names a project that doesn't exist."],
   [/^The private machine registry/, ".dodd/machine.yaml can't be opened or is damaged."],
   [/^The workspace content visibility policy/, "dodd.config.yaml can't be opened or is damaged."],
   [/^Task project settings/, "content/tasks/settings.yaml can't be opened or is damaged."],
@@ -146,7 +147,10 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
 
 /** The knowledge updates that may still wait, for readReviewInput: what was decided isn't read again. */
 export const openUpdates = (root: string): Pick<ProjectContextService, "listAllUpdates"> =>
-  ({ listAllUpdates: (args) => createProjectContextService({ workspaceRoot: root, heads: contextHeads }).listAllUpdates({ ...args, open: true }) });
+  ({ listAllUpdates: (args) => {
+    const kind = `open ${JSON.stringify(args ?? {})}`, startedAt = Date.now();
+    return keptUpdates(root, kind) ?? keepUpdates(root, kind, createProjectContextService({ workspaceRoot: root, heads: contextHeads }).listAllUpdates({ ...args, open: true }), startedAt);
+  } });
 
 /** One source in full; null where the project has none of this name. */
 export function readSource(root: string, key: string, id: string): SourceText | null {

@@ -1,10 +1,9 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { findSecrets, parseFrontmatter, SESSION_FILES_WITH_ID } from "@dodd/lessons";
-import { listSessionFolders, sessionIdsInHead } from "@dodd/lessons/session-roots";
+import { listSessionFolders, logHead, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { z } from "zod";
 
-const LOG_HEAD_BYTES = 8192;
 const MAX_PATH = 240;
 const LEGACY_HARNESSES = {
   claude_session: "claude-code",
@@ -89,18 +88,11 @@ export function sessionContinuityError(contentDir: string, data: Record<string, 
   return undefined;
 }
 
-function logHead(file: string): string {
-  if (!isLocalFile(file)) return "";
-  let fd: number | undefined;
+function savedAt(file: string): number {
   try {
-    fd = openSync(file, "r");
-    if (!fstatSync(fd).isFile()) return "";
-    const buf = Buffer.alloc(LOG_HEAD_BYTES);
-    return buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0));
+    return lstatSync(file).mtimeMs;
   } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+    return 0;
   }
 }
 
@@ -139,39 +131,97 @@ function agentInHead(head: string, ids: string[]): string | undefined {
   return typeof named === "string" && named.trim() ? named.trim() : undefined;
 }
 
-/** Each log that names one of the `wanted` sessions, newest folder first, once per session and folder. */
-function* logMatches(contentDir: string, wanted: ReadonlySet<string>): Generator<[id: string, match: SessionLogMatch, agent: string | undefined]> {
+/** When a log was written: the newer of its two dates, and the time the file was saved. */
+interface Written { day: string; saved: number }
+/** The file times say which log came later. A checkout writes all files within moments: then the days decide. */
+const later = (a: Written, b: Written) =>
+  a.day === b.day || Math.abs(a.saved - b.saved) > 5 * 60_000 ? a.saved > b.saved : a.day > b.day;
+
+/** What a folder says of one session. `step`: the log that names the next step, which can be older than `match`. */
+interface FolderLog { session: string; alone: boolean; match: SessionLogMatch; agent?: string; written: Written; step?: { path: string; written: Written } }
+
+/** Each log that names one of the `wanted` sessions (null: any session), newest folder first. A folder gives one log
+ *  per session, the one written last; the interaction log only when no summary or handoff names the session. A log that
+ *  names no next step and isn't `complete` (a summary after the handoff, a handoff as 0.66.0 wrote it) keeps the older one. */
+function* logMatches(contentDir: string, wanted: ReadonlySet<string> | null, sinceFolder = ""): Generator<FolderLog> {
   const root = contentRoot(contentDir);
   if (!root) return;
   const folders = listSessionFolders(root, { noAliases: true }).sort((a, b) =>
     b.name.localeCompare(a.name) || a.rel.localeCompare(b.rel));
   for (const folder of folders) {
-    const left = new Set(wanted);
+    if (folder.name < sinceFolder) continue;
+    const newest = new Map<string, FolderLog>();
     let legacySummaryPath: string | undefined;
     for (const name of SESSION_FILES_WITH_ID) {
-      if (!left.size) break;
       const path = `content/${folder.rel}/${name}`;
       if (path.length > MAX_PATH || !safeLabel(path)) continue;
-      const head = logHead(join(folder.abs, name));
+      const file = join(folder.abs, name), head = isLocalFile(file) ? logHead(file) : "";
       if (!head) continue;
       const ids = sessionIdsInHead(head);
       if (name === "summary.md" && !ids.length) legacySummaryPath = path;
-      for (const id of ids) {
-        if (!left.delete(id)) continue;
-        const match = matchFromHead(root, legacySummaryPath ?? path, head, ids, id);
-        yield [id, match, agentInHead(head, ids)];
+      for (const session of ids) {
+        const known = newest.get(session);
+        if ((wanted && !wanted.has(session)) || (known && name === "interaction-log.md")) continue;
+        const match = matchFromHead(root, legacySummaryPath ?? path, head, ids, session);
+        const written = { day: [match.date ?? "", match.next?.date ?? ""].sort()[1], saved: savedAt(file) };
+        const log: FolderLog = { session, alone: ids.length === 1, match, agent: agentInHead(head, ids), written, ...(match.next ? { step: { path: match.path, written } } : {}) };
+        const [last, before] = !known || later(written, known.written) ? [log, known] : [known, log];
+        if (before?.step && before.match.status !== "complete" && last.alone && !last.step && last.match.status !== "complete") {
+          last.match.next = before.match.next;
+          last.step = before.step;
+        }
+        newest.set(session, last);
       }
     }
+    yield* newest.values();
   }
 }
 
 /** The current workspace's logs, one pointer per matching session folder.
  * Provider homes and transcript bodies are outside this lookup. */
 export function* findSessionLogs(contentDir: string, query: SessionQuery): Generator<SessionLogMatch> {
-  for (const [, match] of logMatches(contentDir, new Set([query.session_id]))) {
+  for (const { match } of logMatches(contentDir, new Set([query.session_id]))) {
     if ((!query.harness || query.harness === match.harness) &&
         (!query.provider_instance || query.provider_instance === match.provider_instance)) yield match;
   }
+}
+
+export interface SavedNextAction {
+  session: string;
+  harness?: string;
+  next: string;
+  /** The day it was recorded. */
+  date: string;
+  /** When the log that names it was saved, in milliseconds. */
+  saved: number;
+  path: string;
+}
+
+/** A checkout gives old files new times, so the file's time counts until noon of the day after the one the log names (a
+ *  session that works past midnight can still name the day it began), then the end of that day. */
+function savedBy({ day, saved }: Written): number {
+  const end = Date.parse(`${day}T23:59:59.999`);
+  return saved - end > 12 * 3_600_000 ? end : saved;
+}
+
+/** The next steps that the session folders of the last `days` days leave open, newest first. The log written last speaks
+ *  for its folder and for its session: what an older one still names is done or replaced once a later one is `complete`
+ *  or names another step. `finished`: the sessions whose last log says `complete`, with the time it was saved. */
+export function savedNextActions(contentDir: string, now: Date = new Date(), days = 14): { open: SavedNextAction[]; finished: Map<string, number> } {
+  const since = new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  const logs = [...logMatches(contentDir, null, since)].sort(({ written: a }, { written: b }) => (later(a, b) ? -1 : later(b, a) ? 1 : 0));
+  const seen = new Set<string>();
+  const open: SavedNextAction[] = [], finished = new Map<string, number>();
+  for (const { session, match: { path, harness, status, next }, written, step } of logs) {
+    if (!next && status !== "complete") continue;
+    const folder = dirname(path);
+    if (!seen.has(session) && status === "complete") finished.set(session, savedBy(written));
+    else if (!seen.has(folder) && !seen.has(session) && next && step) {
+      open.push({ session, ...(harness ? { harness } : {}), next: next.action, date: next.date, saved: savedBy(step.written), path: step.path });
+    }
+    seen.add(folder).add(session);
+  }
+  return { open, finished };
 }
 
 /** The harness the session logs record for each of these sessions, in one pass; the ones no log names are left out. One
@@ -182,7 +232,7 @@ export function sessionLogHarnesses(contentDir: string, sessionIds: readonly str
   const wanted = new Set(sessionIds);
   if (!wanted.size) return found;
   const unsupported = new Map<string, string>();
-  for (const [id, match, agent] of logMatches(contentDir, wanted)) {
+  for (const { session: id, match, agent } of logMatches(contentDir, wanted)) {
     if (match.harness) { if (!found.has(id)) found.set(id, match.harness); }
     else if (agent && !unsupported.has(id)) unsupported.set(id, agent);
     if (found.size === wanted.size) break;

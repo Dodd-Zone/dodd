@@ -10,9 +10,11 @@ import "server-only";
 
 import {
   openJobsService,
+  listedJobs,
   listJobsWithState,
   jobDetail,
   triggerJob,
+  SettingsUnusable,
   setJobEnabled,
   setJobNote,
   setJobSchedule,
@@ -25,7 +27,7 @@ import {
   lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
-import { settingsUnwritten } from "@/lib/data/read-error";
+import { settingsUnwritten, withoutPath } from "@/lib/data/read-error";
 import { refusalInWords, settingsProblem } from "@/lib/format/invalid-file";
 import { makeLogger } from "@/lib/logger";
 import type { JobRun } from "@/lib/jobs-data-types";
@@ -51,9 +53,9 @@ export function runningService(): JobsService {
   return { ...svc, jobs: runningJobs(svc) };
 }
 
-/** All jobs that run, or the one with this name, with their current run-state, via the cached service. */
+/** All jobs that run and are listed here, or the one with this name, with their current run-state, via the cached service. */
 export function jobsWithState(only?: string): JobWithState[] {
-  const svc = runningService();
+  const svc = listedJobs(runningService());
   return listJobsWithState(only === undefined ? svc : { ...svc, jobs: svc.jobs.filter((j) => j.name === only) });
 }
 
@@ -116,10 +118,13 @@ async function endsWithDashboard<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Manually trigger a job by name. Spends tokens for runner: claude jobs; the
- *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. */
+ *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. While
+ *  dodd.config.yaml can't be used an agent job is refused; that error has the `status` for the route. */
 export async function triggerJobByName(name: string): Promise<TriggerResult & { run: number | null }> {
   const svc = runningService();
-  const done = await endsWithDashboard(() => triggerJob(svc, name));
+  const done = await endsWithDashboard(() => triggerJob(svc, name)).catch((err: unknown) => {
+    throw err instanceof SettingsUnusable ? Object.assign(new Error(`${err.message}: ${withoutPath(settingsProblem(err.problem))}`), { status: 409 }) : err;
+  });
   return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 

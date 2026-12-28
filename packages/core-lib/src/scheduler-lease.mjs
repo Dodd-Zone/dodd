@@ -35,11 +35,14 @@ export function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
   const fd = fs.openSync(tmp, "wx");
+  let whole = false;
   try {
     fs.writeFileSync(fd, JSON.stringify(value, null, 2) + "\n");
     fs.fsyncSync(fd);
+    whole = true;
   } finally {
     fs.closeSync(fd);
+    if (!whole) fs.rmSync(tmp, { force: true }); // a full disk: one file for each heartbeat would stay
   }
   for (let attempt = 0; ; attempt++) {
     try {

@@ -8,7 +8,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { folderState } from "@dodd/core-lib/state-layout";
-import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, type ManifestRecord } from "@dodd/core-lib/project-identity";
+import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, shownName, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { TextDecoder } from "node:util";
 import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type TaskProject } from "@dodd/tasks";
 import { parse as parseYaml } from "yaml";
@@ -27,6 +27,8 @@ const MAX_REGISTRY_BYTES = 256 * 1024;
 // Tasks have their own tools and are never a knowledge area.
 export const DEFAULT_AREAS = ["projects", "missions", "vault", "ops-runs"];
 const NEVER_AREAS = new Set(["tasks"]);
+/** Files that tell agents what to do: the user decides about their text, also when an agent corrects it. */
+export const RULE_FILE = /(?:^|[\\/])(?:(?:(?:agents|claude|gemini)(?:\.[\w-]+)*\.(?:md|txt)|skill\.md)$|(?:lessons|skills|rules|agents|commands|prompts)[\\/][^])/i;
 const MAX_DISCOVERED = 2000;
 const ROOT_FILES = 100;
 const ROOT_DISCOVERY_BYTES = 128 * 1024;
@@ -75,6 +77,18 @@ export const ProjectContextRegistrySchema = z.object({
   relationships: z.array(RelationshipSchema).max(1000).default([]),
 }).strict();
 export type ProjectContextRegistry = z.infer<typeof ProjectContextRegistrySchema>;
+/** Names of the file for a message: a project ID or a short word of letters as it stands, another one only as such, because it could be any text or a token. */
+const namesOf = (names: readonly PropertyKey[]) => names.slice(0, 5).map((n) => (/^(?:[A-Z][A-Z0-9]{1,9}|[A-Za-z][A-Za-z_-]{0,23})$/.test(String(n)) ? `"${String(n)}"` : "a name that isn't plain")).join(", ");
+/** Where the registry is wrong: the place, and a key that Dodd doesn't know, never a value. */
+function wrongIn({ issues: [issue] }: z.ZodError, doc: unknown): string {
+  // In `{ ... }` the words after a comma in an unquoted text read as names with nothing after them: parts of a value, not named.
+  const holder = (path: readonly PropertyKey[]) => path.reduce<any>((o, p) => o?.[p], doc);
+  const told = (names: readonly PropertyKey[], at: any) => { const named = names.filter((n) => at?.[n] !== null); return named.length ? namesOf(named) : "a word with nothing after it (in { ... }, put a text with a comma in quotes)"; };
+  const place = issue.path.map((p) => (typeof p === "number" ? String(p + 1) : namesOf([p]).replaceAll('"', ""))).join(" > ");
+  if (issue.code === "unrecognized_keys") return `project-context.yaml has a key that Dodd doesn't know${place ? ` in ${place}` : ""}: ${told(issue.keys, holder(issue.path))}.`;
+  if (issue.code === "invalid_key") return `project-context.yaml has something under "projects" that isn't a project ID: ${told(issue.path.slice(-1), holder(issue.path.slice(0, -1)))}.`;
+  return `project-context.yaml has a wrong or missing value${place ? ` in ${place}` : ""}.`;
+}
 export type KnowledgeSource = z.infer<typeof SourceSchema>;
 export type ProjectRelationship = z.infer<typeof RelationshipSchema>;
 export type ErrorCode = "project_unknown" | "project_ambiguous" | "project_conflict" | "registry_invalid" | "settings_invalid" | "source_unavailable" | "source_changed" | "input_invalid" | "update_conflict" | "update_busy" | "update_unavailable";
@@ -288,10 +302,12 @@ async function inSlices<T>(steps: Generator<void, T>): Promise<T> {
   }
 }
 const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+/** A warning of the YAML parser would print the line it is about, values and all. */
+const QUIET = { logLevel: "error" } as const;
 function frontmatterProject(head: string): string | undefined {
   const m = FRONTMATTER.exec(head);
   if (!m) return undefined;
-  try { const value = (parseYaml(m[1]) as { project?: unknown } | null)?.project; return typeof value === "string" ? value.trim() : undefined; } catch { return undefined; }
+  try { const value = (parseYaml(m[1], QUIET) as { project?: unknown } | null)?.project; return typeof value === "string" ? value.trim() : undefined; } catch { return undefined; }
 }
 const titleOf = (head: string) => /^#\s+(.+?)\s*$/m.exec(head.replace(FRONTMATTER, ""))?.[1]?.slice(0, 200);
 /** Overview excerpts skip YAML frontmatter, which is metadata rather than evidence. */
@@ -436,12 +452,19 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (registryPresent) {
       try {
         const file = checkedPath(root, REGISTRY_FILE);
-        registry = ProjectContextRegistrySchema.parse(parseYaml(textOf(readBounded(file, MAX_REGISTRY_BYTES).bytes)));
-      } catch { throw new ProjectContextError("registry_invalid", "project-context.yaml must be a safe, valid version 1 registry."); }
+        const doc: unknown = parseYaml(textOf(readBounded(file, MAX_REGISTRY_BYTES).bytes), QUIET);
+        const read = ProjectContextRegistrySchema.safeParse(doc);
+        if (!read.success) throw new ProjectContextError("registry_invalid", wrongIn(read.error, doc));
+        registry = read.data;
+      } catch (error) {
+        if (error instanceof ProjectContextError) throw error;
+        throw new ProjectContextError("registry_invalid", "project-context.yaml must be a safe, valid version 1 registry.");
+      }
     }
     const known = new Set(settings.projects.map((p) => p.key));
     const ids = new Set<string>();
-    for (const [id] of Object.entries(registry.projects)) if (!known.has(id)) throw new ProjectContextError("registry_invalid", "Project metadata must reference existing task project keys.");
+    const unknown = Object.keys(registry.projects).filter((id) => !known.has(id));
+    if (unknown.length) throw new ProjectContextError("registry_invalid", `project-context.yaml describes a project that doesn't exist, under "projects": ${namesOf(unknown)}.`);
     for (const [id, profile] of Object.entries(registry.projects)) {
       if (profile.aliases.some((alias) => settings.projects.some((p) => p.key !== id && norm(alias) === norm(p.key)))) throw new ProjectContextError("registry_invalid", "An alias may not shadow another registered project key.");
     }
@@ -559,7 +582,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function knownRoots(s: Snapshot): ProjectRoot[] {
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     return s.projects.flatMap((p): ProjectRoot[] => {
       const known = s.manifests.get(p.key);
       const bindings = machine.registry.projects?.[p.key];
@@ -639,7 +662,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   function resolveForWrite(project: string, signals: Omit<ProjectSignals, "project">) {
     if (signals.localPath === undefined && signals.linkedProjects === undefined) return project;
-    const s = snapshot();
+    const s = snapshot(false); // no signal is matched against a source
     const result = resolveSignals(s, { ...signals, project }, undefined, true);
     if (result.status !== "resolved") {
       const { note, details } = leftOut(s);
@@ -1029,18 +1052,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const global = isGlobal(source) ? { exceptProjects: source.exceptProjects ?? [] } : undefined;
     return { p, source, projects: reachOf(s, source), global, text: loaded.text, hash: loaded.descriptor.provenance.digest, file: checkedPath(root, `content/${source.path}`) };
   }
+  /** A read without a snapshot builds one, and adds the discovery only once its record is read: every step of the read,
+   *  each of its files too, is judged from that one. Each file itself is still read every time (editable). */
   function proposalFor(project: string, id: string, snap?: Snapshot, write = true) {
-    const p = resolveIn(snap ?? snapshot(), project);
+    const s = snap ?? snapshot(false), p = resolveIn(s, project);
     try {
       const file = stateFile(id, ".json");
       const record = Proposal.parse(JSON.parse(textOf(readBounded(file, 14 * MAX_SOURCE_BYTES).bytes)));
       if (record.project !== p.key || record.id !== id || digest(Buffer.from(record.before)) !== record.baseDigest || digest(Buffer.from(record.after)) !== record.nextDigest) throw new Error("invalid proposal");
       // A discovered source's ID can change (a new folder takes its name); the
       // path recorded in the proposal is what stays fixed, so resolve by it.
-      const now = snap ?? snapshot();
-      checkEvidence(now, record, write);
-      const samePath = now.sources.find((item) => item.path === record.path && visible(p, item));
-      const current = editable(p.key, samePath?.id ?? record.sourceId, snap);
+      if (!snap) addFrontmatter(s);
+      checkEvidence(s, record, write);
+      const samePath = s.sources.find((item) => item.path === record.path && visible(p, item));
+      const current = editable(p.key, samePath?.id ?? record.sourceId, s);
       if (current.source.path !== record.path) throw new Error("source remapped");
       return { record, current };
     } catch (error) {
@@ -1049,16 +1074,16 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     }
   }
   function relatedProposalFor(project: string, id: string, snap?: Snapshot, write = true) {
-    const p = resolveIn(snap ?? snapshot(), project);
+    const s = snap ?? snapshot(false), p = resolveIn(s, project);
     try {
       const file = stateFile(id, ".json");
       const record = RelatedProposal.parse(JSON.parse(textOf(readBounded(file, RELATED_RECORD_BYTES).bytes)));
       if (record.project !== p.key || record.id !== id || revisionSetDigest(record.files) !== record.revisionSetDigest) throw new Error("invalid related proposal");
-      const nowSnapshot = snap ?? snapshot();
-      checkEvidence(nowSnapshot, { ...record, sourceId: record.files[0].sourceId, path: record.files[0].path, before: record.files[0].before, after: record.files[0].after, baseDigest: record.files[0].baseDigest, nextDigest: record.files[0].nextDigest } as z.infer<typeof Proposal>, write);
+      if (!snap) addFrontmatter(s);
+      checkEvidence(s, { ...record, sourceId: record.files[0].sourceId, path: record.files[0].path, before: record.files[0].before, after: record.files[0].after, baseDigest: record.files[0].baseDigest, nextDigest: record.files[0].nextDigest } as z.infer<typeof Proposal>, write);
       const current = record.files.map((entry) => {
-        const source = nowSnapshot.sources.find((item) => item.path === entry.path && visible(p, item));
-        const editableFile = editable(p.key, source?.id ?? entry.sourceId, snap);
+        const source = s.sources.find((item) => item.path === entry.path && visible(p, item));
+        const editableFile = editable(p.key, source?.id ?? entry.sourceId, s);
         if (editableFile.source.path !== entry.path) throw new Error("source remapped");
         if (digest(Buffer.from(entry.before)) !== entry.baseDigest || digest(Buffer.from(entry.after)) !== entry.nextDigest) throw new Error("invalid file digest");
         return { entry, current: editableFile };
@@ -1069,17 +1094,20 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       throw new ProjectContextError("update_unavailable", "Related update is not available in this project scope.");
     }
   }
-  function receiptFor(id: string): { status: "intent" | "applied"; nextDigest: string; appliedAt?: string } | undefined {
+  /** Who applied it stands in the receipt only when that was an agent. */
+  const ByAgent = z.literal("agent").optional();
+  const byOf = (r: { decidedBy?: "agent" }) => (r.decidedBy ? { decidedBy: r.decidedBy } : {});
+  function receiptFor(id: string): { status: "intent" | "applied"; nextDigest: string; appliedAt?: string; decidedBy?: "agent" } | undefined {
     const file = stateFile(id, ".receipt.json");
     if (!fs.existsSync(file)) return undefined;
-    try { return z.object({ status: z.enum(["intent", "applied"]), nextDigest: z.string(), appliedAt: z.string().optional() }).strict().parse(JSON.parse(textOf(readBounded(file, 4096).bytes))); }
+    try { return z.object({ status: z.enum(["intent", "applied"]), nextDigest: z.string(), appliedAt: z.string().optional(), decidedBy: ByAgent }).strict().parse(JSON.parse(textOf(readBounded(file, 4096).bytes))); }
     catch { throw new ProjectContextError("update_unavailable", "The update receipt cannot be read safely."); }
   }
-  function relatedReceiptFor(id: string, proposal?: RelatedRecord): { status: "intent" | "applied" | "reconciled"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict"; error?: string }[]; appliedAt?: string } | undefined {
+  function relatedReceiptFor(id: string, proposal?: RelatedRecord): { status: "intent" | "applied" | "reconciled"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict"; error?: string }[]; appliedAt?: string; decidedBy?: "agent" } | undefined {
     const file = stateFile(id, ".receipt.json");
     if (!fs.existsSync(file)) return undefined;
     try {
-      const receipt = z.object({ status: z.enum(["intent", "applied", "reconciled"]), revisionSetDigest: z.string(), files: z.array(z.object({ path: z.string(), nextDigest: z.string(), outcome: z.enum(["pending", "applied", "base", "conflict"]), error: z.string().optional() }).strict()), appliedAt: z.string().optional(), error: z.string().optional() }).strict().parse(JSON.parse(textOf(readBounded(file, 128 * 1024).bytes)));
+      const receipt = z.object({ status: z.enum(["intent", "applied", "reconciled"]), revisionSetDigest: z.string(), files: z.array(z.object({ path: z.string(), nextDigest: z.string(), outcome: z.enum(["pending", "applied", "base", "conflict"]), error: z.string().optional() }).strict()), appliedAt: z.string().optional(), error: z.string().optional(), decidedBy: ByAgent }).strict().parse(JSON.parse(textOf(readBounded(file, 128 * 1024).bytes)));
       if (proposal) {
         const expected = new Map(proposal.files.map((entry) => [entry.path, entry.nextDigest]));
         const actual = new Map(receipt.files.map((entry) => [entry.path, entry.nextDigest]));
@@ -1226,7 +1254,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { id: record.id, project: record.project, projects, shared: projects.length > 1, ...(global ? { global: true as const, exceptProjects: global.exceptProjects } : {}), sourceId: record.sourceId, path: record.path, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}),
       baseDigest: record.baseDigest, nextDigest: record.nextDigest, currentDigest: currentHash,
       status: (declined ? "declined" : receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
-      appliedAt: receipt?.appliedAt, ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
+      appliedAt: receipt?.appliedAt, ...byOf(receipt ?? {}), ...ownersWord(record.id, record.nextDigest, declined, receipt), diff: diffOf(record.before, record.after) };
   }
   /** `exact`: the text goes in as it is, with its own line endings. */
   function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence, exact = false) {
@@ -1254,10 +1282,11 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     if (!Array.isArray(args.files) || args.files.length < 2 || args.files.length > 20 || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A related update needs two to twenty files and a reason of at most 2000 characters.");
     const project = resolveForWrite(args.project, args);
     const seen = new Set<string>();
+    let one: Snapshot | undefined; // one for the whole set
     const files = args.files.map((item) => {
       if (!item || typeof item.sourceId !== "string" || !/^[a-f0-9]{64}$/i.test(item.expectedDigest) || typeof item.text !== "string") throw new ProjectContextError("input_invalid", "Each related file needs a source, expected digest and replacement text.");
       if (Buffer.byteLength(item.text) > MAX_SOURCE_BYTES || item.text.includes("\0") || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(item.text)) throw new ProjectContextError("input_invalid", "Each related replacement must be valid UTF-8 and at most 1 MiB.");
-      const current = editable(project, item.sourceId);
+      const current = editable(project, item.sourceId, (one ??= snapshot()));
       if (current.hash !== item.expectedDigest) throw new ProjectContextError("update_conflict", "A related source changed; read all files again before proposing the set.");
       if (seen.has(current.source.path)) throw new ProjectContextError("input_invalid", "A related update cannot list the same path twice.");
       seen.add(current.source.path);
@@ -1508,13 +1537,65 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       }
     } catch { /* the receipt stands */ }
   }
-  function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">) {
+  /** What an agent leaves to the owner, also in its own proposal: files with rules for agents, a file the project only sees,
+   *  and a text the owner refused before. The owner's own click never asks this. */
+  function refuseAgent(record: z.infer<typeof Proposal> | RelatedRecord): void {
+    const s = snapshot(false), p = resolveIn(s, record.project), content = fs.realpathSync.native(path.join(root, "content"));
+    for (const file of pathsOf(record)) {
+      // The name it is listed by and the one the disk has: a short name (CLAUDE~1.MD) is the same file.
+      const onDisk = path.relative(content, fs.realpathSync.native(path.join(content, file)));
+      if (RULE_FILE.test(file) || RULE_FILE.test(onDisk)) throw new ProjectContextError("update_unavailable", "This file holds rules for agents, so only the user applies a change of it. It waits in Review.");
+      // A global source that is another project's, or nobody's, reaches every project: seeing it is not owning it.
+      if (s.sources.some((item) => pathKey(item.path) === pathKey(file) && !granted(p, item))) throw new ProjectContextError("update_unavailable", "This project neither owns nor shares the file, it only sees it as a global source, so only the user applies a change of it. It waits in Review.");
+    }
+    const no = saidNoTo(record);
+    if (no) throw new ProjectContextError("update_conflict", `The user ${no} before, so an agent can't apply it. It waits in Review.`);
+  }
+  /** What the owner declined, asked to have changed, or undid: the same text of a file, or the same change of it, whatever
+   *  the blanks, the other files of the proposal or the project it was made from. */
+  function saidNoTo(record: z.infer<typeof Proposal> | RelatedRecord): string | undefined {
+    const tight = (text: string) => text.replace(/\s+/g, "");
+    const filesOf = (r: z.infer<typeof Proposal> | RelatedRecord) => ("files" in r ? r.files : [r]);
+    const keys = (f: { path: string; before: string; after: string }) => {
+      const d = diffOf(f.before, f.after);
+      return [JSON.stringify([pathKey(f.path), tight(f.after)]), JSON.stringify([pathKey(f.path), tight(d.removed), tight(d.added)])];
+    };
+    const mine = new Set(filesOf(record).flatMap(keys)), applied: { path: string; from: string; to: string; made: string; at: string; owner: boolean; same: boolean }[] = [];
+    const dir = stateDirectory(), names = new Set(fs.readdirSync(dir)), paths = new Set(pathsOf(record).map(pathKey));
+    for (const name of names) {
+      const id = /^([0-9a-f-]{36})\.json$/i.exec(name)?.[1], decided = names.has(`${id}.receipt.json`);
+      if (!id || id === record.id || (!decided && !names.has(`${id}.changes-asked.jsonl`))) continue; // nobody said anything about it
+      try {
+        const raw = JSON.parse(textOf(readBounded(path.join(dir, name), RELATED_RECORD_BYTES).bytes)) as z.infer<typeof Proposal> | RelatedRecord;
+        if (!pathsOf(raw).some((file) => paths.has(pathKey(file)))) continue; // of other files: the checks below take time
+        const other = storedRecord({ key: raw.project }, id);
+        const same = (f: Parameters<typeof keys>[0]) => keys(f).some((k) => mine.has(k)), declined = declineOf(id, shownAs(other));
+        const receipt = !decided || declined ? undefined : "files" in other ? relatedReceiptFor(id, other) : receiptFor(id);
+        if (receipt?.appliedAt) for (const f of filesOf(other)) applied.push({ path: pathKey(f.path), from: tight(f.before), to: tight(f.after), made: other.createdAt, at: receipt.appliedAt, owner: !receipt.decidedBy, same: same(f) });
+        if (receipt || !filesOf(other).some(same)) continue;
+        if (declined) return "declined this text";
+        if (!decided && lastNote(notesOf(id), shownAs(other))) return "asked for changes to this text";
+      } catch { /* a record that can't be read says nothing */ }
+    }
+    // An undo is an update the owner applied that puts back the very text an earlier one had replaced: all since that text last stood there is undone.
+    const undone = (u: typeof applied[number]) => {
+      const file = applied.filter((x) => x.path === u.path);
+      return file.some((back) => {
+        const since = file.filter((x) => x.from === back.to && x.at <= back.made).map((x) => x.at).sort().at(-1);
+        return back.owner && since !== undefined && since <= u.at && u.at <= back.made;
+      });
+    };
+    return applied.some((u) => u.same && undone(u)) ? "undid this change" : undefined;
+  }
+  /** `decidedBy`: "agent" when an agent applies its own proposal (services/mcp), never set for the owner's click. */
+  function applyUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">) {
     if (args.confirmed !== true) throw new ProjectContextError("input_invalid", "Review the proposal and explicitly confirm applying it.");
     const stored = (() => { try { return getStoredUpdate(args); } catch { return undefined; } })(); // its files may be gone
     if (stored?.declined) refuseDeclined(stored.id, stored.digest);
     const relatedInitial = (() => { try { return relatedProposalFor(resolveForWrite(args.project, args), args.proposalId); } catch (error) { if (error instanceof ProjectContextError && error.code === "update_unavailable") return undefined; throw error; } })();
     if (relatedInitial) return applyRelatedUpdate(args, relatedInitial);
     const initial = proposalFor(resolveForWrite(args.project, args), args.proposalId);
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.nextDigest) throw new ProjectContextError("update_conflict", "The reviewed revision does not match this proposal.");
     const physical = fs.realpathSync(initial.current.file);
     const lockId = digest(Buffer.from(process.platform === "win32" ? physical.toLowerCase() : physical));
@@ -1530,20 +1611,21 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (receipt?.status === "applied") { publishKnowledgeOutcome(record, "applied", receipt.appliedAt, 1); return { ...preview(record, current.hash, current.projects, current.global), alreadyApplied: true, recovered: false }; }
       if (current.hash === record.nextDigest && receipt?.status === "intent") {
         const appliedAt = now().toISOString();
-        writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
+        writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt, ...byOf(receipt) }), "utf8", 0o600);
         publishKnowledgeOutcome(record, "applied", appliedAt, 1);
         return { ...preview(record, current.hash, current.projects, current.global), recovered: true, alreadyApplied: true };
       }
       if (current.hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed after this proposal. Nothing was overwritten.");
-      if (!receipt && !createReceipt(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest }))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
+      if (!receipt && !createReceipt(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest, ...byOf(args) }))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       const mode = fs.statSync(current.file).mode;
       // Recheck immediately before replacement. Cooperating service writers are
       // serialized; unrelated editors do not participate in this lock protocol.
-      checkEvidence(snapshot(), record);
-      if (editable(resolveForWrite(args.project, args), current.source.id).hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed before replacement. Nothing was overwritten.");
+      const last = snapshot();
+      checkEvidence(last, record);
+      if (editable(resolveForWrite(args.project, args), current.source.id, last).hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed before replacement. Nothing was overwritten.");
       writeFileAtomic(current.file, record.after, "utf8", mode);
       const appliedAt = now().toISOString();
-      writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
+      writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt, ...byOf(args) }), "utf8", 0o600);
       publishKnowledgeOutcome(record, "applied", appliedAt, 1);
       return { ...preview(record, record.nextDigest, current.projects, current.global), alreadyApplied: false, recovered: false };
     } finally { taken.release(); }
@@ -1562,7 +1644,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       return run();
     } finally { for (const release of releases) release(); }
   }
-  function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
+  function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean; decidedBy?: "agent" } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
+    if (args.decidedBy) refuseAgent(initial.record);
     if (args.reviewedDigest !== initial.record.revisionSetDigest) throw new ProjectContextError("update_conflict", "The reviewed revision set does not match this proposal.");
     refuseDeclined(initial.record.id, initial.record.revisionSetDigest);
     const receipt = relatedReceiptFor(initial.record.id, initial.record);
@@ -1578,11 +1661,14 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (latest.record.revisionSetDigest !== args.reviewedDigest || JSON.stringify(latest.record) !== JSON.stringify(initial.record)) throw new ProjectContextError("update_conflict", "The proposal changed while acquiring its update locks. Review it again.");
       const current = latest.current.map(({ entry, current }) => ({ entry, current, hash: current.hash }));
       if (current.some(({ entry, hash }) => hash !== entry.baseDigest)) throw new ProjectContextError("update_conflict", "A related source changed before apply. Nothing was overwritten.");
-      const intent: { status: "intent"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict" }[] } = { status: "intent", revisionSetDigest: latest.record.revisionSetDigest, files: latest.record.files.map((entry) => ({ path: entry.path, nextDigest: entry.nextDigest, outcome: "pending" })) };
+      const intent: { status: "intent"; revisionSetDigest: string; decidedBy?: "agent"; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict" }[] } = { status: "intent", revisionSetDigest: latest.record.revisionSetDigest, files: latest.record.files.map((entry) => ({ path: entry.path, nextDigest: entry.nextDigest, outcome: "pending" })), ...byOf(args) };
       if (!createReceipt(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       try {
         for (const { entry, current: target } of current) {
-          writeFileAtomic(target.file, entry.after, "utf8", fs.statSync(target.file).mode);
+          // Read again right before the write: the files before this one took time, and an edit made meanwhile stays.
+          const { mode } = fs.statSync(target.file);
+          if (digest(fs.readFileSync(target.file)) !== entry.baseDigest) throw new Error("A related source changed during apply.");
+          writeFileAtomic(target.file, entry.after, "utf8", mode);
           intent.files.find((f) => f.path === entry.path)!.outcome = "applied";
           writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent), "utf8", 0o600);
         }
@@ -1595,7 +1681,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(interrupted), "utf8", 0o600);
         throw new ProjectContextError("update_conflict", "The related update was interrupted. Reconcile its per-file outcomes before continuing.");
       }
-      const applied = { status: "applied" as const, revisionSetDigest: latest.record.revisionSetDigest, files: intent.files, appliedAt: now().toISOString() };
+      const applied = { status: "applied" as const, revisionSetDigest: latest.record.revisionSetDigest, files: intent.files, appliedAt: now().toISOString(), ...byOf(args) };
       writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(applied), "utf8", 0o600);
       publishKnowledgeOutcome(latest.record, "applied", applied.appliedAt, latest.record.files.length);
       return { id: latest.record.id, status: "applied" as const, alreadyApplied: false, recovered: false, revisionSetDigest: latest.record.revisionSetDigest, files: applied.files };
@@ -1629,7 +1715,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       writeFileAtomic(stateFile(related.record.id, ".receipt.json"), JSON.stringify({ ...receipt, files }), "utf8", 0o600);
       return { id: related.record.id, status: "needs_decision" as const, files };
     }
-    const reconciled = { status: "reconciled" as const, revisionSetDigest: related.record.revisionSetDigest, files, appliedAt: now().toISOString() };
+    const reconciled = { status: "reconciled" as const, revisionSetDigest: related.record.revisionSetDigest, files, appliedAt: now().toISOString(), ...byOf(receipt) };
     writeFileAtomic(stateFile(related.record.id, ".receipt.json"), JSON.stringify(reconciled), "utf8", 0o600);
     publishKnowledgeOutcome(related.record, "reconciled", reconciled.appliedAt, related.record.files.length);
     return { id: related.record.id, status: "reconciled" as const, files };
@@ -1708,7 +1794,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }
-    catch { throw new ProjectContextError("registry_invalid", "The private machine registry is invalid."); }
+    catch (error) { throw new ProjectContextError("registry_invalid", (error as Error).message); }
     for (const [key, binding] of Object.entries(machine.registry.projects ?? {})) {
       const manifest = s.manifests.get(key)?.manifest;
       if (!manifest) throw new ProjectContextError("registry_invalid", `Machine binding for ${key} has no project manifest.`);
@@ -1718,7 +1804,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         if (repo.id !== id) throw new ProjectContextError("registry_invalid", `Machine binding for ${key}/${id} must match the manifest spelling ${repo.id}.`);
       }
     }
-    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys, sources: s.registry.sources.length,
+    return { registryPresent: s.registryPresent, projects: s.projects.length, manifests: s.manifests.size, machinePresent: machine.revision !== null, machineUnknownKeys: machine.unknownKeys.map(shownName), sources: s.registry.sources.length,
       discovered: s.sources.length - s.registry.sources.length, discoveryTruncated: s.discoveryTruncated, areas: [...s.areas], relationships: s.registry.relationships.length };
   },
     resolve: (project: string) => resolveIn(snapshot(false), project), resolveTarget: (signals: ProjectSignals) => resolveSignals(snapshot(false), signals), get,

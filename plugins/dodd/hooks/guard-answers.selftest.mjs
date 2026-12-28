@@ -9,19 +9,13 @@ import os from "node:os";
 import path from "node:path";
 import { TEXTS, exactCommand } from "./guard-answers.mjs";
 import { runLessons } from "./lessons-hook.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = import.meta.dirname;
 const CORE = path.resolve(HERE, "../../..");
 const ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_HARNESS: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-answers-")));
 const ws = path.join(root, "ws");
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 400)})` : ""}`);
-}
 
 /** The hook's answer to one tool call: { decision, reason }. */
 function answer(tool_name, tool_input, { cwd = ws, harness = "" } = {}) {
@@ -71,6 +65,23 @@ try {
   check("the same call has the same code; another folder or another field of the call has another one",
     codeOf(bash(GRANT)) === codeOf(bash(GRANT)) && codeOf(bash(GRANT)) !== codeOf(bash(GRANT, { cwd: root })) && codeOf(bash(GRANT)) !== codeOf(answer("Bash", { command: GRANT, run_in_background: true })));
 
+  // ---------------------------------------------------------------- each lesson switch, in each program's own hook
+  {
+    const off = [{ DODD_LESSONS: "0" }, { DODD_LESSONS_TOOL: "0" }, { DODD_LESSONS: "0", DODD_GIT_GUARD: "0" }];
+    const shell = (command) => ({ session_id: "ga", hook_event_name: "PreToolUse", cwd: ws, tool_name: "Bash", tool_input: { command } });
+    const file = (file_path) => ({ session_id: "ga", hook_event_name: "PreToolUse", cwd: ws, tool_name: "Write", tool_input: { file_path, content: "{}" } });
+    const agy = (command) => ({ conversationId: "ga", workspacePaths: [ws], toolCall: { name: "run_command", args: { CommandLine: command, Cwd: ws } } });
+    const target = path.join(ws, ".dodd", "decisions", "d-1.json");
+    for (const [name, script, args, stopped, free] of [
+      ["Claude Code, a command", "lessons-hook.mjs", ["tool"], shell("rm -rf .dodd"), shell("ls .dodd")], ["Claude Code, a file", "lessons-hook.mjs", ["tool", "--guards-only"], file(target), file(path.join(ws, "content", "a.md"))],
+      ["Codex", "codex-hook.mjs", ["tool", "--ws", ws], shell("rm -rf .dodd"), shell("ls .dodd")], ["Antigravity", "agy-hook.mjs", ["pre-tool-use", "--ws", ws], agy("rm -rf .dodd"), agy("ls .dodd")],
+    ]) {
+      const said = (input, more) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { input: JSON.stringify(input), encoding: "utf8", env: { ...ENV, DODD_HOME: ws, ...more }, timeout: 30_000 }).stdout;
+      const on = said(stopped, {});
+      check(`${name}: a blocked call and a free one, with each lesson switch`, /"deny"/.test(on) && off.every((more) => said(stopped, more) === on) && off.every((more) => said(free, more) === ""), [on, ...off.map((more) => said(stopped, more)), said(free, off[0])].map((x) => x.slice(0, 90)).join(" | "));
+    }
+  }
+
   // ---------------------------------------------------------------- the same commands with anything around or inside them
   const around = (c) => [
     `cd . && ${c}`, `${c} && echo done`, `${c}; echo done`, `echo first; ${c}`, `${c} | cat`, `${c} & echo x`, `${c}\necho done`, `${c} 2>&1`, `${c} > out.txt`,
@@ -99,7 +110,7 @@ try {
   for (const [kind, command, words, way] of [
     ["lessons", "rm .dodd/lessons/activations.json", ".dodd/lessons/activations.json", "/review/lessons"],
     ["activation", "rm .dodd/activation/state.json", ".dodd/activation/state.json", "/review/activation"],
-    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "System > Versions and updates. For a change, give the user the page /system?tab=versions"],
+    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "use Edit or Write in Claude Code"],
     ["lock", "rm dodd.packs.lock.json", "dodd.packs.lock.json", "dodd packs lock --preview"],
     ["trust", "rm dodd.packs.trust.json", "dodd.packs.trust.json", "for the preview"],
   ]) {

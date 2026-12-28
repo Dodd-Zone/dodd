@@ -10,15 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const preload = pathToFileURL(new URL('./lib/fault-preload.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')).href;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-fault-selftest-'));
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else { failed++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ''}`); }
-};
 
 // Run `code` in a child that has the preload and the given faults; the child prints one JSON line.
 const run = (faults, code) => {

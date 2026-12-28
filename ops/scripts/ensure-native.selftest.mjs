@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
+import { sha256File } from "./lib/release-artifact.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-native-"));
 let passed = 0;
@@ -74,6 +77,22 @@ try {
     fs.writeFileSync(stale, "old");
     detachSharedFiles(release).restore();
     assert.equal(fs.existsSync(stale), false);
+  });
+
+  check("run by hand in an installed release, a second repair is recorded in the receipt too", () => {
+    const core = path.join(root, "installed");
+    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(core, rel)), { recursive: true }); fs.writeFileSync(path.join(core, rel), text); };
+    const native = "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
+    const source = fileURLToPath(new URL("../..", import.meta.url));
+    for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", "packages/core-lib/src/mcp-bridge-env.mjs"]) put(rel, fs.readFileSync(path.join(source, rel)));
+    put("packages/run-state/package.json", "{}");
+    put("node_modules/better-sqlite3/package.json", '{"main":"index.js"}');
+    put("node_modules/better-sqlite3/index.js", 'if (require("fs").readFileSync(__dirname + "/build/Release/better_sqlite3.node", "utf8") !== "new") throw new Error("ABI"); module.exports = class { close() {} };');
+    put("node_modules/prebuild-install/bin.js", 'require("fs").writeFileSync("build/Release/better_sqlite3.node", "new");');
+    put(native, "first repair");
+    put(".dodd-release-receipt.json", JSON.stringify({ repaired: { [native]: sha256File(path.join(core, native)) } }));
+    assert.equal(spawnSync(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")]).status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(core, ".dodd-release-receipt.json"), "utf8")).repaired[native], sha256File(path.join(core, native)));
   });
 
   check("a missing build directory is not an error", () => {

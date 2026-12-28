@@ -54,7 +54,7 @@ export async function checkMcpHealth({
       return { result: "fail", detail: `port ${port} answered, not Dodd MCP` };
     }
     if (ws && body.workspace && !samePath(body.workspace, ws)) {
-      return { result: "fail", detail: `it serves ${body.workspace}, not this workspace` };
+      return { result: "fail", detail: `it serves ${body.workspace}, not this workspace`, foreign: true };
     }
     return {
       result: "ok",

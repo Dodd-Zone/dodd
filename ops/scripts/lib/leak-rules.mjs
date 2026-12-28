@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { TOKEN_RULES } from '../../../packages/core-lib/src/token-shapes.mjs';
+import { SCAN_RULES } from '../../../packages/core-lib/src/token-shapes.mjs';
 import { parseVersionDir, rootOf } from './versions.mjs';
 
 // ---------- generic rules (no org names) ----------
@@ -19,10 +19,8 @@ export const GENERIC = [
     // SSH remote hosts (git@github.com:owner/repo) are not anyone's address.
     ok: (m) => /@(example\.(com|org|net)|users\.noreply\.github\.com)$/i.test(m) || /^(noreply|no-reply)@anthropic\.com$/i.test(m) || /^[^@]+@(\d+\.)+\d+$/.test(m) || /^git@(github\.com|gitlab\.com|bitbucket\.org)$/i.test(m),
   },
-  ...TOKEN_RULES.map((r) => ({ ...r, secret: true })), // token-jwt, token-github
-  { id: 'token-slack', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, secret: true },
-  { id: 'token-aws', re: /\bAKIA[0-9A-Z]{16}\b/g, secret: true },
-  { id: 'private-key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g, secret: true },
+  // Keys and tokens: the list that session logs are checked with too.
+  ...SCAN_RULES.map((r) => ({ ...r, secret: true })),
   {
     id: 'user-path',
     // C:\Users\<n> (either slash, doubled backslashes as in JSON, any case), git-bash

@@ -25,7 +25,3 @@ What the core keeps:
   `wt-ledger.jsonl`, `verify/`, `wt/`), owned by `pack:worktree-monitoring` in
   the state layout; the pack's scan is `.dodd/packs/worktree-monitoring/scan.json`.
 - **The `add-folder` skill** works for any worktree.
-
-Upgrade order: install the Worktrees pack 0.2.0 or later before core v0.50.
-Migration `0013-optional-workflow-packs` says so when a workspace with
-`profiles/` has an older pack.

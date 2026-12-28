@@ -1,6 +1,7 @@
 // Why a content file can't be read, in words for a page.
 
 import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
+import { NotUtf8Error } from "@dodd/core-lib/read-to-write";
 import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
 
 export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
@@ -16,7 +17,7 @@ export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(e
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 export function why(err: unknown): string {
   if (ofSystem(err)) return `the system says ${codeOf(err)}`;
-  if (err instanceof HeaderTooLargeError) return err.message;
+  if (err instanceof HeaderTooLargeError || err instanceof NotUtf8Error) return err.message;
   const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
   const line = linePos?.[0]?.line;
   const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"
@@ -94,4 +95,4 @@ const inState = (err: unknown) => /[\\/]\.dodd[\\/](?!.*[\\/]content[\\/])/.test
 export const writeError = (what: string, err: unknown, done?: string): string => (ofSystem(err) || ofLock(err) || inTurn(err) ? cantWrite(what, err, done) : (err as Error).message);
 
 /** `file`: its place in content/. */
-export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;
+export const cantRead = (file: string, err: unknown): string => err instanceof NotUtf8Error ? err.message : `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;

@@ -390,7 +390,9 @@ const cfg = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'j
 const manifest = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'dodd.module.yaml'), 'utf8');
 check('job: a node job (model none, no Claude tokens) that runs this script from the core root', /^runner: node$/m.test(cfg) && /^model: none$/m.test(cfg) && /ops\/scripts\/council-queue-reporter\.mjs/.test(cfg) && /^  base: code$/m.test(cfg), cfg);
 check('job: ships disabled and is scheduled every minute (a queue check waits for it)', /^enabled: false$/m.test(cfg) && /^cron: "\*\/1 \* \* \* \*"/m.test(cfg) && /^managedBy: jobs$/m.test(cfg), cfg);
-check('the module config declares the repository, the app id, the bot id and login, the token command and the authoring app id, with no default app', ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId'].every((k) => manifest.includes(k)) && !/6228417|dodd-agent/.test(manifest), manifest);
+const COUNCIL_KEYS = ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId', 'councilSmallChanges'];
+check('the job definition names every setting (repository, app id, bot id and login, token command, authoring app id, small changes), with no default app', COUNCIL_KEYS.every((k) => cfg.includes(k)) && !/6228417|dodd-agent/.test(cfg + manifest), cfg);
+check('...and the settings every install sees do not name them: the job is for maintainers', /^audience: maintainer\b/m.test(cfg) && !/^\s+council\w+:/m.test(manifest), manifest);
 
 console.log(`council-queue-reporter selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

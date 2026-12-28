@@ -11,7 +11,9 @@
 //   1. refuses unless <version> is above package.json's, "## Unreleased" has
 //      content or changelog/unreleased/ has fragments (all valid), the tag is new
 //      and stage contains main; without fragments, also unless
-//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts);
+//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts). In both
+//      cases also when the dodd plugin changed since the last release and its version
+//      didn't go up;
 //   2. runs the leak scan with --untracked --require-denylist and checks the current
 //      HEAD: reuse a passed stage push of ci.yml, or run the CI commands locally;
 //   3. sets the version in package.json, dates the changelog section, and either
@@ -43,7 +45,8 @@
 //   already "Release <version>" skips steps 1 and 3.
 // --finish, after the PR is merged with a merge commit (any clean checkout):
 //   refuses unless origin/main's tip is a merge whose second parent is the stage
-//   commit "Release <version>" with the same content, and CI on it passed. Then
+//   commit "Release <version>" with the same content, and CI passed: on the merge, or
+//   already on the release commit and its PR while CI on the merge still runs. Then
 //   tags it v<version> (annotated, the changelog section), pushes the tag, makes
 //   the GitHub release ("Dodd <version>", marked Latest; edited when it exists;
 //   its notes are the short summary lib/release-notes.mjs builds from the section
@@ -70,14 +73,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { commandHelp } from './lib/command-options.mjs';
 import { assembleRelease, listFragments } from './lib/changelog-fragments.mjs';
 import { TEMPLATE_FILE, UNRELEASED_FILE, collectUpgradeNotes, compareVersions, cutRelease, freshUnreleased, localDate, parseVersion, pointerBlock, releaseFile, sections, sectionsBetween, stampRelease, stepsProblem, stepsShapeWarnings, upgradeNotes, upgradeSteps, withPointer } from './lib/changelog.mjs';
-import { ciCommands, runCiCommand } from './lib/ci-commands.mjs';
+import { CI_FILE, ciCommands, parseCiCommands, runCiCommand } from './lib/ci-commands.mjs';
 import { runGh } from './lib/gh.mjs';
 import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
+import { pluginSinceRelease } from './lib/plugin-drift.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
-import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
+import { MAIN, STAGE, blockingReleasePr, describeReleaseLock, doctorReleaseEvidence, endedBadly, evidence, gitIn, notCheckedRows, prodBlockers, reusablePushRun, releaseLockName, releaseLockVerdict, releaseCommitPassed, releaseMerge, releasePrBody, waitForCi } from './lib/release-flow.mjs';
 import { MARKER, SERVING_FILE, STAGING_PORT, layoutOf, pidAlive, resolveOrg, samePath } from './lib/staging.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { scanOutward } from './lib/leak-rules.mjs';
@@ -89,6 +94,7 @@ import { pruneTombstones, readLock, releaseLock, takeLock, updateLock } from '..
 
 const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) { console.log(commandHelp('release')); process.exit(0); }
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
   const i = argv.indexOf(n);
@@ -174,7 +180,7 @@ const INSTALL = 'Update now on System > Versions and updates (on 0.65.0 and earl
 
 /** The GitHub release page for `version` from its changelog section and the PRs merged up to `to` (lib/release-notes.mjs). */
 function pageNotes(to, body) {
-  const prevTag = previousTag((g.try('tag', '--list', 'v*') ?? '').split('\n'), version);
+  const prevTag = previousTag((g.try('tag', '--no-column', '--list', 'v*') ?? '').split('\n'), version);
   const { prs, releasePr } = releasePrs((...a) => g.try(...a), { from: prevTag, to, stage: STAGE, main: MAIN });
   const steps = releaseSteps(to);
   return releaseNotes({ version, prevTag, body, prs, releasePr, repo, install: INSTALL, steps, stepsUrl: steps === null ? '' : releaseFileUrl() });
@@ -381,6 +387,13 @@ async function prepare() {
     }
   }
   if (g.try('rev-parse', '--verify', '--quiet', `refs/tags/v${version}`)) fail(`tag v${version} already exists: that release is made (--finish, if it is not finished)`);
+  // Only tags on main are releases. This script never raises the plugin's version itself.
+  // --no-column: with column.ui=always in the user's Git several tags share a line, and none is found.
+  const lastRelease = previousTag(g.run('tag', '--no-column', '--list', 'v*', '--merged', remoteMain).split('\n'), version);
+  const since = pluginSinceRelease(g, { tag: lastRelease });
+  const plugin = evidence('dodd plugin version', since.result, since.detail);
+  if (plugin.result === 'failed') fail(`the dodd plugin: ${plugin.detail}\nAn installed copy changes only with a new version: raise "version" in plugins/dodd/.claude-plugin/plugin.json by a PR into ${STAGE} (docs/shipping.md, "Versions"). Nothing was changed.`);
+  console.log(`  ${plugin.check}: ${plugin.result} (${plugin.detail})`);
   console.log(`  ${resumed ? '' : `${pkg.version} -> `}${version}, ${STAGE} at ${head.slice(0, 7)}, gh as ${account.user ?? account.source}, repo ${repo}`);
 
   step('Release lock (GitHub, then this machine)');
@@ -419,7 +432,7 @@ async function prepare() {
 
   step('Checks (the leak scan with the denylist and the CI commands)');
   // A resumed commit may contain edits besides release metadata. Check HEAD itself.
-  const rows = runChecks(head);
+  const rows = [...runChecks(head), plugin];
   const where = resolveOrg(DIR);
   const L = where.error ? null : layoutOf(where.base, undefined, { org: where.org });
   // An explicit preview workspace never redirects the release lock or notices.
@@ -432,8 +445,8 @@ async function prepare() {
 
   if (DRY) {
     step('Pack compatibility preview (read-only)');
-    const preview = notCheckedRows([await packPlan(head, L?.prodCore)]);
-    if (preview.length) console.log(`\n  note: NOT everything was checked: ${preview.join(', ')}. The row above says why.`);
+    const preview = notCheckedRows([plugin, await packPlan(head, L?.prodCore)]);
+    if (preview.length) console.log(`\n  note: NOT everything was checked: ${preview.join(', ')}. The output above says why.`);
     step('Dry run: stopping before any change');
     if (!resumed) {
       if (fragments.length) {
@@ -761,13 +774,21 @@ async function finish() {
 
   console.log(`  CI on ${short}:`);
   beginTiming('Finish CI wait');
-  const ci = waitForCi({ repo, sha: m.sha, env: ghEnv, timeoutMs: ciTimeoutMs, intervalMs: pollMs, log: console.log });
-  endTiming(ci.state);
-  if (ci.state !== 'passed') {
-    const url = ci.runs?.[0]?.url;
+  // The same content already passed as the release commit and as its PR: then a run on the merge
+  // that is still going is not waited for. One that failed stops the release either way, and a rerun is waited for.
+  const commands = parseCiCommands(g.try('show', `${m.sha}:${CI_FILE.replaceAll('\\', '/')}`) ?? '');
+  const tested = releaseCommitPassed({ repo, sha: m.releaseCommit, commands, env: ghEnv });
+  const ci = waitForCi({ repo, sha: m.sha, merge: { tested }, env: ghEnv, timeoutMs: ciTimeoutMs, intervalMs: pollMs, log: console.log });
+  const early = ci.state === 'tested';
+  endTiming(early ? 'not waited for, the release commit passed' : ci.state);
+  if (early) {
+    console.log(`  not waiting: the same content passed CI as ${m.releaseCommit.slice(0, 7)}, on ${STAGE} and in the release PR.`);
+    console.log(`  Look at the run on ${short} when it ends: ${ci.runs[0]?.url ?? `https://github.com/${repo}/commit/${m.sha}/checks`}`);
+  } else if (ci.state !== 'passed') {
+    const url = (ci.runs?.find(endedBadly) ?? ci.runs?.[0])?.url;
     fail(ci.state === 'failed' ? `CI failed on ${short}${url ? ` (${url})` : ''}: fix it before tagging` : ci.state === 'timeout' ? `CI on ${short} did not finish in ${ciTimeoutMs / 60_000} min (last: ${ci.last}): rerun later` : `could not read CI for ${short} (${ci.error})`);
   }
-  console.log(`  CI passed${ci.runs?.[0]?.url ? ` (${ci.runs[0].url})` : ''}`);
+  if (!early) console.log(`  CI passed${ci.runs?.[0]?.url ? ` (${ci.runs[0].url})` : ''}`);
 
   const stageTip = g.try('rev-parse', stageRef);
   const stageFf = stageTip === m.sha ? 'level' : stageTip && isAncestor(stageTip, m.sha) ? 'ff' : 'moved';

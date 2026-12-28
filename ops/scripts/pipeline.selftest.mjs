@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
-import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTags, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
+import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { flipLink, prepareVersion, writeState } from './lib/versions.mjs';
 import { ghEnvAsUser, ghEnvFor, proposalsGhUser, repoFromRemoteUrl, resetGhTokens } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
@@ -102,6 +102,10 @@ try {
     check('no DODD_GH_ACCOUNTS changes nothing', ghEnvFor(['issue', 'list', '--repo', 'dodd-zone/dodd'], {}, token).GH_TOKEN === undefined);
     check('an explicit GH_TOKEN wins', ghEnvFor(['--repo', 'dodd-zone/dodd'], { ...env, GH_TOKEN: 'mine' }, token).GH_TOKEN === 'mine');
     check('the token is asked for once per account', asked.length === 1, asked.join());
+    resetGhTokens();
+    const answers = ['', 'tok-later'];
+    const again = () => ghEnvFor(['--repo', 'dodd-zone/dodd'], env, () => answers.shift()).GH_TOKEN;
+    check('a lookup that failed once is made again, not remembered as no token', again() === undefined && again() === 'tok-later' && again() === 'tok-later');
     // The Proposals account (modules.dodd-improve.config.ghUser): fails closed. A retired exchange setting is no fallback.
     check('the Proposals account: its own key (trimmed), else null; a leftover exchange ghUser or DODD_EXCHANGE_GH_USER is ignored',
       proposalsGhUser({ modules: { 'dodd-improve': { config: { ghUser: ' cfg-me ' } } } }, {}) === 'cfg-me' && proposalsGhUser({ modules: { 'dodd-improve': { config: {} } } }, {}) === null && proposalsGhUser(undefined, {}) === null &&
@@ -273,11 +277,16 @@ try {
     const uncertain = identify(5678);
     const verified = identify(4244);
     const win = listenerProcesses(38473, { platform: 'win32', run: () => JSON.stringify({ pids: [4244, 4244], processes: [...processes.values()] }) });
-    const unix = listenerProcesses(38473, {
-      platform: 'linux',
+    const mac = listenerProcesses(38473, {
+      platform: 'darwin',
       run: (cmd) => cmd === 'lsof' ? '4244\n' : [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'),
     });
-    for (const [host, data] of [['Windows', win], ['macOS/Linux', unix]]) {
+    // Linux finds the listener without lsof: a call of it fails here.
+    const linux = listenerProcesses(38473, {
+      platform: 'linux', linuxPids: () => [4244],
+      run: (cmd) => { if (cmd !== 'ps') throw new Error(cmd); return [...processes.values()].map((row) => `${row.pid} ${row.ppid} ${row.cmd}`).join('\n'); },
+    });
+    for (const [host, data] of [['Windows', win], ['macOS', mac], ['Linux', linux]]) {
       check(`${host} process lookup preserves the listener's ancestry`, identifyListener({
         ...data, record: rec, port: 38473, workspace: sws,
       }).kind === 'staging');
@@ -956,7 +965,7 @@ try {
     ts = releaseTagState(prod);
     check('S-15: tracking main is a fallback when no private main exists', ts.tags.join() === '0.2.0' && ts.mainRef === 'refs/remotes/origin/main', JSON.stringify(ts));
     git(prod, 'update-ref', '-d', 'refs/remotes/origin/main');
-    check('the tag fetch still works in a tags-only repo', fetchTags(prod).ok && releaseTags(prod).join() === '0.2.0');
+    check('the tag fetch still works in a tags-only repo', fetchTags(prod).ok && releaseTagState(prod).tags.join() === '0.2.0');
     ts = releaseTagState(prod);
     check('S-15: a tag on main is a release; tags on stage only or on a side branch are rejected', ts.tags.join() === '0.2.0' && ts.rejected.map((r) => r.version).join() === '0.0.8,0.0.9' && ts.mainRef === MAIN_REF, JSON.stringify(ts));
     git(prod, 'update-ref', 'refs/remotes/origin/main', 'v0.0.9');
@@ -1001,7 +1010,7 @@ try {
     git(dev, 'push', '-q', 'origin', 'main', 'stage', '--tags');
     fetchTags(prod);
     b = fetchReleaseBranch(prod);
-    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTags(prod).at(-1) });
+    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTagState(prod).tags.at(-1) });
     check('after the release: nothing waiting, nothing prepared', u.base === '0.3.0' && u.count === 0 && u.prepared === null, JSON.stringify(u));
     check('a missing ref reads as null', unreleasedChanges(prod, { ref: 'refs/dodd/release-check/nope', branch: 'nope', latest: '0.3.0' }) === null);
     // Stage moved during a release: a PR lands after "Release 0.4.0", main takes the
@@ -1018,7 +1027,7 @@ try {
     git(dev, 'push', '-q', 'origin', 'main', 'stage', '--tags');
     fetchTags(prod);
     b = fetchReleaseBranch(prod);
-    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTags(prod).at(-1) });
+    u = unreleasedChanges(prod, { ref: b.ref, branch: b.branch, latest: releaseTagState(prod).tags.at(-1) });
     check('main merged back into stage is no change; the late PR is', u.base === '0.4.0' && u.count === 1 && u.changes[0].pr === 25 && u.prepared === null, JSON.stringify(u));
 
     // A repo with no stage branch falls back to the remote's default branch.
@@ -1711,14 +1720,17 @@ try {
       };
       const bad = await rows({ dp: '>=2.0.0' });
       check('a required dependency outside its range in the plan is a dependency-version problem',
-        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but the plan has 'dp' 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
+        bad.problems.length === 1 && bad.problems[0].code === 'dependency-version' && bad.problems[0].pack === 'mp' && /needs 'dp' >=2\.0\.0, but after this update 'dp' would be 1\.0\.0/.test(bad.problems[0].message), JSON.stringify(bad));
       const good = await rows({ dp: '>=1.0.0' });
       check('a required dependency in range is no problem', good.problems.length === 0 && good.rows.find((r) => r.id === 'mp')?.target === '1.4.0', JSON.stringify(good));
       // A dependency the owner lets stop (--allow-stopped): its dependent would be held too.
       put(dp, 'dodd.pack.yaml', JSON.stringify({ schema: 'dodd.pack/1', id: 'dp', version: '1.0.0', packApi: 1, host: { core: '>=2.0.0' }, contributions: [] }));
       const held = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', allowStopped: ['dp'] });
       check('a required dependency the plan stops is a dependency-version problem for its dependent',
-        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /keeps held \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
+        held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /stays held in this update \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
+      const packOnly = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', coreMoves: false, allowStopped: ['dp'] });
+      check('in a pack-only update the named pack is held already, so its dependent is no problem',
+        packOnly.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && !packOnly.problems.length, JSON.stringify(packOnly));
     }
     put(rWs, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  mp: { enabled: false }\n');
     check('a damaged planned pack the owner turned off does not block', blockersNow().blockers?.length === 0, JSON.stringify(blockersNow()));

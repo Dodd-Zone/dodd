@@ -5,13 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { parseColour } from './colour-field/ColourField.tsx';
 import { fieldExamples } from './examples/fields.tsx';
 import { ColourField, EditableCollection } from './index.ts';
-
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
+import { test } from './test-runner.ts';
 
 test('examples: each renders without a report of React, and no name is used twice', () => {
   const said: unknown[][] = [];
@@ -61,5 +55,3 @@ test('a value that is missing or odd never throws', () => {
     assert.doesNotThrow(() => render(h(EditableCollection, { label: odd, noun: odd, items: [{ id: 'a', name: odd }], onMove: () => undefined })));
   }
 });
-
-console.log(`${passed} field tests passed`);

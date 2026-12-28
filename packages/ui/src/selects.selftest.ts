@@ -6,13 +6,8 @@ import { selectExamples } from './examples/selects.tsx';
 import { sheetExamples } from './examples/sheets.tsx';
 import { Combobox, Field, MultiSelect, Select, Sheet } from './index.ts';
 import { matching, namesOf, valuesOf, type ListOption } from './select/options.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const TRIGGER = /<(button|input)[^>]*data-part="control"[^>]*>/;
 const attr = (html: string, tag: RegExp, name: string): string | undefined => new RegExp(` ${name}="([^"]*)"`).exec(tag.exec(html)?.[0] ?? '')?.[1];
 /** The words of the button: all that is seen, and what is spoken as its value. */
@@ -121,5 +116,3 @@ test('typing finds every word in key, label or hint, those that begin with it fi
   assert.deepEqual(['', '  ', 'atlas', 'BILL', 'pay atlas', 'atlas pay', 'zz', '(['].map(found), [['a', 'n'], ['a', 'n'], ['a', 'n'], ['n'], ['a'], ['a'], [], []]);
   assert.deepEqual(matching([{ value: '1', label: 'Old bills' }, { value: '2', label: 'Bills' }], 'bill').map((o) => o.value), ['2', '1']);
 });
-
-console.log(`${passed} select tests passed`);

@@ -6,4 +6,5 @@ export function tokenSpans(text: string, options?: { loose?: boolean; also?: { i
 export function replaceTokens(text: string, replace: (id: string) => string, options?: { loose?: boolean; also?: { id: string; re: RegExp }[] }): string;
 export const TOKEN_START: string;
 export const TOKEN_RULES: readonly TokenRule[];
+export const SCAN_RULES: readonly (Omit<TokenRule, "find"> & Partial<Pick<TokenRule, "find">>)[];
 export function isRedactionMark(value: string): boolean;

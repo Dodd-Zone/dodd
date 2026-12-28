@@ -13,13 +13,13 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
-import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingTransaction, recover, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
+import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingNotice, pendingTransaction, recover, recoverCommand, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';
 import { revertMigrationRun } from './migrations.mjs';
 import { readRun } from './migration-runs.mjs';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
 import { artifactOf, folderKind, folderRevision, linkTarget, readState, samePath, takeInstallLock, versionDirName } from './versions.mjs';
-import { inspectDashboardOwner } from './dashboard-ownership.mjs';
+import { inspectDashboardOwner, startedAtMs } from './dashboard-ownership.mjs';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -73,18 +73,21 @@ function runCheck(coreDir, ws, whatIf = null) {
  * without one: adding pins is the owner's explicit `dodd packs lock` (D5), or `add` (the ids `dodd packs
  * install` was told to install). A blocker on a pinned or added pack (a
  * release that does not verify, a moved tag, an identity problem) refuses before anything stops.
+ * `stopped` (the updater only) are the packs the owner lets stop: one outside the new core's range keeps its pin.
  * `planned` is for the preflight, which reads planned copies of the releases (gatherPacks' `planned`).
  */
-export async function candidateLock({ ws, toCore, moduleRoots, add = [], planned }) {
+export async function candidateLock({ ws, toCore, moduleRoots, add = [], stopped = null, planned }) {
   const { gatherPacks } = await import('../packs.mjs');
   const { planLock } = await import('./pack-lock-plan.mjs');
   const { stringifyPacksLock } = await import('../../../packages/core-lib/src/pack-host.mjs');
   const g = gatherPacks({ workspaceRoot: ws, coreRoot: toCore.dir, coreVersion: toCore.version, moduleRoots, planned });
   if (!g.lock.parsed?.ok) throw coded('lock-invalid', `dodd.packs.lock.json is invalid: ${(g.lock.parsed?.errors ?? []).slice(0, 2).map((e) => e.message).join('; ')}`);
   const current = { ...g.lock.parsed.lock, text: g.lock.text };
-  const plan = planLock({ current, packs: g.packs });
+  const plan = planLock({ current, packs: g.packs, allowStopped: stopped ?? [] });
   const blocked = plan.blockers.filter((b) => b.id === null || current.packs.has(b.id) || add.includes(b.id));
-  if (blocked.length) throw coded('lock-blocked', `the pack lock cannot follow the planned releases: ${blocked.map((b) => `${b.id ?? 'lock'}: ${b.code}: ${b.message}`).join('; ')}`);
+  // Only the updater has the option, so only its refusal names it.
+  const hint = (b) => (stopped && b.code === 'core-out-of-range' ? ` (--allow-stopped ${b.id} keeps it installed and held)` : '');
+  if (blocked.length) throw coded('lock-blocked', `the pack lock cannot follow the planned releases: ${blocked.map((b) => `${b.id ?? 'lock'}: ${b.code}: ${b.message}${hint(b)}`).join('; ')}`);
   const next = new Map([...current.packs].map(([id, pin]) => [id, plan.lock.packs.get(id) ?? pin]));
   for (const id of add) if (plan.lock.packs.has(id)) next.set(id, plan.lock.packs.get(id));
   return Buffer.from(stringifyPacksLock({ schema: plan.lock.schema, packs: next }));
@@ -138,7 +141,7 @@ export async function prepare({ ws, root, planId, from, moves, consents, ownerPi
         }
         planned.push(at);
       }
-      if (lockBytes) toLock = await candidateLock({ ws, toCore, moduleRoots: [path.join(toCore.dir, 'modules'), ...planned] });
+      if (lockBytes) toLock = await candidateLock({ ws, toCore, moduleRoots: [path.join(toCore.dir, 'modules'), ...planned], stopped: consents.stopped ?? [] });
       const candidate = path.join(txn.dir, 'candidate.lock.json');
       if (toLock) fs.writeFileSync(candidate, toLock);
       const whatIf = path.join(txn.dir, 'what-if.json');
@@ -286,7 +289,7 @@ const revertMigrations = (ws) => (run) => {
     images = new Map(record.entries.filter((e) => e.before?.file).map((e) => [e.path, path.join(dir, e.before.file)]));
   } catch { /* the run folder is gone: name the files only */ }
   const files = r.conflicts.map((c) => `${c}${images.has(c) ? ` (its version from before the update: ${images.get(c)})` : ''}`);
-  return { ok: false, conflicts: r.conflicts, message: `changed since the migration ran, so left alone: ${files.join('; ')}. Restore either version of each (the one from before the update, or the migrated one you have now), then run upgrade.mjs --recover --ws "${ws}" --yes; or keep them as they are: --recover --yes --keep-changes` };
+  return { ok: false, conflicts: r.conflicts, message: `changed since the migration ran, so left alone: ${files.join('; ')}. Restore either version of each (the one from before the update, or the migrated one you have now), then run ${recoverCommand(ws)}; or keep them as they are: ${recoverCommand(ws)} --keep-changes` };
 };
 const runFinder = (ws) => (j) => runOfTxn(ws, j.id);
 
@@ -327,8 +330,9 @@ export function dashboardOnTo(ws, port) {
   return (j) => {
     try {
       const proof = inspectDashboardOwner(ws, port);
-      const born = Date.parse(proof?.targets.find((p) => p.pid === proof.root)?.birth ?? '');
-      return Number.isFinite(born) && born >= Date.parse(j.updatedAt);
+      const root = proof?.targets.find((p) => p.pid === proof.root);
+      // macOS gives the start in whole seconds. The old dashboard was stopped long before `verified`.
+      return !!root && startedAtMs(root) + 1000 > Date.parse(j.updatedAt);
     } catch { return false; }
   };
 }
@@ -345,6 +349,7 @@ export function recoverWs(ws, { port, restoreSingle = () => {}, ownerPid, fault,
   if (pending?.pid && pending.state !== 'invalid' && pending.pid !== (ownerPid ?? process.pid) && !lockHolderGone({ pid: pending.pid, birth: pending.birth ?? null })) {
     return { ok: false, code: 'txn-live', message: `transaction ${pending.id} is still being run (pid ${pending.pid})` };
   }
+  if (pending?.state === 'invalid') return { ok: false, code: pending.code, message: pendingNotice(pending, ws) };
   let release;
   try { release = root ? takeInstallLock(root) : () => {}; } catch (e) { return { ok: false, code: e.code, message: e.message }; }
   try {
@@ -362,7 +367,7 @@ export function phaseTxn(ws, id) {
   const pending = pendingTransaction(ws);
   if (!pending || pending.id !== id) throw coded('txn-unknown', `transaction ${id} is not the unfinished transaction of this workspace${pending ? ` (${pending.id} is ${pending.state})` : ''}`);
   if (pending.state === 'invalid') throw coded(pending.code, pending.message);
-  if (readLock(updateLockFile({ workspace: ws, root: pending.root }))?.journal !== id) throw coded('txn-lock', `the update lock does not name transaction ${id}: run upgrade.mjs --recover`);
+  if (readLock(updateLockFile({ workspace: ws, root: pending.root }))?.journal !== id) throw coded('txn-lock', `the update lock does not name transaction ${id}: run ${recoverCommand(ws)}`);
   return { txn: txnOf(ws, id, pending.root), journal: pending };
 }
 

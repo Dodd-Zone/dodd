@@ -3,7 +3,7 @@
 // refused. One in the trash comes back with POST /api/tasks/trash.
 
 import { NextResponse } from "next/server";
-import { InboxNoteInvalidError, InboxNoteNotFoundError, unarchiveNote } from "@dodd/tasks";
+import { InboxNoteInvalidError, InboxNoteNotFoundError, StoreBusyError, unarchiveNote } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
 import { noteError } from "@/lib/data/note-error";
 import { invalidateLinkCache } from "@/lib/links";
@@ -27,6 +27,7 @@ export async function POST(req: Request) {
   } catch (e) {
     if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: "This note is not in the archive any more" }, { status: 404 });
     if (e instanceof InboxNoteInvalidError) return NextResponse.json({ error: e.message }, { status: 409 });
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     log.error("restore failed", { error: (e as Error).message });
     return NextResponse.json({ error: noteError(body.id, e, "The note's file", "moved back to the Inbox") }, { status: 500 });
   }

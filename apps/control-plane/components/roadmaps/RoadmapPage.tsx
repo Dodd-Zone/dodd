@@ -373,7 +373,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
         />
         <RegisterToolbar
           label="Filter steps"
-          search={<SearchField ref={search} label="Search steps" placeholder={phone ? "Search" : "Search steps"} value={String(values.q)} onChange={(e) => choose({ q: e.target.value })} />}
+          search={<SearchField ref={search} label="Search steps" placeholder="Search" value={String(values.q)} onChange={(e) => choose({ q: e.target.value })} />}
           filters={[{
             id: "status", label: "Status",
             control: <FilterSelect label="Status" options={STEP_FILTERS} value={status} onChange={(value) => choose({ status: value })} />,

@@ -66,9 +66,3 @@ export function pageLoader<T extends object, P extends (string | number | undefi
     }
   });
 }
-
-/** What a Metric says beside a number: its change since yesterday, or that there is no earlier number yet. */
-export function sinceYesterday(now: number | null, before: number | null | undefined) {
-  if (now === null) return {};
-  return typeof before === "number" ? { change: { by: now - before, since: "since yesterday" } } : { note: "No comparison yet" };
-}

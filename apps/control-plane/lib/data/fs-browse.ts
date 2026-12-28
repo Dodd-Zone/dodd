@@ -5,8 +5,6 @@ import "server-only";
 // only: no file is read. The routes using it are POST, so the API's write guard
 // (middleware.ts: loopback host, same origin) applies to them too.
 
-import { spawn } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import fs from "node:fs";
 import path from "node:path";
 import { memoryDirFor } from "@dodd/lessons";
@@ -201,35 +199,6 @@ export function listDir(dir: string): { path: string; parent: string | null; ent
   const up = path.dirname(abs);
   const parent = up === abs || !isBrowsable(up) ? null : up;
   return { path: abs, parent, entries: entries.slice(0, MAX_ENTRIES), truncated: entries.length > MAX_ENTRIES };
-}
-
-/**
- * Show a file in the system file manager (Explorer selects it; macOS Finder reveals it;
- * elsewhere its folder opens). Only paths inside the workspace or its Claude memory
- * folder, and only ones that exist: Lessons and Review use it for a
- * lesson's or an idea's source. Nothing is opened or run, only shown.
- */
-export function revealPath(p: string): void {
-  const abs = path.resolve(p);
-  const inside = (root: string) => {
-    const rel = path.relative(path.resolve(root), abs);
-    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-  };
-  if (![WORKSPACE_ROOT, memoryDirFor(WORKSPACE_ROOT)].some(inside) || !isBrowsable(abs)) throw new FsBrowseError("only files in the workspace or its memory folder can be shown");
-  let isDir: boolean;
-  try {
-    isDir = fs.statSync(abs).isDirectory();
-  } catch {
-    throw new FsBrowseError(`not found: ${abs}`);
-  }
-  const [cmd, args] =
-    process.platform === "win32"
-      ? ["explorer.exe", isDir ? [abs] : [`/select,${abs}`]]
-      : process.platform === "darwin"
-        ? ["open", isDir ? [abs] : ["-R", abs]]
-        : ["xdg-open", [isDir ? abs : path.dirname(abs)]];
-  // Explorer exits 1 even when it worked, so the exit code is not checked.
-  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: false, env: withoutMcpBridgeCredentials(process.env) }).on("error", () => undefined).unref();
 }
 
 /** What each path is now: a folder, a file, or missing. A path outside the browsable places

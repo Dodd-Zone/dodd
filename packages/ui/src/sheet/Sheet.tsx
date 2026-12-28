@@ -58,6 +58,7 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
       if (sheet.open) told.current = true;
       HTMLDialogElement.prototype.close.call(sheet, result);
     };
+    sheet.setAttribute('data-opening', ''); // the focus it gives now is nobody's doing: see useTooltip
     const hide = showSheet(sheet);
     // The browser would take the first control of all, which may be an action such as "Discard".
     const inside = Array.from(body.current?.querySelectorAll<HTMLElement>(CONTROLS) ?? []).filter((e) => e.tabIndex >= 0);
@@ -66,6 +67,7 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
       control?.focus();
       if (control && control === document.activeElement) break;
     }
+    sheet.removeAttribute('data-opening');
     if (!kept) return hide;
     // Shown again. Only after another press does it take Back once more, so nobody is caught in it.
     const again = () => sheet.removeAttribute('closedby');

@@ -7,6 +7,11 @@
       "name": "dodd",
       "source": "./plugins/dodd",
       "description": "Core Dodd skills and the dodd:admin agent."
+    },
+    {
+      "name": "dodd-maintainer",
+      "source": "./plugins/dodd-maintainer",
+      "description": "Only for developing Dodd itself or its packs: ship a change, check branch protection and GitHub Actions."
     }
   ]
 }

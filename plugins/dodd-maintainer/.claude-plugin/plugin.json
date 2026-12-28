@@ -1,0 +1,8 @@
+{
+  "name": "dodd-maintainer",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Only for people who develop Dodd itself or its packs: the skill that takes a change through review, release and installation, and two audits of a GitHub repository. To use Dodd you don't need it.",
+  "author": { "name": "Dodd" },
+  "keywords": ["dodd", "development", "releases"]
+}

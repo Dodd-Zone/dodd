@@ -7,13 +7,8 @@ import {
   Button, EmptyState, emptyStateHtml, RegisterToolbar, ROW_LAYOUTS, ShowMore, showMoreHtml, SHOW_MORE_STATES, skeletonHtml,
   type RegisterToolbarProps, type RowPreset, type SkeletonOptions,
 } from './index.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const ODD = [null, undefined, NaN, {}, true, 'soon', -1, 1.5] as never[];
 
 test('examples: every plain form is byte for byte the React output, and no name is used twice', () => {
@@ -94,5 +89,3 @@ test('Loading skeleton: the slots of the layout it stands for, a safe number of 
   assert.ok(html({ label: ' ' }).includes('>Loading</span>') && html({ note: true }).includes('data-part="note"'));
   assert.throws(() => html({ layout: 'grid' as never }), /unknown row layout/);
 });
-
-console.log(`${passed} tests passed`);

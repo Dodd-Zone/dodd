@@ -6,8 +6,9 @@
 //   pnpm --filter @dodd/jobs selftest
 
 import { join } from "node:path";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mock } from "node:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
@@ -23,10 +24,12 @@ import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
   openJobsService,
+  listedJobs,
   listJobsWithState,
   jobDetail,
   ownedJobs,
   triggerJob,
+  SettingsUnusable,
   setJobEnabled,
   setJobNote,
   isJobEnabled,
@@ -44,12 +47,13 @@ import {
   reconcileStaleManualRuns,
   cleanupNotVerified,
   restartReason,
+  neverStarts,
   type JobsService,
 } from "./service.ts";
-import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
+import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS, SWEEP_INTERVAL_MS } from "./scheduler.ts";
 import { usageFromClaudeLog } from "./backfill.ts";
 import { askDecision, answerDecision, answerPreconditionOf, claimAnswer, getDecision } from "@dodd/tasks";
-import { isoWeekOf, shouldSkipWeek } from "./week-rules.ts";
+import { shouldSkipWeek } from "./week-rules.ts";
 import { diffSnapshots, type JobSnapshot, type Snapshot } from "./parity.ts";
 import { handoverChecks } from "./handover.selftest.ts";
 
@@ -283,7 +287,6 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   seeded.finishRun(id, { status: "success" });
   seeded.close();
   const oldHome = process.env.DODD_HOME;
-  const oldLegacy = process.env.JARVIS_HOME;
   let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
   // A lock left by a hard-killed run whose pid now belongs to a process started later.
   const reusedLock = join(ws, ".dodd", "jobs", "jobs.lock");
@@ -301,7 +304,6 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   }) as typeof setInterval;
   try {
     process.env.DODD_HOME = ws;
-    delete process.env.JARVIS_HOME;
     handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: (_expr, _fn, opts) => (zones.push(opts.timezone), { stop() {} }) });
     check("scheduler boot clears a run lock whose pid was reused by a later process", handle.svc.lockPath === reusedLock && !existsSync(reusedLock), `${handle.svc.lockPath === reusedLock} ${existsSync(reusedLock)}`);
     const actualCfg = handle.svc.jobs[0];
@@ -333,8 +335,222 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     reuser.kill("SIGKILL");
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
-    if (oldLegacy === undefined) delete process.env.JARVIS_HOME; else process.env.JARVIS_HOME = oldLegacy;
   }
+}
+
+// An update from a core that listed the jobs for maintainers everywhere: the workspace that runs them goes on, the one that never did no longer
+// sees them. The real definitions, in a code folder with scripts that only write down what they were given.
+{
+  const fixture = join(dir, "maintainer-jobs");
+  const code = join(fixture, "code");
+  const jobsDir = join(code, "modules", "updates", "jobs");
+  const names = ["council-queue-reporter", "scratch-sweep"];
+  mkdirSync(join(code, "ops", "scripts"), { recursive: true });
+  cpSync(join(repoRoot, "modules", "updates"), join(code, "modules", "updates"), { recursive: true });
+  for (const name of names) writeFileSync(join(code, "ops", "scripts", `${name}.mjs`),
+    'import fs from "node:fs";\nfs.appendFileSync(process.env.DODD_WORKSPACE_ROOT + "/ran.jsonl", JSON.stringify({ job: process.env.DODD_JOB_NAME, args: process.argv.slice(2), config: JSON.parse(process.env.DODD_MODULE_CONFIG) }) + "\\n");\n');
+  // The council's settings as the module listed them before.
+  const councilList = `config:
+  councilRepo: {description: "Made up"}
+  councilAppId: {description: "Made up"}
+  councilAppBotId: {description: "Made up"}
+  councilAuthorAppId: {description: "Made up"}
+  councilAppBot: {description: "Made up"}
+  councilSmallChanges: {description: "Made up", default: false}
+  councilAppTokenCommand: {description: "Made up", default: []}
+`;
+  /** The definitions of the core after the update, or those before it: without `audience`, and with the council's settings in the module's file. */
+  const useCore = (updated: boolean) => {
+    const manifest = readFileSync(join(repoRoot, "modules", "updates", "dodd.module.yaml"), "utf8");
+    writeFileSync(join(code, "modules", "updates", "dodd.module.yaml"), updated ? manifest : `${manifest.trimEnd()}\n${councilList}`);
+    for (const name of names) {
+      const text = readFileSync(join(repoRoot, "modules", "updates", "jobs", name, "config.yaml"), "utf8");
+      writeFileSync(join(jobsDir, name, "config.yaml"), updated ? text : text.replace(/^audience:.*$/m, ""));
+    }
+  };
+  const council = { councilRepo: "example/repo", councilAppId: "11", councilAppBotId: "22", councilAppBot: "example[bot]", councilAppTokenCommand: ["node", "token.mjs"], councilSmallChanges: true };
+  const oldHome = process.env.DODD_HOME;
+  const inWorkspace = async <T>(ws: string, fn: () => Promise<T>): Promise<T> => {
+    process.env.DODD_HOME = ws;
+    try {
+      return await fn();
+    } finally {
+      if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+    }
+  };
+  /** Starts the scheduler, lets each registered job of `names` fire once at `at`, and says what was registered and what stands in the history. */
+  const session = (ws: string, at: Date) => inWorkspace(ws, async () => {
+    const registered: { expr: string; timezone?: string; fire: (c: { date: Date }) => void }[] = [];
+    const handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "run-state.db"), cronSchedule: (expr, fire, opts) => (registered.push({ expr, timezone: opts.timezone, fire }), { stop() {} }) });
+    try {
+      const { svc } = handle;
+      const every = (expr: string) => registered.filter((r) => r.expr === expr);
+      for (const r of [...every("*/1 * * * *"), ...every("40 4 * * *")]) r.fire({ date: at });
+      const on = names.filter((n) => isJobEnabled(svc, svc.jobs.find((j) => j.name === n)!));
+      const until = Date.now() + 30_000;
+      const runs = (n: string) => svc.store.recentRuns(n, 50).filter((r) => r.scheduledAt === at.toISOString() && r.status !== "running");
+      while (on.some((n) => !runs(n).length) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      return {
+        schedules: [every("*/1 * * * *").map((r) => r.timezone).join(), every("40 4 * * *").map((r) => r.timezone).join()],
+        fired: names.map((n) => runs(n).map((r) => r.status).join()),
+        history: names.map((n) => svc.store.recentRuns(n, 50).filter((r) => r.status === "success").length),
+        listed: listJobsWithState(listedJobs(svc)).filter((j) => names.includes(j.name)).map((j) => `${j.name}:${j.enabled}:${j.recent.filter((r) => r.status === "success").length > 0}`),
+        declared: Object.keys(svc.modules.find((m) => m.name === "updates")?.manifest?.config ?? {}).length,
+        known: svc.jobs.filter((j) => names.includes(j.name)).length,
+      };
+    } finally {
+      await handle.stop();
+    }
+  });
+  const workspace = (name: string, config: object) => {
+    const ws = join(fixture, name);
+    mkdirSync(join(ws, "content"), { recursive: true });
+    writeFileSync(join(ws, "dodd.config.yaml"), JSON.stringify(config));
+    return ws;
+  };
+  const ran = (ws: string) => (existsSync(join(ws, "ran.jsonl")) ? readFileSync(join(ws, "ran.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+
+  const keeps = workspace("maintainer", { jobs: { "council-queue-reporter": { enabled: true }, "scratch-sweep": { enabled: true } }, modules: { updates: { config: council } } });
+  const settings = readFileSync(join(keeps, "dodd.config.yaml"), "utf8");
+  // Fires in the future, so that no boot plan of this test has already handled them.
+  const [first, second] = [60_000, 120_000].map((ms) => new Date(Math.ceil(Date.now() / 60_000) * 60_000 + ms));
+  useCore(false);
+  const before = await session(keeps, first);
+  const ranBefore = ran(keeps).length;
+  useCore(true);
+  const after = await session(keeps, second);
+  check("the module's file lists the council's settings before the update and none after it", before.declared === 7 && after.declared === 0, `${before.declared} ${after.declared}`);
+  check("before the update a maintainer's workspace runs both jobs", before.schedules.join() === "UTC,UTC" && before.fired.join() === "success,success", JSON.stringify(before));
+  check("after it, with nothing else done, the scheduler registers both on the same schedule and runs them", after.schedules.join() === "UTC,UTC" && after.fired.join() === "success,success", JSON.stringify(after));
+  check("...under the same names, so the history goes on", after.history.every((n, i) => n > before.history[i]), JSON.stringify([before.history, after.history]));
+  check("...and both are listed, on, with their runs", after.listed.join() === "council-queue-reporter:true:true,scratch-sweep:true:true", after.listed.join());
+  const given = (all: { job: string; args: string[]; config: Record<string, unknown> }[], job: string) => all.filter((r) => r.job === job);
+  const [earlier, later] = [ran(keeps).slice(0, ranBefore), ran(keeps).slice(ranBefore)];
+  const settled = (all: typeof later) => [...new Set(given(all, names[0]).map((r) => JSON.stringify(Object.entries(r.config).sort())))].join();
+  check("...with the same settings as before it", settled(earlier) !== "" && settled(earlier) === settled(later), `${settled(earlier)} / ${settled(later)}`);
+  check("...the council's job still gets its settings from modules.updates.config", given(later, names[0]).length > 0 && given(later, names[0]).every((r) => Object.entries(council).every(([k, v]) => JSON.stringify(r.config[k]) === JSON.stringify(v))), JSON.stringify(later));
+  check("...and the sweep its --apply", given(later, names[1]).length > 0 && given(later, names[1]).every((r) => r.args.join() === "--apply"));
+  check("the update writes nothing into dodd.config.yaml", readFileSync(join(keeps, "dodd.config.yaml"), "utf8") === settings);
+
+  const fresh = workspace("new", {});
+  const normal = await session(fresh, second);
+  check("a new workspace lists neither job and runs neither", normal.listed.length === 0 && normal.history.join() === "0,0" && ran(fresh).length === 0, JSON.stringify(normal));
+  check("...but the scheduler knows and schedules them, so switching one on needs no restart", normal.known === 2 && normal.schedules.join() === "UTC,UTC", JSON.stringify(normal));
+  const cli = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: fresh }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    return `${r.stdout}${r.stderr}`;
+  };
+  const shown = () => ["list", "plan"].map((c) => names.filter((n) => cli(c).includes(n)).join()).join(" / ");
+  check("jobs list and jobs plan leave them out", shown() === " / ", shown());
+  cli("enable", names[1]);
+  check("...until one is switched on by its name", shown() === "scratch-sweep / scratch-sweep", shown());
+  cli("disable", names[1]);
+  check("...and it stays there when it is switched off again", shown() === "scratch-sweep / scratch-sweep", shown());
+}
+
+// The validator's answer is the scheduler's: a job gets the warning when it is on, Dodd's to start, and not registered.
+{
+  const fixture = join(dir, "never-starts");
+  const code = join(fixture, "code"); // no jobs of its own
+  const ws = join(fixture, "workspace");
+  mkdirSync(join(ws, "content"), { recursive: true });
+  const define = (name: string, extra: Record<string, unknown>) => {
+    const at = join(ws, "mods", "test", "jobs", name);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "config.yaml"), JSON.stringify({ name, display: daily.display, frequency: "daily", time: "10:00", timezone: "Europe/London", runner: "node", model: "none", exec: { command: "node", args: ["job.mjs"], base: "job" }, managedBy: "jobs", type: "cache-writer", outputs: [`.dodd/cache/${name}.json`], ...extra }));
+    writeFileSync(join(at, "job.mjs"), "\n");
+  };
+  const good: Record<string, Record<string, unknown>> = {
+    hourly: { frequency: "hourly", time: ":15" }, weekly: { frequency: "weekly", day_of_week: "Friday" }, "monthly-cron": { frequency: "monthly", time: undefined, cron: "30 9 1 * *" },
+    names: { cron: "0 9 * jan,JUL mon-fri" }, steps: { cron: "0-30/10 8-18/2 * * 1-5" }, twice: { cron: "0 9,9 * * *" }, "six-fields": { cron: "30 0 9 * * *" },
+    "old-zone": { timezone: "Asia/Calcutta" }, "lower-zone": { timezone: "europe/london" }, "lord-howe": { timezone: "Australia/Lord_Howe" }, chatham: { timezone: "Pacific/Chatham" },
+    "repaired-cron": { frequency: "monthly" }, "repaired-zone": { timezone: "Europe/Londn" },
+  };
+  const bad: Record<string, [Record<string, unknown>, RegExp]> = {
+    "wrong-zone": [{ timezone: "Europe/Londn" }, /unknown time zone 'Europe\/Londn'/],
+    "no-cron": [{ frequency: "monthly", time: undefined }, /cannot derive cron .*set an explicit cron:/],
+    "no-day": [{ frequency: "weekly" }, /needs a valid day_of_week/],
+    "wrong-cron": [{ cron: "0 24 * * *" }, /not a valid cron expression: '0 24 \* \* \*'/],
+    "broken-here": [{}, /not a valid cron expression/],
+    "switched-on": [{ timezone: "Mars/Base", enabled: false }, /unknown time zone 'Mars\/Base'/],
+  };
+  for (const [name, extra] of [...Object.entries(good), ...Object.entries(bad).map(([n, [e]]) => [n, e] as const)]) define(name, extra);
+  define("off", { timezone: "Europe/Londn", enabled: false });
+  define("elsewhere", { frequency: "whenever", managedBy: "external" });
+  define("refused", { timezone: undefined });
+  writeFileSync(join(ws, "mods", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(ws, "dodd.config.yaml"), `moduleRoots: [mods]\njobs:\n  repaired-cron: { cron: "0 9 1 * *" }\n  repaired-zone: { timezone: Europe/London }\n  broken-here: { cron: "0 25 * * *" }\n  switched-on: { enabled: true }\n`);
+  const oldHome = process.env.DODD_HOME;
+  const registered: string[] = [];
+  let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
+  try {
+    process.env.DODD_HOME = ws;
+    handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "never.db"), cronSchedule: (expr, _fn, opts) => (registered.push(`${expr} ${opts.timezone}`), { stop() {} }) });
+    const said = Object.fromEntries(handle.svc.jobs.map((cfg) => [cfg.name, neverStarts({ workspaceRoot: ws }, cfg)]));
+    const narration = readFileSync(join(ws, ".dodd", "jobs", "scheduler.log"), "utf8");
+    for (const name of Object.keys(good)) check(`schedule ${name}: the scheduler registers it, so there is no warning`, narration.includes(`scheduled ${name}: `) && said[name] === null, String(said[name]));
+    for (const [name, [, reason]] of Object.entries(bad)) check(`schedule ${name}: the scheduler leaves it out, and the warning names it and says why`, !narration.includes(`scheduled ${name}: `) && Boolean(said[name]?.startsWith(`[${name}] does not start by itself: `)) && reason.test(said[name]!), String(said[name]));
+    check("a job that is off, or that another scheduler starts, gets no warning", said.off === null && said.elsewhere === null, JSON.stringify([said.off, said.elsewhere]));
+    check("...and only the good ones were registered", registered.length === Object.keys(good).length, registered.join(" | "));
+
+    // cron-parser finds no next time in Lord Howe for some hours before its clocks go back. The job still runs.
+    const howe = handle.svc.jobs.find((cfg) => cfg.name === "lord-howe")!;
+    let planner = "";
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-04-03T00:00:00Z") });
+    try {
+      try { nextFireIso(howe); } catch (e) { planner = (e as Error).message; }
+      check("the hours in which the planner finds no next time are no reason for a warning", planner !== "" && neverStarts({ workspaceRoot: ws }, howe) === null, planner);
+    } finally {
+      mock.timers.reset();
+    }
+  } finally {
+    await handle?.stop();
+    if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
+  }
+
+  const cli = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "cli.ts"), ...args], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: ws, DODD_CLAUDE_BIN: join(ws, "no-claude") }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  for (const cmd of ["trigger", "enable"]) {
+    const refused = cli(cmd, "refused");
+    check(`jobs ${cmd} on a refused definition says why`, refused.status === 2 && refused.err.includes("[refused] Invalid job config") && refused.err.includes("timezone: ") && !refused.err.includes("unknown job"), refused.err);
+  }
+  check("jobs trigger still says when no job has the name", cli("trigger", "nobody").err.trim() === "unknown job: nobody");
+  const lost = join(ws, "mods", "newer");
+  mkdirSync(join(lost, "jobs", "lost"), { recursive: true });
+  writeFileSync(join(lost, "jobs", "lost", "config.yaml"), "name: lost\n");
+  writeFileSync(join(lost, "dodd.module.yaml"), "name: newer\nrequires: { core: '>=99.0.0' }\n");
+  const inModule = cli("trigger", "lost");
+  check("jobs trigger on a job of a refused module says why the module is refused", inModule.status === 2 && inModule.err.includes("[module:newer] module 'newer' needs core >=99.0.0"), inModule.err);
+  const zone = cli("trigger", "wrong-zone");
+  check("jobs trigger names a wrong zone in one line and runs nothing", zone.status === 2 && zone.err.trim() === "wrong-zone: not run, unknown time zone 'Europe/Londn'" && zone.out === "", zone.err);
+  const byHand = cli("trigger", "no-cron");
+  check("a job without a usable schedule still runs by hand", byHand.status === 0 && /no-cron: success/.test(byHand.out), byHand.out + byHand.err);
+  const on = cli("enable", "off");
+  check("jobs enable switches the job on and warns that it does not start by itself", on.status === 0 && /off: enabled=true/.test(on.out) && /^warning: \[off\] does not start by itself: unknown time zone 'Europe\/Londn'/m.test(on.err), on.out + on.err);
+  const feed = join(ws, "packs", "acme-feed");
+  mkdirSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync"), { recursive: true });
+  writeFileSync(join(feed, "dodd.pack.yaml"), "schema: dodd.pack/1\nid: acme-feed\nversion: 1.0.0\npackApi: 1\nhost: { core: '>=99.0.0 <100.0.0' }\ncontributions:\n  - { id: acme-sync, type: job, entry: modules/acme-feed/jobs/acme-sync/config.yaml }\n");
+  writeFileSync(join(feed, "package.json"), '{"name":"acme-feed","version":"1.0.0"}\n');
+  writeFileSync(join(feed, "modules", "acme-feed", "dodd.module.yaml"), "name: acme-feed\n");
+  writeFileSync(join(feed, "modules", "acme-feed", "jobs", "acme-sync", "config.yaml"), "name: acme-sync\n");
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods, packs/acme-feed/modules]\n");
+  const inPack = cli("trigger", "acme-sync");
+  check("jobs trigger names the pack that is not loaded", inPack.status === 2 && inPack.err.startsWith("unknown job: acme-sync. Packs that are not loaded: ") && inPack.err.includes("acme-feed"), inPack.err);
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
+  for (const [name, why] of [["dodd-improve-weekly", "no agent job starts"], ["acme-sync", "the jobs of the packs are not known"]]) {
+    const held = cli("trigger", name);
+    check(`with settings that can't be used, jobs trigger ${name} names the file and the key in one line, and runs nothing`, held.status === 2 && held.out === "" && held.err.trim() === `${name}: not run. dodd.config.yaml can't be used, so ${why}: "job" is no setting that this core knows.`, held.out + held.err);
+  }
+  rmSync(join(ws, "dodd.config.yaml"));
+  mkdirSync(join(ws, "dodd.config.yaml")); // a file that can't be opened, on every system
+  const shut = cli("trigger", "dodd-improve-weekly");
+  check("with settings that can't be opened, jobs trigger names no path", shut.status === 2 && shut.err.trim() === "dodd-improve-weekly: not run. dodd.config.yaml can't be used, so no agent job starts: the system says EISDIR", shut.err);
+  rmSync(join(ws, "dodd.config.yaml"), { recursive: true });
+  writeFileSync(join(ws, "dodd.config.yaml"), "moduleRoots: [mods]\njob: {}\n");
+  const unread = cli("enable", "off");
+  check("with settings that can't be used, jobs enable names them, since they name the folders of packs", unread.status === 2 && unread.err.startsWith("unknown job: off. The jobs of packs are missing") && unread.err.includes("dodd.config.yaml") && unread.err.includes("job"), unread.err);
 }
 
 // A zone Dodd doesn't know takes only its own job off the schedule. cron-parser accepts UTC+4, so the planner has to ask.
@@ -423,6 +639,37 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     !failure && ran("a-first") === 1 && ran("zone-biweekly") === 0 && ran("zone-daily") === 0 && ran("zone-fine") === 1,
     JSON.stringify({ failure, runs: ["a-first", "zone-biweekly", "zone-daily", "zone-fine"].map(ran) }));
   await handle?.stop();
+
+  // The run lock is held elsewhere: the job is tried at each sweep, and the log says once that it waits.
+  define("waits", { cron: "0 0 1 1 *" });
+  writeFileSync(join(code, "job.mjs"), "\n");
+  const waits = openRunStore(join(ws, "waits.db"));
+  waits.setNextDue("waits", "2026-01-01T00:00:00.000Z");
+  waits.close();
+  let sweep = () => {};
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = ((fn: () => void, ms?: number) => {
+    if (ms === SWEEP_INTERVAL_MS) sweep = fn;
+    return realInterval(fn, ms);
+  }) as typeof setInterval;
+  const lock = join(ws, ".dodd", "jobs", "jobs.lock"), narration = join(ws, ".dodd", "jobs", "scheduler.log");
+  acquireLock(lock, "held-by-test");
+  try {
+    handle = await startScheduler({ repoRoot: code, dbPath: join(ws, "waits.db"), cronSchedule: () => ({ stop() {} }) });
+    const lines = () => readFileSync(narration, "utf8").split("\n").filter((l) => /\bwaits\b/.test(l) && !l.includes("scheduled waits"));
+    const next = async () => { sweep(); await new Promise((r) => setTimeout(r, 50)); };
+    for (let i = 0; i < 3; i++) await next();
+    const said = lines();
+    check("a job that waits for the run lock is logged once, not at each try", said.length === 2 && said[1].includes("waits: busy"), said.join(" | "));
+    releaseLock(lock);
+    await next();
+    for (let i = 0; i < 100 && !lines().some((l) => l.includes("waits: success")); i++) await new Promise((r) => setTimeout(r, 50));
+    check("...and runs once the lock is free", ran("waits") === 2 && lines().some((l) => l.includes("waits: success")), lines().join(" | "));
+  } finally {
+    globalThis.setInterval = realInterval;
+    releaseLock(lock);
+    await handle?.stop();
+  }
   if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
 }
 
@@ -453,8 +700,8 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
 // --- 2b. the periodic sweep is strictly narrower than boot catch-up ---
 //
 // planRuns says "catchup" for a period that is not HANDLED, and handled means a
-// success or a skip. At boot that correctly retries a failed run. On a 15-minute
-// timer it would retry it four times an hour forever, which on a runner: claude
+// success or a skip. At boot that correctly retries a failed run. On a one-minute
+// timer it would retry it every minute forever, which on a runner: claude
 // job is money in a loop. So the sweep asks "was there ANY run for this period",
 // and these three cases are the whole difference.
 //
@@ -484,6 +731,34 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   //     from an earlier period being mistaken for an attempt at this one.
   sstore.startRun({ jobName: "old-job", trigger: "cron", startedAt: "2026-06-01T09:00:00.000Z" });
   check("sweep fires when the only run predates this period", sweepShouldFire(sstore, "old-job", prevFire) === true);
+
+  // (e) this job's own scheduled run went on over the time -> do NOT fire: a job slower than its interval would run without a pause.
+  const slot = Date.parse(prevFire), min = (n: number) => new Date(slot + n * 60_000).toISOString();
+  const over = (jobName: string, from: number, to: number, trigger: "cron" | "manual" = "cron", error?: string) => {
+    const id = sstore.startRun({ jobName, trigger, startedAt: min(from), ...(trigger === "cron" ? { scheduledAt: min(-5) } : {}) });
+    sstore.finishRun(id, { status: error ? "failed" : "success", endedAt: min(to), error });
+    return sweepShouldFire(sstore, jobName, prevFire);
+  };
+  check("sweep does NOT make up a time that passed while the job's own scheduled run went on", over("slow", -5, 2) === false && over("slow-fails", -5, 2, "cron", "exit 1") === false);
+  check("...but the next time, and one that no run of it covers", sweepShouldFire(sstore, "slow", min(5)) && over("quick", -5, -4));
+  check("...and one that passed during a Run now, or after its run was killed", over("by-hand", -5, 2, "manual") && over("killed", -5, 2, "cron", "interrupted: no finishRun (likely crash/reboot)"));
+  sstore.recordBusyRefusal({ jobName: "waits-for-another", trigger: "cron", scheduledAt: prevFire, at: min(0) });
+  check("a daily job that waited for another job is still made up", over("waits-for-another", -24 * 60, -24 * 60 + 5));
+
+  // The start of Dodd keeps the same promise. A failed run still gets its one more try there.
+  const start = (jobName: string, at: number) =>
+    planRuns([{ ...byName("daily-briefing"), name: jobName, cron: "*/5 * * * *", timezone: "UTC" }], sstore, new Date(at), () => true)[0].reason;
+  check("a start after a slow run does not make up a time that passed during it", start("slow", slot + 3 * 60_000) === "handled", start("slow", slot + 3 * 60_000));
+  check("...but makes up the next one, and tries a slow run that failed once more",
+    start("slow", slot + 6 * 60_000) === "catchup" && start("slow-fails", slot + 3 * 60_000) === "catchup");
+  check("...and makes up a time that passed during a Run now, or after a killed run",
+    start("by-hand", slot + 3 * 60_000) === "catchup" && start("killed", slot + 3 * 60_000) === "catchup");
+
+  over("slow-then-by-hand", -5, 2);
+  over("slow-then-by-hand", 2, 2.5, "manual", "exit 1");
+  check("...and leaves it out too when a Run now failed after the slow run", start("slow-then-by-hand", slot + 3 * 60_000) === "handled");
+  over("waited", 1, 2);
+  check("...but makes up one that passed before the run began", start("waited", slot + 3 * 60_000) === "catchup");
 
   sstore.close();
   rmSync(sdir, { recursive: true, force: true });
@@ -539,6 +814,16 @@ const lockFree = acquireLock(lockPath, "held-by-test");
 releaseLock(lockPath);
 check("...and the run lock is free again", lockFree === true);
 
+// a job that may run longer than the lock's usual hour says so in the lock, so no second job starts beside it
+let beside: boolean | null = null;
+await executeJob({ ...daily, timeoutMin: 90 }, "manual", { store, repoRoot, logDir, lockPath, runner: async (...args) => {
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  writeFileSync(lockPath, JSON.stringify({ ...lock, startedAt: new Date(Date.now() - 61 * 60_000).toISOString() }));
+  beside = (await executeJob(daily, "manual", { store, repoRoot, logDir, lockPath, runner: fakeOk })) !== null;
+  return fakeOk(...args);
+} });
+check("61 minutes into a job with a limit of 90, a second job is refused", beside === false, String(beside));
+
 // lock busy -> executeJob returns null and nothing runs; the refusal leaves one distinct record
 const runsBefore = store.recentRuns("daily-briefing", 100).length;
 const lastBefore = store.getLastRun("daily-briefing")?.id;
@@ -575,13 +860,9 @@ const pulse = fxByName("ext-pulse");
 const ninv = buildNodeInvocation(pulse, { repoRoot });
 check("buildNodeInvocation uses exec.command/args", ninv.bin === "node" && ninv.args.includes("--pulse"));
 check("buildNodeInvocation resolves cwd under repoRoot", ninv.cwd === join(repoRoot, "services", "jobs"));
-let nodeClaudeThrew = false;
-try {
-  buildNodeInvocation(daily, { repoRoot });
-} catch {
-  nodeClaudeThrew = true;
-}
-check("buildNodeInvocation rejects a claude job", nodeClaudeThrew);
+let noExec = "";
+try { buildNodeInvocation(daily, { repoRoot }); } catch (e) { noExec = String(e); }
+check("buildNodeInvocation rejects a claude job", /has no exec block/.test(noExec), noExec);
 check(
   "interpretNodeResult: exit 0 -> success, 0 tokens, not degraded",
   (() => {
@@ -598,6 +879,18 @@ check("interpretNodeResult: cancellation after exit 0 still fails", interpretNod
 const nodeOk = { ...pulse, name: "node-ok-test", exec: { command: process.execPath, args: ["-e", "process.exit(0)"] } } as JobConfig;
 const okN = await executeJob(nodeOk, "manual", { store, repoRoot, logDir, lockPath });
 check("executeJob runs a REAL node command and records success", okN?.status === "success" && store.getLastRun("node-ok-test")?.status === "success");
+
+// A log that can't be written (here a file is in the place of the job's folder) says nothing about the work of the job:
+// recorded as failed, the job would do it all once more at the next start.
+{
+  const noLog = { ...nodeOk, name: "node-no-log-test" } as JobConfig;
+  writeFileSync(join(logDir, noLog.name), "");
+  const ended = await executeJob(noLog, "cron", { store, repoRoot, logDir, lockPath, scheduledAt: "2026-06-10T07:00:00.000Z" }).catch((e: Error) => e.message);
+  const row = store.getLastRun(noLog.name);
+  check("a run whose log can't be written keeps its outcome, and says that the log is missing",
+    typeof ended === "object" && ended?.status === "success" && row?.status === "success" && /log could not be written/.test(row.error ?? ""), JSON.stringify([ended, row?.status, row?.error]));
+}
+
 check("real node success has 0 tokens (no model)", store.getLastRun("node-ok-test")?.tokensEstimate === 0);
 const nodeFail = { ...pulse, name: "node-fail-test", exec: { command: process.execPath, args: ["-e", "process.exit(3)"] } } as JobConfig;
 const failN = await executeJob(nodeFail, "manual", { store, repoRoot, logDir, lockPath });
@@ -636,15 +929,33 @@ check("node job gets the workspace and core roots", wsN?.status === "success", `
 }
 
 // --- biweekly skip: pip runs even ISO weeks, records a skip on odd weeks ---
-check("isoWeekOf: 2026-01-01 (Thursday) -> ISO week 1", isoWeekOf(2026, 1, 1) === 1);
-check("consecutive Fridays have opposite ISO-week parity", isoWeekOf(2026, 6, 12) % 2 !== isoWeekOf(2026, 6, 19) % 2);
 check("shouldSkipWeek false for a job without runIsoWeeks", shouldSkipWeek(daily, new Date("2026-06-19T12:00:00+04:00")) === false);
 const pip = fxByName("biweekly-audit");
-const evenIsoWeek = isoWeekOf(2026, 6, 12) % 2 === 0;
-const evenFriday = new Date(evenIsoWeek ? "2026-06-12T12:00:00+04:00" : "2026-06-19T12:00:00+04:00");
-const oddFriday = new Date(evenIsoWeek ? "2026-06-19T12:00:00+04:00" : "2026-06-12T12:00:00+04:00");
+const evenFriday = new Date("2026-06-12T12:00:00+04:00"); // ISO week 24
+const oddFriday = new Date("2026-06-19T12:00:00+04:00");
 check("shouldSkipWeek: pip runs on an even ISO week", shouldSkipWeek(pip, evenFriday) === false);
 check("shouldSkipWeek: pip skips on an odd ISO week", shouldSkipWeek(pip, oddFriday) === true);
+{
+  // 2026 and 2032 have 53 weeks: by the calendar's number an odd job ran twice in a row at the New Year after them.
+  const fridays = Array.from({ length: 700 }, (_, i) => new Date(Date.UTC(2023, 0, 6 + 7 * i, 10)));
+  const off = (runIsoWeeks: "even" | "odd") => fridays.map((d) => shouldSkipWeek({ ...pip, timezone: "UTC", runIsoWeeks }, d));
+  const [even, odd] = [off("even"), off("odd")];
+  check("every other week stays every other week, for even and odd, over each New Year from 2023 to 2036",
+    even.every((skip, i) => skip !== odd[i] && (i === 0 || skip !== even[i - 1])), fridays.filter((_, i) => i > 0 && even[i] === even[i - 1]).map((d) => d.toISOString().slice(0, 10)).join());
+  check("this winter's rhythm stays: an even job runs on December 25 and January 8", !shouldSkipWeek(pip, new Date("2026-12-25T10:00:00Z")) && shouldSkipWeek(pip, new Date("2027-01-01T10:00:00Z")) && !shouldSkipWeek(pip, new Date("2027-01-08T10:00:00Z")));
+}
+{
+  // node-cron 4.2.1 loses nearly all fires of the day after clocks go forward. The sweep looks at the last time only, so it has to come
+  // as often as a job can. No fire is live here.
+  const often: JobConfig = { ...nodeOk, name: "often", cron: "*/5 * * * *", timezone: "Europe/Berlin" };
+  const seen = new Map<string, number>();
+  const from = Date.parse("2026-03-28T23:00:07Z"), to = from + 26 * 3_600_000;
+  for (let now = from; now < to; now += SWEEP_INTERVAL_MS) {
+    const slot = planRuns([often], store, new Date(now), on)[0].prevFire!;
+    if (!seen.has(slot)) seen.set(slot, now - Date.parse(slot));
+  }
+  check("missed times are looked for every minute: a job every 5 minutes gets each of its 312 times in 26 hours without a live fire", seen.size === 312 && Math.max(...seen.values()) <= 60_000, `${seen.size} times, up to ${Math.max(...seen.values()) / 1000} s late`);
+}
 
 const wdir = mkdtempSync(join(tmpdir(), "jobs-wk-"));
 const wstore = openRunStore(join(wdir, "rs.db"));
@@ -658,26 +969,8 @@ wstore.close();
 rmSync(wdir, { recursive: true, force: true });
 
 // --- ownership gate: daemon owns EXACTLY the managedBy: jobs configs ---
-// Invariant-based (not a hardcoded set) so it survives further migrations: every
-// owned job is managedBy: jobs, and the count matches the configs marked as such.
-const jobsOwned = jobs.filter((j) => j.managedBy === "jobs");
-check(
-  "ownedJobs returns exactly the managedBy:jobs configs",
-  ownedJobs(jobs).every((j) => j.managedBy === "jobs") && ownedJobs(jobs).length === jobsOwned.length,
-);
-// Flipping a cowork job to jobs adds it to the owned set (+1, others intact).
-// Synthesized rather than found in the real fleet: as of 2026-07-15 every real
-// job is migrated (managedBy: jobs or an external owner), so this must not depend on a live
-// cowork config existing — it tests the gate, not the current fleet's contents.
-const synthCowork = { ...jobs[0], name: "__synthetic-cowork__", managedBy: "cowork" as const };
-const withSynth = [...jobs, synthCowork];
-check("ownedJobs excludes a cowork job", !ownedJobs(withSynth).some((j) => j.name === synthCowork.name));
-const flipped = withSynth.map((j) => (j.name === synthCowork.name ? { ...j, managedBy: "jobs" as const } : j));
-check(
-  "flipping a cowork job to jobs adds it to ownedJobs (+1)",
-  ownedJobs(flipped).some((j) => j.name === synthCowork.name) && ownedJobs(flipped).length === ownedJobs(withSynth).length + 1,
-);
 check("jobs owned by an external scheduler keep their managedBy and are not owned here", fx.jobs.filter((j) => j.managedBy === "external").map((j) => j.name).sort().join() === "ext-monitor,ext-pulse" && !ownedJobs(fx.jobs).some((j) => j.managedBy === "external"));
+check("a cowork job is not owned here, the same job managed by jobs is", ownedJobs([{ ...jobs[0], managedBy: "cowork" }, { ...jobs[0], managedBy: "jobs" }]).map((j) => j.managedBy).join() === "jobs");
 
 store.close();
 rmSync(dir, { recursive: true, force: true });
@@ -745,6 +1038,37 @@ writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n"); // 
 check("broken/unknown-key config -> Claude job off (fail closed)", isJobEnabled(svc, byName("daily-briefing")) === false);
 check("broken config -> node job keeps its default", isJobEnabled(svc, byName("inbox-digest")) === byName("inbox-digest").enabled);
 check("broken config error is reported", (workspaceConfigError(svc) ?? "").includes("job"));
+// Nor does it start by hand: the switch, the model and the agent that the owner set for it aren't known.
+{
+  let started = 0;
+  const counts: JobRunner = async (...args) => (started++, fakeOk(...args));
+  const byHand = (name: string) => triggerJob(svc, name, { runner: counts }).then((r) => r.ran, (e: Error) => e);
+  const refused = async (label: string, name: string, says: RegExp) => {
+    const was = started;
+    const e = await byHand(name);
+    check(`${label}: ${name} is refused by hand and nothing starts`, e instanceof SettingsUnusable && says.test(e.message) && e.problem === workspaceConfigError(svc) && started === was, String(e));
+  };
+  const put: Record<string, () => void> = {
+    "an unknown key": () => writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n"),
+    "a YAML error": () => writeFileSync(wsConfigPath, "jobs: [\n"),
+    "a wrong type": () => writeFileSync(wsConfigPath, "jobs: 7\n"),
+    "a file that can't be opened": () => mkdirSync(wsConfigPath), // a folder in its place, on every system
+  };
+  for (const [label, breakIt] of Object.entries(put)) {
+    rmSync(wsConfigPath, { recursive: true, force: true });
+    breakIt();
+    await refused(label, "daily-briefing", /^dodd\.config\.yaml can't be used, so no agent job starts$/);
+    await refused(label, "a-job-of-a-pack", /^dodd\.config\.yaml can't be used, so the jobs of the packs are not known$/);
+    const was = started;
+    check(`${label}: a node job still runs by hand`, (await byHand("inbox-digest")) === true && started === was + 1);
+  }
+  for (const [label, text] of [["repaired", baseWsConfig], ["empty", ""], ["missing", null]] as const) {
+    rmSync(wsConfigPath, { recursive: true, force: true });
+    if (text !== null) writeFileSync(wsConfigPath, text);
+    check(`with the file ${label} the agent job runs by hand`, (await byHand("daily-briefing")) === true);
+  }
+}
+writeFileSync(wsConfigPath, "job:\n  daily-briefing:\n    enabled: true\n");
 let refused = false;
 try {
   setJobEnabled(svc, "daily-briefing", true);
@@ -818,6 +1142,22 @@ check(
     nextDueAfterDisabled !== nextDueBeforeDisabled,
 );
 setJobEnabled(svc, "daily-briefing", null);
+
+// Two schedulers on one workspace (`jobs start` beside the dashboard) both get the fire of one slot. The held lock makes a
+// second try visible: it would leave its refusal in the history.
+{
+  setJobEnabled(svc, "daily-briefing", true);
+  const slot = "2026-06-12T07:00:00.000Z";
+  svc.store.finishRun(svc.store.startRun({ jobName: "daily-briefing", trigger: "cron", scheduledAt: slot }), { status: "success" });
+  const before = svc.store.recentRuns("daily-briefing", 1000).length;
+  acquireLock(svc.lockPath, "held-by-test");
+  await runOne(svc, "daily-briefing", "cron", new Date(slot));
+  check("a fire whose slot another scheduler already ran is not run again", svc.store.recentRuns("daily-briefing", 1000).length === before);
+  await runOne(svc, "daily-briefing", "cron", new Date("2026-06-13T07:00:00.000Z"));
+  check("...and the fire of the next slot is tried", svc.store.recentRuns("daily-briefing", 1000).length === before + 1);
+  releaseLock(svc.lockPath);
+  setJobEnabled(svc, "daily-briefing", null);
+}
 
 // --- decisions queue: an answer reaches the asking job's next successful run ---
 {

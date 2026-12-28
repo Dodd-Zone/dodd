@@ -47,7 +47,7 @@ const opened = (page, name, id) => eventually(async () => {
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), [name]);
 });
 /** The panel of the record is there, with what it is called: a green row alone is nothing that opened. */
-const openRecord = (page, title) => page.locator(":is(.dodd-panel, .c-inspector)").filter({ hasText: title }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+const openRecord = (page, title) => page.locator(".dodd-panel").filter({ hasText: title }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
 /** The files change while `body` runs; what was there is back afterwards. */
 const changed = async (rel, content, run) => {
   const file = path.join(ws, rel), kept = fs.existsSync(file) ? fs.readFileSync(file) : null;

@@ -4,6 +4,14 @@
 .qf-columns > * { min-width: 0; }
 .qf-questions { max-width: 800px; }
 .qf-questions:focus, .qf-document:focus { outline: none; }
+/* A finger's height for the link to a document. Padding of an inline element moves no text. The letters' box is about 1.2em high; 1em leaves room for another font.
+   The keyboard ring stays around the words, not around the padding, so it stands on the link's label. */
+@media (max-width: 760px), (pointer: coarse) {
+  .qf-open { padding-block: calc((var(--dodd-size-control-phone) - 1em) / 2); }
+  .qf-open.dodd-focus:focus-visible { outline: none; }
+  .qf-open:focus-visible > [data-part='label'] { border-radius: var(--dodd-radius-sm); outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
+}
+@media (forced-colors: active) { .qf-open:focus-visible > [data-part='label'] { outline-color: Highlight; } }
 .qf p { margin: 0; }
 .qf-quiet { color: var(--dodd-color-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
 .qf p.qf-quiet:empty { display: none; }
@@ -56,13 +64,21 @@
 
 .qf-document .dodd-document { padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .qf-document > .dodd-panel-section { border-top-width: 0; }
-@media (min-width: 1100px) {
-  .qf-columns[data-document] { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
-  /* It begins beside the question that names it. */
-  .qf-columns[data-document] > .qf-document { margin-top: var(--qf-beside, 0px); }
-  .qf-columns[data-document] > .qf-document > .dodd-panel-section { margin-inline-start: 0; padding-inline-start: 0; }
-  .qf-columns[data-document] > .qf-document .dodd-document { max-height: calc(100dvh - 330px); overflow-y: auto; }
+/* Beside the questions, where both have room; below that it is a pop-up (usePanelForm). It stays in view while they scroll, as high as the
+   page's part of the window without the bar at the lower edge, and its text scrolls by itself under the title and the cross. */
+@media (min-width: 1241px) {
+  /* Also without a document: if this changed when one opens, Firefox would let go of the place and the question would jump. */
+  main:has(.qf-columns) { container-type: size; }
+  .qf-columns[data-document] { grid-template-columns: minmax(0, 800px) clamp(480px, 42%, 760px); }
+  .qf-columns[data-document] > .qf-document { align-self: stretch; }
+  .qf-document > .dodd-panel-section { position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100cqb - var(--toast-bottom, var(--dodd-space-lg))); margin-inline-start: 0; padding-inline-start: 0; }
+  .qf-document .dodd-document { min-height: 0; overflow-y: auto; }
 }
+/* A window this low has the bar after the last question, not at its edge: room for it, or the title and the cross leave the window at the end. */
+@media (min-width: 1241px) and (height <= 500px) {
+  .qf-document > .dodd-panel-section { max-height: calc(100cqb - 61px - var(--dodd-space-xxl)); }
+}
+.dodd-dialog.qf-over { --dialog-width: 760px; }
 
 /* What is about to be sent: the question small, the answer as the line that is read. */
 .qf-list { display: grid; margin: 0; padding: 0; overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); list-style: none; }
@@ -88,6 +104,7 @@
   .qf-bar .dodd-save-bar > [data-part='text'] { flex: 1 0 100%; }
   .qf-bar .dodd-save-bar > [data-part='actions'] { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; width: 100%; }
   .qf-bar .dodd-save-bar > [data-part='actions'] > .dodd-button, .qf-bar .dodd-save-bar button { width: 100%; }
-  /* A document is a page of its own there, with the way back that every page has. */
+  /* A document is a page of its own there, with the way back that every page has. It begins under the top bar. */
+  .qf-document { scroll-margin-top: 57px; }
   .qf-columns[data-document] > .qf-questions { display: none; }
 }

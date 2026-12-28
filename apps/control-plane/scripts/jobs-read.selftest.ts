@@ -44,19 +44,19 @@ test("the Jobs page reads what is there", async () => {
   assert.deepEqual(files(), before, "nothing is written");
   assert.deepEqual([view.error, view.partial, view.paused, view.configError, view.scheduler.running, view.scheduler.reason], [undefined, [], false, null, false, "DODD_SCHEDULER=0"]);
   assert.deepEqual(view.rows.map((j) => `${j.source.label}/${j.state?.display.category}/${j.name}`), [
-    "Core/CI & monitoring/Council Queue Reporter", "Core/Learning loop/Dodd Improve", "Core/Learning loop/Lessons Intake", "Core/Learning loop/Maintenance Review", "Core/Learning loop/Proposals Intake", "Core/Maintenance/Release Check", "Core/Maintenance/Scratch Sweep",
+    "Core/Learning loop/Dodd Improve", "Core/Learning loop/Lessons Intake", "Core/Learning loop/Maintenance Review", "Core/Learning loop/Proposals Intake", "Core/Maintenance/Release Check",
     "inbound-mail/Reports/cloud-digest", "inbound-mail/Sources/billing-alerts-read", "inbound-mail/Sources/github-issues-read", "inbound-mail/Sources/support-mail-read",
     "studio-tools/Housekeeping/backup-nightly", "studio-tools/Housekeeping/session-index", "studio-tools/Knowledge/content-health", "studio-tools/Knowledge/content-review", "studio-tools/Knowledge/lessons-digest", "studio-tools/Reports/daily-brief", "studio-tools/Reports/weekly-review",
   ]);
   const answers = view.rows.map((j) => jobStatus(j, true).is);
-  assert.deepEqual(["on", "off", "failing"].map((a) => answers.filter((is) => (is as string[]).includes(a)).length), [14, 3, 1]);
+  assert.deepEqual(["on", "off", "failing"].map((a) => answers.filter((is) => (is as string[]).includes(a)).length), [14, 1, 1]);
 
   // A definition that breaks while the dashboard runs.
   const file = definition(root, "lessons-digest");
   const good = fs.readFileSync(file, "utf8");
   fs.writeFileSync(file, good.replace("runner: node", "runner: nobody"));
   const broken = await loadJobsPage();
-  assert.equal(broken.rows.length, 18);
+  assert.equal(broken.rows.length, 16);
   assert.deepEqual(broken.partial.map((p) => [p.name, p.item]), [["lessons-digest", true]]);
   assert.match(broken.partial[0]!.reason, /packs.studio-tools.modules.studio-tools.jobs.lessons-digest.config\.yaml/);
   assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
@@ -110,14 +110,14 @@ test("the Jobs page reads what is there", async () => {
   fs.mkdirSync(configFile(root));
   const refused = await loadJobsPage();
   fs.rmdirSync(configFile(root));
-  assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(/ at line |:/)[0]]), [[7, "It is not valid YAML"], [7, "EISDIR"]]);
+  assert.deepEqual([damaged, refused].map((v) => [v.rows.length, v.configError?.split(/ at line |:/)[0]]), [[5, "It is not valid YAML"], [5, "EISDIR"]]);
 
   // Read while another program writes it, the file is empty. The reading after that knows the packs again, however soon it comes.
   const clock = Date.now;
   Date.now = () => clock() + 60_000; // what was read of the packs before is old by now
   try {
     fs.writeFileSync(configFile(root), "");
-    assert.equal((await loadJobsPage()).rows.length, 7);
+    assert.equal((await loadJobsPage()).rows.length, 5);
     fs.writeFileSync(configFile(root), config);
     assert.deepEqual((await loadJobsPage()).rows.map((j) => [j.id, j.source.id]), view.rows.map((j) => [j.id, j.source.id]), "every job stands under its pack");
   } finally {
@@ -148,10 +148,23 @@ test("the Jobs page reads what is there", async () => {
   assert.match(job(set, "weekly-review").state!.scheduleError!, /Mars\/Base/);
   assert.equal(jobStatus(job(set, "weekly-review"), true).label, "Not scheduled");
 
+  // A job for the maintainers of Dodd: not here, until the settings say something about it. Then it is one like the others, also switched off.
+  const { loadJobFacts } = await import("../lib/data/job-facts");
+  const everywhere = async (id: string) => [(await loadJobsPage()).rows.find((j) => j.id === id)?.state?.enabled, (await pages.loadJob(id))?.missing ? "missing" : "there",
+    ((await (await GET()).json()) as { id: string }[]).some((j) => j.id === id), id in (await loadJobFacts()).jobs];
+  for (const id of ["council-queue-reporter", "scratch-sweep"]) {
+    assert.deepEqual(await everywhere(id), [undefined, "missing", false, false], id);
+    for (const enabled of [true, false]) {
+      fs.writeFileSync(configFile(root), `${config}jobs:\n  ${id}: { enabled: ${enabled} }\n`);
+      assert.deepEqual(await everywhere(id), [enabled, "there", true, true], `${id}, ${enabled}`);
+    }
+    fs.writeFileSync(configFile(root), `${config}jobs:\n  daily-brief: { category: Mornings }\n  weekly-review: { timezone: Mars/Base }\n`);
+  }
+
   const runs = openRuns(root);
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJobsPage();
-  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Job states and runs"]]);
+  assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [16, null, ["Job states and runs"]]);
   assert.ok(blind.rows.every((j) => j.state === null && jobStatus(j, true).label === "State unknown"));
   const known = (view: typeof set) => view.rows.map((j) => [j.id, purposeOf(j), jobSummary(j.about), jobRunner(j.about!)]);
   assert.deepEqual(known(blind), known(set), "what a job is for, what it does and what runs it are known without its state");
@@ -168,7 +181,7 @@ test("the Jobs page reads what is there", async () => {
   assert.ok(!failed.error!.reason.includes(path.basename(root)));
   fs.rmSync(modules);
   fs.renameSync(`${modules}-away`, modules);
-  assert.equal((await loadJobsPage()).rows.length, 18);
+  assert.equal((await loadJobsPage()).rows.length, 16);
 
   // What waits for a restart. All that came before is as it was, and what the workspace sets needs none.
   const waiting = async () => (await loadJobsPage()).rows.filter((j) => j.restart).map((j) => [j.id, j.restart, j.state?.cron ?? null]);

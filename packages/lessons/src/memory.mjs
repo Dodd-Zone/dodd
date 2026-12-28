@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readToWrite } from "../../core-lib/src/read-to-write.mjs";
 import { editFrontmatter, splitFrontmatter } from "./edit.mjs";
 import { parseFrontmatter, today, writeFileAtomic } from "./store.mjs";
 
@@ -87,7 +88,7 @@ export function markMemoryMoved(memFile, lessonId) {
   let removed = false;
   try {
     const base = path.basename(memFile);
-    const lines = fs.readFileSync(index, "utf8").split(/\r?\n/);
+    const lines = readToWrite(index).split(/\r?\n/);
     const kept = lines.filter((l) => !(l.trim().startsWith("-") && l.includes(`](${base})`)));
     removed = kept.length !== lines.length;
     if (!kept.some((l) => l.includes("content/vault/lessons/"))) {
@@ -97,7 +98,7 @@ export function markMemoryMoved(memFile, lessonId) {
     }
     if (removed || !lines.some((l) => l.includes("content/vault/lessons/"))) writeFileAtomic(index, kept.join("\n"));
   } catch {
-    /* no index: the file stub is enough */
+    /* no index, or one that can't be written back whole: the file stub is enough */
   }
   return { memFile, lessonId, indexLineRemoved: removed };
 }

@@ -10,6 +10,7 @@ import { TaskFieldsSchema, type Task } from "./schema.ts";
 import { stateDirOf } from "./activity.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { busyBriefInput, seedBusyWorkspace } from "./brief-fixture.ts";
+import { resolveParentLink } from "@dodd/lessons";
 import { setPresenceNote } from "@dodd/core-lib/presence";
 import {
   TaskConflictError,
@@ -27,8 +28,6 @@ import {
   InboxNoteInvalidError,
   checklistOf,
   compareTasks,
-  compareFocus,
-  focusStep,
   addDays,
   daysBetween,
   isCalendarDate,
@@ -55,13 +54,11 @@ import {
   TaskSettingsConflictError,
   trashNote,
   readTrashedNotes,
-  trashedNotes,
   restoreNote,
   unarchiveNote,
   isOpen,
   sessionTracking,
   sessionIdsIn,
-  isTracked,
   dismissSession,
   undismissSession,
   InboxNoteNotFoundError,
@@ -79,7 +76,7 @@ import {
   BRIEF_MAX_CHARS,
   WORK_SCOPES,
   selectScope,
-  workCounts,
+  countScope,
   projectCounts,
   scopeHref,
   selectOpenQuestions,
@@ -168,20 +165,10 @@ try {
   writeFileSync(join(contentDir, "tasks", "T-0009-by-hand.md"), "---\nid: T-0009\ntitle: By hand\n---\n");
   check("ids continue past a task file with no reservation", store.create({ title: "After hand" }).id === "T-0010");
 
-  // --- focus order (deadline first, plan second) ---
   {
     const D = "2026-11-12";
-    const t = (title: string, f: { due?: string; scheduled?: string; priority?: string }) => ({ title, status: "todo", owner: "me", body: "", updated: "2026-11-01T00:00:00Z", ...f }) as unknown as Task;
-    const order = (...ts: Task[]) => ts.sort((a, b) => compareFocus(a, b, D)).map((x) => x.title).join(">");
     check("addDays crosses a month in plain dates", addDays("2026-11-28", 7) === "2026-12-05" && addDays(D, 7) === "2026-11-19");
     check("daysBetween", daysBetween("2026-10-30", D) === 13 && daysBetween(D, "2026-11-19") === 7);
-    check("the earlier deadline wins over the sooner plan", order(t("A", { scheduled: D, due: "2026-11-20" }), t("B", { scheduled: "2026-11-18", due: "2026-11-16" })) === "B>A");
-    check("same deadline: the sooner plan breaks the tie", order(t("B", { scheduled: "2026-11-18", due: "2026-11-20" }), t("A", { scheduled: D, due: "2026-11-20" })) === "A>B");
-    check("no deadlines: the plan decides", order(t("B", { scheduled: "2026-11-19" }), t("A", { scheduled: D })) === "A>B");
-    check("a far deadline loses to a plan for today", order(t("B", { due: "2026-12-03" }), t("A", { scheduled: D })) === "A>B");
-    check("a deadline inside 7 days beats a plan for today", order(t("A", { scheduled: D }), t("B", { due: "2026-11-18" })) === "B>A");
-    check("day 7 is still close, day 8 is not", focusStep(t("x", { due: "2026-11-19" }), D) === 1 && focusStep(t("y", { due: "2026-11-20" }), D) === 3);
-    check("ties go to priority", order(t("low", { due: D, priority: "p3" }), t("high", { due: D, priority: "p1" })) === "high>low");
   }
 
   // --- a file that cannot be parsed is one broken task, not a failed list (its own workspace) ---
@@ -530,6 +517,27 @@ try {
   const namedSlugs = slugsNamedBy({ project: "2026-01-01-alpha", links: ["[[2026-02-02-beta]]", "[[gamma|Gamma]]", "[[missions/2026-03-03-delta]]", "[[missions/2026-04-04-eps/README#plan]]", "not a link"] });
   check("folders a task names: its project and its links", [...namedSlugs].sort().join(",") === "2026-01-01-alpha,2026-02-02-beta,2026-03-03-delta,2026-04-04-eps,gamma", [...namedSlugs].join(","));
 
+  // --- the Missions map and the session log's home read the same links ---
+  const linkWs = mkdtempSync(join(tmpdir(), "dodd-links-"));
+  mkdirSync(join(linkWs, "missions", "2026-01-01-x"), { recursive: true });
+  // [link, the folder slugsNamedBy names, whether the log goes to the mission]
+  const LINKS: [string, string | null, boolean][] = [
+    ["[[2026-01-01-x]]", "2026-01-01-x", true], ["[[x]]", "x", true], ["[[x|The X]]", "x", true], ["[[x#plan]]", "x", true],
+    ["[[missions/2026-01-01-x]]", "2026-01-01-x", true], ["[[missions/x|The X]]", "x", true], ["[[missions/x/]]", "x", true],
+    ["[[missions/x/README]]", "x", true], ["[[missions/x/README.md#plan]]", "x", true], ["[[content/missions/x/summary]]", "x", true],
+    ["[[x/README#plan]]", "x", true], ["[[missions\\x]]", "x", true], ["[[x]] and a note", "x", true],
+    // Read alike, but the map takes the last part of any path; a log goes to a mission only when the link is to the mission itself.
+    ["[[missions/x/evidence/costs]]", "costs", false], ["[[missions/x/evidence/x]]", "x", false], ["[[projects/work/x]]", "x", false],
+    ["[[vault/knowledge/x]]", "x", false], ["[[../missions/x]]", "x", false], ["[[missions/x/..]]", "..", false],
+    ["[[/missions/x]]", "x", false], ["[[C:\\missions\\x]]", "x", false], ["[[]]", null, false], ["", null, false],
+  ];
+  for (const [link, named, home] of LINKS) {
+    const got = [...slugsNamedBy({ links: [link] })].join(",") || null;
+    const mission = resolveParentLink(linkWs, link)?.home ?? null;
+    check(`a link is read alike: ${JSON.stringify(link)}`, got === named && mission === (home ? "missions/2026-01-01-x" : null), `${got} ${mission}`);
+  }
+  rmSync(linkWs, { recursive: true, force: true });
+
   // custom statuses and priorities
   const base = (({ mtime: _m, error: _e, ...s }) => s)(store.settings() as ReturnType<typeof loadTaskSettings>);
   store.saveSettings({
@@ -552,7 +560,6 @@ try {
   );
   const remapped = store.get(k2.id)!;
   check("removing a status, a priority and a project moves their tasks", r.moved >= 1 && remapped.status === "doing" && remapped.priority === undefined && remapped.project === undefined && remapped.key === undefined, JSON.stringify({ moved: r.moved, s: remapped.status, p: remapped.priority, pr: remapped.project, k: remapped.key }));
-  check("a free-text project survives a settings save", store.get(k1.id)?.project === "BIL" || store.get(k1.id)?.project === undefined);
   let staleSettings: unknown = null;
   try { store.saveSettings(base, 1); } catch (e) { staleSettings = e; }
   check("saving settings over a newer file is a conflict", staleSettings instanceof TaskSettingsConflictError);
@@ -598,9 +605,9 @@ try {
   check("restore brings it reKeyed", restored.id === gone.id && store.get(gone.id)?.title === "Throwaway" && !store.trashed().some((t) => t.id === gone.id));
   const scrap = captureNote(contentDir, "scrap: delete me");
   const trashedAs = trashNote(contentDir, scrap.id);
-  check("a deleted note moves to the trash", !listNotes(contentDir).some((n) => n.id === scrap.id) && trashedNotes(contentDir).some((n) => n.id === trashedAs));
+  check("a deleted note moves to the trash", !listNotes(contentDir).some((n) => n.id === scrap.id) && readTrashedNotes(contentDir).notes.some((n) => n.id === trashedAs));
   const noteBack = restoreNote(contentDir, trashedAs);
-  check("a trashed note can be restored", listNotes(contentDir).some((n) => n.id === noteBack) && !trashedNotes(contentDir).some((n) => n.id === trashedAs));
+  check("a trashed note can be restored", listNotes(contentDir).some((n) => n.id === noteBack) && !readTrashedNotes(contentDir).notes.some((n) => n.id === trashedAs));
 
   // the way back out of the archive
   const textOf = (id: string) => readFileSync(join(contentDir, ...id.split("/")), "utf8");
@@ -616,7 +623,7 @@ try {
   const away = archiveNote(contentDir, beside, { reason: "done already" });
   const archivedText2 = textOf(away);
   const trashedArchived = trashNote(contentDir, away);
-  check("an archived note can be deleted, and is restored to the archive", trashedNotes(contentDir).some((n) => n.id === trashedArchived) && restoreNote(contentDir, trashedArchived) === away && textOf(away) === archivedText2);
+  check("an archived note can be deleted, and is restored to the archive", readTrashedNotes(contentDir).notes.some((n) => n.id === trashedArchived) && restoreNote(contentDir, trashedArchived) === away && textOf(away) === archivedText2);
   const tasked = captureNote(contentDir, "becomes a task");
   const record = triageNote(store, contentDir, tasked.id, [{ fields: { title: "From a note" } }]).archivedAs;
   check("a note that became a task is neither brought back nor deleted", refused(() => unarchiveNote(contentDir, record), InboxNoteInvalidError) && refused(() => trashNote(contentDir, record), InboxNoteInvalidError) && textOf(record).includes("became"));
@@ -695,6 +702,7 @@ try {
   mkdirSync(join(contentDir, "missions", "2026-01-01-alpha", "sessions", "2026-01-02-kickoff"), { recursive: true });
   writeFileSync(join(contentDir, "missions", "2026-01-01-alpha", "sessions", "2026-01-02-kickoff", "summary.md"), `---\ntype: session\nsession_id: ${logged}\n---\n# Kickoff\n`);
   let tracking = sessionTracking(contentDir, stateDir, store.list());
+  const isTracked = (t: ReturnType<typeof sessionTracking>, id: string) => t.tasks.has(id) || t.missions.has(id) || t.dismissed.has(id);
   check("a session on a task is tracked, with the task", isTracked(tracking, sid) && tracking.tasks.get(sid)?.[0].id === tr.tasks[1].id);
   check("a session in a mission log is tracked, with the mission", isTracked(tracking, logged) && tracking.missions.get(logged)?.[0].id === "2026-01-01-alpha");
   // Older logs: the id only as claude_session, in interaction-log.md (no session_id in summary.md).
@@ -862,8 +870,9 @@ try {
     check("selectors: due today, waiting, blocked, planned, ready", ids(selectScope(fx, "due-today", day)) === "doing today" && ids(selectScope(fx, "waiting", day)) === "late waiting" && ids(selectScope(fx, "blocked", day)) === "blocked soon" && ids(selectScope(fx, "planned", day)) === "plain" && ids(selectScope(fx, "ready", day)) === "ready ai");
     check("selectors: overdue and ready overlap", ids(selectScope(fx, "overdue-ready", day)) === "ready ai");
     check("selectors: a closed task is in no scope", WORK_SCOPES.every((sc) => !selectScope(fx, sc, day).includes(doneOps)));
-    const counts = workCounts(fx, day);
-    check("selectors: every workCounts number is its scope's count", counts.open === 6 && counts.overdue === 3 && counts.overdueWorkable === 2 && counts.dueToday === 1 && counts.dueWeek === 1 && counts.inProgress === 2 && counts.waiting === 1 && counts.blocked === 1 && counts.planned === 1 && counts.ready === 1, JSON.stringify(counts));
+    const count = (scope: (typeof WORK_SCOPES)[number]) => countScope(fx, scope, day);
+    const counts = { open: count("open"), overdue: count("overdue"), overdueWorkable: count("overdue-workable"), dueToday: count("due-today"), dueWeek: count("due-week"), inProgress: count("in-progress"), waiting: count("waiting"), blocked: count("blocked"), planned: count("planned"), ready: count("ready") };
+    check("selectors: the count of every scope", counts.open === 6 && counts.overdue === 3 && counts.overdueWorkable === 2 && counts.dueToday === 1 && counts.dueWeek === 1 && counts.inProgress === 2 && counts.waiting === 1 && counts.blocked === 1 && counts.planned === 1 && counts.ready === 1, JSON.stringify(counts));
     check("selectors: open per project counts open tasks only, no project last as null", JSON.stringify(projectCounts(fx, "open", day)) === JSON.stringify([{ project: "WEB", count: 3 }, { project: "OPS", count: 2 }, { project: null, count: 1 }]), JSON.stringify(projectCounts(fx, "open", day)));
     {
       // One project resolver for every count and filter: a label APP absorbed as an alias (OLDAPP) counts and

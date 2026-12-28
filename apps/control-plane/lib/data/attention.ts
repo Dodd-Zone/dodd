@@ -6,16 +6,11 @@ import { contributions } from "@/lib/data/contributions";
 import { packPageOfSource } from "@/lib/data/packs";
 import type { JobWithState } from "@dodd/jobs";
 import type { AttentionRule } from "@/lib/overview-registry";
-import { ago, displayTitle, plainText } from "@/lib/format/display";
-import { randomUUID } from "node:crypto";
+import { ago, plainText } from "@/lib/format/display";
 import { jobFails, jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
-import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
-import type { AttentionAction } from "@/lib/attention-actions";
 import { pausedWords } from "@/lib/review-paused";
-
-export type { AttentionAction };
 
 // The attention model.
 //
@@ -55,8 +50,6 @@ export interface AttentionItem {
   when?: string;
   /** Source label, so a row is traceable to where it came from. */
   source: string;
-  /** Buttons that deal with it in place (switch off, run now, answer). */
-  actions?: AttentionAction[];
 }
 
 const RANK: Record<Severity, number> = { critical: 0, attention: 1, notice: 2 };
@@ -65,24 +58,9 @@ const RANK: Record<Severity, number> = { critical: 0, attention: 1, notice: 2 };
 const STUCK_AFTER_MS = 30 * 60 * 1000;
 
 /** Failed runs in a row before a job is escalated from "last run failed" to
- *  "keeps failing", with the controls to stop it on the row itself. */
+ *  "keeps failing". */
 export const ESCALATE_AFTER_FAILURES = 3;
 
-/** Run now / switch off / view log for a job row. Run now on a Claude job asks
- *  first: it spends tokens. */
-function jobActions(job: JobWithState, opts: { switchOff: boolean }): AttentionAction[] {
-  const name = encodeURIComponent(job.name);
-  const label = job.display?.name || job.name;
-  return [
-    ...(opts.switchOff ? [{ label: "Switch off", post: { url: `/api/jobs/${name}/enabled`, body: { enabled: false } } }] : []),
-    {
-      label: job.runner === "claude" ? "Run now (tokens)" : "Run now",
-      post: { url: `/api/jobs/${name}/trigger` },
-      ...(job.runner === "claude" ? { confirm: `Run "${label}" now? It is a Claude job: running it spends tokens.` } : {}),
-    },
-    { label: "View log", href: `/pulse?job=${name}` },
-  ];
-}
 export interface AttentionInput {
   jobs: JobWithState[];
   reports: Report[];
@@ -173,7 +151,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     // will run it again, so it is not something that needs you today.
     if (job.managedBy !== "jobs" || !job.enabled) continue;
     // Late: past its fire plus the job's grace with no run started (the
-    // scheduler's 15-minute sweep normally recovers a missed fire well inside
+    // scheduler's sweep each minute normally recovers a missed fire well inside
     // the grace, so reaching this means the recovery did not happen either).
     if (jobIsLate(job, !schedulerOff && !input.jobsPaused)) {
       items.push({
@@ -198,7 +176,6 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         href: `/pulse?job=${encodeURIComponent(job.name)}`,
         when: run.endedAt ?? run.startedAt ?? undefined,
         source: "jobs",
-        actions: jobActions(job, { switchOff: true }),
       });
     } else if (run.status === "failed" || (run.exitCode != null && run.exitCode !== 0)) {
       items.push({
@@ -209,7 +186,6 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         href: `/pulse?job=${encodeURIComponent(job.name)}`,
         when: run.endedAt ?? run.startedAt ?? undefined,
         source: "jobs",
-        actions: jobActions(job, { switchOff: false }),
       });
     } else if (run.degraded) {
       items.push({
@@ -360,15 +336,10 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     }
   }
 
-  // Questions waiting for an answer: whoever asked is blocked on it, so the
-  // answers are buttons on the row.
+  // Questions waiting for an answer: whoever asked is blocked on it.
   for (const q of input.decisions ?? []) {
     if (q.answer) continue;
     const who = q.asked_by.kind === "task" ? q.asked_by.ref : q.asked_by.kind === "job" ? `job ${q.asked_by.ref}` : "a session";
-    const url = `/api/decisions/${encodeURIComponent(q.id)}`;
-    // The state this row shows, and one request id for the row: a second click
-    // (or a second button) is an exact retry or a conflict, never a new answer.
-    const claim = { expected: answerPreconditionOf(q), request_id: randomUUID() };
     items.push({
       id: `question:${q.id}`,
       severity: "attention",
@@ -377,11 +348,6 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       href: q.asked_by.kind === "task" ? `/tasks?task=${encodeURIComponent(q.asked_by.ref)}` : q.asked_by.kind === "job" ? `/pulse?job=${encodeURIComponent(q.asked_by.ref)}` : "/sessions",
       when: q.created,
       source: "question",
-      actions: [
-        ...q.options.map((o) => ({ label: o, post: { url: `${url}/answer`, body: { choice: o, ...claim } }, tone: "primary" as const })),
-        ...(q.allow_other ? [{ label: "Other...", post: { url: `${url}/answer`, body: claim }, input: { field: "choice", placeholder: "Your answer" } }] : []),
-        { label: "Dismiss", post: { url: `${url}/withdraw`, body: { reason: "dismissed in Needs you", ...claim } } },
-      ],
     });
   }
 
@@ -405,14 +371,14 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   // --- Unreviewed reports from today ----------------------------------
   // Grouped into one row rather than listed individually: five unread
   // reports is one task ("read this morning's output"), not five.
-  const today = localISODate();
+  const today = localDate();
   const unreadToday = input.reports.filter((r) => !r.reviewed && (r.date || "").slice(0, 10) === today);
   if (unreadToday.length) {
     items.push({
       id: "reports:today",
       severity: "notice",
       title: `${unreadToday.length} report${unreadToday.length === 1 ? "" : "s"} from today`,
-      reason: unreadToday.map((r) => r.job).filter(unique).join(", "),
+      reason: [...new Set(unreadToday.map((r) => r.job))].join(", "),
       href: "/library?view=reading",
       source: "reports",
     });
@@ -477,18 +443,4 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
 function firstLine(text: string): string {
   const flat = text.replace(/\s*\n\s*/g, " · ").replace(/\s+/g, " ").trim();
   return flat.length > 2000 ? `${flat.slice(0, 1999)}…` : flat;
-}
-
-function unique<T>(value: T, index: number, all: T[]): boolean {
-  return all.indexOf(value) === index;
-}
-
-/** Today in the machine's local timezone. `toISOString()` is UTC and was
- *  the source of an off-by-one-day bug in the old "today's reports"
- *  filter for anyone not sitting on UTC. */
-export function localISODate(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }

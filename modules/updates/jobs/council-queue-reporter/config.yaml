@@ -2,12 +2,10 @@ name: council-queue-reporter
 type: cache-writer
 description: >
   Posts the required dodd/council status on merge-queue commits, from outside any workflow. Each run lists the merge-queue groups of stage, checks that every PR in a group was merged at its current head with a council PASS bound to that PR into stage, and posts success or failure on the group commit with the token of the council GitHub App, a separate status-only app that no authoring agent holds. Then it carries a PASS over to the new head of an approved PR that only got stage merged into it (council-carry.mjs). With councilSmallChanges on (off by default) it also approves small changes that need no review (council-small.mjs). It asks GitHub one question per run and judges a group again only when something it depends on changed (council-round.mjs). It ends by itself in time, and what it did not reach is done by the next run. A failed lookup posts nothing and the next run tries again; a status from the wrong app stops it until the configuration changes. Ships disabled; the merge-queue ruleset needs it running (docs/shipping.md, "Landing: merge queue"). Config (module updates, no defaults): councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand, optional councilAuthorAppId and councilSmallChanges.
-platform: local
 frequency: hourly
 time: ":00"
 cron: "*/1 * * * *"   # every minute: a queue entry waits for this status (the ruleset's check timeout is 60 minutes)
 timezone: UTC
-created: 2026-12-18
 
 display:
   name: "Council Queue Reporter"
@@ -25,9 +23,23 @@ exec:
 allowedTools: []
 model: none
 timeoutMin: 2   # a run ends by itself after 105 seconds (RUN_MS in council-queue-reporter.mjs); a higher number alone changes nothing
-# Off by default: it posts as the council GitHub App. Switch it on in System > Jobs once the app
+# Its settings, under modules.updates.config in dodd.config.yaml. Values of this machine, never of a repository:
+#   councilRepo              owner/name of the repository whose merge queue it reports on; without it the job does nothing
+#   councilAppId             the numeric id of the council GitHub App: a separate, status-only app that no authoring agent
+#                            holds (the stage ruleset pins dodd/council to it)
+#   councilAppBotId          the numeric user id of that app's bot account: the only creator whose dodd/council success counts
+#   councilAppBot            that bot account ("<slug>[bot]"): the only poster whose dodd/council status counts
+#   councilAppTokenCommand   the command that prints an installation token of that app to stdout, as a list (command first,
+#                            then its arguments). The token is never printed or logged
+#   councilAuthorAppId       optional: the id of the GitHub App the authoring agents hold; the job refuses to run when it
+#                            equals councilAppId
+#   councilSmallChanges      optional: true lets it approve small changes that need no review (docs/shipping.md, "Small
+#                            changes without a review")
+# Off by default: it posts as the council GitHub App. Switch it on (jobs.council-queue-reporter.enabled) once the app
 # is configured (councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand) and the ruleset pins dodd/council to it.
 enabled: false
+# Not in the lists of a workspace whose dodd.config.yaml says nothing about it.
+audience: maintainer
 ingestsExternalContent: false
 managedBy: jobs
 outputs:

@@ -6,6 +6,8 @@
 
 import { join, resolve } from "node:path";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
+// By path: @dodd/jobs depends on this package. The scheduler's own check, so the two can't disagree.
+import { neverStarts } from "../../../services/jobs/src/service.ts";
 import { loadWorkspaceConfig } from "./workspace-config.ts";
 import { discoverModules } from "./modules.ts";
 
@@ -41,6 +43,12 @@ if (jobs.length) {
   console.log(fmt(header));
   console.log(widths.map((w) => "-".repeat(w)).join("  "));
   for (const r of rows) console.log(fmt(r));
+}
+
+// Not errors: such a job still runs by hand, and some are only meant for that. doctor shows each as a warning.
+for (const j of jobs) {
+  const never = neverStarts({ workspaceRoot: ws.root }, j);
+  if (never) console.log(`\nwarning: ${never}`);
 }
 
 if (errors.length) {

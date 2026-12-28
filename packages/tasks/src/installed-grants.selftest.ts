@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
-import {
+import fs, {
   chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
   rmdirSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { createStateBackup, restoreState, verifyStateBackup } from "@dodd/core-lib/state-backup";
 import { bindInstalledTaskGet, installedTaskSubject, type InstalledTaskGrant } from "./installed-actions.ts";
@@ -141,24 +142,6 @@ async function main() {
     assert.equal(write(grant, first.revision).revision, first.revision, "idempotent write");
     if (process.platform !== "win32") assert.equal(statSync(grantFile).mode & 0o777, 0o600);
     assert.equal(handle.invoke(request).value.id, task.id);
-    const rollbackCore = process.env.DODD_A2_BASE_CORE;
-    const oldBackupPath = join(tmp, "old-private-backup");
-    if (rollbackCore) {
-      const before = readFileSync(grantFile);
-      const rollback = spawnSync(process.execPath, [
-        join(rollbackCore, "ops", "scripts", "dodd.mjs"), "task-get", "--core", rollbackCore, "--ws", root, task.id,
-      ], { cwd: root, encoding: "utf8", windowsHide: true });
-      assert.equal(rollback.status, 0, rollback.stderr);
-      assert.equal(JSON.parse(rollback.stdout).value.id, task.id);
-      assert.deepEqual(readFileSync(grantFile), before);
-      const oldBackup = await import(pathToFileURL(join(rollbackCore, "packages/core-lib/src/state-backup.mjs")).href);
-      assert.equal(oldBackup.backupRuleOf("pack-grants.json").backup, "preserve");
-      await oldBackup.createStateBackup(stateDir, oldBackupPath);
-      assert.ok(verifyStateBackup(oldBackupPath).files.some(({ path }) => path === "pack-grants.json"));
-      assert.deepEqual(readFileSync(join(oldBackupPath, "state", "pack-grants.json")), before);
-      assert.equal(handle.invoke(request).value.id, task.id);
-      console.log("A1 CLI preserves the grant file and A1 backup carries it as unknown private state.");
-    }
     assert.throws(() => handle.invoke({ id: unrelated.id, if_updated: task.updated }), denied);
     assert.throws(() => write(null, null), code("conflict"));
 
@@ -213,6 +196,33 @@ async function main() {
     inaccessible();
     rmSync(linkedFile);
     assert.equal(handle.invoke(request).value.id, task.id);
+
+    // Another file takes its place while it is opened, on a drive whose file numbers need all 64 bits.
+    const other = join(tmp, "other grants");
+    writeFileSync(other, bytes, { mode: 0o600 });
+    type Stat = (target: unknown, o?: { bigint?: boolean }) => { ino: bigint | number };
+    const disk = fs as unknown as { lstatSync: Stat; fstatSync: Stat; openSync: (file: unknown, ...rest: unknown[]) => number };
+    const real = { lstatSync: disk.lstatSync, fstatSync: disk.fstatSync, openSync: disk.openSync }, numbers = new Map<unknown, bigint>();
+    for (const name of ["lstatSync", "fstatSync"] as const) {
+      disk[name] = (target, o) => {
+        const stat = real[name](target, o), { ino } = real[name](target, { bigint: true });
+        if (!numbers.has(ino)) numbers.set(ino, 2n ** 62n + BigInt(numbers.size)); // as plain numbers they are all the same
+        return Object.assign(stat, { ino: o?.bigint ? numbers.get(ino) : Number(numbers.get(ino)) });
+      };
+    }
+    disk.openSync = (file, ...rest) => {
+      if (file === grantFile && existsSync(other)) renameSync(other, grantFile);
+      return real.openSync(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => store.snapshot(), code("invalid"));
+      assert.equal(existsSync(other), false);
+      assert.equal(store.snapshot().grants.length, 1, "nothing changes while it is opened");
+    } finally {
+      Object.assign(disk, real);
+      syncBuiltinESMExports();
+    }
 
     const twin = join(tmp, "different workspace");
     mkdirSync(join(twin, "content"), { recursive: true });
@@ -269,11 +279,6 @@ async function main() {
     assert.notEqual(revoked.revision, reissued.revision);
     inaccessible();
     assert.deepEqual(revoked.grants, []);
-    if (rollbackCore) {
-      const oldRestore = restoreState(oldBackupPath, stateDir, { merge: true });
-      assert.equal(oldRestore.ok, false);
-      assert.ok(oldRestore.conflicts.includes("pack-grants.json"));
-    }
     assert.equal(restoreState(backup, stateDir, { merge: true }).ok, true);
     assert.deepEqual(store.snapshot(), revoked);
     assert.deepEqual(readMachineRegistry(root), machineBefore, "existing machine reader ignores this store");

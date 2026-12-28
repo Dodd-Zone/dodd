@@ -11,11 +11,11 @@ Project knowledge access is described in `<core>/docs/project-context.md`, where
 `<core>` is the installed Dodd core checkout (normally the workspace's sibling,
 `../dodd-core/docs/project-context.md`). Resolve it from the workspace rather
 than looking for a workspace-local `docs/` folder. Use its
-scoped read tools from an existing user-started conversation. Knowledge edits
-require a persisted proposal, review of its diff and reason, and explicit user
-direction to apply the exact revision. A restore is a new proposal for review.
-Task capture is not
-authorization to launch agents or execute an unspecified task.
+scoped read tools from an existing user-started conversation. When a check
+proves project knowledge wrong, correct it with `knowledge_propose_update` and
+`apply: true`; leave `apply` out for what the user should decide, such as rules
+for agents. A restore is a new proposal for review. Task capture is not authorization to launch agents
+or execute an unspecified task.
 
 ## In a Codex session
 
@@ -37,9 +37,6 @@ authorization to launch agents or execute an unspecified task.
 - Worktrees: when the Worktrees pack is installed, use `dodd wt`
   (`node <core>/ops/scripts/wt.mjs`; `--json` for machine-readable output), not the
   Codex app's own worktrees. Without the pack it says so and exits 2.
-- Changelog: a core PR never edits `CHANGELOG.md` or `changelog/unreleased.md`; it
-  adds a fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
-  (`changelog/unreleased/README.md` has the format).
 - In a workspace, `AGENTS.md` is generated from `CLAUDE.md` by
   `node <core>/ops/scripts/codex-sync.mjs` (or `agy-sync.mjs`). Edit `CLAUDE.md`
   and the files it imports, never `AGENTS.md`, then rerun it (`docs/codex.md`,

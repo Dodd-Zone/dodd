@@ -69,6 +69,10 @@ export interface InstallStatus {
   atTag: string | null;
   /** The tags of HEAD could not be listed, so `atTag` says nothing. */
   headUnread?: true;
+  /** HEAD is at this version's tag, and the tag is not on main: no release. */
+  offMain?: string;
+  /** Origin's main was never fetched, so no tag of HEAD can be checked. */
+  noMain?: true;
   /** The last release-check run (it fetches the tags and the release branch), or null before the first. */
   lastCheck: { checkedAt: string; errors: string[]; repos: ReleaseCheckRepo[] } | null;
   /** The last one-click update (ops/scripts/update.mjs), or null. */
@@ -94,6 +98,9 @@ export interface PackRelease {
   atTag: string | null;
   /** The tags of HEAD could not be listed, so `atTag` says nothing. */
   headUnread?: true;
+  /** As for the core. */
+  offMain?: string;
+  noMain?: true;
   /** As for the core: null is not known. */
   uncommitted: number | null;
   revision: string | null;
@@ -143,6 +150,8 @@ export interface UpdateStatus {
   what?: string[];
   error?: string;
   blockers?: string[];
+  /** After an update: what of Codex's settings no longer fits the installed core, as doctor says it. */
+  codex?: string[];
   /** The attempt id (a CLI receipt's parentAttempt points at it). */
   attempt?: string;
   startedAt?: string;
@@ -180,9 +189,9 @@ const MAINS = ["refs/dodd/release-check/main", "refs/remotes/origin/main"];
 /**
  * The releases of a checkout, oldest first: its v* tags on main. A tag on a side branch, or on stage alone, is no release, and the updater
  * refuses it. The rule is releaseTagState in ops/scripts/lib/releases.mjs, which would hold up this process while git works.
- * Null: they could not be listed.
+ * Null: they could not be listed. Undefined: there are tags, and origin's main was never fetched, so none can be checked.
  */
-async function releasesOf(ask: Ask): Promise<string[] | null> {
+async function releasesOf(ask: Ask): Promise<string[] | null | undefined> {
   const refs = await ask(["for-each-ref", "--format=%(refname)", "refs/tags/v*", ...MAINS, "refs/heads/main"]);
   if (refs === null) return null;
   const all = refs.split("\n").map((ref) => ref.trim());
@@ -192,12 +201,28 @@ async function releasesOf(ask: Ask): Promise<string[] | null> {
   if (!main) {
     const remotes = await ask(["remote"]);
     if (remotes === null) return null;
-    if (remotes.split("\n").some((name) => name.trim() === "origin")) return []; // its main was never fetched, so no tag can be checked
+    if (remotes.split("\n").some((name) => name.trim() === "origin")) return undefined; // its main was never fetched
     if (!all.includes("refs/heads/main")) return tags;
     main = "refs/heads/main";
   }
   const merged = await ask(["tag", "--merged", main, "-l", "v*"]);
   return merged === null ? null : versionsOf(merged);
+}
+/**
+ * The releases, with the tag of HEAD where only the release check's copy of main lacks it: origin's main holds it, and that copy is behind
+ * HEAD. So it was released after the last check, as a `git pull` brings it, and the check is what is old.
+ */
+async function sinceTheCheck(ask: Ask, at: string | null | undefined, releases: string[] | null | undefined): Promise<string[] | null | undefined> {
+  if (!at || !releases || releases.includes(at)) return releases;
+  const [onOrigin, behind] = await Promise.all([ask(["tag", "--merged", MAINS[1]!, "-l", `v${at}`]), ask(["merge-base", "--is-ancestor", MAINS[0]!, "HEAD"])]);
+  return onOrigin && behind !== null ? [...releases, at].sort(compareVersions) : releases;
+}
+/** How the tag that HEAD is at stands against the releases (releasesOf). A tag that is not among them is no release. */
+function standing(at: string | null | undefined, releases: string[] | null | undefined): { atTag: string | null; headUnread?: true; offMain?: string; noMain?: true } {
+  if (at === undefined || releases === null) return { atTag: null, headUnread: true };
+  if (at === null) return { atTag: null };
+  if (releases === undefined) return { atTag: null, headUnread: true, noMain: true };
+  return releases.includes(at) ? { atTag: at } : { atTag: null, offMain: at };
 }
 /** The release that HEAD is at; undefined when its tags could not be listed. */
 async function releaseAt(ask: Ask): Promise<string | null | undefined> {
@@ -225,7 +250,8 @@ export async function packReleases(moduleRoots: string[]): Promise<PackRelease[]
       }
       const ask: Ask = (args) => gitIn(dir, args);
       const [releases, at, dirty, revision] = await Promise.all([releasesOf(ask), releaseAt(ask), ask(["status", "--porcelain"]), ask(["rev-parse", "HEAD"])]);
-      const latest = releases?.at(-1);
+      const known = await sinceTheCheck(ask, at, releases);
+      const latest = known?.at(-1);
       return {
         // dodd-acme, also for its release folder versions/dodd-acme@0.8.0: the name the
         // release check and the updater's receipts use.
@@ -234,8 +260,8 @@ export async function packReleases(moduleRoots: string[]): Promise<PackRelease[]
         version,
         newerRelease: version && latest && compareVersions(latest, version) > 0 ? latest : null,
         ...(releases === null ? { tagsUnread: true as const } : {}),
-        atTag: at ?? null,
-        ...(at === undefined ? { headUnread: true as const } : {}),
+        ...standing(at, known),
+        ...(releases === undefined ? { noMain: true as const } : {}),
         uncommitted: changesIn(dirty),
         revision,
       };
@@ -324,10 +350,13 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
     layout === "versions" && version && !artifact ? git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]) : noGit(),
   ]);
   // In the versions layout the tag is looked up by its name: no answer means "none" only when git answers at all.
-  const headUnread = layout === "versions" ? !artifact && tagCommit === null && (revision === null || releases === null) : at === undefined;
+  const tagOfHead = layout === "versions" ? (version && revision && tagCommit === revision ? version : tagCommit === null && revision === null ? undefined : null) : at;
+  // A release artifact is a release (its manifest names the commit); a git folder must sit on its tag.
+  const known = artifact ? releases : await sinceTheCheck(git, tagOfHead, releases);
+  const head = artifact ? { atTag: version && revision ? version : null } : { ...standing(tagOfHead, known), ...(releases === undefined ? { noMain: true as const } : {}) };
   const [ahead, behind] = counts ? counts.split(/\s+/).map(Number) : [null, null];
   // A release artifact core has no tags: its newest release is the release check's (GitHub Releases).
-  const latest = artifact ? artifactLatest() : releases?.at(-1);
+  const latest = artifact ? artifactLatest() : known?.at(-1);
   const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
 
   const moduleRoots = readableRoots(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots);
@@ -353,17 +382,7 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
   return {
     packs,
     layout,
-    // A release artifact is a release (its manifest names the commit); a git folder must sit on its tag.
-    atTag: artifact
-      ? version && revision
-        ? version
-        : null
-      : layout === "versions"
-        ? version && revision && tagCommit === revision
-          ? version
-          : null
-        : at ?? null,
-    ...(headUnread ? { headUnread: true as const } : {}),
+    ...head,
     // A core folder without git has no tags to list.
     ...(!artifact && releases === null && fs.existsSync(path.join(ROOT, ".git")) ? { tagsUnread: true as const } : {}),
     lastCheck: check && { checkedAt: check.checkedAt, errors: check.repos.filter((r) => r.fetchError).map((r) => `${r.name}: ${r.fetchError}`), repos: check.repos },
@@ -391,7 +410,7 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
 
 /** Releases waiting for this install, from local tags only (release-check fetches
  *  them): what Needs you shows. Cheap: no migrate.mjs run. Staging gets none.
- *  Throws when the tags of a checkout can't be listed: "none waits" is then not known. */
+ *  Throws when the releases of a checkout can't be listed, also where origin's main was never fetched: "none waits" is then not known. */
 export async function releasesWaiting(): Promise<{ name: string; from: string; to: string }[]> {
   if (isStaging()) return [];
   const out: { name: string; from: string; to: string }[] = [];
@@ -403,7 +422,7 @@ export async function releasesWaiting(): Promise<{ name: string; from: string; t
   const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
   const packs = await packReleases(moduleRoots);
   // A core folder without git has no tags to list.
-  if ((!artifact && releases === null && fs.existsSync(path.join(ROOT, ".git"))) || packs.some((p) => p.tagsUnread)) throw new Error("The releases of a checkout can't be listed.");
+  if ((!artifact && !releases && fs.existsSync(path.join(ROOT, ".git"))) || packs.some((p) => p.tagsUnread || p.noMain)) throw new Error("The releases of a checkout can't be listed.");
   for (const p of packs) if (p.newerRelease && p.version) out.push({ name: p.name, from: p.version, to: p.newerRelease });
   return out;
 }

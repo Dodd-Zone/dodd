@@ -162,7 +162,7 @@ export function runCli(argv: string[], workspaceRoot: string | null): { code: nu
   }
 }
 
-if (isMainModule(import.meta.url) && process.env.DODD_PACK_GRANT_NO_MAIN !== "1") {
+if (isMainModule(import.meta.url)) {
   const result = runCli(process.argv.slice(2), process.env.DODD_HOME ?? null);
   if (result.out) process.stdout.write(result.out);
   if (result.err) process.stderr.write(result.err);

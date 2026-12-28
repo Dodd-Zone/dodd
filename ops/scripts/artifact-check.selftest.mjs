@@ -15,19 +15,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CORE_REPO, MANIFEST_FILE, assembleArtifact, describeFile, manifestJson, removeTree, scanTree, writeTarGz } from './lib/release-artifact.mjs';
 import { extractArtifact, manifestAssetName, mcpSmoke, parseSums } from './artifact-check.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'artifact-check.mjs');
 const WIN = process.platform === 'win32';
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail) {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-  }
-}
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const refusal = (fn, re) => {
   try {

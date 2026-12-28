@@ -12,14 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { gatePacks } from "@dodd/core-lib/pack-gate";
 import { discoverModules, listModules } from "./modules.ts";
-
-let pass = 0;
-let total = 0;
-function check(name: string, cond: boolean, detail = ""): void {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${!cond && detail ? `  (${detail})` : ""}`);
-}
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pack-gate-"));
 const write = (rel: string, text: string) => {

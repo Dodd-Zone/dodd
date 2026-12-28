@@ -24,6 +24,19 @@ test("the table: the longest first, no file that is gone, and a new one is named
   assert.deepEqual(missing, ["new"]);
 });
 
+test("a file in pieces has a figure for each; a way of cutting with a piece missing does not count, and of two the one seen most often", () => {
+  const piece = (name, n, seconds) => line("x", seconds).replace("x.spec.mjs", `${name}.spec.mjs#${n}`);
+  const logs = [
+    line("a", 100) + piece("a", "1/2", 60) + piece("b", "1/2", 9) + line("b", 20) + piece("c", "2/2", 5),
+    piece("a", "2/2", 30) + piece("a", "1/2", 80) + piece("a", "2/2", 50),
+  ];
+  const times = middleTimes(logs);
+  assert.deepEqual(Object.fromEntries(times), { a: [70, 40], b: 20 });
+  const { text, missing } = table(new Map([...times, ["d", 90]]), ["a.spec.mjs", "b.spec.mjs", "c.spec.mjs", "d.spec.mjs"]);
+  assert.equal(text, 'export const SECONDS = {\n  "a": [70, 40],\n  "d": 90,\n  "b": 20,\n};');
+  assert.deepEqual(missing, ["c"]);
+});
+
 test("by hand: reads a folder of logs, and stops with a line when there is nothing to read", (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "shard-times-"));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));

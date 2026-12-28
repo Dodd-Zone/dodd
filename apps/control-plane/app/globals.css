@@ -1,13 +1,6 @@
 /* =============================================================
-   Dodd global stylesheet.
-
-   The token layer, the layout primitives, the type scale, and the
-   surface/control styles now live in app/styles/*.css and are the
-   place to make changes. This file imports them and then carries
-   the legacy rules the not-yet-converted pages still depend on.
-
-   Those legacy rules are being deleted page by page as each one is
-   rewritten (roadmap issue #8). Do not add to them.
+   Dodd global stylesheet: the imports, then the resets and the few rules that belong to no part.
+   Everything else is in app/styles/*.css and @dodd/ui.
    ============================================================= */
 
 @import "./styles/fonts.css";
@@ -77,7 +70,6 @@
 @import "@dodd/ui/value-widget.css";
 @import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
-@import "./styles/primitives.css";
 @import "./styles/text.css";
 @import "./styles/surfaces.css";
 @import "./styles/shell.css";
@@ -102,17 +94,12 @@
 @import "./styles/dodd-jobs.css";
 @import "./styles/dodd-lessons.css";
 @import "./styles/dodd-note.css";
-@import "./styles/status.css";
 @import "./styles/atlas.css";
 @import "./styles/overview.css";
 @import "./styles/dodd-roadmap.css";
 @import "./styles/dodd-sessions.css";
-@import "./styles/system.css";
-@import "./styles/library.css";
 @import "./styles/inbound.css";
-@import "./styles/controls.css";
 @import "./styles/outside-pictures.css";
-@import "./styles/sessions.css";
 @import "./styles/providers.css";
 @import "./styles/health.css";
 @import "./styles/dodd-capture.css";
@@ -121,39 +108,11 @@
 @import "./styles/dodd-error.css";
 @import "./styles/dodd-print.css";
 
-/* ---- Page shell used by rewritten pages ----
-   Named .jv-page, NOT .page: the legacy stylesheet below still carries
-   `.page { display: none }` from the single-file mockup, where all six
-   pages lived in one document and only `.page.active` was shown. That
-   rule silently blanked the rewritten Overview until this was renamed.
-   The legacy rule goes away with the last converted page. */
-.jv-page {
-  padding: var(--frame-pt) var(--frame-px) var(--space-9);
-  max-width: var(--frame-max);
-  margin: 0;
-}
-
-/* The legacy container clips overflow (it hosted fixed-height panes).
-   A rewritten page scrolls normally. */
-.page-container:has(> .jv-page) { overflow: auto; }
-
-/* Ticket keys and other machine values must not wrap mid-identifier. A value
-   in a facts list (a folder, a config value) is the exception: it is often a
-   long path, and in a narrow column it wraps instead of being cut. */
-.t-mono { white-space: nowrap; }
-dd > .t-mono { white-space: normal; overflow-wrap: anywhere; }
-
-/* =============================================================
-   LEGACY -- from the vanilla-JS mockup port. Being removed page by
-   page as the rewrite lands. Everything below this line is on its
-   way out; new work belongs in app/styles/.
-   ============================================================= */
-
 /* ===== Reset ===== */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
 body {
-  background: var(--bg);
+  background: var(--surface-0);
   color: var(--fg);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -164,62 +123,18 @@ body {
 }
 button, input, select, textarea { font: inherit; }
 a { color: inherit; text-decoration: none; }
-::selection { background: var(--accent-soft); color: var(--fg); }
+::selection { background: var(--accent-weak); color: var(--fg); }
 
-/* ===== Pages ===== */
-/* Overflow is set in styles/shell.css (desktop and phone); this legacy rule
-   used to override the phone's, so wide content was cut on a phone too. */
-.page-container { position: relative; }
-.page { display: none; height: 100%; overflow: hidden; }
-.page.active { display: block; }
-
-/* ===== Primitives ===== */
-/* Pills in the Carbon shape (components.css): 3px corners, a tint fill, no border, a mono 12px word. */
-.pill.warn { background: var(--warn-weak); color: var(--warn); }
-.pill.ok { background: var(--ok-weak); color: var(--ok); }
-.pill.danger { background: var(--danger-weak); color: var(--danger); }
-
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-soft); display: inline-block; flex-shrink: 0; }
-.dot.ok { background: var(--ok); }
-.dot.warn { background: var(--warn); }
-.dot.danger { background: var(--danger); }
-.dot.unread { background: var(--unread); }
-
-.mono { font-family: var(--font-mono); }
-.dim { color: var(--fg-dim); }
-.soft { color: var(--fg-soft); }
-
-/* ===== Cards ===== */
-.card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  display: flex; flex-direction: column;
-  overflow: hidden;
-}
-:root[data-cards="flat"] .card { background: transparent; border-color: transparent; border-bottom: 1px solid var(--border); border-radius: 0; }
-:root[data-cards="divided"] .card { background: transparent; border-color: transparent; border-radius: 0; }
-:root[data-cards="divided"] .card + .card { border-top: 1px solid var(--border); }
 .card-empty {
   padding: 18px 14px 22px;
-  font-size: 12px; color: var(--fg-soft); font-style: italic;
+  font-size: 12px; color: var(--fg-3); font-style: italic;
 }
-
-/* ===== Generic row ===== */
-.row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 14px;
-  cursor: pointer;
-  min-height: var(--row-h);
-  transition: background 0.06s;
-}
-.row:hover { background: var(--hover); }
 
 /* ===== Scroll ===== */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; border: 2px solid var(--bg); }
-::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--surface-0); }
+::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
 
 /* ===== The ground behind the palette (components/shell/Palette.tsx) =====
    Overlays are the one place translucency is allowed: a dimmed, slightly
@@ -233,130 +148,7 @@ a { color: inherit; text-decoration: none; }
 }
 @media (prefers-reduced-transparency: reduce) { .modal-backdrop { backdrop-filter: none; background: color-mix(in srgb, var(--surface-0) 92%, transparent); } }
 
-/* ===== Library layout ===== */
-.layout {
-  display: grid;
-  grid-template-columns: 224px 1fr 1.4fr;
-  height: 100%;
-  overflow: hidden;
-}
-
-#sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow: auto; }
-#list    { background: var(--bg); border-right: 1px solid var(--border); overflow: auto; min-width: 0; }
-
-.tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px; }
-.tag {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 7px; border-radius: 4px;
-  background: var(--elevated);
-  font-size: 12px; color: var(--fg-dim);
-  cursor: pointer; font-family: var(--font-mono);
-}
-.tag:hover { background: var(--hover); color: var(--fg); }
-.tag.active { background: var(--accent-soft); color: var(--accent); }
-
-/* Status strip variants */
-
-/* ===== Rendered Markdown (a project's context; a document of the Library is @dodd/ui's) ===== */
-.markdown {
-  padding: 22px 26px 60px;
-  max-width: 780px;
-  font-size: 14px; line-height: 1.6;
-  color: var(--fg);
-}
-:root[data-reader-font="serif"] .markdown { font-family: var(--font-serif); font-size: 16px; line-height: 1.65; }
-.markdown h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; margin: 0 0 16px; }
-.markdown h2 { font-size: 16px; font-weight: 600; margin: 26px 0 10px; letter-spacing: -0.005em; }
-.markdown h3 { font-size: 14px; font-weight: 600; margin: 20px 0 6px; color: var(--fg); }
-.markdown p  { margin: 0 0 12px; }
-.markdown ul { margin: 0 0 14px; padding-left: 22px; }
-.markdown li { margin-bottom: 6px; }
-.markdown code { font-family: var(--font-mono); font-size: 13px; background: var(--elevated); padding: 1px 5px; border-radius: 3px; color: var(--fg); }
-/* A long identifier in running text breaks rather than pushing the page sideways on a phone. */
-.markdown :not(pre) > code { overflow-wrap: anywhere; }
-.markdown pre  { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; overflow: auto; font-family: var(--font-mono); font-size: 13px; }
-.markdown a    { color: var(--accent); }
-.markdown table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
-.markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
-.markdown th { background: var(--panel-2); font-weight: 500; }
-.markdown blockquote { border-left: 2px solid var(--border-strong); padding: 4px 14px; color: var(--fg-dim); margin: 14px 0; }
-.markdown .wiki-link { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 3px; text-decoration: none; border-bottom: 1px solid var(--accent-border); font-weight: 500; }
-.markdown .wiki-link.broken { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
-
-.prio { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
-.prio.p1 { background: var(--warn); }
-.prio.p2 { background: var(--warn); }
-.prio.p3 { background: var(--fg-soft); }
-
-/* ===== Candidates ===== */
-.candidates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
-.candidate {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tile);
-  padding: 14px;
-  position: relative; overflow: hidden;
-}
-
-/* ===== Sessions ===== */
-.timeline {
-  border-left: 1px solid var(--border);
-  padding-left: 14px;
-  margin-left: 4px;
-}
-
-/* ===== Buttons ===== */
-.btn {
-  display: inline-flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 15px;
-  border-radius: var(--radius-lg); border: 1px solid var(--line-strong); background: transparent; color: var(--fg);
-  font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap;
-}
-.btn:hover { background: var(--surface-1); border-color: var(--fg); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
-.btn.primary:not(:disabled) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
-.btn.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
-.btn.danger:hover { background: color-mix(in srgb, var(--danger) 16%, transparent); }
-.btn.tiny { min-height: 32px; padding: 0 11px; font-size: 13px; }
-.btn.secondary { background: transparent; }
-
-/* ===== Misc ===== */
-.hidden { display: none !important; }
-kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); border: 1px solid var(--border); padding: 1px 5px; border-radius: 3px; background: transparent; }
-
-/* =============================================================
-   Library — supplemental contract styles
-   The export/ mockup is the visual source of truth above. These
-   rules cover functional-contract surfaces the static mockup did
-   not exercise (search snippets, active-filter bar, the inbox
-   "Process" affordance). Tokens are reused verbatim so they stay
-   visually consistent with the rest of the shell.
-   ============================================================= */
-
-/* Search-result snippet highlighting (#list .snippet mark) */
-.placeholder { padding: 18px 16px; font-size: 13px; color: var(--fg-soft); font-style: italic; }
-.snippet { font-size: 13px; color: var(--fg-dim); margin-top: 4px; line-height: 1.45; }
-.snippet mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; padding: 0 1px; }
-
-/* A path (legacy .path hook used in card meta) */
-.path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-
-/* =============================================================
-   Phase 4b — Overview / Inbound / Sessions pages
-   Ported from the legacy public/style.css page sections, remapped
-   onto the globals.css token set (--panel/--panel-2/--elevated/
-   --hover) and reusing the .card / .row / .pill / .btn / .dot /
-   .inbound-row / .prio primitives already defined above.
-   ============================================================= */
-
-/* ---------- Overview (/) ---------- */
-
-/* Loading skeleton — three greyed lines. */
-@keyframes overview-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
+kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-2); border: 1px solid var(--line); padding: 1px 5px; border-radius: 3px; background: transparent; }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

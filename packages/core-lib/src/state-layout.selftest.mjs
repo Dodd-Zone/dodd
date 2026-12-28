@@ -57,7 +57,7 @@ const scan = (dir) => {
   }
 };
 for (const d of ["packages", "services", "ops", "plugins", join("apps", "control-plane", "lib"), join("apps", "control-plane", "app")]) scan(join(repo, d));
-ok(lockNames.has("jobs.lock") && lockNames.has("commit-content.lock") && lockNames.has(".lock"), `lock names found in source: ${[...lockNames]}`);
+ok(lockNames.has("jobs.lock") && lockNames.has("commit-content.lock") && lockNames.has(".lock") && lockNames.has(".takeover.lock"), `lock names found in source: ${[...lockNames]}`);
 const backedUp = STATE_LAYOUT.filter((e) => e.path.endsWith("/") && e.backup !== "never").map((e) => e.path);
 for (const lock of lockNames) for (const dir of [...backedUp, "packs/demo/", ""]) {
   ok(cls(`${dir}x${lock}`).entry?.backup === "never", `${dir}x${lock} would be backed up: extend LOCK_NAME in state-layout.mjs`);

@@ -38,6 +38,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { BANNER_MARK, bannerOffset, directivePrologue } from "../../apps/control-plane/runtime-import-meta.mjs";
+import { stepLeftOut } from "./lib/ci-skip.mjs";
 
 const IS_MAIN = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 // Parsed only when run, so the checks below can be imported by a test.
@@ -377,7 +378,7 @@ async function main() {
   console.log("relocated: a build made here runs from another folder");
 }
 
-if (IS_MAIN) {
+if (IS_MAIN && !stepLeftOut("relocated-build-smoke")) {
   main().catch((e) => {
     console.error(`relocated: ${e.message}`);
     process.exit(1);

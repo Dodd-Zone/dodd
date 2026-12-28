@@ -14,6 +14,7 @@ import { activationsFile, approveLesson, createBaseline, pendingApprovals, readA
 import { loadLessons } from "./store.mjs";
 import { addCandidate, mergeCandidate, verifyLesson } from "./queue.mjs";
 import * as queueApi from "./queue.mjs";
+import { check, pass, total } from "../../core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..", "..");
@@ -27,13 +28,6 @@ if (process.argv[2] === "--approve") {
   process.exit(0);
 }
 
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 400)})` : ""}`);
-}
 const throws = (fn, code) => {
   try {
     fn();
@@ -475,7 +469,6 @@ try {
     check("B3: a commit message about activation is not blocked", decisionIn(sw, "Bash", { command: "git commit -m \"Explain lesson activation records\"" }) === undefined);
     check("B3: listing other .dodd state is not blocked", decisionIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
 
-
     // ---- review round 3 (#238)
     // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed:
     // the baseline record is outside the workspace.
@@ -527,22 +520,6 @@ try {
     }
     check("NB6: a write in a pipeline is still blocked", decisionIn(sw, "Bash", { command: "echo {} | tee .dodd/lessons/activations.json" }) === "deny");
     check("NB6: a redirect into the state is still blocked", decisionIn(sw, "Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "deny");
-
-    // Non-blocker 7: an edit that lands between the escalation's check and its write is never merged.
-    const rw = makeWorkspace("escalate-seam");
-    writeLesson(rw, "esc", { always: false, triggers: { tools: ["^Bash$"], input: ["deploy"] } });
-    baseline(rw);
-    const seenDigest = act.currentLesson(rw, "esc").digest;
-    const agentEdit = text("esc", { always: false, summary: "Agent edit in the window.", triggers: { tools: ["^Bash$"], input: ["deploy"] } });
-    let raced;
-    try {
-      queue.applyEscalation(rw, "esc", 5, { expectedDigest: seenDigest, afterCheck: () => fs.writeFileSync(lessonFile(rw, "esc"), agentEdit) });
-      raced = "escalated";
-    } catch (e) {
-      raced = e.code;
-    }
-    check("NB7: an edit landing after the check is caught before the write (stale, nothing merged)", raced === "stale" && fs.readFileSync(lessonFile(rw, "esc"), "utf8") === agentEdit, raced);
-
 
     // ---- review round 4 (#238): the cheap guard items (the guard is a speed bump now)
     for (const [name, command] of [
@@ -644,6 +621,36 @@ try {
     writeLesson(ew, "esc", { always: false, summary: "Edited meanwhile.", triggers: { tools: ["^Bash$"], input: ["deploy"] } });
     const raceBefore = fs.readFileSync(lessonFile(ew, "esc"), "utf8");
     check("NB5: an escalation against a stale digest is refused and writes nothing", throws(() => queue.applyEscalation(ew, "esc", 5, { expectedDigest: seen }), "stale") && fs.readFileSync(lessonFile(ew, "esc"), "utf8") === raceBefore);
+
+    // Non-blocker 7: an edit that lands before any one of the escalation's reads of the file is never merged.
+    const rw = makeWorkspace("escalate-seam");
+    const readFile = fs.readFileSync;
+    const raced = [];
+    for (let at = 1, landed = true; landed && at < 20; at++) {
+      writeLesson(rw, "esc", { always: false, triggers: { tools: ["^Bash$"], input: ["deploy"] } });
+      if (at === 1) baseline(rw);
+      const seenDigest = act.currentLesson(rw, "esc").digest;
+      const agentEdit = text("esc", { always: false, summary: "Agent edit in the window.", triggers: { tools: ["^Bash$"], input: ["deploy"] } });
+      let reads = 0;
+      landed = false;
+      fs.readFileSync = (file, ...rest) => {
+        if (path.resolve(String(file)) === path.resolve(lessonFile(rw, "esc")) && ++reads === at) {
+          landed = true;
+          fs.writeFileSync(file, agentEdit);
+        }
+        return readFile(file, ...rest);
+      };
+      let outcome = "escalated";
+      try {
+        queue.applyEscalation(rw, "esc", 5, { expectedDigest: seenDigest });
+      } catch (e) {
+        outcome = e.code;
+      } finally {
+        fs.readFileSync = readFile;
+      }
+      if (landed) raced.push(outcome === "stale" && readFile(lessonFile(rw, "esc"), "utf8") === agentEdit ? "stale" : `read ${at}: ${outcome}`);
+    }
+    check("NB7: an edit landing before any read of the file is caught (stale, nothing merged)", raced.length > 0 && raced.every((r) => r === "stale"), raced);
 
     // Non-blocker 6: transient read errors (a rename in progress on Windows) are retried.
     let calls = 0;
