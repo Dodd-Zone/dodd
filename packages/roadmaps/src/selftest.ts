@@ -323,6 +323,12 @@ phases:
     const s27 = step("2.7");
     assert.equal(s27.effectiveStatus, "done", "a closed task linked by its key in any case marks the step done");
     assert.equal(s27.linkedTask?.id, closedLinked.id);
+    const missing = () => auditRoadmaps(contentDir, stateDir).filter((p) => p.slug === "2026-review-rm" && p.kind === "missing-task").map((p) => p.taskId);
+    assert.deepEqual(missing(), [], "Health finds the task that the page finds");
+    const streamA = join(dir, "streams", "a.yaml"), asWritten = readFileSync(streamA, "utf8");
+    writeFileSync(streamA, asWritten.replace(`task: ${closedLinked.key!.toLowerCase()}`, "task: T-9998"));
+    assert.deepEqual(missing(), ["T-9998"], "and still names one that is missing");
+    writeFileSync(streamA, asWritten);
 
     // Round 2: a query stream that lists a closed task does not make that task's blocker ambiguous, and a
     // step id with a colon resolves as written unless a different <stream>:<step> also matches.

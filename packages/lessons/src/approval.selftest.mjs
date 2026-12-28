@@ -112,6 +112,9 @@ try {
     const p0 = runHook("prompt", { session_id: "s-none", cwd: ws, prompt: "anything" });
     check("no lesson is injected on a prompt while paused", !JSON.stringify(p0.out ?? "").includes("Title alpha"));
     check("approving one by one needs the first approval (nothing written)", throws(() => approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }), "no-baseline") && !fs.existsSync(activationsFile(ws)));
+    let advice = "";
+    try { approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }); } catch (e) { advice = e.message; }
+    check("...and says where the first approval is, not a migration that makes none", /"Approve current set"/.test(advice) && !/migrat/.test(advice), advice);
   }
 
   // ---- 1. after the baseline, a new lesson folder is pending and not injected
@@ -470,8 +473,7 @@ try {
     check("B3: listing other .dodd state is not blocked", decisionIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
 
     // ---- review round 3 (#238)
-    // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed:
-    // the baseline record is outside the workspace.
+    // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed.
     const xw = makeWorkspace("dodd-wiped");
     writeLesson(xw, "kept");
     baseline(xw);

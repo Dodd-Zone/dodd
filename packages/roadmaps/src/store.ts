@@ -1479,7 +1479,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   if (!slugs.length) return [];
 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
-  const taskIds = new Set(allTasks.map((t) => t.id));
+  const taskOf = taskResolver(allTasks);
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false, memory: folderMemory }) as PresenceRow[];
   const prCache = readPrStates(stateDir);
@@ -1523,7 +1523,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
       }
       for (const p of s.phases) {
         for (const it of p.items) {
-          if (it.task && !taskIds.has(it.task)) {
+          if (it.task && !taskOf(it.task)) {
             problems.push({
               slug,
               kind: "missing-task",
