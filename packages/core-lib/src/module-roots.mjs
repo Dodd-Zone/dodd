@@ -30,6 +30,9 @@ function entryOf(raw) {
 /** `moduleRoots` without the package: a list on one line or below the key, indented or not. null: another form. */
 export function rootsIn(text) {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  // UTF-16, a list or a lone word holds no settings: what it was meant to say is not known.
+  const filled = lines.filter((line) => !/^\s*(?:#.*|---|\.\.\.)?\s*$/.test(line));
+  if (filled.length && !filled.some((line) => /^(?:["']?[\w-]+["']?\s*:(?:\s|$)|\{)/.test(line))) return null;
   const at = lines.findIndex((line) => /^(["']?)moduleRoots\1\s*:(?=\s|$)/.test(line));
   if (at < 0) return lines.some((line) => /^[^#]*\bmoduleRoots\b/.test(line)) ? null : [];
   const rest = lines[at].slice(lines[at].indexOf(":") + 1).trim();
@@ -68,14 +71,13 @@ export function moduleSources(workspaceRoot, coreRoot, { reader = yamlReader() }
   }
   let listed = [];
   try {
-    listed = reader ? reader(text)?.moduleRoots ?? [] : rootsIn(text);
+    const read = reader ? reader(text) ?? {} : null;
+    listed = !reader ? rootsIn(text) : typeof read === "object" && !Array.isArray(read) ? read.moduleRoots ?? [] : null;
   } catch {
     listed = null;
   }
   if (!Array.isArray(listed) || listed.some((r) => typeof r !== "string")) unsure.push(`moduleRoots in ${file} can't be understood${reader ? "" : " before the packages are installed"}`);
-  else for (const r of listed) if (r.trim()) roots.push(path.resolve(workspaceRoot, r));
+  // Discovery takes a path as it stands, pack-commands.mjs without spaces around it: both places count.
+  else for (const r of listed) if (r.trim()) roots.push(path.resolve(workspaceRoot, r), path.resolve(workspaceRoot, r.trim()));
   return { roots: [...new Set(roots)].filter((r) => fs.existsSync(r)), unsure };
 }
-
-/** The folders alone. */
-export const moduleRootsOf = (workspaceRoot, coreRoot) => moduleSources(workspaceRoot, coreRoot).roots;

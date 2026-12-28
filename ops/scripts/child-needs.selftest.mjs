@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { andNames, childEnv, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, settingsNotes, spawnSync, WITHHELD } from '../../packages/core-lib/src/child-process.mjs';
 import { programNeeds } from '../../packages/core-lib/src/child-needs.mjs';
 import { moduleSources, rootsIn } from '../../packages/core-lib/src/module-roots.mjs';
+import { moduleRootsOf } from '../../packages/core-lib/src/pack-commands.mjs';
 
 const WINDOWS = process.platform === 'win32';
 let failed = 0;
@@ -54,6 +55,11 @@ try {
   for (const text of ['moduleRoots: &roots [one/modules]\n', '{ moduleRoots: [one/modules] }\n', 'moduleRoots:\n  - |\n    one/modules\n', 'moduleRoots: one/modules\n']) check(`the simple reader says that it can't: ${JSON.stringify(text)}`, rootsIn(text) === null, rootsIn(text));
   write('forms/dodd.config.yaml', 'moduleRoots: &roots [one/modules]\n');
   check('before an install an unknown form is a reason', /can't be understood before the packages are installed/.test(moduleSources(at('forms'), null, { reader: null }).unsure.join()) && moduleSources(at('forms'), null).unsure.length === 0);
+
+  write('forms/pack/dodd.pack.yaml', 'schema: dodd.pack/1\nid: fx\nrequires: { secrets: [FX_TOOL_TOKEN] }\ncontributions:\n  - { id: t, type: tool, entry: t.json }\n');
+  module('forms/pack/modules', 'tools');
+  write('forms/dodd.config.yaml', 'moduleRoots: [" pack/modules "]\n');
+  check('a path with spaces around it: the tools of that pack load, so its names arrive', moduleRootsOf(at('forms')).length === 1 && said(packToolNeeds(at('forms'), null, { env: env('FX_TOOL_TOKEN', 'STRAY_API_TOKEN') })) === 'FX_TOOL_TOKEN');
 
   // ---- links, and scripts outside their module ----
   module('elsewhere/pack/modules', 'linked', requires('FX_LINKED_TOKEN'));
@@ -221,6 +227,15 @@ try {
   open = installed('damaged', 'STRAY_API_TOKEN');
   check('a damaged dodd.config.yaml', said(open) === 'STRAY_API_TOKEN?' && /moduleRoots in .*dodd\.config\.yaml can't be understood/.test(open.why.join()), open);
   check('for the MCP server too', said(packToolNeeds(at('damaged'), null, { env: env('STRAY_API_TOKEN') })) === 'STRAY_API_TOKEN?');
+  for (const [form, text] of Object.entries({ 'in UTF-16': Buffer.from('\ufeffmoduleRoots:\n  - modules\n', 'utf16le'), 'that is one word': 'dodd\n', 'that is a list': '- moduleRoots: [modules]\n' })) {
+    fs.writeFileSync(at('damaged/dodd.config.yaml'), text);
+    open = installed('damaged', 'STRAY_API_TOKEN');
+    check(`a dodd.config.yaml ${form} holds no settings, so nothing is known`, said(open) === 'STRAY_API_TOKEN?' && /can't be understood/.test(open.why.join()) && moduleSources(at('damaged'), null, { reader: null }).unsure.length === 1, open);
+  }
+  for (const text of ['', '# nothing yet\n', '---\n', '{}\n']) {
+    fs.writeFileSync(at('damaged/dodd.config.yaml'), text);
+    check(`an empty one is no damage: ${JSON.stringify(text)}`, said(installed('damaged', 'STRAY_API_TOKEN')) === '' && moduleSources(at('damaged'), null, { reader: null }).unsure.length === 0);
+  }
   open = moduleNeeds(at('small/modules/light'), { env: env('FX_KEYED_TOKEN', 'STRAY_API_TOKEN'), unsure: ['the list is damaged'] });
   check('a reason of the caller', said(open) === 'FX_KEYED_TOKEN,STRAY_API_TOKEN?' && open.why.join() === 'the list is damaged', open);
   write('broken-home/.claude/settings.json', '{ "env": { ');
