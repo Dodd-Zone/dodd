@@ -125,9 +125,10 @@ export function validateLesson(fm, id, headerTooLarge = false) {
   if (fm.status === "superseded" && (typeof fm.superseded_by !== "string" || !fm.superseded_by)) errors.push("superseded_by is required when status is superseded");
   if (!SEVERITIES.includes(fm.severity)) errors.push(`severity must be one of ${SEVERITIES.join(", ")}`);
   if (fm.always !== undefined && typeof fm.always !== "boolean") errors.push("always must be true or false");
-  // A field without a value (`guard:`) says nothing: a note that becomes a lesson brings such lines along.
-  if (fm.guard != null && !GUARDS.includes(fm.guard)) errors.push(`guard must be one of ${GUARDS.join(", ")}`);
-  if (fm.guard != null && !(fm.triggers?.tools?.length > 0)) errors.push("guard needs triggers.tools (it gates matching tool calls)");
+  // A field without a value (`guard:`, `guard: ''`, `guard: []`) says nothing: a note that becomes a lesson brings such lines along.
+  const says = (v) => v != null && v !== "" && !(Array.isArray(v) && !v.length);
+  if (says(fm.guard) && !GUARDS.includes(fm.guard)) errors.push(`guard must be one of ${GUARDS.join(", ")}`);
+  if (says(fm.guard) && !(fm.triggers?.tools?.length > 0)) errors.push("guard needs triggers.tools (it gates matching tool calls)");
   if (fm.portable !== undefined && typeof fm.portable !== "boolean") errors.push("portable must be true or false");
   for (const k of ["created", "last_verified"]) {
     const v = fm[k] instanceof Date ? fm[k].toISOString().slice(0, 10) : fm[k];
@@ -159,7 +160,7 @@ export function validateLesson(fm, id, headerTooLarge = false) {
     const ok = Array.isArray(fm.sources) && fm.sources.every((s) => typeof s === "string" || (s && typeof s === "object" && !Array.isArray(s)));
     if (!ok) errors.push("sources must be a list of paths, links or URLs (strings or mappings)");
   }
-  if (fm.recurrences != null && !isStrList(fm.recurrences)) errors.push("recurrences must be a list of strings");
+  if (says(fm.recurrences) && !isStrList(fm.recurrences)) errors.push("recurrences must be a list of strings");
   for (const k of Object.keys(fm)) if (!KNOWN_KEYS.has(k)) warnings.push(`unknown key "${k}"`);
   return { errors, warnings };
 }

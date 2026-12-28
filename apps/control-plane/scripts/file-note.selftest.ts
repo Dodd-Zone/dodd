@@ -142,6 +142,11 @@ test("a note with empty fields becomes a lesson that can be used", async () => {
   const answer = await POST(send("POST", "/api/items/move-inbox", { id: "inbox/small-pot.md", toKind: "lesson" }));
   const made = (await answer.json()) as { id: string };
   assert.deepEqual(validateLesson(parseFrontmatter(read(made.id)), "small-pot").errors, []);
+  for (const [name, line] of [["words", "guard: ''"], ["list", "guard: []"], ["again", 'recurrences: ""']]) {
+    put(`inbox/pot-${name}.md`, `---\ntype: inbox\ntitle: Coffee\nsummary: Use the small pot\n${line}\n---\n\ntext\n`);
+    const { id } = (await (await POST(send("POST", "/api/items/move-inbox", { id: `inbox/pot-${name}.md`, toKind: "lesson" }))).json()) as { id: string };
+    assert.deepEqual(validateLesson(parseFrontmatter(read(id)), `pot-${name}`).errors, [], line);
+  }
 });
 
 test("the search goes on when a summary is a number, a time or a date", async () => {
