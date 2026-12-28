@@ -34,7 +34,7 @@ Stock `start`, `open` and `update` accept `--port <number>`, overriding
 `DODD_DASHBOARD_PORT` and then the default 38472. They pass the same selected
 port through ownership, Next, supervision and restart. `PORT` is set consistently
 for instrumentation. Non-default output uses `.next-port-<port>` unless explicitly
-overridden. See [stock port support](../../docs/stock-launch-port.md).
+overridden. See [Start the dashboard](../../docs/setup.md#5-start-the-dashboard).
 Raw package scripts still use 38472. For manual UI work:
 
 ```bash

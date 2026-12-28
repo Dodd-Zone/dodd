@@ -241,6 +241,7 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `project_list` | Projects with keys, labels, statuses and priorities. |
 | `decision_ask`, `decision_get`, `decision_list` | One question that can wait. |
 | `round_ask`, `round_get`, `round_reply`, `round_withdraw` | Several questions on one page. Reading a sent answer fixes it. |
+| `project_get`, `project_context`, `project_relationships`, `knowledge_*` | A project's knowledge: read it, correct it, propose a change ([project-context.md](project-context.md)). |
 | `content_search`, `content_read` | Search and read the Markdown under `content/`. |
 | `session_log_write`, `session_find` | Session logs. |
 | `presence_list`, `presence_set`, `notice_send` | Who works now, and a note to them. |
@@ -250,8 +251,8 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `job_start`, `job_log` | Run a job now, and read its log (below). |
 | `feedback_report` | Writes down something wrong in Dodd. Nothing is sent; you decide ([feedback.md](dashboard/feedback.md)). |
 
-No tool approves, accepts or switches anything on. There are no worktree tools: with the Worktrees pack, use `dodd wt <command> --json`
-([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
+No tool approves, accepts or switches anything on. The core has no worktree tools. The Worktrees pack brings five that you grant (`wt_list`, `wt_status`, `wt_attention`,
+`wt_create`, `wt_cleanup`), and the command `dodd wt <command> --json`, which needs no grant ([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
 
 ### Jobs, missions and roadmaps
 

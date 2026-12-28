@@ -75,12 +75,13 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Windows | Used daily | Used daily | Used daily |
-| Linux, WSL | Self-tested | Self-tested | Self-tested |
+| Linux | Self-tested | Self-tested | Self-tested |
+| WSL | Unverified | Unverified | Unverified |
 | macOS | Unverified | Unverified | Unverified |
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Unverified:** the commands are written from the code. CI has a macOS job, off by default
+- **Unverified:** the commands are written from the code. No current version is tested under WSL. CI has a macOS job, off by default
   ([macOS CI](shipping.md#macos-ci)). Reports are welcome.
 
 ## 2. Get the core
@@ -233,7 +234,7 @@ the workspace, through its `.claude/settings.json`. `/plugin` lists it as enable
 - At the first start Claude Code asks **"Allow external CLAUDE.md imports?"** and preselects No. Choose Yes: the import is
   Dodd's rules, `<core>/CLAUDE.core.md`. `/memory` shows what was loaded.
 - After an update of a profile with an older copy, run `claude plugin update dodd@dodd` and restart Claude Code.
-- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --only attach`.
+- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --attach`, once. What works there, for each agent: [the table](attach.md#what-works-in-any-folder).
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the
