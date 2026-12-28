@@ -9,11 +9,11 @@ import { join, resolve, sep } from "node:path";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
-import { againWhenChanged, FileChangedError, replaceFile, stillHolds, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { FileChangedError, removeRetrying, replaceFile, stillHolds, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { joinFrontmatter, localDate, rewriteFrontmatter, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
-import { withStoreWrite } from "./write-lock.ts";
+import { overSaves, StoreBusyError, withStoreWrite } from "./write-lock.ts";
 
 export interface InboxNote {
   /** Content-relative id, e.g. "inbox/2026-10-22-call-the-vendor.md". */
@@ -232,20 +232,36 @@ export function readNote(contentDir: string, noteId: string): InboxNoteDoc {
   };
 }
 
+/** The text that the first run of a change read. */
+interface FirstLook { raw?: string }
+
+/** A note's text, to change or move it. An editor may empty the file before it writes the new text: a note that had a
+ *  text in the first run and has none now is at such a moment, so the change waits instead of taking the empty one. */
+function lookAgain(file: string, id: string, first: FirstLook): string {
+  const raw = readToWrite(file, `content/${id}`);
+  if (first.raw?.trim() && !raw.trim()) throw new FileChangedError(file);
+  first.raw ??= raw;
+  return raw;
+}
+
 /** Edit a note: title, body, frontmatter, and its file name. A rename writes
  *  the new file before removing the old one (a crash leaves a duplicate, never
  *  a lost note). `ifMtime` (the mtime the caller read) turns a concurrent edit
  *  into InboxNoteConflictError. Returns the note as written (its id changes
  *  with its name). */
 export function updateNote(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
-  return alone(contentDir, () => againWhenChanged(() => updateLocked(contentDir, noteId, patch, ifMtime)));
+  const first: FirstLook = {};
+  return alone(contentDir, () => overSaves("task", () => updateLocked(contentDir, noteId, patch, ifMtime, first)));
 }
 
-function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
+function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime: number | undefined, first: FirstLook): InboxNoteDoc {
   const { name: oldName, file } = notePath(contentDir, noteId);
-  const raw = readToWrite(file, `content/${noteId}`);
+  const before = first.raw;
+  const raw = lookAgain(file, noteId, first);
   if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
   const { data, body: oldBody } = splitFrontmatter(raw);
+  // The new text was written for the one that the first run read, not for what an editor saved since.
+  if (patch.body !== undefined && before !== undefined && splitFrontmatter(before).body !== oldBody) throw new InboxNoteConflictError(noteId);
   const fields: Record<string, unknown> = { ...data };
   const changed: string[] = []; // the words of the log line, as older versions read them
   const what: string[] = []; // the same as a list that can't be misread
@@ -322,11 +338,11 @@ const alone = <T>(contentDir: string, move: () => T): T => withStoreWrite(stateD
  *  it since `raw` was read: then the copy goes, too, and the move starts again. */
 function leaveOne(old: string, copy: string, raw: string): void {
   try {
-    if (existsSync(old) && !stillHolds(old, raw)) throw new FileChangedError(old);
+    if (!stillHolds(old, raw) && existsSync(old)) throw new FileChangedError(old);
     unlinkSync(old);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-    unlinkSync(copy);
+    removeRetrying(copy);
     throw err;
   }
 }
@@ -374,17 +390,19 @@ export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOpt
 /** For the answer when the tasks or the document are made and the note could not follow. What to do comes after it. */
 export const whyNotMoved = (err: unknown): string => (err instanceof NotUtf8Error ? `The note is still in the Inbox. ${err.message}` : err instanceof HeaderTooLargeError
   ? `The note is still in the Inbox, because it could not be moved: ${err.message}. Shorten its header first.`
+  : err instanceof StoreBusyError ? "The note is still in the Inbox: another program saved it at this moment."
   : `The note is still in the Inbox, because it could not be moved (${(err as NodeJS.ErrnoException).code ?? "unknown error"}).`);
 
 /** The same for triage, which holds the lock already. */
 export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
-  return againWhenChanged(() => archiveOnce(contentDir, noteId, opts));
+  const first: FirstLook = {};
+  return overSaves("task", () => archiveOnce(contentDir, noteId, opts, first));
 }
 
-function archiveOnce(contentDir: string, noteId: string, opts: ArchiveOptions): string {
+function archiveOnce(contentDir: string, noteId: string, opts: ArchiveOptions, first: FirstLook): string {
   const { file } = notePath(contentDir, noteId);
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
-  const raw = readToWrite(file, `content/${noteId}`);
+  const raw = lookAgain(file, noteId, first);
   const { data, body } = splitFrontmatter(raw);
   const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
   if (opts.became?.length) fields.became = opts.became;
@@ -464,12 +482,13 @@ function freeName(dir: string, name: string): string {
 /** Take an archived note back into the inbox, under the name it had there unless another note has it by now. The new file is
  *  written before the old one is removed, as in archiveNote. Returns its inbox id. */
 export function unarchiveNote(contentDir: string, archivedId: string): string {
-  return alone(contentDir, () => againWhenChanged(() => unarchiveLocked(contentDir, archivedId)));
+  const first: FirstLook = {};
+  return alone(contentDir, () => overSaves("task", () => unarchiveLocked(contentDir, archivedId, first)));
 }
 
-function unarchiveLocked(contentDir: string, archivedId: string): string {
+function unarchiveLocked(contentDir: string, archivedId: string, first: FirstLook): string {
   const { name, file } = archivedNote(contentDir, archivedId);
-  const raw = readToWrite(file, `content/${archivedId}`); // the trash only moves the file
+  const raw = lookAgain(file, archivedId, first); // the trash only moves the file
   const { data, body } = splitFrontmatter(raw);
   const { triaged: _when, triaged_from: from, triage_reason: _why, became: _tasks, ...fields } = data;
   const dir = join(contentDir, "inbox");

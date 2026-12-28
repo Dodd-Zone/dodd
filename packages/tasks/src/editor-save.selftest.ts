@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { againWhenChanged, FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
-import { archiveNote, openTaskStore, readNote, TaskConflictError, unarchiveNote, updateNote } from "./index.ts";
+import { archiveNote, openTaskStore, readNote, revisionOf, StoreBusyError, TaskConflictError, unarchiveNote, updateNote } from "./index.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-editor-save-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -34,7 +34,19 @@ function whileSaving<T>(save: (n: number) => void, go: () => T, times = 1): T {
   } finally {
     fs.fsyncSync = real;
     syncBuiltinESMExports();
-    assert.equal(n, times, "the editor had its turn");
+    if (times < Infinity) assert.equal(n, times, "the editor had its turn");
+  }
+}
+/** Runs `go` with other file functions. */
+function withFs<T>(other: Partial<typeof fs>, go: () => T): T {
+  const real = Object.fromEntries(Object.keys(other).map((k) => [k, fs[k as keyof typeof fs]]));
+  Object.assign(fs, other);
+  syncBuiltinESMExports();
+  try {
+    return go();
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
   }
 }
 const adds = (id: string, line: string) => () => fs.appendFileSync(at(id), `${line}\n`);
@@ -57,11 +69,20 @@ test("a line added to the notes goes behind the one of the editor", () => {
   assert.match(read(FILE), /From the editor\.\nFrom an agent\./);
 });
 
-test("a change made from an older version is refused, and the editor's text stays", () => {
-  const seen = store.get(made.id)!;
-  assert.throws(() => whileSaving((n) => put(FILE, read(FILE).replace("title: Order", `title: Order ${n}`).replace(/updated: .*/, "updated: 2099-01-01T00:00:00.000Z")),
-    () => store.update(made.id, { body: "Only mine.\n" }, seen.updated)), TaskConflictError);
-  assert.match(read(FILE), /title: Order 1[\s\S]*From the editor\./);
+test("a whole new text is refused, and what the editor saved stays, also when `updated` is the same", () => {
+  // An editor doesn't change `updated`. The version for agents (revisionOf) tells its save, the plain time doesn't.
+  const now = () => store.get(made.id)!;
+  for (const [n, version] of [() => undefined, () => now().updated, () => revisionOf(now())].entries()) {
+    const seen = version();
+    assert.throws(() => whileSaving(adds(FILE, `Saved ${n}.`), () => store.update(made.id, { body: "Only mine.\n", status: "todo" }, seen)), TaskConflictError);
+    assert.match(read(FILE), new RegExp(`status: doing[^]*From the editor\\.[^]*Saved ${n}\\.`));
+  }
+  // A function that doesn't look at the notes is no better, and a third run neither.
+  assert.throws(() => whileSaving(adds(FILE, "Saved 3."), () => store.update(made.id, () => ({ body: "Only mine.\n" }))), TaskConflictError);
+  assert.match(read(FILE), /Saved 3\./);
+  // The header alone changed: nothing of the notes gets lost, so both changes are in the file.
+  whileSaving(() => put(FILE, read(FILE).replace("title: Order", "title: Orders")), () => store.update(made.id, { body: "All new.\n" }));
+  assert.match(read(FILE), /title: Orders[^]*All new\./);
 });
 
 test("a task that is deleted meanwhile is not made again", () => {
@@ -72,8 +93,8 @@ test("a task that is deleted meanwhile is not made again", () => {
 
 test("a file that changes all the time is left alone, and the answer says so", () => {
   const before = read(FILE);
-  assert.throws(() => whileSaving((n) => adds(FILE, `Again ${n}.`)(), () => store.update(made.id, { status: "todo" }), 5), FileChangedError);
-  assert.match(read(FILE), /Again 5\./);
+  assert.throws(() => whileSaving((n) => adds(FILE, `Again ${n}.`)(), () => store.update(made.id, { status: "todo" }), Infinity), (e) => e instanceof StoreBusyError && /changed by another program/.test(e.message));
+  assert.match(read(FILE), /Again 2\./);
   assert.ok(read(FILE).startsWith(before));
 });
 
@@ -93,12 +114,86 @@ test("a note keeps what an editor saves while it is renamed, archived and taken 
   assert.equal(fs.existsSync(at(archived)), false);
 });
 
-test("a note edited from an older version is refused", () => {
-  put("inbox/b.md", NOTE);
-  const seen = readNote(contentDir, "inbox/b.md");
-  assert.throws(() => whileSaving(() => { put("inbox/b.md", `${NOTE}From the editor.\n`); fs.utimesSync(at("inbox/b.md"), new Date(), new Date(Date.now() + 60_000)); },
-    () => updateNote(contentDir, "inbox/b.md", { body: "Only mine." }, seen.mtime)), /changed since it was read/);
-  assert.match(read("inbox/b.md"), /From the editor\./);
+test("a whole new text of a note is refused, with and without its time", () => {
+  for (const timed of [true, false]) {
+    put("inbox/b.md", NOTE);
+    const seen = readNote(contentDir, "inbox/b.md");
+    assert.throws(() => whileSaving(() => { put("inbox/b.md", `${NOTE}From the editor.\n`); fs.utimesSync(at("inbox/b.md"), new Date(), new Date(Date.now() + 60_000)); },
+      () => updateNote(contentDir, "inbox/b.md", { body: "Only mine." }, timed ? seen.mtime : undefined)), /changed since it was read/);
+    assert.match(read("inbox/b.md"), /From the editor\./);
+  }
+});
+
+test("what is saved while the rename waits for a busy file stays", () => {
+  const { renameSync } = fs;
+  let tries = 0;
+  withFs({ renameSync: (from, to) => {
+    if (String(to).endsWith(path.basename(FILE)) && !tries++) {
+      adds(FILE, "While it waited.")();
+      throw Object.assign(new Error("busy"), { code: "EPERM" });
+    }
+    renameSync(from, to);
+  } }, () => store.update(made.id, { status: "doing" }));
+  assert.ok(tries >= 2);
+  assert.match(read(FILE), /status: doing[^]*While it waited\./);
+});
+
+test("what is saved between two reads of the same change stays", () => {
+  const { readFileSync, statSync } = fs;
+  /** Saves right after the first look at the file, whichever of the two it is. */
+  const afterFirstLook = (id: string, save: () => void, go: () => unknown) => {
+    let looks = 0;
+    const look = (f: unknown) => { if (String(f).endsWith(path.basename(id)) && !looks++) save(); };
+    withFs({
+      readFileSync: ((...args: Parameters<typeof readFileSync>) => { const got = readFileSync(...args); look(args[0]); return got; }) as typeof readFileSync,
+      statSync: ((...args: Parameters<typeof statSync>) => { const got = statSync(...args); look(args[0]); return got; }) as typeof statSync,
+    }, go);
+  };
+  const task = store.create({ title: "Twice" }, "x\n");
+  const save = () => fs.appendFileSync(at(task.path), "Between.\n");
+  afterFirstLook(task.path, save, () => store.update(task.id, { status: "doing" }));
+  assert.match(read(task.path), /status: doing[^]*Between\./);
+  put("inbox/c.md", NOTE);
+  const seen = readNote(contentDir, "inbox/c.md");
+  assert.throws(() => afterFirstLook("inbox/c.md", () => { fs.appendFileSync(at("inbox/c.md"), "Between.\n"); fs.utimesSync(at("inbox/c.md"), new Date(), new Date(Date.now() + 60_000)); },
+    () => updateNote(contentDir, "inbox/c.md", { body: "Only mine." }, seen.mtime)), /changed since it was read/);
+  assert.match(read("inbox/c.md"), /Between\./);
+});
+
+test("a note that an editor has just emptied waits for its new text", () => {
+  // The editor empties the file while Dodd writes, and fills it right before Dodd's third look, or never.
+  const whileEmptied = (id: string, fills: boolean, go: () => unknown) => {
+    const { readFileSync } = fs;
+    let looks = -1;
+    whileSaving(() => { fs.writeFileSync(at(id), ""); looks = 0; }, () => withFs({ readFileSync: ((...args: Parameters<typeof readFileSync>) => {
+      if (fills && String(args[0]).endsWith(path.basename(id)) && looks >= 0 && looks++ === 2) fs.writeFileSync(at(id), `${NOTE}New text.\n`);
+      return readFileSync(...args);
+    }) as typeof readFileSync }, go));
+  };
+  const moves: [string, (id: string) => string][] = [
+    ["inbox/d.md", (id) => archiveNote(contentDir, id, { reason: "done" })],
+    ["inbox/e.md", (id) => updateNote(contentDir, id, { name: `${path.basename(id, ".md")}-new` }).id],
+    ["inbox/triaged/2026-12/f.md", (id) => unarchiveNote(contentDir, id)],
+  ];
+  for (const [id, go] of moves) {
+    put(id, NOTE);
+    let to = "";
+    whileEmptied(id, true, () => { to = go(id); });
+    assert.match(read(to), /Call Ann\.\nNew text\./, id);
+    assert.equal(fs.existsSync(at(id)), false);
+    fs.rmSync(at(to));
+    put(id, NOTE);
+    const before = fs.readdirSync(contentDir, { recursive: true }).length;
+    assert.throws(() => whileEmptied(id, false, () => go(id)), StoreBusyError, id);
+    assert.equal(fs.readdirSync(contentDir, { recursive: true }).length, before, "no copy stays");
+  }
+});
+
+test("a task that moves to a project takes one number, however often it is written", () => {
+  store.addProject({ key: "ATLAS", name: "Atlas" });
+  const moved = store.create({ title: "Moves" }, "x\n");
+  assert.equal(whileSaving((n) => adds(moved.path, `Line ${n}.`)(), () => store.update(moved.id, { project: "ATLAS" }), 3).key, "ATLAS-1");
+  assert.equal(store.create({ title: "Next", project: "ATLAS" }, "").key, "ATLAS-2");
 });
 
 test("replaceFile compares bytes and leaves nothing beside the file", () => {

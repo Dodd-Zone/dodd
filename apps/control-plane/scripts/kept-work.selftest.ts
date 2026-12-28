@@ -174,3 +174,20 @@ test("a mission's README that an editor saves while its status changes stays as 
   assert.equal((await json(await change())).ok, true);
   assert.match(read(id), /status: active[\s\S]*From the editor\./);
 });
+
+test("a document that an editor saves while a link in it follows a renamed note keeps what was saved", async () => {
+  const { relinkDocuments } = await import("../lib/related-links");
+  const id = "missions/2026-12-02-links/README.md";
+  put(id, "# Links\n\nSee [[order]].\n");
+  const flush = fs.fsyncSync;
+  let saves = 0;
+  fs.fsyncSync = (fd) => (flush(fd), saves++ ? undefined : fs.appendFileSync(at(id), "From the editor.\n"));
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(relinkDocuments([id], { oldId: "inbox/order.md", newId: "inbox/new-order.md" }), { changed: [id], failed: [] });
+  } finally {
+    fs.fsyncSync = flush;
+    syncBuiltinESMExports();
+  }
+  assert.match(read(id), /\[\[inbox\/new-order\|order\]\]\.\nFrom the editor\./);
+});

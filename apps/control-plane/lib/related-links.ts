@@ -4,7 +4,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { writeFileAtomic } from "@dodd/core-lib";
+import { againWhenChanged, FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
 import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { CONTENT_ROOT } from "@/lib/config";
 import { safeResolveItem } from "@/lib/fs-utils";
@@ -32,11 +32,13 @@ export function relinkDocuments(
   const changed: string[] = [];
   const failed: string[] = [];
 
-  const relink = (id: string) => {
+  const relink = (id: string, seen: { text?: boolean }) => {
     if (id === move.oldId || id === move.newId) return;
     const file = safeResolveItem(id);
     if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file) || !fs.existsSync(file)) return;
     const raw = fs.readFileSync(file, "utf8");
+    if (seen.text && !raw) throw new FileChangedError(file); // an editor has emptied it and writes in a moment
+    seen.text ||= !!raw;
     const dir = path.posix.dirname(id);
     let next = raw.replace(/\[\[([^\]|\n]+?)(\|[^\]\n]+)?\]\]/g, (whole, target: string, label?: string) => {
       const key = target.trim().toLowerCase();
@@ -56,14 +58,15 @@ export function relinkDocuments(
       return whole;
     });
     if (next !== raw) {
-      readToWrite(file); // one that would lose letters stays, and is named
-      writeFileAtomic(file, next);
+      if (readToWrite(file) !== raw) throw new FileChangedError(file); // one that would lose letters stays, and is named
+      replaceFile(file, raw, next);
       changed.push(id);
     }
   };
   for (const id of sourceIds) {
     try {
-      relink(id);
+      const seen = {};
+      againWhenChanged(() => relink(id, seen));
     } catch {
       failed.push(id);
     }

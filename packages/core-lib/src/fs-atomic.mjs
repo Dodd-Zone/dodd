@@ -58,13 +58,16 @@ export function replaceFile(file, before, data) {
   });
 }
 
-/** Does a read-change-write again, from the read on, when another program saved in between. */
+/** Does a read-change-write again, from the read on, when another program saved in between. No new try after a second:
+ *  others wait for the same lock. */
 export function againWhenChanged(run, tries = 5) {
+  const until = Date.now() + 1000;
   for (let n = 1; ; n++) {
     try {
       return run();
     } catch (e) {
-      if (!(e instanceof FileChangedError) || n >= tries) throw e;
+      if (!(e instanceof FileChangedError) || n >= tries || Date.now() > until) throw e;
+      sleepMs(25 * n); // an editor that empties the file and then fills it gets the time to
     }
   }
 }
@@ -93,10 +96,21 @@ function write(file, data, encoding, mode, check) {
 
 /** A rename that waits for a file another process holds for a moment. `check` runs before each try. */
 export function renameRetrying(from, to, check) {
+  whenFree(() => {
+    check?.();
+    renameSync(from, to);
+  });
+}
+
+/** The same for a file that is to go. One that is gone already is fine. */
+export function removeRetrying(file) {
+  whenFree(() => rmSync(file, { force: true }));
+}
+
+function whenFree(step) {
   for (let attempt = 0; ; attempt++) {
     try {
-      check?.();
-      renameSync(from, to);
+      step();
       return;
     } catch (e) {
       if (!RETRYABLE.has(e.code ?? "") || attempt >= RETRIES) throw e;
