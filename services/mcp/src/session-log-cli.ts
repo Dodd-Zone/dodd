@@ -69,7 +69,7 @@ function refusalText(json: string): string {
   const { error, ...more } = JSON.parse(json) as Record<string, unknown>;
   const rows = Object.entries(more).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join("\n    ") : String(v)}`);
   const denied = /^(?:EROFS|EACCES|EPERM)\b/.test(String(error));
-  return [error, ...(denied ? ["This program may not write there: its sandbox forbids it, or another program holds the file. Ask your user for the right to write into the workspace; your text is still in the file you named."] : []), ...rows, ...("version" in more ? ["In this command `if_version` is the option --if-version <version>."] : [])].join("\n");
+  return [error, ...(denied ? ["This program may not write there: its sandbox or the rights of the folder forbid it, or another program holds the file. Ask your user for the right to write into the workspace, then run the same command again; keep your text until then."] : []), ...rows, ...("version" in more ? ["In this command `if_version` is the option --if-version <version>."] : [])].join("\n");
 }
 
 function main(given: Given, env: NodeJS.ProcessEnv): number {

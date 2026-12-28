@@ -216,10 +216,11 @@ syncBuiltinESMExports();\n`);
   check("a full disk: exit 1 and the reason", readable(r) && /ENOSPC/.test(r.text) && saves() === untouched, r.text);
   r = from({ CLAUDE_CODE_SESSION_ID: id(59), LAST: "kill", ...lastStep });
   check("a save that is ended in the middle: exit 1, and it says so", r.status === 1 && r.out === "" && saves() === untouched && (process.platform === "win32" || /ended before it was done/.test(r.err)), r);
-  if (process.platform !== "win32") {
-    const deaf = spawnSync("sh", ["-c", '"$0" "$@" | true; :', process.execPath, DODD, "log", "write", "--file", draft, "--session", id(61)], { cwd: tmp, encoding: "utf8", env: { ...env, DODD_HOME: cmdWs } });
-    check("nobody reads the answer: the log is saved, and there is no stack trace", saves() !== untouched && deaf.stderr === "", deaf.stderr);
-  }
+  // Nobody reads the answer: printing it fails with EPIPE, on every platform and each time.
+  const deaf = join(tmp, "deaf.mjs");
+  writeFileSync(deaf, `process.stdout.write = () => { process.nextTick(() => process.stdout.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }))); return false; };\n`);
+  r = from({ CLAUDE_CODE_SESSION_ID: id(61), NODE_OPTIONS: `--import=${pathToFileURL(deaf).href}` });
+  check("nobody reads the answer: the log is saved, exit 0, and there is no stack trace", r.status === 0 && r.text === "" && saves() !== untouched, r);
 
   // The same lock: while another save has its turn, neither writes.
   const held = [toolWs, cmdWs].map((ws) => { const db = new DatabaseSync(join(ws, ".dodd", "run", "session-log-writes.sqlite")); db.exec("BEGIN IMMEDIATE"); return db; });
@@ -250,7 +251,7 @@ const mk = fs.mkdirSync;
 fs.mkdirSync = (p, o) => { if (String(p).endsWith("2026-11-17-denied")) throw Object.assign(new Error("EROFS: read-only file system, mkdir '" + p + "'"), { code: "EROFS" }); return mk(p, o); };
 syncBuiltinESMExports();\n`);
   const noRight = viaCommand({ session_id: id(75), content: lean("x"), slug: "denied", date: "2026-11-17" }, { NODE_OPTIONS: `--import=${pathToFileURL(denied).href}` });
-  check("without the right to write into the workspace, the refusal says how to go on", readable(noRight) && /EROFS/.test(noRight.text) && /Ask your user for the right to write into the workspace/.test(noRight.text), noRight.text);
+  check("without the right to write into the workspace, the refusal says how to go on", readable(noRight) && /EROFS/.test(noRight.text) && /Ask your user for the right to write into the workspace, then run the same command again; keep your text/.test(noRight.text), noRight.text);
 
   // What was typed wrong: 2, with the help, and nothing written.
   const before = JSON.stringify(filesOf(cmdWs));
