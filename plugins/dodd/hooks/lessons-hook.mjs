@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { AGED_RE, FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, innerCommands, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, innerCommands, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -796,6 +796,14 @@ const LISTS_RE = /^(?:ls|dir|gci|get-childitem|gi|get-item|find|echo|printf)$/;
 const READ_VALUE_RE = /^-\w*[adinNptu]$/;
 /** What a loop gets from `done < <(find ...)`. */
 const LOOP_FED_RE = /\bdone\b[ \t]{0,20}<[ \t]{0,20}<\(([^()\n]{1,1000})\)/g;
+/** What makes its value of an age or a size, which don't say which file it is. */
+const MEASURES_RE = /\b(?:stat|wc|du|date|find)\b/;
+/** The paths that a program lists for a loop. The shell itself takes no hidden name for `*`. */
+function loopWords(program, words) {
+  if (program === "find") return findHands(words);
+  const list = program === "printf" ? [words[0], ...words.slice(2)] : words;
+  return listedWords(program, list).filter(([w]) => !/^(?:"\$\w+"|)$/.test(w) && !(program === "ls" && /^\*/.test(w) && !words.some((o) => /^-\w*[aA]/.test(o))));
+}
 /** The loop that begins with the words of a `for x in $(find ...)` or a `while read x`: { handed, listed, fewer, depth }, or null when nothing listed goes through it. */
 function loopOver(words, piped, fewer, text) {
   let names = [];
@@ -804,7 +812,7 @@ function loopOver(words, piped, fewer, text) {
   const add = (said) => {
     const inner = said.map((w) => w.replace(/^(?:\$\(|`)+/, "").replace(/[)`]+$/, "")).filter(Boolean);
     if (!LISTS_RE.test(programName(inner[0]))) return;
-    listed.push(...listedWords(programName(inner[0]), inner));
+    listed.push(...loopWords(programName(inner[0]), inner));
     fewer ||= inner.some((w) => NAMES_SOME_RE.test(w));
   };
   if (words[0] === "for") {
@@ -816,18 +824,23 @@ function loopOver(words, piped, fewer, text) {
     names = words.slice(1).filter((w, i, all) => /^\w+$/.test(w) && !READ_VALUE_RE.test(all[i - 1] ?? ""));
     if (!piped.length) {
       listed = [];
-      for (const m of text.matchAll(LOOP_FED_RE)) add(readingsOf(segmentsOf(m[1])[0]).flat(2)[0] ?? []);
+      for (const m of text.matchAll(LOOP_FED_RE)) {
+        const [first, ...then] = segmentsOf(m[1]);
+        add(readingsOf(first).flat(2)[0] ?? []);
+        fewer ||= then.some((step) => FILTERS_RE.test(programName(readingsOf(step).flat(2)[0]?.[0])) && !onlyByAge(step));
+      }
     }
   }
   names = names.filter((name) => /^\w+$/.test(name));
-  const handed = new RegExp(String.raw`^\$\{?(?:${(names.length ? names : ["REPLY"]).join("|")})\}?$`);
-  return listed.length ? { handed, listed: [...listed], fewer, depth: 0 } : null;
+  if (!names.length) names = ["REPLY"];
+  const handed = new RegExp(String.raw`^\$\{?(?:${names.join("|")})\}?$`);
+  return listed.length ? { handed, names, about: () => new RegExp(String.raw`\$\{?(?:${names.join("|")})\b`), listed: [...listed], fewer, depth: 0, body: false } : null;
 }
 /** The paths that a program lists for the next one: [word, how], "top" for only the files that stand in the folder itself. */
 function listedWords(program, words) {
   const has = (re) => words.some((w) => re.test(w));
   const named = words.slice(1).filter((w) => !/^-/.test(w));
-  const top = program === "find" ? has(AGED_RE) && onlyTopFiles(words)
+  const top = program === "find" ? onlyTopFiles(words)
     : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
   return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
 }
@@ -934,6 +947,8 @@ function* writtenReasons(call, command, textOnly, filled) {
         const held = SETTINGS_FILES.map((name) => kindOf(path.join(full, name), false)).find(Boolean);
         if (held) return held;
       }
+      // `around`: all in this folder but .dodd, which stands in it.
+      if (how === "around" && within(live, target) && path.dirname(live) !== target) return "folder";
       if ((how === "gone" && within(live, target)) || ((how === "over" || how === "top") && target === live)) return "folder";
       const kind = kindOf(full, how === "gone");
       if (kind) return kind;
@@ -946,6 +961,8 @@ function* writtenReasons(call, command, textOnly, filled) {
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
+  /** The same for a loop. */
+  let toLoop = [];
   let fewer = false;
   /** The loop that goes through what was listed. */
   let loop = null;
@@ -965,6 +982,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     }
     if (ends[i - 1] !== "|") {
       piped = [];
+      toLoop = [];
       fewer = false;
       pipeStart = folders;
     }
@@ -975,6 +993,14 @@ function* writtenReasons(call, command, textOnly, filled) {
     const joined = cutAtBar && steps[i - 1].endsWith(">") ? readingsOf(steps[i - 1] + step).flat(2) : [];
     if (!joined.length && !loop && !(loops && /\b(?:for|read)\b/.test(step)) && ends[i] !== "|" && ends[i - 1] !== "|" && before.has(step)) continue;
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.set(step, true);
+    if (loop) {
+      loop.body ||= /^\s*do\b/.test(step);
+      // Also `done)`, which closes a group.
+      if (/^\s*done\b/.test(step)) loop = loop.depth-- > 0 ? loop : null;
+      else if (/^(?:for|while|until|select)$/.test(/^\s*(?:(?:do|then|else)\s+)?(\w+)/.exec(step)?.[1] ?? "")) loop.depth++;
+      // `ext=${f##*.}` and `b=$(basename "$f")` say something about the name as well.
+      if (loop?.about().test(step) && !MEASURES_RE.test(step)) for (const [, name] of step.matchAll(/(?:^|\s)(\w+)=/g)) if (!loop.names.includes(name) && loop.names.length < 20) loop.names.push(name);
+    }
     // Each reading of the step begins where the step does, and the next step can be where any of them ends.
     const [start, startLost, after] = [folders, lost, []];
     const readings = readingsOf(step);
@@ -982,7 +1008,7 @@ function* writtenReasons(call, command, textOnly, filled) {
       ways = readings.length > 1 ? [plain[reading]] : plain;
       folders = start;
       lost = startLost;
-      for (const { said, whole, turn, again, last, behind } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((forms, turn) => forms.map((words, way) => ({ said: words, turn, again: way > 0, behind: forms.behind, last: turn === commands.length - 1 })))]) {
+      for (const { said, whole, turn, again, last, behind, apart } of [...joined.map((words) => ({ said: words, whole: true })), ...commands.flatMap((forms, turn) => forms.map((words, way) => ({ said: words, turn, again: way > 0, behind: forms.behind, apart: forms.apart, last: turn === commands.length - 1 })))]) {
         // Behind `&`: the whole list before it, with its `cd`, runs in a shell of its own.
         if (turn > 0 && !again) {
           if (folders !== all && !all.every((f) => folders.includes(f))) folders = few([...all, ...folders]);
@@ -995,7 +1021,7 @@ function* writtenReasons(call, command, textOnly, filled) {
             const kind = word ? reached(word, "write", false) : "";
             if (kind) yield hit(kind, shown(step));
           }
-          if (whole || again) continue;
+          if (whole || again || apart) continue;
           const to = shellPath(words.slice(1).find((w) => !/^[-/]\w?$/.test(w) && !/^-/.test(w)) ?? "~", ws, own);
           for (const w of behind ? [] : ways) {
             w.folders = movedFrom(w.folders, to);
@@ -1034,20 +1060,27 @@ function* writtenReasons(call, command, textOnly, filled) {
             if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
           }
         }
-        if (loops && loop) {
-          if (program === "done") loop = loop.depth-- > 0 ? loop : null;
-          else if (/^(?:for|while|until|select)$/.test(/^\s*(?:(?:do|then|else)\s+)?(\w+)/.exec(step)?.[1] ?? "")) loop.depth++;
-        }
         if (loop) {
           // A test of the name says which files are meant.
-          if (/^(?:grep|egrep|rg|case)$/.test(program) || (/^(?:test|\[{1,2})$/.test(program) && words.some((w) => loop.handed.test(w)) && words.some((w) => /^(?:!?={1,2}|=~)$/.test(w)))) loop.fewer = true;
-          for (const [word, how] of takesHanded(words, loop.handed) ? loop.listed : []) {
-            const kind = reached(word, loop.fewer ? "write" : how, true);
-            if (kind) yield hit(kind, shown(step));
+          const about = loop.about();
+          if ((!loop.body && FILTERS_RE.test(program) && !onlyByAge(step)) || /^(?:grep|egrep|rg|case)$/.test(program) || (/^(?:test|\[{1,2})$/.test(program) && words.some((w) => about.test(w)) && words.some((w) => /^(?:!?={1,2}|=~)$/.test(w)))) loop.fewer = true;
+          if (takesHanded(words, loop.handed)) {
+            // The names were listed where the loop began, not where this step runs.
+            const now = [folders, lost, ways];
+            [folders, lost, ways] = loop.at;
+            const kinds = loop.listed.map(([word, how]) => reached(word, loop.fewer ? "write" : how, true));
+            [folders, lost, ways] = now;
+            for (const kind of kinds) if (kind) yield hit(kind, shown(step));
           }
-        } else if (loops && /^(?:for|read)$/.test(program)) loop = loopOver(words, piped, fewer, text);
+        } else if (loops && /^(?:for|read)$/.test(program)) {
+          loop = loopOver(words, toLoop, fewer, text);
+          if (loop) loop.at = [folders, lost, ways.map((w) => ({ ...w }))];
+        }
         if ((FILTERS_RE.test(program) && !onlyByAge(step)) || words.some((w) => NAMES_SOME_RE.test(w))) fewer = true;
-        if (LISTS_RE.test(program)) piped.push(...listedWords(program, words));
+        if (LISTS_RE.test(program)) {
+          piped.push(...listedWords(program, words));
+          if (loops) toLoop.push(...loopWords(program, words));
+        }
         const listed = removesList && words.find((w) => STATE_END_RE.test(w));
         if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
       }
