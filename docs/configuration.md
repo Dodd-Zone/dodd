@@ -74,7 +74,8 @@ instance:
 
 ### Answers that are no failure
 
-Dodd counts the failed commands of a session ([session facts](lessons.md#session-facts)). The last line that looks like an error names the failure. Without
+Dodd counts the failed commands of a session ([session facts](lessons.md#session-facts)). The last line that looks like an error names the failure, except right below a line
+such as `password:`, where it could be the value. Without
 such a line it is the first line. Some programs end with an error code although nothing failed. List what they say:
 
 ```yaml

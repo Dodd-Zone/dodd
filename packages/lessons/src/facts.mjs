@@ -38,14 +38,23 @@ const LINE_MAX = 4000;
 /** So much of the text before an error line is redacted with it: "password:" can stand on the line above its value. */
 const BEFORE_MAX = 1000;
 
+/** The opening tag of a secret's value: <password>, <ns:password type="x">. The second one is not masked by redactSecrets. */
+const SECRET_TAG_NAME = String.raw`(?:token|secret|passw|passphrase|passcode|pwd|credential|(?:api|access|private)[_-]?key)[\w.-]{0,40}`;
+const SECRET_TAG = new RegExp(String.raw`<[\w:.-]{0,40}${SECRET_TAG_NAME}(?:\s[^<>]{0,200})?>`, "i");
+const TAG_VALUE = new RegExp(String.raw`(<(?:[\w.-]{1,40}:[\w.-]{0,40}${SECRET_TAG_NAME}(?:\s[^<>]{0,200})?|[\w.-]{0,40}${SECRET_TAG_NAME}\s[^<>=]{0,60}=[^<>]{0,200})>)\s{0,20}(?:<!\[CDATA\[[^\]\n]{0,1000}|[^<\s][^<\n]{0,1000})`, "gi");
+const mask = (text) => redactSecrets(text.includes("<") ? text.replace(TAG_VALUE, "$1[redacted]") : text);
+
 /** The start of a long line. It ends at a blank, so that no half of a secret, which nothing recognizes, is left at the cut. */
 function lineHead(line) {
   if (line.length <= LINE_MAX) return line;
   const cut = line.slice(0, LINE_MAX);
   const blank = cut.search(/\s\S*$/);
   const word = blank > 0 ? blank : cut.search(/[^\w-][\w-]*$/);
+  const head = word > 0 ? cut.slice(0, word) : cut;
   // A value between tags is masked only with its closing tag: without that one, the value goes too.
-  return (word > 0 ? cut.slice(0, word) : cut).replace(/<[a-z][^<>]{0,200}>[^<]*$/i, "");
+  const open = head.lastIndexOf("</") + 1;
+  const tag = SECRET_TAG.exec(head.slice(open));
+  return tag ? head.slice(0, open + tag.index + tag[0].length) : head;
 }
 
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
@@ -64,13 +73,13 @@ function firstLine(text) {
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
   // the line after such a heading says what failed.
   const heading = /^exit code \d+$/i.test(lines[0] ?? "") || /:$/.test(lines[0] ?? "");
-  return collapse(redactSecrets(heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
+  return collapse(mask(heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
 }
 
 /** The line at { start, end }, behind the exit code when the text begins with one. */
 function errorLine(text, { start, end }) {
   const from = Math.max(0, start - BEFORE_MAX);
-  const masked = redactSecrets(`${text.slice(from, start)}${lineHead(text.slice(start, end))}`);
+  const masked = mask(`${text.slice(from, start)}${lineHead(text.slice(start, end))}`);
   const line = masked.slice(Math.max(masked.lastIndexOf("\n"), masked.lastIndexOf("\r")) + 1);
   const heading = /^\s*(exit code \d+|script error:)[ \t]*\r?\n/i.exec(text.slice(0, 200));
   const plain = line.replace(UUID, "<id>").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").replace(/^(?:\s|\|(?=\s))+/, "").trimEnd();
@@ -85,10 +94,17 @@ const isToolRefusal = (text) => /^\s*<tool_use_error>/.test(text.slice(0, 200));
 const reasonIn = (text) => isToolRefusal(text) ? null : failureLine(text);
 // The name ends its line, or a sign that a value follows does: "password:", "Password?", "token >", "secret: {", "password: >- # old".
 const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)?s?\b|pwd|\b(?:pin|otp|auth|bearer)\b|(?:api|access|private|signing|encryption)[ _-]?key|authorization|cookie|credential|recovery phrase)(?:[^\n]{0,120}[:=?>|→\\[{(]|[^\n]{0,120}[:=][ \t]{0,5}[|>][+-]?[ \t]{1,5}#[^\n]{0,80}|["'`*]{0,3})[\s"'`*]{0,5}$/i;
+// The title of a failed test in vitest and jest, and "all 12 checks pass": they end in such a word and ask for nothing. A title
+// counts only as a sentence of three words or more: "● login › Password" and "› Enter your password" can be a prompt.
+const ASKS_NOTHING = /^\s*(?:(?:FAIL\s{1,4}\S{1,200}\.[cm]?[jt]sx? > (?:[^\n]{1,200} > )?|● [^\n]{1,200} › )(?!(?:please|enter|type|paste|give|set|choose|repeat|confirm|your|the|new|old|current)\b)\w[\w'-]*(?: [\w'"`()-]+){2,}|(?:all )?\d{1,9}(?: tests?| checks?)? pass|(?:all )?(?:the )?(?:tests|checks) pass)$/i;
+/** What can stand between "password:" and its value: a remark in brackets, a line under a heading, an opening bracket. */
+const BETWEEN = /(?:^|[\r\n])[ \t]*(?:\([^()\r\n]{0,60}\)|[-=_*~]{3,80}|[{[(])$/;
 /** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
 function belowSecretName(text, start) {
-  const before = text.slice(Math.max(0, start - BEFORE_MAX), start).normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
-  return ASKS_SECRET.test(before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1));
+  let before = text.slice(Math.max(0, start - BEFORE_MAX), start).normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
+  for (let i = 0; i < 2; i++) before = before.replace(BETWEEN, "").trimEnd();
+  const above = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
+  return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
 }
 const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 

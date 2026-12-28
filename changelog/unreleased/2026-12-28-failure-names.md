@@ -5,7 +5,7 @@ summary: "A failed chain of commands is named by the line that says why it faile
 
 ## What changed
 
-- **Names of failures:** the last line that looks like an error names the failure. Before, a chain whose first step printed `OK: CPU 20%` was counted as the failure "OK: CPU". Without an error line the first line names it, as before.
+- **Names of failures:** the last line that looks like an error names the failure. Before, a chain whose first step printed `OK: CPU 20%` was counted as the failure "OK: CPU". Without an error line the first line names it, as before. So it does when the error stands right below a line such as `password:`, because it could be the value.
 - **A summary such as `1 failed, 3 passed`** names a failure only when no other line says why.
 - **Denied calls** and refusals of an agent's own tools, such as its editor, keep their first line.
 - **New setting `lessons.notFailures`** in `dodd.config.yaml`: answers that are no failure although the command ends with an error code. `dodd doctor` names a broken entry.

@@ -72,12 +72,28 @@ for (const line of ["0 errors, 0 warnings", "no error found", "error.log written
       const sig = signature(`Exit code 1\nstart\n${ask}\n${value}`);
       check(`name: "${value}" below ${JSON.stringify(ask)} is absent`, sig === "Exit code N: start", sig);
     }
+  for (const title of [" FAIL  src/a.test.ts > login > refuses an expired token", "  \u25cf login \u203a refuses a wrong password\n", "all 12 checks pass", " 3 pass"])
+    names(`an error below ${JSON.stringify(title)}`, `Exit code 1\nstart\n${title}\nTypeError: x is null`, "Exit code N: TypeError: x is null");
+  for (const ask of ["\u25cf Password", "FAIL > password", " FAIL  a.test.ts > password:", "pass", "db pass", "vault2 pass", "db 2 pass", "login for the test pass", "\u25cf login \u203a Password", "\u25cf login \u203a Enter your password", "\u25cf login \u203a New password", " FAIL  vault.example.org > the login > a password", " FAIL  src/a.test.ts > password"])
+    names(`a value below ${JSON.stringify(ask)} is absent`, `Exit code 1\nstart\n${ask}\nError: ${word}`, "Exit code N: start");
   names("an error below a line that only speaks of a token", "Exit code 1\nstart\nchecking the token of demo\nError: boom", "Exit code N: Error: boom");
   names("a value in JSON whose name stands on the line above its own", `Exit code 1\nstart\n{"name": "DB_PASSWORD",\n "value": "Error: ${word}"}`, 'Exit code N: "value": "[redacted]"}');
   for (const [what, tail] of [["a key in base64", `whsec_aB3d+${word}/${"Qz4".repeat(7)}= end`], ["a value between tags", `<password>${word}+${"z".repeat(60)}</password> end`], ["a value with a blank between tags", `<password>${word} ${"z".repeat(60)}</password> end`]]) {
     const sigs = Array.from({ length: 80 }, (_, i) => signature(`Error: /${"x".repeat(3900 + i)} ${tail} ${"y ".repeat(200)}`));
     check(`name: no half of ${what} is left where a long line is cut`, sigs.every((s) => !s.includes(word)), sigs.find((s) => s.includes(word)));
   }
+  for (const tag of ['<password type="x">', "<password a='1' b='2'>", "<ns:password>", '<ns:Password Type="http://x.example.org/a#Text">', '<token id="a">', '<password type="x"><![CDATA['])
+    for (const line of [`${tag}${word} two</x>`, `Error: bad ${tag}${word}</x>`, `Error: bad ${tag}${word}`, `Exit code 1\nstart\nError: bad ${tag}${word} two</x>`]) check(`name: the value in ${JSON.stringify(line)} is masked`, !signature(line).includes(word) && /redacted/.test(signature(line)), signature(line));
+  names("a word in the place of a value is no tag", "Exit code 1\nstart\nError: missing argument <token> for login", "Exit code N: Error: missing argument <token> for login");
+  const words = "word ".repeat(1000);
+  check("name: a long line behind another tag keeps its text", signature(`<p>Error: no route ${words}`).startsWith("<p>Error: no route word") && signature(`Error: Map<string> is wrong ${words}`).startsWith("Error: Map<string> is wrong word"), signature(`<p>Error: no route ${words}`));
+  for (const tag of ["<password>", "<password><![CDATA[", '<password type="x">']) {
+    const sigs = Array.from({ length: 200 }, (_, i) => signature(`Error: /${"x".repeat(3850 + i)} ${tag}${word} ${"z".repeat(60)}</password> end ${"y ".repeat(200)}`));
+    check(`name: no half of a value behind ${tag} is left at the cut`, sigs.every((s) => !s.includes(word)), sigs.find((s) => s.includes(word)));
+  }
+  for (const between of ["(typed)", "\n(typed)\n", "--------", "********", "\x1b[2m(typed)\x1b[0m", "{"])
+    names(`a value below "password:" and ${JSON.stringify(between)}`, `Exit code 1\nstart\npassword:\n${between}\nError: ${word}`, "Exit code N: start");
+  for (const between of ["Sorry, try again.", "}", "-----\nlogin refused"]) names(`an error below "password:" and ${JSON.stringify(between)}`, `Exit code 1\nstart\npassword:\n${between}\nError: boom`, "Exit code N: Error: boom");
   names("an error below another heading", "Exit code 1\nstart\nresult:\nError: boom", "Exit code N: Error: boom");
   const cut = Array.from({ length: 45 }, (_, i) => signature(`Error: /${"x".repeat(3950 + i)} ${token} end ${"y ".repeat(500)}`));
   check("name: no half of a token is left where a long line is cut", cut.every((s) => !/ghp_/.test(s)), cut.find((s) => /ghp_/.test(s)));
