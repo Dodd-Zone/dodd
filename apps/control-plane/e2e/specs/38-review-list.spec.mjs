@@ -67,23 +67,29 @@ const press = async (page, name) => {
   await button(page, name).click();
 };
 /**
- * Does `act`, which decides, and waits until the bar has said `words`. They stand for two seconds, and then the next item opens by itself: a look
- * that comes later finds nothing, however long it waits. So the page writes down what the bar says, from before the press on.
+ * Does `act`, which decides, and checks that the bar says `words`, and nothing else. They stand for two seconds, and then the next item opens by
+ * itself: a look that comes later finds nothing, however long it waits. So the page writes down what the bar says, from before the press on.
+ * `way`: what has to stand beside the words.
  */
-const hears = async (page, act, words) => {
+const hears = async (page, act, words, way) => {
   const told = await page.evaluateHandle(() => {
     const all = [];
     new MutationObserver(() => {
-      const box = document.querySelector(".dodd-panel .dodd-applied"), now = box?.checkVisibility() ? box.textContent : "";
-      if (now && all.at(-1) !== now) all.push(now);
+      const box = document.querySelector(".dodd-panel .dodd-applied"), text = box?.checkVisibility() && box.querySelector("[data-part='text']");
+      if (!text) return;
+      const now = { words: text.textContent, way: box.querySelector("button")?.textContent ?? "" }, last = all.at(-1);
+      if (now.words !== last?.words || now.way !== last?.way) all.push(now);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
     return all;
   });
   await act();
   await eventually(async () => {
     const all = await told.jsonValue();
-    assert.ok(all.some((one) => words.test(one)), `the bar says ${words}, not only ${JSON.stringify(all)}`);
+    assert.ok(all.some((one) => words.test(one.words) && (!way || way.test(one.way))), `the bar says ${words}, not only ${JSON.stringify(all)}`);
   }, { timeout: 15_000 });
+  await page.waitForTimeout(1000); // words that change while they stand would have changed by now
+  const all = await told.jsonValue();
+  assert.ok(all.every((one) => words.test(one.words)), `the bar says nothing but ${words}: ${JSON.stringify(all)}`);
 };
 /** Holds the requests to a route back until the function it returns is called. */
 async function hold(page, pathname, then = "continue") {
@@ -175,7 +181,7 @@ flow("review.leftover", desktop, async ({ page, go }) => {
   await heading(page).filter({ hasText: /^Can't be applied any more: / }).waitFor();
   await button(page, "Decline").waitFor();
   assert.equal(await bar(page).locator("[data-variant='primary']").count(), 0, "closing it is offered, not advised");
-  await hears(page, () => press(page, "Decline"), /Closes it for good.*Next · 1 left to close/s); // it isn't counted, so it doesn't "wait"
+  await hears(page, () => press(page, "Decline"), /Closes it for good/, /Next · 1 left to close/); // it isn't counted, so it doesn't "wait"
   await opened(page, second.id, "Can't be applied any more");
   assert.equal(await count(page), `${waiting} of ${waiting}`, "it was never counted");
   await press(page, "Decline");
