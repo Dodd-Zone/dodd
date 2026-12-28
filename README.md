@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/banner-phone-dark.svg">
-  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dōdd. Many projects. One starting point.">
+  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dodd. Many projects. One starting point.">
 </picture>
 
 <p>
@@ -23,9 +23,9 @@ your computer. Every agent reads the same files. Before you stop, one command wr
   <img src="docs/assets/workspace-dark.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
 </picture>
 
-<img src="docs/assets/overview.webp" width="100%" alt="The Overview of Dōdd in a browser window and on a phone, with made-up projects: decisions that wait, overdue tasks, projects that need attention and the next seven days.">
+<img src="docs/assets/overview.webp" width="100%" alt="The Overview of Dodd in a browser window and on a phone, with made-up projects: decisions that wait, overdue tasks, projects that need attention and the next seven days.">
 
-The Overview shows what waits for you, on the computer and on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
+**Even Luffy uses Dodd.** He hasn’t found the One Piece yet, but he always finds Zoro. The Overview shows what waits for you, on the computer and on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
 
 **For you if** you use coding agents on several projects and lose time telling each one what the last one did.
 **Not for you if** you want something for a team (Dodd is for one person, on one computer at a time), or if you use one agent on one project: its own notes file does that.
