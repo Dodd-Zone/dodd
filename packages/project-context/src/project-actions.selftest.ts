@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import http from "node:http";
@@ -224,6 +225,24 @@ try {
     fs.utimesSync(lock, old, old);
     save.invoke({ name: "notes", value: { text: "Second." } });
     assert(!fs.existsSync(lock));
+    const during = (step: () => void, run: () => unknown) => {
+      const open = fs.openSync;
+      fs.openSync = ((...args: Parameters<typeof open>) => { if (/notes\.json\..*\.tmp$/.test(String(args[0]))) step(); return open(...args); }) as typeof open;
+      syncBuiltinESMExports();
+      try { return run(); } finally { fs.openSync = open; syncBuiltinESMExports(); }
+    };
+    // The lock names its place while the save writes, and one of a process that runs here stays, however old it is.
+    let held = "";
+    during(() => { held = fs.readFileSync(lock, "utf8"); }, () => save.invoke({ name: "notes", value: { text: "Second." } }));
+    assert.deepEqual([JSON.parse(held).pid, JSON.parse(held).at], [process.pid, place()]);
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, at: place() }));
+    fs.utimesSync(lock, old, old);
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
+    // 50 seconds are not enough for one of another system.
+    fs.writeFileSync(lock, JSON.stringify({ pid: gone, at: "another-system this-pc" }));
+    fs.utimesSync(lock, new Date(Date.now() - 50_000), new Date(Date.now() - 50_000));
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
+    fs.rmSync(lock);
     // ORBIT's view has its own folder; a _local link out of the project is refused.
     const orbitLocal = path.join(contentDir, "projects/orbit/_local");
     fs.mkdirSync(path.join(root, "outside"), { recursive: true });
