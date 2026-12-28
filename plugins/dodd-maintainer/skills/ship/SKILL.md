@@ -164,11 +164,11 @@ The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`
    ```bash
    git -C <dev clone> fetch origin
    git -C <dev clone> worktree add <wtRoot>/dodd-core/release-<version> stage
-   node ops/scripts/release.mjs <version> --prepare --dry-run
-   node ops/scripts/release.mjs <version> --prepare
+   node ops/scripts/release.mjs <version> --prepare --dry-run --ws <workspace>
+   node ops/scripts/release.mjs <version> --prepare --ws <workspace>
    ```
 
-   It runs every CI check and the leak scan (with the denylist) first, commits `Release <version>` on `stage`, pushes it, waits for CI on it, gathers the evidence (doctor on the staging copy, the prod upgrade plan and blockers, a staging smoke check) and opens the PR `stage` -> `main` titled `Release <version>`, with a checklist, as the `gh` account. A rerun resumes.
+   It runs every CI check and the leak scan (with the denylist) first, commits `Release <version>` on `stage`, pushes it, waits for CI on it, gathers the evidence (doctor on the staging copy, the prod upgrade plan and blockers, a staging smoke check) and opens the PR `stage` -> `main` titled `Release <version>`, with a checklist, as the `gh` account. A rerun resumes. A check that did not run stands at the top of the output and of the PR: tell the user, put it right and run it again.
 2. **Review:** the user reviews, tests on staging and merges the PR with **Create a merge commit**. Never merge it yourself.
 3. **Finish,** after the merge:
 
@@ -177,7 +177,7 @@ The core's PRs go into `stage` (`wt land` does this from the profile's `baseRef`
    node ops/scripts/release.mjs <version> --finish   # --bundle <dir> for a PC without the remote
    ```
 
-   It refuses unless `main` is that merge and CI passed: on the merge, or on the release commit and its PR while the first run on the merge still goes. A failed run on the merge always stops it. When the run it did not wait for turns red after the tag, the repair goes into the next patch version. Then it tags the merge `v<version>` (the full changelog section), makes the GitHub release (the short release notes built from the section and the PRs merged since the last tag; `--prepare` previews them in the release PR, and `--finish --dry-run` prints them) and fast-forwards `stage` to `main`.
+   It refuses while a check of the install did not run, unless `--accept-skipped <check>` names it: ask the user first, never add it yourself. It refuses unless `main` is that merge and CI passed: on the merge, or on the release commit and its PR while the first run on the merge still goes. A failed run on the merge always stops it. When the run it did not wait for turns red after the tag, the repair goes into the next patch version. Then it tags the merge `v<version>` (the full changelog section), makes the GitHub release (the short release notes built from the section and the PRs merged since the last tag; `--prepare` previews them in the release PR, and `--finish --dry-run` prints them) and fast-forwards `stage` to `main`.
 
 Patch for fixes, minor for features, config keys and migrations. The one-shot `release.mjs <version>` on `main` is retired; it prints these steps.
 

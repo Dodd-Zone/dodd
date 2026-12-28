@@ -190,8 +190,8 @@ For maintainers. `main` takes only pull requests from `stage` titled `Release x.
 
 ```sh
 # 1. In a clean checkout of the branch `stage` itself, installed
-node ops/scripts/release.mjs <version> --prepare --dry-run
-node ops/scripts/release.mjs <version> --prepare
+node ops/scripts/release.mjs <version> --prepare --dry-run --ws <workspace>
+node ops/scripts/release.mjs <version> --prepare --ws <workspace>
 # 2. Review the pull request, try it on staging, merge it with a merge commit
 # 3. From any clean checkout
 node ops/scripts/release.mjs <version> --finish
@@ -199,10 +199,30 @@ node ops/scripts/release.mjs <version> --finish
 
 - **`--prepare`** folds the fragments, sets the version, pushes `stage`, waits for CI and opens the pull request with its evidence. It can be run again
   after a stop. It refuses when the checkout is behind, a fragment is invalid, the dodd plugin changed without a [new version](#versions), or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
+- **Four checks look at the install on this computer.** They only read it. The dry run runs them too.
+
+  | Name | What it does |
+  | --- | --- |
+  | `doctor` | `doctor --quick` on the [staging copy](#dev-staging-and-prod) |
+  | `upgrade-plan` | what an update of the installed core would do, and what would block it |
+  | `smoke` | starts the staging dashboard from this checkout, loads two addresses and stops it; `--no-smoke` leaves it out |
+  | `packs` | does each installed pack fit the new version |
+
+- **Where the install is:** a checkout in `<org>/dev` finds it by itself. From any other checkout, name the workspace with `--ws` or `DODD_HOME`. The
+  installed core is then `dodd-core` beside the workspace, and the staging copy is `<org>/dev/<name of the workspace>`. `--installed-core <folder>` and
+  `--staging <folder>` name others.
+- **No staging copy yet, and the core is a download:** clone the repository into `<org>/dev/dodd-core`. Then run
+  `node ops/scripts/staging.mjs setup --org <org> --ws <workspace>` in the checkout you release from: it clones the packs into `<org>/dev/packages`.
+  A pack that was downloaded too needs `--artifact <pack>` there. Then run the same command with `refresh` instead of `setup`.
+- **A check that did not run** stands at the top of the output and of the pull request, with the reason. Put it right and run `--prepare` again: that
+  writes the text anew. Nothing installed, or no packs, is no such check.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.
 - **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow. When the same content
   has passed the full CI already, it doesn't wait for the run on the merge and prints its address: look at it when it ends. If it turns red, the release is out
   already, and the repair is the next patch version.
+- **`--finish` refuses while a check did not run.** When you looked at it yourself, name it: `--accept-skipped smoke`, or several with commas.
+- **A pull request from an older release script** does not say which checks ran. Before the merge, run `--prepare` again. After it, read its table
+  "Evidence" and finish with `--accept-skipped doctor,upgrade-plan,smoke,packs`.
 - **A mistake in a release** is fixed in the next one. A missing upgrade step can be added to the old `changelog/<version>.md`.
 - `--gh-user <login>` picks the GitHub account for one release; else `DODD_GH_ACCOUNTS` does.
 - A pack is released with its own `ops/release.mjs`, if it has one. [Check the packs](pack-batch.md) before a minor of the core.
@@ -308,7 +328,7 @@ git -C <dev clone> worktree add --no-track -b feat/<slug> <worktrees>/<repo>/<sl
   empties the folder that a link in the worktree points to: look for both first.
 
 **Trying a worktree branch on staging:** run `node <worktree>/ops/scripts/staging.mjs start`, with `--pack <worktree of a pack>` if needed. One staging
-dashboard runs at a time; `--replace` stops the other one.
+dashboard runs at a time; `--replace` stops the other one. A checkout of another clone needs `--org <org> --copy <staging copy>`.
 
 ## Upgrading
 

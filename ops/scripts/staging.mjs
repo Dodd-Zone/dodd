@@ -8,7 +8,9 @@
 //                                        that is installed without git (from its prod folder, or <folder>)
 //   node ops/scripts/staging.mjs refresh [--ws <prod workspace>]  copy the prod workspace into <org>/dev/<ws> (staging)
 //   node ops/scripts/staging.mjs start   [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473]
-//                                        the staging dashboard: a dev core checkout on the staging copy
+//                                        the staging dashboard: a dev core checkout on the staging copy;
+//                                        --copy <folder> serves that staging copy, from any clone that is not the installed core
+//                                        (stop and status take the same --copy)
 //   node ops/scripts/staging.mjs stop    [--port 38473]           stop the staging dashboard its serving record names (dodd stop)
 //   node ops/scripts/staging.mjs status                           what is where: branches, the copy's age, what serves the port
 //   every command also takes --org <org folder> (found from the dev clone otherwise)
@@ -46,11 +48,14 @@ const fail = (msg, code = 1) => {
 };
 const args = parseArgs(process.argv.slice(2));
 const cmd = args.cmd;
-if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--replace] [--port 38473] (see the header)`, 2);
+if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--copy <staging copy>] [--replace] [--port 38473] (see the header)`, 2);
 
 const where = resolveOrg(CORE, { org: args.org });
 if (where.error) fail(where.error);
-const L = layoutOf(where.base, args.ws, { org: where.org });
+if (args.copy && !['start', 'stop', 'status'].includes(cmd)) fail('--copy goes with start, stop and status', 2);
+const L = layoutOf(where.base, args.ws, { org: where.org, staging: args.copy });
+// stop leaves a note for the background start of the workspace it is given: never for an installed one.
+if (args.copy && cmd === 'stop' && !fs.existsSync(path.join(L.stagingWs, MARKER))) fail(`--copy ${L.stagingWs} is not a staging copy`, 2);
 const port = args.port;
 /** A yaml library from whichever core has its dependencies installed. */
 const yaml = () => {
@@ -340,7 +345,7 @@ const commands = {
     if (cfg?.launch !== undefined) {
       fail('staging refuses a production launch strategy; refresh the staging copy');
     }
-    const pick = servingCore(L, CORE, args.core);
+    const pick = servingCore(L, CORE, args.core, { anyClone: !!args.copy });
     if (pick.error) fail(pick.error);
     const core = pick.core;
     const packs = args.packs.map((p) => packCheckout(L, p));

@@ -75,6 +75,7 @@ if (!partArg) {
 const want = (p) => partArg === 'all' || partArg === p;
 
 if (want('1')) await import('./release-packs.selftest.mjs');
+if (want('3')) await import('./release-checks.selftest.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -259,6 +260,7 @@ const stub = path.join(tmp, 'gh-stub.mjs');
 const log = path.join(tmp, 'gh-calls.jsonl');
 put(stub, [
   "import fs from 'node:fs';",
+  "import { execFileSync } from 'node:child_process';",
   'const args = process.argv.slice(2);',
   "const bf = args.indexOf('--body-file');",
   "const body = bf >= 0 && fs.existsSync(args[bf + 1]) ? fs.readFileSync(args[bf + 1], 'utf8') : null;",
@@ -322,6 +324,11 @@ put(stub, [
   "  }",
   "  out(JSON.stringify([{ name: 'ci', status: 'completed', conclusion: s, url: 'https://ci.example/run/1', event: 'push' }]));",
   '}',
+  // --finish reads the text of the PR whose merge is the tip of main; by default it says that every check ran.
+  "if (args[0] === 'pr' && args[1] === 'list' && args.includes('merged')) {",
+  `  const oid = execFileSync('git', ['--git-dir', ${JSON.stringify(origin)}, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim();`,
+  "  out(JSON.stringify([{ number: 9, url: 'https://github.com/o/r/pull/9', body: '<!-- release checks skipped: none -->', mergeCommit: { oid } }]));",
+  '}',
   "if (args[0] === 'pr' && args[1] === 'list' && args.includes('all')) out(process.env.STUB_PR_ALL || '[]');",
   "if (args[0] === 'pr' && args[1] === 'list') out(process.env.STUB_PR_OPEN ? JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: process.env.STUB_PR_TITLE || 'Release old' }]) : '[]');",
   "if (args[0] === 'pr' && args[1] === 'create') out('https://github.com/o/r/pull/9');",
@@ -347,7 +354,7 @@ const readLockAt = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf
 
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const baseEnv = () => {
-  const env = { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, LEAK_SCAN_DENYLIST: 'zz-selftest-term-zz', DODD_RELEASE_POLL_MS: '1', DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: 'selftest-session-0001' };
+  const env = { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, LEAK_SCAN_DENYLIST: 'zz-selftest-term-zz', DODD_RELEASE_POLL_MS: '1', DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: 'selftest-session-0001', HOME: path.join(tmp, 'home'), USERPROFILE: path.join(tmp, 'home') };
   for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'DODD_RELEASE_PUBLISH_REPOS', 'STUB_CI', 'STUB_TESTED', 'STUB_TESTED_PR', 'STUB_REUSE', 'STUB_REUSE_SHA', 'STUB_PR_OPEN', 'STUB_PR_TITLE', 'STUB_PR_ALL', 'STUB_LOGIN', 'CHECK_FAIL', 'LEAK_SCAN_DENYLIST_FILE', 'JARVIS_HOME']) delete env[k];
   return env;
 };
@@ -750,7 +757,7 @@ try {
     r.out.includes('== prepare timings (dry run)') &&
     ['Denylist leak scan: passed (0.125 s)', 'Prepare checks: reused exact-stage CI (0.125 s)',
       'Release commit: skipped (dry run)', 'Stage push: skipped (dry run)', 'Release CI wait: skipped (dry run)',
-      'Evidence: skipped (dry run)', 'Release PR: skipped (dry run)', 'Total: completed (0.625 s)']
+      'Evidence: doctor not run, prod plan not run, smoke not run (0.125 s)', 'Release PR: skipped (dry run)', 'Total: completed (0.875 s)']
       .every((line) => timing(r, line)), r.out);
   // A merge-queue landing: stage's own push run skipped the self-tests; the group run of that commit passed them.
   r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: 'merge-group' });
@@ -861,11 +868,11 @@ try {
   check('--prepare rerun: resumes and opens the PR stage -> main', r.status === 0 && /resuming/.test(r.out) && !!create && /Release PR: https:\/\/github\.com\/o\/r\/pull\/9/.test(r.out), r.out);
   check('prepare resume reports the skipped push, actual CI wait and skipped evidence checks',
     ['Release commit: skipped (resuming an existing commit)', 'Stage push: skipped (release commit already on remote stage)',
-      'Release CI wait: passed (0.125 s)', 'Evidence: doctor skipped, prod plan skipped, smoke skipped (0.125 s)',
+      'Release CI wait: passed (0.125 s)', 'Evidence: doctor not run, prod plan not run, smoke not run (0.125 s)',
       'Release PR: posted (0.125 s)'].every((line) => timing(r, line)), r.out);
   const arg = (c, n) => c.args[c.args.indexOf(n) + 1];
   check('the PR: --base main --head stage, title, assignee = the gh account', create && arg(create, '--base') === 'main' && arg(create, '--head') === 'stage' && arg(create, '--title') === 'Release 1.1.0' && arg(create, '--assignee') === 'tester' && arg(create, '--repo') === 'o/r', create?.args);
-  check('the PR body: CI evidence, skipped notes, the commits, the finish command', create?.body && /CI on the release commit [0-9a-f]{7} \| ok/.test(create.body) && /\| skipped \| not an org layout/.test(create.body) &&
+  check('the PR body: CI evidence, skipped notes, the commits, the finish command', create?.body && /CI on the release commit [0-9a-f]{7} \| ok/.test(create.body) && /\| NOT RUN \| no installed core at/.test(create.body) &&
     /Add a feature \(#3\)/.test(create.body) && create.body.includes('`node ops/scripts/release.mjs 1.1.0 --finish`') &&
     !create.body.includes('tester'), create?.body);
   check('the local continuation keeps the explicit account', r.out.includes('node ops/scripts/release.mjs 1.1.0 --finish --gh-user tester'), r.out);
@@ -880,7 +887,7 @@ try {
 
   // The outward leak gate (refuseLeaks): a denylisted term only the PR text carries (the checkout does not,
   // so the denylist scan of the checkout passes) stops --prepare before any PR call.
-  r = release(['1.1.0', '--prepare'], { STUB_PR_OPEN: '1', STUB_PR_TITLE: 'Release 1.1.0', LEAK_SCAN_DENYLIST: 'not an org layout' });
+  r = release(['1.1.0', '--prepare'], { STUB_PR_OPEN: '1', STUB_PR_TITLE: 'Release 1.1.0', LEAK_SCAN_DENYLIST: 'no installed core at' });
   check('--prepare with a denylisted term in the PR body: refused by the leak scan, no PR created or edited',
     r.status === 2 && /the leak scan refuses the release PR body .*nothing was posted/.test(r.out) && /\(denylisted term\)/.test(r.out) &&
     !r.calls.some((c) => ['pr edit', 'pr create'].includes(ghSub(c))), r.out);

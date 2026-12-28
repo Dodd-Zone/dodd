@@ -101,7 +101,7 @@ try {
   const output = execFileSync(process.execPath, [cli, '1.1.0', '--prepare', '--dry-run', '--dir', dev,
     '--candidate-ref', ref, '--repo', 'o/r', '--ws', ws], { cwd: dev, env, encoding: 'utf8', timeout: 30000 });
   assert.ok(output.includes(`core v1.1.0 at ${ref}: ready`), output);
-  log(output.slice(output.indexOf('== Pack compatibility'), output.indexOf('== Dry run')).trim());
+  log(output.slice(output.indexOf('== Staging and prod evidence'), output.indexOf('== Dry run')).trim());
   assert.match(output, /gateway .*installed 1.0.0, selected 1.2.0, source local tag v1.2.0, host.core >=1.1.0 <2.0.0/);
   assert.equal(git(dev, 'tag', '-l'), '');
   assert.equal(git(dev, 'rev-parse', 'HEAD'), ref);
@@ -465,7 +465,7 @@ try {
   await check('the dry run ends with the note on what was not checked', () => changed(path.join(folder, RECEIPT_FILE), '{}', () => {
     const out = execFileSync(process.execPath, [cli, '1.1.0', '--prepare', '--dry-run', '--dir', dev, '--repo', 'o/r'],
       { cwd: dev, env, encoding: 'utf8', timeout: 60000 });
-    assert.match(out, /NOT everything was checked: pack compatibility/);
+    assert.match(out, /NOT everything was checked: prod upgrade plan \(read-only\), pack compatibility/);
   }));
   await check('a link into a folder that may not be read is not called a dead link, and a status leaves the index alone', () => {
     const shut = path.join(root, 'shut');

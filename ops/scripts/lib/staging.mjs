@@ -142,12 +142,12 @@ export function resolveOrg(core, { org } = {}) {
   return { org: found, base, worktree: !!co?.worktree };
 }
 
-const VALUE_OPTS = ['--ws', '--port', '--core', '--pack', '--org', '--artifact'];
+const VALUE_OPTS = ['--ws', '--port', '--core', '--pack', '--org', '--artifact', '--copy'];
 const FLAG_OPTS = ['--replace'];
 
-/** staging.mjs's arguments: { cmd, ws, port, core, packs, artifacts, org, replace, errors }. */
+/** staging.mjs's arguments: { cmd, ws, port, core, packs, artifacts, org, copy, replace, errors }. */
 export function parseArgs(argv) {
-  const out = { cmd: undefined, ws: undefined, port: STAGING_PORT, core: undefined, packs: [], artifacts: [], org: undefined, replace: false, errors: [] };
+  const out = { cmd: undefined, ws: undefined, port: STAGING_PORT, core: undefined, packs: [], artifacts: [], org: undefined, copy: undefined, replace: false, errors: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (FLAG_OPTS.includes(a)) {
@@ -186,17 +186,20 @@ export function parseArgs(argv) {
  * dev clone or a worktree of it; without it, the checkout staging.mjs runs from when
  * that is the dev clone or one of its worktrees, else the dev clone. Never the prod
  * core: next dev would write .next into the checkout the prod dashboard runs from.
+ * `anyClone` (start --copy) also takes a checkout that is not the dev clone's.
  * Returns { core } or { error }.
  */
-export function servingCore(L, self, requested) {
+export function servingCore(L, self, requested, { anyClone = false } = {}) {
   const pick = requested ? path.resolve(requested) : null;
   if (pick) {
     const co = checkoutOf(pick);
     if (!co) return { error: `--core ${pick} is not a git checkout` };
     if (samePath(co.top, L.prodCore) || samePath(co.base, L.prodCore)) return { error: `--core ${pick} is the prod core (or a worktree of it); staging serves the dev clone or a worktree of it` };
-    if (!samePath(co.base, L.devCore)) return { error: `--core ${pick} belongs to ${co.base}, not to the dev clone ${L.devCore}` };
+    if (!anyClone && !samePath(co.base, L.devCore)) return { error: `--core ${pick} belongs to ${co.base}, not to the dev clone ${L.devCore}` };
     return { core: co.top };
   }
+  // --copy serves the checkout the script runs from: the folder beside a copy may hold the installed core.
+  if (anyClone) return servingCore(L, self, self, { anyClone });
   const own = checkoutOf(self);
   if (own && samePath(own.base, L.devCore)) return { core: own.top };
   return { core: L.devCore };
@@ -535,21 +538,22 @@ export function stagingOwnFiles(stagingWs, prodWs) {
 
 /** The folders around a core: whichever of prod or dev it is. `ws` names the prod
  *  workspace; without it, <org>/dodd. `opts.org` names the org folder instead of
- *  deriving it from the core's own path (resolveOrg finds it for a worktree). */
+ *  deriving it from the core's own path (resolveOrg finds it for a worktree).
+ *  `opts.prodCore` and `opts.staging` name an installed core and a staging copy that lie elsewhere. */
 export function layoutOf(core, ws, opts = {}) {
   const parent = path.dirname(core);
   const org = opts.org ? path.resolve(opts.org) : path.basename(parent).toLowerCase() === 'dev' ? path.dirname(parent) : parent;
   const inDev = samePath(path.dirname(core), path.join(org, 'dev'));
-  const dev = path.join(org, 'dev');
+  const dev = opts.staging ? path.dirname(path.resolve(opts.staging)) : path.join(org, 'dev');
   const prodWs = path.resolve(ws || path.join(org, 'dodd'));
   return {
     org,
     dev,
     inDev,
     prodWs,
-    prodCore: path.join(org, 'dodd-core'),
+    prodCore: path.resolve(opts.prodCore || path.join(org, 'dodd-core')),
     devCore: path.join(dev, 'dodd-core'),
-    stagingWs: path.join(dev, path.basename(prodWs)),
+    stagingWs: path.resolve(opts.staging || path.join(dev, path.basename(prodWs))),
     /** <org>/<rel> in prod is <org>/dev/<rel> in dev. A path git printed can spell the org
      *  folder by its real path (macOS /private/var for /var): then <rel> is taken from that. */
     devOf: (prodPath) => {
@@ -561,6 +565,29 @@ export function layoutOf(core, ws, opts = {}) {
       return path.join(dev, rel);
     },
   };
+}
+
+/**
+ * The folders of the install that a release is checked against (release.mjs --prepare).
+ * A checkout in the org layout has its install around it. One that lies anywhere else says
+ * nothing about it: there the known workspace leads to it, because the installed core is
+ * `dodd-core` beside the workspace. `core` and `staging` name folders that lie elsewhere.
+ * Returns layoutOf's folders and `inOrg` (the checkout is in that layout), or null when nothing leads to an install.
+ */
+export function installOf(checkout, ws, { core, staging } = {}) {
+  const where = resolveOrg(checkout);
+  const own = where.error ? null : layoutOf(where.base, undefined, { org: where.org });
+  // Given the staging copy itself, its install is one folder up.
+  const copy = ws && isStagingWorkspace(ws) && path.basename(path.dirname(ws)).toLowerCase() === 'dev';
+  const org = copy ? path.dirname(path.dirname(ws)) : path.dirname(ws || installPath(core || checkout));
+  // Its own workspace may be a link, or be named through one: then the folder around that name says nothing.
+  const mine = own && ws ? [path.join(own.org, path.basename(ws)), own.prodWs].find((p) => samePath(p, ws)) : undefined;
+  const beside = !!own && !!ws && (!!mine || samePath(org, own.org));
+  // The checkout's own layout counts only for a workspace in it. For one somewhere else it is another install.
+  const inOrg = !!own && (!ws || beside);
+  if (inOrg) return { ...layoutOf(where.base, beside ? mine ?? path.join(own.org, path.basename(ws)) : undefined, { org: own.org, prodCore: core, staging }), inOrg };
+  if (!ws && !core) return null;
+  return { ...layoutOf(where.base ?? checkout, copy ? path.join(org, path.basename(ws)) : ws, { org, prodCore: core, staging }), inOrg };
 }
 
 /** Is this workspace the staging copy? Its marker file, or instance.staging in its config. */
