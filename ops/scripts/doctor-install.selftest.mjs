@@ -327,6 +327,48 @@ try {
     for (const k of Object.keys(fxs)) assert.notEqual(reps[k].find('Claude Code', 'dodd plugin version')?.result, 'fail', k);
   }
 
+  // Each installed copy gets its own update advice, also when a user and a project entry share one path. The project's
+  // command belongs in the project's folder: elsewhere it can update another project's entry and still say it worked.
+  {
+    const coreVersion = JSON.parse(fs.readFileSync(path.join(core, 'plugins', 'dodd', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    const advice = async (name, scopes, { source, version = '0.16.0' } = {}) => {
+      const fx = makeFixture(`plugin-advice-${name}`);
+      setupPluginsBase(fx);
+      const plugins = path.join(fx.claudeDir, 'plugins');
+      const installPath = path.join(plugins, 'cache', 'dodd');
+      jsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'), { name: 'dodd', version });
+      if (source) jsonFile(path.join(plugins, 'known_marketplaces.json'), { dodd: { source } });
+      jsonFile(path.join(plugins, 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': scopes.map((scope) => ({ scope, installPath, version, ...(scope === 'user' ? {} : { projectPath: fx.ws }) })) } });
+      const rows = (await doctorReport(fx)).rows.filter((r) => r.check === 'dodd plugin version');
+      return { rows: rows.map((r) => r.detail), results: rows.map((r) => r.result), folder: `run from this project's folder (${fx.ws})`, command: (scope) => `claude plugin update dodd@dodd --scope ${scope} with CLAUDE_CONFIG_DIR set to ${fx.claudeDir}` };
+    };
+    const here = { source: 'directory', path: core };
+    const [both, user, project, local, inPlace, drifted, elsewhere, github] = await Promise.all([
+      advice('both', ['user', 'project']), advice('user', ['user']), advice('project', ['project']), advice('local', ['local']),
+      advice('in-place', ['user', 'project'], { source: here }), advice('in-place-drift', ['user'], { source: here, version: coreVersion }),
+      advice('elsewhere', ['user'], { source: { source: 'directory', path: tmp } }), advice('github', ['user'], { source: { source: 'github', repo: 'o/r' } }),
+    ]);
+    assert.equal(both.rows.length, 2, 'one line per installed copy');
+    assert.ok(both.rows[0].startsWith('user scope: ') && both.rows[0].includes(both.command('user')) && !both.rows[0].includes(both.folder), both.rows[0]);
+    assert.ok(both.rows[1].startsWith('project scope: ') && both.rows[1].includes(`${both.command('project')}, ${both.folder}`), both.rows[1]);
+    assert.equal(user.rows.length, 1);
+    assert.ok(user.rows[0].endsWith(`${user.command('user')}, then restart the session`), 'one user copy: the short advice');
+    for (const [one, scope] of [[project, 'project'], [local, 'local']]) {
+      assert.equal(one.rows.length, 1);
+      assert.ok(one.rows[0].endsWith(`${one.command(scope)}, ${one.folder}, then restart the session`), one.rows[0]);
+    }
+    // A marketplace that is this core's own folder: Claude Code reads the plugin there, not in the recorded copy.
+    assert.equal(inPlace.rows.length, 2);
+    for (const row of [...inPlace.rows, ...drifted.rows]) {
+      assert.match(row, /reads the plugin from this core's folder.*new session or \/reload-plugins/);
+      assert.match(row, /"Read from".*claude plugin update dodd@dodd/, 'an older Claude Code still gets the command');
+      assert.doesNotMatch(row, /only with the plugin update/);
+    }
+    assert.ok(inPlace.rows[1].includes(inPlace.folder));
+    assert.deepEqual([...inPlace.results, ...drifted.results], ['info', 'info', 'info'], 'nothing is wrong, and a new session does not change the record');
+    for (const one of [elsewhere, github]) assert.match(one.rows[0], /only with the plugin update: claude plugin update/);
+  }
+
   // A release artifact's Core rows: integrity against dodd-release.json instead of git. A fixture
   // tree is assembled into an artifact by the release library, then tampered with step by step.
   const art = path.join(tmp, 'artifact core');

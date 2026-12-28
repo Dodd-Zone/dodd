@@ -43,7 +43,9 @@ dodd start --background
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
-- **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills (the same for `dodd-maintainer@dodd`, if you use it).
+- **The plugin:** Claude Code reads it from the core's folder when that folder is its marketplace: start a new session after an update. If
+  `claude plugin list` shows no "Read from" line for it, Claude Code uses a copy: run `claude plugin update dodd@dodd --scope <scope>` for new skills,
+  for the scopes `project` and `local` in the project's folder (the same for `dodd-maintainer@dodd`, if you use it).
 - **Open sessions** keep the tools they loaded. Start a new one for new tools.
 - **Another version:** stop the dashboard, then `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to <version>`.
 - **From a clone to downloaded releases:** the same with `--dist artifact`, in the versions layout only (first `versions.mjs adopt --ws <workspace> --yes`). The clone stays as the previous release, so a rollback works.

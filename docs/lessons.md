@@ -89,7 +89,8 @@ Set them in the `env` of Claude Code's settings. The command line of an agent ca
 ### Where the hooks run
 
 Claude Code keeps a copy of the plugin. That copy starts the code of the core named in the same profile's marketplace list, so a core update changes the
-rules at once. New hooks and skills need `claude plugin update dodd@dodd`.
+rules at once. New hooks and skills need `claude plugin update dodd@dodd`, or only a new session when the marketplace `dodd` is that core's own folder:
+Claude Code reads the plugin there.
 
 They run in the workspace, and in every other project after an [attach](attach.md), or with this in `~/.claude/settings.json`:
 

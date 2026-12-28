@@ -224,6 +224,44 @@ if (process.argv[2] === "--writer") {
     const blocked = workspace("blocked");
     fs.writeFileSync(path.join(blocked, ".dodd"), "");
     ok(job("lessons-intake", blocked).status !== 0, "a run that cannot write its queue still exits non-zero");
+    // Backfill of older summaries: a first run that failed part-way is repeated, and a summary may have changed in between.
+    {
+      const bf = workspace("backfill-retry");
+      const sessions = path.join(bf, "content/missions/general/sessions");
+      const summary = (points) => fs.writeFileSync(path.join(sessions, "2026-01-01-review/summary.md"), `---\ndate: 2026-01-01\n---\n# S\n\n## Dodd Improvements\n\n${points.map((p) => `- **Cache the brief** — ${p}`).join("\n")}\n`);
+      const run = () => { const { added, mentions, fromSummaries } = runProposalsIntake(bf, { backfill: true }); return { added, mentions, fromSummaries }; };
+      const texts = () => readProposals(bf).items.map((i) => i.draft.summary).sort();
+      // A folder in place of the file can't be read, whoever runs this.
+      const broken = path.join(sessions, "2026-01-02-broken/summary.md");
+      fs.mkdirSync(broken, { recursive: true });
+      const nothing = { added: 0, mentions: 0, fromSummaries: 0 };
+
+      summary(["old text"]);
+      assert.deepEqual(run(), { added: 1, mentions: 0, fromSummaries: 1 });
+      ok(!readProposals(bf).backfilled, "a backfill that could not read every summary is repeated");
+      const old = readProposals(bf).items[0].cid;
+      rejectProposal(bf, old, "not now");
+      const steps = [
+        ["a new point above an old one with the same title is added", ["new above", "old text"], 1],
+        ["a new point below the old ones is added", ["new above", "old text", "new below"], 1],
+        ["two new points above, with the same title, are both added", ["second", "third", "new above", "old text", "new below"], 2],
+      ];
+      for (const [name, points, added] of steps) {
+        summary(points);
+        assert.deepEqual(run(), { added, mentions: 0, fromSummaries: added }, name);
+        assert.deepEqual(texts(), [...points].sort(), name);
+        assert.deepEqual(run(), nothing, `${name}, once`);
+        checks += 3;
+      }
+      ok(readProposals(bf).items.find((i) => i.cid === old).status === "rejected", "the decided point keeps its decision");
+      summary(["edited old text"]);
+      assert.deepEqual(run(), { added: 0, mentions: 1, fromSummaries: 0 }, "an edited point stays a mention");
+      fs.rmdirSync(broken);
+      run();
+      ok(!!readProposals(bf).backfilled, "a complete run ends the backfill");
+      assert.deepEqual(run(), nothing);
+      checks += 2;
+    }
     console.log(`${checks} intake integrity regression checks passed`);
   } finally {
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
