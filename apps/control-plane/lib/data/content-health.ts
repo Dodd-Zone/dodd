@@ -33,6 +33,15 @@ import "@/lib/workspace-settings"; // the workspace names its acronyms before ti
 /** Inbox items older than this are flagged. */
 const STALE_DAYS = 14;
 
+/** A link that leads nowhere or to itself is no file. */
+const isFile = (file: string): boolean => {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
 /** What a session folder must hold: its summary.md, or the handoff.md of
  *  unfinished work (dodd:handoff). The lean log (schema 3) is
  *  summary.md alone; learnings.md and interaction-log.md are the optional full
@@ -126,7 +135,9 @@ function withoutCode(body: string): string {
 
 /** The job maintenance-review lists memory links that resolve nowhere. Its older reports wrote them as [[name]], not as code. */
 const REVIEW_REPORTS = "ops-runs/maintenance-review/";
-const MEMORY_LINK = /^- .+\.md: \[\[[^\]\n]+\]\]\r?$/gm;
+const MEMORY_LINK = /^- [^[\n]+\.md: \[\[[^\]\n]+\]\]\r?$/gm;
+/** Only that list of the report, up to the next heading: a line that somebody adds elsewhere is a link like any other. */
+const MEMORY_LINKS = /^### Memory links that resolve nowhere \(\d+\)\r?\n(?:(?!#)[^\n]*(?:\n|$))*/gm;
 
 // ---------------------------------------------------------------- health
 
@@ -139,7 +150,7 @@ function brokenLinks(items: Item[]): BrokenLink[] {
     // and a prompt may well show [[name]] as syntax for the model to write.
     if (!CONTENT_DIRS.has(it.id.split("/")[0])) continue;
     let body = bodyOf(it.id);
-    if (body && it.id.startsWith(REVIEW_REPORTS)) body = body.replace(MEMORY_LINK, "");
+    if (body && it.id.startsWith(REVIEW_REPORTS)) body = body.replace(MEMORY_LINKS, (list) => list.replace(MEMORY_LINK, ""));
     if (body == null || !body.includes("[[")) continue;
     const seen = new Set<string>();
     for (const m of withoutCode(body).matchAll(re)) {
@@ -175,7 +186,8 @@ function sessionGaps(): SessionGap[] {
     } catch {
       continue;
     }
-    if (SESSION_FILES.some((f) => files.includes(f))) continue;
+    // A handoff.md that is a folder, or a link to nothing, is none. Of a summary.md, health.ts says that it can't be read.
+    if (SESSION_FILES.some((f) => files.includes(f) && (f === "summary.md" || isFile(`${s.abs}/${f}`)))) continue;
     const prefix = `${s.rel}/`;
     const first = files.sort()[0];
     rows.push({

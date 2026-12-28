@@ -278,12 +278,29 @@ async function main() {
   await check("a memory name that a maintenance review lists is no broken link; a link that leads nowhere is one", () => {
     const review = (day: string) => `content/ops-runs/maintenance-review/${day.slice(0, 7)}/${day}-maintenance-review.md`;
     const ws = workspace({ "CLAUDE.md": "Rules.\n",
-      [review("2020-01-01")]: md("type: report", "### Memory links that resolve nowhere (2)\n\n- note_a.md: [[quoted-old]]\n- note_b.md: [[quoted-too]]\r\n\nSee [[gone-review]].\n- [[gone-item]]\n"),
+      [review("2020-01-01")]: md("type: report", "### Memory links that resolve nowhere (2)\n\n- note_a.md: [[quoted-old]]\n- note_b.md: [[quoted-too]]\r\n\nSee [[gone-review]].\n- [[gone-item]]\n  - note_c.md: [[gone-indented]]\n- note_d.md: [[gone-tail]] and more\n"),
       [review("2020-02-01")]: md("type: report", "- note_a.md: `[[quoted-new]]`\n\n```\n- note_a.md: [[quoted-block]]\n```\n"),
       "content/ops-runs/nightly/2020-01/2020-01-05-a.md": md("title: A", "- note_a.md: [[gone-report]]\n"),
       "content/missions/alpha/README.md": md("title: Alpha\nstatus: active", "- note_a.md: [[gone-mission]]\n"),
       "content/vault/lessons/one/README.md": md("type: lesson\nid: one\ntitle: One", "[[gone-lesson]]\n") });
-    assert.deepEqual(byId(read(ws), "wiki-links").items.map((i) => /\[\[(.+)\]\]/.exec(i.detail!)![1]).sort(), ["gone-item", "gone-lesson", "gone-mission", "gone-report", "gone-review"]);
+    assert.deepEqual(byId(read(ws), "wiki-links").items.map((i) => /\[\[(.+)\]\]/.exec(i.detail!)![1]).sort(), ["gone-indented", "gone-item", "gone-lesson", "gone-mission", "gone-report", "gone-review", "gone-tail"]);
+  });
+
+  await check("a line like those of a maintenance review, outside its list of memory links, is checked", () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/ops-runs/maintenance-review/2020-01/2020-01-01-maintenance-review.md": md("type: report",
+      "- x.md: [[gone-before]]\n\n### Memory links that resolve nowhere (2)\n\n- note_a.md: [[quoted-old]]\r\n- note b.md: [[quoted-last]]\n- [[gone-first]] is in a.md: [[x]]\n\n## Knowledge health\n\n- See runbook.md: [[gone-after]]\n") });
+    assert.deepEqual(byId(read(ws), "wiki-links").items.map((i) => /\[\[(.+)\]\]/.exec(i.detail!)![1]).sort(), ["gone-after", "gone-before", "gone-first", "x"]);
+  });
+
+  await check("a handoff.md that is a folder or a link to nothing is no handoff", () => {
+    const at = (name: string) => `content/missions/${name}/sessions/2020-01-02-${name}`, home = md("title: A\nstatus: active");
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/missions/folder/README.md": home, "content/missions/nowhere/README.md": home, "content/missions/round/README.md": home, "content/missions/fine/README.md": home, [`${at("fine")}/handoff.md`]: "# Text\n" });
+    fs.mkdirSync(path.join(ws, at("folder"), "handoff.md"), { recursive: true });
+    unreadable(ws, `${at("nowhere")}/handoff.md`);
+    const round = path.join(ws, at("round"), "handoff.md"); // a link to itself
+    fs.mkdirSync(path.dirname(round), { recursive: true });
+    fs.symlinkSync(round, round, "junction");
+    assert.deepEqual(byId(read(ws), "session-logs").items.map((i) => i.title).sort(), ["2020-01-02-folder", "2020-01-02-nowhere", "2020-01-02-round"]);
   });
 
   await check("titles are visible text, and an address that wouldn't open is left out", () => {

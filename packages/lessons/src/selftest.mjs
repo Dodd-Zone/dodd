@@ -677,14 +677,19 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   for (const tool of ["Bash", "PowerShell", "Grep", "WebFetch", "mcp__made-up__get.item", "mcp__plugin_x_y__do_it"]) {
     const { item, dead } = draftFor(tool);
     const [re] = item.draft.triggers?.tools ?? [];
-    check(`a facts candidate for ${tool} keeps its tool trigger`, hooked.test(tool) && new RegExp(re).test(tool) && !new RegExp(re).test(`${tool}x`) && !dead && !/no trigger/.test(item.why), JSON.stringify(item));
+    check(`a facts candidate for ${tool} keeps its tool trigger`, hooked.test(tool) && new RegExp(re).test(tool) && !new RegExp(re).test(`${tool}x`) && !dead && !/without a trigger/.test(item.why), JSON.stringify(item));
   }
-  for (const [tool, kind] of [["Edit"], ["Edit", "denied"], ["Write"], ["MultiEdit"], ["Read"], ["WebSearch"], ["unknown"], ["exec_command"], ["odd.tool+(x)[1]$"]]) {
+  for (const tool of ["exec_command", "shell_command", "shell"]) {
+    const { item } = draftFor(tool);
+    check(`a failure of Codex's ${tool} gets the trigger of the name that its hook gives: Bash`, item.draft.triggers?.tools?.[0] === "^Bash$" && !/trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const [tool, kind] of [["Edit"], ["Edit", "denied"], ["Write"], ["MultiEdit"], ["Read"], ["WebSearch"], ["ReadMcpResourceTool"], ["ListMcpResourcesTool"], ["read_mcp_resource"], ["call_mcp_tool"], ["unknown"], ["write_stdin"], ["odd.tool+(x)[1]$"]]) {
     const { w, item, dead } = draftFor(tool, kind);
-    check(`a facts candidate for ${tool}${kind ? ` (${kind})` : ""} has no dead trigger, and says so`, !hooked.test(tool) && !item.draft.triggers && !dead && item.why.includes(`before a call of ${tool}. No session gets it until you add one`), JSON.stringify(item));
+    check(`a facts candidate for ${tool}${kind ? ` (${kind})` : ""} has no dead trigger, and says so`, !hooked.test(tool) && !item.draft.triggers && !dead && item.why.includes(`before a call of ${tool}. It reaches a session only with one`), JSON.stringify(item));
     if (tool !== "Edit" || kind) continue;
     const { file } = acceptCandidate(w, item.cid, { triggers: { prompt: ["made up"] } });
     check("a trigger can be added when it is accepted", /made up/.test(fs.readFileSync(file, "utf8")));
+    check("then the lesson doesn't say that it has no trigger", !/has no trigger|until you add one/.test(fs.readFileSync(file, "utf8")));
   }
 }
 
