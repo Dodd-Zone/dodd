@@ -153,6 +153,13 @@ try {
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
+// --- Codex's heading above the message of a failed script is no reason
+{
+  const codex = (message) => signature(`Script error:\n${message}`);
+  check("a message below Codex's heading names the failure", /apply_patch verification failed/.test(codex("apply_patch verification failed: T-0118")), codex("apply_patch verification failed: T-0118"));
+  check("an error line below it does too", /Error: made up/.test(codex("one step\nError: made up")), codex("one step\nError: made up"));
+}
+
 // --- cost: this runs in a hook
 const SHAPES = { "short lines": "a b\n", "blank lines": "\n", "one line": "a error (b ", "words of errors": "no error\n", "an npm block": "npm error 404 x\n", "digits": "0 ", "colour codes": "\x1b[", "carriage returns": "abcd\r", "one long word": "a", "near misses": "Errorx cannot-fail 0 error x: (\n" };
 for (const [name, piece] of Object.entries(SHAPES)) {

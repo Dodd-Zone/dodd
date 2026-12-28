@@ -18,8 +18,8 @@ const COLOUR = /\x1b\[[0-9;?]{0,20}[A-Za-z]/g;
 const LEAD = /^(?:\s|\|(?=\s))+/;
 
 // Lines that speak of an error without being one: warnings, hints, a call in a stack trace, source code, a command that
-// is only repeated, PowerShell's details below its message, and a step that says it is fine.
-const OTHER = /^(?:\+ |at\s|hint:|help:|note:|= |npm (?:error|ERR!)(?: 404)?\s*$|npm (?:error|ERR!) (?:errno|syscall|path|cwd|workspace|location|command(?! failed)|A complete log)\b|(?:npm |\S{1,80}:\s)?\W{0,2}warn(?:ing)?\b|(?:OK|PASS(?:ED)?|SUCCESS)\b|[✓✔√]|throw |\[ERROR\]\s*(?:$|\[Help |To see the full|Re-run Maven|For more information)|raise |except |class |return |const |let |def |function |\/\/)/i;
+// is only repeated, PowerShell's details below its message, a step that says it is fine, and Codex's heading "Script error:" above the message.
+const OTHER = /^(?:\+ |at\s|hint:|help:|note:|= |npm (?:error|ERR!)(?: 404)?\s*$|npm (?:error|ERR!) (?:errno|syscall|path|cwd|workspace|location|command(?! failed)|A complete log)\b|(?:npm |\S{1,80}:\s)?\W{0,2}warn(?:ing)?\b|(?:OK|PASS(?:ED)?|SUCCESS)\b|[✓✔√]|throw |script error:\s*$|\[ERROR\]\s*(?:$|\[Help |To see the full|Re-run Maven|For more information)|raise |except |class |return |const |let |def |function |\/\/)/i;
 // "0 errors", "no error found", "errors: 0": taken out before a line is judged.
 const NONE = /\b(?:no|without|zero|0) (?:\w{1,20} )?(?:errors?|failures?|failed|failing|exceptions?|problems?)\b|\b(?:errors?|failures?|failed|fail|exceptions?)["']?\s{0,3}[:=]?\s{0,3}(?:0|none|null|false|\[\])(?=\s*(?:$|[,;)}\]]))/gi;
 
