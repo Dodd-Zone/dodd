@@ -211,7 +211,7 @@ async function inBrowser(kind) {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => { if (e.message !== 'Load failed') errors.push(`${page.url()}: ${e.message}`); }); // WebKit's words for a request that ended with its page
   // Not faults: WebKit's remark on every report-only policy, and what it says of a page read ahead when this test already goes on.
-  const remark = /delivered in report-only mode, but does not specify a 'report-to'|^Failed to fetch RSC payload .* TypeError: Load failed$/;
+  const remark = /delivered in report-only mode, but does not specify a 'report-to'|^(Failed to fetch RSC payload .* )?TypeError: Load failed$/;
   page.on('console', (m) => { if (m.type() === 'error' && !remark.test(m.text())) errors.push(`${page.url()}: ${m.text()}`); });
   page.on('response', (r) => { if (r.status() >= 500) errors.push(`${r.status()} ${r.url()}`); });
   const at = `http://localhost:${PORT}`;
@@ -242,6 +242,8 @@ async function inBrowser(kind) {
   await dialog.getByRole('textbox', { name: 'Notes' }).press(MAC ? 'Meta+Enter' : 'Control+Enter');
   const file = await until('the task in its file', () => fileWith(tasks, title));
   assert.ok(fs.readFileSync(file, 'utf8').includes('Zażółć gęślą jaźń'), 'the notes are not in the file as typed');
+  await dialog.waitFor({ state: 'hidden' });
+  await sleep(2000); // the page still reads the new task; leaving now would cut that off
   await page.goto(`${at}/tasks?view=list`, { waitUntil: 'load' });
   const shows = (text) => page.getByText(text, { exact: true }).first().waitFor({ timeout: 20_000 });
   await shows(title);
