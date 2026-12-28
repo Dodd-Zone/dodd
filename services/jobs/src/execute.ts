@@ -114,6 +114,8 @@ function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { 
     files: (cfg.exec?.args ?? []).map((arg) => resolve(cwd, arg)).filter((file) => existsSync(file) && statSync(file).isFile()),
     // Where the programs that the job calls look for their settings.
     cwds: [...new Set([cwd, deps.workspaceRoot ?? deps.repoRoot])],
+    // The release check and its like call git in the core and in the packs.
+    repositories: [...new Set([deps.repoRoot, ...(deps.render?.modules ?? []).map((m) => dirname(m.dir))])],
     unsure: workspace?.error ? [`${workspace.path} can't be read, and it can list this job's secrets`] : [],
     texts: [moduleConfig, ...(cfg.exec ? [[cfg.exec.command, ...cfg.exec.args].map((a) => JSON.stringify(a)).join(" ")] : [])],
   });

@@ -48,7 +48,7 @@ const TOOK_TOO_LONG = "Looking at what an update would do took more than 60 seco
 const NOT_THAT_PLAN = "The answer is not a plan for this pack alone, so nothing was started. The installed core can't update one pack: use Update now.";
 
 async function preflight(only?: string) {
-  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000 })
+  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: restartEnv(WORKSPACE_ROOT, ROOT) }) // it fetches the core and the packs, as the update does
     // What a killed call says is only its command line.
     .catch((e: Error & { killed?: boolean }) => { throw e.killed ? new Error(TOOK_TOO_LONG) : e; });
   return JSON.parse(stdout) as { plan: { upToDate?: boolean; only?: string; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };

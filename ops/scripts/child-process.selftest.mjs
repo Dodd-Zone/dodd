@@ -120,6 +120,15 @@ try {
   check('and nothing that nobody names', !inUpdater.has('STRAY_API_TOKEN') && !inUpdater.has('DODD_MCP_BRIDGE_TOKEN'));
   check('the dashboard starts the updater with that environment', /const env = restartEnv\(/.test(fs.readFileSync(path.join(ROOT, 'apps/control-plane/app/api/install/update/route.ts'), 'utf8')));
 
+  check('so does the look at an update, which fetches the packs', /"--check"[^\n]*env: restartEnv\(/.test(fs.readFileSync(path.join(ROOT, 'apps/control-plane/app/api/install/update/route.ts'), 'utf8')));
+
+  write('watch/ws/dodd.config.yaml', 'moduleRoots:\n  - ../pack/modules\n');
+  write('watch/pack/modules/upstream-watch/dodd.module.yaml', 'name: upstream-watch\nrequires:\n  secrets: [BETA_KEY]\n');
+  write('watch/pack/dist/upstream-watch.mjs', `${names}\n`);
+  const watch = spawnSync(process.execPath, [path.join(ROOT, 'ops/scripts/upstream-watch.mjs')], { env: wholeEnv({ ...process.env, DODD_HOME: path.join(tmp, 'watch/ws') }), encoding: 'utf8' });
+  const inWatch = upper(JSON.parse(watch.stdout || '[]'));
+  check("a pack's program behind upstream-watch gets what its module declares", inWatch.has('BETA_KEY') && !inWatch.has('STRAY_API_TOKEN'), watch.stderr);
+
   // ---- the supervisor's three programs ----
   write('ws/dodd.config.yaml', `moduleRoots:\n${roots.map((r) => `  - ${JSON.stringify(r.replace(/\\/g, '/'))}\n`).join('')}`);
   const roleProbe = write('role.cjs', `require('fs').writeFileSync(process.argv[2], JSON.stringify([Object.keys(process.env), process.env.${WITHHELD} || '']));\nsetInterval(() => {}, 1000); process.on('disconnect', () => process.exit(0));\n`);
@@ -148,10 +157,20 @@ try {
   check("the role's log names it, without a value", /not handed to scheduler.*STRAY_API_TOKEN/.test(log) && !log.includes('made-up'), log.slice(0, 400));
   check('packToolNeeds and installedNeeds agree with that', packToolNeeds(ws, ROOT).names.join() === 'DELTA_TOKEN' && !installedNeeds(ws, ROOT).names.includes('STRAY_API_TOKEN') && !installedNeeds(ws, ROOT).why.length);
 
+  // ---- the staging dashboard, with a stand-in for Next in a made-up core ----
+  write('org/dodd-core/package.json', '{}');
+  write('core/apps/control-plane/node_modules/next/dist/bin/next', `require('fs').writeFileSync(${JSON.stringify(path.join(tmp, 'staging.json'))}, JSON.stringify([Object.keys(process.env), process.env.${WITHHELD} || '']));\n`);
+  nodeExecFileSync('git', ['init', '-q', path.join(tmp, 'core')]);
+  write('ws/.dodd/staging.json', '{}');
+  const staged = spawnSync(process.execPath, [path.join(ROOT, 'ops/scripts/staging.mjs'), 'start', '--org', path.join(tmp, 'org'), '--copy', ws, '--core', path.join(tmp, 'core'), '--port', '41997'], { env: wholeEnv(), encoding: 'utf8' });
+  const [stagingNames, stagingWithheld] = fs.existsSync(path.join(tmp, 'staging.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'staging.json'), 'utf8')) : [[], ''];
+  check('staging: what the modules need, no made-up secret', upper(stagingNames).has('ALPHA_LOGIN_SECRET') && !upper(stagingNames).has('STRAY_API_TOKEN'), staged.stderr);
+  check("staging: its window and its jobs' logs can say what was kept back", stagingWithheld === 'STRAY_API_TOKEN' && /not handed to the staging dashboard.*STRAY_API_TOKEN/.test(staged.stdout), `${stagingWithheld} / ${staged.stdout}${staged.stderr}`);
+
   // ---- every place uses the shared file ----
   // Not in the list: a person's or Actions' own tools, which an installed Dodd does not start by itself, and special cases.
   // council-queue-reporter is one that a job can run: the job got its environment from the shared file, and it hands on that one.
-  const TOOLS = /^(?:apps\/control-plane\/(?:gates\/|scripts\/typecheck\.mjs$)|ops\/(?:trials|parity)\/|ops\/scripts\/fixtures\/|ops\/scripts\/(?:build-artifact|build-pack-artifact|changelog-check|ci-local|ci-select|core-only-smoke|council-[a-z-]+|entry-smoke|evidence|hostile-harness|install-flow|project-isolation\.acceptance|publish-release|release|relocated-build-smoke|review-tier|run-scripts|train|update-acceptance)\.mjs$|ops\/scripts\/lib\/(?:ci-commands|council|council-pass|council-scan|dashboard-harness|entry-smoke-specs|parallel-runner|path-map|pr-objects|release-fetch|release-flow|releases)\.mjs$|packages\/activation\/src\/testkit\.mjs$)/;
+  const TOOLS = /^(?:apps\/control-plane\/(?:gates\/|scripts\/typecheck\.mjs$)|ops\/(?:trials|parity)\/|ops\/scripts\/fixtures\/|ops\/scripts\/(?:build-artifact|build-pack-artifact|changelog-check|ci-local|ci-select|core-only-smoke|council-[a-z-]+|entry-smoke|evidence|hostile-harness|install-flow|project-isolation\.acceptance|publish-release|release|relocated-build-smoke|review-tier|run-scripts|train|update-acceptance)\.mjs$|ops\/scripts\/lib\/(?:ci-commands|council|council-pass|council-scan|dashboard-harness|entry-smoke-specs|parallel-runner|path-map|pr-objects|release-flow)\.mjs$|packages\/activation\/src\/testkit\.mjs$)/;
   const SPECIAL = {
     'packages/core-lib/src/child-process.mjs': 'the shared file',
     'plugins/dodd/hooks/git-guard-lib.mjs': "a hook: it runs in the person's own agent session",

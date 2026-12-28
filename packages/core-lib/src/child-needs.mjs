@@ -110,6 +110,8 @@ function upwards(folder) {
 const GH = /^(?:GH|GITHUB)_(?:ENTERPRISE_)?(?:TOKEN|PAT)$|^GITHUB_PERSONAL_ACCESS_TOKEN$/;
 const GIT = /^(?:GIT|GCM|SSH)_/;
 const AWS = /^AWS_/;
+/** The names with which a program signs in to Microsoft's cloud. */
+const AZURE = /^AZURE_(?:CLIENT|TENANT|FEDERATED|USERNAME$|PASSWORD$)/;
 
 const COMMANDS = /^(?:command|args|apiKeyHelper|awsAuthRefresh|awsCredentialExport|gcpAuthRefresh|otelHeadersHelper|headersHelper)$/;
 /** The command lines in a JSON configuration: they name scripts and programs that read the environment themselves. */
@@ -133,21 +135,48 @@ function json(look, file, cwd) {
   return value;
 }
 
+/** The folders of the settings that a company sets for everybody on this computer. */
+const managedFolders = (E) => (WINDOWS ? [path.join(E.PROGRAMFILES ?? "C:\\Program Files", "ClaudeCode"), path.join(E.PROGRAMDATA ?? "C:\\ProgramData", "ClaudeCode")]
+  : ["/etc/claude-code", "/Library/Application Support/ClaudeCode"]);
+/** The files in them: the settings, their parts in managed-settings.d, and the MCP servers. */
+function managedFiles(look) {
+  return look.managed.flatMap((dir) => {
+    let parts = [];
+    try { parts = fs.readdirSync(path.join(dir, "managed-settings.d")).filter((f) => f.endsWith(".json")); } catch { /* no parts */ }
+    return ["managed-settings.json", "managed-mcp.json", ...parts.map((f) => path.join("managed-settings.d", f))].map((f) => path.join(dir, f));
+  });
+}
+
 /** Claude Code: its settings and the MCP servers and hooks it starts, those of installed plugins included. */
 function claudeSettings(look, E, cwd) {
   const home = homeOf(E);
   const dir = E.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
-  const managed = WINDOWS ? [path.join(E.PROGRAMFILES ?? "C:\\Program Files", "ClaudeCode"), path.join(E.PROGRAMDATA ?? "C:\\ProgramData", "ClaudeCode")]
-    : ["/etc/claude-code", "/Library/Application Support/ClaudeCode"];
   for (const file of [
     ...["settings.json", "settings.local.json", ".claude.json"].map((f) => path.join(dir, f)), path.join(home, ".claude.json"),
-    ...managed.flatMap((d) => [path.join(d, "managed-settings.json"), path.join(d, "managed-mcp.json")]),
+    ...managedFiles(look),
     ...upwards(cwd).flatMap((d) => [".mcp.json", ".claude/settings.json", ".claude/settings.local.json"].map((f) => path.join(d, f))),
   ]) json(look, file, cwd);
   const installed = json(look, path.join(dir, "plugins", "installed_plugins.json"), cwd)?.plugins ?? {};
   for (const plugin of Object.values(installed).flat().map((p) => p?.installPath).filter((p) => typeof p === "string")) {
     for (const f of [".mcp.json", ".claude-plugin/plugin.json", "hooks/hooks.json"]) json(look, path.join(plugin, f), plugin);
   }
+}
+
+/** The skills, agents and commands of Claude Code and Codex, by name. A prompt only names one, and the program loads its files itself. */
+function partsFor(look, E, cwds) {
+  const home = homeOf(E);
+  const claude = E.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
+  let plugins = {};
+  try { plugins = JSON.parse(look.read(path.join(claude, "plugins", "installed_plugins.json")) ?? "{}")?.plugins ?? {}; } catch { /* claudeSettings says it */ }
+  const parts = new Map();
+  for (const dir of new Set([claude, E.CODEX_HOME || path.join(home, ".codex"), path.join(home, ".agents"), ...cwds.flatMap(upwards).flatMap((d) => [".claude", ".codex", ".agents"].map((f) => path.join(d, f))),
+    ...Object.values(plugins).flat().map((p) => p?.installPath).filter((p) => typeof p === "string")])) {
+    for (const file of ["skills", "agents", "commands"].flatMap((kind) => inside(path.join(dir, kind), look))) {
+      const name = path.basename(file).replace(/\.md$/i, "");
+      parts.set(name, [...(parts.get(name) ?? []), file]);
+    }
+  }
+  return parts;
 }
 
 function codexSettings(look, E, cwd) {
@@ -249,6 +278,7 @@ export const TOOLS = {
   codex: { names: [/^(?:OPENAI|AZURE_OPENAI|CODEX|OTEL)_/], settings: codexSettings },
   agy: { names: [/^(?:GEMINI|GOOGLE|ANTIGRAVITY|AGY|OTEL)_/], settings: agySettings },
   aws: { names: [AWS] },
+  azure: { names: [AZURE] },
   wrangler: { names: [/^(?:CLOUDFLARE|CF|WRANGLER)_/] },
 };
 Object.assign(TOOLS, { npx: TOOLS.npm, pnpm: TOOLS.npm, pnpx: TOOLS.npm, yarn: TOOLS.npm, corepack: TOOLS.npm, gemini: TOOLS.agy, ssh: TOOLS.git, "git-remote-https": TOOLS.git });
@@ -259,14 +289,16 @@ const NO_TEXT = /\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|db|sqlite3?|woff2?|t
 /** A big file of these is data; another one could be a program. */
 const DATA = /\.(?:jsonl?|ndjson|csv|tsv|txt|md|xml|html?|svg|css|sql|parquet|bin|dat)$/i;
 const NOT_LOADED = /^(?:readme|changelog|license)\b/i;
+/** Lists the keys of a whole pack for a person: beside the modules it says nothing about one of them. */
+const FOR_PEOPLE = /^(?:readme|changelog|license)\b|^\.env\b.*\.(?:example|sample|template)$/i;
 const MAX_FILES = 5000;
 const MAX_BYTES = 8 * 1024 * 1024;
 /** This file and its neighbour write down every program and are no reason to need one. */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OWN = new Set(["child-needs.mjs", "child-process.mjs"].map((f) => real(path.join(HERE, f))));
 
-/** Looks for the names of `wanted`; `cwds`: the folders a program is started in. */
-function search(wanted, env, cwds) {
+/** Looks for the names of `wanted`; `cwds`: the folders a program is started in; `repositories`: further folders that git works in. */
+function search(wanted, env, cwds, repositories = [], managed) {
   const E = upper(env);
   const names = [...new Set(wanted.map((n) => n.toUpperCase()))].filter((n) => !reserved(n));
   const found = new Set();
@@ -275,9 +307,12 @@ function search(wanted, env, cwds) {
   const [anywhere, used] = names.length ? [mention(names), usage(names)] : [];
   const tools = new Set();
   const scripts = new Set(OWN);
+  let parts = null;
+  const partFiles = new Set();
   const collect = (text, pattern) => { if (!done()) for (const m of text.matchAll(pattern)) found.add(m[1].toUpperCase()); };
   const look = {
     done,
+    managed: managed ?? managedFolders(E),
     unsure: (reason) => why.add(reason),
     read(file, textOnly) {
       if (!names.length) return null;
@@ -294,8 +329,12 @@ function search(wanted, env, cwds) {
       tools.add(tool).add(name);
       for (const n of names) if (tool.names.some((own) => own.test(n))) found.add(n);
       if (tool.settings && !done()) for (const cwd of cwds) tool.settings(look, E, cwd);
-      // Claude Code on Amazon Bedrock signs in with the names of AWS.
-      if (tool === TOOLS.claude && names.some((n) => AWS.test(n)) && (E.CLAUDE_CODE_USE_BEDROCK || bedrockIn(look, E, cwds))) look.tool("aws");
+      // Dodd's own scripts call `git -C <core or pack>`, and a login can stand in that repository's settings alone.
+      if (tool === TOOLS.git) for (const dir of new Set(repositories.map(real))) if (!done()) gitSettings(look, E, dir);
+      // Claude Code on Amazon Bedrock signs in with the names of AWS, on Microsoft Foundry with those of Azure.
+      if (tool === TOOLS.claude) for (const [cloud, own, on] of [["aws", AWS, "CLAUDE_CODE_USE_BEDROCK"], ["azure", AZURE, "CLAUDE_CODE_USE_FOUNDRY"]]) {
+        if (names.some((n) => own.test(n)) && (E[on] || turnedOn(look, E, cwds, on))) look.tool(cloud);
+      }
     },
     /** Command lines: the programs and the scripts in them. */
     commands(text, folders, home = homeOf(E), also = () => {}) {
@@ -323,14 +362,27 @@ function search(wanted, env, cwds) {
       look.mentions(text);
       if (!NOT_LOADED.test(path.basename(file))) look.calls(text);
       also?.(text);
+      if (path.basename(file) === "prompt.md" || partFiles.has(file)) look.parts(text);
       if (!done() && SCRIPT.test(file)) {
         for (const [, ref] of text.matchAll(/["'`](\.{1,2}[\\/][^"'`\s]+)["'`]/g)) {
           for (const end of ["", ".mjs", ".js", ".ts", ".cjs", "/index.js", "/index.mjs", "/index.ts"]) look.script(path.resolve(path.dirname(file), ref + end));
         }
       }
     },
+    /** The skills, agents and commands that a prompt names, and those that these name. */
+    parts(text) {
+      if (done()) return;
+      parts ??= partsFor(look, E, cwds);
+      if (!parts.size) return;
+      for (const [name] of text.matchAll(new RegExp(`(?<![\\w-])(?:${oneOf([...parts.keys()].sort((a, b) => b.length - a.length))})(?![\\w-])`, "g"))) {
+        const files = parts.get(name) ?? [];
+        parts.delete(name);
+        for (const file of files) for (const f of [file, path.join(file, "SKILL.md")]) partFiles.add(real(f));
+        look.tree(files);
+      }
+    },
     /** Everything below the folders, links included, up to the limit. */
-    tree(entries, { skip = new Set(), also } = {}) {
+    tree(entries, { skip = new Set(), also, own } = {}) {
       let left = MAX_FILES;
       const todo = entries.map(real).reverse();
       const seen = new Set();
@@ -345,6 +397,7 @@ function search(wanted, env, cwds) {
             for (const d of fs.readdirSync(at, { withFileTypes: true })) if (!SKIPPED_FOLDERS.has(d.name)) todo.push(d.isSymbolicLink() ? real(path.join(at, d.name)) : path.join(at, d.name));
           } catch (e) { why.add(`${at} can't be read (${e.code ?? "error"})`); }
         } else if (st.isFile() && !NO_TEXT.test(at)) {
+          if (own && FOR_PEOPLE.test(path.basename(at)) && !at.startsWith(own + path.sep)) continue;
           if (left-- <= 0) { why.add(`${entries[0]} holds more than ${MAX_FILES} files`); return; }
           if (st.size > MAX_BYTES) { if (!DATA.test(at)) why.add(`${at} is too big to look through`); continue; }
           if (scripts.has(at) && !also) continue;
@@ -367,16 +420,16 @@ function search(wanted, env, cwds) {
   return look;
 }
 
-/** Whether Claude Code's settings turn Amazon Bedrock on. */
-function bedrockIn(look, E, cwds) {
+/** Whether Claude Code's settings turn a cloud on, the company's settings included. */
+function turnedOn(look, E, cwds, name) {
   const home = homeOf(E);
   const files = [E.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), ...cwds.flatMap(upwards).map((d) => path.join(d, ".claude"))].flatMap((d) => [path.join(d, "settings.json"), path.join(d, "settings.local.json")]);
-  return files.some((file) => /["']CLAUDE_CODE_USE_BEDROCK["']/.test(look.read(file) ?? ""));
+  return [...files, ...managedFiles(look)].some((file) => new RegExp(`["']${name}["']`).test(look.read(file) ?? ""));
 }
 
 /** What programs need out of `wanted`. */
-export function programNeeds(programs, wanted, { env = process.env, cwd = process.cwd() } = {}) {
-  const look = search(wanted, env, [String(cwd)]);
+export function programNeeds(programs, wanted, { env = process.env, cwd = process.cwd(), managed } = {}) {
+  const look = search(wanted, env, [String(cwd)], [], managed);
   for (const program of programs) look.tool(program);
   return look.answer();
 }
@@ -395,7 +448,8 @@ function inside(dir, look) {
 
 /** The folder of the pack around a module root, or `alone` for modules outside a pack. Never a workspace or the core. */
 function packAround(root, alone = path.resolve(root)) {
-  let dir = path.resolve(root);
+  // From where it really is, as pack-gate.mjs does: a module root can be a link into a pack.
+  let dir = real(root);
   for (let i = 0; i < 4; i++) {
     if (fs.existsSync(path.join(dir, "dodd.config.yaml")) || fs.existsSync(path.join(dir, "ops", "scripts", "dodd.mjs"))) break;
     // A package.json further up is a neighbour's, not the pack's.
@@ -403,6 +457,13 @@ function packAround(root, alone = path.resolve(root)) {
     dir = path.dirname(dir);
   }
   return alone;
+}
+
+/** The dodd.pack.yaml that pack-gate.mjs ties to a module root: the nearest within four levels, also in a workspace that is a pack itself. */
+function packFileOf(root) {
+  let dir = real(root);
+  for (let i = 0; i < 4; i++, dir = path.dirname(dir)) if (fs.existsSync(path.join(dir, "dodd.pack.yaml"))) return path.join(dir, "dodd.pack.yaml");
+  return null;
 }
 
 /** What a module and its jobs declare, and the scripts its jobs start, wherever they lie. */
@@ -414,7 +475,8 @@ function jobsIn(look, dir, coreRoot, reader) {
   for (const job of inside(dir, look)) {
     const text = look.declaration(path.join(job, "config.yaml"), reader);
     if (text === null) continue;
-    const cwd = /\bcwd["']?\s*:\s*["']?([^"',}\s]+)/.exec(text)?.[1] ?? "";
+    const [, double, single, plain] = /\bcwd["']?\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"',}\n#]+))/.exec(text) ?? [];
+    const cwd = (double ?? single ?? plain ?? "").trim();
     for (const file of filesNamedIn(text, [job, coreRoot].filter(Boolean).flatMap((base) => [base, path.join(base, cwd)]), "")) if (!NO_TEXT.test(file)) look.script(file);
   }
 }
@@ -423,10 +485,10 @@ function jobsIn(look, dir, coreRoot, reader) {
  * What one module needs: what it declares, what its own files use and what the files its pack shares use. Another
  * module's folder counts only when this one reaches into it.
  * `names`: further names to look for; `files` and `texts`: further places, such as a job's script and settings;
- * `cwds`: where its programs run; `unsure`: reasons the caller already has.
+ * `cwds`: where its programs run; `repositories`: where its git can work besides; `unsure`: reasons the caller already has.
  */
-export function moduleNeeds(moduleDir, { env = process.env, names = [], files = [], texts = [], cwds = [moduleDir], unsure = [] } = {}) {
-  const look = search([...secretsOf(env), ...names], env, cwds);
+export function moduleNeeds(moduleDir, { env = process.env, names = [], files = [], texts = [], cwds = [moduleDir], repositories = [], unsure = [] } = {}) {
+  const look = search([...secretsOf(env), ...names], env, cwds, repositories);
   if (look.done()) return look.answer();
   for (const reason of unsure) look.unsure(reason);
   const dir = path.resolve(moduleDir);
@@ -441,10 +503,14 @@ export function moduleNeeds(moduleDir, { env = process.env, names = [], files = 
     }
   };
   declaredBy(look, dir, null, yamlReader());
-  for (const text of texts) look.source(text, "settings", also);
+  for (const text of texts) {
+    look.source(text, "settings", also);
+    // Its settings can name a script that lies elsewhere: { "script": "/home/me/scripts/fetch.mjs" }.
+    for (const file of filesNamedIn(text, [dir, ...cwds], homeOf(upper(env)))) if (SCRIPT.test(file)) look.script(file);
+  }
   for (const file of files) look.script(file);
   // Where a linked module lies in no pack, its neighbours there are strangers.
-  look.tree([dir, packAround(roots[0]), ...roots.slice(1).map((root) => packAround(root, at))], { skip: siblings, also });
+  look.tree([dir, packAround(roots[0]), ...roots.slice(1).map((root) => packAround(root, at))], { skip: siblings, also, own: at });
   for (const folder of reached) look.tree([folder]);
   return look.answer();
 }
@@ -454,13 +520,16 @@ export function moduleNeeds(moduleDir, { env = process.env, names = [], files = 
  * both. A pack that is switched off counts too, because it can be switched on without a new start.
  */
 export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) {
-  const look = search(secretsOf(env), env, [workspace]);
-  if (look.done()) return look.answer();
+  const wanted = secretsOf(env);
+  if (!wanted.some((name) => !reserved(name))) return { names: [], open: [], why: [] };
   const reader = yamlReader();
-  // First what is declared or set, without a limit: requires.secrets, jobs.<job>.secrets, the headers of providers.http.
   const { roots, unsure } = moduleSources(workspace, coreRoot, { reader });
+  // A job runs in the core's folder or in its own, and the updater and the release check call git in the core and in each pack.
+  const look = search(wanted, env, [workspace, ...(coreRoot ? [coreRoot] : [])], roots.flatMap((root) => [root, ...inside(root).filter(isModule).map((dir) => path.dirname(real(dir)))]));
+  // First what is declared or set, without a limit: requires.secrets, jobs.<job>.secrets, the headers of providers.http.
   for (const reason of unsure) look.unsure(reason);
-  look.declaration(path.join(workspace, "dodd.config.yaml"), unsure.length ? null : reader);
+  const settings = look.declaration(path.join(workspace, "dodd.config.yaml"), unsure.length ? null : reader);
+  for (const file of filesNamedIn(settings ?? "", [workspace], homeOf(upper(env)))) if (SCRIPT.test(file)) look.script(file);
   look.declaration(path.join(workspace, ".dodd", "machine.yaml"), reader);
   const legacy = coreRoot && path.join(coreRoot, "services", "jobs", "definitions");
   if (legacy) jobsIn(look, legacy, coreRoot, reader);
@@ -473,7 +542,7 @@ export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) 
     }
     packs.add(real(packAround(root)));
   }
-  for (const pack of packs) look.declaration(path.join(pack, "dodd.pack.yaml"), reader);
+  for (const file of new Set([...packs, ...roots].map(packFileOf))) if (file) look.declaration(file, reader);
   // An agent's job needs the names of its program and of its configuration as well.
   for (const program of ["claude", "codex", "agy", "git", "gh", "npm"]) look.tool(program);
   // Then the files, each pack up to its own limit.
@@ -487,10 +556,9 @@ export function packToolNeeds(workspace, coreRoot, { env = process.env } = {}) {
   if (look.done()) return look.answer();
   const { roots, unsure } = moduleSources(workspace, coreRoot);
   for (const reason of unsure) look.unsure(reason);
-  const packs = roots.flatMap((root) => [root, ...inside(root, look).filter(isModule).map((dir) => path.dirname(real(dir)))]).map((root) => real(packAround(root)));
-  for (const pack of new Set(packs)) {
-    const file = path.join(pack, "dodd.pack.yaml");
-    if (/\btype["']?\s*:\s*["']?tool\b/.test(look.read(file) ?? "")) look.declaration(file, yamlReader());
+  const files = roots.flatMap((root) => [root, ...inside(root, look).filter(isModule).map((dir) => path.dirname(real(dir)))]).map(packFileOf);
+  for (const file of new Set(files)) {
+    if (file && /\btype["']?\s*:\s*["']?tool\b/.test(look.read(file) ?? "")) look.declaration(file, yamlReader());
   }
   return look.answer();
 }

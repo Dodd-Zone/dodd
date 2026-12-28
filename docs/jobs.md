@@ -120,8 +120,9 @@ These secrets come through:
 
 - **What the module declares** in `requires.secrets` of its `dodd.module.yaml`.
 - **What the module's files name.** A name in a script, a prompt or the job's settings counts as declared, so an older module works unchanged. So do the files that a pack
-  shares between its modules, and a script outside the module that the job starts or loads. Another module's folder counts only when this one uses it.
-- **What the job's program needs.** A Claude job gets `ANTHROPIC_*` and `CLAUDE_*`, a Codex job `OPENAI_*` and `CODEX_*`, and both what their own settings name, such as
+  shares between its modules, and a script outside the module that the job starts or loads, or that the module's settings name. Another module's folder counts only when this one uses it.
+  A skill, agent or command that a prompt names brings the names in its own files. A README, a changelog and an `.env.example` of the pack don't count: they list the keys of all its modules.
+- **What the job's program needs.** A Claude job gets `ANTHROPIC_*` and `CLAUDE_*` (with Amazon Bedrock or Microsoft Foundry on, that cloud's sign-in too), a Codex job `OPENAI_*` and `CODEX_*`, and both what their own settings name, such as
   `${SERVER_TOKEN}` in `.mcp.json`. A script gets the same for each program it calls (`claude`, `codex`, `npm`, `git`, `gh`), and for the usual packages of Anthropic, OpenAI,
   Google, AWS and Cloudflare, which read their key themselves.
 - **What you list** under `jobs.<job>.secrets` in `dodd.config.yaml`: for the rare script that reads a name which stands nowhere in its module.

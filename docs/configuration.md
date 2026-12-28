@@ -172,7 +172,7 @@ A program that Dodd starts gets the environment without the secrets that are not
 | A job | [Its own](jobs.md#what-a-job-gets-from-the-environment) |
 | A pack's service or dashboard extension | What its module names |
 | git, gh, pnpm | Their sign-in, and what their settings name: `.gitconfig` with its included files, the repository's own settings, hooks, `.npmrc` |
-| File manager, PowerShell, `ps` and the like | None |
+| What opens the browser, PowerShell, `ps` and the like | None |
 
 - Dodd looks for these names in the module folders that it loads, links included, and in each program's own settings files.
 - **When Dodd can't know, it hands the names on.** If one of these places can't be read or understood, or a pack holds more than 5000 files, the other names go

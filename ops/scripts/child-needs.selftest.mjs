@@ -33,6 +33,28 @@ fs.mkdirSync(at('home'));
 fs.mkdirSync(at('work'));
 
 try {
+  // ---- Claude Code in a company's cloud, switched on in the settings for the whole computer ----
+  const cloud = (name) => JSON.stringify({ env: { [name]: '1' } });
+  for (const [where, file] of [['managed-settings.json', 'managed-settings.json'], ['a part of them', 'managed-settings.d/10-cloud.json']]) {
+    for (const [on, name] of [['CLAUDE_CODE_USE_BEDROCK', 'AWS_SECRET_ACCESS_KEY'], ['CLAUDE_CODE_USE_FOUNDRY', 'AZURE_CLIENT_SECRET']]) {
+      const dir = path.dirname(write(`managed-${name}-${file.length}/x`, ''));
+      const ask = () => said(programNeeds(['claude'], [name, 'FX_STRAY_TOKEN'], { env: env(name, 'FX_STRAY_TOKEN'), cwd: at('work'), managed: [dir] }));
+      const before = ask();
+      write(path.relative(tmp, path.join(dir, file)), cloud(on));
+      check(`${on} in ${where}: Claude Code gets ${name}, and only then`, before === '' && ask() === name, `${before} / ${ask()}`);
+    }
+  }
+
+  // ---- a script outside the module that only its settings name ----
+  module('viasettings/modules', 'runner');
+  write('viasettings/modules/runner/jobs/one/run.cjs', 'require(JSON.parse(process.env.DODD_MODULE_CONFIG).script);\n');
+  const elsewhere = write('elsewhere/fetch.cjs', 'process.env.FX_ELSEWHERE_TOKEN;\n');
+  write('viasettings/dodd.config.yaml', `moduleRoots: [modules]\nmodules:\n  runner:\n    config: { script: "${slash(elsewhere)}" }\n`);
+  const wants = env('FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN');
+  const runner = said(moduleNeeds(at('viasettings/modules/runner'), { env: wants, texts: [JSON.stringify({ script: elsewhere })] }));
+  check('a script that the settings of a module name: the job gets its name', runner === 'FX_ELSEWHERE_TOKEN', runner);
+  check('and so does the scheduler', said(installed('viasettings', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')) === 'FX_ELSEWHERE_TOKEN', said(installed('viasettings', 'FX_ELSEWHERE_TOKEN', 'FX_STRAY_TOKEN')));
+
   // ---- the module folders are the ones that discovery loads ----
   const { parse } = createRequire(new URL('../../packages/core-lib/src/module-roots.mjs', import.meta.url))('yaml');
   const FORMS = {
@@ -98,6 +120,63 @@ try {
   link(at('dev/alone'), 'links/modules/alone', 'junction');
   const alone = env('FX_ALONE_TOKEN', 'FX_SHOP_TOKEN');
   check('a linked module that lies in no pack: its neighbours there do not count', [installed('links', 'FX_ALONE_TOKEN', 'FX_SHOP_TOKEN'), moduleNeeds(at('links/modules/alone'), { env: alone })].every((n) => said(n) === 'FX_ALONE_TOKEN'));
+
+  write('self/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  write('self/dodd.pack.yaml', 'schema: dodd.pack/1\nid: self\nrequires: { secrets: [FX_SELF_TOKEN] }\ncontributions:\n  - { id: t, type: tool, entry: t.json }\n');
+  module('self/modules', 'one');
+  found = [installed('self', 'FX_SELF_TOKEN', 'STRAY_API_TOKEN'), packToolNeeds(at('self'), null, { env: env('FX_SELF_TOKEN', 'STRAY_API_TOKEN') })].map(said).join(' | ');
+  check('a workspace that is a pack itself: its tool loads, so what it declares arrives', found === 'FX_SELF_TOKEN | FX_SELF_TOKEN', found);
+
+  // ---- a pack's own list of keys is for people ----
+  write('listing/pack/dodd.pack.yaml', 'id: listing\n');
+  module('listing/pack/modules', 'one');
+  write('listing/pack/README.md', '| FX_NEIGHBOUR_TOKEN | for the other module |\n');
+  write('listing/pack/.env.example', 'FX_NEIGHBOUR_TOKEN=\n');
+  found = said(moduleNeeds(at('listing/pack/modules/one'), { env: env('FX_NEIGHBOUR_TOKEN') }));
+  check("a readme or .env.example of the pack hands no module its neighbour's key", found === '', found);
+  write('listing/pack/modules/one/README.md', 'Set FX_NEIGHBOUR_TOKEN.\n');
+  check("the module's own readme still counts", said(moduleNeeds(at('listing/pack/modules/one'), { env: env('FX_NEIGHBOUR_TOKEN') })) === 'FX_NEIGHBOUR_TOKEN');
+
+  // ---- skills and agents: a prompt names one, and the program loads its file itself ----
+  write('parts/dodd.config.yaml', 'moduleRoots: [modules]\n');
+  module('parts/modules', 'asks');
+  write('parts/modules/asks/jobs/one/prompt.md', 'Use the skill sell-report, then ask the agent seller.\n');
+  write('parts/.claude/skills/sell-report/SKILL.md', 'Run `gh issue list`, then report-parts.\n');
+  write('parts/.claude/skills/sell-report/run.sh', 'curl -u "x:$FX_SKILL_TOKEN" https://x.example\n');
+  write('parts/.claude/skills/report-parts/SKILL.md', 'Needs $FX_SECOND_TOKEN.\n');
+  write('parts/.claude/skills/other/SKILL.md', 'Needs $STRAY_API_TOKEN.\n');
+  write('parts/.claude/agents/seller.md', 'headers: { Authorization: "Bearer ${FX_AGENT_TOKEN}" }\n');
+  const asked2 = ['FX_SKILL_TOKEN', 'FX_SECOND_TOKEN', 'FX_AGENT_TOKEN', 'GH_TOKEN', 'STRAY_API_TOKEN'];
+  found = said(moduleNeeds(at('parts/modules/asks'), { env: env(...asked2), cwds: [at('parts')] }));
+  check('a skill and an agent that a prompt names, and what they name', found === 'FX_AGENT_TOKEN,FX_SECOND_TOKEN,FX_SKILL_TOKEN,GH_TOKEN', found);
+  check('and for the scheduler', said(installed('parts', ...asked2)) === 'FX_AGENT_TOKEN,FX_SECOND_TOKEN,FX_SKILL_TOKEN,GH_TOKEN', said(installed('parts', ...asked2)));
+
+  // ---- where a job and Dodd itself must find the same ----
+  write('same/pack/dodd.pack.yaml', 'id: fx\nrequires: { secrets: [FX_PACK_TOKEN] }\n');
+  write('same/pack/lib/shared.mjs', 'process.env.FX_SHARED_TOKEN;\n');
+  module('same/pack/modules', 'one');
+  if (links) {
+    write('same/ws/dodd.config.yaml', 'moduleRoots: [mods]\n');
+    link(at('same/pack/modules'), 'same/ws/mods', WINDOWS ? 'junction' : 'dir');
+    found = said(installed('same/ws', 'FX_PACK_TOKEN', 'FX_SHARED_TOKEN', 'STRAY_API_TOKEN'));
+    check('a module root that is a link into a pack: what the pack declares and shares', found === 'FX_PACK_TOKEN,FX_SHARED_TOKEN', found);
+  }
+  for (const [dir, token] of [['same/core', 'FX_CORE_TOKEN'], ['same/pack', 'FX_PACKGIT_TOKEN']]) {
+    fs.mkdirSync(at(dir), { recursive: true });
+    spawnSync('git', ['init', '-q'], { cwd: at(dir) });
+    spawnSync('git', ['config', 'credential.helper', `!f() { echo "password=$${token}"; }; f`], { cwd: at(dir) });
+  }
+  write('same/ws2/dodd.config.yaml', 'moduleRoots: [../pack/modules]\n');
+  const logins = env('FX_CORE_TOKEN', 'FX_PACKGIT_TOKEN', 'STRAY_API_TOKEN');
+  found = said(installedNeeds(at('same/ws2'), at('same/core'), { env: logins }));
+  check("a login that only the core's or a pack's own git settings name: the update and the release check fetch there", found === 'FX_CORE_TOKEN,FX_PACKGIT_TOKEN', found);
+  write('same/pack/modules/one/jobs/look/run.mjs', 'spawnSync("git", ["-C", somewhere, "fetch"]);\n');
+  found = said(moduleNeeds(at('same/pack/modules/one'), { env: logins, cwds: [at('same/ws2')], repositories: [at('same/core'), at('same/pack/modules')] }));
+  check('and a job that calls git', found === 'FX_CORE_TOKEN,FX_PACKGIT_TOKEN', found);
+  write('same/core/my tools/run.py', 'os.environ["FX_SPACE_TOKEN"]\n');
+  write('same/pack/modules/one/jobs/space/config.yaml', 'name: space\nexec:\n  command: python3\n  args: [run.py]\n  cwd: "my tools"\n');
+  found = said(installedNeeds(at('same/ws2'), at('same/core'), { env: env('FX_SPACE_TOKEN', 'STRAY_API_TOKEN') }));
+  check('a script in a folder with a space in its name', found === 'FX_SPACE_TOKEN', found);
 
   // ---- declared and configured names first, then the files up to a limit ----
   write('many/dodd.config.yaml', 'moduleRoots: [../big/modules, ../small/modules]\njobs:\n  one: { secrets: [FX_LISTED_TOKEN] }\n');

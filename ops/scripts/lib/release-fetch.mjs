@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { CORE_REPO, MANIFEST_FILE, artifactFileName, readTar, sha256File, validateManifest } from './release-artifact.mjs';
 import { pruneTombstones, releaseLock, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 

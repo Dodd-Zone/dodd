@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
 import { gitStatusFailure } from './git-status.mjs';
 import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
