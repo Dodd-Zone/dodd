@@ -74,6 +74,8 @@ const STEPS = [
   { name: 'relocated-build-smoke', entry: `${OPS}/relocated-build-smoke.mjs`, also: [`${APP}/next.config.mjs`, `${APP}/runtime-import-meta.mjs`] },
 ];
 const ALSO = {
+  // It builds AGENTS.md from the real texts of this checkout, whose names only the scripts behind it know.
+  'agy-sync.selftest.mjs': () => ['CLAUDE.core.md', 'Codex.core.md'],
   // It serves the built dashboard and asks its pack pages.
   'scripts/pack-routes.selftest.mjs': (files) => files.filter((f) => f.startsWith(`${APP}/app/packs/`) || f.startsWith(`${APP}/app/api/packs/`)),
 };

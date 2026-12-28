@@ -92,6 +92,7 @@ check('a text that no test reads: no test', chooses('docs/shipping.md', 'package
 const texts = ['.env.example', 'CLAUDE.core.md', 'Codex.core.md', 'docs/assets/src/render.mjs', 'docs/assets/src/fonts/x.woff2', 'docs/licences.md'];
 const forTexts = affectedTests({ graph, tests, changed: texts, nearest: true });
 check('the texts of the core and the files in docs/ start only the tests near them', forTexts.everything === null && forTexts.run.length < tests.length / 4 && !forTexts.run.some((n) => n.startsWith('e2e/')), forTexts.everything ?? forTexts.run);
+check('each instruction text alone starts the self-test that builds AGENTS.md from it', ['CLAUDE.core.md', 'Codex.core.md'].every((f) => affectedTests({ graph, tests, changed: [f], nearest: true }).why['agy-sync.selftest.mjs']));
 check('they hide nothing: code beside them brings its tests', chooses(...texts, 'packages/ui/src/button/Button.tsx').why['e2e/20-ui-actions.spec.mjs'] !== undefined && chooses(...texts, 'pnpm-lock.yaml').skip.length === 0);
 check('only docs/ of the root and the one example count as text', ['apps/control-plane/docs/x.mjs', 'packages/tasks/.env.example', '.env', '.env.example.local'].every((f) => chooses(f).everything), ['apps/control-plane/docs/x.mjs', 'packages/tasks/.env.example', '.env', '.env.example.local'].filter((f) => !chooses(f).everything));
 const page = chooses('apps/control-plane/app/tasks/page.tsx');

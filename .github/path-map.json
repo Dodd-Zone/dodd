@@ -11,7 +11,7 @@
     },
     {
       "id": "core-texts",
-      "why": "Instructions for agents and the example settings: only script self-tests name them (codex-sync, attach, pipeline).",
+      "why": "Instructions for agents and the example settings: only script self-tests depend on their names (codex-sync, attach, pipeline, review-tier). Tests elsewhere use made-up copies or start doctor, and pass whatever these files say.",
       "paths": [".env.example", "CLAUDE.core.md", "Codex.core.md"],
       "groups": ["scripts"]
     },
