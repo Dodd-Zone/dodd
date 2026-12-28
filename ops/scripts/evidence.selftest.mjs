@@ -75,6 +75,7 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
     'for (const [k, v] of Object.entries(scen)) {',
     '  if (k !== hit) continue;',
     "  if (v.fail) { process.stderr.write('gh: ' + v.fail + '\\n'); process.exit(1); }",
+    "  if (v.mb) return void process.stdout.write('x'.repeat(v.mb << 20));",
     '  return void process.stdout.write(v.raw !== undefined ? v.raw : JSON.stringify(v.json));', // no exit: it would cut a large answer
     '}',
     "process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1);",
@@ -343,6 +344,14 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
     const large = prScen(f);
     large[`commits/${f.head}`].json.files = [{ patch: 'x'.repeat(2 << 20) }];
     wants('a commit with many changes passes (an answer of 2 MB)', prCheck(f, large, { cwd: elsewhere }), 0);
+    wants('an answer over 64 MB fails and says so', prCheck(f, { ...prScen(f), [`commits/${f.head}`]: { mb: 65 } }, { cwd: elsewhere }), 1, 'STALE_CHECK', 'gh wrote more than 64 MB');
+    if (process.platform !== 'win32') { // the same through a `gh` on the PATH: the stand-in above is another call. Windows starts no script by this name
+      const bin = path.join(tmpRoot, 'bin');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${fakeGh}' "$@"\n`, { mode: 0o755 });
+      const { EVIDENCE_GH_JS, ...onPath } = ghEnv(f, large);
+      wants('a commit with many changes passes through gh itself', node(['check', '--pr', '7'], elsewhere, { ...onPath, PATH: `${bin}${path.delimiter}${process.env.PATH}` }), 0);
+    }
     wantsFail('commit API answering for another SHA fails', prCheck(f, prScen(f, { apiSha: 'f'.repeat(40) }), { cwd: elsewhere }), 'HEAD_MISMATCH');
     wantsFail('PR without an evidence block fails', prCheck(f, { ...prScen(f), 'pulls/7': { json: { head: { sha: f.head }, body: 'no block' } } }), 'NO_PACK');
 

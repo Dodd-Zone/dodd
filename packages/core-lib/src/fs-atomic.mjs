@@ -27,8 +27,9 @@ function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-export function writeFileAtomic(file, data, encoding = "utf8", mode) {
-  write(file, data, encoding, mode);
+/** `check` runs right before each try of the rename; when it throws, nothing is written. */
+export function writeFileAtomic(file, data, encoding = "utf8", mode, check) {
+  write(file, data, encoding, mode, check);
 }
 
 /** Another program saved the file between Dodd's read and its write. Nothing was written. */

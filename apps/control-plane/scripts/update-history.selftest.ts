@@ -116,6 +116,9 @@ async function main() {
       for (const part of parts) assert.equal(one(`x ${part} y ${below}`).reason, says, part);
     });
     for (const [error, says] of [
+      ["git could not list the release tags, so whether there is a newer release is not known", "The releases could not be fetched."],
+      ["not upgrading:\n- whether /org/dodd-core has uncommitted changes is not known: git status failed (git wrote more than 64 MB). Run git status there", "Git could not read the core or a pack, so nothing was changed."],
+      ["the changelog of pack acme v1.1.0 could not be read, so what it needs from you is not known (fatal: bad object). Nothing was changed", "Git could not read the core or a pack, so nothing was changed."],
       ["the new release did not start: no listener; the rollback left files a migration changed (x)", "The rollback left files that a migration had changed. They have to be restored or kept."],
       ["the new release did not start (no listener), and its rollback did not finish (x)", "The update failed, and the way back did not finish. Its record says how to recover."],
       ["the new release did not start: dashboard did not listen on port 38472 within 30 seconds", "The new release did not start, so the previous one runs again."],

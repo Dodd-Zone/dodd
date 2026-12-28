@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { removeRetrying, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { readProjectDocuments, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 
 export class ProjectFileError extends Error {
@@ -69,7 +69,8 @@ export function readProjectFile(root: string, relative: string, max: number): { 
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1) throw new ProjectFileError("invalid");
+    // No link: a save replaced the file since the open. What was opened is still the whole file of a moment ago.
+    if (!stat.isFile() || stat.nlink > 1) throw new ProjectFileError("invalid");
     if (stat.size > max) throw new ProjectFileError("too-large");
     const bytes = Buffer.alloc(stat.size);
     let read = 0;
@@ -86,8 +87,18 @@ export function ignoredByGit(workspaceRoot: string, relative: string): boolean {
   return r.status === 0 || (r.status === 128 && /not a git repository/.test(r.stderr ?? ""));
 }
 
-/** Write a file under the project folder atomically, creating missing folders, refusing links. */
-export function writeProjectFile(root: string, relative: string, text: string): void {
+/**
+ * Remove the temporary files of unfinished writes (writeFileAtomic) of JSON files in `folder`. For the holder of the lock of
+ * all its writers: one that lost the lock while it was paused then can't finish, because the file it would rename is gone.
+ */
+export function dropUnfinished(root: string, folder: string): void {
+  const dir = projectPath(root, folder, false);
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir)) if (/\.json\.\d+\.\d+\.tmp$/.test(name)) removeRetrying(path.join(dir, name));
+}
+
+/** Write a file under the project folder atomically, creating missing folders, refusing links. `check` runs right before the rename and may throw. */
+export function writeProjectFile(root: string, relative: string, text: string, check?: () => void): void {
   const parts = relative.split("/");
   for (let i = 1; i < parts.length; i++) {
     const dir = projectPath(root, parts.slice(0, i).join("/"), false);
@@ -99,5 +110,5 @@ export function writeProjectFile(root: string, relative: string, text: string): 
     const stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.nlink !== 1) throw new ProjectFileError("invalid");
   }
-  writeFileAtomic(file, text, "utf8");
+  writeFileAtomic(file, text, "utf8", undefined, check);
 }

@@ -140,6 +140,8 @@ function ghGet(apiPath, cwd) {
   const r = process.env.EVIDENCE_GH_JS
     ? spawnSync(process.execPath, [process.env.EVIDENCE_GH_JS, ...args], opts)
     : spawnSync('gh', args, opts);
+  if (r.error?.code === 'ENOBUFS') return { ok: false, error: 'gh wrote more than 64 MB' };
+  if (r.error?.code === 'ETIMEDOUT') return { ok: false, error: 'gh did not finish within 30 seconds' };
   if (r.error) return { ok: false, error: `gh could not run (${r.error.code || r.error.message})` };
   if (r.status !== 0) return { ok: false, error: `gh api failed (${(r.stderr || '').trim().split('\n')[0] || `exit ${r.status}`})` };
   try { return { ok: true, data: JSON.parse(r.stdout) }; } catch { return { ok: false, error: 'gh returned invalid JSON' }; }

@@ -65,7 +65,7 @@ An app works after two decisions of yours. They are apart, because approving cod
 | Action | What it does |
 | --- | --- |
 | `task.get`, `task.update`, `knowledge.propose` | [tasks-and-mcp.md](tasks-and-mcp.md#actions-a-project-view-can-be-granted) |
-| `project.data.save` | Writes `_local/app/<name>.json`, up to 256 KiB, after a check against the save's schema. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `not-ignored` when Git would commit the file |
+| `project.data.save` | Writes `_local/app/<name>.json`, up to 256 KiB, after a check against the save's schema. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `stale`, with nothing written, when the file isn't that one any more or another save is at work: read it and save again. Refused as `not-ignored` when Git would commit the file |
 | `project.feed.read` | `{ state, value?, fetchedAt?, reason? }`; `state` is `ok`, `pending` (not fetched yet) or `error` |
 | `project.trigger` | `{ name, input }`. Runs only after your **Send** in the page's dialog, for exactly this input and address |
 
