@@ -232,6 +232,8 @@ void (async () => {
   /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
   const shut = async (rel: string, fn: () => Promise<void>) => {
     const mode = fs.statSync(at(rel)).mode;
+    // Node's watcher throws where nobody can catch it when a watched folder is shut. The dashboard goes on after that; a bare process ends.
+    (await import("../lib/content-watch")).closeContentWatchers();
     fs.chmodSync(at(rel), 0);
     try {
       let open = true;

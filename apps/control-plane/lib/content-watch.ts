@@ -97,7 +97,7 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
 function folderAt(root: string): string {
   try {
     const st = fs.statSync(root, { bigint: true });
-    return `${st.dev}:${st.ino}`;
+    return `${st.dev}:${st.ino}:${st.birthtimeNs}`; // ext4 gives the number of a deleted folder to the next one
   } catch {
     return "";
   }
@@ -110,9 +110,10 @@ function watching(roots: string[]): boolean {
   for (const root of roots) {
     const old = s.roots.get(root), folder = old ? folderAt(root) : "";
     if (old && folder && folder !== s.folders.get(root)) {
-      // Another folder stands here now, and the watcher still looks at the one before: from here on this one is read each time.
+      // Another folder stands here now, and the watcher still looks at the one before: a new one starts below, and what was kept is read again.
       try { old.close(); } catch { /* already closed */ }
-      s.roots.set(root, null);
+      changed(root, Date.now());
+      s.roots.delete(root);
     }
     if (!s.roots.has(root)) {
       if (!fs.existsSync(root)) {

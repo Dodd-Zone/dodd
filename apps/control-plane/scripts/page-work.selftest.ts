@@ -192,7 +192,7 @@ test("a folder that comes later is read", async () => {
 });
 
 test("a folder that another one replaced is read, and what changes in it later", async () => {
-  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
+  const { reuseWhileRootsUnchanged, reuseWhileUnchanged } = await import("../lib/content-watch");
   const dir = at("content/swapped"), away = at("away"), link = at("content/linked"), note = "note.md";
   const readIn = (key: string, root: string) => () => reuseWhileRootsUnchanged(key, [root], () => fs.readFileSync(path.join(root, note), "utf8"));
   put("content/swapped/note.md", "One");
@@ -212,8 +212,32 @@ test("a folder that another one replaced is read, and what changes in it later",
   await pause(100);
   put("content/swapped/note.md", "Three");
   put("second/note.md", "Three");
-  assert.deepEqual([swapped(), linked()], ["Three", "Three"], "a later change");
+  await shows("a later change", () => swapped() === "Three" && linked() === "Three");
+  let reads = 0;
+  const kept = () => reuseWhileUnchanged("test-swapped-kept", [dir, link], () => (reads += 1));
+  kept();
+  await pause(20);
+  reads = 0;
+  assert.deepEqual([kept() > 0, kept() > 0, reads <= 1], [true, true, true], "they are watched again, not read each time");
   for (const name of ["content/swapped", "content/linked", "away", "first", "second"]) fs.rmSync(at(name), { recursive: true, force: true });
+});
+
+test("a folder that was deleted and made again at once is read, and what changes in it later", async () => {
+  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
+  const dir = at("content/again");
+  const read = () => reuseWhileRootsUnchanged("test-again", [dir], () => fs.readFileSync(path.join(dir, "note.md"), "utf8"));
+  put("content/again/note.md", "One");
+  await pause(20);
+  assert.deepEqual([read(), read()], ["One", "One"]);
+  await pause(100);
+  fs.rmSync(dir, { recursive: true }); // ext4 then gives its number to the new one
+  put("content/again/note.md", "Two");
+  await shows("the new folder", () => read() === "Two");
+  await pause(300);
+  read();
+  put("content/again/note.md", "Three");
+  await shows("a later change", () => read() === "Three");
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("a file that changes just after a scan began is read again", async () => {
