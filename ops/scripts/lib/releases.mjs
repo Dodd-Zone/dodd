@@ -10,21 +10,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
-import { gitStatusFailure } from './git-status.mjs';
+import { GIT_MAX_BUFFER, changeList, gitFailure, readStatus } from './git-status.mjs';
 import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
 import { listReleases } from './release-fetch.mjs';
 import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
 
-const run = (dir, a, env = process.env) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }).trim();
+const run = (dir, a, env = process.env) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: GIT_MAX_BUFFER, env }).trim();
 const git = (dir, ...a) => run(dir, a);
 /** For commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. */
-const tryGit = (dir, ...a) => {
+const readGit = (dir, ...a) => {
   try {
-    return run(dir, a, { ...process.env, GIT_OPTIONAL_LOCKS: '0' });
-  } catch {
-    return null;
+    return { text: run(dir, a, { ...process.env, GIT_OPTIONAL_LOCKS: '0' }), unread: null };
+  } catch (e) {
+    return { text: null, unread: gitFailure(e) };
   }
 };
+/** The answer alone: null for "no" and for "couldn't be read". Only where the two may count as the same. */
+const tryGit = (dir, ...a) => readGit(dir, ...a).text;
+/** A file at a revision; null when that revision has no such file. Throws when git can't say or can't read it. */
+function fileAt(dir, rev, file) {
+  const shown = readGit(dir, 'show', `${rev}:${file}`);
+  if (shown.unread === null) return shown.text;
+  const listed = readGit(dir, 'ls-tree', '--full-tree', '--name-only', rev, '--', file);
+  if (listed.text === '') return null;
+  throw new Error(`${file} at ${rev} can't be read: ${listed.unread ?? shown.unread}`);
+}
 
 /** The private ref the release check keeps origin's main in. Like releaseBranchRef,
  *  not refs/remotes/*: a release folder fetches only what it is told and gains no branch. */
@@ -44,18 +54,18 @@ const hasOrigin = (dir) => (tryGit(dir, 'remote') ?? '').split('\n').includes('o
  */
 export function releaseTagState(dir) {
   const out = tryGit(dir, 'for-each-ref', '--format=%(refname)%09%(objecttype)%09%(*objecttype)', 'refs/tags/v*', MAIN_REF, 'refs/remotes/origin/main', 'refs/heads/main');
+  // No list is not "no tags".
+  if (out === null) return { tags: [], rejected: [], mainRef: null, unread: true };
   const all = [];
   const present = new Set();
-  if (out) {
-    for (const line of out.split(/\r?\n/)) {
-      if (!line) continue;
-      const [refname, type, peeled] = line.split('\t');
-      if (refname.startsWith('refs/tags/')) {
-        const t = refname.slice('refs/tags/'.length);
-        if (/^v\d+\.\d+\.\d+$/.test(t)) all.push(t.slice(1));
-      } else if (type === 'commit' || (type === 'tag' && peeled === 'commit')) {
-        present.add(refname);
-      }
+  for (const line of out.split(/\r?\n/)) {
+    if (!line) continue;
+    const [refname, type, peeled] = line.split('\t');
+    if (refname.startsWith('refs/tags/')) {
+      const t = refname.slice('refs/tags/'.length);
+      if (/^v\d+\.\d+\.\d+$/.test(t)) all.push(t.slice(1));
+    } else if (type === 'commit' || (type === 'tag' && peeled === 'commit')) {
+      present.add(refname);
     }
   }
   all.sort(compareVersions);
@@ -76,7 +86,7 @@ export function releaseTagState(dir) {
   }
   const listed = all.length ? tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') : '';
   // Not listed is not "none is on main".
-  if (out === null || listed === null) return { tags: [], rejected: [], mainRef, unread: true };
+  if (listed === null) return { tags: [], rejected: [], mainRef, unread: true };
   const merged = new Set(listed.split(/\r?\n/).filter(Boolean));
   for (const v of all) {
     if (merged.has(`v${v}`)) tags.push(v);
@@ -141,12 +151,14 @@ export function fetchReleaseBranch(dir) {
  * title (GitHub writes the title into the merge commit's body); a direct commit
  * by its subject. A `Release <version>` commit is not a change: when the branch's
  * package.json is past the newest tag, that release is prepared and not finished.
- * Local git only; fetchReleaseBranch moves the ref. Null when the ref is missing.
+ * Local git only; fetchReleaseBranch moves the ref. Null when the ref is missing; throws
+ * when git can't read what is on it, which is not "nothing new".
  */
 export function unreleasedChanges(dir, { ref, branch, latest, limit = 50 }) {
   const tip = tryGit(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
   if (!tip) return null;
-  const log = tryGit(dir, 'log', '--first-parent', '--format=%H%x1f%P%x1f%s%x1f%b%x1e', latest ? `v${latest}..${tip}` : tip) ?? '';
+  const { text: log, unread } = readGit(dir, 'log', '--first-parent', '--format=%H%x1f%P%x1f%s%x1f%b%x1e', latest ? `v${latest}..${tip}` : tip);
+  if (unread !== null) throw new Error(`its changes can't be read: ${unread}`);
   const changes = [];
   for (const rec of log.split('\x1e')) {
     const [sha, parents = '', subject = '', body = ''] = rec.replace(/^\s+/, '').split('\x1f');
@@ -161,11 +173,12 @@ export function unreleasedChanges(dir, { ref, branch, latest, limit = 50 }) {
     changes.push(pr ? { sha, pr: Number(pr[1]), title: bodyTitle || pr[2] } : { sha, pr: null, title: subject });
   }
   let prepared = null;
+  const pkg = fileAt(dir, tip, 'package.json');
   try {
-    const v = JSON.parse(tryGit(dir, 'show', `${tip}:package.json`) ?? '{}').version;
+    const v = JSON.parse(pkg ?? '{}').version;
     if (/^\d+\.\d+\.\d+$/.test(v ?? '') && (!latest || compareVersions(v, latest) > 0)) prepared = v;
   } catch {
-    /* no package.json on the branch */
+    /* no JSON: no version to go by */
   }
   return { branch, base: latest ?? null, tip, count: changes.length, changes: changes.slice(0, limit), prepared };
 }
@@ -192,8 +205,7 @@ export function repoState(dir, { name } = {}) {
   }
   const { tags, rejected, unread } = releaseTagState(dir);
   const latest = tags[tags.length - 1] ?? null;
-  const status = tryGit(dir, 'status', '--porcelain');
-  const dirty = (status ?? '').split('\n').filter(Boolean);
+  const status = readStatus(dir);
   return {
     name: name ?? path.basename(dir),
     dir,
@@ -210,7 +222,9 @@ export function repoState(dir, { name } = {}) {
     head: tryGit(dir, 'rev-parse', '--short', 'HEAD'),
     /** The release tag HEAD is exactly at, or null. */
     atTag: (tryGit(dir, 'describe', '--tags', '--exact-match', 'HEAD') ?? '').replace(/^v/, '') || null,
-    dirty,
+    /** The uncommitted changes, or null when git could not list them: dirtyUnread says why. */
+    dirty: status.dirty,
+    dirtyUnread: status.unread,
     hasOrigin: hasOrigin(dir),
   };
 }
@@ -240,7 +254,7 @@ export async function artifactRepoState(dir, { name, repo = CORE_REPO, artifact 
   try {
     manifest = readManifest(dir);
   } catch { /* a git core moving to artifacts */ }
-  const base = { name: name ?? path.basename(dir), dir, current, source: 'artifact', branch: null, head: manifest?.commit?.slice(0, 7) ?? null, atTag: manifest ? current : null, dirty: [], hasOrigin: false };
+  const base = { name: name ?? path.basename(dir), dir, current, source: 'artifact', branch: null, head: manifest?.commit?.slice(0, 7) ?? null, atTag: manifest ? current : null, dirty: [], dirtyUnread: null, hasOrigin: false };
   let listed;
   try {
     listed = await listReleases({ repo, name: artifact, current, from, want, ...fetchOpts });
@@ -263,9 +277,9 @@ export function upgradeNotesFromFolder(dir, from, to, { name } = {}) {
   return { sections, notes: collectUpgradeNotes(sections, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => read(releaseFile(v)) }) };
 }
 
-/** The changelog sections between two versions, from the target tag's CHANGELOG.md. */
+/** The changelog sections between two versions, from the target tag's CHANGELOG.md; none when it has no such file. Throws when git can't read it. */
 export function changelogBetween(dir, from, to) {
-  const text = tryGit(dir, 'show', `v${to}:CHANGELOG.md`);
+  const text = fileAt(dir, `v${to}`, 'CHANGELOG.md');
   return text ? sectionsBetween(text, from, to) : [];
 }
 
@@ -274,10 +288,11 @@ export function changelogBetween(dir, from, to) {
  * at tag v<to>: each version's changelog/<v>.md "## Upgrade steps", else the
  * CHANGELOG section's "### Upgrade notes" (releases made before the files
  * existed). Labelled "<name> <version>"; versions with nothing to do are left out.
+ * Throws when git can't read one of them.
  */
 export function upgradeNotesBetween(dir, from, to, { name, sections } = {}) {
   const between = sections ?? changelogBetween(dir, from, to);
-  return collectUpgradeNotes(between, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => tryGit(dir, 'show', `v${to}:${releaseFile(v)}`) });
+  return collectUpgradeNotes(between, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => fileAt(dir, `v${to}`, releaseFile(v)) });
 }
 
 /** Why the parsed settings can't name the packs, or null. An empty file (null) names none. */
@@ -318,9 +333,8 @@ export function packRepos(ws, yaml) {
 /** Why a checkout cannot fast-forward to v<target>, or [] when it can. */
 export function upgradeProblems(state, target) {
   const problems = [];
-  const unknown = gitStatusFailure(state.dir);
-  if (unknown) problems.push(`whether ${state.dir} has uncommitted changes is not known: git status failed (${unknown}). Run git status there, repair what it says, then try again`);
-  if (state.dirty.length) problems.push(`uncommitted changes in ${state.dir}:\n${state.dirty.join('\n')}`);
+  if (state.dirtyUnread) problems.push(`whether ${state.dir} has uncommitted changes is not known: git status failed (${state.dirtyUnread}). Run git status there, repair what it says, then try again`);
+  else if (state.dirty.length) problems.push(`uncommitted changes in ${state.dir}:\n${changeList(state.dirty)}`);
   if (state.branch !== 'main') problems.push(`${state.dir} is on ${state.branch ?? 'a detached HEAD'}, not main`);
   if (tryGit(state.dir, 'merge-base', '--is-ancestor', 'HEAD', `v${target}`) === null) {
     problems.push(`${state.dir} has commits that v${target} does not contain: push them as a branch, open a PR, and upgrade after the release`);
@@ -328,7 +342,7 @@ export function upgradeProblems(state, target) {
   return problems;
 }
 
-/** Fast-forward a checkout to a release tag. */
+/** Fast-forward a checkout to a release tag. A file that Git ignores, where the release has one, stops it: Git would replace that file without a word. */
 export function fastForward(dir, target, revision = `v${target}`) {
-  git(dir, 'merge', '--quiet', '--ff-only', revision);
+  git(dir, 'merge', '--quiet', '--ff-only', '--no-overwrite-ignore', revision);
 }

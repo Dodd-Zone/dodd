@@ -171,7 +171,8 @@ function status(state, extra = {}) {
 }
 
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, ...opts });
+  // 64 MB: at Node's own limit of 1 MB a talkative upgrade would be stopped in the middle.
+  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
   const output = `${r.stdout || ''}${r.stderr || ''}`;
   return { status: r.status ?? 1, output, stdout: r.stdout, stderr: r.stderr, error: r.error?.message };
 }
@@ -533,7 +534,9 @@ if (p.blockers?.length) {
 const what = [p.core?.target ? `core ${p.core.current} -> ${p.core.target}` : null, ...(p.packs ?? []).filter((x) => x.target).map((x) => `${x.name} ${x.current} -> ${x.target}`)].filter(Boolean);
 if (!flag('--restart-only') && !what.length) {
   status('up-to-date');
-  say(`Up to date (core ${p.core?.current ?? 'unknown'}): nothing to do, the dashboard is left running.`);
+  const unchecked = (p.packs ?? []).filter((x) => x.fetchError).map((x) => `pack ${x.name} (${x.fetchError})`);
+  say(unchecked.length ? `Nothing to install (core ${p.core?.current ?? 'unknown'}), the dashboard is left running. Whether there is a newer release is not known for ${unchecked.join(', ')}.`
+    : `Up to date (core ${p.core?.current ?? 'unknown'}): nothing to do, the dashboard is left running.`);
   process.exit(0);
 }
 if (held.length && flag('--stop-mcp') && held.every((h) => h.mcp)) {
