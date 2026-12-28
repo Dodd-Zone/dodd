@@ -14,6 +14,7 @@ const TOGETHER_MS = 150;
  * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost or the page was hidden, if the same
  * dashboard still answers. What the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
  * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
+ * The stream begins with the time of the last change: one after this page was read, and before the stream was open, counts too.
  * While the dashboard is away the page stays as it is, and catches up when it is back.
  * After midnight it is read again, too: what was due today is overdue then. `source`: what the page handed over, a new one for each reading.
  */
@@ -29,6 +30,8 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
   const before = useRef<unknown>(null);
   const newest = useRef(source);
   useEffect(() => { newest.current = source; });
+  const readAt = useRef(asOf);
+  useEffect(() => { readAt.current = asOf; });
   const read = useRef(0);
   const latest = useRef(refreshNow);
   useEffect(() => { latest.current = refreshNow; });
@@ -55,6 +58,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
     if (!events) return;
     let stream: EventSource | null = null;
     let lost = false;
+    let first = true;
     const turn = () => {
       if (document.hidden) {
         stream?.close();
@@ -62,11 +66,16 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
         lost = true;
       } else if (!stream) {
         stream = new EventSource(events);
-        stream.onmessage = () => setChanges((n) => n + 1);
+        stream.onmessage = ({ data }) => {
+          const known = first && Number(data) < Date.parse(readAt.current ?? "");
+          first = false;
+          if (!known) setChanges((n) => n + 1);
+        };
         stream.onerror = () => { lost = true; };
         stream.onopen = () => {
           if (lost) setChanges((n) => n + 1);
           lost = false;
+          first = true;
         };
       }
     };
