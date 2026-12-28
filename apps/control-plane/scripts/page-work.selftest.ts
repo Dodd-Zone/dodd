@@ -176,6 +176,56 @@ test("a folder that changes while only the watcher of the folder around it tells
   await shows("a change in it", () => read() === "Two");
 });
 
+test("a folder that comes later is read", async () => {
+  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch"), { projectNames } = await import("../lib/data/tasks");
+  const dir = at("content/late"), note = path.join(dir, "note.md");
+  const read = () => reuseWhileRootsUnchanged("test-late", [dir].filter((d) => fs.existsSync(d)), () => (fs.existsSync(note) ? fs.readFileSync(note, "utf8") : "none"));
+  projectNames(); // content/ itself is watched, as in every page
+  await pause(20);
+  assert.deepEqual([read(), read()], ["none", "none"]);
+  await pause(20);
+  put("content/late/note.md", "One");
+  await pause(300); // the watcher of content/ has told of it before anybody asks for the folder
+  assert.equal(read(), "One", "a folder that wasn't there");
+
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("a folder that another one replaced is read, and what changes in it later", async () => {
+  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
+  const dir = at("content/swapped"), away = at("away"), link = at("content/linked"), note = "note.md";
+  const readIn = (key: string, root: string) => () => reuseWhileRootsUnchanged(key, [root], () => fs.readFileSync(path.join(root, note), "utf8"));
+  put("content/swapped/note.md", "One");
+  put("next/note.md", "Two");
+  put("first/note.md", "One");
+  put("second/note.md", "Two");
+  fs.symlinkSync(at("first"), link, "junction");
+  const swapped = readIn("test-swapped", dir), linked = readIn("test-linked", link);
+  await pause(20);
+  assert.deepEqual([swapped(), swapped(), linked(), linked()], ["One", "One", "One", "One"]);
+  await pause(100);
+  fs.renameSync(dir, away);
+  fs.renameSync(at("next"), dir);
+  fs.unlinkSync(link);
+  fs.symlinkSync(at("second"), link, "junction");
+  assert.deepEqual([swapped(), linked()], ["Two", "Two"]);
+  await pause(100);
+  put("content/swapped/note.md", "Three");
+  put("second/note.md", "Three");
+  assert.deepEqual([swapped(), linked()], ["Three", "Three"], "a later change");
+  for (const name of ["content/swapped", "content/linked", "away", "first", "second"]) fs.rmSync(at(name), { recursive: true, force: true });
+});
+
+test("a file that changes just after a scan began is read again", async () => {
+  const { reuseWhileRootsUnchanged } = await import("../lib/content-watch");
+  const dir = at("content/inbox"), note = path.join(dir, "2026-01-01-one.md");
+  for (let i = 0; i < 20; i++) {
+    const read = (then = () => {}) => reuseWhileRootsUnchanged(`test-during-${i}`, [dir], () => { const text = fs.readFileSync(note, "utf8"); then(); return text; });
+    read(() => put("content/inbox/2026-01-01-one.md", `During ${i}`));
+    await shows("what was written during the scan", () => read() === `During ${i}`);
+  }
+});
+
 test("a changed content.yaml shows without a change in content/", async () => {
   const { itemsList } = await import("../lib/scan");
   const kinds = () => itemsList().filter((i) => i.id.startsWith("inbox/")).map((i) => i.kind);

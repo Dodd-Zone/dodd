@@ -26,15 +26,17 @@ import { makeLogger } from "./logger";
 
 const log = makeLogger("content-watch");
 const MAX_AGE_MS = 30_000;
+/** A file system dates a write by a clock that runs up to a tick behind Date.now(): a file written just after a scan began can look older than it. */
+const CLOCK_LAG_MS = 20;
 
 type WatchGlobal = typeof globalThis & {
-  __doddContentWatch?: { lastChangeAt: number; everywhereAt: number; changedAt: Map<string, number>; roots: Map<string, fs.FSWatcher | null> };
+  __doddContentWatch?: { lastChangeAt: number; everywhereAt: number; changedAt: Map<string, number>; roots: Map<string, fs.FSWatcher | null>; folders: Map<string, string> };
 };
 
 function state() {
   const g = globalThis as WatchGlobal;
-  // `changedAt`: by root, the last change in it that any watcher saw; `everywhereAt`: the last one that may be in any of them.
-  g.__doddContentWatch ??= { lastChangeAt: Date.now(), everywhereAt: Date.now(), changedAt: new Map(), roots: new Map() };
+  // `changedAt`: by root, the last change in it that any watcher saw; `everywhereAt`: the last one that may be in any of them; `folders`: which folder its watcher looks at.
+  g.__doddContentWatch ??= { lastChangeAt: Date.now(), everywhereAt: Date.now(), changedAt: new Map(), roots: new Map(), folders: new Map() };
   return g.__doddContentWatch;
 }
 
@@ -85,9 +87,19 @@ function onEvent(root: string, type: string, filename: string | Buffer | null) {
     const st = fs.statSync(file);
     // A read only moves the access time; a write moves the mtime, new rights only the ctime.
     const at = process.platform === "win32" ? st.mtimeMs : Math.max(st.mtimeMs, st.ctimeMs);
-    if (st.isFile()) changed(file, at);
+    if (st.isFile()) changed(file, at + CLOCK_LAG_MS);
   } catch {
     changed(file, Date.now()); // gone: a delete reported as a change
+  }
+}
+
+/** Which folder stands at `root` now, behind a link too; "" when there is none or it can't be asked. */
+function folderAt(root: string): string {
+  try {
+    const st = fs.statSync(root, { bigint: true });
+    return `${st.dev}:${st.ino}`;
+  } catch {
+    return "";
   }
 }
 
@@ -96,6 +108,12 @@ function watching(roots: string[]): boolean {
   const s = state();
   let ok = true;
   for (const root of roots) {
+    const old = s.roots.get(root), folder = old ? folderAt(root) : "";
+    if (old && folder && folder !== s.folders.get(root)) {
+      // Another folder stands here now, and the watcher still looks at the one before: from here on this one is read each time.
+      try { old.close(); } catch { /* already closed */ }
+      s.roots.set(root, null);
+    }
     if (!s.roots.has(root)) {
       if (!fs.existsSync(root)) {
         // Nothing there yet (and nothing for a scan to find); checked again
@@ -104,6 +122,7 @@ function watching(roots: string[]): boolean {
         continue;
       }
       let w: fs.FSWatcher | null = null;
+      s.folders.set(root, folderAt(root)); // before the watcher starts: a folder replaced in between is seen as another one
       try {
         w = fs.watch(root, { recursive: true, persistent: false }, (type, filename) => onEvent(root, type, filename));
         w.on("error", (e) => {
@@ -114,6 +133,8 @@ function watching(roots: string[]): boolean {
         log.warn("cannot watch; scans of this root are not reused", { root, error: (e as Error).message });
       }
       s.roots.set(root, w);
+      // Nobody watched it until now, so what was kept before says nothing about it.
+      s.changedAt.set(root, Date.now());
     }
     if (!s.roots.get(root)) ok = false;
   }
