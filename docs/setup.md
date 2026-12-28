@@ -55,6 +55,7 @@ for, the start still fetches one file from GitHub (`ensure-native.mjs`).
 
 For contributors. §1 lists the tools, §2 clones, §3 runs setup from the clone. The dashboard then runs in
 development mode, and each start installs the dependencies.
+Use Node 24 to 26: for these Dodd knows the SQLite file. With another Node, or on a system without a file, you build it yourself, and `ensure-native.mjs` says how.
 
 ## 1. Prerequisites
 

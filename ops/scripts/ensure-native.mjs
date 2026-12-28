@@ -61,7 +61,7 @@ async function fetchChecked(pkgDir, into) {
   const url = util.getDownloadUrl(opts);
   const name = path.posix.basename(new URL(url).pathname);
   const sum = Object.hasOwn(NATIVE_SUMS, name) ? NATIVE_SUMS[name] : null;
-  if (!sum) throw new Error(`there is no checked file for Node ${process.versions.node} on this system (${name}). Use Node 24 or 26.`);
+  if (!sum) throw new Error(`there is no checked file for Node ${process.versions.node} on this system (${name}). Dodd knows files for Node 24 to 26; where there is none, build it from source.`);
   // Another runtime than "node", or prebuild-install loads the file as soon as it is unpacked.
   const failure = await new Promise((done) => part("download")(url, { ...opts, runtime: "not loaded here" }, (e) => done(e ?? null)));
   // Compared also when it did not unpack: a damaged file would stay in the cache, and every later run would take it again.
@@ -106,7 +106,13 @@ function repair() {
   }
 
   console.log("[ensure-native] better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.");
-  const into = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-native-"));
+  let into;
+  try {
+    into = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-native-"));
+  } catch (e) {
+    console.error(`[ensure-native] the folder for temporary files can't be used: ${os.tmpdir()} (${e.code}). Nothing was changed. Create it, or name another one in ${process.platform === "win32" ? "TEMP and TMP" : "TMPDIR"}.`);
+    return 1;
+  }
   try {
     execFileSync(process.execPath, [script, "--fetch", pkgDir, into], { cwd: pkgDir, stdio: "inherit", env: childEnv });
   } catch {

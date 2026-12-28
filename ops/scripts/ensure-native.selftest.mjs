@@ -179,7 +179,17 @@ try {
     const it = await installed("unknown", { known: false });
     const { status, said } = await it.run();
     assert.equal(status, 1);
-    assert.match(said, /there is no checked file for Node .* Use Node 24 or 26\./);
+    assert.match(said, /there is no checked file for Node .* Node 24 to 26; where there is none, build it from source\.[^]*You can build it from source in/);
+    assert.deepEqual([it.now(), asked], ["first repair", []]);
+  });
+
+  await check("a folder for temporary files that doesn't exist is named in a sentence", async () => {
+    const it = await installed("no-temp");
+    const gone = path.join(it.core, "gone");
+    const { status, said } = await it.run({ TEMP: gone, TMP: gone, TMPDIR: gone });
+    assert.equal(status, 1);
+    assert.match(said, /the folder for temporary files can't be used: .*gone.*Nothing was changed/);
+    assert.doesNotMatch(said, /\n\s+at /);
     assert.deepEqual([it.now(), asked], ["first repair", []]);
   });
 
