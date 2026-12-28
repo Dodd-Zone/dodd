@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import { watchFolder, type FolderWatcher } from "./watch-folder";
+import { hearChanges } from "./heard-changes";
 
-/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. `file`: one file outside those folders, looked at every second. */
+/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. The first message comes at once and says when the last change was, for a page that was read before it. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. `file`: one file outside those folders, looked at every second. */
 export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait, moved, file }: { files?: RegExp; wait?: number; moved?: () => number; file?: string } = {}): Response {
   const encoder = new TextEncoder();
   const dirs = folders.filter((d) => fs.existsSync(d));
@@ -10,7 +10,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
   let last = moved?.();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ping: ReturnType<typeof setInterval> | null = null;
-  const watchers: FolderWatcher[] = [];
+  const heard: ReturnType<typeof hearChanges>[] = [];
   let onAbort: (() => void) | null = null;
   let onFile: ((now: fs.Stats, before: fs.Stats) => void) | null = null;
 
@@ -21,13 +21,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
     if (timer) clearTimeout(timer);
     if (ping) clearInterval(ping);
     if (file && onFile) fs.unwatchFile(file, onFile);
-    for (const w of watchers) {
-      try {
-        w.close();
-      } catch {
-        /* ignore */
-      }
-    }
+    for (const h of heard) h.close();
   };
 
   const stream = new ReadableStream({
@@ -64,9 +58,7 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
 
       for (const dir of dirs) {
         try {
-          watchers.push(watchFolder(dir, (_ev, file) => {
-            if (!file || files.test(file)) schedule();
-          }));
+          heard.push(hearChanges(dir, files, schedule));
         } catch {
           /* ignore unwatched dirs */
         }
@@ -77,7 +69,9 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
         fs.watchFile(file, { persistent: false, interval: 1000 }, onFile);
       }
 
-      send(": connected\n\n");
+      // Heard from now on, so nothing is missed while the last change is looked up.
+      const lastChange = async () => moved ? moved() : Math.max(0, file ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 : 0, ...await Promise.all(heard.map((h) => h.last())));
+      void lastChange().catch(() => Date.now()).then((at) => send(`: connected\ndata: ${Math.ceil(at)}\n\n`));
       ping = setInterval(() => send(": ping\n\n"), 25_000);
       onAbort = closeStream;
       req.signal.addEventListener("abort", onAbort);

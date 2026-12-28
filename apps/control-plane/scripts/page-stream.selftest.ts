@@ -2,7 +2,8 @@
 // together, so with a stream in each hidden tab the seventh request, a save too, would wait until a tab is closed.
 //   - a visible page holds one stream, and none after it is left;
 //   - a hidden page holds none, also one that was opened in the background;
-//   - seen again, it follows its stream again and is read once, because it may have missed a change.
+//   - seen again, it follows its stream again and is read once, because it may have missed a change;
+//   - the stream begins with the time of the last change: the page is read again only when that was after its own reading.
 // Run: node --import tsx scripts/page-stream.selftest.ts
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -19,7 +20,7 @@ Object.assign(globalThis, { window: page, self: page, addEventListener: page.add
 /** The streams that hold a connection now. */
 const held = new Set<Stream>();
 class Stream {
-  onmessage?: () => void; onerror?: () => void; onopen?: () => void;
+  onmessage?: (message: { data: string }) => void; onerror?: () => void; onopen?: () => void;
   constructor(readonly url: string) { held.add(this); }
   close() { held.delete(this); }
 }
@@ -64,6 +65,7 @@ async function tab() {
       hidden = !seen;
       document.dispatchEvent(new page.Event("visibilitychange"));
     }),
+    say: (time: string) => then(() => { for (const stream of held) stream.onmessage?.({ data: String(Date.parse(time)) }); }),
     connect: () => then(() => { for (const stream of held) stream.onopen?.(); }),
   };
 }
@@ -97,4 +99,15 @@ test("a page that opens in the background takes no connection before it is seen"
   await it.leave();
   await it.see(true);
   assert.equal(held.size, 0, "a page that was left opens none");
+});
+
+test("a change after the page was read and before its stream was open is not missed", async () => {
+  hidden = false;
+  const it = await tab(); // read at 10:00:00
+  await it.connect();
+  await it.say("2026-12-01T09:59:59.999Z");
+  assert.equal(it.reads(), 0, "the page knows of it");
+  await it.say("2026-12-01T10:00:00.300Z");
+  assert.equal(it.reads(), 1, "the page is older");
+  await it.leave();
 });
