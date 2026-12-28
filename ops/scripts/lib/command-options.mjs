@@ -58,7 +58,7 @@ export const COMMANDS = {
     '--json': 'as JSON', '--home <folder>': 'another home folder', '--agy-home <folder>': 'another Antigravity home' }, inner: ['--quick'] },
   staging: { about: 'A copy of the workspace to try changes on', usage: '<setup|refresh|start|stop|status>', words: 1, options: {
     '--org <folder>': 'the org folder', '--core <checkout>': 'the checkout to serve', '--pack <checkout>': 'a pack checkout to use', '--artifact <pack[=folder]>': 'with setup: a pack installed without Git',
-    '--copy <folder>': 'with start: another staging copy, served from any clone', '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
+    '--copy <folder>': 'with start, stop and status: another staging copy, served from any clone', '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
   wt: { about: "The Worktrees pack's command; `dodd wt help` lists what it does", usage: '<command>', passes: true, options: {} },
   'task-get': { about: 'Print one task as JSON', usage: '<id>', words: 1, options: { '--if-updated <revision>': 'only when it is newer' } },
   'pack-grant': { about: 'What an installed pack may do', usage: 'list | task <pack> | revoke-task <pack> | tool <pack> <tool> | revoke-tool <pack> <tool>', words: 3, options: {

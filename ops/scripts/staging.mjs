@@ -10,6 +10,7 @@
 //   node ops/scripts/staging.mjs start   [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473]
 //                                        the staging dashboard: a dev core checkout on the staging copy;
 //                                        --copy <folder> serves that staging copy, from any clone that is not the installed core
+//                                        (stop and status take the same --copy)
 //   node ops/scripts/staging.mjs stop    [--port 38473]           stop the staging dashboard its serving record names (dodd stop)
 //   node ops/scripts/staging.mjs status                           what is where: branches, the copy's age, what serves the port
 //   every command also takes --org <org folder> (found from the dev clone otherwise)
@@ -51,7 +52,7 @@ if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <set
 
 const where = resolveOrg(CORE, { org: args.org });
 if (where.error) fail(where.error);
-if (args.copy && cmd !== 'start') fail('--copy goes with start', 2);
+if (args.copy && !['start', 'stop', 'status'].includes(cmd)) fail('--copy goes with start, stop and status', 2);
 const L = layoutOf(where.base, args.ws, { org: where.org, staging: args.copy });
 const port = args.port;
 /** A yaml library from whichever core has its dependencies installed. */

@@ -212,7 +212,8 @@ node ops/scripts/release.mjs <version> --finish
   installed core is then `dodd-core` beside the workspace, and the staging copy is `<org>/dev/<name of the workspace>`. `--installed-core <folder>` and
   `--staging <folder>` name others.
 - **No staging copy yet, and the core is a download:** clone the repository into `<org>/dev/dodd-core`. Then run
-  `node ops/scripts/staging.mjs refresh --org <org> --ws <workspace>` in the checkout you release from.
+  `node ops/scripts/staging.mjs setup --org <org> --ws <workspace>` in the checkout you release from: it clones the packs into `<org>/dev/packages`.
+  A pack that was downloaded too needs `--artifact <pack>` there. Then run the same command with `refresh` instead of `setup`.
 - **A check that did not run** stands at the top of the output and of the pull request, with the reason. Put it right and run `--prepare` again: that
   writes the text anew. Nothing installed, or no packs, is no such check.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.

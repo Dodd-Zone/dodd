@@ -74,7 +74,8 @@ try {
     out('[]');
   `);
   // The release: a small repository with stand-ins for doctor and Next, and the real staging.mjs.
-  // Its path comes from the environment: written into the file, a checkout below a home folder is a finding of the leak scan.
+  // Real paths come from the environment: written into a file of the release, one below a home folder is a finding of the leak scan.
+  env.TEST_ROOT = root;
   env.TEST_STAGING_CLI = pathToFileURL(path.join(here, 'staging.mjs')).href;
   const seed = at('seed');
   git(root, 'init', '-q', '-b', 'main', seed);
@@ -98,7 +99,9 @@ try {
     fs.writeFileSync(${JSON.stringify(at('served.txt'))}, process.env.DODD_HOME);
     const hangs = fs.existsSync(path.join(process.env.DODD_HOME, 'next-hangs'));
     if (hangs) fs.writeFileSync(${JSON.stringify(at('next.pid'))}, String(process.pid));
-    http.createServer((q, r) => { if (hangs) r.statusCode = 500; r.end('ok'); }).listen(Number(process.argv[process.argv.indexOf('-p') + 1]), '127.0.0.1');\n`;
+    // As the dashboard does: staging.mjs stop asks it which workspace it serves.
+    const config = JSON.stringify({ path: path.join(process.env.DODD_HOME, 'dodd.config.yaml') });
+    http.createServer((q, r) => { if (hangs) r.statusCode = 500; if (q.url === '/api/workspace-config') r.setHeader('content-type', 'application/json'); r.end(q.url === '/api/workspace-config' ? config : 'ok'); }).listen(Number(process.argv[process.argv.indexOf('-p') + 1]), '127.0.0.1');\n`;
   const clone = (dir) => {
     git(root, 'clone', '-q', '-b', 'stage', at('origin.git'), dir);
     // Without an ending Node reads it as CommonJS, so the package beside it says module.
@@ -213,7 +216,8 @@ try {
     try { broken('smoke', 'FAILED', { args: [] }); } finally { fs.rmSync(path.join(copy, 'next-breaks')); }
   });
   // Windows has no signal to send here: kill() ends the process at once.
-  if (process.platform !== 'win32') await check('Ctrl+C during the smoke check ends the staging dashboard', async () => {
+  if (process.platform !== 'win32') for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) await check(`${signal} during the smoke check ends the staging dashboard`, async () => {
+    fs.rmSync(at('next.pid'), { force: true });
     const wait = async (ready) => { for (let i = 0; i < 150 && !ready(); i++) await new Promise((r) => setTimeout(r, 100)); return ready(); };
     put(path.join(copy, 'next-hangs'), '');
     let pid = 0;
@@ -221,14 +225,45 @@ try {
       const run = spawn(process.execPath, [cli, '1.1.0', '--prepare', '--dry-run', '--ws', ws, '--dir', away, '--repo', 'o/r'], { cwd: away, env, stdio: 'ignore' });
       assert.ok(await wait(() => (pid = Number(read(at('next.pid'))))), 'the dashboard did not start');
       const ended = new Promise((r) => run.on('exit', r));
-      run.kill('SIGINT');
-      assert.equal(await ended, 130);
+      run.kill(signal);
+      assert.equal(await ended, code);
       assert.ok(await wait(() => !staging.pidAlive(pid)), 'the dashboard still runs');
       assert.ok(!fs.existsSync(path.join(copy, staging.SERVING_FILE)), 'its serving record is left');
     } finally {
       fs.rmSync(path.join(copy, 'next-hangs'));
       if (pid && staging.pidAlive(pid)) process.kill(pid);
     }
+  });
+  await check('staging.mjs refuses to start: smoke did not run, and the record of the other dashboard stays', () => {
+    const other = path.join(copy, staging.SERVING_FILE);
+    put(other, { pid: process.pid, childPid: process.pid, core: at('other'), port: port + 1 });
+    try {
+      broken('smoke', 'NOT RUN', { skipped: true, why: /did not start the dashboard/, args: [] });
+      assert.ok(fs.existsSync(other), 'the record is gone');
+    } finally {
+      fs.rmSync(other, { force: true });
+    }
+  });
+  await check('another program takes the port while doctor runs: its answer is no smoke check', async () => {
+    const doctor = path.join(away, 'ops/scripts/doctor.mjs');
+    put(at('other.mjs'), `import http from 'node:http'; http.createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1');`);
+    git(away, 'update-index', '--assume-unchanged', 'ops/scripts/doctor.mjs');
+    let pid = 0;
+    try {
+      fs.writeFileSync(doctor, `import fs from 'node:fs'; import http from 'node:http'; import { spawn } from 'node:child_process';
+        const c = spawn(process.execPath, [process.env.TEST_ROOT + '/other.mjs'], { detached: true, stdio: 'ignore' }); c.unref(); fs.writeFileSync(process.env.TEST_ROOT + '/other.pid', String(c.pid));
+        const up = () => new Promise((r) => http.get('http://127.0.0.1:${port}', () => r(true)).on('error', () => r(false)));
+        while (!await up()) await new Promise((r) => setTimeout(r, 50));
+        console.log('  0 failed, 0 warning(s)'); process.exit(0);`);
+      broken('smoke', 'NOT RUN', { skipped: true, args: [] });
+      pid = Number(read(at('other.pid')));
+      assert.ok(staging.pidAlive(pid), 'the other program was ended');
+    } finally {
+      git(away, 'update-index', '--no-assume-unchanged', 'ops/scripts/doctor.mjs');
+      git(away, 'checkout', '-q', '--', 'ops/scripts/doctor.mjs');
+      if (pid ||= Number(read(at('other.pid')))) process.kill(pid);
+    }
+    for (let i = 0; i < 50 && staging.pidAlive(pid); i++) await new Promise((r) => setTimeout(r, 50));
   });
   await check('--no-smoke is a skipped check like any other', () => broken('smoke', 'NOT RUN', { skipped: true, why: /`--no-smoke`/ }));
   await check('no staging copy: doctor and smoke did not run', () => changed(path.join(copy, '.dodd/staging.json'), null, () => {
@@ -243,6 +278,32 @@ try {
     assert.deepEqual(prepare(away, ['--ws', ws, '--staging', theirs]).results, { ...good, doctor: 'NOT RUN', smoke: 'NOT RUN' });
     say(ws);
     assert.equal(prepare(away, ['--ws', ws, '--staging', theirs, '--no-smoke']).results.doctor, 'ok');
+  });
+  await check('the port is in use: smoke did not run, the other program and its record stay', async () => {
+    const other = path.join(copy, staging.SERVING_FILE);
+    put(at('busy.mjs'), `import http from 'node:http'; http.createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1', () => console.log('up'));`);
+    const run = spawn(process.execPath, [at('busy.mjs')], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = new Promise((r) => run.on('exit', r));
+    await new Promise((r) => run.stdout.once('data', r));
+    put(other, { pid: run.pid, childPid: run.pid, core: at('other'), port });
+    try {
+      broken('smoke', 'NOT RUN', { skipped: true, why: /port \d+ is in use/, args: [] });
+      assert.ok(staging.pidAlive(run.pid) && fs.existsSync(other));
+    } finally {
+      fs.rmSync(other, { force: true });
+      run.kill();
+      await ended;
+    }
+  });
+  await check('no Next in the checkout: smoke did not run, and nothing is installed there', async () => {
+    const next = path.join(away, 'apps/control-plane/node_modules/next');
+    fs.renameSync(next, `${next}.kept`);
+    try { broken('smoke', 'NOT RUN', { skipped: true, why: /no node_modules/, args: [] }); } finally { fs.renameSync(`${next}.kept`, next); }
+  });
+  await check('a workspace without dodd.config.yaml: the pack check did not run', () => changed(path.join(ws, 'dodd.config.yaml'), null, () => broken('packs', 'NOT RUN', { skipped: true, why: /no workspace with a dodd\.config\.yaml/ })));
+  await check('a check that failed for one part and could not check another counts as skipped', () => {
+    const rows = [{ ...flow.evidence(NAMES.packs, 'failed', 'one'), unchecked: true }, flow.evidence(NAMES.smoke, 'failed', 'two')];
+    assert.deepEqual(flow.skippedChecks(rows).map((s) => s.id), ['packs']);
   });
   await check('the PR names neither the workspace folder nor the real path behind a link', () => {
     const other = at('named');
@@ -259,6 +320,9 @@ try {
   });
   await check('a pack that fits no release: named', () => changed(path.join(org, 'packages/gateway/dodd.pack.yaml'),
     JSON.stringify({ schema: 'dodd.pack/1', id: 'gateway', version: '1.0.0', packApi: 1, host: { core: '<1.1.0' }, contributions: [] }), () => broken('packs', 'FAILED')));
+
+  await check('a pack check that breaks off: --finish asks for it', () => changed(path.join(ws, 'dodd.config.yaml'), 'moduleRoots: [\n  bad: yaml: here\n',
+    () => broken('packs', 'FAILED', { skipped: true, why: /could not inspect pack inputs/ })));
 
   // ---------- where the install is
   const options = ['--installed-core', path.join(org, 'dodd-core'), '--staging', copy];
@@ -299,6 +363,39 @@ try {
     }
   });
   await check('a DODD_HOME that is no workspace: every check did not run', () => assert.match(prepare(away, [], { DODD_HOME: at('nowhere') }).top, /DODD_HOME names no Dodd workspace/));
+  await check('a list of installs that cannot be read: every check did not run', () => {
+    put(at('home/.dodd/installs.json'), '{ broken');
+    try {
+      const r = prepare(away);
+      assert.deepEqual(Object.values(r.results), Array(4).fill('NOT RUN'), r.body);
+      assert.match(r.top, /the list of installs on this computer cannot be read/);
+    } finally {
+      fs.rmSync(at('home/.dodd'), { recursive: true });
+    }
+  });
+  await check('--staging alone names no install: every check did not run, and none is passed over', () => {
+    const r = prepare(away, ['--staging', copy]);
+    assert.deepEqual(Object.values(r.results), Array(4).fill('NOT RUN'), r.body);
+    assert.match(r.top, /--staging alone does not say which install/);
+  });
+  await check('the dry run finds a private word that the PR would carry, before anything is pushed', () => {
+    put(path.join(copy, 'doctor-says.txt'), 'FAIL  one check: privateword\n  1 failed, 0 warning(s)');
+    try {
+      const r = release(away, ['--prepare', '--dry-run', '--ws', ws, '--no-smoke'], { LEAK_SCAN_DENYLIST: 'privateword' });
+      assert.equal(r.status, 2, r.out);
+      assert.match(r.out, /the leak scan refuses what the release PR would say about this install/);
+    } finally { fs.rmSync(path.join(copy, 'doctor-says.txt')); }
+  });
+  await check('an installed core with a name of its own, and a path before a full stop: not in the PR', () => {
+    const own = path.join(org, 'acmecorp-core');
+    fs.symlinkSync(path.join(org, 'dodd-core'), own, 'junction');
+    put(path.join(at('named'), 'dev/acmecorp/doctor-says.txt'), `FAIL  one check: cannot read ${at('named', 'dev/acmecorp')}. Try again\n  1 failed, 0 warning(s)`);
+    try {
+      const r = prepare(away, ['--no-smoke', '--ws', at('named/acmecorp'), '--installed-core', own]);
+      assert.match(r.body, /cannot read <staging copy>\. Try again/);
+      assert.ok(!r.body.includes('acmecorp'), r.body);
+    } finally { fs.rmSync(own); }
+  });
   await check('a clone that is only called dodd-core does not hide the install of the workspace', () => {
     const L = staging.installOf(clone(at('repos', 'dodd-core')), ws);
     assert.deepEqual([L.inOrg, L.prodCore, L.stagingWs], [false, path.join(org, 'dodd-core'), copy]);
@@ -330,6 +427,29 @@ try {
     assert.match(staging.servingCore(single, away, away, { anyClone: true }).error, /is the prod core/);
   });
 
+  await check('staging stop --copy ends what start --copy started, in a folder outside the org', async () => {
+    const far = at('far', 'copy');
+    fs.cpSync(copy, far, { recursive: true });
+    put(path.join(far, 'dodd.config.yaml'), 'moduleRoots: []\n');
+    const args = ['--org', org, '--ws', ws, '--copy', far, '--port', String(port)];
+    const record = path.join(far, staging.SERVING_FILE);
+    const run = spawn(process.execPath, [path.join(here, 'staging.mjs'), 'start', '--core', away, ...args], { cwd: away, env, stdio: 'ignore' });
+    const ended = new Promise((r) => run.on('exit', r));
+    let next = 0;
+    try {
+      for (let i = 0; i < 150 && !(next = staging.readServing(far)?.childPid ?? 0); i++) await new Promise((r) => setTimeout(r, 100));
+      const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch { return false; } };
+      for (let i = 0; i < 100 && !await up(); i++) await new Promise((r) => setTimeout(r, 100));
+      const r = spawnSync(process.execPath, [path.join(here, 'staging.mjs'), 'stop', ...args], { cwd: away, env, encoding: 'utf8', timeout: 60_000 });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      await ended;
+      assert.ok(!staging.pidAlive(next), 'the dashboard still runs');
+      assert.ok(!fs.existsSync(record), 'its record is left');
+    } finally {
+      for (const pid of [run.pid, next]) if (staging.pidAlive(pid)) process.kill(pid);
+    }
+  });
+
   // ---------- the org layout: as before, without any option
   await check('in the org layout all four checks run without an option', async () => {
     const inside = await install(at('org'));
@@ -339,6 +459,16 @@ try {
     assert.ok(r.body.startsWith(none), r.top);
     assert.equal(read(at('served.txt')), path.join(inside, 'dev/dodd'));
   });
+
+  await check('a dev clone with an install of its own, and a workspace somewhere else: never its own install', () => {
+    const dev = at('org/dev/dodd-core');
+    const L = staging.installOf(dev, lone);
+    assert.deepEqual([L.inOrg, L.prodWs, L.prodCore], [false, lone, at('lone/dodd-core')]);
+    assert.deepEqual(prepare(dev, ['--ws', lone, '--no-smoke']).results, { doctor: 'NOT RUN', 'upgrade-plan': 'NOT RUN', smoke: 'NOT RUN', packs: 'NOT RUN' });
+  });
+  await check('DODD_HOME is the staging copy, from the dev clone: the installed packs are looked at, not the ones in dev', () =>
+    changed(at('org/packages/gateway/dodd.pack.yaml'), JSON.stringify({ schema: 'dodd.pack/1', id: 'gateway', version: '1.0.0', packApi: 1, host: { core: '<1.1.0' }, contributions: [] }), () =>
+      assert.equal(prepare(at('org/dev/dodd-core'), ['--no-smoke'], { DODD_HOME: at('org/dev/dodd') }).results.packs, 'FAILED')));
 
   // ---------- --finish
   git(seed, 'fetch', '-q', at('origin.git'), 'stage');

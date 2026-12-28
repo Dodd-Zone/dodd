@@ -581,9 +581,8 @@ export function installOf(checkout, ws, { core, staging } = {}) {
   const copy = ws && isStagingWorkspace(ws) && path.basename(path.dirname(ws)).toLowerCase() === 'dev';
   const org = copy ? path.dirname(path.dirname(ws)) : path.dirname(ws || installPath(core || checkout));
   const beside = !!own && !!ws && samePath(org, own.org);
-  // A clone in <x>/dev, or one that only happens to be called dodd-core, is no org layout for a workspace somewhere
-  // else: only a dev clone with an installed core keeps it, for a workspace that has no core beside it.
-  const inOrg = !!own && (!ws || beside || (own.inDev && fs.existsSync(own.prodCore) && !fs.existsSync(path.join(org, 'dodd-core'))));
+  // The checkout's own layout counts only for a workspace in it. For one somewhere else it is another install.
+  const inOrg = !!own && (!ws || beside);
   if (inOrg) return { ...layoutOf(where.base, beside ? path.join(own.org, path.basename(ws)) : undefined, { org: own.org, prodCore: core, staging }), inOrg };
   if (!ws && !core) return null;
   return { ...layoutOf(where.base ?? checkout, copy ? path.join(org, path.basename(ws)) : ws, { org, prodCore: core, staging }), inOrg };

@@ -467,6 +467,8 @@ async function prepare() {
   if (DRY) {
     rows.push(...await checkInstall(install, { ref: head, changelogText: planned?.changelog ?? changelog, releaseText: planned?.releaseText }));
     sayResults(rows, 'The output above says why.');
+    // The real run scans this text after its push: say it here, while nothing is changed.
+    refuseLeaks(redactLocal(releasePrBody({ version, releaseCommit: head, rows, stagingCommand: stagingCommand(L) }), { roots: outwardRoots(L) }), 'what the release PR would say about this install');
     step('Dry run: stopping before any change');
     if (!resumed) {
       if (fragments.length) {
@@ -562,7 +564,7 @@ async function prepare() {
     notes: installSteps(releaseCommit, releasedBody),
     changelog: releasedBody,
     releaseNotes: pageNotes(releaseCommit, releasedBody),
-    stagingCommand: L ? `node ops/scripts/staging.mjs refresh${L.inOrg ? '' : ` --org "${L.org}" --ws "${L.prodWs}"`}, then node ops/scripts/staging.mjs start${L.inOrg ? '' : ` --org "${L.org}" --copy "${L.stagingWs}"`} --core <a checkout of ${STAGE}> (http://localhost:${STAGING_PORT})` : '',
+    stagingCommand: stagingCommand(L),
   });
   const body = redactLocal(rawBody, { roots: outwardRoots(L) });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-release-pr-'));
@@ -613,9 +615,9 @@ function findInstall() {
   // --ws only says what to check: it never moves the release lock or the notices.
   const home = workspaceRootDir();
   const L = installOf(DIR, named ?? home, { core, staging });
-  // In the org layout --ws picks only the workspace whose packs are looked at, as before.
-  const found = L && { L, ws: L.inOrg ? named ?? home : L.prodWs };
+  const found = L && { L, ws: L.prodWs };
   if (found && (named || home || core || staging)) return found;
+  if (staging) return { missing: '--staging alone does not say which install it belongs to. Name its workspace with --ws <workspace>' };
   // Folders around the checkout with no workspace in them prove no install: is there one elsewhere?
   if (process.env.DODD_HOME?.trim()) return { missing: 'DODD_HOME names no Dodd workspace. Name it with --ws <workspace>' };
   try {
@@ -688,13 +690,18 @@ function sayResults(rows, where) {
   console.log(`  --finish refuses without --accept-skipped ${skipped.map((s) => s.id).join(',')}.`);
 }
 
+/** How to try the release on the staging copy, for the checklist of the PR. */
+function stagingCommand(L) {
+  return L ? `node ops/scripts/staging.mjs refresh${L.inOrg ? '' : ` --org "${L.org}" --ws "${L.prodWs}"`}, then node ops/scripts/staging.mjs start${L.inOrg ? '' : ` --org "${L.org}" --copy "${L.stagingWs}"`} --core <a checkout of ${STAGE}> (http://localhost:${STAGING_PORT})` : '';
+}
+
 /** This install's folders that may appear in outward text, as placeholders (redactLocal). */
 function outwardRoots(L) {
   const roots = [[DIR, '<checkout>'], [SELF, '<core checkout>']];
   if (L) {
     roots.push([L.org, '<org>']);
-    const outside = (p) => path.relative(L.org, p).startsWith('..') || path.isAbsolute(path.relative(L.org, p));
-    if (outside(L.prodCore)) roots.push([L.prodCore, '<installed core>']);
+    // <org> can stand for it only under its usual name, and not when the org folder is the root of a drive.
+    if (L.prodCore !== path.join(L.org, 'dodd-core') || path.dirname(L.org) === L.org) roots.push([L.prodCore, '<installed core>']);
     // Always, also inside the org: the name of a workspace can be a person's or a company's.
     roots.push([L.stagingWs, '<staging copy>'], [L.prodWs, '<workspace>']);
   }
@@ -804,6 +811,8 @@ async function smokeStaging(L) {
   const win = process.platform === 'win32';
   const child = spawn(process.execPath, [path.join(DIR, 'ops', 'scripts', 'staging.mjs'), 'start', '--core', DIR, '--port', String(port), ...from], { cwd: DIR, stdio: ['ignore', fd, fd], windowsHide: true, detached: !win });
   let exited = null;
+  // staging.mjs says this once the port and the copy are free, right before it starts Next: until then another program may answer.
+  const started = () => /^Staging dashboard: /m.test(readText(logFile) ?? '');
   child.on('exit', (code) => (exited = code ?? 0));
   const results = [];
   const stop = () => {
@@ -837,7 +846,7 @@ async function smokeStaging(L) {
     for (const p of ['/status', '/api/brief']) {
       let status = null;
       while (Date.now() < deadline && exited === null) {
-        try {
+        if (started()) try {
           const res = await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(90_000), redirect: 'manual' });
           status = res.status;
           if (status < 500) break;
@@ -853,6 +862,7 @@ async function smokeStaging(L) {
     for (const s of Object.keys(signals)) process.off(s, onSignal);
     fs.closeSync(fd);
   }
+  if (!started()) return evidence(name, 'not run', `staging.mjs did not start the dashboard (${exited === null ? 'no answer in 5 min' : `exit ${exited}`}); log: ${logFile}`);
   const ok = results.every((r) => /^\S+ [23]\d\d$/.test(r));
   return evidence(name, ok ? 'ok' : 'failed', `${results.join(', ')} on http://localhost:${port}, started from this checkout${ok ? '' : `; log: ${logFile}`}`);
 }
