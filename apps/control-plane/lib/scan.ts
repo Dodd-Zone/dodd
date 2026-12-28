@@ -22,7 +22,7 @@ import { classifyPath, contentModel } from "./content-model";
 import type { ContentModel } from "./content-model-defaults";
 import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
-import { reuseWhileUnchanged } from "./content-watch";
+import { bumpContentGeneration, reuseWhileRootsUnchanged } from "./content-watch";
 
 const log = makeLogger("scan");
 
@@ -197,7 +197,7 @@ export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig 
 export function reportsList(): Report[] {
   if (!fs.existsSync(OPS_RUNS_DIR)) return [];
   // Reused until something under ops-runs/ changes (lib/content-watch.ts).
-  return reuseWhileUnchanged("reports", [OPS_RUNS_DIR], scanReports);
+  return [...reuseWhileRootsUnchanged("reports", [OPS_RUNS_DIR], scanReports)];
 }
 
 function scanReports(): Report[] {
@@ -364,9 +364,26 @@ export function itemsList(): Item[] {
  *  `only`: those of one folder of content/, for a page that shows no other. */
 export function readItems(only?: string): ItemScan {
   const roots = itemRoots().filter((r) => !only || r.prefix === only);
-  const { items, problems } = reuseWhileUnchanged(only ? `items of ${only}` : "items", roots.map((r) => r.dir), () => scanItems(roots));
+  // No watcher tells of content.yaml, and it says what the documents are.
+  const model = contentModel();
+  if (scannedBy && scannedBy !== model) bumpContentGeneration();
+  scannedBy = model;
+  // Each folder by itself: a changed task has only the tasks looked at again, not every document there is.
+  const { items, problems } = joined(roots.map((r) => reuseWhileRootsUnchanged(`items of ${r.prefix}\n${r.dir}`, [r.dir], () => scanItems([r]))));
   return { items: [...items], problems };
 }
+let scannedBy: ContentModel | undefined;
+
+/** The scans of all folders as one, joined anew once one of them is another. */
+let lastJoined: { parts: ItemScan[]; scan: ItemScan } | undefined;
+function joined(parts: ItemScan[]): ItemScan {
+  if (parts.length === 1) return parts[0]!;
+  if (lastJoined?.parts.length === parts.length && parts.every((part, i) => part === lastJoined!.parts[i])) return lastJoined.scan;
+  const scan = { items: parts.flatMap((p) => p.items).sort(newestFirst), problems: parts.flatMap((p) => p.problems) };
+  lastJoined = { parts, scan };
+  return scan;
+}
+const newestFirst = (a: Item, b: Item) => (b.date || "").localeCompare(a.date || "") || b.mtime - a.mtime;
 
 function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
   const scan: ItemScan = { items: [], problems: [] };
@@ -375,11 +392,7 @@ function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
   // job prompts, as ops-job items).
   const model = contentModel();
   for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan, model);
-  scan.items.sort((a, b) => {
-    const d = (b.date || "").localeCompare(a.date || "");
-    if (d !== 0) return d;
-    return b.mtime - a.mtime;
-  });
+  scan.items.sort(newestFirst);
   return scan;
 }
 

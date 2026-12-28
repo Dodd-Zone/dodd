@@ -407,6 +407,28 @@ async function main() {
     }
   });
 
+  await check("a content folder that was deleted and made again is watched, also when the drive gives the new one the old number", async () => {
+    const missions = at("content/missions"), away = at("content/missions.away"), disk = fs as unknown as { statSync: (file: fs.PathLike, o?: { bigint?: boolean }) => object | undefined }, real = disk.statSync;
+    disk.statSync = (file, o) => {
+      const stat = real(file, o);
+      return stat && file === missions ? Object.assign(stat, { ino: o?.bigint ? 7n : 7 }) : stat; // as ext4 does
+    };
+    syncBuiltinESMExports();
+    try {
+      await next("okapi", "mission");
+      fs.renameSync(missions, away);
+      fs.mkdirSync(missions);
+      assert.deepEqual(titles(await next("okapi", "mission"), "mission"), []);
+      put("content/missions/2026-04-01-okapi/README.md", doc("Okapi mission"));
+      assert.deepEqual(titles(await next("okapi", "mission"), "mission"), ["Okapi mission"], "a later change in the new folder");
+    } finally {
+      disk.statSync = real;
+      syncBuiltinESMExports();
+      closeNameWatchers();
+      if (fs.existsSync(away)) { fs.rmSync(missions, { recursive: true }); fs.renameSync(away, missions); }
+    }
+  });
+
   await check("another folder's change, as an agent's record, walks the content tree no second time", async () => {
     quiet();
     await next("quagga");

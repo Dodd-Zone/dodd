@@ -25,7 +25,7 @@ import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameQuery, type NameRecord, type NameSearch, type NameUnread, type PreparedName } from "@/lib/names";
 import { reviewStamp } from "@/lib/review-reader";
 import { buildItem, classifyItem, itemRoots, loadJobsConfig, type Item } from "@/lib/scan";
-import { LOADER_LIMIT, type SessionRow } from "@/lib/session-list";
+import { folderAt, watchFolder, type FolderWatcher } from "@/lib/watch-folder";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
@@ -346,7 +346,7 @@ const OWN_SOURCE = new Set(["tasks", "roadmaps"]);
 
 // The content tree is watched here and not through lib/content-watch.ts: that one forgets on a change under any folder
 // the dashboard watches, agents' records among them, and a walk on every keystroke is far too slow.
-interface Tree { key: string; watchers: fs.FSWatcher[]; watched: boolean; dirty: boolean; due: boolean; at: number; seen: Map<string, number>; value?: Loaded }
+interface Tree { key: string; watchers: FolderWatcher[]; watched: boolean; dirty: boolean; due: boolean; at: number; seen: Map<string, number>; value?: Loaded }
 let tree: Tree | null = null;
 
 /** Stop watching the content tree: the next question walks it again. For tests, before a watched folder is moved. */
@@ -360,9 +360,9 @@ function watchTree(key: string, roots: ReturnType<typeof itemRoots>): Tree {
   const own: Tree = { key, watchers: [], watched: true, dirty: false, due: false, at: 0, seen: new Map() };
   for (const { dir } of roots) {
     try {
-      const watcher = fs.watch(dir, { recursive: true, persistent: false }, (type, name) => {
+      own.watchers.push(watchFolder(dir, (type, name) => {
         if (!name) { own.dirty = true; return; }
-        const file = path.join(dir, String(name));
+        const file = path.join(dir, name);
         try {
           const found = fs.statSync(file);
           // On Windows reading a file is reported as a change too: then only another date of a walked document counts.
@@ -370,9 +370,7 @@ function watchTree(key: string, roots: ReturnType<typeof itemRoots>): Tree {
           if (type === "change" ? !found.isFile() || same : found.isFile() && !file.endsWith(".md")) return;
         } catch { /* gone */ }
         own.dirty = true;
-      });
-      watcher.on("error", () => { own.watched = false; });
-      own.watchers.push(watcher);
+      }));
     } catch {
       own.watched = false;
     }
@@ -394,9 +392,9 @@ function readContent(): Loaded {
   try {
     const roots = itemRoots().filter((r) => !OWN_SOURCE.has(r.prefix));
     // A watcher follows its folder when that is moved: another folder under the same name is watched anew.
-    const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { bigint: true, throwIfNoEntry: false })?.ino}`).join("|");
+    const key = roots.map((r) => `${r.dir}:${folderAt(r.dir)}`).join("|");
     const own = tree?.key === key ? tree : (tree = watchTree(key, roots));
-    if (!own.value || own.value.again || own.dirty || !own.watched) return walkTree(own, roots);
+    if (!own.value || own.value.again || own.dirty || !own.watched || own.watchers.some((w) => !w.complete())) return walkTree(own, roots);
     if (!own.due && Date.now() - own.at >= MAX_AGE_MS) {
       own.due = true;
       setImmediate(() => {
@@ -484,16 +482,8 @@ function readReview(): Promise<Loaded> {
 function readSessions(): Promise<Loaded> {
   return kept("session", new Stamp(), async () => {
     try {
-      const rows: SessionRow[] = [];
-      let before: string | undefined, sources: { where: string; reason: string }[];
-      do {
-        const page = await loadSessionList({ by: "all", limit: LOADER_LIMIT, before });
-        rows.push(...page.rows);
-        sources = page.sources;
-        before = page.next ?? undefined;
-        // While the list is fresh a page is made without waiting for anything: other requests get their turn here.
-        if (before) await new Promise((resolve) => setImmediate(resolve));
-      } while (before);
+      // All in one: whatever it gives, a list reads every session with its task and mission first.
+      const { rows, sources } = await loadSessionList({ by: "all", limit: Infinity }, Infinity);
       return loaded(
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
         // A session log or a task file that can't be read takes missions and tasks from the list, no name from here.

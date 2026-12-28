@@ -38,11 +38,15 @@ export const lastActivityOf = (recorded: number, logs: readonly number[], tasks:
 
 /** The tasks of each mission: of those it names, or, when it names none, of the one its project is about. `slugs`: every mission there is. */
 export function tasksByMission(tasks: readonly Task[], slugs: readonly string[], homes: ReadonlyMap<string, string>): Map<string, Task[]> {
-  const byMission = new Map<string, Task[]>();
+  const byMission = new Map<string, Task[]>(), known = new Set(slugs);
   for (const t of tasks) {
-    const own = [...slugsNamedBy(t)].filter((s) => slugs.includes(s));
+    const own = [...slugsNamedBy(t)].filter((s) => known.has(s));
     const home = homes.get(t.project ?? "");
-    for (const slug of own.length || !home ? own : [home]) byMission.set(slug, [...(byMission.get(slug) ?? []), t]);
+    for (const slug of own.length || !home ? own : [home]) {
+      const theirs = byMission.get(slug);
+      if (theirs) theirs.push(t);
+      else byMission.set(slug, [t]);
+    }
   }
   return byMission;
 }
