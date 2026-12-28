@@ -165,6 +165,8 @@ check('first match wins: a narrower pattern before a wider one', (() => {
 })());
 check('an unmatched path selects every group, and so does one beside a docs path', selectGroups(['nowhere.txt']).groups.join(' ') === CI_GROUPS.join(' ') && selectGroups(['docs/a.md', 'nowhere.txt']).groups.length === CI_GROUPS.length);
 check('the groups come out in the map order', selectGroups(['migrations/0001-x.mjs']).groups.join(' ') === 'scripts dashboard');
+// `leak-scan` and `changelog` are no jobs of ci.yml any more, but the council reads the ci.yml of a pull request with the map of its
+// base, and a branch made before the two jobs went away still has them.
 check('the always-run jobs are declared', ['leak-scan', 'changelog', 'ci-summary', 'changes'].every((j) => map.always.includes(j)));
 
 // --- C2: the self-protected paths select every group, whatever the map says
@@ -317,8 +319,8 @@ check('lint: a heavy job that lost its needs: changes is reported', wf(edit('  c
 check('lint: a heavy job that lost its if: is reported', wf(edit("    if: >-\n      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}\n", '')).some((p) => /job "checks" is neither gated/.test(p)));
 check('lint: a job missing from ci-summary.needs is reported', wf(edit('dashboard-e2e, macos]', 'macos]')).some((p) => /job "dashboard-e2e" is not in ci-summary.needs/.test(p)));
 check('lint: ci-summary.needs naming a job that does not exist is reported', wf(edit('dashboard-e2e, macos]', 'dashboard-e2e, macos, nope]')).some((p) => /names "nope"/.test(p)));
-check('lint: ci-summary without if: always() is reported', wf(edit('    if: ${{ always() }}\n    needs: [leak-scan', '    needs: [leak-scan')).some((p) => /if: always\(\)/.test(p)));
-check('lint: an always job gated on groups is reported', wf(edit('  leak-scan:\n', "  leak-scan:\n    if: ${{ needs.changes.outputs.code == 'true' }}\n")).some((p) => /"leak-scan" is in "always" but is gated/.test(p)));
+check('lint: ci-summary without if: always() is reported', wf(edit('    if: ${{ always() }}\n    needs: [changes', '    needs: [changes')).some((p) => /if: always\(\)/.test(p)));
+check('lint: an always job gated on groups is reported', wf(edit('  changes:\n', "  changes:\n    if: ${{ needs.changes.outputs.code == 'true' }}\n")).some((p) => /"changes" is in "always" but is gated/.test(p)));
 check('lint: a job gate naming an unknown group is reported', wf(edit("contains(needs.changes.outputs.groups, 'dashboard') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25", "contains(needs.changes.outputs.groups, 'nope') }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25")).some((p) => /names group "nope"/.test(p)));
 check('lint: a step gate naming an unknown group is reported', wf(edit("if: contains(env.CI_GROUPS, 'hooks')", "if: contains(env.CI_GROUPS, 'hookz')")).some((p) => /names group "hookz"/.test(p)));
 check('lint: a declared group nothing is gated on is reported', (() => {
@@ -326,15 +328,15 @@ check('lint: a declared group nothing is gated on is reported', (() => {
   return lintWorkflow(ciText, m, yaml).some((p) => /group "extra" is declared in the path map but no job or step is gated on it/.test(p));
 })());
 // --- round 2: the ci-summary condition and the gate forms are canonical, read from the parsed YAML
-const SUMMARY_IF = '    if: ${{ always() }}\n    needs: [leak-scan';
+const SUMMARY_IF = '    if: ${{ always() }}\n    needs: [changes';
 for (const [name, bad] of [['always() && false', '${{ always() && false }}'], ['!always()', '${{ !always() }}'], ['always() || x', "${{ always() || github.ref == 'x' }}"], ['a trailing comment', '${{ always() }} # x'], ['success()', 'success()'], ['false', 'false']]) {
   check(`lint: ci-summary with if: ${name} ${name === 'a trailing comment' ? 'is accepted (the comment is not part of the value)' : 'is reported'}`, (() => {
-    const p = wf(edit(SUMMARY_IF, `    if: ${bad}\n    needs: [leak-scan`));
+    const p = wf(edit(SUMMARY_IF, `    if: ${bad}\n    needs: [changes`));
     return name === 'a trailing comment' ? p.length === 0 : p.some((x) => /exactly if: always\(\)/.test(x));
   })());
 }
-check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [leak-scan')).length === 0);
-check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [leak-scan')).some((x) => /exactly if: always\(\)/.test(x)));
+check('lint: ci-summary with if: always() written without the braces is accepted', wf(edit(SUMMARY_IF, '    if: always()\n    needs: [changes')).length === 0);
+check('lint: ci-summary with no if: at all is reported', wf(edit(SUMMARY_IF, '    needs: [changes')).some((x) => /exactly if: always\(\)/.test(x)));
 const E2E_TAIL = " }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n    env:\n      CI_SKIP: ${{ needs.changes.outputs.skip }}\n    steps: &e2e-steps";
 const E2E_GATE = "contains(needs.changes.outputs.groups, 'dashboard')";
 for (const [name, tail] of [['gate && false', ' && false'], ['gate && push only', " && github.event_name == 'push'"], ['gate && !x', " && !contains(github.ref, 'x')"], ['gate || always()', ' || always()']]) {
@@ -397,17 +399,18 @@ check('lint: a job gate with a superset of its step groups is accepted', wf(edit
 const SUMMARY_HEAD = '  ci-summary:\n    if: ${{ always() }}\n';
 check('lint: ci-summary under another display name is reported', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')).some((p) => /displays as "summary", so the required check ci-summary would not be it/.test(p)));
 check('lint: ci-summary with name: ci-summary is accepted', wf(edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: ci-summary\n')).length === 0);
-check('lint: another job displaying as ci-summary is reported', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')).some((p) => /job "leak-scan" displays as "ci-summary"/.test(p)));
-check('lint: two jobs displaying as the same name are reported (a check name must say which job passed)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: changes\n')).some((p) => /jobs "leak-scan" and "changes" display as the same name "changes"/.test(p)));
-check('lint: the same display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CHANGES '\n")).some((p) => /display as the same name/.test(p)));
+const FIRST_JOB = '  changes:\n    name: leak-scan\n';
+check('lint: another job displaying as ci-summary is reported', wf(edit(FIRST_JOB, '  changes:\n    name: ci-summary\n')).some((p) => /job "changes" displays as "ci-summary"/.test(p)));
+check('lint: two jobs displaying as the same name are reported (a check name must say which job passed)', wf(edit(FIRST_JOB, '  changes:\n    name: checks-scripts\n')).some((p) => /jobs "changes" and "checks-scripts" display as the same name "checks-scripts"/.test(p)));
+check('lint: the same display name is compared without case or padding', wf(edit(FIRST_JOB, "  changes:\n    name: ' CHECKS-SCRIPTS '\n")).some((p) => /display as the same name/.test(p)));
 check('lint: the committed ci.yml has no two jobs with one display name', !wf(edit('', '')).some((p) => /display as the same name/.test(p)));
-check('lint: a job named like a leg of the checks matrix ("checks (26)") collides with it', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: checks (26)\n')).some((p) => /jobs "leak-scan" and "checks" display as the same name "checks \(26\)"/.test(p)));
-check('lint: so does a job named like the push-only leg ("checks (24)")', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: Checks (24)\n')).some((p) => /display as the same name "checks \(24\)"/.test(p)));
-check('lint: another matrix job is refused (its check names cannot be expanded)', wf(edit('  leak-scan:\n', '  leak-scan:\n    strategy:\n      matrix:\n        x: [1]\n')).some((p) => /job "leak-scan" is a matrix the lint cannot expand/.test(p)));
+check('lint: a job named like a leg of the checks matrix ("checks (26)") collides with it', wf(edit(FIRST_JOB, '  changes:\n    name: checks (26)\n')).some((p) => /jobs "changes" and "checks" display as the same name "checks \(26\)"/.test(p)));
+check('lint: so does a job named like the push-only leg ("checks (24)")', wf(edit(FIRST_JOB, '  changes:\n    name: Checks (24)\n')).some((p) => /display as the same name "checks \(24\)"/.test(p)));
+check('lint: another matrix job is refused (its check names cannot be expanded)', wf(edit(FIRST_JOB, '  changes:\n    strategy:\n      matrix:\n        x: [1]\n')).some((p) => /job "changes" is a matrix the lint cannot expand/.test(p)));
 check('lint: the real ci.yml has no such collision and no other matrix', !wf(edit('', '')).some((p) => /display as the same name|cannot expand/.test(p)));
-check('lint: the display name is compared without case or padding', wf(edit('  leak-scan:\n', "  leak-scan:\n    name: ' CI-Summary '\n")).some((p) => /job "leak-scan" displays as/.test(p)));
-check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit('  leak-scan:\n', '  leak-scan:\n    name: ${{ matrix.x }}\n')).some((p) => /job "leak-scan" has a computed display name/.test(p)));
-check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit('  leak-scan:\n', '  leak-scan:\n    name: ci-summary\n')(t))).length >= 2);
+check('lint: the display name is compared without case or padding', wf(edit(FIRST_JOB, "  changes:\n    name: ' CI-Summary '\n")).some((p) => /job "changes" displays as/.test(p)));
+check('lint: a computed display name is reported (it could resolve to ci-summary)', wf(edit(FIRST_JOB, '  changes:\n    name: ${{ matrix.x }}\n')).some((p) => /job "changes" has a computed display name/.test(p)));
+check('lint: the swap that gives the required name to another job is reported twice over', wf((t) => edit(SUMMARY_HEAD, SUMMARY_HEAD + '    name: summary\n')(edit(FIRST_JOB, '  changes:\n    name: ci-summary\n')(t))).length >= 2);
 const SCRIPTS_ENV = "      CI_GROUPS: ${{ needs.changes.outputs.groups }}\n      CI_SKIP:";
 check('lint: a job env that blanks CI_GROUPS is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ''\n      CI_SKIP:")).some((p) => /overrides CI_GROUPS in its env/.test(p)));
 check('lint: a job env that sets CI_GROUPS to another expression is reported', wf(edit(SCRIPTS_ENV, "      CI_GROUPS: ${{ github.ref }}\n      CI_SKIP:")).some((p) => /overrides CI_GROUPS in its env/.test(p)));

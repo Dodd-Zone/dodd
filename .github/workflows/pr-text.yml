@@ -1,11 +1,15 @@
 name: pr-text
 
+# Two checks that belong to the pull request, not to its files alone: the leak scan over its text,
+# and the changelog entry. Both have to run again when only the text or the target changes.
 # The leak scan over a pull request's title and body (ops/scripts/leak-scan.mjs
 # --text): local paths (C:\Users\<n>, /home/<n>), token shapes, emails and the
 # private denylist. The file scan in ci.yml never sees PR text. Its own workflow,
 # so an edit of the body (release.mjs rewrites it with gh pr edit) re-runs only
 # this check, and release.mjs's wait for the "ci" workflow does not count it.
 # The text is passed through env, never interpolated into the script.
+# `edited` also comes when a pull request gets another target, so one moved from main to stage
+# is asked for its changelog entry then. The council needs this check green on the head.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -23,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the changelog check compares with the base
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
@@ -41,3 +47,12 @@ jobs:
           else
             node ops/scripts/leak-scan.mjs --text "$RUNNER_TEMP/pr-text.md"
           fi
+      # A change to shipped code needs a changelog fragment (docs/shipping.md). Not in the release PR
+      # (stage -> main): it has dated the section, and release-pr.yml gates it instead.
+      # Also when the scan above failed: one run shows both faults.
+      - name: Changelog entry
+        if: ${{ !cancelled() && github.event.pull_request.base.ref != 'main' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: node ops/scripts/changelog-check.mjs --base "$BASE"
