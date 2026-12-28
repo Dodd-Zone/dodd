@@ -315,7 +315,7 @@ let cfg = null;
     const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
     const v = { status: r.status, output: r.out };
     // validate prints "warning: ..." for what is no config error: "[job] ..." for a job that is on but can't be
-    // scheduled, else a packOverrides entry whose pack is gone.
+    // scheduled, "lessons.notFailures ..." for a broken entry of it, else a packOverrides entry whose pack is gone.
     const lines = v.output.split(/\r?\n/);
     const warnings = lines.filter((l) => l.startsWith('warning: ')).map((l) => l.slice('warning: '.length));
     if (v.status === 0) ok('job definitions', lastLine(v.output));
@@ -323,7 +323,7 @@ let cfg = null;
       const errs = lines.filter((l) => !l.startsWith('warning: ') && /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
       bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
-    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : 'pack override', w);
+    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : w.startsWith('lessons.') ? 'lessons.notFailures' : 'pack override', w);
   }
 }
 

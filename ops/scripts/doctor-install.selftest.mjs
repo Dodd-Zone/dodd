@@ -143,11 +143,12 @@ try {
   jsonFile(path.join(typo, 'config.yaml'), { name: 'typo', frequency: 'daily', time: '10:00', timezone: 'Europe/Londn', runner: 'node', model: 'none', exec: { command: 'node', args: ['job.mjs'], base: 'job' }, display: { name: 'Typo', label: 'T', color: '#111111' }, managedBy: 'jobs', outputs: ['x.json'] });
   fs.writeFileSync(path.join(typo, 'job.mjs'), '');
   fs.writeFileSync(path.join(fullFx.ws, 'mods', 'made-up', 'dodd.module.yaml'), 'name: made-up\n');
-  fs.writeFileSync(path.join(fullFx.ws, 'dodd.config.yaml'), 'moduleRoots: [mods]\n');
+  fs.writeFileSync(path.join(fullFx.ws, 'dodd.config.yaml'), 'moduleRoots: [mods]\nlessons:\n  notFailures: [HOLD, 42]\n');
   const full = await doctorReport(fullFx, [], { quick: false });
   const schedules = full.rows.filter((row) => row.check === 'job schedule');
   assert.deepEqual(schedules.map((row) => row.result), ['warn'], JSON.stringify(schedules));
   assert.match(schedules[0].detail, /^\[typo\] does not start by itself: unknown time zone 'Europe\/Londn'/);
+  assert.match(full.find('Config', 'lessons.notFailures')?.detail ?? '', /entry 2 is not a text/, 'a broken entry has a row of its own name');
   assert.equal(full.find('Config', 'job definitions')?.result, 'ok', JSON.stringify(full.find('Config', 'job definitions')));
   assert.match(full.find('Config', 'job definitions').detail, /job definition\(s\) valid/);
   assert.equal(node24?.result, 'ok');
