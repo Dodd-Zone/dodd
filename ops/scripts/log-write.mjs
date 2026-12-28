@@ -34,5 +34,6 @@ else {
     stdio: 'inherit',
     windowsHide: true,
   });
+  if (result.status === null) console.error(`dodd: the save was ended before it was done (${result.signal ?? result.error?.message}). Run the same command again: if the log is there already, it stays.`);
   process.exitCode = result.status ?? 1;
 }

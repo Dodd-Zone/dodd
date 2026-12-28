@@ -68,13 +68,14 @@ function argsOf({ file, ...given }: Given, ws: Workspace, env: NodeJS.ProcessEnv
 function refusalText(json: string): string {
   const { error, ...more } = JSON.parse(json) as Record<string, unknown>;
   const rows = Object.entries(more).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join("\n    ") : String(v)}`);
-  return [error, ...rows, ...("version" in more ? ["In this command `if_version` is the option --if-version <version>."] : [])].join("\n");
+  const denied = /^(?:EROFS|EACCES|EPERM)\b/.test(String(error));
+  return [error, ...(denied ? ["This program may not write there: its sandbox forbids it, or another program holds the file. Ask your user for the right to write into the workspace; your text is still in the file you named."] : []), ...rows, ...("version" in more ? ["In this command `if_version` is the option --if-version <version>."] : [])].join("\n");
 }
 
 function main(given: Given, env: NodeJS.ProcessEnv): number {
   try {
     const ws = workspaceFromEnv(env);
-    if (typeof ws === "string") throw new Refused(ws);
+    if (typeof ws === "string") throw new Refused(`${ws} In this command that is --ws <folder>, which goes before DODD_HOME.`);
     const { isError, content } = sessionLogWrite(dirname(ws.contentDir), argsOf(given, ws, env));
     const answer = (content[0] as { text: string }).text;
     if (!isError) { console.log(answer); return 0; }
@@ -85,4 +86,5 @@ function main(given: Given, env: NodeJS.ProcessEnv): number {
   }
 }
 
+process.stdout.on("error", () => {}); // nobody reads the answer: the log is saved all the same
 process.exitCode = main(JSON.parse(process.argv[2]) as Given, process.env);

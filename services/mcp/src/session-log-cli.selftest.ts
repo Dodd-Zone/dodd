@@ -196,6 +196,31 @@ try {
     check(`${what} is refused, and names --session`, readable(a) && /--session <id>/.test(a.text), a.text);
   }
 
+  for (const [what, a] of [["two ids, and a header with both", from({ CLAUDE_CODE_SESSION_ID: id(54), CODEX_THREAD_ID: id(55) }, `session_ids: [${id(54)}, ${id(55)}]\n`)], ["no id, and a header with two", from({}, `session_ids: [${id(54)}, ${id(55)}]\n`)]] as const) {
+    check(`${what} is refused: it could be the log of either`, readable(a) && /--session <id>/.test(a.text), a.text);
+  }
+  check("an id that isn't valid doesn't count: the other one is the session", read(from({ CLAUDE_CODE_SESSION_ID: "not an id", CODEX_THREAD_ID: id(56) })).toString().includes(id(56)));
+  const rel = spawnSync(process.execPath, [DODD, "log", "write", "--file", "handoff.md", "--session", id(57)], { cwd: drafts, encoding: "utf8", env: { ...env, DODD_HOME: cmdWs } });
+  check("a file named from the folder the command runs in", rel.status === 0, rel.stderr);
+
+  // The save goes wrong at its last step: the disk is full, or the process is ended.
+  const last = join(tmp, "last.mjs");
+  writeFileSync(last, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const mv = fs.renameSync;
+fs.renameSync = (a, b) => { if (!String(b).endsWith("handoff.md")) return mv(a, b); if (process.env.LAST === "kill") process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); };
+syncBuiltinESMExports();\n`);
+  const lastStep = { NODE_OPTIONS: `--import=${pathToFileURL(last).href}` };
+  const saves = () => JSON.stringify(Object.keys(filesOf(cmdWs)).filter((f) => f.endsWith(".md")));
+  const untouched = saves();
+  r = from({ CLAUDE_CODE_SESSION_ID: id(58), ...lastStep });
+  check("a full disk: exit 1 and the reason", readable(r) && /ENOSPC/.test(r.text) && saves() === untouched, r.text);
+  r = from({ CLAUDE_CODE_SESSION_ID: id(59), LAST: "kill", ...lastStep });
+  check("a save that is ended in the middle: exit 1, and it says so", r.status === 1 && r.out === "" && saves() === untouched && (process.platform === "win32" || /ended before it was done/.test(r.err)), r);
+  if (process.platform !== "win32") {
+    const deaf = spawnSync("sh", ["-c", '"$0" "$@" | true; :', process.execPath, DODD, "log", "write", "--file", draft, "--session", id(61)], { cwd: tmp, encoding: "utf8", env: { ...env, DODD_HOME: cmdWs } });
+    check("nobody reads the answer: the log is saved, and there is no stack trace", saves() !== untouched && deaf.stderr === "", deaf.stderr);
+  }
+
   // The same lock: while another save has its turn, neither writes.
   const held = [toolWs, cmdWs].map((ws) => { const db = new DatabaseSync(join(ws, ".dodd", "run", "session-log-writes.sqlite")); db.exec("BEGIN IMMEDIATE"); return db; });
   const disk = () => JSON.stringify([toolWs, cmdWs].map(filesOf));
@@ -218,6 +243,15 @@ try {
   check("a file that changes between reading and writing is kept by both", !raceTool.ok && readable(raceCmd) && raceCmd.text.includes(raceTool.v.error) && raceCmd.text.includes(raceTool.v.version)
     && [toolWs, cmdWs].every((ws) => readFileSync(join(ws, at, "summary.md"), "utf8") === RACE_TEXT), { raceTool, raceCmd });
 
+  // The program that runs the command may not write there (Codex's sandbox, from another project's folder).
+  const denied = join(tmp, "denied.mjs");
+  writeFileSync(denied, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const mk = fs.mkdirSync;
+fs.mkdirSync = (p, o) => { if (String(p).endsWith("2026-11-17-denied")) throw Object.assign(new Error("EROFS: read-only file system, mkdir '" + p + "'"), { code: "EROFS" }); return mk(p, o); };
+syncBuiltinESMExports();\n`);
+  const noRight = viaCommand({ session_id: id(75), content: lean("x"), slug: "denied", date: "2026-11-17" }, { NODE_OPTIONS: `--import=${pathToFileURL(denied).href}` });
+  check("without the right to write into the workspace, the refusal says how to go on", readable(noRight) && /EROFS/.test(noRight.text) && /Ask your user for the right to write into the workspace/.test(noRight.text), noRight.text);
+
   // What was typed wrong: 2, with the help, and nothing written.
   const before = JSON.stringify(filesOf(cmdWs));
   const typed = (...args: string[]) => dodd(["log", ...args, "--ws", cmdWs]);
@@ -229,6 +263,7 @@ try {
   mkdirSync(join(tmp, "empty"));
   r = dodd(["log", "write", "--file", draft, "--session", id(80), "--ws", join(tmp, "empty")]);
   check("a folder without content/ is refused, and stays empty", readable(r) && /has no content\/ folder/.test(r.text) && readdirSync(join(tmp, "empty")).length === 0, r.text);
+  check("...and the refusal names --ws, which goes before DODD_HOME", /--ws <folder>/.test(r.text), r.text);
   r = dodd(["log", "write", "--file", draft, "--session", id(80), "--ws", CORE]);
   check("the core itself is no workspace", readable(r) && !existsSync(join(CORE, "content")), r.text);
   check("--help says it all and ends with 0", dodd(["log", "--help"]).status === 0);

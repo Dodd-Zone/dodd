@@ -198,11 +198,12 @@ The command runs the code of `session_log_write`: the same folder, the same refu
 
 - **The file** may lie anywhere. It must be UTF-8, and it stays as it is; the log is a copy.
 - **`--if-version <version>`** is the tool's `if_version`: the version you have read. Each save prints a new one, and a refusal prints the present one.
+  A checkpoint has none: each save replaces the last.
 - **The session** is `--session`, else `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, else the one session that the file's header names.
 - **The kind** is `--kind`, else what the file's name says (`handoff.md`, say), else `summary`. `--home`, `--slug` and `--date` are the tool's fields.
 - **`--task`** also takes a key such as `ATLAS-12`. A key that no task carries is refused. An id that doesn't exist is not: the log goes where it goes
   without a task, as with the tool.
-- **Exit 0** only when the log was written; its path and version are on stdout, as JSON. 1: it was refused, and stderr says why. 2: the command was typed
+- **Exit 0** only when the log was written; its path and version (a checkpoint has no version) are on stdout, as JSON. 1: it was refused, and stderr says why. 2: the command was typed
   wrong, or there is no workspace. (`--help` and `--plan` write nothing and end with 0, as in every command.)
 
 ### Saving a structured next action

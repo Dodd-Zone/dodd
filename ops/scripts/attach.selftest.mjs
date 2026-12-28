@@ -78,7 +78,7 @@ approveSet(ws);
   const b = buildBlock({ ws, harness: 'claude-code', home: user }).text;
   const core = everywhereText({ ws, harness: 'claude-code' });
   check('the everywhere text names the workspace, the rules split, the MCP tools, logging and lessons',
-    core.includes(path.resolve(ws)) && /rules load only/.test(core) && /dodd_brief/.test(core) && /session_log_write/.test(core) && /dodd log write --file/.test(core) && /lessons/.test(core), core);
+    core.includes(path.resolve(ws)) && /rules load only/.test(core) && /dodd_brief/.test(core) && /session_log_write/.test(core) && /dodd log write --kind <kind> --file/.test(core) && /lessons/.test(core), core);
   check('the everywhere text stays short (under 1,400 bytes)', Buffer.byteLength(core) < 1400, Buffer.byteLength(core));
   check('Claude imports the add-on by absolute path', b.includes(`@${path.join(ws, 'CLAUDE.attach.md').split(path.sep).join('/')}`) && !b.includes('The add-on text.'), b);
   const cx = buildBlock({ ws, harness: 'codex', home: user }).text;

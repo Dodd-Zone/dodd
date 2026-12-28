@@ -31,7 +31,7 @@ or execute an unspecified task.
   neither, say so and leave it out; never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
   folder and works from any working folder). When the tools are missing, use
-  `dodd log write --file <summary.md>`: the same rules. Before a `/compact` in a long
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.
@@ -56,7 +56,7 @@ or execute an unspecified task.
   (`task_link_session`); never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
   folder and works from any working folder). When the tools are missing, use
-  `dodd log write --file <summary.md>`: the same rules. Before a `/compact` in a long
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.
