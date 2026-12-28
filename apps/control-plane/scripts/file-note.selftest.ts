@@ -2,6 +2,7 @@
 // Self-test: nothing of an Inbox note gets lost when it is filed as another kind or renamed (POST /api/items/move-inbox,
 // PATCH /api/inbox/note), over a made-up workspace.
 //   - a one-line note keeps its text, which stands only in its title, as every kind there is; its properties go along;
+//   - its header goes along as it was typed, and empty fields in it make no lesson that Dodd refuses;
 //   - the note itself goes to the archive and names what it became;
 //   - one that can't be read is refused, and nothing is written;
 //   - one that can't be taken out of the Inbox stays there once, and the answer says so;
@@ -110,6 +111,7 @@ test("what a note's header says goes along as it was typed", async () => {
     assert.deepEqual(lines.slice(-typed.length), typed.map((line) => line + cr), `${kind}, ${end}`);
     assert.ok(lines.every((line) => line.endsWith(cr)), "one kind of line end in the header");
     assert.equal(data.type, kind);
+    assert.equal(lines.some((line) => line.startsWith("title:")), kind === "lesson", "a title only where the kind has one");
     // What stands above is what the kind sets, and nothing else.
     const plain = await header(`plain-${kind}-${end}`, kind, "---\ntype: inbox\ntitle: Call\n---\n\ntext\n");
     assert.deepEqual(lines.slice(0, -typed.length).map((line) => line.trimEnd().replace("typed-", "plain-")), plain.lines);
@@ -120,6 +122,9 @@ test("what a note's header says goes along as it was typed", async () => {
   assert.deepEqual(both.lines.filter((line) => /^(status|tags|phone)/.test(line)), ["status: draft", "tags: [1.10,  a] # two", "phone: 0105551234"]);
   assert.match(both.lines.join("\n"), /started: '\d{4}-\d\d-\d\d'\nslug: \S+-both\n/);
 
+  const empty = await header("empty", "mission", "---\ntags:\nmood: urgent\n---\n\ntext\n");
+  assert.deepEqual(empty.lines.filter((line) => /^(tags|mood)/.test(line)), ["tags: []", "mood: urgent"], "an empty field doesn't take the place of the kind's");
+
   // Fields without lines of their own get them, with the numbers as they were typed.
   const braces = await header("braces", "mission", "---\n{type: inbox, phone: 0105551234, m: {v: 1.10}}\n---\n\ntext\n");
   assert.deepEqual(braces.lines.slice(-2), ["phone: 0105551234", "m: {v: 1.10}"]);
@@ -128,6 +133,21 @@ test("what a note's header says goes along as it was typed", async () => {
   // A value that another field points to: the header is written anew, and none is lost.
   const anchor = await header("anchor", "mission", "---\ntype: &t inbox\nsame: *t\nmood: urgent\n---\n\ntext\n");
   assert.deepEqual([anchor.data.type, anchor.data.same, anchor.data.mood], ["mission", "inbox", "urgent"]);
+});
+
+test("a note with empty fields becomes a lesson that can be used", async () => {
+  const { POST } = await import("../app/api/items/move-inbox/route");
+  const { parseFrontmatter, validateLesson } = await import("@dodd/lessons");
+  put("inbox/small-pot.md", "---\ntype: inbox\ntitle: Coffee\nsummary: Use the small pot\nguard:\nrecurrences:\nsuperseded_by:\ntags:\n---\n\ntext\n");
+  const answer = await POST(send("POST", "/api/items/move-inbox", { id: "inbox/small-pot.md", toKind: "lesson" }));
+  const made = (await answer.json()) as { id: string };
+  assert.deepEqual(validateLesson(parseFrontmatter(read(made.id)), "small-pot").errors, []);
+});
+
+test("the search goes on when a summary is a number, a time or a date", async () => {
+  const { searchItems } = await import("../lib/scan");
+  for (const [name, summary] of [["number", "7"], ["time", "12:30"], ["day", "2026-12-28"]]) put(`missions/summary-${name}/README.md`, `---\ntype: mission\ntitle: Quartz ${name}\nsummary: ${summary}\n---\n\ntext\n`);
+  assert.equal(searchItems("quartz").length, 3);
 });
 
 test("a rename is saved although a document that links to it can't be written", async () => {

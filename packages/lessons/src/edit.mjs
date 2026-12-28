@@ -23,7 +23,10 @@ function fieldsOf(text) {
   if (!map.items || map.flow) throw new Error("no fields on lines of their own");
   return new Map(map.items.map(({ key, value }) => {
     const start = key.range[0];
-    return [String(key.value), { start, end: start + text.slice(start, value?.range?.[1] ?? key.range[1]).trimEnd().length }];
+    let end = value?.range?.[1] ?? key.range[1];
+    // Only what YAML counts as white space: a no-break or a wide space at the end belongs to the value.
+    while (end > start && " \t\r\n".includes(text[end - 1])) end--;
+    return [String(key.value), { start, end }];
   }));
 }
 
@@ -40,7 +43,8 @@ function onlyChanged(text, written, before, after, eol) {
       out = at ? out.slice(0, start) + written.slice(at.start, at.end) + out.slice(end) : out.slice(0, start) + out.slice(out.indexOf("\n", end) + 1);
     }
     for (const [key, at] of now) if (!old.has(key)) out += written.slice(at.start, at.end) + eol;
-    return isDeepStrictEqual(headerDocument(out).toJS(), after) ? out : written;
+    const doc = headerDocument(out);
+    return !doc.errors.length && isDeepStrictEqual(doc.toJS(), after) ? out : written;
   } catch {
     return written;
   }

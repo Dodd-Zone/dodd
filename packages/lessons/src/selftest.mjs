@@ -1249,10 +1249,18 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("a list that gets an item keeps the numbers and comments it had", merged.startsWith("---\nsources:\n  - 0105551234 # a call\n  - 12345678901234567890\n  - ") && merged.endsWith(wanted([...typed, `last_verified: ${day}`]).slice(3)), merged);
   const moved = edited(["name: m", "description: |", "  long", "", "  words", ...typed], () => markMemoryMoved(file, "typed"));
   check("a text of several lines is replaced whole, and the rest stays", moved.startsWith(["---", "name: m", "description: |", "  Moved to Dodd lesson typed: long", "", "  words", ...typed, "moved_to_lesson: typed", "---", ""].join("\n")), moved);
+  for (const [name, space] of [["no-break", "\u00a0"], ["wide", "\u3000"]]) {
+    const spaced = edited(["name: m", `description: text${space}`, "phone: 0105551234"], () => markMemoryMoved(file, "typed"));
+    check(`a text that ends with a ${name} space is replaced whole`, spaced.startsWith(["---", "name: m", `description: "Moved to Dodd lesson typed: text${space}"`, "phone: 0105551234", "moved_to_lesson: typed", "---", ""].join("\n")), JSON.stringify(spaced));
+  }
   const braces = edited(["{phone: 0105551234, v: 1.10, last_verified: x}"], verify);
   check("fields between braces keep their numbers", braces === wanted([`{phone: 0105551234, v: 1.10, last_verified: ${day}}`]), braces);
   const other = edited(["last_verified: 0x1F", "hex: 0x1F"], () => editFrontmatter(file, (doc) => doc.set("last_verified", 5)));
   check("a number that is replaced is written as the new one", other === wanted(["last_verified: 0x5", "hex: 0x1F"]), other);
+  const two = edited(["last_verified: x  # by hand", "between: [1.10,  007]", "hex: 0x1F"], () => editFrontmatter(file, (doc) => { doc.set("last_verified", "a longer text"); doc.set("hex", "y"); }));
+  check("two fields that change leave the line between them", two === wanted(["last_verified: a longer text  # by hand", "between: [1.10,  007]", "hex: y"]), two);
+  const small = edited(["{a: 1e3, last_verified: x}"], verify);
+  check("a decimal number between braces stays as typed", small === wanted([`{a: 1e3, last_verified: ${day}}`]), small);
   const gone = edited(["a: 010 # a", "last_verified: x", "# about b", "b: 1.10"], () => editFrontmatter(file, (doc) => doc.delete("last_verified")));
   check("a field that goes takes only its own line", gone === wanted(["a: 010 # a", "# about b", "b: 1.10"]), gone);
   let said = "";
