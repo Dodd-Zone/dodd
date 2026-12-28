@@ -114,6 +114,17 @@ export function parseFrontmatter(raw) {
   return parts ? { data: readData(parts, true) ?? {}, content: parts.body } : { data: {}, content: raw.replace(/^\uFEFF/, "") };
 }
 
+/** A YAML header as a `yaml` Document that writes each number it read as it was typed: 0105551234, 1.10, 0x1F. */
+export function headerDocument(text) {
+  const yaml = require("yaml");
+  const asTyped = (tag) => !/:(?:int|float)$/.test(tag.tag ?? "") ? tag : {
+    ...tag,
+    // `source` stays when a number is replaced by another: it counts only while it still says the value.
+    stringify: (item, ...rest) => (item.source && Object.is(yaml.parse(item.source), item.value) ? item.source : tag.stringify(item, ...rest)),
+  };
+  return yaml.parseDocument(text, { customTags: (tags) => tags.map(asTyped) });
+}
+
 export function joinFrontmatter(header, body) {
   return `---\n${header}\n---\n${body}`;
 }

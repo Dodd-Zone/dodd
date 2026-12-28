@@ -1,18 +1,49 @@
-// Frontmatter edits that keep a file's layout: the YAML is edited as a document
-// (comments, key order and quoting stay), the body is left byte for byte, and the
-// write is atomic. Used for lessons, vault items and memory files.
+// Frontmatter edits that keep a file's layout: the YAML is edited as a document,
+// only the fields that changed are written, every other line and the body are left
+// byte for byte, and the write is atomic. Used for lessons, vault items and memory files.
 
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { writeFileAtomic, yamlLib } from "./store.mjs";
 
 import { readToWrite } from "../../core-lib/src/read-to-write.mjs";
-import { HeaderTooLargeError, isHeaderTooLarge, joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
+import { HeaderTooLargeError, headerDocument, isHeaderTooLarge, joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
 
 export function splitFrontmatter(text) {
   const parts = split(text);
   if (!parts) return null;
   const ending = parts.yaml.match(/\r?\n$/)?.[0] ?? "";
   return { open: parts.open, yaml: parts.yaml.slice(0, parts.yaml.length - ending.length), close: ending + parts.close, body: parts.body };
+}
+
+/** Where each top-level field of a header stands, by name: from its key to the end of its value, without a comment behind it. */
+function fieldsOf(text) {
+  const map = headerDocument(text).contents;
+  if (!map) return new Map(); // only comments, or nothing
+  if (!map.items || map.flow) throw new Error("no fields on lines of their own");
+  return new Map(map.items.map(({ key, value }) => {
+    const start = key.range[0];
+    return [String(key.value), { start, end: start + text.slice(start, value?.range?.[1] ?? key.range[1]).trimEnd().length }];
+  }));
+}
+
+/** `text` with the fields whose value differs between `before` and `after` as they stand in `written`, the same header written anew. Where that
+ *  can't be done (fields between braces, an anchor that went), `written` itself. */
+function onlyChanged(text, written, before, after, eol) {
+  try {
+    const old = fieldsOf(text), now = fieldsOf(written);
+    let out = text;
+    // From the last to the first, so that the places before stay true.
+    for (const [key, { start, end }] of [...old].reverse()) {
+      if (key in after && isDeepStrictEqual(before[key], after[key])) continue;
+      const at = now.get(key);
+      out = at ? out.slice(0, start) + written.slice(at.start, at.end) + out.slice(end) : out.slice(0, start) + out.slice(out.indexOf("\n", end) + 1);
+    }
+    for (const [key, at] of now) if (!old.has(key)) out += written.slice(at.start, at.end) + eol;
+    return isDeepStrictEqual(headerDocument(out).toJS(), after) ? out : written;
+  } catch {
+    return written;
+  }
 }
 
 /**
@@ -40,7 +71,7 @@ export function editFrontmatter(file, mutate) {
     writeFileAtomic(file, patchFrontmatter(text, updates));
     return after;
   }
-  const doc = yaml.parseDocument(parts.yaml);
+  const doc = headerDocument(parts.yaml);
   if (doc.errors.length) throw new Error(`${name}: frontmatter does not parse (${doc.errors[0].message})`);
   // Read as every reader reads it, before the edit and after: neither a header above the limit nor one that would be.
   const read = (yaml) => {
@@ -52,9 +83,11 @@ export function editFrontmatter(file, mutate) {
     }
   };
   read(parts.yaml);
+  const before = doc.toJS();
   mutate(doc, text);
   const eol = parts.open.endsWith("\r\n") ? "\r\n" : "\n";
-  const out = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n/g, eol);
+  const written = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n/g, eol);
+  const out = onlyChanged(parts.yaml, written, before, doc.toJS(), eol);
   read(out);
   writeFileAtomic(file, parts.open + out + parts.close + parts.body);
   return doc.toJS();

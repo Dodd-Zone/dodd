@@ -57,7 +57,7 @@ import {
 } from "./proposals.mjs";
 import { healthProblemCount, instructionFiles, knowledgeHealth, parseKnownIssues } from "./health.mjs";
 import { maintenanceReview, renderMaintenanceReview, reviewFindingCount, similarGroups } from "./review.mjs";
-import { triggerLint } from "./store.mjs";
+import { today, triggerLint } from "./store.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "plugins", "dodd", "hooks", "lessons-hook.mjs");
 
@@ -1221,6 +1221,44 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const t = fs.readFileSync(f, "utf8");
   check("editFrontmatter keeps comments and the body", t.includes("# a comment") && t.includes("# inline") && t.endsWith("\n\nBody stays.\n") && t.includes("last_verified: 2026-10-23"), t);
   check("renderDoc writes frontmatter and body", renderDoc({ a: 1 }, "B").startsWith("---\na: 1\n---\n"));
+}
+
+// ---- an edit changes the lines of the fields it sets, and no other
+{
+  const w = makeWorkspace("header-as-typed");
+  const file = path.join(w, "content", "vault", "lessons", "typed", "README.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const day = today();
+  const typed = ["phone: 0105551234", "version: 1.10", "exp: 1e3", "hex: 0x1F", "time: 12:30", "day: 2026-12-28", "answer: yes", "nothing: null", 'agent: "007"',
+    "big: 12345678901234567890", "room: 0042   # as on the door", "", "# about the next", "nested:", "    zip: 01234", "    deep: {v: 2.50,  w: 1}", "list:", "- 1.10", "-   0x1F", "flow: [1.10,  007]", "words: |", "  one", "", "  two"];
+  const edited = (header, edit, eol = "\n") => {
+    fs.writeFileSync(file, ["---", ...header, "---", "", "Body stays.", ""].join(eol));
+    edit();
+    return fs.readFileSync(file, "utf8");
+  };
+  const wanted = (header, eol = "\n") => ["---", ...header, "---", "", "Body stays.", ""].join(eol);
+  const verify = () => verifyLesson(w, "typed");
+  for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+    const there = edited(["id: typed", "last_verified: 2026-01-01  # by hand", ...typed], verify, eol);
+    check(`verifying a lesson changes one value and leaves every other line as typed (${name})`, there === wanted(["id: typed", `last_verified: ${day}  # by hand`, ...typed], eol), there);
+    const added = edited(["id: typed", ...typed], verify, eol);
+    check(`a field that wasn't there is added below the others (${name})`, added === wanted(["id: typed", ...typed, `last_verified: ${day}`], eol), added);
+  }
+  const { cid } = addCandidate(w, { source: { kind: "migration", path: "typed" }, draft: { title: "Merge typed", summary: "s" } });
+  const merged = edited(["sources:", "  - 0105551234 # a call", "  - 12345678901234567890", ...typed], () => mergeCandidate(w, cid, "typed"));
+  check("a list that gets an item keeps the numbers and comments it had", merged.startsWith("---\nsources:\n  - 0105551234 # a call\n  - 12345678901234567890\n  - ") && merged.endsWith(wanted([...typed, `last_verified: ${day}`]).slice(3)), merged);
+  const moved = edited(["name: m", "description: |", "  long", "", "  words", ...typed], () => markMemoryMoved(file, "typed"));
+  check("a text of several lines is replaced whole, and the rest stays", moved.startsWith(["---", "name: m", "description: |", "  Moved to Dodd lesson typed: long", "", "  words", ...typed, "moved_to_lesson: typed", "---", ""].join("\n")), moved);
+  const braces = edited(["{phone: 0105551234, v: 1.10, last_verified: x}"], verify);
+  check("fields between braces keep their numbers", braces === wanted([`{phone: 0105551234, v: 1.10, last_verified: ${day}}`]), braces);
+  const other = edited(["last_verified: 0x1F", "hex: 0x1F"], () => editFrontmatter(file, (doc) => doc.set("last_verified", 5)));
+  check("a number that is replaced is written as the new one", other === wanted(["last_verified: 0x5", "hex: 0x1F"]), other);
+  const gone = edited(["a: 010 # a", "last_verified: x", "# about b", "b: 1.10"], () => editFrontmatter(file, (doc) => doc.delete("last_verified")));
+  check("a field that goes takes only its own line", gone === wanted(["a: 010 # a", "# about b", "b: 1.10"]), gone);
+  let said = "";
+  const broken = ["title: a: b", "phone: 0105551234"];
+  const kept = edited(broken, () => { try { verify(); } catch (e) { said = e.message; } });
+  check("a header that isn't valid YAML is refused and stays", /does not parse/.test(said) && kept === wanted(broken), said || kept);
 }
 
 // ---- a header above the limit is not edited, and an edit does not lead above it

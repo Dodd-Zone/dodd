@@ -89,6 +89,47 @@ test("a note is filed whole", async () => {
   assert.deepEqual(files(), [...before, at(held.id)].sort(), "the new item, and one note");
 });
 
+test("what a note's header says goes along as it was typed", async () => {
+  const { POST } = await import("../app/api/items/move-inbox/route");
+  const { captureSpecFor } = await import("../lib/content-model");
+  const { splitFrontmatter } = await import("@dodd/tasks");
+  /** The lines of the header of what the note became. */
+  const header = async (name: string, toKind: string, note: string) => {
+    put(`inbox/${name}.md`, note);
+    const answer = await POST(send("POST", "/api/items/move-inbox", { id: `inbox/${name}.md`, toKind, toDomain: captureSpecFor(toKind)?.domains?.[0] }));
+    const made = (await answer.json()) as { id: string; error?: string };
+    assert.equal(answer.status, 200, made.error);
+    const text = read(made.id);
+    return { lines: text.slice(0, text.indexOf("\n---", 3)).split("\n").slice(1), ...splitFrontmatter(text) };
+  };
+  const typed = ["phone: 0105551234", "version: 1.10", "exp: 1e3", "hex: 0x1F", "time: 12:30", "day: 2026-12-28", "answer: yes", "nothing: null", 'agent: "007"',
+    "big: 12345678901234567890", "room: 0042   # as on the door", "", "# about the next", "nested:", "    zip: 01234", "    deep: {v: 2.50,  w: 1}", "list:", "- 1.10", "-   0x1F", "flow: [1.10,  007]", "words: |", "  one", "", "  two"];
+  for (const kind of ["mission", "learning", "lesson"]) for (const [end, eol] of [["lf", "\n"], ["crlf", "\r\n"]]) {
+    const { lines, data } = await header(`typed-${kind}-${end}`, kind, ["---", "type: inbox", "title: Call", ...typed, "---", "", "text", ""].join(eol));
+    const cr = eol.slice(0, -1);
+    assert.deepEqual(lines.slice(-typed.length), typed.map((line) => line + cr), `${kind}, ${end}`);
+    assert.ok(lines.every((line) => line.endsWith(cr)), "one kind of line end in the header");
+    assert.equal(data.type, kind);
+    // What stands above is what the kind sets, and nothing else.
+    const plain = await header(`plain-${kind}-${end}`, kind, "---\ntype: inbox\ntitle: Call\n---\n\ntext\n");
+    assert.deepEqual(lines.slice(0, -typed.length).map((line) => line.trimEnd().replace("typed-", "plain-")), plain.lines);
+  }
+
+  // A field that the kind sets is there once, with the kind's value; one that it leaves empty is the note's.
+  const both = await header("both", "mission", "---\nstatus: 1.10 # mine\ntags: [1.10,  a] # two\nphone: 0105551234\n---\n\ntext\n");
+  assert.deepEqual(both.lines.filter((line) => /^(status|tags|phone)/.test(line)), ["status: draft", "tags: [1.10,  a] # two", "phone: 0105551234"]);
+  assert.match(both.lines.join("\n"), /started: '\d{4}-\d\d-\d\d'\nslug: \S+-both\n/);
+
+  // Fields without lines of their own get them, with the numbers as they were typed.
+  const braces = await header("braces", "mission", "---\n{type: inbox, phone: 0105551234, m: {v: 1.10}}\n---\n\ntext\n");
+  assert.deepEqual(braces.lines.slice(-2), ["phone: 0105551234", "m: {v: 1.10}"]);
+  const json = await header("json", "mission", '---json\n{"type": "inbox", "big": 12345678901234567890, "v": 1.10}\n---\n\ntext\n');
+  assert.deepEqual(json.lines.slice(-2), ['"big": 12345678901234567890', '"v": 1.10']);
+  // A value that another field points to: the header is written anew, and none is lost.
+  const anchor = await header("anchor", "mission", "---\ntype: &t inbox\nsame: *t\nmood: urgent\n---\n\ntext\n");
+  assert.deepEqual([anchor.data.type, anchor.data.same, anchor.data.mood], ["mission", "inbox", "urgent"]);
+});
+
 test("a rename is saved although a document that links to it can't be written", async () => {
   const { PATCH } = await import("../app/api/inbox/note/route");
   put("inbox/old-name.md", "---\ntitle: Old name\n---\n\ntext\n");
