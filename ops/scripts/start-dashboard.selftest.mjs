@@ -298,6 +298,9 @@ try {
     fs.symlinkSync(path.join(mine, ...leadsAt), at, leadsAt[0] === 'package.json' ? 'file' : 'junction');
     const why = throwsMsg(() => startLinks(core));
     check(`mirror: ${what} as a link refuses, and the files behind it stay`, why?.startsWith(`${at} is a link`) && mineLeft(), why ?? fs.readdirSync(mine, { recursive: true }));
+    // The launcher asks again in the same process when the supervised start was refused.
+    check(`mirror: ${what} as a link refuses a second time too`, throwsMsg(() => nextProject(dashOf(core), {}, 4000))?.startsWith(`${at} is a link`));
+    closeNextProject(path.join(dashOf(core), '.next-launch-4000'));
   }
 
   // A running `next dev` restarts on a write of next.config.mjs, so a second start writes only what differs.

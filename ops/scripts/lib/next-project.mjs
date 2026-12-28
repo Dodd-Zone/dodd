@@ -159,6 +159,33 @@ export function nextProject(dashboard, env, port) {
   };
   const refresh = () => { refuseLink(project); for (const name of sources) sync(path.join(dashboard, name), path.join(project, name)); };
   refresh();
+  // Before the project counts as prepared: the launcher asks a second time after a refusal, and has to get it again.
+  const distDir = path.relative(project, path.resolve(dashboard, env.DODD_DIST_DIR || `.next-port-${port}`)).split(path.sep).join('/');
+  // Next watches only the project's own config, not the dashboard's files that it leads to: their
+  // state is part of its text, so a start after one of them changed still restarts `next dev`.
+  const state = createHash('sha256');
+  for (const name of CONFIG_FILES) {
+    const file = path.join(dashboard, name);
+    state.update(`${name}\0`).update(fs.existsSync(file) ? whenFree(() => fs.readFileSync(file)) : '').update('\0');
+  }
+  writeChanged(path.join(project, 'next.config.mjs'), `// ${state.digest('hex')}
+import config from '../next.config.mjs';
+export default { ...config, distDir: ${JSON.stringify(distDir)}, typescript: { ...config.typescript, tsconfigPath: 'tsconfig.json' } };
+`);
+  // Do not inherit includes: those would pull in the shared next-env and other
+  // servers' generated validators. Next adds only this project's route inputs.
+  const tsconfig = {
+    extends: '../tsconfig.json', compilerOptions: { tsBuildInfoFile: './tsconfig.tsbuildinfo' },
+    include: ['app/**/*.ts', 'app/**/*.tsx', 'components/**/*.tsx', 'lib/**/*.ts', 'next-env.d.ts', `${distDir}/types/**/*.ts`],
+    exclude: ['node_modules'],
+  };
+  // Next adds its own keys to this file: it stays while it still says what Dodd needs.
+  writeChanged(path.join(project, 'tsconfig.json'), JSON.stringify(tsconfig, null, 2) + '\n', (old) => {
+    try {
+      const now = JSON.parse(old);
+      return isDeepStrictEqual(now, { ...now, ...tsconfig, compilerOptions: { ...now.compilerOptions, ...tsconfig.compilerOptions } });
+    } catch { return false; }
+  });
   let pending;
   const changed = (_event, name) => {
     if (name && String(name).startsWith('.next')) return;
@@ -188,32 +215,6 @@ export function nextProject(dashboard, env, port) {
   }
   for (const watcher of watchers) watcher.unref();
   projects.set(project, () => { clearTimeout(pending); for (const watcher of watchers) watcher.close(); projects.delete(project); });
-  const distDir = path.relative(project, path.resolve(dashboard, env.DODD_DIST_DIR || `.next-port-${port}`)).split(path.sep).join('/');
-  // Next watches only the project's own config, not the dashboard's files that it leads to: their
-  // state is part of its text, so a start after one of them changed still restarts `next dev`.
-  const state = createHash('sha256');
-  for (const name of CONFIG_FILES) {
-    const file = path.join(dashboard, name);
-    state.update(`${name}\0`).update(fs.existsSync(file) ? whenFree(() => fs.readFileSync(file)) : '').update('\0');
-  }
-  writeChanged(path.join(project, 'next.config.mjs'), `// ${state.digest('hex')}
-import config from '../next.config.mjs';
-export default { ...config, distDir: ${JSON.stringify(distDir)}, typescript: { ...config.typescript, tsconfigPath: 'tsconfig.json' } };
-`);
-  // Do not inherit includes: those would pull in the shared next-env and other
-  // servers' generated validators. Next adds only this project's route inputs.
-  const tsconfig = {
-    extends: '../tsconfig.json', compilerOptions: { tsBuildInfoFile: './tsconfig.tsbuildinfo' },
-    include: ['app/**/*.ts', 'app/**/*.tsx', 'components/**/*.tsx', 'lib/**/*.ts', 'next-env.d.ts', `${distDir}/types/**/*.ts`],
-    exclude: ['node_modules'],
-  };
-  // Next adds its own keys to this file: it stays while it still says what Dodd needs.
-  writeChanged(path.join(project, 'tsconfig.json'), JSON.stringify(tsconfig, null, 2) + '\n', (old) => {
-    try {
-      const now = JSON.parse(old);
-      return isDeepStrictEqual(now, { ...now, ...tsconfig, compilerOptions: { ...now.compilerOptions, ...tsconfig.compilerOptions } });
-    } catch { return false; }
-  });
   return project;
 }
 
