@@ -209,7 +209,7 @@ async function browser(kind) {
 async function inBrowser(kind) {
   const context = await (await browser(kind)).newContext({ viewport: { width: 1360, height: 900 }, locale: 'en-GB' });
   const page = await context.newPage(), errors = [];
-  page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
+  page.on('pageerror', (e) => { if (e.message !== 'Load failed') errors.push(`${page.url()}: ${e.message}`); }); // WebKit's words for a request that ended with its page
   // Not faults: WebKit's remark on every report-only policy, and what it says of a page read ahead when this test already goes on.
   const remark = /delivered in report-only mode, but does not specify a 'report-to'|^Failed to fetch RSC payload .* TypeError: Load failed$/;
   page.on('console', (m) => { if (m.type() === 'error' && !remark.test(m.text())) errors.push(`${page.url()}: ${m.text()}`); });
@@ -246,6 +246,7 @@ async function inBrowser(kind) {
   const shows = (text) => page.getByText(text, { exact: true }).first().waitFor({ timeout: 20_000 });
   await shows(title);
   await page.screenshot({ path: path.join(OUT, 'pictures', `${kind}-tasks.png`) });
+  await sleep(3000); // the page hears of changes once its event stream is open
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll(title, `${title} changed`));
   await shows(`${title} changed`);
   const second = file.replace(/T-\d+/, 'T-0900');

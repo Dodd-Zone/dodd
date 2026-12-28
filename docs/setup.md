@@ -18,7 +18,7 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon (macOS is unverified).
+You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon (there is no release for Intel Macs).
 Install Git too: packs, their updates and project folders need it.
 
 ```bash
@@ -77,12 +77,14 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 | Windows | Used daily | Used daily | Used daily |
 | Linux | Self-tested | Self-tested | Self-tested |
 | WSL | Unverified | Unverified | Unverified |
-| macOS | Unverified | Unverified | Unverified |
+| macOS | Tested on a clean Mac | Tested on a clean Mac | Its files only |
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Unverified:** the commands are written from the code. No current version is tested under WSL. CI has a macOS job, off by default
-  ([macOS CI](shipping.md#macos-ci)). Reports are welcome.
+- **Tested on a clean Mac:** a [check](shipping.md#macos-ci) walks the whole way on GitHub's Apple silicon Macs: install, start, dashboard in Chromium and in Safari's engine, agent
+  programs, jobs, packs, update, rollback, removal. The agent programs are not signed in there, so it proves that they find Dodd and that the hooks run, not what a model does with it.
+  **Its files only:** Antigravity itself is not started. Nobody has reported daily use on a Mac, a restart or sleep yet: reports are welcome.
+- **Unverified:** the commands are written from the code. No current version is tested under WSL.
 
 ## 2. Get the core
 
