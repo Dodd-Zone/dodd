@@ -25,7 +25,7 @@ your computer. Every agent reads the same files. Before you stop, one command wr
 
 <img src="docs/assets/overview.webp" width="100%" alt="The Overview of Dodd in a browser window and on a phone, with made-up projects: decisions that wait, overdue tasks, projects that need attention and the next seven days.">
 
-**Even Luffy uses Dodd.** He hasn’t found the One Piece yet, but he always finds Zoro. The Overview shows what waits for you, on the computer and on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
+**Even Luffy uses Dodd.** He hasn’t found the One Piece yet, but he always finds Zoro. The Overview shows what waits for you, on the computer and, once you have [set up a way to it](#quick-start), on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
 
 **For you if** you use coding agents on several projects and lose time telling each one what the last one did.
 **Not for you if** you want something for a team (Dodd is for one person, on one computer at a time), or if you use one agent on one project: its own notes file does that.
@@ -56,10 +56,12 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 > **Dodd does not start by itself after a restart of the computer.** While it is off, no job runs and your agents have no Dodd tools. Start it with
 > `npx @dodd-zone/dodd@latest start --background`.
 
+- **The short command `dodd`** is used from here on. Run `npm install -g @dodd-zone/dodd` once to get it, or type `npx @dodd-zone/dodd@latest` in its place.
 - **Work from any folder:** you don't have to start your agent in the workspace. Run `dodd sync claude-code --attach`, `dodd sync codex --attach` or `dodd sync antigravity` once, keep Dodd running, and
   use your agent in your own projects as usual. What works in which agent: [docs/attach.md](docs/attach.md).
 - You said no to connecting an agent, or installed one later? Run setup again.
-- For the short command `dodd`, run `npm install -g @dodd-zone/dodd` once.
+- **On your phone:** Dodd has no sign-in and answers only on this computer. To open it on a phone, set up a private way to this computer yourself, one that asks for a sign-in.
+  Never open its port to the internet. Which names Dodd accepts: [Safety rails](docs/architecture.md#safety-rails). The icon for the home screen: [docs/dashboard/phone.md](docs/dashboard/phone.md).
 - Jobs that would cost tokens are off until you switch them on.
 - Other ways to install, from source or without a network, and what to do if a step fails: [docs/setup.md](docs/setup.md).
 
