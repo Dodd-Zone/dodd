@@ -1,5 +1,5 @@
 // A failed `git status` is not a clean checkout: every caller that reads "no changes" asks this first.
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 
 /** Null when `git status` works in `dir`, else git's first line about why not. Writes nothing, the index neither. */
 export function gitStatusFailure(dir) {
