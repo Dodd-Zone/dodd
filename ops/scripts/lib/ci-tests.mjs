@@ -44,8 +44,8 @@ function hasOwnStep(graph, file) {
   }
   return false;
 }
-/** Text for people. A test that lists or names such a file still runs; one that nobody names touches no test. */
-const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
+/** Text for people, with all that lies in docs/ (the sources of its pictures). A test that lists or names such a file still runs; one that nobody names touches no test. */
+const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$|^docs\/|^\.env\.example$/;
 
 export const isEverything = (file) => EVERYTHING.some((re) => re.test(file)) && !PROSE.test(file);
 

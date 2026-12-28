@@ -10,6 +10,12 @@
       "groups": []
     },
     {
+      "id": "core-texts",
+      "why": "Instructions for agents and the example settings: only script self-tests name them (codex-sync, attach, pipeline).",
+      "paths": [".env.example", "CLAUDE.core.md", "Codex.core.md"],
+      "groups": ["scripts"]
+    },
+    {
       "id": "control-plane",
       "why": "Script and MCP self-tests load control-plane code too (ci-parallel-selftests, stop-running, next-project, services/mcp).",
       "paths": ["apps/control-plane/**"],
