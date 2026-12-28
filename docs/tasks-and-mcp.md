@@ -167,12 +167,17 @@ the last 7 days that you started.
 ### Writing a session log from anywhere (`session_log_write`)
 
 The MCP tool writes into the workspace, whatever folder the session runs in. It takes `session_id`, `kind` (`summary`, `handoff`, `checkpoint`,
-`interaction-log`, `learnings`) and `content` (the whole file), and optionally `home` (`missions/<m>`), `slug`, `task`, `date`, `dry_run`.
+`interaction-log`, `learnings`) and `content` (the whole file), and optionally `home` (`missions/<m>`), `slug`, `task`, `date`, `dry_run`,
+`if_version`.
 
 - **The folder:** `home` if given, else the folder that already records the session, else the mission linked to its task, else its parent
-  session's, else the general mission. A write to a folder that has the file **replaces** it: read it first and carry over its content.
+  session's, else the general mission.
   A task's link counts when it names the mission itself (`[[<name>]]`, `[[missions/<name>]]`, the same with `/README`), not a document
   inside it; the first link that does wins.
+- **A log that is there** is replaced only by a save that names the version it has read: every answer has a `version`, and the next save passes it as
+  `if_version`. Without it, or when the file has changed since, nothing is written and the answer names the file and its present `version`: read it, carry
+  over what is still needed, save again with that. A text that holds all of the old one needs no version. So two sessions that share a log, or a line
+  you typed yourself, don't replace each other.
 - **It refuses** a text that holds a token (a value beside a key such as `password:` only warns), that leaves out a session named in the file there,
   a `schema: 3` summary or `schema: 2` interaction log that doesn't pass its schema, or a text over 64 KB (checkpoint: 12 KB).
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
