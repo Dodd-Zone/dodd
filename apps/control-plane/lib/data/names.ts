@@ -394,7 +394,7 @@ function readContent(): Loaded {
   try {
     const roots = itemRoots().filter((r) => !OWN_SOURCE.has(r.prefix));
     // A watcher follows its folder when that is moved: another folder under the same name is watched anew.
-    const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { throwIfNoEntry: false })?.ino}`).join("|");
+    const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { bigint: true, throwIfNoEntry: false })?.ino}`).join("|");
     const own = tree?.key === key ? tree : (tree = watchTree(key, roots));
     if (!own.value || own.value.again || own.dirty || !own.watched) return walkTree(own, roots);
     if (!own.due && Date.now() - own.at >= MAX_AGE_MS) {

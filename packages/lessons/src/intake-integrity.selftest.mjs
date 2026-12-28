@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
+import { mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
 import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
+import { withQueueLock } from "./queue-state.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +65,10 @@ if (process.argv[2] === "--writer") {
     const revision = readQueue(ws).items.find((i) => i.draft.summary === "Revised draft");
     ok(revision?.status === "pending" && revision.revises === firstId && readQueue(ws).items.find((i) => i.cid === firstId).status === "rejected", "changed draft gets a visible revision without inherited rejection");
     const expired = readQueue(ws).items.find((i) => i.draft.title === b.title);
-    ok(expired?.expiresAt && expireCandidates(ws, { now: Date.parse(expired.expiresAt) + 1 }) === 1 && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
+    const expiredCount = () => readQueue(ws).items.filter((i) => i.status === "expired").length;
+    const expiredBefore = expiredCount();
+    runIntake(ws, { now: Date.parse(expired.expiresAt) + 1 });
+    ok(expiredCount() === expiredBefore + 1 && readQueue(ws).items.find((i) => i.cid === expired.cid).status === "expired", "pending candidate expiry is durable and does not re-enter review");
 
     const legacy = workspace("legacy");
     write(legacy, [b, a]);
@@ -169,6 +173,28 @@ if (process.argv[2] === "--writer") {
     })));
     ok(readQueue(race).testCounter === 36, "concurrent cooperating transactions lose no writes");
 
+    // A writer that is killed leaves its lock: the next one takes it away. Only a lock of a process that is gone, on this system.
+    const killed = workspace("killed-writer");
+    const list = path.join(killed, ".dodd", "lessons", "queue.json"), lock = `${list}.lock`;
+    const end = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      const { withQueueLock } = await import(process.argv[1]);
+      withQueueLock(process.argv[2], () => process.kill(process.pid, "SIGKILL"));`, new URL("./queue-state.mjs", import.meta.url).href, list], { windowsHide: true, encoding: "utf8" });
+    ok(end.status !== 0 && fs.existsSync(lock), `the killed writer left its lock (${end.stderr})`);
+    const dead = JSON.parse(fs.readFileSync(lock, "utf8"));
+    ok(withQueueLock(list, () => "written", { waitMs: 300 }) === "written" && !fs.existsSync(lock), "the lock of a killed writer is taken away");
+    for (const [whose, text] of [
+      ["a living writer", JSON.stringify({ ...dead, pid: process.pid })],
+      ["a writer on another system, whose process can't be seen from here", JSON.stringify({ ...dead, on: "elsewhere" })],
+      ["a writer in another container or sandbox with the same host name", JSON.stringify({ ...dead, on: `linux:${os.hostname()}:pid:[1]` })],
+      ["a writer that hasn't said yet who it is", ""],
+    ]) {
+      fs.writeFileSync(lock, text);
+      assert.throws(() => withQueueLock(list, () => {}, { waitMs: 60 }), { code: "QUEUE_LOCKED" }, `the lock of ${whose} stays`);
+      ok(fs.readFileSync(lock, "utf8") === text && !fs.existsSync(`${lock}.takeover.lock`), `the lock of ${whose} stays as it is`);
+    }
+    fs.rmSync(lock);
+    if (process.platform === "linux") ok(dead.on.endsWith(fs.readlinkSync("/proc/self/ns/pid")), "the lock says in which process namespace its writer runs");
+
     const fake = path.join(root, "fake-gh.mjs");
     fs.writeFileSync(fake, "setTimeout(() => console.log('[]'), 5000);\n");
     const timeout = runGh(["issue", "list"], { env: { ...process.env, DODD_GH_BIN: fake }, timeoutMs: 50 });
@@ -198,6 +224,44 @@ if (process.argv[2] === "--writer") {
     const blocked = workspace("blocked");
     fs.writeFileSync(path.join(blocked, ".dodd"), "");
     ok(job("lessons-intake", blocked).status !== 0, "a run that cannot write its queue still exits non-zero");
+    // Backfill of older summaries: a first run that failed part-way is repeated, and a summary may have changed in between.
+    {
+      const bf = workspace("backfill-retry");
+      const sessions = path.join(bf, "content/missions/general/sessions");
+      const summary = (points) => fs.writeFileSync(path.join(sessions, "2026-01-01-review/summary.md"), `---\ndate: 2026-01-01\n---\n# S\n\n## Dodd Improvements\n\n${points.map((p) => `- **Cache the brief** — ${p}`).join("\n")}\n`);
+      const run = () => { const { added, mentions, fromSummaries } = runProposalsIntake(bf, { backfill: true }); return { added, mentions, fromSummaries }; };
+      const texts = () => readProposals(bf).items.map((i) => i.draft.summary).sort();
+      // A folder in place of the file can't be read, whoever runs this.
+      const broken = path.join(sessions, "2026-01-02-broken/summary.md");
+      fs.mkdirSync(broken, { recursive: true });
+      const nothing = { added: 0, mentions: 0, fromSummaries: 0 };
+
+      summary(["old text"]);
+      assert.deepEqual(run(), { added: 1, mentions: 0, fromSummaries: 1 });
+      ok(!readProposals(bf).backfilled, "a backfill that could not read every summary is repeated");
+      const old = readProposals(bf).items[0].cid;
+      rejectProposal(bf, old, "not now");
+      const steps = [
+        ["a new point above an old one with the same title is added", ["new above", "old text"], 1],
+        ["a new point below the old ones is added", ["new above", "old text", "new below"], 1],
+        ["two new points above, with the same title, are both added", ["second", "third", "new above", "old text", "new below"], 2],
+      ];
+      for (const [name, points, added] of steps) {
+        summary(points);
+        assert.deepEqual(run(), { added, mentions: 0, fromSummaries: added }, name);
+        assert.deepEqual(texts(), [...points].sort(), name);
+        assert.deepEqual(run(), nothing, `${name}, once`);
+        checks += 3;
+      }
+      ok(readProposals(bf).items.find((i) => i.cid === old).status === "rejected", "the decided point keeps its decision");
+      summary(["edited old text"]);
+      assert.deepEqual(run(), { added: 0, mentions: 1, fromSummaries: 0 }, "an edited point stays a mention");
+      fs.rmdirSync(broken);
+      run();
+      ok(!!readProposals(bf).backfilled, "a complete run ends the backfill");
+      assert.deepEqual(run(), nothing);
+      checks += 2;
+    }
     console.log(`${checks} intake integrity regression checks passed`);
   } finally {
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));

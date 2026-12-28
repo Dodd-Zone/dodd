@@ -9,7 +9,6 @@ import { answeredWith } from "@/lib/pages/words";
 import type {
   TriggerResponse,
   EnabledResponse,
-  CreateResult,
   MoveMissionResult,
 } from "@/lib/types";
 
@@ -69,17 +68,6 @@ export function setJobsPaused(paused: boolean): Promise<{ paused: boolean; skipp
 }
 
 // ----- writes -----
-export interface CapturePayload {
-  kind: string;
-  slug: string;
-  title?: string;
-  domain?: string;
-}
-
-export function createItem(payload: CapturePayload): Promise<CreateResult> {
-  return postJSON<CreateResult>("/api/items/create", payload);
-}
-
 export interface ProcessPayload {
   id: string;
   toKind: string;

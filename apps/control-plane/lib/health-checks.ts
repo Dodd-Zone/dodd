@@ -44,7 +44,7 @@ const CHECKS = [
   ["wiki-links", "agents", "warn", "Broken wiki-links", "Links to a page that doesn't exist.", ASKED],
   ["file-links", "agents", "warn", "Broken links between files", "Links to a file or a heading that isn't there.", ASKED],
   ["mission-status", "agents", "warn", "Missions without a valid status", "Missions whose status is missing or unknown.", ASKED],
-  ["session-logs", "agents", "warn", "Session logs missing or incomplete", "Sessions without a summary, and logs that don't have the agreed form.", MONTHLY],
+  ["session-logs", "agents", "warn", "Session logs missing or incomplete", "Sessions without a summary or a handoff, and logs that don't have the agreed form.", MONTHLY],
   ["vault-sources", "agents", "warn", "Vault sources that don't resolve", "Saved knowledge that names a source which can't be found.", MONTHLY],
   ["lessons", "agents", "warn", "Lesson problems", "Lessons with a mistake, a dead source, a missing successor or a twin.", MONTHLY],
   ["inbox-old", "agents", "warn", "Old inbox notes", "Notes that have waited in the inbox for more than two weeks.", "Agents sort them when you ask for a triage."],

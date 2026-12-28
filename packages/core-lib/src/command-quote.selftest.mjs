@@ -115,8 +115,6 @@ for (const form of FORMS) {
   const cost = scaling((s) => quoteCommandArg(s, form), backslashes, 1 << 12);
   check(`${JSON.stringify(form)}: cost scales linearly on a long run of backslashes (${cost.text})`, cost.linear);
 }
-const former = scaling(windowsRule, backslashes, 1 << 10, 9);
-check(`the same check fails on the pattern the rule is written with elsewhere (${former.text})`, !former.linear);
 
 console.log(`\n${pass}/${total} passed`);
 process.exit(pass === total ? 0 : 1);

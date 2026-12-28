@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
-import { NEXT_BUILD_ID, readManifest, sha256File, validateManifest, verifyTree } from './release-artifact.mjs';
+import { NEXT_BUILD_ID, RECEIPT_FILE, readManifest, sha256File, validateManifest, verifyTree } from './release-artifact.mjs';
 
 /**
  * Files and folders (ending in /) the running core writes: not part of the release. Only what a
@@ -96,13 +96,23 @@ export function artifactStartProblem(core, { host = hostOf() } = {}) {
   return null;
 }
 
+/** What ensure-native wrote into the installer's receipt when it replaced the binary; null without a receipt, or with none for it (a repair from before they were recorded). */
+function recordedRepair(core) {
+  try {
+    const { repaired } = JSON.parse(fs.readFileSync(path.join(core, RECEIPT_FILE), 'utf8'));
+    return repaired?.[REPAIRABLE_NATIVE] ? repaired : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The rows, [{ result: ok|info|warn|fail, check, detail }], for the core folder `core`.
  * `node` and `host` are this process's (tests pass others). `repaired` ({ path: sha256 }) is the
- * installer receipt's record of ensure-native (a later release): when given, a replaced
- * better-sqlite3 binary passes only with that digest.
+ * installer receipt's record of ensure-native: with one, a replaced better-sqlite3 binary passes
+ * only with that digest.
  */
-export function artifactCoreRows(core, { node = { version: process.version, abi: process.versions.modules }, host = hostOf(), checkModes, repaired = null } = {}) {
+export function artifactCoreRows(core, { node = { version: process.version, abi: process.versions.modules }, host = hostOf(), checkModes, repaired = recordedRepair(core) } = {}) {
   const rows = [];
   const add = (result, check, detail) => rows.push({ result, check, detail });
   let m;

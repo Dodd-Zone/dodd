@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { coreDist, RELEASE_MANIFEST } from "../../packages/core-lib/src/core-dist.mjs";
+import { stepLeftOut } from "./lib/ci-skip.mjs";
 
 const { values } = parseArgs({ options: { core: { type: "string" }, keep: { type: "boolean", default: false }, "reuse-build": { type: "boolean", default: false } } });
 const CORE = path.resolve(values.core ?? fileURLToPath(new URL("../../", import.meta.url)));
@@ -239,7 +240,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && !stepLeftOut("core-only-smoke")) {
   main().catch((e) => {
     console.error(`core-only: ${e.message}`);
     process.exit(1);

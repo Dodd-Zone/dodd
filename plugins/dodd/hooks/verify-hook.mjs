@@ -11,12 +11,14 @@
 //   DODD_VERIFY_ON_STOP=0          off
 //   DODD_VERIFY_TIMEOUT_S=<sec>    the pack's deadline for one worktree (passed through)
 
-import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
+import { findWorkspace as workspace } from "../../../packages/lessons/src/find-workspace.mjs";
 import { readStdin } from "./hook-input.mjs";
+
+export { workspace };
 
 /** `dodd wt`: runs only the Worktrees pack's `wt` command. */
 const WT_SHIM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "ops", "scripts", "wt.mjs");
@@ -26,28 +28,6 @@ const DEADLINE_MS = 590_000;
 /** What the user and the log read when the checks were cut off. */
 const timedOut = (ms) =>
   `Dodd: the checks before stopping ran out of time (${Math.round(ms / 1000)} s) and were cut off, so this work is not verified. The stop was allowed. Run \`dodd wt verify --quick\` in the worktree to see the result.`;
-
-const isDir = (p) => {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/** The workspace: DODD_HOME when it has content/, else the nearest folder above cwd with dodd.config.yaml and content/. */
-export function workspace(cwd, env) {
-  const homeVar = env.DODD_HOME;
-  if (homeVar && isDir(path.join(homeVar, "content"))) return path.resolve(homeVar);
-  let dir = cwd ? path.resolve(cwd) : null;
-  while (dir) {
-    if (fs.existsSync(path.join(dir, "dodd.config.yaml")) && isDir(path.join(dir, "content"))) return dir;
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
 
 /**
  * Decide for one Stop payload: the hook's JSON output, or null for none. Runs `dodd wt hook-stop`

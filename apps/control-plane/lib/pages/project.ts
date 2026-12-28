@@ -71,7 +71,7 @@ export const findProject = cache((key: string): FoundProject => {
   }
   // A file whose key can't be made out may be the one that was asked for.
   const broken = invalid.find((i) => i.keys.includes(key)) ?? invalid.find((i) => i.identityIncomplete);
-  if (broken) return { unread: { name: broken.file, reason: invalidManifestMessage(broken.file) } };
+  if (broken) return { unread: { name: broken.file, reason: invalidManifestMessage(broken.file, broken.line) } };
   const tasks = whyUnread("tasks");
   if (tasks) return { unread: { name: "content/tasks", reason: tasks } };
   const settings = loadTaskSettings(CONTENT_ROOT, records);

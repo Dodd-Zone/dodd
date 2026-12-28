@@ -4,7 +4,8 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { writeFileAtomic } from "@dodd/core-lib";
+import { againWhenChanged, FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { CONTENT_ROOT } from "@/lib/config";
 import { safeResolveItem } from "@/lib/fs-utils";
 
@@ -31,11 +32,13 @@ export function relinkDocuments(
   const changed: string[] = [];
   const failed: string[] = [];
 
-  const relink = (id: string) => {
+  const relink = (id: string, seen: { text?: boolean }) => {
     if (id === move.oldId || id === move.newId) return;
     const file = safeResolveItem(id);
     if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file) || !fs.existsSync(file)) return;
     const raw = fs.readFileSync(file, "utf8");
+    if (seen.text && !raw) throw new FileChangedError(file); // an editor has emptied it and writes in a moment
+    seen.text ||= !!raw;
     const dir = path.posix.dirname(id);
     let next = raw.replace(/\[\[([^\]|\n]+?)(\|[^\]\n]+)?\]\]/g, (whole, target: string, label?: string) => {
       const key = target.trim().toLowerCase();
@@ -44,21 +47,26 @@ export function relinkDocuments(
       const shown = label ?? (idForms.has(key) ? "" : `|${target.trim()}`);
       return `[[${newBase}${shown}]]`;
     });
-    next = next.replace(/(\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (whole, open: string, link: string, title = "") => {
+    next = next.replace(/(\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (whole, open: string, address: string, title = "") => {
       const norm = (p: string) => path.posix.normalize(p.replace(/^\.\//, ""));
-      const abs = link.startsWith("/") ? norm(link.slice(1)) : norm(dir === "." ? link : `${dir}/${link}`);
-      if (norm(link) !== move.oldId && abs !== move.oldId) return whole;
-      const rel = norm(link) === move.oldId ? move.newId : path.posix.relative(dir, move.newId);
-      return `${open}${rel}${title})`;
+      for (const link of [address, address.replace(/#[^#]*$/, "")]) { // as it is written (C#.md), then without its heading
+        const abs = link.startsWith("/") ? norm(link.slice(1)) : norm(dir === "." ? link : `${dir}/${link}`);
+        if (norm(link) !== move.oldId && abs !== move.oldId) continue;
+        const rel = norm(link) === move.oldId ? move.newId : path.posix.relative(dir, move.newId);
+        return `${open}${rel}${address.slice(link.length)}${title})`;
+      }
+      return whole;
     });
     if (next !== raw) {
-      writeFileAtomic(file, next);
+      readToWrite(file); // one that would lose letters stays, and is named
+      replaceFile(file, raw, next);
       changed.push(id);
     }
   };
   for (const id of sourceIds) {
     try {
-      relink(id);
+      const seen = {};
+      againWhenChanged(() => relink(id, seen));
     } catch {
       failed.push(id);
     }

@@ -540,7 +540,6 @@ export function createSupervisor(options) {
       note(r, "[supervisor] ready");
     } else if (!stopping && !r.stopRequested) {
       note(r, `[supervisor] not ready within ${r.spec.readyTimeoutMs ?? readyTimeoutMs}ms; stopping it`);
-      r.timedOut = true;
       await terminate(r, child);
     }
     publish();
@@ -656,7 +655,6 @@ export function createSupervisor(options) {
     await stopRole(r);
     r.failures = 0;
     r.restarts++;
-    r.timedOut = false;
     r.launching = launch(r);
     await r.launching;
     return status().roles[name];
@@ -749,7 +747,6 @@ export function createSupervisor(options) {
     runDir,
     logDir,
     status,
-    roleNames: () => [...roles.keys()],
     on(event, fn) {
       listeners.set(event, fn);
     },

@@ -11,16 +11,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runCodexHook } from "./codex-hook.mjs";
 import { decide, workspace } from "./verify-hook.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "verify-hook.mjs");
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.error(`FAIL ${name}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`);
-}
 
 // The stand-in `wt` command: records its arguments, stdin and DODD_CORE_ROOT, then answers
 // as FAKE_MODE says (block, nothing, crash, junk, slow).

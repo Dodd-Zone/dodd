@@ -116,7 +116,7 @@ function readJobs(only?: string): Omit<JobsView, "rows" | "unread"> & { rows: Li
   // The packs were read while another program wrote dodd.config.yaml or held a file of theirs: once more, or their jobs would stand under Core.
   if (!partial.length && found.jobs.some(({ defDir }) => !inCore(defDir) && sourceForDir(defDir, packs) === CORE_SOURCE)) packs = known();
   const { states, restart, paused, configError } = read("Job states and runs", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
-    states: new Map(jobsWithState(only).map((s) => [s.name, s as JobState])),
+    states: new Map(jobsWithState(only).map((s) => [s.name, s])),
     restart: restartReasons(found.jobs),
     paused: allJobsPaused() as boolean | null,
     configError: workspaceConfigStatus().error,

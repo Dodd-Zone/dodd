@@ -122,15 +122,12 @@ function tamper(file: string): void {
 
 async function withHome<T>(ws: string, fn: () => Promise<T>): Promise<T> {
   const old = process.env.DODD_HOME;
-  const legacy = process.env.JARVIS_HOME;
   process.env.DODD_HOME = ws;
-  delete process.env.JARVIS_HOME;
   try {
     return await fn();
   } finally {
     if (old === undefined) delete process.env.DODD_HOME;
     else process.env.DODD_HOME = old;
-    if (legacy !== undefined) process.env.JARVIS_HOME = legacy;
   }
 }
 

@@ -219,7 +219,7 @@ export function loadTaskSettings(contentDir: string, manifests?: readonly Manife
       issue.aliases.push(row.key, row.name, ...(row.aliases ?? []));
     }
   }
-  const identityError = invalid.map(({ file }) => invalidManifestMessage(file)).join(" ");
+  const identityError = invalid.map(({ file, line }) => invalidManifestMessage(file, line)).join(" ");
   return {
     ...settings, projects, registered, identityError, identityRevision: "unavailable",
     manifestIssues: { invalid, canonicalKeys: [...keys], stableKeys: projects.filter(({ key }) => !claimed.has(key)).map(({ key }) => key) },
@@ -234,13 +234,13 @@ export function projectManifestError(settings: LoadedSettings, value: string | n
   const { invalid, canonicalKeys, stableKeys } = settings.manifestIssues;
   const query = normalizeProjectName(value);
   const exact = invalid.find(({ keys }) => keys.some((key) => normalizeProjectName(key) === query));
-  if (exact) return invalidManifestMessage(exact.file);
+  if (exact) return invalidManifestMessage(exact.file, exact.line);
   if (canonicalKeys.some((key) => normalizeProjectName(key) === query)) return undefined;
   const unknown = invalid.find(({ identityIncomplete }) => identityIncomplete);
   if (!unknown && stableKeys.some((key) => normalizeProjectName(key) === query)) return undefined;
   const possible = invalid.find(({ names, aliases }) =>
     [...names, ...aliases].some((label) => normalizeProjectName(label) === query)) ?? unknown;
-  return possible && invalidManifestMessage(possible.file);
+  return possible && invalidManifestMessage(possible.file, possible.line);
 }
 
 /** A task's stored project label -> the project it counts under, or null for a task with no project.

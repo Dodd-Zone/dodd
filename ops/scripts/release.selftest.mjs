@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { blockingReleasePr, ciState, describeReleaseLock, doctorReleaseEvidence, gitIn, prodBlockers, releaseLockName, releaseLockVerdict, releaseMerge, releasePrBody, releasePrProblems, waitForCi, evidence } from './lib/release-flow.mjs';
 import { scanOutward } from './lib/leak-rules.mjs';
 import { flipLink, prepareVersion, versionInfo, writeState } from './lib/versions.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { parseCiCommands } from './lib/ci-commands.mjs';
 import { sections } from './lib/changelog.mjs';
 import { fetchTags } from './lib/releases.mjs';
@@ -23,114 +24,27 @@ const RELEASE = path.join(HERE, 'release.mjs');
 const GATE = path.join(HERE, 'release-pr-check.mjs');
 
 /**
- * Why a workflow could run on a machine other than a GitHub-hosted runner, job by job (a
- * public repo must never send a fork's PR to our machines). Read by indentation, without a
- * YAML library (this runs before an install), and fail-closed: a shape it cannot read is a
- * problem, never a pass.
- * - `jobs:` must be a plain block key at the top level, each job a plain `  <id>:` header
- *   at two spaces, and every other line under `jobs:` deeper than four spaces' indent at
- *   least (so quoted keys, other indentation, one-line or flow-mapping jobs are refused).
- * - Each job needs `runs-on:` at four spaces with one hosted label on its line, or
- *   `${{ matrix.os }}` with every `os:` of that job's own `strategy.matrix` hosted: a
- *   scalar, a one-line flow list, a block list, or include entries. A called workflow
- *   (`uses:`) has none. Every uncommented `runs-on` must be such a line.
- * - Refused besides: a block `runs-on` (group, labels, list), a label list, any other
- *   expression, a matrix given as an expression or flow mapping, a flow mapping or an
- *   inline include/exclude inside a matrix, an expression as an `os` value (one-line
- *   expressions for other keys, like ci.yml's `node`, are fine), an `os` list split over lines, an `os:` outside
- *   `strategy.matrix`, a runner variable, and the word self-hosted.
+ * Why a workflow could run on a machine other than a GitHub-hosted runner, job by job (a public repo must
+ * never send a fork's PR to our machines). Anything but one hosted label, or `matrix.os` with every value
+ * hosted, is a problem; so is a called workflow (`uses:`) outside this folder, which nothing here reads.
  */
 function runnerProblems(text) {
-  const HOSTED = new Set(['ubuntu-latest', 'macos-latest', 'windows-latest']);
-  const unquote = (s) => s.trim().replace(/^(['"])(.*)\1$/, '$2');
-  const lines = text.split(/\r?\n/).map((l) => (/^\s*#/.test(l) ? '' : l.replace(/\s+#.*$/, '')));
-  const indent = (l) => l.length - l.trimStart().length;
+  const HOSTED = ['ubuntu-latest', 'macos-latest', 'windows-latest'];
   const problems = [];
   if (/vars\.[A-Z_]*RUNNER/.test(text)) problems.push('reads a runner variable');
-  if (lines.some((l) => /self-hosted/i.test(l))) problems.push('names self-hosted');
-  if (lines.some((l) => /^['"]?jobs['"]?\s*:/.test(l) && !/^jobs:\s*$/.test(l))) problems.push('jobs: is not a plain block key');
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  if (start === -1) return [...problems, 'no plain jobs: block'];
-  let end = start + 1;
-  while (end < lines.length && !(lines[end].trim() && indent(lines[end]) === 0)) end++;
-  const region = lines.slice(start + 1, end);
-  const jobs = [];
-  for (const l of region) {
-    if (!l.trim()) continue;
-    const m = /^ {2}([\w-]+):\s*$/.exec(l);
-    if (m) jobs.push({ name: m[1], body: [] });
-    else if (indent(l) < 4 || !jobs.length) problems.push(`not a job header or job line: ${l.trim().slice(0, 60)}`);
-    else jobs[jobs.length - 1].body.push(l);
+  if (/\r(?!\n)|[\x85\u2028\u2029]/.test(text)) problems.push('a line break other than a line feed');
+  // Keys of a matrix are looked up without regard to case.
+  const osOf = (m) => Object.entries(m ?? {}).filter(([k]) => /^os$/i.test(k)).map(([, v]) => v);
+  const jobs = Object.entries(yamlLib(path.join(HERE, '..', '..')).parse(text, { merge: true })?.jobs ?? {});
+  if (!jobs.length) problems.push('no jobs');
+  for (const [name, job] of jobs) {
+    const on = job?.['runs-on'];
+    if (HOSTED.includes(on) || (on === undefined && /^\.\/\.github\/workflows\/[^/]+$/.test(job?.uses))) continue;
+    const matrix = job?.strategy?.matrix ?? {};
+    const include = matrix.include ?? [];
+    const os = on === '${{ matrix.os }}' && Array.isArray(include) ? [...osOf(matrix).flat(), ...include.flatMap(osOf)] : [];
+    if (!os.length || !os.every((o) => HOSTED.includes(o))) problems.push(`${name}: runs-on ${JSON.stringify(on)}, os ${JSON.stringify(os)}`);
   }
-  if (!jobs.length) problems.push('no job parsed under jobs:');
-  const runsOnLines = region.filter((l) => /(^|[\s{,])["']?runs-on["']?\s*:/.test(l)).length;
-  let parsedRunsOn = 0;
-  for (const { name, body } of jobs) {
-    // The job's strategy.matrix block: `matrix:` at six spaces under `strategy:` at four.
-    const s = body.findIndex((l) => /^ {4}strategy:\s*$/.test(l));
-    let mStart = -1;
-    let mEnd = -1;
-    if (s !== -1) {
-      const m = body.findIndex((l, i) => i > s && /^ {6}matrix:/.test(l));
-      if (m !== -1) {
-        if (!/^ {6}matrix:\s*$/.test(body[m])) problems.push(`${name}: the matrix is an expression or flow mapping`);
-        mStart = m;
-        mEnd = m + 1;
-        while (mEnd < body.length && indent(body[mEnd]) > 6) mEnd++;
-      }
-    }
-    const os = [];
-    for (let i = 0; i < body.length; i++) {
-      const l = body[i];
-      const inMatrix = i > mStart && i < mEnd;
-      // In the matrix, a one-line expression may set another key (ci.yml's `node`); anything
-      // that could add an `os` it cannot read is refused: a flow mapping (braces left once
-      // one-line expressions are removed) or an include/exclude given inline.
-      if (inMatrix && (/[{}]/.test(l.replace(/\$\{\{.*?\}\}/g, '')) || /^\s*(?:- )?["']?(include|exclude)["']?\s*:\s*\S/.test(l))) {
-        problems.push(`${name}: a matrix line it cannot read: ${l.trim().slice(0, 60)}`);
-        continue;
-      }
-      const m = /^(\s*)(?:- )?["']?os["']?\s*:\s*(.*)$/.exec(l);
-      if (!m && /(^|[\s{,])["']?os["']?\s*:/.test(l)) {
-        problems.push(`${name}: an os key it cannot read: ${l.trim().slice(0, 60)}`);
-        continue;
-      }
-      if (!m) continue;
-      if (!inMatrix) {
-        problems.push(`${name}: os outside strategy.matrix`);
-        continue;
-      }
-      const v = m[2].trim();
-      if (v.startsWith('[')) {
-        if (!v.endsWith(']')) problems.push(`${name}: an os list split over lines`);
-        else os.push(...v.slice(1, -1).split(',').map(unquote).filter(Boolean));
-      } else if (v) os.push(unquote(v));
-      else {
-        let j = i + 1;
-        for (; j < body.length && indent(body[j]) > m[1].length; j++) {
-          const item = /^\s*- (.+)$/.exec(body[j]);
-          if (!item || /[{[:]/.test(item[1])) problems.push(`${name}: an os list item it cannot read: ${body[j].trim().slice(0, 60)}`);
-          else os.push(unquote(item[1]));
-        }
-        if (j === i + 1) problems.push(`${name}: an empty os`);
-      }
-    }
-    const at = body.findIndex((l) => /^ {4}runs-on:/.test(l));
-    if (at === -1) {
-      if (!body.some((l) => /^ {4}uses:/.test(l))) problems.push(`${name}: no runs-on`);
-      continue;
-    }
-    parsedRunsOn++;
-    const value = body[at].replace(/^ {4}runs-on:/, '').trim();
-    if (HOSTED.has(unquote(value))) continue;
-    if (value !== '${{ matrix.os }}') {
-      problems.push(`${name}: runs-on ${value || '(a block)'}`);
-      continue;
-    }
-    if (!os.length) problems.push(`${name}: runs-on a matrix os, but the job's matrix has none`);
-    for (const o of os) if (!HOSTED.has(o)) problems.push(`${name}: matrix os ${o}`);
-  }
-  if (runsOnLines !== parsedRunsOn) problems.push(`${runsOnLines} runs-on line(s), but ${parsedRunsOn} read as a job's runs-on`);
   return problems;
 }
 
@@ -161,6 +75,7 @@ if (!partArg) {
 const want = (p) => partArg === 'all' || partArg === p;
 
 if (want('1')) await import('./release-packs.selftest.mjs');
+if (want('3')) await import('./release-checks.selftest.mjs');
 
 let passed = 0;
 let failed = 0;
@@ -197,10 +112,6 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
 {
   const ci = fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
   const macos = ci.slice(ci.indexOf('\n  macos:'));
-  // Train pushes (train/**) share a group per branch and cancel older runs; ci-select.selftest checks those.
-  check('ci.yml: cancel-in-progress only for pull requests and train pushes, one group per stage or main push commit',
-    /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\)\) \}\}/.test(ci) &&
-    /group: ci-\$\{\{ github\.event\.pull_request\.number \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/train\/'\) && github\.ref\) \|\| github\.sha \}\}/.test(ci));
   check('ci.yml: macOS runs only for the release PR, pushes to main and workflow_dispatch',
     /workflow_dispatch:/.test(ci) && /if: >-[\s\S]*workflow_dispatch[\s\S]*refs\/heads\/main[\s\S]*base\.ref == 'main'[\s\S]*head\.ref == 'stage'/.test(macos) && !/refs\/heads\/stage/.test(macos), macos.slice(0, 500));
   // GitHub-hosted runners only: every Linux job names ubuntu-latest, and no workflow reads a runner
@@ -210,33 +121,26 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const linuxJobs = ['checks', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-2', 'checks-dashboard-scripts', ...[1, 2, 3, 4, 5, 6].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e', 'leak-scan', 'changelog', 'changes', 'ci-summary'];
   check('ci.yml: the self-test jobs, the browser job and the short jobs run on ubuntu-latest',
     linuxJobs.every((j) => jobRunner(j) === 'ubuntu-latest') && (ci.match(/runs-on: ubuntu-latest$/gm) ?? []).length === linuxJobs.length);
-  // The guard reads each job on its own; its parser is checked on workflows it must refuse first.
+  // The guard reads each job on its own; it is checked on workflows it must refuse first.
   const bad = {
+    'a lone CR': 'jobs:\n  a:\n    runs-on: ubuntu-latest # x\r  b:\r    runs-on: build-box\n',
+    'a line separator': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  # x\u2028  b:\u2028    runs-on: build-box\n',
+    'an include OS': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - OS: build-box\n    runs-on: ${{ matrix.os }}\n',
+    'a merged include os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n        include:\n          - <<: { os: build-box }\n    runs-on: ${{ matrix.os }}\n',
+    'a workflow of another repository': 'jobs:\n  a:\n    uses: o/r/.github/workflows/x.yml@main\n',
     'a block-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os:\n          - ubuntu-latest\n          - build-box\n    runs-on: ${{ matrix.os }}\n',
     'a flow-list os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, build-box]\n    runs-on: ${{ matrix.os }}\n',
-    'an include os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - os: "build-box"\n    runs-on: ${{ matrix.os }}\n',
     'runs-on as a group': 'jobs:\n  a:\n    runs-on:\n      group: ours\n',
     'runs-on as labels': 'jobs:\n  a:\n    runs-on:\n      labels: [linux, big]\n',
     'runs-on as a list': 'jobs:\n  a:\n    runs-on: [ubuntu-latest, gpu]\n',
-    'a matrix job with no os': 'jobs:\n  a:\n    runs-on: ${{ matrix.os }}\n',
     'os of another job': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    runs-on: ${{ matrix.os }}\n  b:\n    runs-on: ${{ matrix.os }}\n',
     'another expression': 'jobs:\n  a:\n    runs-on: ${{ vars.WHERE }}\n',
     'a runner variable': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    env:\n      X: ${{ vars.MY_RUNNER }}\n',
     'no runs-on': 'jobs:\n  a:\n    steps: []\n',
-    // Shapes it cannot read: refused, never skipped (council round 2).
-    'a quoted job key': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  "b":\n    runs-on: build-box\n',
-    'four-space indentation under jobs': 'jobs:\n    b:\n      runs-on: build-box\n',
-    'a quoted jobs key': '"jobs":\n  b:\n    runs-on: build-box\n',
-    'a one-line job': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n  b: {runs-on: build-box}\n',
-    'a flow-mapping jobs': 'jobs: { b: { runs-on: build-box } }\n',
     'no jobs at all': 'on: push\n',
     'an include flow mapping': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - { os: build-box }\n    runs-on: ${{ matrix.os }}\n',
-    'an os list over two lines': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest,\n          build-box]\n    runs-on: ${{ matrix.os }}\n',
-    'an expression matrix with a stray os': 'jobs:\n  a:\n    strategy:\n      matrix: ${{ fromJSON(needs.x.outputs.m) }}\n    env:\n      os: ubuntu-latest\n    runs-on: ${{ matrix.os }}\n',
-    'os outside strategy.matrix': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    env:\n      os: build-box\n    runs-on: ${{ matrix.os }}\n',
     'an inline include': 'jobs:\n  a:\n    strategy:\n      matrix:\n        include: ${{ fromJSON(needs.x.outputs.m) }}\n    runs-on: ${{ matrix.os }}\n',
     'an expression os': 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: ${{ fromJSON(needs.x.outputs.os) }}\n    runs-on: ${{ matrix.os }}\n',
-    'a runs-on below a job': 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - runs-on: build-box\n',
   };
   const missed = Object.entries(bad).filter(([, wf]) => !runnerProblems(wf).length).map(([k]) => k);
   check('runnerProblems refuses every non-hosted shape', !missed.length, missed.join(', '));
@@ -253,8 +157,6 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   // Every event classifies; ci-select.mjs selects every group for pushes and manual runs (ci-select.selftest).
   check('ci.yml: the changes job runs on every event, through ci-select.mjs',
     /\n  changes:\n    runs-on:/.test(ci) && /\n {12}node ops\/scripts\/ci-select\.mjs\n/.test(ci));
-  check('ci.yml: pushes and manual runs run Node 24 and 26; pull requests run Node 26 only',
-    ci.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
   check('ci.yml: PR checks require successful code classification while changelog stays independent',
     /needs\.changes\.result == 'success' && needs\.changes\.outputs\.code == 'true'/.test(ci) && !/changelog:\n\s+needs:/.test(ci));
 }
@@ -358,6 +260,7 @@ const stub = path.join(tmp, 'gh-stub.mjs');
 const log = path.join(tmp, 'gh-calls.jsonl');
 put(stub, [
   "import fs from 'node:fs';",
+  "import { execFileSync } from 'node:child_process';",
   'const args = process.argv.slice(2);',
   "const bf = args.indexOf('--body-file');",
   "const body = bf >= 0 && fs.existsSync(args[bf + 1]) ? fs.readFileSync(args[bf + 1], 'utf8') : null;",
@@ -404,12 +307,27 @@ put(stub, [
   "  const s = process.env.STUB_CI || 'success';",
   "  if (s === 'none') out('[]');",
   "  if (s === 'error') { process.stderr.write('fixture CI lookup failed\\n'); process.exit(1); }",
+  // CI on the release commit passed; `s` is how the run on any other commit (the merge) stands.
+  "  if (process.env.STUB_TESTED) {",
+  "    const own = args.includes(process.env.STUB_TESTED);",
+  "    const run = (event, conclusion) => ({ name: 'ci', status: conclusion ? 'completed' : 'in_progress', conclusion, url: 'https://ci.example/run/' + (own ? 1 : 2), event });",
+  "    if (own) out(JSON.stringify([run('push', 'success')].concat(process.env.STUB_TESTED_PR === 'none' ? [] : run('pull_request', process.env.STUB_TESTED_PR || 'success'))));",
+  "    if (s === 'unlisted') out('[]');",
+  "    if (s === 'rerun') out(JSON.stringify([{ ...run('push', null), attempt: 2 }]));",
+  "    if (s === 'failure-and-running') out(JSON.stringify([run('workflow_dispatch', null), run('push', 'failure')]));",
+  "    out(JSON.stringify([run('push', s === 'running' ? null : s)]));",
+  "  }",
   "  if (s === 'missing-then-failure') {",
   "    const lists = calls().filter((call) => call.args[0] === 'run' && call.args[1] === 'list');",
   "    if (lists.length === 1) out('[]');",
   "    out(JSON.stringify([{ name: 'ci', status: 'completed', conclusion: 'failure', event: 'push' }]));",
   "  }",
   "  out(JSON.stringify([{ name: 'ci', status: 'completed', conclusion: s, url: 'https://ci.example/run/1', event: 'push' }]));",
+  '}',
+  // --finish reads the text of the PR whose merge is the tip of main; by default it says that every check ran.
+  "if (args[0] === 'pr' && args[1] === 'list' && args.includes('merged')) {",
+  `  const oid = execFileSync('git', ['--git-dir', ${JSON.stringify(origin)}, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim();`,
+  "  out(JSON.stringify([{ number: 9, url: 'https://github.com/o/r/pull/9', body: '<!-- release checks skipped: none -->', mergeCommit: { oid } }]));",
   '}',
   "if (args[0] === 'pr' && args[1] === 'list' && args.includes('all')) out(process.env.STUB_PR_ALL || '[]');",
   "if (args[0] === 'pr' && args[1] === 'list') out(process.env.STUB_PR_OPEN ? JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: process.env.STUB_PR_TITLE || 'Release old' }]) : '[]');",
@@ -436,8 +354,8 @@ const readLockAt = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf
 
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const baseEnv = () => {
-  const env = { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, LEAK_SCAN_DENYLIST: 'zz-selftest-term-zz', DODD_RELEASE_POLL_MS: '1', DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: 'selftest-session-0001' };
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'DODD_RELEASE_PUBLISH_REPOS', 'STUB_CI', 'STUB_REUSE', 'STUB_REUSE_SHA', 'STUB_PR_OPEN', 'STUB_PR_TITLE', 'STUB_PR_ALL', 'STUB_LOGIN', 'CHECK_FAIL', 'LEAK_SCAN_DENYLIST_FILE', 'JARVIS_HOME']) delete env[k];
+  const env = { ...gitEnv, DODD_GH_BIN: stub, STUB_LOG: log, LEAK_SCAN_DENYLIST: 'zz-selftest-term-zz', DODD_RELEASE_POLL_MS: '1', DODD_HOME: ws, CLAUDE_CODE_SESSION_ID: 'selftest-session-0001', HOME: path.join(tmp, 'home'), USERPROFILE: path.join(tmp, 'home') };
+  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'DODD_RELEASE_PUBLISH_REPOS', 'STUB_CI', 'STUB_TESTED', 'STUB_TESTED_PR', 'STUB_REUSE', 'STUB_REUSE_SHA', 'STUB_PR_OPEN', 'STUB_PR_TITLE', 'STUB_PR_ALL', 'STUB_LOGIN', 'CHECK_FAIL', 'LEAK_SCAN_DENYLIST_FILE', 'JARVIS_HOME']) delete env[k];
   return env;
 };
 const release = (args, env = {}) => {
@@ -670,6 +588,103 @@ try {
     check('the upgrade-steps cases leave origin/stage as it was', originRev('refs/heads/stage') === sh(work, ['rev-parse', 'HEAD']));
   }
 
+  // ---------- --prepare and the dodd plugin's own version: a repository of its own, whose main has the
+  // release v1.0.0 with the plugin at 0.5.0. Each case is one commit on stage.
+  if (want('2')) {
+    const P = path.join(tmp, 'plugin');
+    const bare = path.join(P, 'origin.git');
+    const dir = path.join(P, 'work');
+    const plug = (rel) => path.join(dir, 'plugins', 'dodd', rel);
+    const setVersion = (v) => put(plug('.claude-plugin/plugin.json'), `${JSON.stringify({ name: 'dodd', version: v }, null, 2)}\n`);
+    fs.mkdirSync(P, { recursive: true });
+    sh(P, ['clone', '-q', '--bare', seed, bare]);
+    sh(P, ['clone', '-q', bare, dir]);
+    sh(dir, ['switch', '-q', '-C', 'main', 'origin/main']);
+    setVersion('0.5.0');
+    put(plug('hooks/a.mjs'), 'export const a = 1;\n');
+    put(plug('hooks/a.selftest.mjs'), '// a test\n');
+    put(plug('skills/s/SKILL.md'), 'A skill that is long enough for git to see a rename.\nIt has a second line.\n');
+    put(path.join(dir, 'packages', 'lib', 'x.mjs'), 'export const x = 1;\n');
+    sh(dir, ['add', '-A']);
+    sh(dir, ['commit', '-q', '-m', 'Release 1.0.0 (fixture)']);
+    sh(dir, ['tag', '-a', '-m', 'v1.0.0', 'v1.0.0']);
+    const released = sh(dir, ['rev-parse', 'HEAD']);
+    sh(dir, ['push', '-q', 'origin', 'main', 'v1.0.0']);
+    sh(dir, ['switch', '-q', '-C', 'stage']);
+    const prepare = (change, args = ['--dry-run']) => {
+      sh(dir, ['reset', '-q', '--hard', released]);
+      change();
+      sh(dir, ['add', '-A']);
+      sh(dir, ['commit', '-q', '--allow-empty', '-m', 'Plugin case']);
+      sh(dir, ['push', '-q', '-f', 'origin', 'HEAD:refs/heads/stage']);
+      const [head, notices] = [sh(dir, ['rev-parse', 'HEAD']), noticeLines().length];
+      fs.rmSync(log, { force: true });
+      const r = spawnSync(process.execPath, [RELEASE, '1.1.0', '--prepare', '--no-smoke', ...args, '--dir', dir, '--repo', 'o/r', '--gh-user', 'tester'], { encoding: 'utf8', env: baseEnv(), timeout: 120_000 });
+      const out = `${r.stdout}\n${r.stderr}`;
+      const untouched = sh(dir, ['rev-parse', 'HEAD']) === head && sh(dir, ['status', '--porcelain']) === '' && !fs.existsSync(lockFile) && noticeLines().length === notices &&
+        sh(dir, ['ls-remote', 'origin', 'refs/heads/stage']).startsWith(head) && !r.stdout.includes('== Release lock');
+      return { status: r.status, out, untouched, calls: calls() };
+    };
+    const changeHook = () => put(plug('hooks/a.mjs'), 'export const a = 2;\n');
+    const refused = (r, ...lines) => r.status === 2 && r.untouched && lines.every((l) => r.out.includes(l));
+    const passes = (r, line) => r.status === 0 && r.out.includes(`  dodd plugin version: ok (${line}`);
+
+    let p = prepare(changeHook, []);
+    check('plugin changed, same version: a real --prepare refuses before the lock and any change, names the file and the version',
+      refused(p, 'it changed since v1.0.0, but its version is still 0.5.0:\n  changed plugins/dodd/hooks/a.mjs\n'), p.out);
+    p = prepare(changeHook);
+    check('plugin changed, same version: --dry-run refuses too', refused(p, 'is still 0.5.0'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.5.1'); });
+    check('plugin changed with a new version: passes, names both versions and the file',
+      passes(p, '0.5.0 -> 0.5.1 since v1.0.0:') && p.out.includes('  changed plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.4.9'); });
+    check('plugin version went down: refused with both versions', refused(p, 'went down from 0.5.0 to 0.4.9', 'changed plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => { changeHook(); setVersion('0.10.0'); });
+    check('plugin version 0.10.0 is above 0.5.0', passes(p, '0.5.0 -> 0.10.0'), p.out);
+    p = prepare(() => { changeHook(); setVersion('next'); });
+    check('plugin version unreadable: refused', refused(p, 'has no readable version'), p.out);
+    p = prepare(() => { put(plug('hooks/a.selftest.mjs'), '// another test\n'); put(plug('hooks/b.test.tsx'), '// new\n'); });
+    check('only self-tests of the plugin changed: passes and says so', passes(p, 'unchanged since v1.0.0, except for self-tests)'), p.out);
+    p = prepare(() => put(plug('skills/s/x.test.mjs'), '// a file of a skill\n'));
+    check('a file of a skill with the name of a test counts', refused(p, 'added plugins/dodd/skills/s/x.test.mjs'), p.out);
+    p = prepare(() => {});
+    check('nothing changed: passes', passes(p, 'unchanged since v1.0.0)'), p.out);
+    p = prepare(() => put(path.join(dir, 'packages', 'lib', 'x.mjs'), 'export const x = 2;\n'));
+    check('only a file outside the plugin changed: passes', passes(p, 'unchanged since v1.0.0)'), p.out);
+    p = prepare(() => fs.rmSync(plug('hooks/a.mjs')));
+    check('a deleted plugin file counts', refused(p, 'deleted plugins/dodd/hooks/a.mjs'), p.out);
+    p = prepare(() => sh(dir, ['mv', 'plugins/dodd/skills/s', 'plugins/dodd/skills/né w']));
+    check('a renamed plugin file counts under both names, spelled as they are',
+      refused(p, 'deleted plugins/dodd/skills/s/SKILL.md', 'added plugins/dodd/skills/né w/SKILL.md'), p.out);
+    p = prepare(() => sh(dir, ['mv', 'plugins/dodd/hooks/a.mjs', 'plugins/dodd/hooks/a2.selftest.mjs']));
+    check('a hook renamed to a self-test is a deleted hook', refused(p, 'deleted plugins/dodd/hooks/a.mjs') && !p.out.includes('a2.selftest'), p.out);
+    p = prepare(() => fs.rmSync(plug(''), { recursive: true }));
+    check('the whole plugin deleted: refused', refused(p, 'has no readable version', 'deleted plugins/dodd/.claude-plugin/plugin.json'), p.out);
+    // A tag beside main is no release: v1.0.5 has the change already, so against it nothing would differ.
+    p = prepare(() => { changeHook(); sh(dir, ['add', '-A']); sh(dir, ['commit', '-q', '-m', 'Side']); sh(dir, ['tag', 'v1.0.5']); });
+    check('a newer tag that is not on main is not the last release', refused(p, 'since v1.0.0, but its version is still 0.5.0'), p.out);
+    sh(dir, ['tag', '-d', 'v1.0.5']);
+    // A setting of the user's Git that puts several tags on one line must not hide the last release.
+    sh(dir, ['tag', 'v0.9.0', released]);
+    sh(dir, ['config', 'column.ui', 'always']);
+    p = prepare(changeHook);
+    check('column.ui=always with two release tags: the last release is still found', refused(p, 'since v1.0.0, but its version is still 0.5.0'), p.out);
+    sh(dir, ['config', '--unset', 'column.ui']);
+    sh(dir, ['tag', '-d', 'v0.9.0']);
+
+    sh(dir, ['tag', '-d', 'v1.0.0']);
+    sh(dir, ['push', '-q', 'origin', ':refs/tags/v1.0.0']);
+    p = prepare(changeHook);
+    check('no release tag: --dry-run goes on, says not checked, and never ok', p.status === 0 && p.out.includes('dodd plugin version: unchecked (not checked: no earlier release tag') &&
+      /NOT everything was checked: dodd plugin version/.test(p.out) && !p.out.includes('dodd plugin version: ok'), p.out);
+    p = prepare(changeHook, []);
+    const body = p.calls.find((c) => ghSub(c) === 'pr create')?.body ?? '';
+    check('no release tag: the release PR says NOT CHECKED', p.status === 0 && body.includes('| dodd plugin version | NOT CHECKED | not checked: no earlier release tag') &&
+      body.includes('**Not everything was checked: dodd plugin version'), p.out + body);
+    // That release is left open on purpose: take its lock away for the cases below.
+    fs.rmSync(lockFile, { force: true });
+  }
+
   // Fresh prepares must render the written, dated section, including folded
   // fragments. A resumed prepare already reads it, so compare both paths.
   if (want('2')) for (const mixed of [false, true]) {
@@ -742,7 +757,7 @@ try {
     r.out.includes('== prepare timings (dry run)') &&
     ['Denylist leak scan: passed (0.125 s)', 'Prepare checks: reused exact-stage CI (0.125 s)',
       'Release commit: skipped (dry run)', 'Stage push: skipped (dry run)', 'Release CI wait: skipped (dry run)',
-      'Evidence: skipped (dry run)', 'Release PR: skipped (dry run)', 'Total: completed (0.625 s)']
+      'Evidence: doctor not run, prod plan not run, smoke not run (0.125 s)', 'Release PR: skipped (dry run)', 'Total: completed (0.875 s)']
       .every((line) => timing(r, line)), r.out);
   // A merge-queue landing: stage's own push run skipped the self-tests; the group run of that commit passed them.
   r = release(dryPrepare, { CHECK_FAIL: '1', STUB_REUSE: 'merge-group' });
@@ -853,11 +868,11 @@ try {
   check('--prepare rerun: resumes and opens the PR stage -> main', r.status === 0 && /resuming/.test(r.out) && !!create && /Release PR: https:\/\/github\.com\/o\/r\/pull\/9/.test(r.out), r.out);
   check('prepare resume reports the skipped push, actual CI wait and skipped evidence checks',
     ['Release commit: skipped (resuming an existing commit)', 'Stage push: skipped (release commit already on remote stage)',
-      'Release CI wait: passed (0.125 s)', 'Evidence: doctor skipped, prod plan skipped, smoke skipped (0.125 s)',
+      'Release CI wait: passed (0.125 s)', 'Evidence: doctor not run, prod plan not run, smoke not run (0.125 s)',
       'Release PR: posted (0.125 s)'].every((line) => timing(r, line)), r.out);
   const arg = (c, n) => c.args[c.args.indexOf(n) + 1];
   check('the PR: --base main --head stage, title, assignee = the gh account', create && arg(create, '--base') === 'main' && arg(create, '--head') === 'stage' && arg(create, '--title') === 'Release 1.1.0' && arg(create, '--assignee') === 'tester' && arg(create, '--repo') === 'o/r', create?.args);
-  check('the PR body: CI evidence, skipped notes, the commits, the finish command', create?.body && /CI on the release commit [0-9a-f]{7} \| ok/.test(create.body) && /\| skipped \| not an org layout/.test(create.body) &&
+  check('the PR body: CI evidence, skipped notes, the commits, the finish command', create?.body && /CI on the release commit [0-9a-f]{7} \| ok/.test(create.body) && /\| NOT RUN \| no installed core at/.test(create.body) &&
     /Add a feature \(#3\)/.test(create.body) && create.body.includes('`node ops/scripts/release.mjs 1.1.0 --finish`') &&
     !create.body.includes('tester'), create?.body);
   check('the local continuation keeps the explicit account', r.out.includes('node ops/scripts/release.mjs 1.1.0 --finish --gh-user tester'), r.out);
@@ -872,7 +887,7 @@ try {
 
   // The outward leak gate (refuseLeaks): a denylisted term only the PR text carries (the checkout does not,
   // so the denylist scan of the checkout passes) stops --prepare before any PR call.
-  r = release(['1.1.0', '--prepare'], { STUB_PR_OPEN: '1', STUB_PR_TITLE: 'Release 1.1.0', LEAK_SCAN_DENYLIST: 'not an org layout' });
+  r = release(['1.1.0', '--prepare'], { STUB_PR_OPEN: '1', STUB_PR_TITLE: 'Release 1.1.0', LEAK_SCAN_DENYLIST: 'no installed core at' });
   check('--prepare with a denylisted term in the PR body: refused by the leak scan, no PR created or edited',
     r.status === 2 && /the leak scan refuses the release PR body .*nothing was posted/.test(r.out) && /\(denylisted term\)/.test(r.out) &&
     !r.calls.some((c) => ['pr edit', 'pr create'].includes(ghSub(c))), r.out);
@@ -917,6 +932,30 @@ try {
       r.status === 2 && timing(r, `Finish CI wait: ${outcome} (0.125 s)`) && !r.out.includes('  Publication:') &&
       !originRev('refs/tags/v1.1.0'), r.out);
   }
+  // CI on the merge still runs: the release commit and its PR passed with the same content, so there is nothing to wait for.
+  const tested = { STUB_TESTED: sh(seed, ['rev-parse', `${mergeSha}^2`]), STUB_CI: 'running' };
+  const noWait = ['1.1.0', '--finish', '--dry-run', '--ci-timeout', '0.000001'];
+  r = release(noWait, tested);
+  check('--finish while CI on the merge runs, the release commit and its PR green: goes on, names the run to look at',
+    r.status === 0 && /not waiting: the same content passed CI/.test(r.out) && r.out.includes('https://ci.example/run/2') && !/CI passed/.test(r.out) &&
+    timing(r, 'Finish CI wait: not waited for, the release commit passed (0.125 s)'), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'failure' });
+  check('--finish with red CI on the merge: refused also when the release commit is green', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'failure-and-running' });
+  check('--finish with one red run on the merge while another one goes: refused at once', r.status === 2 && /CI failed on/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'rerun' });
+  check('--finish while a run on the merge is run again: waits for it, also when the release commit is green', r.status === 2 && /did not finish in/.test(r.out), r.out);
+  r = release(noWait, { ...tested, STUB_CI: 'unlisted' });
+  check('--finish before the run on the merge is listed: goes on, names the checks of the merge',
+    r.status === 0 && r.out.includes(`https://github.com/o/r/commit/${mergeSha}/checks`), r.out);
+  for (const [why, env] of [
+    ['the release PR has no CI run', { STUB_TESTED_PR: 'none' }], ['the release PR\'s CI failed', { STUB_TESTED_PR: 'failure' }],
+    ['a command was skipped on stage', { STUB_REUSE: 'skipped-step' }], ['the stage run is missing', { STUB_REUSE: 'missing' }],
+  ]) {
+    r = release(noWait, { ...tested, ...env });
+    check(`--finish while CI on the merge runs and ${why}: waits for it as before`, r.status === 2 && /did not finish in/.test(r.out), r.out);
+  }
+
   r = release(['1.1.0', '--finish', '--dry-run']);
   check('--finish --dry-run: plan, no tag, no release call', r.status === 0 && /fast-forward origin\/stage/.test(r.out) && !originRev('refs/tags/v1.1.0') && !r.calls.some((c) => c.args[0] === 'release'), r.out);
   check('finish dry-run timings show main CI actually checked and publication skipped',

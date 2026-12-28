@@ -8,7 +8,7 @@ import { allIn } from "./open.mjs";
 export const collect = (page) => page.evaluate(() => {
   const PLACES = [
     [".dodd-tip, [role='tooltip']", "tooltip"], ["dialog, [role='dialog'], [role='alertdialog']", "dialog"], ["[role='menu'], [role='listbox'], [popover]", "menu or list of choices"], ["[role='status'], [aria-live]", "message"],
-    [".dodd-row", "row"], [".dodd-panel, .c-inspector", "panel"], [".dodd-alert, [role='alert']", "alert"], [".dodd-empty", "empty state"], [".dodd-toolbar", "toolbar"],
+    [".dodd-row", "row"], [".dodd-panel", "panel"], [".dodd-alert, [role='alert']", "alert"], [".dodd-empty", "empty state"], [".dodd-toolbar", "toolbar"],
     [".topbar", "top bar"], ["nav", "menu of the app"], ["main", "page"],
   ];
   const KINDS = [["button, [role='button'], summary", "button"], ["a[href]", "link"], ["h1, h2, h3, h4, h5, h6, [role='heading']", "heading"], ["label, legend, dt, th", "label"], ["[role='option'], [role='menuitem'], option", "choice"], [".dodd-tip, [role='tooltip']", "tooltip"]];

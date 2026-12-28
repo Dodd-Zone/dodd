@@ -6,7 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { installPath } from './lib/versions.mjs';
 import { isStagingWorkspace, MARKER, PROD_PORT, pidAlive, readServing } from './lib/staging.mjs';
 import { configFileOf } from './lib/legacy-names.mjs';
-import { HeldLaunchAdapterError, launchStrategy } from './lib/launch-strategy.mjs';
+import { HeldLaunchAdapterError, launchStrategy, launcherSentence } from './lib/launch-strategy.mjs';
+import { yamlLib } from './lib/migrations.mjs';
 import { available, hostTools, listening, noBrowser, openLocal, pnpmVersion, run, runNode } from './lib/action-runtime.mjs';
 import { adapterAction, adapterStatus } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
@@ -17,21 +18,19 @@ import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim } f
 import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
-import { mcpEnvironmentFor, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem, valueProblem } from './lib/command-options.mjs';
+import { mcpEnvironmentFor, mcpPortProblem, mcpPortSentence, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
+import { probeMcp } from '../../packages/core-lib/src/service-health.mjs';
 
 const self = fileURLToPath(new URL('../../', import.meta.url));
 const { actions: scripts, hooks } = JSON.parse(fs.readFileSync(new URL('./lib/action-registry.json', import.meta.url), 'utf8'));
 const sync = { 'claude-code': 'claude-sync', codex: 'codex-sync', antigravity: 'agy-sync' };
 const actions = Object.keys(scripts);
-const help = 'node <stable-core>/ops/scripts/dodd.mjs <action> [--ws <workspace>] [--core <checkout>] [--plan --json] [backend arguments]\n' +
-  actions.join(' | ') + '\nstart [--background | -d [--timeout <seconds>]] [--restart]; logs [-f] [--lines <n>] [--component <name>]; status [--json]' +
-  '\nsync <claude-code|codex|antigravity>; hook <harness> <mode>. Use -- to pass remaining arguments literally.' +
-  '\nsetting-names <file> prints the names in a settings file, never a value (setting-names --help).';
 
 function parse(action, argv) {
   const end = argv.indexOf('--');
   const flags = argv.slice(0, end < 0 ? argv.length : end);
-  const options = { plan: flags.includes('--plan'), help: flags.includes('--help'), json: flags.includes('--json'), args: [] };
+  const options = { plan: flags.includes('--plan'), json: flags.includes('--json'), args: [] };
   for (let i = 0; i < flags.length; i++) {
     const a = flags[i];
     if (a === '--plan' || (a === '--json' && options.plan)) continue;
@@ -55,7 +54,48 @@ const knownErrors = new Set(['unsupported-platform', 'invalid-path-option', 'inv
   'custom-launcher-use-workspace-shim', 'unsupported-action', 'unsupported-harness-mode', 'workspace-required',
   'missing-prerequisite', 'invalid-staging-marker', 'staging-requires-staging-action', 'staging-not-serving',
   'invalid-start-arguments', 'doctor-fetch-needs-direct-command', 'invalid-adapter-arguments', 'invalid-open-path',
-  'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
+  'invalid-arguments', 'invalid-rollback-arguments', 'invalid-logs-arguments', 'invalid-status-arguments']);
+
+/** The next step for a person, beside the report that programs read. */
+const sentences = {
+  'unreadable-workspace-config': (ws) => `${configFileOf(ws)} can't be read, probably a typo in the YAML. \`dodd doctor\` names the line.`,
+  'missing-prerequisite': (ws, report) => `Missing: ${report.prerequisites.filter((p) => !p.available).map((p) => p.name).join(', ')}. Install it, then run this again. Nothing was changed.`,
+};
+/** A pack's adapter starts and stops this workspace, with options of its own. */
+function hasAdapter(ws) {
+  let text;
+  try { text = fs.readFileSync(configFileOf(ws), 'utf8'); } catch { return false; }
+  // Read as launchStrategy reads it; a config with a typo is only searched for the line.
+  try { return yamlLib(self).parse(text)?.launch !== undefined; } catch { return /^\uFEFF?launch\s*:/m.test(text); }
+}
+/** Why the MCP server will not run beside a stock dashboard on `port`, in a sentence, or null; asked before the start. */
+async function mcpTrouble(ws, port) {
+  const problem = mcpPortProblem(process.env, port);
+  if (problem) return mcpPortSentence(problem);
+  const at = process.env.DODD_MCP_HTTP === '0' ? null : plannedMcpPort(process.env, port);
+  if (at === null || !(await listening(at))) return null;
+  const found = await probeMcp(at, ws, { timeoutMs: 2000 }); // one that already serves this workspace is used
+  // Asked again: a server that was just ending has left the port by now.
+  return found.live || !(await listening(at)) ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
+}
+/** What is wrong with what was typed, or null; asked before anything else is read or started. */
+function typedWrong(name, argv) {
+  const problem = usageProblem(name, argv);
+  if (!problem || !COMMANDS[name].adapter) return problem;
+  let options;
+  try { options = parse(name, argv); } catch { return problem; }
+  const ws = workspace(installPath(options.core || process.env.DODD_CORE || self), options.ws);
+  return ws && hasAdapter(ws) ? null : problem;
+}
+/** launchStrategy, but a typo in the config keeps nobody from stopping or seeing their own dashboard: whose it is is proven without it. */
+async function strategyOf(action, ws, core) {
+  // A typo does not hide that a pack's adapter starts and stops this workspace: the stock stop cannot answer for it.
+  try { return await launchStrategy(ws, core); } catch (e) {
+    if (e.message !== 'unreadable-workspace-config' || !['stop', 'status'].includes(action) || hasAdapter(ws)) throw e;
+    console.error(sentences[e.message](ws));
+    return { name: isStagingWorkspace(ws) ? 'staging' : 'standard' };
+  }
+}
 
 /** `open --path <page>`: a dashboard page such as /review/lessons?lesson=<id>. Only
  *  characters that are safe on a cmd.exe start line (no | ^ % < > " or spaces), `:` only in
@@ -81,18 +121,31 @@ export async function main(input) {
   }
   const [action, ...tail] = input.slice(offset);
   const argv = [...prefix, ...tail];
-  if (!action || action === '--help' || action === '-h') { console.log(help); return action ? 0 : 2; }
+  if (!action || action === '--help' || action === '-h') { console.log(generalHelp()); return action ? 0 : 2; }
   // Reads one file and nothing of the install, so it needs no workspace and no plan.
   if (action === 'setting-names') return (await import('./setting-names.mjs')).main(tail);
+  const typed = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length);
+  const planned = typed.includes('--plan');
+  const wrong = (problem, help) => { console.error(`${problem}\n\n${help}`); return 2; };
+  if (!actions.includes(action) && !planned) return wrong(unknownCommand(action), generalHelp());
+  const name = rowOf(action, argv);
+  if (actions.includes(action) && (typed.includes('--help') || (typed.includes('-h') && !COMMANDS[name].passes))) { console.log(commandHelp(name)); return 0; }
+  const problem = actions.includes(action) ? typedWrong(name, argv) : null;
+  if (problem && !planned) return wrong(problem, commandHelp(name));
+  const badValue = actions.includes(action) && !planned ? valueProblem(name, argv) : null;
+  if (badValue) return wrong(badValue, commandHelp(name));
   const report = { action: actions.includes(action) ? action : null, platform: process.platform, arch: process.arch,
     strategy: null, prerequisites: [], status: 'ready' };
   let options;
   let execute;
+  let launcher = null;
   const need = (name, ok, version) => { report.prerequisites.push({ name, available: !!ok, ...(version && { version }) }); };
   try {
     options = parse(action, argv);
     if (!report.action) throw new Error('unsupported-action');
-    if (options.help) { console.log(help); return 0; }
+    // Programs read the plan: they get a code, not the help.
+    if (problem) { report.reason = problem; throw new Error({ start: 'invalid-start-arguments', stop: 'invalid-start-arguments', logs: 'invalid-logs-arguments', status: 'invalid-status-arguments' }[action] ?? 'invalid-arguments'); }
+    if (action === 'start') takeStartFlags([...options.args]); // refuses before it says that Dodd starts
     // Something to read at once: the config, the pack gate and the adapter's check all take a moment.
     // `--plan` and `--json` output is read by programs.
     if (action === 'start' && !options.plan && !options.json) console.log('Starting Dodd');
@@ -111,7 +164,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'status'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'log', 'status'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -136,7 +189,7 @@ export async function main(input) {
       report.strategy = 'logs';
       execute = () => logsCommand({ ws, options: logs, strategy: () => launchStrategy(ws, core) });
     } else if (action === 'status') {
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const { port: asked, args: rest } = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       if (rest.some(a => a !== '--json')) throw new Error('invalid-status-arguments');
@@ -151,7 +204,7 @@ export async function main(input) {
       const startArgs = [...args];
       const page = action === 'open' ? openPath(args) : '';
       if (page) report.path = page;
-      const strategy = await launchStrategy(ws, core);
+      const strategy = await strategyOf(action, ws, core);
       report.strategy = strategy.name;
       const selected = parseLaunchPort(args, strategy.entry || strategy.name === 'staging' ? {} : env);
       let port = selected.port;
@@ -267,15 +320,20 @@ export async function main(input) {
           if (flags.restart) { const status = await stop(); if (status) return status; }
           const running = await alreadyRunning(ws, port);
           if (running !== null) return running;
-          if (!flags.background) return launch();
-          return startBackground({ ws, port, strategy: strategy.name, env: process.env, timeoutS: flags.timeoutS, stop,
+          const trouble = strategy.name === 'standard' ? await mcpTrouble(ws, port) : null;
+          // The start that the background runner runs says it too: that is how it gets into the log.
+          if (!flags.background) { if (trouble) console.error(trouble); return launch(); }
+          const status = await startBackground({ ws, port, strategy: strategy.name, env: process.env, timeoutS: flags.timeoutS, stop,
             command: [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, ...startArgs] });
+          if (trouble && status === 0) console.error(trouble);
+          return status;
         };
       }
       if (action === 'open' && !strategy.entry) {
         report.opener = available(tools.opener, env) ? tools.opener : 'print-url';
         execute = () => openLocal({ workspace: ws, port, env, path: page, opener: report.opener === 'print-url' ? null : report.opener,
           verify: strategy.name === 'staging' ? null : () => { try { return !!inspectDashboardOwner(ws, port); } catch { return false; } },
+          inTheWay: strategy.name === 'staging' ? null : async () => await alreadyRunning(ws, port, { graceMs: 0, say: () => {} }) === 2,
           start: strategy.name === 'staging' ? null : [fileURLToPath(import.meta.url), 'start', '--ws', ws, '--core', core, '--port', String(port)] });
       }
       // DODD_NO_BROWSER=1 wins over every launcher, a pack adapter's included: print the URL only.
@@ -323,11 +381,28 @@ export async function main(input) {
       report.reason = e.message;
     } else {
       report.code = knownErrors.has(e.message) ? e.message : 'invalid-install-or-configuration';
+      // Programs get the sentence as a field, a person after the report.
+      if (e.launcher && (options.plan || options.args.includes('--json'))) report.reason = launcherSentence(e.launcher);
+      else launcher = e.launcher;
     }
+  }
+  if (!planned && action === 'log' && report.code === 'workspace-required') {
+    console.error('dodd: there is no Dodd workspace here. Name its folder with --ws <folder>, or set DODD_HOME. Nothing was written.');
+    return 2;
+  }
+  // A known option with a wrong value, or two that don't go together.
+  if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) {
+    // A --port that was typed once has been checked above: what is left of this code came from the shell.
+    if (report.code === 'invalid-port' && options.args.filter((a) => /^--port(?:=|$)/.test(a)).length > 1) return wrong(`dodd: --port is given more than once, so it is not valid for \`dodd ${name}\`. Nothing was changed.`, commandHelp(name));
+    if (report.code === 'invalid-port') { console.error(`dodd: DODD_DASHBOARD_PORT is not a port number from 1 to 65535. Nothing was changed.`); return 2; }
+    const why = report.code === 'invalid-open-path' ? '--path takes a dashboard page such as /review/lessons, so it' : 'an option';
+    return wrong(`dodd: ${why} is not valid here for \`dodd ${name}\` (${report.code}). Nothing was changed.`, commandHelp(name));
   }
   if (options?.plan || report.status !== 'ready') {
     if (options?.json && options.plan) console.log(JSON.stringify(report));
     else (report.status === 'ready' ? console.log : console.error)(JSON.stringify(report, null, 2));
+    if (!options?.plan && !options?.json && sentences[report.code]) console.error(sentences[report.code](workspace(installPath(options.core || process.env.DODD_CORE || self), options.ws), report));
+    if (launcher) console.error(launcherSentence(launcher));
     return report.status === 'ready' ? 0 : 2;
   }
   return execute();

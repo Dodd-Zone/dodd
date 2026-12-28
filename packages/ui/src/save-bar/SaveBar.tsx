@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, type FocusEvent, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Icon } from '../icons/Icon.tsx';
 import { toReact } from '../react.ts';
@@ -34,6 +34,8 @@ export interface SaveBarProps {
   onDiscard?: () => void;
   /** "Keep mine" in a conflict: what was typed here stays, and the next save goes over what was changed elsewhere. The form shows that text until then. */
   onKeep?: () => void;
+  /** Where the focus goes after a save by key, in place of the field last typed in, such as to what opens a form that closes. */
+  afterSave?: () => HTMLElement | null | undefined;
   /** `page` is a strip across the page with its content in the middle; `box` stands in a panel. */
   layout?: (typeof LAYOUTS)[number];
   className?: string;
@@ -50,6 +52,10 @@ const beside = (gone: HTMLElement, place: HTMLElement): HTMLElement | undefined 
   const all = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter((e) => seen(e) && !onlyRead(e));
   return (gone.matches('input, textarea') ? all.filter((e) => e.matches(gone.tagName)).at(-1) : undefined) ?? all[0];
 };
+
+/** A field a person fills in: nothing that a press of Enter or Space acts on, such as a button or a switch, and no picker, which can save what is typed as soon as it is left. */
+const WRITTEN = 'textarea:enabled, input:enabled:not([role=combobox], [type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image], [type=file], [type=range], [type=color], [type=hidden])';
+const written = (e: HTMLElement): boolean => e.matches(WRITTEN) && !onlyRead(e) && seen(e);
 
 type Filled = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement;
 /** What holds a value. Also a field that can only be read: a button beside it can change it, as for a picture. */
@@ -72,7 +78,7 @@ const fieldsAround = (bar: HTMLElement): Filled[] => {
  * lost when saving fails. Style it with `save-bar.css`, `button.css`, `tooltip.css` and `focus.css`.
  */
 export function SaveBar(props: SaveBarProps): ReactElement {
-  const { state, change, warns = false, message, savedAt, saveLabel, onSave, form, onDiscard, onKeep, layout = 'box', className } = props;
+  const { state, change, warns = false, message, savedAt, saveLabel, onSave, form, onDiscard, onKeep, afterSave, layout = 'box', className } = props;
   if (!SAVE_STATES.includes(state)) throw new Error(`SaveBar: unknown state ${String(state)}`);
   if (!LAYOUTS.includes(layout)) throw new Error(`SaveBar: unknown layout ${String(layout)}`);
   const bar = useRef<HTMLDivElement>(null);
@@ -80,6 +86,12 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   /** Where the focus was before it came into the bar, and what that stood in, from the inside out. */
   const before = useRef<HTMLElement[]>([]);
   const discarded = useRef(false);
+  /** The way to the field that was last typed in. */
+  const edited = useRef<HTMLElement[]>([]);
+  /** When Save was pressed, no other field held the text of that one. */
+  const alone = useRef(false);
+  /** The last press in the bar was a key's. A pointer keeps the focus on the bar: a field would open a phone's keyboard. */
+  const byKey = useRef(false);
   /** What stood in the fields when Discard was pressed. */
   const typed = useRef<{ field: Filled; text: string; way: HTMLElement[] }[]>([]);
   const wayTo = (from: HTMLElement) => {
@@ -108,16 +120,36 @@ export function SaveBar(props: SaveBarProps): ReactElement {
     back?.scrollIntoView({ block: 'nearest' });
     return back ?? bar.current;
   };
-  // Discard is the bar's last word: nothing is left of it to be focused.
-  const keepFocus = useLostFocus(() => (discarded.current && state === 'clean' ? wayBack() : bar.current));
+  /** After a save: what the host names, else the field that was typed in, else the bar. Never something that acts. */
+  const wayOn = () => {
+    const [field, ...around] = edited.current;
+    // A field that was made anew, as in a row that was added or moved: the one with its text. A neighbour is no place to go on typing.
+    const near = !field ? [] : field.isConnected ? [field] : !alone.current ? [] : [...around.find((e) => e.isConnected)?.querySelectorAll<HTMLElement>(field.tagName) ?? []].filter((e) => inIt(e as Filled) === inIt(field as Filled));
+    const same = near.filter(written);
+    const back = afterSave?.() ?? (same.length === 1 ? same[0] : undefined);
+    back?.scrollIntoView({ block: 'nearest' });
+    return back ?? bar.current;
+  };
+  // Discard is the bar's last word, and so is a save: nothing is left of the bar's buttons to be focused.
+  const keepFocus = useLostFocus(() => (discarded.current && state === 'clean' ? wayBack() : byKey.current && (state === 'saved' || state === 'clean') ? wayOn() : bar.current));
   useLayoutEffect(() => {
     // Something else is still typed: "Discard mine" is now "Discard", and a second press on it would take that, too.
     // Safari gives the focus to the bar when a button in it is pressed, so nothing was lost there and nothing went back.
     if (discarded.current && (state === 'dirty' || state === 'clean') && bar.current?.contains(document.activeElement)) wayBack()?.focus({ preventScroll: true });
     // What is typed from now on has places of its own.
     if (discarded.current) before.current = [];
+    if (state === 'clean') { edited.current = []; byKey.current = false; }
     discarded.current = false;
   }, [state]);
+  // Heard from the field itself: a draft that was kept over a reload changes nothing in the bar while it is typed on.
+  useEffect(() => {
+    const typing = ({ target }: Event) => {
+      const end = bar.current!.closest('.dodd-panel, dialog, main') ?? document.body;
+      if (target instanceof HTMLElement && end.contains(target) && written(target)) edited.current = wayTo(target);
+    };
+    document.addEventListener('input', typing, true);
+    return () => document.removeEventListener('input', typing, true);
+  }, []);
   const comes = (e: FocusEvent) => {
     keepFocus.onFocus(e);
     const from = e.relatedTarget;
@@ -136,6 +168,10 @@ export function SaveBar(props: SaveBarProps): ReactElement {
   const press = (then?: () => void) => (e: MouseEvent) => {
     if (tooSoon(e)) return e.preventDefault(); // nor submit the form
     refuseSecondPress(e.nativeEvent);
+    byKey.current = e.detail === 0;
+    const field = edited.current[0] as Filled | undefined;
+    const alike = field ? fieldsAround(bar.current!).filter((other) => other.matches(field.tagName) && inIt(other) === inIt(field)) : [];
+    alone.current = alike.length === 1 && alike[0] === field;
     then?.();
   };
 

@@ -21,26 +21,9 @@ The native package reported SQLite 3.53.2. The built-in driver reported 3.49.1 o
 
 The Debian run used an executable installation directory on the container filesystem. An earlier installation into a no-exec tmpfs failed when Node mapped the native library. The Windows and Linux 22.x native archives used the upstream 12.10.1 Node ABI 127 x64 prebuilds. Windows 25.9.0 used the installed ABI 141 binary. No target needed a compiler or package manager to run the unpacked archive. These results cover the persistence slice. The complete release archive, installer, independent macOS host and end-to-end dashboard, scheduler and MCP clients still need candidate qualification.
 
-## Reproduce
+## What was checked
 
-Run from a checkout with the locked pnpm dependencies installed. Use a new scratch directory with the target Node executable available as `node`. For a different target, pass its extracted `better_sqlite3.node` as the last argument to the native pack command. The builder takes the JS driver and its runtime dependencies from the checkout.
-
-```sh
-node ops/trials/sqlite/pack.mjs native native-slice
-node ops/trials/sqlite/pack.mjs builtin builtin-slice
-node native-slice/trial.cjs seed trial-seed
-tar -czf native-slice.tgz -C native-slice .
-tar -czf builtin-slice.tgz -C builtin-slice .
-```
-
-Produce the seed once with a working native runtime. Give both drivers and all targets copies of that seed. It contains a synthetic old-format run database and an index built through the shipping rebuild function. A newer Windows host can generate the seed for the Windows 22.16.0 check. On each target, unpack one archive into a new directory, then run all four commands from that directory, recording each exit code. The example assumes the seed is beside the unpacked directory.
-
-```sh
-node trial.cjs index ../trial-seed
-node content.cjs
-node runs.cjs
-node trial.cjs run ../trial-seed/old.db
-```
+The scripts of the trial are in the Git history of this folder: the last commit that holds them is `115f894a`.
 
 The copied-index check exercises ranked FTS5 search, snippets, case-sensitive trigram lookup and contentless deletion. The package self-tests exercise the production search and Drizzle store entry points. The built-in artifact substitutes an adapter only while bundling the trial. It implements the named parameter, result row and nested transaction conventions used by these callers.
 

@@ -85,6 +85,15 @@ try {
 
   // Create and verify.
   const bak = path.join(tmp, 'backup');
+  // While Dodd still runs for the workspace the backup says so; a lease whose process is gone does not count.
+  const lease = path.join(st, 'run', 'scheduler.lease.json');
+  const held = (pid) => put(lease, JSON.stringify({ version: 1, pid, instanceId: 'x', startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() }));
+  held(process.pid);
+  const live = await run(['create', path.join(tmp, 'live'), '--ws', ws]);
+  ok(live.code === 0 && /WARNING: Dodd still runs for this workspace \(scheduler pid \d+\).*dodd stop/.test(live.out), live.out);
+  held(spawnSync(process.execPath, ['-e', '']).pid);
+  ok(!/WARNING/.test((await run(['create', path.join(tmp, 'gone'), '--ws', ws])).out), 'a lock whose owner is gone is no running writer');
+  fs.rmSync(path.join(st, 'run'), { recursive: true });
   ok((await run(['create', bak, '--ws', ws])).code === 0);
   ok(!fs.readdirSync(tmp).some((x) => x.includes('.partial-')), 'no partial backup folder is left');
   ok((await run(['create', bak, '--ws', ws])).code === 1, 'an existing backup folder is never overwritten');

@@ -99,9 +99,6 @@ export function releaseLockName(repo) {
   return `release-${String(repo).toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}.json`;
 }
 
-/** The phases a release lock goes through: checks (nothing changed yet), pushed ("Release x" is on stage), pr-open. */
-export const LOCK_PHASES = ['checks', 'pushed', 'pr-open'];
-
 /** "release 0.23.0 by session abc12345 (pid 123, phase checks, since ...)": who holds a release lock. */
 export function describeReleaseLock(h) {
   if (!h) return 'nobody';
@@ -149,6 +146,9 @@ export function ciState(runs, name = 'ci') {
   return 'passed';
 }
 
+/** A run that is over and did not succeed. */
+export const endedBadly = (run) => run.status === 'completed' && run.conclusion !== 'success';
+
 /** Block the thread (the release scripts are sequential). */
 export function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms));
@@ -157,13 +157,17 @@ export function sleepSync(ms) {
 /**
  * Wait for the "ci" workflow on <sha> to finish. A run takes a few seconds to
  * appear after a push, so "missing" is waited for too, up to timeoutMs.
- * Returns { state: passed | failed | timeout | error, runs, error, waited }.
+ * `merge` is for the run on the release merge: one run that ended without success is
+ * "failed" at once, also while another one still goes. With merge.tested (the same
+ * content already passed, releaseCommitPassed) a first run is not waited for
+ * ("tested"); a rerun is, because the attempt before it may have failed.
+ * Returns { state: passed | failed | tested | timeout | error, runs, error, waited }.
  */
-export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_000, intervalMs = 20_000, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
+export function waitForCi({ repo, sha, merge = null, env = process.env, timeoutMs = 45 * 60_000, intervalMs = 20_000, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
   const start = now();
   let last = null;
   for (;;) {
-    const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event,url'], { env });
+    const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event,url,attempt'], { env });
     if (r.status !== 0) return { state: 'error', runs: [], error: firstLine(r.stderr) || `gh exited ${r.status}`, waited: now() - start };
     let runs;
     try {
@@ -171,9 +175,10 @@ export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_00
     } catch (e) {
       return { state: 'error', runs: [], error: `unreadable gh output (${e.message})`, waited: now() - start };
     }
-    const state = ciState(runs);
     const ci = runs.filter((x) => x.name === 'ci');
+    const state = merge && ci.some(endedBadly) ? 'failed' : ciState(runs);
     if (state === 'passed' || state === 'failed') return { state, runs: ci, error: null, waited: now() - start };
+    if (merge?.tested && !ci.some((x) => x.attempt > 1)) return { state: 'tested', runs: ci, error: null, waited: now() - start };
     if (now() - start >= timeoutMs) return { state: 'timeout', last: state, runs: ci, error: null, waited: now() - start };
     if (state !== last) log(state === 'missing' ? `  waiting for CI to start on ${sha.slice(0, 7)}...` : `  CI is running on ${sha.slice(0, 7)}${ci[0]?.url ? ` (${ci[0].url})` : ''}; waiting...`);
     last = state;
@@ -181,9 +186,23 @@ export function waitForCi({ repo, sha, env = process.env, timeoutMs = 45 * 60_00
   }
 }
 
-/** One bounded attempt to confirm that the stage push ran the local replay commands. */
-export function passedStageChecks({ repo, sha, commands, env }) {
-  return passedPushChecks({ repo, branch: STAGE, sha, commands, env });
+/**
+ * Did CI already pass on the content that --finish is about to tag? The merge into
+ * main has the same content as the release commit (releaseMerge refuses it otherwise),
+ * so CI on the merge repeats what the release commit went through. True only when all
+ * ci runs on the release commit passed, one of them for the release PR (it has the
+ * jobs that run only for main, such as macOS), and its stage push ran every command.
+ */
+export function releaseCommitPassed({ repo, sha, commands, env, run = runGh }) {
+  const r = run(['run', 'list', '--repo', repo, '--commit', sha, '--json', 'name,status,conclusion,event'], { env });
+  let runs;
+  try {
+    runs = r.status === 0 ? JSON.parse(r.stdout || '[]') : [];
+  } catch {
+    return false;
+  }
+  return ciState(runs) === 'passed' && runs.some((x) => x.name === 'ci' && x.event === 'pull_request') &&
+    passedPushChecks({ repo, branch: STAGE, sha, commands, env });
 }
 
 /**
@@ -277,7 +296,10 @@ export function installedFolder(dir) {
   const unreadable = (why) => ({ kind: 'unreadable', why });
   try {
     if (!fs.existsSync(dir)) {
-      return fs.lstatSync(dir, { throwIfNoEntry: false }) ? unreadable('it is a link that leads nowhere') : { kind: 'absent' };
+      if (!fs.lstatSync(dir, { throwIfNoEntry: false })) return { kind: 'absent' };
+      // A link into a folder that may not be read leads somewhere.
+      try { fs.statSync(dir); } catch (e) { if (e.code !== 'ENOENT') return unreadable(`it may not be read (${e.code})`); }
+      return unreadable('it is a link that leads nowhere');
     }
     if (fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) {
       const g = gitIn(dir);
@@ -285,7 +307,8 @@ export function installedFolder(dir) {
       const top = g.try('rev-parse', '--show-toplevel');
       const ok = top && samePath(top, dir) && g.try('rev-parse', '--verify', '--quiet', 'HEAD');
       // A cut or forbidden index fails only here: that is no list of changes, not an empty one.
-      const status = ok ? g.try('status', '--porcelain') : null;
+      // --no-optional-locks: a plain status writes the index, and this is read-only.
+      const status = ok ? g.try('--no-optional-locks', 'status', '--porcelain') : null;
       return status === null ? unreadable('git cannot read its .git') : { kind: 'git', dirty: status.split('\n').filter(Boolean) };
     }
     let kind;
@@ -366,10 +389,19 @@ export function prodBlockers(dir, { release, releaseCommit, prodVersion }) {
   return { layout, state, blockers };
 }
 
+/** The checks of the install: the name that --accept-skipped takes, and the name in the evidence. */
+export const INSTALL_CHECKS = {
+  doctor: 'doctor --quick on the staging copy',
+  'upgrade-plan': 'prod upgrade plan (read-only)',
+  smoke: 'staging smoke check',
+  packs: 'pack compatibility',
+};
+
 /**
- * One evidence row: { check, result: ok | failed | skipped | info | unchecked, detail }.
- * skipped: there is nothing to check. unchecked: there is, and it could not be checked. A row
- * that failed for one part and could not check another also carries `unchecked: true`.
+ * One evidence row: { check, result: ok | failed | skipped | not run | info | unchecked, detail }.
+ * skipped: there is nothing to check. not run: there is, and the check did not start. unchecked: it
+ * started, and could not check it. A row that failed for one part and could not check another also
+ * carries `unchecked: true`.
  */
 export const evidence = (check, result, detail = '') => ({ check, result, detail: String(detail ?? '').trim() });
 
@@ -380,14 +412,55 @@ export function doctorReleaseEvidence(result) {
     .filter(Boolean);
   const summary = lines.filter((line) => /\d+ failed, \d+ warning/.test(line)).pop() ?? lines.at(-1) ?? '';
   const fails = lines.filter((line) => /^FAIL\b/.test(line)).slice(0, 6);
+  // Without its summary line Doctor did not get to its end: that is no result.
+  if (!/\d+ failed, \d+ warning/.test(summary)) return evidence(INSTALL_CHECKS.doctor, 'unchecked', `doctor stopped before its end (exit ${result.status ?? 'none'}): ${summary}`);
   // A nonzero Doctor exit on the staging copy is informational for the release reviewer.
-  return evidence('doctor --quick on the staging copy', result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
+  return evidence(INSTALL_CHECKS.doctor, result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
 }
 
-const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', info: 'info', unchecked: 'NOT CHECKED' };
+const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', 'not run': 'NOT RUN', info: 'info', unchecked: 'NOT CHECKED' };
 
 /** The names of the checks that did not check everything they should have. */
 export const notCheckedRows = (rows) => rows.filter((r) => r.result === 'unchecked' || r.unchecked).map((r) => r.check);
+
+/** The checks of the install that gave no full answer: [{ id, check, why }]. --finish wants each one named. */
+export const skippedChecks = (rows) => Object.entries(INSTALL_CHECKS).flatMap(([id, check]) => {
+  const row = rows.find((r) => r.check === check && (r.result === 'not run' || r.result === 'unchecked' || r.unchecked));
+  return row ? [{ id, check, why: row.detail.replace(/\s*\r?\n\s*/g, '; ') }] : [];
+});
+
+// Read by --finish from the top of the release PR. A text without it is from an older release.mjs.
+const SKIPPED_LINE = /^<!-- release checks skipped: ([a-z, -]+) -->\r?$/m;
+
+/** The top of the release PR: the checks of the install that gave no full answer, for people and for --finish. */
+function skippedBlock(rows, version) {
+  const skipped = skippedChecks(rows);
+  const ids = skipped.map((s) => s.id).join(',');
+  const line = `<!-- release checks skipped: ${ids || 'none'} -->`;
+  if (!ids) return [line, ''];
+  return [
+    line,
+    `**${skipped.length} of the ${Object.keys(INSTALL_CHECKS).length} checks of the install did not run to the end:**`,
+    '',
+    ...skipped.map((s) => `- **${s.id}**, ${s.check}: \`${s.why.replaceAll('`', "'")}\``),
+    '',
+    `Check that by hand before you merge, or prepare again. \`release.mjs ${version} --finish\` refuses unless you add \`--accept-skipped ${ids}\`.`,
+    '',
+  ];
+}
+
+/**
+ * The checks that a release PR's text says were skipped: names from INSTALL_CHECKS, [] for none, or null
+ * when the text does not say. Only the part above the evidence counts: commits and notes below may quote the line.
+ */
+export function skippedInBody(body) {
+  const found = SKIPPED_LINE.exec(String(body ?? '').split(/^## /m)[0])?.[1];
+  if (!found) return null;
+  const ids = found.split(',').map((s) => s.trim());
+  if (ids.length === 1 && ids[0] === 'none') return [];
+  return ids.every((id) => Object.hasOwn(INSTALL_CHECKS, id)) ? ids : null;
+}
+
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 /**
@@ -395,11 +468,14 @@ const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br
  * checklist for the reviewer. The command uses the operator's local account settings.
  */
 export function releasePrBody({ version, releaseCommit, rows, commits = [], notes = '', changelog = '', releaseNotes = '', stagingCommand = '' }) {
+  const found = rows.filter((r) => r.result === 'failed' || r.result === 'info').map((r) => r.check);
   const lines = [
+    ...skippedBlock(rows, version),
     `Release ${version}: merges \`${STAGE}\` (${String(releaseCommit).slice(0, 7)}, "Release ${version}") into \`${MAIN}\`.`,
     'Opened by `release.mjs --prepare`; docs/shipping.md, "Releasing", has the flow.',
     '',
-    ...(notCheckedRows(rows).length ? [`**Not everything was checked: ${notCheckedRows(rows).join(', ')}.** The evidence below says why. This does not stop the release; decide before you merge.`, ''] : []),
+    ...(notCheckedRows(rows).length ? [`**Not everything was checked: ${notCheckedRows(rows).join(', ')}.** The evidence below says why; decide before you merge.`, ''] : []),
+    ...(found.length ? [`**Look at these results before you merge: ${found.join(', ')}.**`, ''] : []),
     '## Evidence',
     '',
     '| Check | Result | Detail |',

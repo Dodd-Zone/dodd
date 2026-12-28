@@ -23,5 +23,7 @@ export function parseSessionPath(p: string): { rel: string; name: string; parent
 export function parentLabel(parent: SessionParent): string;
 /** Frontmatter keys holding a session id: session_id (written), session_ids, and the older harness keys (read). */
 export const SESSION_ID_KEYS: string[];
+/** The beginning of a log, with its whole frontmatter, or "" when it can't be read. */
+export function logHead(file: string): string;
 /** Session ids in a markdown file's frontmatter under any SESSION_ID_KEYS key. */
 export function sessionIdsInHead(head: string): string[];

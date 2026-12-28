@@ -8,7 +8,7 @@ import { flow } from "../lib/spec.mjs";
 
 const MISSION = "2026-12-03-orbit-release-train";
 /** The panel's cross, on a phone the Back of the top bar, and today's inspector of the Inbox. */
-const cross = (page) => page.locator(".dodd-panel button[aria-label='Close panel'], .topbar [data-part='back'], button.c-inspector-close").filter({ visible: true }).first();
+const cross = (page) => page.locator(".dodd-panel button[aria-label='Close panel'], .topbar [data-part='back']").filter({ visible: true }).first();
 /** Deletes the open task. */
 async function deleteOpen(page) {
   await settled(page); // the panel that loading.tsx draws comes first, and its question would go away with it

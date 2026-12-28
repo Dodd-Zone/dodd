@@ -7,88 +7,39 @@ import { isMainModule } from '@dodd/core-lib/is-main';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = join(root, 'src', 'tokens');
-export const PREFIX = '--dodd-';
+const PREFIX = '--dodd-';
 
 /** The source's alias form: "{color.emerald}" -> var(--dodd-color-emerald). */
 function resolve(value) {
   return value.replace(/\{([a-z0-9.-]+)\}/g, (_, path) => `var(${PREFIX}${path.replace(/\./g, '-')})`);
 }
 
-// A key is lower-case words joined by "." or "-": it becomes part of a CSS custom property name.
-const KEY = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
-// What a value may not carry once its {aliases} are set aside: it is written into a CSS declaration.
-// A raw var( is refused too: another token is named with an {alias}, so a missing one is caught.
-const UNSAFE_VALUE = /[;{}<>!\\\u0000-\u001f\u007f]|\/\*|\*\/|url\(|var\(/i;
-// The one quoted form a value may hold: a font family name such as "Space Grotesk".
-const QUOTED_NAME = /"[A-Za-z0-9 -]+"/g;
-
-/** True when a value (aliases set aside) holds nothing that could break out of, or disguise, its CSS declaration. */
-function isSafeValue(value) {
-  if (!value.trim()) return false;
-  const bare = value.replace(/\{[a-z0-9.-]+\}/g, '');
-  if (UNSAFE_VALUE.test(bare)) return false;
-  const rest = bare.replace(QUOTED_NAME, '');
-  if (/["']/.test(rest)) return false;
-  const open = [];
-  for (const c of rest) {
-    if (c === '(' || c === '[') open.push(c);
-    else if ((c === ')' && open.pop() !== '(') || (c === ']' && open.pop() !== '[')) return false;
-  }
-  return open.length === 0;
-}
-
-/** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf, an unsafe key or value, and two leaves with one name. */
-function leaves(source) {
-  const out = {};
+/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order; refuses a leaf that is no string, two leaves with one name, and an alias to a missing token or back to itself. */
+export function flatten(source) {
+  const vars = {};
   const walk = (node, path) => {
     for (const [key, value] of Object.entries(node)) {
       if (key.startsWith('$')) continue;
-      const next = [...path, key];
-      const name = next.join('.');
-      if (!KEY.test(key)) throw new Error(`tokens.json: key ${JSON.stringify(key)} under ${path.join('.') || 'the top level'} may only hold a-z, 0-9, "." and "-" in words`);
+      const name = `${path}${key.replace(/\./g, '-')}`;
       if (typeof value === 'string') {
-        if (!isSafeValue(value)) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (a blank value, ; { } < > ! \\ /* url( var(, a control character, a stray quote, unbalanced parentheses or brackets, or a malformed {alias})`);
-        if (Object.hasOwn(out, name)) throw new Error(`tokens.json: ${name} is defined twice (a dotted key and nested keys)`);
-        out[name] = value;
-      } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);
-      else throw new Error(`tokens.json: ${next.join('.')} must be a string or a group, not ${JSON.stringify(value)}`);
+        if (Object.hasOwn(vars, name)) throw new Error(`tokens.json: ${name} is defined twice`);
+        vars[name] = resolve(value);
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, `${name}-`);
+      else throw new Error(`tokens.json: ${name} must be a string or a group, not ${JSON.stringify(value)}`);
     }
   };
-  walk(source, []);
-  return out;
-}
-
-/** Refuses an alias to a token that does not exist and any alias cycle. */
-function checkAliases(raw) {
-  const refs = (value) => [...value.matchAll(/\{([a-z0-9.-]+)\}/g)].map((m) => m[1]);
-  for (const [name, value] of Object.entries(raw)) {
-    for (const ref of refs(value)) {
-      if (!Object.hasOwn(raw, ref)) throw new Error(`tokens.json: ${name} refers to {${ref}}, which does not exist`);
-    }
-  }
-  const state = {};
+  walk(source, PREFIX);
+  const done = new Set();
   const visit = (name, trail) => {
-    if (state[name] === 'done') return;
-    if (state[name] === 'open') throw new Error(`tokens.json: alias cycle ${[...trail.slice(trail.indexOf(name)), name].join(' -> ')}`);
-    state[name] = 'open';
-    for (const ref of refs(raw[name])) visit(ref, [...trail, name]);
-    state[name] = 'done';
+    if (done.has(name)) return;
+    if (trail.includes(name)) throw new Error(`tokens.json: alias cycle ${[...trail, name].join(' -> ')}`);
+    for (const [, ref] of vars[name].matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+      if (!Object.hasOwn(vars, ref)) throw new Error(`tokens.json: ${name} refers to ${ref}, which does not exist`);
+      visit(ref, [...trail, name]);
+    }
+    done.add(name);
   };
-  for (const name of Object.keys(raw)) visit(name, []);
-}
-
-/** Flat { "--dodd-color-canvas": "#05090A", ... } in source order. */
-export function flatten(source) {
-  const raw = leaves(source);
-  checkAliases(raw);
-  const vars = {};
-  const owner = {};
-  for (const [name, value] of Object.entries(raw)) {
-    const css = PREFIX + name.replace(/\./g, '-');
-    if (Object.hasOwn(owner, css)) throw new Error(`tokens.json: ${owner[css]} and ${name} both become ${css}`);
-    owner[css] = name;
-    vars[css] = resolve(value);
-  }
+  for (const name of Object.keys(vars)) visit(name, []);
   return vars;
 }
 
@@ -137,18 +88,12 @@ function stripComments(node) {
   );
 }
 
-export function buildTokens({ check = false, dir: outDir = dir } = {}) {
-  const sourcePath = join(outDir, 'tokens.json');
-  let source;
-  try {
-    source = JSON.parse(readFileSync(sourcePath, 'utf8'));
-  } catch (error) {
-    throw new Error(`${sourcePath}: ${error.message}`);
-  }
+export function buildTokens({ check = false } = {}) {
+  const source = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8'));
   const { css, ts } = renderTokens(source);
   const stale = [];
   for (const [file, text] of [['tokens.css', css], ['tokens.ts', ts]]) {
-    const path = join(outDir, file);
+    const path = join(dir, file);
     if (existsSync(path) && readFileSync(path, 'utf8') === text) continue;
     stale.push(file);
     if (!check) writeFileSync(path, text);

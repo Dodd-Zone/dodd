@@ -12,7 +12,8 @@
 // Without --apply it prints what it would change. With --apply it refuses while the
 // dashboard runs (its jobs write the queues), backs up every file it changes to
 // <state>/content-moves/<time>/ (or --backup <dir>) and writes a manifest there, which
-// --rollback replays. Folder names stay the same unless the move renames them, so
+// --rollback replays (it refuses while the dashboard runs, too, and keeps a file that was
+// changed since the move beside the one that comes back). Folder names stay the same unless the move renames them, so
 // wiki-links and session ids keep working.
 //
 // Options: --project <old>=<new> also renames a task's project: field; --allow-running
@@ -38,7 +39,13 @@ const pair = (s, what) => {
 };
 
 if (opt('--rollback')) {
-  const m = rollbackContentMove(path.resolve(opt('--rollback')));
+  let m;
+  try {
+    m = rollbackContentMove(path.resolve(opt('--rollback')), { allowRunning: flag('--allow-running') });
+  } catch (e) {
+    fail(e.message);
+  }
+  for (const copy of m.kept) console.log(`changed since the move, kept: ${copy}`);
   console.log(`rolled back ${m.renamed.length} move(s) and ${m.files.length} file(s) in ${m.workspace}`);
   process.exit(0);
 }

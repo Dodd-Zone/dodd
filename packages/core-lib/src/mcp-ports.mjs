@@ -68,6 +68,31 @@ export function plannedMcpPort(env, dashboardPort) {
   return port !== null && isManagedMcpPort(port) && port !== dashboardPort ? port : null;
 }
 
+/** Why the DODD_MCP_PORT of a dashboard on `dashboardPort` leaves it without an MCP server, as a fixed code; null when it doesn't. */
+export function mcpPortProblem(env, dashboardPort) {
+  const raw = env.DODD_MCP_PORT?.trim();
+  const bound = env.DODD_MCP_PORT_FOR?.trim();
+  if (env.DODD_MCP_HTTP === "0" || !raw || (bound && bound !== String(dashboardPort)) || plannedMcpPort(env, dashboardPort) !== null) return null;
+  const port = parseMcpPort(raw);
+  if (!isManagedMcpPort(port)) return "invalid-port";
+  return port === dashboardPort ? "dashboard-port" : "reserved-port";
+}
+
+export const MCP_PORT_PROBLEMS = Object.freeze(["invalid-port", "dashboard-port", "reserved-port"]);
+
+/** What a person reads for such a code, or for a port that is taken ("port-in-use", "other-workspace"). It never repeats the value. */
+export function mcpPortSentence(code, port = null) {
+  const at = port === null ? "its port" : `its port ${port}`;
+  const [why, fix] = {
+    "invalid-port": ["DODD_MCP_PORT is not a port number from 1024 to 65535", "unset it or give it a free port"],
+    "dashboard-port": ["DODD_MCP_PORT is the dashboard's own port", "unset it or give it a free port"],
+    "reserved-port": ["DODD_MCP_PORT is one of 38472 to 38475, which are kept for the Dodd on port 38472", "unset it or give it a free port"],
+    "port-in-use": [`${at} is used by another program`, "stop that program or set DODD_MCP_PORT to a free port"],
+    "other-workspace": [`${at} serves the MCP server of another workspace`, "set DODD_MCP_PORT to a free port"],
+  }[code];
+  return `The MCP server does not run, so agents have no Dodd tools: ${why}; ${fix}, then start Dodd again with --restart. A session log can be saved without it: dodd log write --help.`;
+}
+
 /**
  * The environment `dodd start|open|update --port <n>` passes on: DODD_MCP_PORT bound to <n> with
  * DODD_MCP_PORT_FOR (derived unless set explicitly; removed when none can be). The default port binds too

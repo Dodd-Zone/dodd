@@ -86,11 +86,11 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   });
   const was = fs.readFileSync(configFile(ws), "utf8");
   await openList(page, go, url());
-  assert.deepEqual(await expectCount(page), [18, 18]);
+  assert.deepEqual(await expectCount(page), [16, 16]);
   assert.equal(fs.readFileSync(configFile(ws), "utf8"), was, "opening the page changes no file");
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
-  assert.equal(await rows(page).locator("a, button").count(), 18, "one row is one link");
+  assert.equal(await rows(page).locator("a, button").count(), 16, "one row is one link");
   assert.equal(await panel(page).count(), 0, "no job opens by itself");
 
   // By source, then by purpose, and each header counts the rows under it.
@@ -98,7 +98,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
     const [name, count] = e.querySelector("summary :is(h2, h3)").textContent.split(" · ");
     return [name, Number(count), e.querySelectorAll(".dodd-row").length];
   }));
-  assert.deepEqual(groups.map(([name]) => name), ["Core", "CI & monitoring", "Learning loop", "Maintenance", "inbound-mail", "Reports", "Sources", "studio-tools", "Housekeeping", "Knowledge", "Reports"]);
+  assert.deepEqual(groups.map(([name]) => name), ["Core", "Learning loop", "Maintenance", "inbound-mail", "Reports", "Sources", "studio-tools", "Housekeeping", "Knowledge", "Reports"]);
   for (const [name, said, drawn] of groups) assert.equal(said, drawn, name);
 
   assert.match(await said(page, "content-review"), /Agent · claude.*Failed.*Daily at 03:00/);
@@ -177,7 +177,7 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
   await button(page, "Filters").click();
   await page.getByRole("radio", { name: "Failing", exact: true }).check();
   await eventually(() => assert.equal(query(page), "?status=failing"));
-  assert.deepEqual(await expectCount(page), [1, 18]);
+  assert.deepEqual(await expectCount(page), [1, 16]);
 });
 
 // From a run of one job to another job in the list: that one takes the place of the job and of its run, so one Back leads to the list.
@@ -196,11 +196,11 @@ flow("jobs.back-from-another", desktop, async ({ page, go }) => {
 
 flow("jobs.address", desktop, async ({ page, go }) => {
   const shown = [
-    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 0], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
+    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 1], ["?status=nonsense", 0], ["?source=core", 5], ["?runner=agent", 5], ["?runner=script", 11], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
   ];
   for (const [q, n] of shown) {
     await go(url(q));
-    assert.deepEqual(await expectCount(page), [n, 18], q);
+    assert.deepEqual(await expectCount(page), [n, 16], q);
   }
   // Addresses from before this page: the same place, in one step.
   const old = [
@@ -678,7 +678,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(file, good.replace("runner: node", "runner: nobody"));
     await go(url());
     await page.getByText("1 job can't be read: lessons-digest").waitFor();
-    assert.deepEqual(await expectCount(page), [18, 18]);
+    assert.deepEqual(await expectCount(page), [16, 16]);
     assert.match(await said(page, "lessons-digest"), /Can't be read/);
     await alerts(page).filter({ hasText: "1 job can't be read" }).getByText("Details").click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
@@ -703,7 +703,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     blind = true;
     await go(url());
     await page.getByText("Some of this page can't be read: Job states and runs").waitFor();
-    assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
+    assert.deepEqual(await expectCount(page), [16, 16], "the jobs stay");
     assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
     assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
     await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
@@ -778,7 +778,7 @@ flow("jobs.retry", { server: "empty", kinds: ["phone"], timeout: 180_000 }, asyn
       mend();
       await again();
       await links(page).first().waitFor();
-      assert.deepEqual([await expectCount(page), await alert.count()], [[18, 18], 0], `round ${round}`);
+      assert.deepEqual([await expectCount(page), await alert.count()], [[16, 16], 0], `round ${round}`);
       await eventually(async () => assert.equal(await focused(page), "Jobs", "focus goes on to the list"));
     }
   } finally {

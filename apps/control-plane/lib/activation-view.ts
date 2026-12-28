@@ -29,7 +29,7 @@ export const PROBLEM_WORD: Record<string, string> = {
 
 export const KIND_WORD = { skill: "Skill", check: "Check", view: "App" } as const;
 
-/** The text of a group's key: `skill:agents/metron` is "agents/metron". */
+/** The text of a group's key: `skill:agents/review` is "agents/review". */
 export const groupName = (key: string) => key.slice(key.indexOf(":") + 1);
 
 /** The row an old address means (app/review/activation/route.ts). A group can wait twice, its working files changed and a restore

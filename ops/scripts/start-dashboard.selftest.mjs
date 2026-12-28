@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareStartup } from './start-dashboard.mjs';
 import { dashboardEnvironment, nextDashboardArgs } from './lib/launch-port.mjs';
-import { nextBin, nextWebCommand } from './lib/next-project.mjs';
+import { CONFIG_FILES, closeNextProject, linkFolder, nextBin, nextProject, nextWebCommand } from './lib/next-project.mjs';
 import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
 import { artifactStartProblem } from './lib/doctor-artifact.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, sha256File } from './lib/release-artifact.mjs';
@@ -22,17 +22,12 @@ import { ensureNativeRecorded } from './lib/native-repair.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { RELEASE_MANIFEST, coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { buildHealthReport, collectHealth } from '../../packages/core-lib/src/service-health.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
+
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-let passed = 0;
-let failed = 0;
-function check(name, ok, detail) {
-  if (ok) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-  }
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-start-dashboard-'));
 try {
@@ -203,6 +198,232 @@ try {
   check('source: Next stays the dashboard-local one', nextWebCommand(path.join(source, 'apps', 'control-plane'), {}, 38472).args[0] === path.join(source, 'apps', 'control-plane', 'node_modules', 'next', 'dist', 'bin', 'next'));
   check('artifact: no private project mirror on a selected port', !fs.readdirSync(artDash).some((n) => n.startsWith('.next-launch-')), fs.readdirSync(artDash));
 
+  // The links of a selected port (.next-launch-<port>) after the core's folder was renamed or moved.
+  const LINKED = ['components', 'lib', 'public', 'node_modules', 'scripts'];
+  const dashOf = (core) => path.join(core, 'apps', 'control-plane');
+  const makeCore = (core, mark) => {
+    for (const name of LINKED) {
+      fs.mkdirSync(path.join(dashOf(core), name), { recursive: true });
+      fs.writeFileSync(path.join(dashOf(core), name, 'mark.txt'), mark);
+    }
+  };
+  const startLinks = (core) => { const project = nextProject(dashOf(core), {}, 4000); closeNextProject(project); return project; };
+  const linksTo = (project, core, mark) => LINKED.every((name) => fs.lstatSync(path.join(project, name)).isSymbolicLink()
+    && fs.realpathSync.native(path.join(project, name)) === fs.realpathSync.native(path.join(dashOf(core), name))
+    && fs.readFileSync(path.join(project, name, 'mark.txt'), 'utf8') === mark);
+  const marksOf = (core) => LINKED.map((name) => fs.readFileSync(path.join(dashOf(core), name, 'mark.txt'), 'utf8')).join();
+  const first = path.join(tmp, 'moving core');
+  makeCore(first, 'A');
+  check('links: a first start makes them', linksTo(startLinks(first), first, 'A'));
+  let at = first;
+  fs.mkdirSync(path.join(tmp, 'another parent'));
+  for (const [what, to] of [['renamed', path.join(tmp, 'renamed')], ['moved to another folder, with a space', path.join(tmp, 'another parent', 'the core')], ['renamed back', first]]) {
+    fs.renameSync(at, to);
+    at = to;
+    let ok = false;
+    const why = throwsMsg(() => { ok = linksTo(startLinks(to), to, 'A'); });
+    check(`links: a core that was ${what} starts, and they lead to its new place`, ok && why === null, why);
+  }
+  const kept = fs.lstatSync(path.join(dashOf(at), '.next-launch-4000', 'lib'), { bigint: true });
+  startLinks(at);
+  const again = fs.lstatSync(path.join(dashOf(at), '.next-launch-4000', 'lib'), { bigint: true });
+  check('links: right ones are not made anew (a running dashboard may use them)', kept.ino === again.ino && kept.ctimeNs === again.ctimeNs);
+  // Another core under the old name: the links work, but lead to the wrong core.
+  const renamedCore = path.join(tmp, 'renamed again');
+  fs.renameSync(first, renamedCore);
+  makeCore(first, 'B');
+  check('links: never to another core that stands under the old name', linksTo(startLinks(renamedCore), renamedCore, 'A'));
+  check('links: replacing one leaves the files of the folder it led to', marksOf(first) === 'B,B,B,B,B' && marksOf(renamedCore) === 'A,A,A,A,A');
+  // A folder that this core no longer has is not taken from the other core.
+  fs.renameSync(renamedCore, path.join(tmp, 'without public'));
+  fs.rmSync(path.join(dashOf(path.join(tmp, 'without public')), 'public'), { recursive: true });
+  makeCore(renamedCore, 'C');
+  const without = startLinks(path.join(tmp, 'without public'));
+  check('links: an old link without a folder of this core goes, its files stay', !fs.lstatSync(path.join(without, 'public'), { throwIfNoEntry: false }) && marksOf(renamedCore) === 'C,C,C,C,C');
+  // What Dodd did not make stays, and the start names it.
+  const blocked = path.join(tmp, 'blocked core');
+  makeCore(blocked, 'D');
+  const inTheWay = path.join(startLinks(blocked), 'lib');
+  const elsewhere = path.join(tmp, 'my own folder');
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, 'mine.txt'), 'mine');
+  for (const [what, make, still] of [
+    ['a real folder', () => fs.cpSync(elsewhere, inTheWay, { recursive: true }), () => fs.readFileSync(path.join(inTheWay, 'mine.txt'), 'utf8') === 'mine'],
+    ['a file', () => fs.writeFileSync(inTheWay, 'mine'), () => fs.readFileSync(inTheWay, 'utf8') === 'mine'],
+    ['a link to somewhere else', () => fs.symlinkSync(elsewhere, inTheWay, 'junction'), () => fs.readFileSync(path.join(inTheWay, 'mine.txt'), 'utf8') === 'mine'],
+  ]) {
+    fs.rmSync(inTheWay, { recursive: true, force: true });
+    make();
+    const why = throwsMsg(() => startLinks(blocked));
+    check(`links: ${what} in the place of one is kept and named`, why?.startsWith(`${path.dirname(inTheWay)} is in the way: "lib"`) && still(), why);
+  }
+
+  // A copy that followed the links: every one is a real folder. One message, and it names the whole folder.
+  const copied = path.join(tmp, 'copied core');
+  makeCore(copied, 'E');
+  const copy = startLinks(copied);
+  for (const name of LINKED) {
+    fs.unlinkSync(path.join(copy, name));
+    fs.cpSync(path.join(dashOf(copied), name), path.join(copy, name), { recursive: true });
+  }
+  const whole = throwsMsg(() => startLinks(copied));
+  check('links: after a copy the message names the whole folder, once', whole?.startsWith(`${copy} is in the way`) && whole.split(copy).length === 2 && whole.includes('move the whole folder away'), whole);
+  fs.rmSync(copy, { recursive: true });
+  check('links: and with that folder gone the start works', throwsMsg(() => startLinks(copied)) === null && linksTo(copy, copied, 'E'));
+
+  // A link that the user made where the mirror writes: the start refuses, and nothing behind it changes.
+  const mine = path.join(tmp, 'my files');
+  const mineLeft = () => fs.readdirSync(mine).sort().join() === 'app,keep.txt,package.json' && fs.readFileSync(path.join(mine, 'keep.txt'), 'utf8') === 'mine'
+    && fs.readdirSync(path.join(mine, 'app')).join() === 'mine.tsx' && fs.readFileSync(path.join(mine, 'package.json'), 'utf8') === 'mine';
+  for (const [what, linkAt, leadsAt] of [
+    ['the whole .next-launch folder', [], []],
+    ['app in it', ['app'], ['app']],
+    ['a folder inside app', ['app', 'sub'], ['app']],
+    ['the config in it', ['next.config.mjs'], ['app']],
+    // A file link needs a right that Windows does not give everybody.
+    ...(process.platform === 'win32' ? [] : [['a file in it', ['package.json'], ['package.json']]]),
+  ]) {
+    const core = path.join(tmp, `linked ${what}`);
+    makeCore(core, 'F');
+    fs.mkdirSync(path.join(dashOf(core), 'app', 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dashOf(core), 'app', 'sub', 'page.tsx'), 'dodd');
+    fs.writeFileSync(path.join(dashOf(core), 'package.json'), '{}');
+    fs.rmSync(mine, { recursive: true, force: true });
+    fs.mkdirSync(path.join(mine, 'app'), { recursive: true });
+    fs.writeFileSync(path.join(mine, 'app', 'mine.tsx'), 'mine');
+    for (const name of ['keep.txt', 'package.json']) fs.writeFileSync(path.join(mine, name), 'mine');
+    const at = path.join(dashOf(core), '.next-launch-4000', ...linkAt);
+    if (linkAt.length) startLinks(core);
+    fs.rmSync(at, { recursive: true, force: true });
+    fs.symlinkSync(path.join(mine, ...leadsAt), at, leadsAt[0] === 'package.json' ? 'file' : 'junction');
+    const why = throwsMsg(() => startLinks(core));
+    check(`mirror: ${what} as a link refuses, and the files behind it stay`, why?.startsWith(`${at} is a link`) && mineLeft(), why ?? fs.readdirSync(mine, { recursive: true }));
+    // The launcher asks again in the same process when the supervised start was refused.
+    check(`mirror: ${what} as a link refuses a second time too`, throwsMsg(() => nextProject(dashOf(core), {}, 4000))?.startsWith(`${at} is a link`));
+    closeNextProject(path.join(dashOf(core), '.next-launch-4000'));
+  }
+
+  // A running `next dev` restarts on a write of next.config.mjs, so a second start writes only what differs.
+  const steady = path.join(tmp, 'steady core');
+  makeCore(steady, 'G');
+  const project = startLinks(steady);
+  const [config, tsconfig] = ['next.config.mjs', 'tsconfig.json'].map((name) => path.join(project, name));
+  const byNext = JSON.parse(fs.readFileSync(tsconfig, 'utf8'));
+  Object.assign(byNext.compilerOptions, { allowJs: true, plugins: [{ name: 'next' }] });
+  fs.writeFileSync(tsconfig, JSON.stringify(byNext, null, 2));
+  const old = new Date('2020-01-01');
+  for (const file of [config, tsconfig]) fs.utimesSync(file, old, old);
+  const untouched = (file) => fs.statSync(file).mtimeMs === old.getTime();
+  startLinks(steady);
+  check('a second start writes neither next.config.mjs nor the tsconfig.json that Next added to', untouched(config) && untouched(tsconfig));
+  closeNextProject(nextProject(dashOf(steady), { DODD_DIST_DIR: '.next-other' }, 4000));
+  check('another DODD_DIST_DIR still arrives in both', [config, tsconfig].every((file) => !untouched(file) && fs.readFileSync(file, 'utf8').includes('../.next-other')));
+
+  // Next does not watch the dashboard's own config behind the project's: a start has to pass a change on.
+  for (const name of CONFIG_FILES) {
+    startLinks(steady);
+    fs.utimesSync(config, old, old);
+    fs.writeFileSync(path.join(dashOf(steady), name), '// changed');
+    startLinks(steady);
+    check(`a change of the dashboard's ${name} reaches a running next dev`, !untouched(config));
+  }
+
+  // The list has every file of the dashboard that the real config reads, also those behind another one.
+  const reads = new Set();
+  const follow = (name) => {
+    if (reads.has(name)) return;
+    reads.add(name);
+    const text = fs.readFileSync(path.join(dashOf(CORE), name), 'utf8');
+    const next = name.endsWith('.json') ? [JSON.parse(text).extends].filter(Boolean).flat() : [...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)].map((m) => m[1]);
+    for (const to of next) follow(path.posix.join(path.posix.dirname(name), to));
+  };
+  for (const name of ['next.config.mjs', 'tsconfig.json']) follow(name);
+  check('the list of files behind the config is whole', [...reads].sort().join() === [...CONFIG_FILES].sort().join(), [...reads]);
+
+  // Two starts copy the same file: Windows answers "busy" to one of them for a moment.
+  const both = path.join(tmp, 'copied at once');
+  makeCore(both, 'H');
+  fs.mkdirSync(path.join(dashOf(both), 'app'), { recursive: true });
+  fs.writeFileSync(path.join(dashOf(both), 'app', 'page.tsx'), 'new');
+  const { copyFileSync } = fs;
+  const copyBusy = (times) => {
+    let left = times;
+    fs.copyFileSync = (...args) => { if (left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return copyFileSync(...args); };
+    try { return throwsMsg(() => startLinks(both)); } finally { fs.copyFileSync = copyFileSync; }
+  };
+  const mirrored = path.join(dashOf(both), '.next-launch-4000', 'app', 'page.tsx');
+  check('two starts: a file that the other one is copying is tried again', copyBusy(3) === null && fs.readFileSync(mirrored, 'utf8') === 'new');
+  fs.writeFileSync(mirrored, 'old');
+  check('two starts: a file that stays busy still stops the start', copyBusy(1000)?.includes('EBUSY') === true);
+
+  // The same with the answers of Windows, on every system: a junction reads as an absolute path, at times with
+  // \\?\ before it or a backslash after it; unlink removes a junction and refuses a real folder.
+  const WIN = String.raw`C:\org\new name\apps\control-plane\lib`;
+  const AT = String.raw`C:\org\new name\apps\control-plane\.next-launch-4000\lib`;
+  const OLD = String.raw`C:\org\dodd-core\apps\control-plane\lib`;
+  const fail = (code) => { throw Object.assign(new Error(code), { code }); };
+  const plain = (p) => p.replace(/^\\\\\?\\/, '').replace(/\\$/, '').toLowerCase();
+  const windows = (folders, junctions, { before = {} } = {}) => {
+    const dirs = new Set(folders.map(plain));
+    const links = new Map(Object.entries(junctions).map(([k, v]) => [plain(k), v]));
+    const log = [];
+    const real = (p) => (links.has(plain(p)) ? real(links.get(plain(p))) : dirs.has(plain(p)) ? plain(p) : fail('ENOENT'));
+    const act = (name, fn) => (...args) => { log.push(name); before[name]?.({ links, dirs, log }); return fn(...args); };
+    return { log, links, dirs, io: {
+      existsSync: (p) => { try { real(p); return true; } catch { return false; } },
+      lstatSync: (p) => (links.has(plain(p)) || dirs.has(plain(p)) ? { isSymbolicLink: () => links.has(plain(p)) } : undefined),
+      readlinkSync: act('readlink', (p) => links.get(plain(p)) ?? fail(dirs.has(plain(p)) ? 'EINVAL' : 'ENOENT')),
+      realpathSync: { native: real },
+      unlinkSync: act('unlink', (p) => (links.delete(plain(p)) ? undefined : fail(dirs.has(plain(p)) ? 'EPERM' : 'ENOENT'))),
+      symlinkSync: act('symlink', (to, p, type) => { if (type !== 'junction') fail('EPERM'); if (links.has(plain(p)) || dirs.has(plain(p))) fail('EEXIST'); links.set(plain(p), `${to}\\`); }),
+    } };
+  };
+  const winLink = (w) => { const why = throwsMsg(() => linkFolder(WIN, AT, w.io)); return { why, to: w.links.get(plain(AT)), log: w.log.join() }; };
+  for (const [what, spelled] of [['a plain path', OLD], ['a backslash at the end', `${OLD}\\`], ['the prefix \\\\?\\', `\\\\?\\${OLD}\\`]]) {
+    const gone = winLink(windows([WIN], { [AT]: spelled }));
+    check(`junctions: one to a folder that is gone is made anew (${what})`, gone.why === null && plain(gone.to) === plain(WIN) && gone.log === 'readlink,unlink,symlink', gone);
+    const wrong = windows([WIN, OLD], { [AT]: spelled });
+    const other = winLink(wrong);
+    check(`junctions: one to another core is made anew, that core stays (${what})`, other.why === null && plain(other.to) === plain(WIN) && wrong.dirs.has(plain(OLD)), other);
+    const right = winLink(windows([WIN], { [AT]: spelled.replace('dodd-core', 'new name') }));
+    check(`junctions: a right one is left alone (${what})`, right.why === null && right.log === '', right);
+  }
+  const folder = windows([WIN, AT], {});
+  const refused = winLink(folder);
+  check('junctions: a real folder in the way is kept and named', refused.why?.startsWith(`${AT.slice(0, -4)} is in the way: "lib"`) && folder.dirs.has(plain(AT)) && refused.log === '', refused);
+  // Windows makes a junction in two steps: for a moment there is a real, empty folder.
+  const half = windows([WIN, AT], {});
+  const lstat = half.io.lstatSync;
+  let looks = 0;
+  half.io.lstatSync = (p) => { if (++looks === 4) { half.dirs.delete(plain(AT)); half.links.set(plain(AT), WIN); } return lstat(p); };
+  const finished = winLink(half);
+  check('two starts: a junction that is half made is looked at again', finished.why === null && finished.log === '' && looks === 4, finished);
+  for (const code of ['EPERM', 'EBUSY', 'EACCES', 'UNKNOWN']) {
+    for (const step of ['readlink', 'unlink', 'symlink']) {
+      let left = 3;
+      const busy = winLink(windows([WIN], { ...(step === 'symlink' ? {} : { [AT]: OLD }) }, { before: { [step]: () => { if (left-- > 0) fail(code); } } }));
+      check(`two starts: ${code} at ${step} is tried again`, busy.why === null && plain(busy.to ?? '') === plain(WIN), busy);
+    }
+  }
+  const stuck = windows([WIN], {}, { before: { symlink: () => fail('EPERM') } });
+  const gaveUp = winLink(stuck);
+  check('two starts: what stays busy ends with its error after 20 tries', gaveUp.why === 'EPERM' && stuck.log.length === 20, gaveUp);
+  // Busy while it is looked where a right link leads: the link stays.
+  const right = windows([WIN], { [AT]: WIN });
+  const native = right.io.realpathSync.native;
+  let deny = 3;
+  right.io.realpathSync = { native: (p) => { if (deny-- > 0) fail('EBUSY'); return native(p); } };
+  const stayed = winLink(right);
+  check('two starts: a right link is not removed because it was busy', stayed.why === null && stayed.log === '', stayed);
+  // Two starts at once: the other one is faster at each step.
+  let once = true;
+  const quick = (change) => (state) => { if (once) { once = false; change(state); } };
+  const removed = winLink(windows([WIN], { [AT]: OLD }, { before: { unlink: quick(({ links }) => links.delete(plain(AT))) } }));
+  check('two starts: the other one removed the old link first', removed.why === null && plain(removed.to) === plain(WIN), removed);
+  once = true;
+  const made = winLink(windows([WIN], {}, { before: { symlink: quick(({ links }) => links.set(plain(AT), WIN)) } }));
+  check('two starts: the other one made the new link first', made.why === null && made.to === WIN, made);
+
   // The supervised web role, both modes.
   const roleOf = (dist, coreRoot) => productionRoles({ coreRoot, workspace: path.join(tmp, 'ws'), dashboardEnv: { DODD_SCHEDULER: '0', DODD_DIST_DIR: '.next-custom' }, helperEnv: {}, port: 4000, dist })[0].build();
   const artRole = roleOf('artifact', artifact);
@@ -240,4 +461,5 @@ try {
 }
 
 console.log(`start-dashboard selftest: ${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+// On Windows Node does not end by itself after a watched folder (nextProject) was closed and removed.
+process.exit(failed ? 1 : 0);

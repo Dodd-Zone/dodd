@@ -33,8 +33,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 /**
  * Paths whose change selects every group, hard-coded here and never read from the map, so a
  * map cannot exempt itself (design note, "The safety rule"). A new entry is a change to this
- * file, which is itself in the list. `ops/scripts/evidence.mjs` is listed ahead of its move
- * into core.
+ * file, which is itself in the list.
  */
 export const SELF_PROTECTED = [
   '.github/**',
@@ -44,12 +43,19 @@ export const SELF_PROTECTED = [
   'ops/scripts/review-tier.mjs',
   'ops/scripts/lib/ci-paths.mjs',
   'ops/scripts/lib/path-map.mjs',
+  'ops/scripts/lib/affected.mjs',
+  'ops/scripts/lib/ci-tests.mjs',
+  'ops/scripts/lib/ci-skip.mjs',
+  'apps/control-plane/scripts/run-by-name.mjs',
+  'apps/control-plane/e2e/part.mjs',
+  'apps/control-plane/e2e/lib/chosen.mjs',
+  'apps/control-plane/e2e/lib/shard.mjs',
+  'apps/control-plane/e2e/lib/pieces.mjs',
   'ops/scripts/lib/ci-commands.mjs',
   'ops/scripts/lib/path-map-lint.mjs',
   'ops/scripts/lib/workflow-lint.mjs',
   'ops/scripts/path-map.selftest.mjs',
   'ops/scripts/ci-select.selftest.mjs',
-  'ops/scripts/fixtures/path-map-history.json',
   'ops/scripts/lib/release-flow.mjs',
   'ops/scripts/lib/gh.mjs',
   'ops/scripts/lib/pnpm.mjs',

@@ -53,6 +53,10 @@ const counted = (n: number | null) => (n === null ? "local changes not known" : 
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** "At v1.4.2, no local changes". */
 const releaseText = ({ atTag, headUnread, uncommitted }: Pick<InstallStatus, "atTag" | "headUnread" | "uncommitted">) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag, headUnread }))}${uncommitted === 0 ? "" : `, ${counted(uncommitted)}`}`);
+/** How a pack is updated. "Alone" only where its row can have an Update of its own (components/versions/VersionsList.tsx). `answered`:
+ *  the versions and the pack's folder could be read, so that it is known that the folder is no release checkout. */
+const updates = (row: VersionRow, answered: boolean): string =>
+  row.only ? "Alone, or with the core and every other pack" : row.repo ? "With the core and every other pack" : answered ? "Not by Dodd: its folder is not a release checkout" : "Not known";
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
 const commits = (n: number) => `${n} commit${n === 1 ? "" : "s"}`;
@@ -101,7 +105,7 @@ export const loadVersion = recordLoader<VersionRecord>("Versions and updates", a
     dir,
     packId: state?.id ?? pack?.id ?? identityOf(dir).id,
     description: identityOf(dir).description ?? null,
-    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Code", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "Alone, or with the core and every other pack" }],
+    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Code", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: updates(row, Boolean(s) && !own) }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
   if (stopped) {

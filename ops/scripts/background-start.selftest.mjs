@@ -13,7 +13,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopFile, takeStartFlags } from './lib/background.mjs';
+import { RESTART_WAITS_MS, afterExit, alreadyRunning, askBackgroundStop, backgroundFile, backgroundRecord, endTree, endedNote, claimUnread, liveBackground, lookDue, newRecord, renewTree, roleSignature, runnerGone, startBackground, stopBackground, stopConfirmed, stopFile, takeStartFlags } from './lib/background.mjs';
 import { adapterStatus } from './adapter-action.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
 import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
@@ -30,6 +30,8 @@ const tmp = fs.realpathSync.native(createScratch('background-start').dir);
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 let passed = 0;
 const check = (name, ok, detail = '') => { assert.ok(ok, `${name}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`); passed++; console.log(`ok ${name}`); };
+/** The dashboard runs with another pid: false while its file is not there, as in the moment between two of them. */
+const replaced = (now, before) => Number.isInteger(now?.pid) && now.pid !== before;
 const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(100); } };
 const listening = (port) => new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
 const picked = new Set();
@@ -306,6 +308,12 @@ setTimeout(() => process.exit(3), 8000);
   fs.rmSync(stopFile(copy), { recursive: true });
   fs.rmSync(backgroundFile(copy), { recursive: true });
   write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: copy, port: idle, strategy: 'staging', runner: processSnapshot().get(process.pid), nonce: 'n' })));
+  const { error: loud } = console;
+  console.error = () => {};
+  try { check('a doubt is not over while a background start still runs', await stopConfirmed(copy, { file: backgroundFile(copy) }, 300) === false); }
+  finally { console.error = loud; }
+  write(backgroundFile(copy), JSON.stringify(newRecord({ ws: org, port: idle, strategy: 'standard', runner: processSnapshot().get(process.pid), nonce: 'n' })));
   check('no claim, and another workspace\'s complete claim, are no doubt', claimUnread(copy) === null && claimUnread(path.join(org, 'none')) === null);
   check('no crash: a stop, a good end, a signal, a start that never came up',
     [{ stopped: true }, { code: 0 }, { ending: true }, { ready: false }].every((m) => !afterExit({ ...base, ...m }).restart));
@@ -578,7 +586,7 @@ async function adapter() {
   await until(() => logText(ws).split(' background start: ').at(-1).includes('[runner] dashboard ready'), 60_000);
   const launcher = Number(fs.readFileSync(path.join(ws, '.dodd/fixture-owner'), 'utf8')), below = startedBy(tree(ws), launcher), crashed = facts().pid;
   process.kill(crashed, 'SIGKILL');
-  check('adapter: a dashboard crash ends the helper, and the runner starts all of it again', await gone(below) && await until(async () => facts().pid !== crashed && await listening(port), 60_000) &&
+  check('adapter: a dashboard crash ends the helper, and the runner starts all of it again', await gone(below) && await until(async () => replaced(facts(), crashed) && await listening(port), 60_000) &&
     liveBackground(ws)?.runner.pid === crashing.record.runner.pid && /the start exited with [1-9]\d*; restart 1 of 3 /.test(logText(ws)), logText(ws).slice(-600));
   await until(() => logText(ws).split('; restart 1 of 3 ').at(-1).includes('[runner] dashboard ready'), 60_000);
   const afterCrash = tree(ws);
@@ -692,6 +700,11 @@ async function adapter() {
   }
   r = await run('status', ...at);
   check('status names another program on the port and is not running', r.status === 3 && /used by another program/.test(r.output), r);
+  // `dodd open`, and with it the end of `dodd setup`, says the same and opens nothing.
+  const plain = path.join(tmp, 'plain workspace');
+  write(path.join(plain, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+  r = await dodd(CORE, plain, ['open', ...at], { env: { DODD_NO_BROWSER: '' } });
+  check('open names another program on the port and the way out', r.status === 2 && /used by another program/.test(r.output) && /dodd start --port/.test(r.output) && !/unverified/.test(r.output), r);
   foreign.close();
 }
 
@@ -860,8 +873,8 @@ async function crash() {
   check('a crash of what the updater itself started is restarted after it is done', await readyTimes(a.ws, ++seen) && await listening(a.port), logText(a.ws).slice(-1200));
   fs.rmSync(updates, { recursive: true, force: true });
 
-  // The runner writes its claim once more right after it logged that the dashboard is ready.
-  assert.ok(await until(() => readJson(backgroundFile(a.ws))?.restarting === null, 10_000), 'the claim says that the restart is over');
+  // The runner logs "dashboard ready" and then writes its claim: damaged in between, the claim would be whole again.
+  assert.ok(await until(() => { const r = backgroundRecord(a.ws); return r?.ready && !r.restarting; }), 'the claim says that the restart is over');
   const claim = fs.readFileSync(backgroundFile(a.ws), 'utf8');
   fs.writeFileSync(backgroundFile(a.ws), '{');
   r = await a.run(['status']);
@@ -922,7 +935,7 @@ async function crash() {
   const foreignWorkspace = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }, '/api/workspace-config': { path: path.join(b.ws, 'dodd.config.yaml') } };
   for (const [holder, server] of [
     ['another program', () => net.createServer((socket) => socket.destroy())],
-    ['something that did not answer in time', () => net.createServer(() => {})],
+    ['something that did not answer in time', () => net.createServer((socket) => socket.on('error', () => {}))],
     ["another workspace's Dodd dashboard", () => http.createServer((req, res) => res.end(JSON.stringify(foreignWorkspace[req.url.split('?')[0]] ?? {})))],
   ]) {
     r = await a.run(['start', '-d'], waits('3000'));
@@ -973,7 +986,16 @@ async function stock() {
   const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
   const run = (...args) => dodd(core, ws, args);
 
-  let r = await run('start', '-d', ...at);
+  // What `dodd open` and `dodd setup` start writes to a log of its own: named, not printed (not everything in it is masked).
+  const openLog = path.join(ws, '.dodd/dashboard.log');
+  write(openLog, '');
+  let r = await run('logs');
+  check('stock: an empty dashboard.log is no log', r.status === 1 && /No log yet/.test(r.output) && !r.output.includes(openLog), r);
+  write(openLog, `FIXTURE_API_KEY=${envValue}\n`);
+  r = await run('logs');
+  check('stock: logs names the log of a dashboard that setup or open started', r.status === 1 && r.output.includes(`writes to ${openLog};`) && /dodd logs --component dashboard/.test(r.output) && !r.output.includes(envValue), r);
+
+  r = await run('start', '-d', ...at);
   check('stock: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port), `${r.output}\n${logText(ws)}`);
   await readyTimes(ws, 1);
   const up = tree(ws), first = facts();
@@ -994,7 +1016,7 @@ async function stock() {
   check('stock: status comes from the supervisor', r.status === 0 && s.healthy && s.strategy === 'standard' && dashboard.pid === first.pid && dashboard.port === port && dashboard.uptimeMs > 0, s);
 
   process.kill(first.pid, 'SIGKILL');
-  check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => replaced(facts(), first.pid) && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
   // No restart by the updater in between: the runner has to have noted the supervisor's new dashboard itself.
   // (Only Linux and macOS can fail this: on Windows the new dashboard ends with its launcher.)
   await sleep(6000);
@@ -1023,6 +1045,8 @@ async function stock() {
   const before = tree(ws);
   r = await run('stop', ...at);
   check('stock: stop ends everything', r.status === 0 && await gone([...up.rows, ...before.rows]) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
+  r = await run('logs', '--lines', '1');
+  check('stock: logs of the last background start name the other log too', r.status === 0 && /last background start/.test(r.output) && r.output.includes(openLog), r);
 }
 
 try {

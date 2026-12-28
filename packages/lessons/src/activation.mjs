@@ -12,7 +12,7 @@
 // `text` is the approved file as it was, kept only to show what changed.
 //
 // States (readActivationState):
-//   none     no file: no baseline yet; lessons load from their current files
+//   none     no file: no approval yet; no lesson is served until the user approves the current set
 //   ok       a baseline: a lesson with no record is pending as new and is not
 //            injected; a changed record serves the approved one and is pending;
 //            a deleted lesson keeps its approved record until the removal is approved
@@ -26,7 +26,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { isHeaderTooLarge } from "../../core-lib/src/frontmatter.mjs";
 import { stateDirOf } from "./names.mjs";
+import { canonical } from "./small.mjs";
 import { ID_RE, LESSONS_DIR, parseFrontmatter, validateLesson, writeFileAtomic } from "./store.mjs";
+import { renameRetrying } from "../../core-lib/src/fs-atomic.mjs";
 import { withQueueLock } from "./queue-state.mjs";
 
 const VERSION = 2;
@@ -37,7 +39,6 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 export const activationsFile = (ws) => path.join(stateDirOf(ws), "lessons", "activations.json");
 
-const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
 const strList = (v) => (Array.isArray(v) ? v.map(String) : []);
 
 /** The activation record of frontmatter that validates (validateLesson has no errors). */
@@ -203,7 +204,7 @@ export function approveLesson(ws, id, { expectedCurrentDigest, expectedApprovedD
   return withQueueLock(activationsFile(ws), () => {
     const state = readActivationState(ws);
     if (state.status === "corrupt") throw new ActivationError("corrupt", `The lesson approval state is damaged (${state.error}); preserve .dodd/lessons/activations.json for review. Nothing was approved.`);
-    if (state.status === "none") throw new ActivationError("no-baseline", "Lesson approval has no baseline yet: run node ops/scripts/migrate.mjs --apply. Nothing was approved.");
+    if (state.status === "none") throw new ActivationError("no-baseline", "The lessons have no first approval on this machine yet: approve the current set once on Review (\"Approve current set\"). Nothing was approved.");
     const cur = currentLesson(ws, id);
     const entry = Object.hasOwn(state.lessons, id) ? state.lessons[id] : undefined;
     const damaged = entry !== undefined && entryProblem(entry) !== null;
@@ -309,7 +310,7 @@ export function createBaseline(ws, committedOf, { now = new Date(), replaceDamag
       if (JSON.stringify(want) !== JSON.stringify(have)) throw new ActivationError("stale", "The lessons changed since the page was loaded; reload it and review the set again. Nothing was approved.");
     }
     if (existing.status === "corrupt" && fs.existsSync(activationsFile(ws))) {
-      fs.renameSync(activationsFile(ws), `${activationsFile(ws)}.damaged-${now.toISOString().replace(/[:.]/g, "-")}`);
+      renameRetrying(activationsFile(ws), `${activationsFile(ws)}.damaged-${now.toISOString().replace(/[:.]/g, "-")}`);
     }
     writeActivationState(ws, { baselineAt: approvedAt, lessons });
     return { approved, pending, tooLarge };

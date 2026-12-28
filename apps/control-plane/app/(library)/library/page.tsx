@@ -5,7 +5,7 @@
 import { redirect } from "next/navigation";
 import { LibraryList } from "@/components/library/LibraryList";
 import { RecordTitle } from "@/components/shell/RecordTitle";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import { inboxHref } from "@/lib/inbox-notes";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 import { loadLibraryPage } from "@/lib/pages/library";
@@ -29,7 +29,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Quer
   return (
     <>
       <RecordTitle />
-      <PageHeading title="Library" />
+      <PageTitle title="Library" />
       <LibraryList view={loadLibraryPage()} />
     </>
   );

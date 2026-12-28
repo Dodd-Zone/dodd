@@ -50,6 +50,33 @@ try {
   assert.equal(searchContent(root, { query: "copper absent", ...policy }).hits.length, 1);
   const filtered = searchContent(root, { query: "copper", project: "OTHER", ...policy });
   assert.equal(filtered.hits.length, 0);
+  // File names, paths, versions and words with an apostrophe are found as they are written.
+  const named = join(root, "content", "missions", "one", "names.md");
+  writeFileSync(named, "# Names\nChanged auth.ts on feat/login-page after /api/brief of 1.42.0. Don't merge. Next: src/app.\n");
+  for (const query of ["auth.ts", "feat/login-page", "/api/brief", "1.42.0", "Don't", "\"auth.ts\"", "Next: ... merge."])
+    assert.equal(searchContent(root, { query, ...policy }).hits[0]?.path, "content/missions/one/names.md", query);
+  // An accent as a mark of its own (macOS file names) is part of the word, in the query as in the text.
+  writeFileSync(named, "# Names\nLe résumé de Zürich.\n");
+  for (const query of ["résumé", "Zürich"].flatMap((word) => [word.normalize("NFC"), word.normalize("NFD")]))
+    assert.equal(searchContent(root, { query, ...policy }).hits[0]?.path, "content/missions/one/names.md", JSON.stringify(query));
+  writeFileSync(named, "# Names\nChanged auth.ts.\n");
+  assert.equal(searchContent(root, { query: "ts.auth", ...policy }).hits.length, 0, "the parts in another order are another name");
+  // `since` starts at the user's midnight: a file changed that night counts, one from the evening before doesn't.
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["Asia/Tokyo", "America/New_York"]) {
+      process.env.TZ = tz;
+      for (const [hour, hits] of [[2, 1], [-2, 0]]) {
+        const changed = new Date(2026, 11, 25, hour);
+        utimesSync(named, changed, changed);
+        assert.equal(searchContent(root, { query: "auth.ts", since: "2026-12-25", ...policy }).hits.length, hits, `${tz}, ${hour} h from midnight`);
+      }
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+  rmSync(named);
   const read = readContent(root, found.hits[0].path, 0, 30);
   assert.equal(read.offset, 0);
   assert.equal(read.totalChars > read.text.length, true);
@@ -628,18 +655,22 @@ try {
     rmSync(corruptDb);
     assert.equal(searchContent(corruptRoot, { query: "corruptRecoveryToken" }).hits.length, 1);
 
-    // Physically corrupt page 2 (preserving 100-byte header and file size) fails consistently
-    // with baseline SQLite error and evicts snapshot so recovery works once DB is removed.
+    // A physically corrupt page 2 (preserving 100-byte header and file size) or a header that is not SQLite's: the
+    // index is made anew from the workspace files, in both ways of searching, and no stale snapshot answers.
     const raw = fs.readFileSync(corruptDb);
     assert(raw.length >= 8192);
     const corrupted = Buffer.from(raw);
     corrupted.fill(0xff, 4096, 8192);
-    writeFileSync(corruptDb, corrupted);
-    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /malformed|corrupt/i);
-    // Corrupt non-SQLite header also fails consistently without stale cache.
-    writeFileSync(corruptDb, "not a sqlite database");
-    assert.throws(() => searchContent(corruptRoot, { query: "corruptRecoveryToken" }), /not a database/i);
-    // Documented recovery: removing the corrupt index file regenerates cleanly from workspace files.
+    let turn = 0;
+    for (const damage of [corrupted, "not a sqlite database"]) {
+      for (const search of [searchContent, searchContentAsync]) {
+        writeFileSync(join(corruptRoot, "content", "missions", "one", "README.md"), `# Corrupt test\ncorruptRecoveryToken turn${++turn}\n`);
+        writeFileSync(corruptDb, damage);
+        assert.equal((await search(corruptRoot, { query: `turn${turn}` })).hits.length, 1);
+        assert.equal((await search(corruptRoot, { query: "corruptRecoveryToken" })).refreshed, 0, "the new index is kept");
+      }
+    }
+    // Removing the index file by hand regenerates it too.
     rmSync(corruptDb);
     const rebuiltAfterCorrupt = searchContent(corruptRoot, { query: "corruptRecoveryToken" });
     assert.equal(rebuiltAfterCorrupt.hits.length, 1);

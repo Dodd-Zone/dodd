@@ -48,7 +48,7 @@ export interface PendingApproval {
 }
 
 export interface ActivationStatus {
-  /** none: no baseline yet (lessons load from their files); ok: approvals apply; corrupt: no lesson is served */
+  /** none: no approval yet (no lesson is served); ok: approvals apply; corrupt: no lesson is served */
   status: "none" | "ok" | "corrupt";
   baselineAt?: string | null;
   error?: string;
@@ -305,7 +305,6 @@ export const FACTS_MIN_SESSIONS: number;
 export const FACTS_WINDOW_DAYS: number;
 export const FACTS_MAX_NEW: number;
 export const CANDIDATE_EXPIRY_DAYS: number;
-export function expireCandidates(ws: string, opts?: { now?: number }): number;
 export function lessonFromCandidate(item: QueueItem, edits?: Partial<CandidateDraft>): { id: string; fm: Record<string, unknown>; body: string };
 export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>, opts?: ExpectedItem): { lesson: string; file: string; memoryError?: string; digest: string };
 export function mergeCandidate(ws: string, cid: string, into: string, opts?: ExpectedMerge): { lesson: string; file: string; memoryError?: string };
@@ -322,7 +321,7 @@ export function suggestCandidates(
 export function verifyLesson(ws: string, id: string): { lesson: string };
 export function rungOf(lesson: Lesson): number;
 export function escalationReport(ws: string, opts?: { lessons?: Lesson[]; queue?: Queue }): Escalation[];
-export function applyEscalation(ws: string, id: string, next: number, opts?: { expectedDigest?: string; afterCheck?: () => void }): { lesson: string; rung: number; digest: string };
+export function applyEscalation(ws: string, id: string, next: number, opts?: { expectedDigest?: string }): { lesson: string; rung: number; digest: string };
 export function escalatedRecord(record: ActivationRecord, next: number): ActivationRecord;
 export function fireCounts(ws: string, days?: number): Record<string, number>;
 
@@ -432,7 +431,7 @@ export interface MaintenanceReview {
     deadPaths: { path: string; line: number; target: string }[];
     memLinks: { file: string; link: string }[];
   };
-  cleanup: { backups: { name: string; days: number; bytes: number }[]; noSummary: string[]; noReadme: string[]; empty: string[]; large: { path: string; bytes: number }[] };
+  cleanup: { backups: { name: string; days: number; bytes: number }[]; noSummary: string[]; noReadme: string[]; unreadable: string[]; empty: string[]; large: { path: string; bytes: number }[] };
 }
 export function maintenanceReview(
   ws: string,
@@ -442,9 +441,6 @@ export function reviewFindingCount(r: MaintenanceReview): number;
 export function renderMaintenanceReview(r: MaintenanceReview, opts?: { date?: string }): string;
 export function similarGroups<T>(items: T[], titleOf: (item: T) => string, min?: number): T[][];
 export function parseKnownIssues(text: string): { id: string; title: string; status: string; firstSeen: string; lastSeen: string }[];
-export function gotchaHeadings(text: string): string[];
-export interface CoveragePart { total: number; covered: { ref: string; lesson: string }[]; uncovered: string[] }
-export function migrationCoverage(input: { knownIssues?: string; gotchas?: string; lessons?: { id: string; sources?: unknown[] }[] }): { knownIssues: CoveragePart; gotchas: CoveragePart; readyToGenerate: boolean };
 
 // ---- proposals (improvement ideas from sessions; docs/shipping.md "Ideas from sessions")
 export type Layer = "core" | "pack" | "workspace" | "lesson" | "unsure";
@@ -464,7 +460,6 @@ export function listReports(ws: string): { file: string; rel: string; mtimeMs: n
 /** Every session folder's report.md. */
 export function listSessionReports(ws: string): { file: string; rel: string; session: string; mtimeMs: number }[];
 export type ProposalStatus = "pending" | "issue" | "task" | "lesson" | "merged" | "rejected" | "done";
-export const PROPOSAL_STATUSES: ProposalStatus[];
 export type ProposalSuggestionAction = "done" | "merge" | "issue" | "task" | "lesson" | "reject" | "keep";
 export const PROPOSAL_SUGGESTIONS: ProposalSuggestionAction[];
 /** Advice next to an open proposal (dodd:improve, proposals.mjs suggest): it decides nothing. */
@@ -629,7 +624,7 @@ export interface FactsRecord extends Facts {
 export const FACTS_VERSION: number;
 export const FACTS_READ_MAX: number;
 export function signature(text: string): string;
-export function extractFacts(text: string): Facts;
+export function extractFacts(text: string, opts?: { notFailures?: string[] }): Facts;
 export function factsDir(ws: string, sessionId: string): string;
 export function collectFacts(ws: string, opts: { sessionId: string; transcriptPath: string; harness?: string; event?: string; now?: Date }): FactsRecord | null;
 export function listFacts(ws: string, opts?: { sinceIso?: string | null }): { session: string; records: FactsRecord[] }[];

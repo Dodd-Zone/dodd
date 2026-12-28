@@ -13,12 +13,15 @@ import { basename, join } from "node:path";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readFeedback } from "@dodd/tasks/feedback";
+import { closedSince } from "@dodd/tasks/round-model";
+import { readRounds } from "@dodd/tasks/rounds";
 import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
+import { keepUpdates, keptUpdates } from "@/lib/data/kept-updates";
 import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
@@ -183,7 +186,8 @@ function cachedWaiting(now: number): Promise<Waiting> {
 /** The knowledge updates, listed in short pieces, as the reader takes them. What fails is thrown to it, which names it. */
 async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdates">> {
   try {
-    const listed = await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads });
+    const startedAt = Date.now();
+    const listed = keptUpdates(WORKSPACE_ROOT, "all") ?? keepUpdates(WORKSPACE_ROOT, "all", await createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).listAllUpdatesAsync({ limit: UPDATE_LIMIT, heads: contextHeads }), startedAt);
     return { listAllUpdates: () => listed };
   } catch (error) {
     return { listAllUpdates: () => { throw error; } };
@@ -255,6 +259,13 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
       const ref = q.task_id !== undefined ? q.task_id : q.answer?.task_id !== undefined ? q.answer.task_id : q.asked_by.ref;
       const task = q.asked_by.kind === "task" ? tasks.find((t) => t.id === ref || t.key === ref) : undefined;
       out.push({ kind: "question", project: projectKey(task?.project), opened: q.created, closed: logged && logged < last ? logged : last, decided: Boolean(q.answer) && !q.withdrawn });
+    }
+    // A round is one item, and waited until its last question was answered or taken back. It stands in the same folder, so one that can't be read is named once.
+    for (const r of readRounds(STATE_ROOT).rounds) {
+      const closed = closedSince(r);
+      if (!closed) continue;
+      const task = r.asked_by.kind === "task" ? tasks.find((t) => t.id === r.asked_by.ref || t.key === r.asked_by.ref) : undefined;
+      out.push({ kind: "round", project: projectKey(r.project ?? task?.project), opened: r.created, closed, decided: r.questions.some((q) => q.answer) });
     }
   });
   read("candidate", "Past lesson candidates can't be read.", () => {

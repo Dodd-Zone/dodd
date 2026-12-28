@@ -4,12 +4,13 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ActionError, defineAction, type ActionContext } from "@dodd/core-lib/actions";
-import { releaseLock, takeLock } from "@dodd/core-lib/locks";
+import { releaseLock, takeLock, type LockHolder } from "@dodd/core-lib/locks";
 import { validateToolArguments, type ToolInputSchema } from "@dodd/core-lib/pack-tools";
 import { z } from "zod";
 import { createProjectContextService, ProjectContextError } from "./index.ts";
 import { destinationOf, providerFor, readFeed, sendTrigger } from "./project-feeds.ts";
 import { ignoredByGit, projectFolder, ProjectFileError, readProjectFile, writeProjectFile } from "./project-files.ts";
+import { dead, place } from "./update-lock.ts";
 
 /**
  * What a host passes for a granted view. `view` is the effective capability set the host
@@ -81,11 +82,14 @@ export const ProjectDataSaveInput = z.object({
   /** The sha256 of the saved file the view last read, or "none" when it expects no file. */
   ifRevision: z.union([z.string().regex(/^[a-f0-9]{64}$/), z.literal("none")]).optional(),
 }).strict();
-// A lock left by a process that no longer runs does not block the next save.
-const deadHolder = (holder: object) => {
-  const pid = (holder as { pid?: unknown }).pid;
-  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+// A lock left by a process that no longer runs does not block the next save. A process of another place (WSL beside Windows)
+// can't be looked up here: its lock counts as left once it is older than any save takes. Dodd up to 0.66.3 wrote no place;
+// such a lock is judged as one of here.
+const SAVE_LOCK_MS = 60_000;
+const leftBehind = (file: string) => (holder: LockHolder) => {
+  const { pid, at = place() } = holder as { pid?: unknown; at?: unknown };
+  if (typeof pid === "number" && at !== null && at === place()) return dead({ ...holder, at });
+  try { return Date.now() - fs.statSync(file).mtimeMs > SAVE_LOCK_MS; } catch { return false; }
 };
 const saveFile = (name: string) => `_local/app/${name}.json`;
 function savedRevision(dir: string, name: string): string {
@@ -117,7 +121,7 @@ export const projectDataSaveAction = defineAction({
     const lockDir = path.join(ctx.workspaceRoot, ".dodd", "locks");
     fs.mkdirSync(lockDir, { recursive: true });
     const lock = path.join(lockDir, "project-saves.lock");
-    if (!takeLock(lock, { pid: process.pid }, { isStale: deadHolder }).ok) throw new ActionError("stale");
+    if (!takeLock(lock, { pid: process.pid, at: place() }, { isStale: leftBehind(lock) }).ok) throw new ActionError("stale");
     try {
       if (ifRevision !== undefined && savedRevision(dir, name) !== ifRevision) throw new ActionError("stale");
       writeProjectFile(dir, saveFile(name), text);

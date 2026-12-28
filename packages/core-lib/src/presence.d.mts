@@ -1,3 +1,5 @@
+import type { folderMemory } from "./file-memory.mjs";
+
 export const WORKING_MS: number;
 export const IDLE_MS: number;
 export const STALE_MS: number;
@@ -54,7 +56,7 @@ export function setPresenceNote(
 ): PresenceRecord;
 export function listPresence(
   stateDir: string,
-  opts?: { now?: number; includeIdle?: boolean; includeStale?: boolean; repo?: string | null },
+  opts?: { now?: number; includeIdle?: boolean; includeStale?: boolean; repo?: string | null; memory?: typeof folderMemory | null },
 ): PresenceRow[];
 export function ago(iso: string, now?: number): string;
 export function siblingLine(stateDir: string, me: PresenceRecord | null, now?: number): string | null;

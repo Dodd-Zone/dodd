@@ -18,18 +18,19 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
   const last = useRef<Promise<void>>(Promise.resolve());
 
   /** One after the other: a press during a save waits for it. */
-  function change(next: string[]) {
-    // Only what was pressed: a folder that somebody added elsewhere stays.
-    const added = next.filter((path) => !folders.includes(path)), gone = folders.filter((path) => !next.includes(path));
-    last.current = last.current.then(() => save(added, gone));
-  }
+  const queue = (added: string[], gone: string[]) => { last.current = last.current.then(() => save(added, gone)); };
+  // Only what was pressed: a folder that somebody added elsewhere stays.
+  const change = (next: string[]) => queue(next.filter((path) => !folders.includes(path)), folders.filter((path) => !next.includes(path)));
   async function save(added: string[], gone: string[], again = false) {
     if (again) setRetrying(true);
     else setFailed(null);
     try {
       const { settings } = await getTaskSettings();
       if (settings.error) throw new Error("The task settings can't be used, so nothing was saved.");
-      if (!settings.projects.some((p) => p.key === key)) throw new Error(`${name} is not in the task settings any more. Reload the page.`);
+      const own = settings.projects.find((p) => p.key === key);
+      if (!own) throw new Error(`${name} is not in the task settings any more. Reload the page.`);
+      const stored = [own.dir, ...(own.dirs ?? [])];
+      const there = added.length > 0 && added.every((path) => stored.includes(path));
       const projects = settings.projects.map((p) => {
         if (p.key !== key) return p;
         const [dir, ...dirs] = [p.dir, ...(p.dirs ?? [])].filter((path) => path !== undefined && !gone.includes(path) && !added.includes(path)).concat(added) as string[];
@@ -37,8 +38,8 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
         return { ...rest, ...(dir ? { dir } : {}), ...(dirs.length ? { dirs } : {}) };
       });
       const { defaultProject, statuses, priorities } = settings;
-      await saveSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
-      toast(added.length ? `The folder was added to ${name}` : `The folder was taken out of ${name}. It is still on this computer.`);
+      if (!there) await saveSettings({ projects, ...(defaultProject ? { defaultProject } : {}), statuses, priorities }, settings.mtime, {}, settings.identityRevision);
+      toast(there ? `The folder already belongs to ${name}` : added.length ? `The folder was added to ${name}` : `The folder was taken out of ${name}. It is still on this computer.`);
     } catch (e) {
       const lost = e instanceof TypeError;
       const what = lost ? notKnown("It isn't known whether the folders were changed.", "Then look at them again before you retry.") : `The folders were not changed. ${(e as Error).message}`;
@@ -57,7 +58,8 @@ export function Folders({ project: { key, name }, folders, onSaved }: { project:
   return (
     <FormSection title="Folders" note="Each change is saved at once">
       {failed ? <InlineAlert tone="error" text={failed.text} onRetry={failed.retry} retrying={retrying} /> : null}
-      <PathsField label="Add a folder" help="The first one is where its tasks' files open; sessions in any of them belong to it" foldersOnly value={folders} onChange={change} />
+      <PathsField label="Add a folder" help="The first one is where its tasks' files open; sessions in any of them belong to it" foldersOnly value={folders}
+        onAgain={(path) => queue([path], []) /* the list may be older than what is stored */} onChange={change} />
     </FormSection>
   );
 }

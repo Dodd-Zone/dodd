@@ -14,17 +14,10 @@ import { fileURLToPath } from 'node:url';
 import { GENERIC, TEXT_RULES, identityRulesFor, localIdentityRules, scanOutward, scanText, textRulesFor } from './lib/leak-rules.mjs';
 import { redactLocal } from '../../packages/core-lib/src/redact-local.mjs';
 import { APP_TOKEN, JWT_TOKEN, TOKENS, around, cuts, leftOf } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { KEY_SAMPLES, NO_KEYS } from '../../packages/core-lib/src/fixtures/key-samples.mjs';
+import { SECRET_RULES } from '../../packages/lessons/src/secrets.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const ME = { home: 'C:\\Users\\zqalice', user: 'zqalice', host: 'WS-ZQ7781' };
 const NONE = { tmp: '', home: '', host: '' };
@@ -39,6 +32,8 @@ const rules = (r) => r.map((h) => h.rule);
   check('redact: a root followed by "-core" and " (" is still that root', redactLocal(plan, { roots: [[org, '<org>']], ...NONE }).startsWith('<org>\\dodd-core (versions'));
   check('redact: a longer root wins over its parent', redactLocal(`${org}\\dodd-core\\ops x ${org}\\dodd`, { roots: [[org, '<org>'], [`${org}\\dodd-core`, '<core>']], ...NONE }) === '<core>\\ops x <org>\\dodd');
   check('redact: "<root>-x" is not the root (a sibling folder)', redactLocal('C:\\w\\dodd-core and C:\\w\\dodd', { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }) === 'C:\\w\\dodd-core and <ws>');
+  const dots = 'in C:\\w\\dodd... then C:\\w\\dodd. Not C:\\w\\dodd.zone or C:\\w\\dodd..x';
+  check('redact: three dots or a full stop end a root, a dot inside a name does not', redactLocal(dots, { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }) === 'in <ws>... then <ws>. Not C:\\w\\dodd.zone or C:\\w\\dodd..x', redactLocal(dots, { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }));
   const forms = [`${org}\\a`, org.replace(/\\/g, '/') + '/a', org.replace(/\\/g, '\\\\') + '\\\\a', '/c/Users/zqalice/Documents/Lab/acme_org/a', org.toLowerCase() + '\\a'];
   for (const f of forms) check(`redact: spelling ${f.slice(0, 14)}… is the root`, redactLocal(f, { roots: [[org, '<org>']], ...NONE }).startsWith('<org>'), redactLocal(f, { roots: [[org, '<org>']], ...NONE }));
   check('redact: the home folder', redactLocal('see C:\\Users\\zqalice\\notes.txt', { home: ME.home, tmp: '', host: '' }) === 'see <home>\\notes.txt');
@@ -73,6 +68,14 @@ const rules = (r) => r.map((h) => h.rule);
   check('token-github: an app token is found at every cut from ten characters after eyJ', cuts(APP_TOKEN, 10).every((t) => rules(scanText(`gave ${t}`, secret)).includes('token-github')));
   const names = ['a `ghs_` token', 'ghs_<app id>_<jwt>', 'ghs_12345_eyJ...', 'ghs_07_harmful.svg', 'ghs_09_environmental_hazard.svg', 'highs_52_week_rolling_average', 'df.highs_20_day.rolling.mean()', 'highs_52_week.min.js'];
   check('token rules: ordinary names and mentions of the format are not findings', scanText(names.join('\n'), secret).length === 0, scanText(names.join('\n'), secret));
+  for (const [rule, name, key] of KEY_SAMPLES) {
+    const hits = scanText(`the key is ${key} here`, secret);
+    check(`key rules: ${name} is one finding that shows its first four characters`, hits.length === 1 && hits[0].rule === rule && hits[0].shown === `${key.slice(0, 4)}…(${key.length} chars)`, hits);
+  }
+  check('key rules: texts that only look like keys are not findings', scanText(NO_KEYS.join('\n'), secret).length === 0, scanText(NO_KEYS.join('\n'), secret));
+  // One list: a kind of key that session logs are checked for is also looked for in what leaves.
+  const ids = (list) => list.map((r) => `${r.id} ${r.re}`);
+  check('key rules: the leak scan and the session logs have the same ones', JSON.stringify(SECRET_RULES.map((r) => r.id).filter((id) => !secret.some((r) => r.id === id))) === '["authorization","url-userinfo"]' && ids(secret).every((r) => ids(SECRET_RULES).includes(r)), SECRET_RULES.map((r) => r.id));
   // The contract with the readers of GENERIC that build their own RegExp.
   check('every secret rule keeps a global RegExp', secret.every((r) => r.re instanceof RegExp && r.re.flags.includes('g')));
   check('the patterns alone find each token in every place', texts.every(([, text, token]) => secret.some((r) => [...text.matchAll(new RegExp(r.re.source, r.re.flags))].some((m) => m[0] === token))));

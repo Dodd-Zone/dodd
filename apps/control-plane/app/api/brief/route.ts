@@ -5,10 +5,11 @@
 // the x-dodd-workspace header names the MCP server's own workspace.
 
 import { NextResponse } from "next/server";
-import { activeMissions, BRIEF_MAX_CHARS, buildBrief, BRIEF_WORKSPACE_HEADER, presenceNextActions, projectResolver, workspaceFingerprint } from "@dodd/tasks";
+import { activeMissions, BRIEF_MAX_CHARS, briefRounds, buildBrief, BRIEF_WORKSPACE_HEADER, presenceNextActions, projectResolver, workspaceFingerprint, type BriefInput } from "@dodd/tasks";
 import { taskStore } from "@/lib/data/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { roadmapsBriefLine } from "@dodd/roadmaps";
+import { unreadAnswersLine, withSavedNextActions } from "@dodd/tasks";
 import { loadNeedsYou } from "@/lib/data/needs-you";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
 import { allJobsPaused } from "@/lib/jobs";
@@ -19,9 +20,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const ny = await loadNeedsYou();
-  const unread: ("tasks" | "decisions" | "missions")[] = [];
+  const unread: NonNullable<BriefInput["unread"]> = [];
   if (ny.tasks.status === "rejected") unread.push("tasks");
   if (ny.unchecked.includes("questions")) unread.push("decisions");
+  if (ny.unchecked.includes("rounds of questions")) unread.push("rounds");
   let missions: ReturnType<typeof activeMissions> = [];
   try {
     missions = activeMissions(CONTENT_ROOT);
@@ -43,6 +45,7 @@ export async function GET(req: Request) {
   const text = buildBrief({
     tasks: ny.tasks.status === "fulfilled" ? ny.tasks.value : [],
     decisions: ny.questions.status === "fulfilled" ? ny.questions.value : [],
+    rounds: ny.rounds.status === "fulfilled" ? briefRounds(ny.rounds.value.rounds) : [],
     missions,
     jobs:
       ny.jobs.status === "fulfilled"
@@ -59,7 +62,7 @@ export async function GET(req: Request) {
       ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
-    nextActions: presenceNextActions(STATE_ROOT),
+    nextActions: withSavedNextActions(presenceNextActions(STATE_ROOT, new Date(), 50), CONTENT_ROOT, new Date(), ny.tasks.status === "fulfilled" ? ny.tasks.value : []),
     projectOf: (() => {
       try {
         return projectResolver(taskStore().settings());
@@ -70,7 +73,7 @@ export async function GET(req: Request) {
     needsYou: ny.attention.map((a) => ({ title: a.title, reason: a.reason })),
     unread,
     notChecked: ny.unchecked,
-    extras: roadmapsLine ? [roadmapsLine] : [],
+    extras: [unreadAnswersLine(STATE_ROOT), roadmapsLine].filter(Boolean),
     maxChars: BRIEF_MAX_CHARS,
     source: `from the dashboard${ny.unchecked.length ? `; could not read: ${ny.unchecked.join(", ")}` : ""}`,
   });

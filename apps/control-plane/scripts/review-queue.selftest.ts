@@ -24,7 +24,7 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
   expected: "unanswered", shown: D("1"), requestId: "r-1", askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, jobsUnread: false, project: "AA",
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
-  item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),
+  item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s", triggers: { prompt: ["deploy"] } }, why: "", created: DAY(1), ...item }),
   expected: D("2"), held: false, exists: false, target: null, edits: [], advised: null, valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
 } });
 const ALPHA = { id: "alpha", title: "Alpha", expected: D("3") };
@@ -59,6 +59,11 @@ const decides = (actions: ReviewAction[]) => actions.map((a) => a.id).filter((id
 const ids = (r: ReviewRecord) => decides(reviewItem(r).actions);
 const action = (r: ReviewRecord, id: string) => reviewItem(r).actions.find((a) => a.id === id)!;
 const bodyOf = (a: ReviewAction) => ("href" in a.call ? {} : a.call.body);
+
+check("Accept of a candidate without a trigger doesn't promise that agents get it", () => {
+  assert.doesNotMatch(action(candidate({ draft: { title: "Check first", summary: "s" } }), "accept").effect!, /agents get it/i);
+  assert.match(action(candidate({ draft: { title: "Check first", summary: "s", triggers: { prompt: ["deploy"] } } }), "accept").effect!, /agents get it from now on/);
+});
 
 const EVERY: ReviewRecord[] = [
   question(), question({ allow_other: false }), question({ damaged: { rev: 1, digest: D("f") } }),

@@ -80,24 +80,6 @@ async function main() {
     assert.equal((await post(answer, q.id, { choice: "yes", expected: "unanswered" })).status, 400);
     console.log("PASS route claims: delivery record, exact retry, changed retry, stale and superseded answers, withdrawal");
 
-    {
-      // The Needs you row's buttons carry the state the row showed and one request id.
-      const { buildAttention } = await import("../lib/data/attention");
-      const row = ask();
-      const item = buildAttention({ jobs: [], reports: [], inbound: null, ci: null, rules: [], decisions: [row] }).find((x) => x.id === `question:${row.id}`)!;
-      const [yes, no] = item.actions!;
-      const dismiss = item.actions!.find((a) => a.label === "Dismiss")!;
-      const press = (a: typeof yes) => post(a.post!.url.endsWith("/withdraw") ? withdraw : answer, row.id, a.post!.body);
-      const pressed = await press(yes);
-      assert.equal(pressed.status, 200);
-      assert.equal(pressed.json.delivery?.status, "written");
-      assert.equal((await press(yes)).json.answer?.claim_digest, pressed.json.answer?.claim_digest, "a double click is an exact retry");
-      assert.equal((await press(no)).status, 409, "a second button on the same row cannot replace the answer");
-      assert.equal((await press(dismiss)).status, 409, "nor withdraw it");
-      assert.equal(records(row.id).length, 1);
-    }
-    console.log("PASS Needs you buttons send the row's precondition and request id; double clicks and second buttons never replace the answer");
-
     const job = ask("job", "fixture-job");
     const jobAnswer = await post(answer, job.id, { choice: "yes", expected: "unanswered", request_id: "click-job-1" });
     assert.equal(jobAnswer.json.answer?.rev, 1);

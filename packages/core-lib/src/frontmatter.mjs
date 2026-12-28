@@ -114,6 +114,17 @@ export function parseFrontmatter(raw) {
   return parts ? { data: readData(parts, true) ?? {}, content: parts.body } : { data: {}, content: raw.replace(/^\uFEFF/, "") };
 }
 
+/** A YAML header as a `yaml` Document that writes each number it read as it was typed: 0105551234, 1.10, 0x1F. */
+export function headerDocument(text) {
+  const yaml = require("yaml");
+  const asTyped = (tag) => !/:(?:int|float)$/.test(tag.tag ?? "") ? tag : {
+    ...tag,
+    // `source` stays when a number is replaced by another: it counts only while it still says the value.
+    stringify: (item, ...rest) => (item.source && Object.is(yaml.parse(item.source), item.value) ? item.source : tag.stringify(item, ...rest)),
+  };
+  return yaml.parseDocument(text, { customTags: (tags) => tags.map(asTyped) });
+}
+
 export function joinFrontmatter(header, body) {
   return `---\n${header}\n---\n${body}`;
 }
@@ -155,9 +166,24 @@ export function patchFrontmatter(raw, updates, quoteStrings = false) {
   return out;
 }
 
+/** The value of a YAML header that can't be changed line by line: words, a list, or fields between braces. Null for any other. */
+function wholeValue(parts) {
+  try {
+    const value = readData(parts);
+    return value && (typeof value !== "object" || Array.isArray(value) || /^\s*\{/.test(parts.yaml)) ? value : null;
+  } catch {
+    return null; // broken: edited by its lines, as ever
+  }
+}
+
 function patched(raw, updates, quoteStrings) {
-  const parts = splitFrontmatter(raw);
+  let parts = splitFrontmatter(raw);
   if (!parts && opener.test(raw)) return raw;
+  const whole = parts && parts.language !== "json" ? wholeValue(parts) : null;
+  // Words or a list between two lines of --- are text: the fields go into a header above it.
+  if (whole && (typeof whole !== "object" || Array.isArray(whole))) parts = null;
+  // { title: x } takes no line below it: it is written out as lines first.
+  else if (whole) parts.yaml = require("js-yaml").safeDump(whole);
   const eol = parts?.open.match(/\r?\n$/)?.[0] ?? (raw.includes("\r\n") ? "\r\n" : "\n");
   if (parts?.language === "json") {
     // Validate JSON, but use source ranges to edit only the requested values.

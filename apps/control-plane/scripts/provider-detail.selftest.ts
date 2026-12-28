@@ -90,7 +90,7 @@ check("schema: task chips: label, tone, icon, title only", () => {
 
 const rowOf = (key: string, more: object = {}) => ({ key, type: "item", source: "fixture", srcLabel: "Fixture", ...more }) as never;
 const rows = [rowOf("alpha"), rowOf("beta")];
-const source = (t: DashboardTable | undefined, more: object = {}) => ({ tab: { id: "fixture", label: "Fixture", renderer: "provider", table: t }, rows, freshness: null, error: null, ...more });
+const source = (t: DashboardTable | undefined, more: object = {}) => ({ tab: { id: "fixture", label: "Fixture", table: t }, rows, freshness: null, error: null, ...more });
 /** A page of sources at an address, as the server sends it. */
 const draw = (health: object[], query = "", alone = true) => renderToStaticMarkup(
   h(AppRouterContext.Provider, { value: { refresh() {}, push() {}, replace() {}, prefetch() {} } as never },
@@ -164,7 +164,7 @@ const two = { ...table(false), filters: [{ id: "", label: "All" }, { id: "mine",
   beta: { group: "", sort: "2", filters: [""], cells: cells("beta") },
 } } as DashboardTable;
 check("page of sources: the filter of the address, and the source it names", () => {
-  const other = { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } };
+  const other = { ...source(two), tab: { id: "other", label: "Other", table: two } };
   for (const [query, shown] of [["", 4], ["tab=fixture&filter=mine", 1], ["filter=mine", 2], ["tab=other", 2], ["q=beta", 2], ["filter=nobody", 0]] as const) assert.equal(titles(draw([source(two), other], query)).length, shown, query);
   assert.match(draw([source(two)]), /title="C:\/fixture\/alpha"/, "a cell's title is its tooltip");
   assert.match(draw([source(two)], "filter=nobody"), /No records match these filters\. Show has no &quot;nobody&quot;\./);
@@ -184,7 +184,7 @@ check("page of sources: a failure and its detail, as text, above the rows that a
   assert.equal(titles(alone).length, 0, "only the source that the address names");
 });
 check("page of sources: one that was never read is no empty one, and its number is not known", () => {
-  const at = "2026-12-24T11:00:00.000Z", tab = { id: "fixture", label: "Fixture", renderer: "provider", table: two };
+  const at = "2026-12-24T11:00:00.000Z", tab = { id: "fixture", label: "Fixture", table: two };
   const read = (src: object | undefined) => healthOf(tab as never, src as never);
   const hint = "No cache at .dodd/cache/fixture.json.", producer = { job: "fixture-fetch", enabled: true, managedBy: "jobs", lastSuccessAt: null, lastRunAt: null };
   const cant = "can&#x27;t be read, so", yet = "was not fetched yet, so", failed = { state: "failed", at, reason: "HTTP 401" }, wait = "Retry, or wait", run = "Run the job fixture-fetch under System &gt; Jobs, then retry";
@@ -201,7 +201,7 @@ check("page of sources: one that was never read is no empty one, and its number 
       .map((error) => [{ rows: [], cached: false, producer, error }, cant, "Look for a newer version of its pack under System &gt; Versions"] as const),
   ] as const) {
     for (const query of ["", "q=nothing"]) {
-      const m = draw([read(src), { ...source(two), tab: { id: "other", label: "Other", renderer: "provider", table: two } }], query);
+      const m = draw([read(src), { ...source(two), tab: { id: "other", label: "Other", table: two } }], query);
       assert.ok(m.includes(`Fixture ${says} its records are missing here. ${asks}`), `${JSON.stringify(src)} ${query}`);
       assert.doesNotMatch(m, /Fixture[^A-Z]*· 0/);
     }

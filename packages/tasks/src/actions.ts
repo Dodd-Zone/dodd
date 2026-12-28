@@ -1,7 +1,7 @@
 import { ActionError, defineAction, defineReadAction, type ActionContext } from "@dodd/core-lib/actions";
 import { z } from "zod";
 import { TaskPatchSchema, TaskValidationError } from "./schema.ts";
-import { openTaskStore, TaskConflictError, type TaskStoreOptions } from "./store.ts";
+import { openTaskStore, revisionAs, TaskConflictError, type TaskStoreOptions } from "./store.ts";
 
 export const TaskGetInput = z.object({
   id: z.string(),
@@ -29,9 +29,9 @@ export const taskGetAction = defineReadAction({
     approval: "none",
   },
   parse: (input) => TaskGetInput.parse(input),
-  read: (ctx: TaskActionContext, { id }) => {
+  read: (ctx: TaskActionContext, { id, if_updated }) => {
     const task = storeFor(ctx).get(id);
-    return task && { id: task.id, project: task.project, revision: task.updated, value: task };
+    return task && { id: task.id, project: task.project, revision: revisionAs(task, if_updated), value: task };
   },
   ifRevision: ({ if_updated }) => if_updated,
 });
@@ -59,9 +59,9 @@ export const taskUpdateAction = defineAction({
     approval: "none",
   },
   parse: (input) => TaskUpdateInput.parse(input),
-  resolve: (ctx: TaskActionContext, { id }) => {
+  resolve: (ctx: TaskActionContext, { id, if_updated }) => {
     const task = storeFor(ctx).get(id);
-    return task && { id: task.id, project: task.project, revision: task.updated, value: task };
+    return task && { id: task.id, project: task.project, revision: revisionAs(task, if_updated), value: task };
   },
   ifRevision: ({ if_updated }) => if_updated,
   perform: (ctx, { patch, if_updated }, target) => {
@@ -69,7 +69,7 @@ export const taskUpdateAction = defineAction({
       // The store re-checks if_updated under its write lock, so a task that moved to
       // another project after resolve is refused as stale rather than written.
       const next = storeFor(ctx).update(target.id, patch, if_updated);
-      return { value: next, revision: next.updated };
+      return { value: next, revision: revisionAs(next, if_updated) };
     } catch (error) {
       if (error instanceof TaskConflictError) throw new ActionError("stale");
       if (error instanceof TaskValidationError) throw new ActionError("invalid");

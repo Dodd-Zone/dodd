@@ -7,11 +7,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
   HEADER,
+  ID_RE,
   alwaysSet,
   cwdMatches,
   externalImportsUnapproved,
@@ -25,7 +27,10 @@ import {
   rememberFired,
   updateSessionState,
   validateLesson,
+  writeFileAtomic,
 } from "./store.mjs";
+import { writeCheckpoint } from "./checkpoint.mjs";
+import { collectFacts } from "./facts.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline, currentLesson } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
@@ -33,7 +38,7 @@ import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, markMemoryMoved, memoryDirFor, projectKey } from "./memory.mjs";
-import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates, verifyLesson } from "./queue.mjs";
+import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, slugify, suggestCandidate, suggestCandidates, verifyLesson } from "./queue.mjs";
 import { citeEntry, parseSources, resolveSource } from "./sources.mjs";
 import {
   markProposalDone,
@@ -50,9 +55,9 @@ import {
   suggestProposals,
   summaryImprovements,
 } from "./proposals.mjs";
-import { healthProblemCount, instructionFiles, knowledgeHealth, migrationCoverage, parseKnownIssues } from "./health.mjs";
+import { healthProblemCount, instructionFiles, knowledgeHealth, parseKnownIssues } from "./health.mjs";
 import { maintenanceReview, renderMaintenanceReview, reviewFindingCount, similarGroups } from "./review.mjs";
-import { triggerLint } from "./store.mjs";
+import { today, triggerLint } from "./store.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "plugins", "dodd", "hooks", "lessons-hook.mjs");
 
@@ -202,6 +207,11 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("the block is labelled as reference data", text.startsWith(HEADER));
   check("summaries are flattened to one line", !formatLessons([{ ...all[0], summary: "a\nb\nc" }], 1000).text.split("\n").slice(1).some((l) => l === "b"));
   check("nothing to inject means empty text", formatLessons([], 1000).text === "");
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, title: `Lesson ${i}`, summary: "s".repeat(180), path: `l${i}.md` }));
+  // Longer than one lesson's line, so they never fit into what the lessons leave by chance.
+  const own = [`This session: ${"a".repeat(230)}`, `Warning: ${"b".repeat(230)}`], shown = formatLessons(many, 1500, { extra: own });
+  check("many lessons don't push out the session's own lines", own.every((l) => shown.text.includes(l)) && shown.ids.length >= 3 && shown.text.length <= 1500, shown.text);
+  check("...nor long lines all the lessons", formatLessons(many, 1500, { extra: ["w".repeat(400), "v".repeat(400), "u".repeat(400)] }).ids.length >= 2);
 }
 
 // ---- session state
@@ -271,6 +281,11 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   const cj = path.join(tmpRoot, "claude.json");
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp.replace(/\\/g, "/")]: { hasClaudeMdExternalIncludesApproved: false } } }));
   check("unapproved external imports are detected", externalImportsUnapproved(imp, { claudeJson: cj }));
+  for (let i = 0; i < 12; i++) writeLesson(imp, `always-${i}`, { category: "behaviour", always: true, triggers: {}, summary: "s".repeat(230) });
+  const said = runHook("session-start", { session_id: "imp-1", cwd: imp, source: "startup" }, { DODD_CLAUDE_JSON: cj }).out?.hookSpecificOutput?.additionalContext ?? "";
+  const shown = said.match(/^- Title always-/gm)?.length ?? 0;
+  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: this workspace's CLAUDE.md") && said.indexOf("Warning: this workspace's CLAUDE.md") < said.indexOf("session_id: imp-1"), said);
+  check("a session start says how many always-on lessons didn't fit, and where they are", shown > 0 && said.includes(`(Always-on lessons that didn't fit here: ${12 - shown}. They are in content/vault/lessons`), said);
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp]: { hasClaudeMdExternalIncludesApproved: true } } }));
   check("approved imports are fine", !externalImportsUnapproved(imp, { claudeJson: cj }));
   fs.writeFileSync(path.join(imp, "CLAUDE.md"), "# ws\n\n@./local.md\n");
@@ -345,6 +360,13 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("no reminder once a session log was written", runHook("stop", { session_id: "st5", cwd: g, transcript_path: transcript }).out === null);
   const past = new Date(Date.now() - 3600_000);
   fs.utimesSync(path.join(sdir, "summary.md"), past, past);
+  const tags = `tags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\n`;
+  for (const [i, header] of ["---\n" + tags, "\uFEFF---\n"].entries()) {
+    const id = `eeee111${i}-0000-4000-8000-000000000001`, own = path.join(g, "content", "missions", "m", "sessions", `2026-10-22-${i}`);
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, "handoff.md"), `${header}type: session\nsession_id: ${id}\n---\n\n# Saved\n`);
+    check(`no reminder for a log with ${i ? "a byte-order mark" : "a long header"}`, runHook("stop", { session_id: id, cwd: g, transcript_path: transcript }).out === null);
+  }
   runHook("session-start", { session_id: "st8", cwd: g, source: "startup" });
   check("an older log does not count for a new session", runHook("stop", { session_id: "st8", cwd: g, transcript_path: transcript }).out?.decision === "block");
   const mdir = path.join(g, "content", "missions", "general", "sessions", "2026-10-23-y");
@@ -391,7 +413,7 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("session ids: a list and a trailing comment", sessionIdsInHead(`---\nsession_ids: [${id}, 'efgh5678-x']\nclaude_session: ${id}   # same\n---\n`).join(",") === `${id},efgh5678-x`);
   check("session ids: none outside the frontmatter", sessionIdsInHead(`# t\nsession_id: ${id}\n`).length === 0);
   const ex = (await import("./logs.mjs")).extractFromLog((await import("./logs.mjs")).parseLog(`---\ntype: interaction-log\nschema: 2\ndate: 2026-10-23\nsession: x\ncodex_session: ${id}\n---\n`));
-  check("extractFromLog reads the id from any key (sessionId, claudeSession alias)", ex.sessionId === id && ex.claudeSession === id);
+  check("extractFromLog reads the id from any key", ex.sessionId === id);
 }
 
 // ---- interaction logs
@@ -410,7 +432,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("an unknown recurrence-of is a warning", validateLog(good, new Set()).warnings.some((w) => w.includes("not a lesson")));
   const withCand = parseLog(v2log(sig({ type: "workaround", severity: "low", what: "w", "root-cause": "r", improvement: "i", "lesson-candidate": { title: "New one", summary: "Do this.", category: "action" } }), "\n```yaml\nlesson-candidates:\n  - { title: Other, summary: Also this. }\n```\n"));
   const ex = extractFromLog(withCand);
-  check("candidates come from signals and the lesson-candidates block", ex.candidates.length === 2 && ex.claudeSession === "c-1", JSON.stringify(ex));
+  check("candidates come from signals and the lesson-candidates block", ex.candidates.length === 2 && ex.sessionId === "c-1", JSON.stringify(ex));
   const badCand = parseLog(v2log(sig({ type: "workaround", severity: "low", what: "w", "root-cause": "r", improvement: "i", "lesson-candidate": { title: "x", summary: "y".repeat(300) } })));
   check("an over-long candidate summary is an error and is not extracted", validateLog(badCand).errors.some((e) => e.includes("limit")) && extractFromLog(badCand).candidates.length === 0);
   check("a broken YAML block is reported, the rest still parses", parseLog("```yaml\nfriction-signals: [\n```\n```yaml\nskills-used: []\n```\n").errors.length === 1);
@@ -547,10 +569,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(path.join(sess("2026-11-19-lean"), "summary.md"), v3sum("friction-signals:\n  - type: retry\n    what: ran it twice\n    recurrence-of: heredoc"));
   fs.writeFileSync(path.join(sess("2026-11-18-full"), "summary.md"), v3sum());
   fs.writeFileSync(path.join(sess("2026-11-18-full"), "interaction-log.md"), v2log(sig({ type: "retry", severity: "low", what: "w", "root-cause": "r", improvement: "i" })));
+  fs.writeFileSync(path.join(sess("2026-11-16-long"), "summary.md"), v3sum().replace("---\n", `---\ntags: [${Array.from({ length: 700 }, (_, i) => `a-topic-${i}`).join(", ")}]\n`));
   fs.writeFileSync(path.join(sess("2026-11-17-plain"), "summary.md"), "---\ntype: session\nsession_id: bbbb1111-2222-3333-4444-555566667777\n---\n# Plain\n");
   const logs3 = listLogs(w3).map((l) => l.rel);
   check("listLogs: a lean summary is a log, interaction-log.md wins, a plain summary is not",
-    JSON.stringify(logs3) === JSON.stringify(["missions/general/sessions/2026-11-19-lean/summary.md", "missions/general/sessions/2026-11-18-full/interaction-log.md"]), JSON.stringify(logs3));
+    JSON.stringify(logs3) === JSON.stringify(["missions/general/sessions/2026-11-19-lean/summary.md", "missions/general/sessions/2026-11-18-full/interaction-log.md", "missions/general/sessions/2026-11-16-long/summary.md"]), JSON.stringify(logs3));
   check("isSchema3Summary reads only the frontmatter", isSchema3Summary("---\nschema: 3\n---\n") && !isSchema3Summary("# x\nschema: 3\n"));
   runIntake(w3, { memDir: null });
   const rec = readQueue(w3).recurrences.heredoc ?? [];
@@ -568,6 +591,9 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     "Authorization: Bearer abc123xy", "GET https://api.example.org/v1?token=abc123xyz&x=1", "pwd=hunter22opensesame", ["https://user:pw12345", "host.example.org/x"].join("@"),
     ["glpat", "a1b2c3d4e5f6g7h8i9j0"].join("-"), ["npm", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_"), ["sk", "live", "51H8abcDEF12345678"].join("_"), "bot" + ["123456789", "AAH" + "x".repeat(32)].join(":"),
   ].every((t) => findSecrets(t).length >= 1 && !/abc123xy|hunter22open|pw12345|a1b2c3d4e5f6|a1B2c3D4e5F6|51H8abc|AAHxxxx/.test(redactSecrets(t))));
+  const { KEY_SAMPLES, NO_KEYS } = await import("../../core-lib/src/fixtures/key-samples.mjs");
+  const unseen = KEY_SAMPLES.filter(([rule, , key]) => JSON.stringify(findSecrets(`ok\nuse ${key}`)) !== JSON.stringify([{ rule, line: 2, kind: "secret" }]));
+  check("secrets: every kind of key is found by its rule, and texts that only look like one are not", !unseen.length && NO_KEYS.every((t) => !findSecrets(t).length), [unseen.map(([, name]) => name), NO_KEYS.filter((t) => findSecrets(t).length)]);
   check("secrets: 'password is x', a full-width colon and hidden characters are found and redacted", [
     "the password is hunter2opensesame", "password\uff1ahunter2opensesame", "pass\u200bword=hunter2opensesame", "pass\u3164word=hunter2opensesame", "tok\ufe0fen: hunter2opensesame",
   ].every((t) => findSecrets(t).length >= 1 && !/hunter2opensesame/.test(redactSecrets(t))));
@@ -633,6 +659,38 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("the intake turns a failure in 3 sessions into a candidate, with no log at all", c1.facts === 2 && factItems.length === 2 && factItems.some((i) => i.draft.triggers?.tools?.[0] === "^Bash$"), JSON.stringify(factItems.map((i) => i.draft)));
   check("a facts candidate is offered once", runIntake(wf, { memDir: null }).facts === 0);
   check("a facts candidate is a valid draft", factItems.every((i) => validateCandidate(i.draft).length === 0));
+
+  // The trigger it drafts is one that the hook asks for lessons at (hooks.json), whatever the tool is called; else it has none and says so.
+  const hooked = new RegExp(JSON.parse(fs.readFileSync(path.join(path.dirname(HOOK), "hooks.json"), "utf8")).hooks.PreToolUse.map((h) => h.matcher).find((m) => m.includes("mcp__")));
+  let made = 0;
+  const draftFor = (tool, kind = "errors") => {
+    const w = makeWorkspace(`facts-tool-${++made}`);
+    for (const s of ["a", "b", "c"]) {
+      const dir = factsDir(w, `${s.repeat(8)}-1111-2222-3333-444455556666`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify({ v: 1, at: new Date().toISOString(), session: path.basename(dir), errors: [], denied: [], [kind]: [{ tool, sig: "It broke", n: 1 }] })}\n`);
+    }
+    runIntake(w, { memDir: null });
+    const [item] = readQueue(w).items;
+    return { w, item, dead: maintenanceReview(w, { memDir: null }).queue.deadDrafts.length };
+  };
+  for (const tool of ["Bash", "PowerShell", "Grep", "WebFetch", "mcp__made-up__get.item", "mcp__plugin_x_y__do_it"]) {
+    const { item, dead } = draftFor(tool);
+    const [re] = item.draft.triggers?.tools ?? [];
+    check(`a facts candidate for ${tool} keeps its tool trigger`, hooked.test(tool) && new RegExp(re).test(tool) && !new RegExp(re).test(`${tool}x`) && !dead && !/without a trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const tool of ["exec_command", "shell_command", "shell"]) {
+    const { item } = draftFor(tool);
+    check(`a failure of Codex's ${tool} gets the trigger of the name that its hook gives: Bash`, item.draft.triggers?.tools?.[0] === "^Bash$" && !/trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const [tool, kind] of [["Edit"], ["Edit", "denied"], ["Write"], ["MultiEdit"], ["Read"], ["WebSearch"], ["ReadMcpResourceTool"], ["ListMcpResourcesTool"], ["read_mcp_resource"], ["call_mcp_tool"], ["unknown"], ["write_stdin"], ["odd.tool+(x)[1]$"]]) {
+    const { w, item, dead } = draftFor(tool, kind);
+    check(`a facts candidate for ${tool}${kind ? ` (${kind})` : ""} has no dead trigger, and says so`, !hooked.test(tool) && !item.draft.triggers && !dead && item.why.includes(`before a call of ${tool}. It reaches a session only with one`), JSON.stringify(item));
+    if (tool !== "Edit" || kind) continue;
+    const { file } = acceptCandidate(w, item.cid, { triggers: { prompt: ["made up"] } });
+    check("a trigger can be added when it is accepted", /made up/.test(fs.readFileSync(file, "utf8")));
+    check("then the lesson doesn't say that it has no trigger", !/has no trigger|until you add one/.test(fs.readFileSync(file, "utf8")));
+  }
 }
 
 // ---- the checkpoint hook, end to end (T-0118 slice 5)
@@ -1045,6 +1103,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("review: cleanup lists a session without a summary and an empty folder, not a review with its report", r.cleanup.noSummary.some((p) => p.includes("m-tagged")) && !r.cleanup.noSummary.some((p) => p.includes("old-review")) && r.cleanup.empty.some((p) => p.endsWith("m-tagged/evidence")), JSON.stringify(r.cleanup));
   const md = renderMaintenanceReview(r);
   check("review: counted and rendered", reviewFindingCount(r) >= 10 && /## Lessons/.test(md) && /## Cleanup candidates \(nothing is deleted\)/.test(md));
+  check("review: a memory link is quoted as code, so that it is no link of the report", md.includes("\n- feedback_a.md: `[[nowhere]]`\n"), md);
   const healthSection = md.split("## Knowledge health\n")[1]?.split("\n## Cleanup")[0] ?? "";
   check("review: the knowledge health section surfaces the former standalone checks", [
     "KI-001 Old bug", `${day}-invalid/summary.md`, "vault/learnings/missing/README.md",
@@ -1197,6 +1256,52 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("renderDoc writes frontmatter and body", renderDoc({ a: 1 }, "B").startsWith("---\na: 1\n---\n"));
 }
 
+// ---- an edit changes the lines of the fields it sets, and no other
+{
+  const w = makeWorkspace("header-as-typed");
+  const file = path.join(w, "content", "vault", "lessons", "typed", "README.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const day = today();
+  const typed = ["phone: 0105551234", "version: 1.10", "exp: 1e3", "hex: 0x1F", "time: 12:30", "day: 2026-12-28", "answer: yes", "nothing: null", 'agent: "007"',
+    "big: 12345678901234567890", "room: 0042   # as on the door", "", "# about the next", "nested:", "    zip: 01234", "    deep: {v: 2.50,  w: 1}", "list:", "- 1.10", "-   0x1F", "flow: [1.10,  007]", "words: |", "  one", "", "  two"];
+  const edited = (header, edit, eol = "\n") => {
+    fs.writeFileSync(file, ["---", ...header, "---", "", "Body stays.", ""].join(eol));
+    edit();
+    return fs.readFileSync(file, "utf8");
+  };
+  const wanted = (header, eol = "\n") => ["---", ...header, "---", "", "Body stays.", ""].join(eol);
+  const verify = () => verifyLesson(w, "typed");
+  for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+    const there = edited(["id: typed", "last_verified: 2026-01-01  # by hand", ...typed], verify, eol);
+    check(`verifying a lesson changes one value and leaves every other line as typed (${name})`, there === wanted(["id: typed", `last_verified: ${day}  # by hand`, ...typed], eol), there);
+    const added = edited(["id: typed", ...typed], verify, eol);
+    check(`a field that wasn't there is added below the others (${name})`, added === wanted(["id: typed", ...typed, `last_verified: ${day}`], eol), added);
+  }
+  const { cid } = addCandidate(w, { source: { kind: "migration", path: "typed" }, draft: { title: "Merge typed", summary: "s" } });
+  const merged = edited(["sources:", "  - 0105551234 # a call", "  - 12345678901234567890", ...typed], () => mergeCandidate(w, cid, "typed"));
+  check("a list that gets an item keeps the numbers and comments it had", merged.startsWith("---\nsources:\n  - 0105551234 # a call\n  - 12345678901234567890\n  - ") && merged.endsWith(wanted([...typed, `last_verified: ${day}`]).slice(3)), merged);
+  const moved = edited(["name: m", "description: |", "  long", "", "  words", ...typed], () => markMemoryMoved(file, "typed"));
+  check("a text of several lines is replaced whole, and the rest stays", moved.startsWith(["---", "name: m", "description: |", "  Moved to Dodd lesson typed: long", "", "  words", ...typed, "moved_to_lesson: typed", "---", ""].join("\n")), moved);
+  for (const [name, space] of [["no-break", "\u00a0"], ["wide", "\u3000"]]) {
+    const spaced = edited(["name: m", `description: text${space}`, "phone: 0105551234"], () => markMemoryMoved(file, "typed"));
+    check(`a text that ends with a ${name} space is replaced whole`, spaced.startsWith(["---", "name: m", `description: "Moved to Dodd lesson typed: text${space}"`, "phone: 0105551234", "moved_to_lesson: typed", "---", ""].join("\n")), JSON.stringify(spaced));
+  }
+  const braces = edited(["{phone: 0105551234, v: 1.10, last_verified: x}"], verify);
+  check("fields between braces keep their numbers", braces === wanted([`{phone: 0105551234, v: 1.10, last_verified: ${day}}`]), braces);
+  const other = edited(["last_verified: 0x1F", "hex: 0x1F"], () => editFrontmatter(file, (doc) => doc.set("last_verified", 5)));
+  check("a number that is replaced is written as the new one", other === wanted(["last_verified: 0x5", "hex: 0x1F"]), other);
+  const two = edited(["last_verified: x  # by hand", "between: [1.10,  007]", "hex: 0x1F"], () => editFrontmatter(file, (doc) => { doc.set("last_verified", "a longer text"); doc.set("hex", "y"); }));
+  check("two fields that change leave the line between them", two === wanted(["last_verified: a longer text  # by hand", "between: [1.10,  007]", "hex: y"]), two);
+  const small = edited(["{a: 1e3, last_verified: x}"], verify);
+  check("a decimal number between braces stays as typed", small === wanted([`{a: 1e3, last_verified: ${day}}`]), small);
+  const gone = edited(["a: 010 # a", "last_verified: x", "# about b", "b: 1.10"], () => editFrontmatter(file, (doc) => doc.delete("last_verified")));
+  check("a field that goes takes only its own line", gone === wanted(["a: 010 # a", "# about b", "b: 1.10"]), gone);
+  let said = "";
+  const broken = ["title: a: b", "phone: 0105551234"];
+  const kept = edited(broken, () => { try { verify(); } catch (e) { said = e.message; } });
+  check("a header that isn't valid YAML is refused and stays", /does not parse/.test(said) && kept === wanted(broken), said || kept);
+}
+
 // ---- a header above the limit is not edited, and an edit does not lead above it
 {
   const w = makeWorkspace("header-edits");
@@ -1255,19 +1360,6 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("one that can't be parsed keeps its own reason", reasons(loadLessons(w).problems) === "no frontmatter, or it does not parse", reasons(loadLessons(w).problems));
 }
 
-// --- migration coverage: which known-issues rows and gotchas no lesson covers ---
-{
-  const knownIssues = "| ID | Title | Description | Workaround | Severity | Status |\n| --- | --- | --- | --- | --- | --- |\n| KI-001 | A | d | w | high | open |\n| KI-002 | B | d | w | low | open |\n";
-  const gotchas = "## Jira\n\n### JQL queries returning >10 tickets blow the response token cap\n\ntext\n\n### Atlassian API tokens are account-scoped\n\ntext\n";
-  const lessons = [{ id: "jql-cap", sources: ["vault/learnings/mcp-integration-gotchas/README.md (Jira: JQL queries returning >10 tickets)", "vault/learnings/known-issues/README.md (KI-002)"] }];
-  const cov = migrationCoverage({ knownIssues, gotchas, lessons });
-  check("coverage: a cited KI row is covered, the other is not", cov.knownIssues.covered.map((c) => c.ref).join() === "KI-002" && cov.knownIssues.uncovered.join() === "KI-001", JSON.stringify(cov.knownIssues));
-  check("coverage: a gotcha cited by part of its heading is covered", cov.gotchas.covered.length === 1 && cov.gotchas.covered[0].lesson === "jql-cap" && cov.gotchas.uncovered.length === 1, JSON.stringify(cov.gotchas));
-  check("coverage: not ready to generate while anything is uncovered", cov.readyToGenerate === false);
-  const all = migrationCoverage({ knownIssues, gotchas, lessons: [...lessons, { id: "x", sources: ["vault/learnings/known-issues/README.md (KI-001)", "vault/learnings/mcp-integration-gotchas/README.md (Atlassian API tokens are account-scoped)"] }] });
-  check("coverage: ready once every row has a lesson", all.readyToGenerate === true);
-}
-
 // --- path trims: the same results, and a long run of slashes costs the same per character
 {
   check("trim: a home with trailing slashes or backslashes and a content/ prefix is read", JSON.stringify(parseHome("content/missions/alpha///")) === JSON.stringify({ kind: "mission", home: "missions/alpha", sessions: "missions/alpha/sessions" }) && parseHome("missions\\alpha\\")?.home === "missions/alpha");
@@ -1300,11 +1392,208 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
     const cased = resolveSessionHome(ws, { sessionId: sid, home: "missions/Remote" });
     check("session home: another letter case takes the mission's name on disk and finds its folder", cased.home === "missions/remote" && cased.folder?.rel === "missions/remote/sessions/real" && !cased.elsewhere, JSON.stringify(cased));
   }
+  fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
+  fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
+  check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
+  const linked = (...links) => {
+    fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), `---\nid: T-0001\nlinks:\n${links.map((l) => `  - "${l}"\n`).join("")}---\n`);
+    return resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home;
+  };
+  for (const link of ["[[missions/remote]]", "missions/remote", "missions/remote/README.md"]) {
+    check(`session home: a task's link written as a path finds its mission: ${link}`, linked(link) === "missions/remote", linked(link));
+  }
+  check("session home: of several links the first that is a mission wins", linked("[[projects/work/remote]]", "[[missions/remote]]") === "missions/remote" && linked("[[missions/remote/evidence/costs]]") === "missions/general");
+  fs.writeFileSync(path.join(content, "missions", "remote", "README.md"), '---\naliases: ["a/b testing", "c#"]\n---\n');
+  fs.mkdirSync(path.join(content, "missions", "c"));
+  check("session home: an alias with a slash or a # still matches as written", linked("[[a/b testing]]") === "missions/remote" && linked("[[C#]]") === "missions/remote");
+  for (const name of ["2026-01-01-notes", "notes", "2026-05-05-later"]) fs.mkdirSync(path.join(content, "missions", name));
+  fs.writeFileSync(path.join(content, "missions", "2026-01-01-notes", "README.md"), '---\naliases: ["2026-05-05-later"]\n---\n');
+  const own = ["notes", "2026-01-01-notes", "2026-05-05-later"].map((name) => linked(`[[missions/${name}]]`));
+  check("session home: a path with a folder's own name finds that folder, not one with the same name behind its date or as an alias", own.join() === "missions/notes,missions/2026-01-01-notes,missions/2026-05-05-later", own.join());
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
 await import("./intake-integrity.selftest.mjs");
 await import("./intake-admission.selftest.mjs");
+// ---- texts in other scripts than Latin
+{
+  const ws = makeWorkspace("scripts"), transcriptPath = path.join(ws, "transcript.jsonl");
+  fs.writeFileSync(transcriptPath, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: "docs/plan.md" } }] } })}\n`);
+  for (const letter of ["ж", "語", "x"]) {
+    const { file } = writeCheckpoint(ws, { sessionId: `script-${letter.codePointAt(0)}`, summary: letter.repeat(9000), transcriptPath });
+    const text = fs.readFileSync(file, "utf8");
+    check(`a long summary of "${letter}" leaves room for the files the session touched`, /### Touched\n- files: .*plan\.md/.test(text) && !text.includes("\uFFFD"), text.slice(-200));
+  }
+  const whole = `${"ж".repeat(5400)} последнее указание`; // over 8000 bytes, and the file has room for it
+  const kept = fs.readFileSync(writeCheckpoint(ws, { sessionId: "script-whole", summary: whole, transcriptPath }).file, "utf8");
+  check("a summary that fits into the checkpoint beside the facts stays whole", kept.includes(whole) && kept.includes("plan.md"), kept.slice(-200));
+  const ids = ["Проверяй резервную копию", "Не трогай чужие файлы", "Проверяй API", "Не меняй API", "先にテストを書く"].map(slugify);
+  check("lessons with titles in other scripts have ids of their own", new Set(ids).size === ids.length && ids.every((id) => ID_RE.test(id)), ids.join());
+  check("Latin titles keep their ids", ["Quote the path: it has spaces", "Prüfe die Tests", "404"].map(slugify).join() === "quote-the-path-it-has-spaces,pr-fe-die-tests,404");
+  fs.rmSync(ws, { recursive: true, force: true });
+}
+
+// ---- the stores of the lessons flush, try a busy file again and leave no temp file behind
+{
+  const ws = makeWorkspace("durable");
+  const transcript = path.join(ws, "transcript.jsonl");
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "hello" } })}\n`);
+  const session = "durable-session-1";
+  const writers = {
+    "approval state": () => createBaseline(ws, () => null, { replaceDamaged: true }),
+    checkpoint: () => writeCheckpoint(ws, { sessionId: session, summary: "A summary." }),
+    facts: () => collectFacts(ws, { sessionId: session, transcriptPath: transcript }),
+  };
+  const real = { fsyncSync: fs.fsyncSync, renameSync: fs.renameSync };
+  const temps = () => fs.readdirSync(ws, { recursive: true }).filter((f) => String(f).endsWith(".tmp"));
+  let flushes = 0;
+  let busy = 0;
+  fs.fsyncSync = (fd) => (flushes++, real.fsyncSync(fd));
+  fs.renameSync = (from, to) => {
+    if (busy-- > 0) throw Object.assign(new Error("busy"), { code: "EPERM" });
+    return real.renameSync(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    for (const [name, write] of Object.entries(writers)) {
+      flushes = 0;
+      busy = 2;
+      let result = null;
+      try {
+        result = write();
+      } catch {
+        /* the check below says it */
+      }
+      check(`durable write: ${name} is flushed and outlasts a busy file`, Boolean(result) && flushes > 0 && busy < 0 && !temps().length, `result=${Boolean(result)} flushes=${flushes} left=${temps()}`);
+    }
+    fs.writeFileSync(activationsFile(ws), "{ not json");
+    busy = 2;
+    let moved = false;
+    try {
+      moved = Boolean(createBaseline(ws, () => null, { replaceDamaged: true }));
+    } catch {
+      /* the check below says it */
+    }
+    const kept = fs.readdirSync(path.dirname(activationsFile(ws))).filter((f) => f.includes(".damaged-"));
+    check("durable write: a damaged approval state that is busy is moved aside on a later try", moved && kept.length === 1, `${moved} ${kept}`);
+    busy = Infinity;
+    let code = null;
+    try {
+      writeFileAtomic(path.join(ws, "content", "note.md"), "x");
+    } catch (e) {
+      code = e.code;
+    }
+    check("durable write: a file that stays busy is an error and leaves no temp file", code === "EPERM" && !temps().length, `${code} ${temps()}`);
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
+  }
+}
+
+// ---- facts.jsonl holds a whole record or none, and the offset moves only after it
+{
+  const ws = makeWorkspace("facts-whole");
+  const transcript = path.join(ws, "transcript.jsonl");
+  const say = (content) => fs.appendFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`);
+  const session = "facts-whole-1";
+  const collect = () => collectFacts(ws, { sessionId: session, transcriptPath: transcript });
+  const dir = path.join(ws, ".dodd", "sessions", session);
+  const read = (name) => fs.readFileSync(path.join(dir, name), "utf8");
+  const whole = () => read("facts.jsonl").split("\n").filter(Boolean).filter((l) => {
+    try {
+      return Boolean(JSON.parse(l));
+    } catch {
+      return false;
+    }
+  }).length;
+  say("one");
+  collect();
+  fs.appendFileSync(path.join(dir, "facts.jsonl"), '{"v":1,"half');
+  say("two");
+  collect();
+  check("facts: a half line does not swallow the next record", whole() === 2, read("facts.jsonl"));
+  const before = [read("facts.jsonl"), read("facts.offset.json")];
+  say("three");
+  const real = { fsyncSync: fs.fsyncSync, writeSync: fs.writeSync };
+  const fails = {
+    "a disk that fills up": () => {
+      let calls = 0;
+      fs.writeSync = (fd, data, at, length) => {
+        if (calls++) throw Object.assign(new Error("full"), { code: "ENOSPC" });
+        return real.writeSync(fd, data, at, Math.floor(length / 2));
+      };
+    },
+    "a failed flush": () => {
+      fs.fsyncSync = () => {
+        throw Object.assign(new Error("no flush"), { code: "EIO" });
+      };
+    },
+  };
+  for (const [name, fail] of Object.entries(fails)) {
+    fail();
+    syncBuiltinESMExports();
+    let result;
+    try {
+      result = collect();
+    } finally {
+      Object.assign(fs, real);
+      syncBuiltinESMExports();
+    }
+    check(`facts: ${name} leaves the file and the offset as they were`, result === null && read("facts.jsonl") === before[0] && read("facts.offset.json") === before[1], read("facts.jsonl").slice(-200));
+  }
+  collect();
+  check("facts: the record that failed comes with the next run", whole() === 3);
+}
+
+// ---- the maintenance review finds project pages in content/projects/<slug>/, and in the older work and personal groups
+{
+  const m = makeWorkspace("review-projects");
+  const put = (rel, text) => {
+    const file = path.join(m, "content", "projects", ...rel.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const dead = "See `missions/gone/README.md`.\n";
+  put("flat/README.md", dead);
+  put("bare/project.yaml", "key: BARE\n");
+  put("work/old/README.md", dead);
+  put("personal/unwritten/notes.md", "n\n");
+  // A project whose own folder is called work has a project.yaml: it is no group.
+  const own = makeWorkspace("review-projects-own");
+  for (const [rel, text] of [["project.yaml", "key: WORK\n"], ["README.md", dead], ["app/view.yaml", "x: 1\n"]]) {
+    const file = path.join(own, "content", "projects", "work", ...rel.split("/"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  for (const d of ["_template", "evidence"]) put(`${d}/notes.md`, "n\n");
+  const review = (ws) => maintenanceReview(ws, { memDir: path.join(ws, "no-memory") });
+  const r = review(m);
+  const found = r.staleness.deadPaths.map((x) => x.path).sort().join();
+  check("review: a dead path in a project page is found in both layouts", found === "projects/flat/README.md,projects/work/old/README.md", found);
+  const bare = r.cleanup.noReadme.sort().join();
+  check("review: a project folder without a README is listed, a group folder is not", bare === "projects/bare,projects/personal/unwritten", bare);
+  const o = review(own);
+  const readdirSync = fs.readdirSync;
+  const shut = (names) => {
+    fs.readdirSync = (dir, ...rest) => {
+      if (names.some((n) => String(dir) === path.join(m, "content", ...n.split("/")))) throw Object.assign(new Error("denied"), { code: "EACCES" });
+      return readdirSync(dir, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      return review(m).cleanup;
+    } finally {
+      fs.readdirSync = readdirSync;
+      syncBuiltinESMExports();
+    }
+  };
+  const some = shut(["projects/bare", "projects/work"]);
+  check("review: a project folder that can't be opened is named so, not as without a README", [...(some.unreadable ?? [])].sort().join() === "projects/bare,projects/work" && some.noReadme.join() === "projects/personal/unwritten", JSON.stringify(some));
+  const all = shut(["projects"]);
+  check("review: content/projects that can't be opened is named", all.unreadable?.join() === "projects", JSON.stringify(all.unreadable));
+  check("review: a project folder called work, with its project.yaml, is a project", o.staleness.deadPaths.map((x) => x.path).join() === "projects/work/README.md" && !o.cleanup.noReadme.length, JSON.stringify([o.staleness.deadPaths, o.cleanup.noReadme]));
+}
+
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 console.log(`${pass}/${total} lessons checks passed`);
 process.exit(pass === total ? 0 : 1);

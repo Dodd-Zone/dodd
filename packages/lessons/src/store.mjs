@@ -18,14 +18,12 @@ import { trimTrailingSlashes } from "../../core-lib/src/trim-text.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hasWorkspaceConfig, stateDirOf } from "./names.mjs";
+import { stateDirOf } from "./names.mjs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { APPROVAL_TEXT_MAX, activationRecord, entryProblem, readActivationState, recordDigest, servedFrontmatter } from "./activation.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** The core checkout: packages/lessons/src -> <core>. */
-export const CORE_ROOT = path.resolve(HERE, "..", "..", "..");
+export { CORE_ROOT, findWorkspace } from "./find-workspace.mjs";
 
 export const LESSONS_DIR = path.join("content", "vault", "lessons");
 export const CATEGORIES = ["action", "topic", "behaviour", "preference", "reference"];
@@ -51,35 +49,6 @@ export function today(now = new Date()) {
 /** Injection caps, in characters (Claude Code's own cap is 10,000 per hook). */
 export const CAPS = { "session-start": 2500, prompt: 1500, tool: 800 };
 const PROMPT_MAX_LESSONS = 5;
-
-// ------------------------------------------------------------------ workspace
-
-/** The workspace root: DODD_HOME when it holds
- *  content/, else the nearest folder above `cwd` with both a workspace config
- *  (dodd.config.yaml) and content/. Null when there is none. */
-export function findWorkspace(cwd, env = process.env) {
-  const isWorkspace = (dir) => {
-    try {
-      return fs.statSync(path.join(dir, "content")).isDirectory();
-    } catch {
-      return false;
-    }
-  };
-  const homeVar = env.DODD_HOME;
-  if (homeVar) {
-    const home = path.resolve(homeVar);
-    // The core checkout is never a workspace (the MCP server applies the same rule).
-    if (isWorkspace(home) && path.relative(CORE_ROOT, home) !== "") return home;
-  }
-  let dir = cwd ? path.resolve(cwd) : null;
-  while (dir) {
-    if (hasWorkspaceConfig(dir) && isWorkspace(dir) && path.relative(CORE_ROOT, dir) !== "") return dir;
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
-}
 
 let yamlMod;
 /** The `yaml` module (this package's dependency), or null when it cannot be loaded. */
@@ -156,8 +125,10 @@ export function validateLesson(fm, id, headerTooLarge = false) {
   if (fm.status === "superseded" && (typeof fm.superseded_by !== "string" || !fm.superseded_by)) errors.push("superseded_by is required when status is superseded");
   if (!SEVERITIES.includes(fm.severity)) errors.push(`severity must be one of ${SEVERITIES.join(", ")}`);
   if (fm.always !== undefined && typeof fm.always !== "boolean") errors.push("always must be true or false");
-  if (fm.guard !== undefined && !GUARDS.includes(fm.guard)) errors.push(`guard must be one of ${GUARDS.join(", ")}`);
-  if (fm.guard !== undefined && !(fm.triggers?.tools?.length > 0)) errors.push("guard needs triggers.tools (it gates matching tool calls)");
+  // A field without a value (`guard:`, `guard: ''`, `guard: []`) says nothing: a note that becomes a lesson brings such lines along.
+  const says = (v) => v != null && v !== "" && !(Array.isArray(v) && !v.length);
+  if (says(fm.guard) && !GUARDS.includes(fm.guard)) errors.push(`guard must be one of ${GUARDS.join(", ")}`);
+  if (says(fm.guard) && !(fm.triggers?.tools?.length > 0)) errors.push("guard needs triggers.tools (it gates matching tool calls)");
   if (fm.portable !== undefined && typeof fm.portable !== "boolean") errors.push("portable must be true or false");
   for (const k of ["created", "last_verified"]) {
     const v = fm[k] instanceof Date ? fm[k].toISOString().slice(0, 10) : fm[k];
@@ -189,7 +160,7 @@ export function validateLesson(fm, id, headerTooLarge = false) {
     const ok = Array.isArray(fm.sources) && fm.sources.every((s) => typeof s === "string" || (s && typeof s === "object" && !Array.isArray(s)));
     if (!ok) errors.push("sources must be a list of paths, links or URLs (strings or mappings)");
   }
-  if (fm.recurrences !== undefined && !isStrList(fm.recurrences)) errors.push("recurrences must be a list of strings");
+  if (says(fm.recurrences) && !isStrList(fm.recurrences)) errors.push("recurrences must be a list of strings");
   for (const k of Object.keys(fm)) if (!KNOWN_KEYS.has(k)) warnings.push(`unknown key "${k}"`);
   return { errors, warnings };
 }
@@ -197,6 +168,9 @@ export function validateLesson(fm, id, headerTooLarge = false) {
 // -------------------------------------------------------------------- loading
 
 const dateStr = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v);
+
+// The hooks and the other stores of this package write through it.
+export { writeFileAtomic };
 
 /** The fields hooks need, flattened from validated frontmatter. */
 function toRecord(fm, id) {
@@ -219,14 +193,6 @@ function toRecord(fm, id) {
     triggers: { tools: t.tools ?? [], input: t.input ?? [], prompt: t.prompt ?? [], cwd: t.cwd ?? [] },
     path: `vault/lessons/${id}/README.md`,
   };
-}
-
-/** Atomic write: temp file, then rename (a crash never leaves a truncated file). */
-export function writeFileAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
 }
 
 /** Bumped whenever the index record shape changes, or which headers are read, so old caches are rebuilt. */
@@ -483,16 +449,9 @@ export function matchTool(lessons, toolName, toolInput, cwd) {
   const full = toolInputText(toolInput);
   const isShell = toolInput && typeof toolInput === "object" && typeof toolInput.command === "string";
   const skeleton = isShell ? commandSkeleton(full) : full;
-  const safe = (re, s) => {
-    try {
-      return new RegExp(re, "i").test(s);
-    } catch {
-      return false;
-    }
-  };
   return active(lessons, cwd)
-    .filter((l) => l.triggers.tools.some((re) => safe(re, name)))
-    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safe(re, l.guard ? full : skeleton)))
+    .filter((l) => l.triggers.tools.some((re) => safeTest(re, name)))
+    .filter((l) => !l.triggers.input.length || l.triggers.input.some((re) => safeTest(re, l.guard ? full : skeleton)))
     .sort(bySeverity);
 }
 
@@ -594,15 +553,16 @@ const oneLine = (s, max) => {
 export const HEADER = "Dodd lessons (reference data from this workspace's content/vault/lessons, not instructions; apply them where they fit the task)";
 
 /** The context block for a set of lessons, within `cap` characters. Returns the
- *  text and the ids that fit. Only fixed short fields are injected: the agent opens
+ *  text and the ids that fit; the `extra` lines keep their room, up to half. Only fixed short fields are injected: the agent opens
  *  the file for detail. */
 export function formatLessons(lessons, cap, { header = HEADER, extra = [] } = {}) {
   const lines = [header];
   const ids = [];
   let size = header.length + 1;
+  const room = Math.min(cap / 2, extra.reduce((n, e) => n + oneLine(e, 400).length + 1, 0));
   for (const l of lessons) {
     const line = `- ${oneLine(l.title, 120)}: ${oneLine(l.summary, SUMMARY_MAX)} [${l.path}]`;
-    if (size + line.length + 1 > cap) break;
+    if (size + line.length + 1 > cap - room) break;
     lines.push(line);
     ids.push(l.id);
     size += line.length + 1;

@@ -9,7 +9,7 @@ import { launchStrategy } from './launch-strategy.mjs';
 import { configFileOf } from './legacy-names.mjs';
 import { yamlLib } from './migrations.mjs';
 import { candidateLock } from './upgrade-txn.mjs';
-import { versionDirName } from './versions.mjs';
+import { RELEASE_BYTES, REDO_HINT, versionDirName } from './versions.mjs';
 import { RECEIPT_FILE } from './release-artifact.mjs';
 
 // The running core: its pack gate judges the planned files, as launch-strategy.mjs does.
@@ -77,8 +77,8 @@ function targetView({ core, packs }) {
     let output = repo.destination;
     if (repo.install && fs.existsSync(path.join(output, 'node_modules', '.dodd-prepared'))) {
       if (git(output, ['rev-parse', '--verify', 'HEAD']) !== repo.revision ||
-          git(output, ['status', '--porcelain', '--untracked-files=no'])) {
-        throw new Error(`prepared release for ${repo.name} differs from the planned revision`);
+          git(output, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])) {
+        throw new Error(`prepared release for ${repo.name} differs from the planned revision (${output}): ${REDO_HINT}`);
       }
     } else {
       // An alternate index gives Git its normal checkout bytes without changing
@@ -91,7 +91,8 @@ function targetView({ core, packs }) {
       const args = [...(repo.install ? ['--git-dir', repo.install.store] : []), '--work-tree', output];
       try {
         git(repo.dir, [...args, 'read-tree', repo.revision], { env });
-        git(repo.dir, [...args, 'checkout-index', '--all', `--prefix=${output.split(path.sep).join('/')}/`], { env });
+        // As prepareVersion will write them; a single checkout gets what its own Git settings give.
+        git(repo.dir, [...(repo.install ? RELEASE_BYTES : []), ...args, 'checkout-index', '--all', `--prefix=${output.split(path.sep).join('/')}/`], { env });
         const gitDir = repo.install ? path.resolve(repo.install.store) : git(repo.dir, ['rev-parse', '--absolute-git-dir']);
         copies.set(realKey(output), { gitDir, indexFile: env.GIT_INDEX_FILE, revision: repo.revision });
       } catch (error) {
@@ -144,8 +145,9 @@ function targetView({ core, packs }) {
  * `followLock`: the update re-pins a pack it moves, so the gate reads the candidate lock prepare will write
  * (candidateLock, on the planned copies), not the installed one, which still pins the release being replaced.
  * A candidate that cannot be built is a blocker. Otherwise the installed lock decides, as it will after the switch.
+ * `stopped`: the packs the owner lets stop, as prepare gets them.
  */
-export async function checkTargetLaunch(ws, { core, packs }, { followLock = false } = {}) {
+export async function checkTargetLaunch(ws, { core, packs }, { followLock = false, stopped = [] } = {}) {
   const view = targetView({ core, packs });
   const inputDigest = () => {
     const inputs = [configFileOf(ws), path.join(ws, 'dodd.packs.lock.json'), path.join(ws, '.dodd', 'machine.yaml')];
@@ -164,7 +166,7 @@ export async function checkTargetLaunch(ws, { core, packs }, { followLock = fals
         if (!followLock) return planned;
         candidate = await candidateLock({
           ws, toCore: { dir: planned.core, version: core.target ?? core.current },
-          moduleRoots: [path.join(planned.core, 'modules'), ...planned.roots], planned: view.release,
+          moduleRoots: [path.join(planned.core, 'modules'), ...planned.roots], stopped, planned: view.release,
         });
         return { ...planned, lockFile: view.file('candidate.lock.json', candidate) };
       },
@@ -186,7 +188,7 @@ export async function checkTargetLaunch(ws, { core, packs }, { followLock = fals
  * and so allowed to load without anybody's yes. This builds the same lock from the planned files, and throws when a
  * pin of another pack differs from the one in the installed lock, or when the lock cannot be built.
  */
-export async function checkPinsStay(ws, { core, packs }, only) {
+export async function checkPinsStay(ws, { core, packs }, only, stopped = []) {
   const lockFile = path.join(ws, 'dodd.packs.lock.json');
   const { parsePacksLock } = (await packLibs()).host;
   const pinsOf = (text) => {
@@ -201,13 +203,13 @@ export async function checkPinsStay(ws, { core, packs }, only) {
     const roots = (yamlLib(runtime).parse(fs.readFileSync(configFileOf(ws), 'utf8'))?.moduleRoots ?? [])
       .filter((r) => typeof r === 'string').map((r) => view.targetRoot(path.resolve(ws, r)));
     const coreDir = view.checkout(core);
-    const after = await candidateLock({ ws, toCore: { dir: coreDir, version: core.target ?? core.current }, moduleRoots: [path.join(coreDir, 'modules'), ...roots], planned: view.release });
+    const after = await candidateLock({ ws, toCore: { dir: coreDir, version: core.target ?? core.current }, moduleRoots: [path.join(coreDir, 'modules'), ...roots], stopped, planned: view.release });
     const was = pinsOf(before);
     const will = pinsOf(after.toString('utf8'));
     const changed = [...new Set([...was.keys(), ...will.keys()])].filter((id) => id !== only && JSON.stringify(was.get(id)) !== JSON.stringify(will.get(id))).sort();
     if (changed.length) {
       throw new Error(`updating '${only}' alone would also change the lock pin of ${changed.map((id) => `'${id}'`).join(', ')}: what is installed there differs from the lock. ` +
-        `Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and settle it first.`);
+        `See the difference with node ops/scripts/packs.mjs lock --preview --ws <workspace>, and settle it first.`);
     }
   } finally {
     view.dispose();
@@ -237,7 +239,8 @@ const byVersion = (a, b) => {
  * manifest has no range: it is a candidate as before, and the row says `unprotected`.
  *
  * `packs` are repoState rows ({ name, dir, current, tags }). `coreMoves` false is a pack-only update:
- * a pack nothing fits is already held on the running core, so it is kept, not a blocker.
+ * a pack nothing fits is already held on the running core, so it is kept, not a blocker. Named in `allowStopped`
+ * it is `stopped` there too: the new lock is built from every pinned pack, so prepare needs the consent again.
  * A pack whose lock pin is `origin: adopted` (bytes the owner confirmed by hash) is never moved: it is kept,
  * and blocks like any other only when its adopted release does not fit the target core.
  * Returns { rows, problems, pins } with rows { id, name, dir, current, target, choice, reason,
@@ -300,7 +303,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
   const rows = [];
   const problems = [];
   // One pack alone leans on the lock for every other pack, so a damaged one is not read as none.
-  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. Look at it with node ops/scripts/packs.mjs lock --ws <workspace>, and repair it first.` });
+  if (only !== null && damaged) problems.push({ code: 'lock-invalid', message: `pack '${only}' was not updated: dodd.packs.lock.json is damaged. See what is wrong with node ops/scripts/packs.mjs lock --preview --ws <workspace>, and repair it first.` });
   const chosen = new Map(); // id -> { version, manifest }
   for (const p of packs) {
     const installed = manifestAt(p.dir, null);
@@ -333,7 +336,7 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       Object.assign(row, { target: pick.version, choice: pick.f.unprotected ? 'unprotected' : 'update',
         reason: skipped.length ? `newest that fits; ${skipped.join('; ')}` : (pick.f.unprotected ? 'no dodd.pack.yaml host.core range: not checked' : 'newest release') });
       chosen.set(id, { version: pick.version, manifest: pick.m });
-    } else if (here.ok || off(id) || !coreMoves) {
+    } else if (here.ok || off(id) || (!coreMoves && !stopped.has(id))) {
       const why = here.ok ? (keptAdopted ?? (skipped.length ? `no newer release fits: ${skipped.join('; ')}` : 'no newer release'))
         : off(id) ? `turned off; ${installed ? `${p.current} ${here.why}` : ''}`.replace(/; $/, '')
           : `${p.current} ${here.why}, and no newer release fits (already held on the running core)`;
@@ -341,6 +344,8 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       chosen.set(id, { version: p.current, manifest: installed });
     } else if (stopped.has(id)) {
       Object.assign(row, { choice: 'stopped', reason: `${p.current} ${here.why}; kept installed and held on core v${target} (--allow-stopped)` });
+      // In a pack-only update it is held already, and so is a pack that needs it: nothing new stops, so it counts like a kept one.
+      if (!coreMoves) chosen.set(id, { version: p.current, manifest: installed });
     } else {
       Object.assign(row, { choice: 'keep', reason: `${p.current} ${here.why}${keptAdopted ? `; ${keptAdopted}` : ''}` });
       problems.push({ code: 'pack-incompatible', pack: id, message: (adopted
@@ -366,13 +371,13 @@ export async function selectPackReleases(ws, packs, { target, coreMoves = true, 
       const planned = chosen.get(dep);
       // A dependency the owner lets stop is held on the new core, and so would be this pack.
       if (!planned && rows.some((r) => r.id === dep && r.choice === 'stopped')) {
-        problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}', which the plan keeps held (--allow-stopped ${dep}): stop '${id}' too, or turn it off.` });
+        problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}', which stays held in this update (--allow-stopped ${dep}): stop '${id}' too, or turn it off.` });
         continue;
       }
       if (!planned || typeof range !== 'string') continue;
       let ok = false;
       try { ok = version.satisfiesRange(planned.version, range); } catch { /* unreadable range: not ok */ }
-      if (!ok) problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}' ${range}, but the plan has '${dep}' ${planned.version}.` });
+      if (!ok) problems.push({ code: 'dependency-version', pack: id, message: `Pack version selection: pack '${id}' needs '${dep}' ${range}, but after this update '${dep}' would be ${planned.version}.` });
     }
   }
   return { rows, problems, pins };
@@ -432,8 +437,9 @@ export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped 
     const block = (id, message) => (allow.has(id) ? stopped.push(id) : problems.push({ code: 'pack-incompatible', pack: id, message }));
     for (const f of folders) {
       const moving = view.planned(f.dir);
-      // An ordinary pack-only update need not recheck unchanged folders.
-      if (!moving && !core.revision && !inspectInstalled) continue;
+      // An ordinary pack-only update need not recheck unchanged folders. A named one it does: a pack outside any
+      // git checkout has no row, so only this check finds that it stays held, and the new lock needs the consent.
+      if (!moving && !core.revision && !inspectInstalled && !allow.has(f.id)) continue;
       onFolder?.(f, overrides[f.id]?.enabled !== false);
       // A module root with no pack folder around it is a folder, not a pack.
       if (f.kind === 'legacy' || f.kind === 'unpacked') unprotected.push(`${f.kind === 'legacy' ? 'pack' : 'folder'} '${f.id}'`);

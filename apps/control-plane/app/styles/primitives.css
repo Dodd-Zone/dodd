@@ -1,7 +1,0 @@
-/* One line that ends in an ellipsis: `truncate` on a Text (components/primitives/text.tsx). */
-.p-truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}

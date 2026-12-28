@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { approveCurrentGroups, approveGroup, approvedCheck, currentSetPreview, observeCheck, pendingGroups, readActivation, stateFile } from "../../packages/activation/src/index.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPTS = path.join(CORE, "ops", "scripts");
@@ -21,13 +22,6 @@ delete env.DODD_HOME;
 delete env.JARVIS_HOME;
 delete env.CLAUDE_CONFIG_DIR;
 delete env.CODEX_HOME;
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = "") => {
-  if (cond) passed++;
-  else failed++;
-  console.log(`${cond ? "ok  " : "FAIL"} ${name}${!cond && detail ? `  (${String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 400)})` : ""}`);
-};
 const put = (f, text) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, text);

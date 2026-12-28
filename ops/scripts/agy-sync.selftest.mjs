@@ -11,22 +11,14 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildAgyPluginFiles } from "./lib/agy-plugin.mjs";
 import { FOLDER_NAMES, ORDINARY_PATHS, SCRIPT_FOLDER_NAMES, receivedArgs, runInSystemShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
+import { check, failed, passed } from "../../packages/core-lib/src/selftest-check.mjs";
+
+// The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
+for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..");
 const SCRIPT = path.join(HERE, "agy-sync.mjs");
-
-let pass = 0;
-let fail = 0;
-function check(label, ok, detail = "") {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${label}`);
-  } else {
-    fail++;
-    console.error(`  FAIL ${label}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 function run(args, env = {}) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
@@ -120,7 +112,7 @@ try {
         Array.isArray(hooks.hooks?.PostInvocation) &&
         Array.isArray(hooks.hooks?.PreToolUse) &&
         Array.isArray(hooks.hooks?.Stop) &&
-        fs.existsSync(path.join(pluginDir, "skills", "ship", "SKILL.md")) &&
+        fs.existsSync(path.join(pluginDir, "skills", "handoff", "SKILL.md")) &&
         fs.existsSync(path.join(pluginDir, "skills", "pack-skill", "SKILL.md")) &&
         adminMd.includes("name: dodd-admin") &&
         adminMd.includes("subagent: true") &&
@@ -137,6 +129,24 @@ try {
     const r = run(["--ws", ws, "--core", CORE, "--agy-home", agyHome, "--check", "--json"]);
     const out = JSON.parse(r.stdout);
     check("--check exits 0 after sync", r.status === 0 && out.ok && out.pieces.plugin.status === "in-sync" && out.pieces.agentsMd.status === "in-sync", r.stdout);
+  }
+
+  // 4b. The skills for developing Dodd come only where the workspace enables their plugin, and go with it.
+  {
+    const skills = ["ship", "branch-protection-audit", "gha-quoting-audit"];
+    const there = () => skills.filter((s) => fs.existsSync(path.join(agyHome, "config", "plugins", "dodd", "skills", s, "SKILL.md"))).length;
+    const settings = (name, value) => fs.writeFileSync(path.join(ws, ".claude", name), JSON.stringify({ enabledPlugins: { "dodd-maintainer@dodd": value } }));
+    const sync = (...args) => run(["--ws", ws, "--core", CORE, "--agy-home", agyHome, "--json", ...args]);
+    check("a normal workspace gets none of the skills for developing Dodd", there() === 0);
+    settings("settings.json", true);
+    check("the plugin switched on: --check says that the sync has something to do", sync("--check").status === 1);
+    sync();
+    check("...and the sync writes them", there() === 3 && sync("--check").status === 0, String(there()));
+    settings("settings.local.json", false);
+    sync();
+    check("switched off in settings.local.json, which goes first: they are gone again", there() === 0, String(there()));
+    fs.rmSync(path.join(ws, ".claude", "settings.local.json"));
+    fs.rmSync(path.join(ws, ".claude", "settings.json"));
   }
 
   // 5. Stale file inside pluginDir is detected by --check and cleaned up by sync
@@ -311,5 +321,5 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-console.log(`\nagy-sync selftest: ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+console.log(`\nagy-sync selftest: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

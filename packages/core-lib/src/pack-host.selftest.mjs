@@ -12,15 +12,12 @@ import {
   TRUSTED_SOURCES,
   artifactIdentityOf,
   checkHostCompatibility,
-  chooseVersion,
   parsePackManifest,
   parsePacksLock,
-  planDisable,
   readPackManifestFile,
   readPacksLockFile,
   resolvePacks,
   stringifyPacksLock,
-  verifyArtifact,
 } from "./pack-host.mjs";
 import { FEED_MANIFEST_YAML, HOST_0_50, bytesOf, installedOf, lockOf, manifest } from "./fixtures/pack-host-fixture.mjs";
 
@@ -303,11 +300,6 @@ try {
 const bytes = bytesOf("acme-base", "1.0.0");
 const ident = artifactIdentityOf(bytes);
 check("identity has sha256 and size", ident.algorithm === "sha256" && /^[0-9a-f]{64}$/.test(ident.digest) && ident.bytes === bytes.length);
-check("verify accepts the pinned bytes", verifyArtifact(bytes, ident).ok);
-check("verify rejects changed bytes", verifyArtifact(Buffer.from("tampered"), ident).code === "size-mismatch");
-const flipped = Buffer.from(bytes);
-flipped[0] ^= 1;
-check("verify rejects same-size changed bytes", verifyArtifact(flipped, ident).code === "digest-mismatch");
 
 // ---- host compatibility
 const c = (core, over) => checkHostCompatibility(manifest(over), { ...HOST_0_50, coreVersion: core });
@@ -396,9 +388,6 @@ check("a pack installed twice is broken", reasonCodes(dup, "a").includes("duplic
 // ---- disabled keeps data
 const off = resolvePacks({ host: HOST_0_50, installed: [installedOf(A, { enabled: false })], lock: lockOf([A]) });
 check("disabled is its own state", state(off, "a") === "disabled" && reasonCodes(off, "a")[0] === "disabled");
-const plan = planDisable(run([A]), "a");
-check("disable stops contributions and lists what is preserved", plan.ok && plan.stops.length === 1 && ["configuration", "state", "archives", "work-links", "history"].every((k) => plan.preserved.includes(k)));
-check("disable plan for an unknown pack", planDisable(run([A]), "nope").code === "unknown-pack");
 const offDep = resolvePacks({ host: HOST_0_50, installed: [installedOf(A, { enabled: false }), installedOf(B)], lock: lockOf([A, B]) });
 check("disabling a required dependency stops dependents but not their records", state(offDep, "b") === "broken" && reasonCodes(offDep, "b").includes("dependency-unavailable"));
 const lockDisabled = lockOf([A], { enabled: { a: false } });
@@ -412,24 +401,6 @@ check("an explicit local override can enable a locked pack", state(override, "a"
 const inc = run([manifest({ id: "a", host: { core: ">=2.0.0" } })]);
 check("incompatible is its own state with a reason", state(inc, "a") === "incompatible" && reasonCodes(inc, "a")[0] === "core-out-of-range");
 check("incompatible pack contributions are disabled with the pack state", [...inc.packs.get("a").contributions.values()].every((x) => x.state === "disabled" && x.reason.code === "pack-incompatible"));
-
-// ---- safe fallback staged for the update flow
-const v1 = manifest({ id: "a", version: "1.0.0" });
-const v2 = manifest({ id: "a", version: "2.0.0", host: { core: ">=0.60.0 <1.0.0" } });
-const v3 = manifest({ id: "a", version: "1.5.0" });
-let pick = chooseVersion({ host: HOST_0_50, available: [v1, v2, v3], lockedVersion: "1.0.0" });
-check("picks the highest compatible release", pick.chosen.version === "1.5.0" && !pick.fallback);
-pick = chooseVersion({ host: HOST_0_50, available: [v1, v2], lockedVersion: "1.0.0" });
-check("the incompatible newer release is skipped for the compatible one", pick.chosen.version === "1.0.0" && !pick.fallback);
-pick = chooseVersion({ host: { ...HOST_0_50, coreVersion: "1.2.0" }, available: [manifest({ id: "a", version: "1.0.0", host: { core: ">=0.50.0 <2.0.0" } }), v2], lockedVersion: "1.0.0" });
-check("a core update keeps a pack whose range still covers it", pick.chosen.version === "1.0.0");
-pick = chooseVersion({ host: { ...HOST_0_50, coreVersion: "2.0.0" }, available: [v1, v2], lockedVersion: "1.0.0" });
-check("nothing compatible and the locked release cannot run: nothing chosen, reasons given", pick.chosen === null && pick.locked?.version === "1.0.0" && pick.reasons[0].code === "core-out-of-range");
-const lockedOk = manifest({ id: "a", version: "1.0.0", host: { core: ">=0.50.0 <1.0.0" } });
-pick = chooseVersion({ host: HOST_0_50, available: [lockedOk, manifest({ id: "a", version: "3.0.0", packApi: 2 })], lockedVersion: "1.0.0" });
-check("a newer release on an unsupported API leaves the locked one running", pick.chosen.version === "1.0.0" && pick.fallback === false);
-pick = chooseVersion({ host: HOST_0_50, available: [], lockedVersion: "1.0.0" });
-check("no releases at all", pick.chosen === null && pick.reasons[0].code === "no-release");
 
 console.log(`pack-host selftest: ${pass}/${total} passed`);
 if (pass !== total) process.exit(1);

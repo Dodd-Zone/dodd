@@ -4,14 +4,13 @@
 // (Inbound, the pages of packs, System > Jobs). Everything here is data; nothing runs a command or calls the pack.
 
 import Link from "next/link";
-import { Fragment, useContext, useState } from "react";
+import { useContext, useState } from "react";
 import type { DashboardCell, DashboardDetail } from "@dodd/core-lib/dashboard-table";
 import { Status, TextLink, Time } from "@dodd/ui";
 import { ListContext } from "@/components/page/record-context";
 import { Chip } from "@/components/primitives/section";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { Button } from "@/components/ui/Button";
-import { ago } from "@/lib/format/display";
 import { INSTANT, isRunning } from "@/lib/pages/source-rows";
 
 /** A link that a source gives: another website opens in a tab of its own, a page of Dodd here. `unreached`: the keys pass it by, because the
@@ -21,12 +20,11 @@ export function CellLink({ cell, unreached }: { cell: DashboardCell; unreached?:
   return <TextLink as={Link} kind={cell.href.startsWith("/") ? "inline" : "external"} href={cell.href} label={cell.text} title={cell.title} {...(unreached ? { tabIndex: -1 } : {})} />;
 }
 
-/** One cell. A cell's own `title`, the whole value behind a shortened one, is its tooltip. */
+/** One cell; Said draws a time itself. A cell's own `title`, the whole value behind a shortened one, is its tooltip. */
 export function Cell({ cell }: { cell: DashboardCell }) {
   if (cell.kind === "link") return <CellLink cell={cell} />;
   if (isRunning(cell)) return <span title={cell.title}><Status kind="running" label={cell.text} /></span>;
   if (cell.kind === "chip") return <Chip tone={cell.tone === "running" ? undefined : cell.tone} quiet={cell.quiet} icon={cell.icon} title={cell.title}>{cell.text}</Chip>;
-  if (cell.kind === "age") return <span suppressHydrationWarning title={cell.title}>{ago(cell.text)}</span>;
   return <span title={cell.title}>{cell.text}</span>;
 }
 
@@ -46,7 +44,7 @@ export function CopyCommand({ label, text }: { label: string; text: string }) {
       <div className="pt-command-label">{label}</div>
       <code className="pt-command-text">{text}</code>
       <div className="pt-command-foot">
-        <Button variant="quiet" icon="copy" onClick={copy} aria-label={`Copy: ${label}`}>Copy</Button>
+        <Button icon="copy" onClick={copy} aria-label={`Copy: ${label}`}>Copy</Button>
         <span role="status" aria-live="polite" className="pt-command-status">
           {state === "copied" ? "Copied" : state === "failed" ? "Could not copy; select the command above" : ""}
         </span>
@@ -55,20 +53,10 @@ export function CopyCommand({ label, text }: { label: string; text: string }) {
   );
 }
 
-/** The words of a record: facts, text blocks, commands to copy, a note. */
-export function ProviderDetail({ detail }: { detail: DashboardDetail }) {
+/** The words of a record: text blocks, commands to copy, a note. */
+function ProviderDetail({ detail }: { detail: Omit<DashboardDetail, "facts"> }) {
   return (
     <div className="pt-detail">
-      {detail.facts?.length ? (
-        <dl className="pt-facts">
-          {detail.facts.map((fact, i) => (
-            <Fragment key={i}>
-              <dt>{fact.label}</dt>
-              <dd className="dashboard-cell">{fact.cells.map((cell, j) => <Cell key={j} cell={cell} />)}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      ) : null}
       {detail.blocks?.map((block, i) => (
         <section key={i} className="pt-block" aria-label={block.heading}>
           <h3>{block.heading}</h3>

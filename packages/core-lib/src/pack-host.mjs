@@ -161,14 +161,6 @@ export function artifactIdentityOf(bytes) {
   return { algorithm: "sha256", digest: createHash("sha256").update(b).digest("hex"), bytes: b.length };
 }
 
-/** Whether pinned bytes match an identity. Does not fetch or stage anything. */
-export function verifyArtifact(bytes, identity) {
-  const got = artifactIdentityOf(bytes);
-  if (got.bytes !== identity.bytes) return { ok: false, code: "size-mismatch", message: `artifact is ${got.bytes} bytes, expected ${identity.bytes}` };
-  if (got.digest !== identity.digest) return { ok: false, code: "digest-mismatch", message: "artifact digest does not match the pinned identity" };
-  return { ok: true };
-}
-
 const sameArtifact = (a, b) => a.algorithm === b.algorithm && a.digest === b.digest && a.bytes === b.bytes;
 
 // ------------------------------------------------------------------ manifest
@@ -679,35 +671,4 @@ export function resolvePacks({ host, installed, lock = null }) {
     }
   }
   return { order, packs: result };
-}
-
-/**
- * What stopping a pack touches. Contributions stop; configuration, state, archives, work links and
- * history are listed as preserved. Pure: it performs nothing.
- */
-export function planDisable(resolution, id) {
-  const p = resolution.packs.get(id);
-  if (!p) return { ok: false, code: "unknown-pack", message: `pack '${id}' is not installed` };
-  const stops = [...p.contributions].filter(([, c]) => c.state === "active").map(([cid, c]) => ({ pack: id, contribution: cid, type: c.type }));
-  return { ok: true, stops, preserved: ["configuration", "state", "archives", "work-links", "history"] };
-}
-
-// ------------------------------------------------------------------ version choice and fallback
-
-/**
- * Pick which of a pack's available manifests to run. Prefer the highest that is compatible with this host;
- * when none is, keep the locked version if it is available, and say why. This stages the safe fallback
- * for the update flow; it does not install or switch anything.
- * Returns { chosen, locked, fallback, reasons }. `chosen` is null when nothing can run.
- */
-export function chooseVersion({ host, available, lockedVersion = null }) {
-  const sorted = [...available].sort((a, b) => compareVersions(b.version, a.version));
-  const checked = sorted.map((m) => ({ m, c: checkHostCompatibility(m, host) }));
-  const best = checked.find((x) => x.c.compatible);
-  const locked = lockedVersion ? sorted.find((m) => m.version === lockedVersion) ?? null : null;
-  if (best) return { chosen: best.m, locked, fallback: false, reasons: [] };
-  const why = checked.length ? checked[0].c.reasons : [{ code: "no-release", message: "no release is available" }];
-  // Keep the previous working release only while this host can still run it; otherwise nothing runs and the pack stays visible as incompatible.
-  if (locked && checkHostCompatibility(locked, host).compatible) return { chosen: locked, locked, fallback: true, reasons: [{ code: "kept-previous", message: `no newer release is compatible; keeping locked ${locked.version}` }, ...why] };
-  return { chosen: null, locked, fallback: false, reasons: why };
 }

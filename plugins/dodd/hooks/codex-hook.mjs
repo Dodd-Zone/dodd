@@ -62,6 +62,8 @@ import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { decide as decideGitGuard, holdDecision, mergesByTool, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
+import { TOO_LONG } from "./guard-answers.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -108,7 +110,7 @@ function recordPayloadShape(ws, sessionId, mode, input) {
 }
 
 /** Run lessons-hook in-process with a Claude-shaped payload; its JSON answer, or null. Never throws. */
-function runLessonsHook(args, payload, env, deadline) {
+function runLessonsHook(args, payload, env, deadline, offLine) {
   if (!lessons || deadline - Date.now() < 300) return null;
   try {
     const { runLessons, STAGE_CHECK_BUDGET_MS } = lessons;
@@ -117,7 +119,7 @@ function runLessonsHook(args, payload, env, deadline) {
     // The remote checks of a push are synchronous and the self-stop timer cannot cut them: they
     // get what is left of the budget (capped), so the guard's answer lands inside the timeout.
     const stageBudgetMs = Math.max(0, Math.min(STAGE_CHECK_BUDGET_MS, deadline - Date.now() - 2000));
-    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs });
+    const out = runLessons(mode, payload, { env, guardsOnly, stageBudgetMs, offLine });
     return out && typeof out === "object" ? out : null;
   } catch {
     return null;
@@ -283,7 +285,7 @@ const stopOutput = (reasons, message = "") => {
  * opts: { env, ws (the workspace, else found from cwd), now, started (ms epoch: the budgets count from it),
  * verifyMs (when verify on Stop is cut off; verify-hook.mjs has the default) }.
  */
-export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now(), verifyMs } = {}) {
+export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now(), verifyMs, offLine } = {}) {
   const empty = mode === "stop" || mode === "verify" ? "{}" : "";
   try {
     if (!MODES.includes(mode)) return "";
@@ -325,7 +327,7 @@ export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null,
 
     if (mode === "session-start") {
       const source = text(payload.source) || "startup";
-      const out = runLessonsHook(["session-start"], { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: "SessionStart", source }, childEnv, deadline);
+      const out = runLessonsHook(["session-start"], { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: "SessionStart", source }, childEnv, deadline, offLine);
       const ctx = text(out?.hookSpecificOutput?.additionalContext);
       // The lessons hook names the session when the workspace has lessons; otherwise say it here.
       const sessionLine = sessionId && !ctx.includes(`session_id: ${sessionId}`) ? `Record this session in a session log as session_id: ${sessionId} with harness: codex.` : "";
@@ -377,7 +379,11 @@ async function main() {
     if (mode === "stop" || mode === "verify") process.stdout.write("{}");
     return;
   }
-  const out = runCodexHook(mode, input, { ws: ws ? findWorkspace(ws, { DODD_HOME: ws }) ?? null : null, started });
+  const home = ws ? findWorkspace(ws, { DODD_HOME: ws }) ?? null : null;
+  const offLine = await lessons?.sessionOffLine(mode, input.cwd, home ? { ...process.env, DODD_HOME: home } : process.env);
+  const how = { ws: home, started, offLine };
+  const answer = mode === "tool" && needsClock(commandText(input.tool_input)) ? answerInTime(import.meta.url, "runCodexHook", [mode, input, how]) : null;
+  const out = answer?.late ? toolOutput({ decisions: [{ decision: "deny", reason: TOO_LONG }] }) : answer ? answer.value : runCodexHook(mode, input, how);
   if (out) process.stdout.write(out);
 }
 

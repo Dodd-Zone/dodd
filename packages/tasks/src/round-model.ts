@@ -26,6 +26,7 @@ const OptionInput = z.strictObject({
   against: z.array(z.string().trim().min(1).max(L.line)).max(L.points).optional().describe("What speaks against it."),
   recommended: z.boolean().optional().describe("You recommend it. Not more than one option of a single choice."),
 });
+const DocumentInput = z.strictObject({ path: z.string().trim().min(1).max(L.line).refine((p) => documentId(p) !== null, "a Markdown file under content/, without . or .. in its path"), title: z.string().trim().min(1).max(L.label) });
 const QuestionInput = z.strictObject({
   section: z.string().trim().min(1).max(L.label).optional().describe("Heading it stands under. Questions of one section stand together."),
   question: z.string().trim().min(3).max(500),
@@ -33,12 +34,12 @@ const QuestionInput = z.strictObject({
   help: z.string().trim().min(1).max(L.settles).optional().describe("What the user needs to know to answer."),
   options: z.array(OptionInput).min(2).max(L.options).optional().describe("The answers on offer. Not for kind text."),
   recommended: z.string().trim().min(1).max(L.settles).optional().describe("Only for kind text: the text you recommend."),
-  document: z.strictObject({ path: z.string().trim().min(1).max(L.line).refine((p) => documentId(p) !== null, "a Markdown file under content/, without . or .. in its path"), title: z.string().trim().min(1).max(L.label) }).optional()
-    .describe("A Markdown file under content/ that is shown beside the question, e.g. content/missions/x/evidence/costs.md."),
+  document: DocumentInput.optional().describe("Only for this question: a Markdown file under content/ that is shown beside it, e.g. content/missions/x/evidence/costs.md."),
 });
 export const RoundInputShape = {
   title: z.string().trim().min(3).max(L.title).describe("What the round is about, e.g. 'Reading list app: how version 2 starts'."),
   settles: z.string().trim().min(3).max(L.settles).describe("What the answers settle, in one or two sentences."),
+  document: DocumentInput.optional().describe("What the whole round is about, such as the plan: a Markdown file under content/. It is linked above the questions."),
   project: z.string().trim().min(1).max(60).optional().describe("A project key from project_list."),
   asked_by: z.strictObject({ kind: z.enum(["task", "job", "session"]), ref: z.string().trim().min(1).max(120) }).describe("Who asks: a task id, a job name, or this session's id."),
   questions: z.array(QuestionInput).min(1).max(L.questions),
@@ -76,6 +77,7 @@ const Answer = z.looseObject({
 const Said = z.looseObject({ by: z.enum(["me", "agent"]), name: z.string().optional(), text: z.string(), at: time, read: z.looseObject({ at: time, by: z.string() }).optional() });
 const Closed = z.looseObject({ at: time, reason: z.string(), by: z.enum(["me", "agent"]), name: z.string().optional() });
 const StoredOption = z.looseObject({ label: z.string(), detail: z.string().optional(), for: z.array(z.string()).optional(), against: z.array(z.string()).optional(), recommended: z.boolean().optional() });
+const StoredDocument = z.looseObject({ path: z.string(), title: z.string() });
 const Question = z.looseObject({
   id: z.string().regex(/^\d{1,3}$/),
   section: z.string().optional(),
@@ -84,7 +86,7 @@ const Question = z.looseObject({
   help: z.string().optional(),
   options: z.array(StoredOption).optional(),
   recommended: z.string().optional(),
-  document: z.looseObject({ path: z.string(), title: z.string() }).optional(),
+  document: StoredDocument.optional(),
   answer: Answer.optional(),
   /** What was said about it before it was decided, oldest first. */
   talk: z.array(Said).optional(),
@@ -97,6 +99,7 @@ export const RoundSchema = z.looseObject({
   id: z.string().regex(ROUND_ID),
   title: z.string(),
   settles: z.string(),
+  document: StoredDocument.optional(),
   project: z.string().optional(),
   asked_by: z.looseObject({ kind: z.enum(["task", "job", "session"]), ref: z.string() }),
   /** The name of the agent's program, as its connection says it. */
@@ -145,6 +148,19 @@ export function stateOf(q: RoundQuestion): QuestionState {
 export const isUndecided = (q: RoundQuestion) => !q.withdrawn && !q.answer;
 /** The round waits for the owner. */
 export const isRoundOpen = (r: Round) => !r.withdrawn && r.questions.some(isUndecided);
+
+/** When something of it was decided last: an answer, or a question taken back; null: nothing yet. */
+export function lastDecided(r: Round): string | null {
+  const times = [r.withdrawn?.at, ...r.questions.map((q) => q.withdrawn?.at ?? q.answer?.at)].filter((t) => t !== undefined);
+  return times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+}
+/** Since when it no longer waits, as far as that is known; null while it does. An answer that was changed keeps only its later time, so
+ *  the others tell: this may be too early, and never too late. */
+export function closedSince(r: Round): string | null {
+  if (isRoundOpen(r)) return null;
+  const firsts = r.questions.filter((q) => q.withdrawn || !q.answer?.changed);
+  return firsts.length ? lastDecided({ ...r, questions: firsts }) : r.created;
+}
 
 /** The owner wants to talk about it, and the agent has not replied yet. */
 export const awaitsReply = (q: RoundQuestion) => isUndecided(q) && q.talk?.at(-1)?.by === "me";

@@ -7,7 +7,9 @@ import type { RowClock } from "@/components/page/ListPage";
 import type { Detail } from "@/lib/version-history";
 import type { VersionState } from "@/lib/version-rows";
 
-export const State = ({ state: { kind, label, plain } }: { state: VersionState }) => (plain ? <span>{label}</span> : <Status kind={kind} label={label} />);
+export const State = ({ state: { kind, label } }: { state: VersionState }) => <Status kind={kind} label={label} />;
+/** The state of a row. While a release check runs it stays, with "Checking" beside it, so that no line changes for some seconds. */
+export const RowState = ({ row }: { row: { state: VersionState; checking?: true } }) => (row.checking ? <span><State state={row.state} /> <span className="dodd-version-note">Checking</span></span> : <State state={row.state} />);
 
 const isAddress = (text: string) => /^https?:\/\//i.test(text);
 const given = (f: Detail) => Boolean(f.list || f.at || f.value);

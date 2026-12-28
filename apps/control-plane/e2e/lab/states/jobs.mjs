@@ -1,4 +1,4 @@
-// P27, Jobs: the eighteen jobs of frame 0047. Their times are in Asia/Yerevan, where it is 18:00.
+// P27, Jobs: the jobs of frame 0047, without the two of the core that only maintainers see. Their times are in Asia/Yerevan, where it is 18:00.
 import fs from "node:fs";
 import path from "node:path";
 import { definition, openRuns, writeJobs, writeRuns, ZONE } from "../../fixtures/jobs.mjs";

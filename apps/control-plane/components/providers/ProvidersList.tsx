@@ -22,7 +22,7 @@ import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { leave, useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { PageHeading } from "@/components/ui/PageFrame";
+import { PageTitle } from "@/components/shell/TopBar";
 import type { ListedHome, ProvidersPage, RecentRead } from "@/lib/pages/providers";
 import type { RecordView } from "@/lib/pages/record-view";
 import { counted } from "@/lib/pages/words";
@@ -322,7 +322,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
   if (arrived && !arrived.error && arrived.revision !== revision) setRevision(arrived.revision);
   return (
     <>
-      <PageHeading title="System" sub={<HomesChecked key="checked" at={checked} />} />
+      <PageTitle title="System" sub={<HomesChecked key="checked" at={checked} />} />
       {ready ? (
         <ListPage<ProvidersPage>
           view={arrived ?? undefined}

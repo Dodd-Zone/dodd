@@ -77,7 +77,7 @@ For older sessions that pre-date the three-artifact convention (have `summary.md
 
 Reusable knowledge lives in **lessons** (`content/vault/lessons/<id>/README.md`, see `docs/lessons.md` in the core). The `dodd` plugin hooks inject them into sessions automatically. Promotion means a lesson, not a new row in a README or a memory file. The machinery does the mechanical part; this step does the judgment it can't.
 
-**Read the loop's state first** (`<core>` is the core checkout: `DODD_CORE` in the workspace `start.bat`):
+**Read the loop's state first** (`<core>` is the core checkout: the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder):
 
 - `node <core>/ops/scripts/lessons.mjs intake`, then `node <core>/ops/scripts/lessons.mjs queue`: candidates already queued from session logs, reports and new memories.
 - `node <core>/ops/scripts/lessons.mjs escalations`: lessons whose problem came back, and the proposed next rung.
@@ -134,7 +134,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/proposal-suggesti
 **Project knowledge.** If this review changes a lesson or a rule, a project's knowledge or a shared source (`project-context.yaml`) may now say the opposite.
 
 - Search the touched projects (`knowledge_search`) for the changed fact.
-- Draft each correction as a knowledge update (`knowledge_propose_update`; one changed block per proposal, the user applies it in Review).
+- Draft each correction as a knowledge update (`knowledge_propose_update`, one changed block each): with `apply: true` where a check proves the old text wrong, without it where the user should decide (it then waits in Review, as files with rules always do).
 - Leave the wider knowledge audit to `dodd:maintain`.
 
 ### 3. Identify Patterns
@@ -257,15 +257,15 @@ Every proposal that is not a lesson also goes in the `improvement-candidates` bl
 
 ### 7. Apply Accepted Improvements
 
-After presenting the report, ask the user which proposals to act on. A `core` one goes through `dodd:ship` (its proposal issue can be opened from Review); a `pack` or `workspace` one is changed there. For each accepted proposal:
+After presenting the report, ask the user which proposals to act on. A `core` one becomes an issue for Dodd, which the user can open from Review (who develops Dodd uses `dodd-maintainer:ship`); a `pack` or `workspace` one is changed there. For each accepted proposal:
 
 | Type | Action |
 |------|--------|
-| **skill** | Create a new skill in the right plugin's `skills/<name>/SKILL.md` (`plugins/dodd/` for generic ones, an org pack's `plugin/` for org-specific ones) |
-| **agent** | Edit the agent's file in its plugin (`plugins/dodd/agents/<name>.md`, or an org pack's `plugin/agents/`) — fix a stale reference, add a missing "When to invoke" scenario, correct the `tools` list, or tighten the `description` trigger phrasing to close a `missed-agent-dispatch` gap. Redraw a scope boundary against another agent if two agents' descriptions now overlap. Only propose a brand-new agent file (rather than editing an existing one, e.g. `dodd:admin` or an org pack's agents) when the recurring work genuinely doesn't fit any existing scope. |
+| **skill** | Create a new skill in the workspace's `.claude/skills/<name>/SKILL.md`, or in the org pack's `plugin/` for org-specific ones. A change to a skill of Dodd itself is a `core` proposal |
+| **agent** | Edit the agent's file (the workspace's `.claude/agents/<name>.md`, or an org pack's `plugin/agents/`; a change to an agent of Dodd itself, such as `dodd:admin`, is a `core` proposal) — fix a stale reference, add a missing "When to invoke" scenario, correct the `tools` list, or tighten the `description` trigger phrasing to close a `missed-agent-dispatch` gap. Redraw a scope boundary against another agent if two agents' descriptions now overlap. Only propose a brand-new agent file (rather than editing an existing one) when the recurring work genuinely doesn't fit any existing scope. |
 | **template** | Create or update template in the appropriate directory |
 | **claude-md** | Edit `CLAUDE.md` with the proposed changes |
-| **automation** | Add a job definition in `<module>/jobs/<job>/` (prompt.md + config.yaml) — see CLAUDE.md "Scheduled Jobs" |
+| **automation** | Add a job definition in `<module>/jobs/<job>/` (prompt.md + config.yaml) of a module of the user's own or of the org pack, never in the core — see CLAUDE.md "Scheduled Jobs" |
 | **workflow** | Update relevant conventions, templates, or CLAUDE.md sections |
 | **promotion** | Accept, merge or escalate through the lesson queue: `lessons.mjs accept <cid>` (with `--id`, `--summary` or `--prompt` edits, `--draft-file`, or `--use-suggestion`), `lessons.mjs merge <cid> <id>`, `lessons.mjs escalate <id> <4\|5>`, or the dashboard: Review to accept or merge, the open lesson on the Lessons page to make it stronger. Run `lessons.mjs validate` after. A code bug in a service still gets a `KI-NNN` row in `known-issues/README.md` as its record, *plus* a topic lesson if sessions need to know it. |
 | **close** | A proposal the user agrees is built: `proposals.mjs done <cid> --ref <pr\|commit\|release> --note <how>`. Do the same for every queued idea this review's changes complete, so the queue shows only open work. |
@@ -305,7 +305,7 @@ Present the results:
 | Output | Location |
 |--------|----------|
 | Improvement report | `content/ops-runs/dodd-improve/YYYY-MM/YYYY-MM-DD-dodd-improve.md` |
-| Applied changes | Various (plugin skills and agents, CLAUDE.md and its imported parts, <module>/jobs/, content/vault/learnings/) |
+| Applied changes | Various (skills, agents and jobs of the workspace or an org pack, CLAUDE.md, content/vault/learnings/) |
 | Conversation output | Summary of proposals and actions taken |
 
 ## Acceptance Criteria

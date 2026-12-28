@@ -29,7 +29,7 @@ test("a write that gets no further is an error, and so is one that fails", () =>
 
 // Without a length the loop would be skipped and a good file replaced by an empty one.
 test("what is neither text nor bytes is refused, and the old file stays", async () => {
-  const { writeFileAtomic } = await import("./fs-atomic.ts");
+  const { writeFileAtomic } = await import("./fs-atomic.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-write-whole-"));
   try {
     const file = path.join(dir, "store.json");
@@ -50,7 +50,7 @@ test("a disk that fills up keeps the old file and leaves nothing beside it", { s
   try {
     const file = path.join(dir, "store.json"), old = "o".repeat(100);
     fs.writeFileSync(file, old);
-    const atomic = JSON.stringify(new URL("./fs-atomic.ts", import.meta.url).href);
+    const atomic = JSON.stringify(new URL("./fs-atomic.mjs", import.meta.url).href);
     for (const data of ['"n".repeat(300_000)', "new Uint8Array(300_000)"]) {
       const script = `const { writeFileAtomic } = await import(${atomic});
         try { writeFileAtomic(process.argv[1], ${data}); console.log("saved"); } catch (e) { console.log(e.code); }`;

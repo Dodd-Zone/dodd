@@ -8,13 +8,7 @@ import {
   TIME_FORMATS, WorkingNow, type CountBadgeProps, type TimeFormat, type TimeInput,
 } from './index.ts';
 import { textInMarkup as text } from './markup-text.ts';
-
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
+import { test } from './test-runner.ts';
 
 test('examples: every plain form is byte for byte the React output, and no name is used twice', () => {
   const plain = new Set(['Status', 'Key', 'Tag', 'Time']);
@@ -219,5 +213,3 @@ test('Time: <time datetime>, and the exact time in the name of a control', () =>
 test('elapsed: whole minutes and hours, nothing for less or for a start in the future', () => {
   assert.deepEqual(['2026-12-22T10:04:01Z', '2026-12-22T10:04:00Z', '2026-12-22T09:05:01Z', '2026-12-22T09:05:00Z', '2026-12-22T11:00:00Z', null].map((v) => elapsed(v, NOW)), [undefined, '1 min', '59 min', '1h', undefined, undefined]);
 });
-
-console.log(`${passed} tests passed`);

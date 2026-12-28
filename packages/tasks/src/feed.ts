@@ -172,6 +172,8 @@ function placed(e: ActivityEvent): Pick<FeedDraft, "type" | "href" | "about"> | 
     case "roadmap": return { type: "roadmap", href: e.href ?? null, about: { kind: "roadmap", ref: ref.split("#")[0]! } };
     // A question that still waits isn't in the history yet.
     case "decision": return { type: "review", href: e.kind === "decision.asked" ? "/review" : history(`question:${ref}`), about: { kind: "question", ref } };
+    // Its page holds a round while it waits and afterwards. Not the history: a note or one question taken back decides nothing yet.
+    case "round": return { type: "review", href: `/review/round/${enc(ref)}`, about: { kind: "question", ref } };
     case "review": {
       const update = /^update:(.+)\/[^/]+$/.exec(ref);
       return { type: "review", href: history(ref), ...(update ? { about: { kind: "project" as const, ref: update[1]! } } : {}) };
@@ -238,7 +240,7 @@ export function feedLogRows(text: string): FeedDraft[] {
       started = { untitled: true, where: / started \([\w-]+\) in (.+)/.exec(last)?.[1] };
     }
     // Before they are cut to one line: a heading or a list is one only at the start of its line.
-    const words = e.kind.startsWith("decision.") ? plainWords : e.kind === "task.comment" ? (text: string) => commentOf(text, e.plain === true) : String;
+    const words = /^(?:decision|round)\./.test(e.kind) ? plainWords : e.kind === "task.comment" ? (text: string) => commentOf(text, e.plain === true) : String;
     const row: FeedDraft = { id, at: e.at, title: line(e.kind === "task.comment" ? e.title : words(e.title)), detail: e.detail ? line(words(String(e.detail))) : null, who, whoLabel, ...place, ...started, ...(repeats ? { repeats } : {}), ...saidBy(e), ref: e.ref || null, change: changeOf(e) };
     out.push(row);
     if (key) burst = { row, key, from: Date.parse(e.at) };

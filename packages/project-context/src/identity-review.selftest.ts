@@ -170,7 +170,7 @@ try {
   check("invalid manifests block only affected or ambiguous task writes and remain visible in diagnostics", () => {
     const file = "content/projects/sample-doc/project.yaml";
     const manifest = { version: 1, key: "DOC", name: "Workbook", aliases: ["old-workbook"] };
-    const invalid = /Project manifest content\/projects\/sample-doc\/project\.yaml is invalid\./;
+    const invalid = /Project manifest content\/projects\/sample-doc\/project\.yaml is invalid(?: \(line \d+\))?\./;
     put(file, manifest);
     const tasks = openTaskStore({ contentDir, stateDir: path.join(root, ".dodd") });
     const workbook = tasks.create({ title: "Workbook task", project: "DOC" });

@@ -69,7 +69,7 @@ Scan the conversation and gather:
 
 ### 3. Write the Handoff Document
 
-Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission, its parent session's, or `content/missions/general/sessions/`), from any working folder. Otherwise save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-fix`, or `content/missions/general`):
+Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission, its parent session's, or `content/missions/general/sessions/`), from any working folder. When the tool is missing or doesn't answer, save the text to a file outside `content/` and run `dodd log write --kind handoff --file <file> [--task <id or key>] --ws <workspace>` (without `dodd` on the PATH: `node <core>/ops/scripts/dodd.mjs log write …`): the same rules, without the dashboard; a refusal says what to do. Only when that can't run either, save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-fix`, or `content/missions/general`):
 
 ```markdown
 ---
@@ -77,8 +77,12 @@ aliases:
   - YYYY-MM-DD-<slug>-handoff
 type: session
 session_id: <this Claude session's id>   # from CLAUDE_CODE_SESSION_ID; see below
+harness: claude-code | codex | antigravity   # the program this session runs in
 date: YYYY-MM-DD
-status: in-progress | blocked | paused
+status: partial | blocked
+next:                   # the brief shows it to the next session
+  date: YYYY-MM-DD
+  action: <the first thing to do, one line of at most 280 characters, paths from the workspace>
 tags:
   - <flat tags: service or project keys, topics (kafka, email, ci, auth, dodd, skills), tools (github, slack, grafana, snowflake)>
 ---
@@ -89,6 +93,7 @@ tags:
 **Status:** <in-progress | blocked | paused>
 **Priority:** <P0 | P1 | P2>
 **Next session should start by:** <one concrete sentence — the first thing to do>
+**When that is done:** set `status: complete` at the top of this file, so the brief stops offering it
 
 ## Mission
 
@@ -153,6 +158,7 @@ Ordered by priority — this is the next session's task list:
 
 **Frontmatter rules:**
 - `aliases` must use the pattern `YYYY-MM-DD-<slug>-handoff` to avoid collision with summary.md in the same session folder
+- `next.action` is the first item of Remaining Work. Put text with a `:` or `#` in double quotes
 - `tags` should be flat (no nesting). Use service names, topics, and tool names relevant to the work.
 - Add wiki-links in the Related section to any missions this handoff relates to
 

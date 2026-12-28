@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dashboardEnvironment, nextDashboardArgs, parseLaunchPort } from './lib/launch-port.mjs';
 import { listenerPids, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
@@ -15,9 +15,6 @@ import { freePort } from './lib/free-port.mjs';
 import { stagingLaunchers } from './lib/staging.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
-const testArgs = process.argv.slice(2);
-const option = name => testArgs.includes(name) ? testArgs[testArgs.indexOf(name) + 1] : null;
-const baseline = option('--baseline'), selected = option('--case');
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dodd-stock-port-')));
 const core = path.join(tmp, 'fixture core'), entry = path.join(core, 'ops/scripts/dodd.mjs');
 const children = [], owners = [];
@@ -117,9 +114,6 @@ try {
   check('non-default output is isolated, explicit output preserved', dashboardEnvironment({}, 12345).DODD_DIST_DIR === '.next-port-12345' && dashboardEnvironment({ DODD_DIST_DIR: '.next-custom' }, 12345).DODD_DIST_DIR === '.next-custom');
 
   for (const dir of ['ops/scripts', 'packages/core-lib/src', 'templates/workspace']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
-  if (baseline) for (const file of ['ops/scripts/update.mjs', 'ops/scripts/adapter-action.mjs']) {
-    write(path.join(core, file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd: CORE, encoding: 'utf8' }));
-  }
   for (const file of ['start.bat', 'start.sh', 'open.bat', 'open.sh', 'stop-running.mjs', 'stop-running.ps1']) {
     const dest = path.join(core, 'apps/control-plane', file); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(path.join(CORE, 'apps/control-plane', file), dest);
     if (file.endsWith('.sh')) fs.chmodSync(dest, 0o755);
@@ -132,13 +126,16 @@ try {
     export const capturePnpm=()=>({status:0,output:'9.15.0'});
     export function runPnpm(args,{cwd,env}) { if(args[0]==='install') return 0; if(args[0]!=='exec'||args[1]!=='next') throw new Error('unexpected direct Next command'); return spawnSync(process.execPath,[path.join(cwd,'node_modules/next/dist/bin/next'),...args.slice(2)],{env,cwd,stdio:'inherit'}).status??1; }`);
   const sup = path.join(core, 'ops/scripts/lib/supervised-start.mjs'); fs.copyFileSync(sup, sup.replace('.mjs', '-actual.mjs'));
-  write(sup, `export * from './supervised-start-actual.mjs'; import {startSupervised as actual,productionRoles} from './supervised-start-actual.mjs';
-    export function startSupervised(options) { return actual({...options, roles:productionRoles({...options,workspace:options.dashboardEnv.DODD_HOME,services:[]}),supervisorOptions:{stopGraceMs:1000}}); }`);
+  write(sup, `export * from './supervised-start-actual.mjs'; import {startSupervised as actual,mcpServiceFor,productionRoles} from './supervised-start-actual.mjs';
+    export function startSupervised(options) { return actual({...options, roles:productionRoles({...options,workspace:options.dashboardEnv.DODD_HOME,services:[],mcp:mcpServiceFor({...options,env:options.dashboardEnv,workspace:options.dashboardEnv.DODD_HOME,echo:null})}),supervisorOptions:{stopGraceMs:1000}}); }`);
   write(path.join(core, 'apps/control-plane/node_modules/next/package.json'), '{"type":"module"}');
   write(path.join(core, 'apps/control-plane/node_modules/next/dist/bin/next'), `import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
+    import {collectHealth} from ${JSON.stringify(pathToFileURL(path.join(CORE, 'packages/core-lib/src/service-health.mjs')).href)};
     const args=process.argv.slice(2),port=Number(args[args.indexOf('-p')+1]); if(!port||port!==Number(process.env.PORT)||[38472,38473,38474,38475].includes(port)) throw new Error('unsafe or mismatched port');
     fs.mkdirSync(path.join(process.env.DODD_HOME,'.dodd'),{recursive:true}); fs.writeFileSync(path.join(process.env.DODD_HOME,'.dodd/fixture-next.json'),JSON.stringify({pid:process.pid,args,port,envPort:process.env.PORT,dist:process.env.DODD_DIST_DIR}));
-    const server=http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({schema:'dodd.health/1',roles:{web:{pid:process.pid}}}));}); server.listen(port,'127.0.0.1'); process.on('SIGTERM',()=>server.close(()=>process.exit(0)));`);
+    const server=http.createServer(async (req,res)=>{res.setHeader('content-type','application/json');
+      const full=req.url==='/api/health'?await collectHealth({workspace:process.env.DODD_HOME,dashboardDir:process.env.DODD_HOME,version:'0.50.1',embedded:null,mcpPort:Number(process.env.DODD_MCP_PORT),mcpEnabled:process.env.DODD_MCP_HTTP!=='0'}):null;
+      res.end(JSON.stringify(full??{schema:'dodd.health/1',roles:{web:{pid:process.pid}},path:path.join(process.env.DODD_HOME,'dodd.config.yaml')}));}); server.listen(port,'127.0.0.1'); process.on('SIGTERM',()=>server.close(()=>process.exit(0)));`);
   // Keep real broker argv/port selection, but execute hidden and record browser
   // requests instead of opening a desktop window or a real browser.
   write(preload, `import fs from 'node:fs'; import path from 'node:path'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
@@ -157,17 +154,11 @@ try {
     const invalid = await result(cli(a, ['start', ...args, '--plan', '--json'], {}, false));
     check('invalid or duplicate CLI port refuses before startup', invalid.status === 2 && !fs.existsSync(trace(a)), invalid.output);
   }
-  if (selected !== 'staging') {
+  {
   const first = cli(a, ['--port', String(pa), 'start']); await ready(a, pa, first);
   check('supervisor and actual Next argv agree on selected port', await until(() => readJson(status(a))?.roles?.web?.state === 'ready') && readJson(status(a)).roles.web.port === pa && readJson(trace(a)).port === pa,
     JSON.stringify({ web: readJson(status(a))?.roles?.web, next: readJson(trace(a)) }));
-  if (selected === 'wrong-port') {
-    const before = fs.readFileSync(receipt(a), 'utf8');
-    const r = await result(cli(a, ['update', '--port', String(pb), '--expected-plan', 'fixture-plan', '--stop-mcp']));
-    check('wrong-port update refuses before upgrade with only the selected workspace running', r.status !== 0 &&
-      !fs.existsSync(path.join(a, '.dodd/fixture-upgraded')) && await listening(pa) && !await listening(pb) &&
-      fs.readFileSync(receipt(a), 'utf8') === before, r.output);
-  } else {
+  {
   const second = shim(b, process.platform === 'win32' ? 'start.bat' : 'start.sh', ['--port', String(pb)], { DODD_SUPERVISOR: '0', DODD_DIST_DIR: '.next-explicit-fixture' }); await ready(b, pb, second);
   check('two workspaces and ports coexist through supervisor and direct fallback', await listening(pa) && await listening(pb) && readJson(trace(a)).dist !== readJson(trace(b)).dist);
   const before = readJson(receipt(a)), otherPort = await freePort();
@@ -248,7 +239,7 @@ try {
   }
   }
 
-  if (selected !== 'wrong-port') {
+  {
   // Use the generated shim and real marker dispatch, replacing only the final
   // staging backend with a disposable owned listener (no shared staging copy).
   const stage = workspace('staging fixture'), stagePort = await freePort();
@@ -270,13 +261,42 @@ try {
     dispatched[dispatched.indexOf('--ws') + 1] === b && dispatched[dispatched.indexOf('--port') + 1] === String(stagePort), r.output);
   r = await stop(stage, stagePort); check('disposable staging backend stops through owned fallback', r.status === 0 && !await listening(stagePort), r.output);
   }
+
+  {
+  // A port that the MCP server cannot use: the dashboard starts, and the start, the log and the status say why the server does not run.
+  write(path.join(core, 'services/mcp/bin/dodd-mcp.mjs'), `import http from 'node:http'; const arg=(n)=>process.argv[process.argv.indexOf(n)+1];
+    http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,service:'dodd-mcp',pid:process.pid,workspace:arg('--ws')}));}).listen(Number(arg('--port')),'127.0.0.1');`);
+  const ws = workspace('mcp port'), port = await freePort(), used = await freePort(), other = await freePort(), good = await freePort();
+  const holder = net.createServer((s) => s.destroy()).listen(used, '127.0.0.1');
+  const web = net.createServer((s) => { s.on('error', () => {}); s.resume(); s.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); }).listen(other, '127.0.0.1');
+  const at = ['--port', String(port)], said = /The MCP server does not run/;
+  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }], [String(good), null]]) {
+    const right = (text) => (why ? why.test(text) && text.match(new RegExp(said, 'g')).length === 1 : !said.test(text));
+    let r = await result(cli(ws, ['start', '--background', ...at], { DODD_MCP_PORT: value, ...more }, false));
+    const record = readJson(receipt(ws)); if (record) owners.push({ ws, port, row: record.owner, background: true }); // before the check: a failed one leaves nothing running
+    check(`DODD_MCP_PORT=${why ? value : 'a free port'}: the dashboard starts and the start ${why ? 'says why the MCP server does not run' : 'says nothing about MCP'}`, r.status === 0 && await listening(port) && right(r.output), r.output);
+    const status = async (...a) => result(cli(ws, ['status', ...a, ...at], {}, false)); // a shell without DODD_MCP_PORT
+    const settled = (s) => (why ? s.note : s.components.find((c) => c.name === 'mcp').state === 'ready');
+    let json = null;
+    for (let i = 0; i < 20 && !(json && settled(json)); i++) json = JSON.parse((await status('--json')).output);
+    const mcp = json.components.find((c) => c.name === 'mcp');
+    check('... dodd status --json has it as its note, with the codes as they were', json.running && (why ? right(json.note) && !json.healthy && ['down no-answer', 'down http-error', 'refused port-in-use'].includes(`${mcp.state} ${mcp.detail}`) : json.note === null && mcp.state === 'ready'), JSON.stringify(json));
+    r = await status(); check('... dodd status says it too', r.status === 0 && right(r.output), r.output);
+    r = await result(cli(ws, ['logs', '--lines', '200'], {}, false)); check('... and so does dodd logs', r.status === 0 && right(r.output.slice(r.output.lastIndexOf('background start: port'))), r.output);
+    r = await result(cli(ws, ['stop', ...at], {}, false)); check('... and it stops', r.status === 0 && !await listening(port), r.output);
+  }
+  await new Promise((r) => holder.close(r));
+  await new Promise((r) => web.close(r));
+  }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {
   if (owners.length) {
     const snap = processSnapshot();
     for (const owner of owners) {
       if (!sameProcess(owner.row, snap.get(owner.row.pid))) continue;
-      await stop(owner.ws, owner.port);
+      // A background start is stopped with its runner, which would start the dashboard again.
+      if (owner.background) await result(cli(owner.ws, ['stop', '--port', String(owner.port)], {}, false));
+      else await stop(owner.ws, owner.port);
     }
   }
   for (const child of children) {
@@ -285,5 +305,6 @@ try {
     else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } }
     await until(() => !alive(child), 5000);
   }
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // A folder that is still in use must not hide which check failed.
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (error) { console.error(`left behind: ${tmp} (${error.code})`); }
 }

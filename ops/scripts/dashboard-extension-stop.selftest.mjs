@@ -10,15 +10,9 @@ import { fileURLToPath } from "node:url";
 import { yamlLib } from "./lib/migrations.mjs";
 import { stopDashboardExtensions } from "./lib/dashboard-extension-stop.mjs";
 import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+import { check, pass, total } from "../../packages/core-lib/src/selftest-check.mjs";
 
 const YAML = yamlLib(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."));
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  else console.log(`FAIL ${name}${detail ? ` -- ${detail}` : ""}`);
-}
 
 const fx = installContractPack("dodd ext stop ");
 try {

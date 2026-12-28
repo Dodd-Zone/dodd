@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { ActionError, bindActionGrant, type ActionActor } from "@dodd/core-lib/actions";
 import { moduleRootsOf } from "@dodd/core-lib/pack-commands";
 import { stringifyPacksLock } from "@dodd/core-lib/pack-host";
-import { taskActionContext, taskGetAction } from "./actions.ts";
+import { taskActionContext, taskGetAction, taskUpdateAction } from "./actions.ts";
 import { bindInstalledTaskGet, installedTaskSubject, type InstalledTaskGrant } from "./installed-actions.ts";
-import { openTaskStore } from "./store.ts";
+import { openTaskStore, revisionOf } from "./store.ts";
 
 const workspace = mkdtempSync(join(tmpdir(), "dodd shared actions "));
 const contentDir = join(workspace, "content");
@@ -198,6 +198,14 @@ try {
   assert.equal(pack.available(), true);
   assert.deepEqual(pack.invoke(request).receipt, receipt);
   assert.throws(() => pack.invoke({ ...request, if_updated: stale }), code("stale"));
+  // The version with the mark, as the MCP tools give it, is good for a granted read and update, and the answer has the same form.
+  const other = store.create({ title: "Changed by a view", project: "ORBIT" }, "One");
+  const update = bindActionGrant(taskUpdateAction, context, () => grant && { ...grant, actions: ["task.update"] });
+  assert.equal(pack.invoke({ id: other.id, if_updated: revisionOf(store.get(other.id)!) }).value.id, other.id);
+  const first = update.invoke({ id: other.id, if_updated: revisionOf(store.get(other.id)!), patch: { body: "Two" } });
+  const second = update.invoke({ id: other.id, if_updated: first.receipt.revision, patch: { body: "Three" } });
+  assert.equal(second.receipt.revision, revisionOf(store.get(other.id)!));
+  assert.throws(() => update.invoke({ id: other.id, if_updated: first.receipt.revision, patch: { body: "Late" } }), code("stale"));
   for (const id of [denied.id, unassigned.id, "T-9999"]) {
     assert.throws(() => pack.invoke({ id, actor: { kind: "dashboard" }, workspace: "elsewhere" }), code("out-of-scope"));
   }

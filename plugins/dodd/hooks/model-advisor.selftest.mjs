@@ -10,17 +10,10 @@ import { fileURLToPath } from "node:url";
 import { DECLINE_RE, MAX_SUGGESTIONS, RECHECK_EVERY, adviseForHook, advise, classify, decide, familyOf, fitOf, modelFromCommandText, pickerChoice, readCurrent, recommend, statePath, switchCommands, tierOf } from "./model-advisor.mjs";
 import { defaultCatalog, loadCatalog, mergeCatalog } from "../../../packages/core-lib/src/models.mjs";
 import { globToRegExp, promptPaths, riskContext, taskContext } from "./advisor-context.mjs";
+import { check, pass, total } from "../../../packages/core-lib/src/selftest-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "model-advisor.mjs");
-
-let pass = 0;
-let total = 0;
-function check(name, cond, detail = "") {
-  total++;
-  if (cond) pass++;
-  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${detail})` : ""}`);
-}
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-model-advisor-")));
 const line = (o) => JSON.stringify(o);

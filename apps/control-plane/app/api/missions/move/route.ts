@@ -2,8 +2,9 @@ import path from "path";
 import fs from "fs";
 import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
-import { writeFileAtomic } from "@dodd/core-lib";
+import { FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
 import { HeaderTooLargeError, patchFrontmatter } from "@dodd/core-lib/frontmatter";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
@@ -31,6 +32,8 @@ const STATUS_LINE = /^(status[ \t]*:)[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'#][^
 /** The README with another status and nothing else changed: only the value, else its line or a new one. Each is used only if the file then reads the same but for the status; if none does, the header is written anew as a whole. */
 function withStatus(raw: string, status: string): string {
   const { data, content } = parseFrontmatter(raw);
+  // Words or a list between two lines of --- have no fields: they stay, below a header of their own.
+  if (typeof data !== "object" || Array.isArray(data)) return patchFrontmatter(raw, { status });
   for (const change of [() => raw.replace(STATUS_LINE, (_, name: string, rest: string) => `${name} ${status}${rest}`), () => patchFrontmatter(raw, { status })]) {
     try {
       const changed = change(), is = parseFrontmatter(changed);
@@ -88,7 +91,7 @@ export async function POST(req: Request) {
   // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
   let raw, parsed;
   try {
-    raw = fs.readFileSync(readmePath, "utf8");
+    raw = readToWrite(readmePath, `content/${folder}/README.md`);
     parsed = parseFrontmatter(raw);
   } catch (err) {
     if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });
@@ -105,8 +108,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    writeFileAtomic(readmePath, withStatus(raw, toStatus));
+    replaceFile(readmePath, raw, withStatus(raw, toStatus));
   } catch (err) {
+    if (err instanceof FileChangedError) return NextResponse.json({ error: "its README was changed by another program at this moment. Nothing was changed here; try again." }, { status: 409 });
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
     const todo = err instanceof HeaderTooLargeError ? "Shorten it, then try again." : "Another program may be using the file. Try again in a moment.";
     return NextResponse.json({ error: `its README can't be written: ${why(err)}. ${todo}` }, { status: 500 });

@@ -9,7 +9,7 @@
 //     untrusted-origin   whose URL is a GitHub repository of a trusted owner (TRUSTED_SOURCES), or the one
 //                        repository a source names (a community pack's, pack-trust.mjs communitySource)
 //   3 tag-missing        refs/tags/v<version> exists and peels to a commit C
-//   4 tag-not-on-main    C is reachable from origin's main (the S-15 rule, releases.mjs mainRefs)
+//   4 tag-not-on-main    C is reachable from origin's main (the S-15 rule, releases.mjs releaseTagState)
 //   5 head-not-at-tag    HEAD is C
 //   6 tree-dirty         every file of C is in the folder with C's exact bytes (a CRLF checkout is
 //                        dirty), and nothing else is there, ignored files included, except the root
@@ -123,7 +123,7 @@ const zlist = (out) => String(out).split('\0').filter(Boolean);
 // fsmonitor or untracked-cache settings. `git status` is not used at all: it can run the repository's clean
 // filters. Step 6 compares paths and hashes file bytes with --no-filters instead.
 const READ_ONLY = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false'];
-const MAIN_REFS = ['refs/dodd/release-check/main', 'refs/remotes/origin/main']; // releases.mjs mainRefs, for a checkout with an origin
+const MAIN_REFS = ['refs/dodd/release-check/main', 'refs/remotes/origin/main']; // releases.mjs releaseTagState, for a checkout with an origin
 
 export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exec = defaultExec, planned = null }) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...(planned && { GIT_DIR: planned.gitDir, GIT_WORK_TREE: dir, GIT_INDEX_FILE: planned.indexFile }) };

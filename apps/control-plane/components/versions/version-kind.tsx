@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { createContext, useContext } from "react";
-import { CodeBlock, Disclosure, Icon, InlineAlert, PanelSection, Path, Row, RowList, Status, TextLink, Time } from "@dodd/ui";
+import { Button, CodeBlock, Disclosure, Icon, InlineAlert, PanelSection, Path, Row, RowList, Status, TextLink, Time } from "@dodd/ui";
 import { ListContext } from "@/components/page/record-context";
 import { RecordPage } from "@/components/page/RecordPage";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -15,8 +15,8 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { scheduleWords } from "@/lib/job-schedule";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { VersionRecord } from "@/lib/pages/version";
-import { CORE_ID, jobsText, type VersionRow } from "@/lib/version-rows";
-import { Facts, State } from "./Details";
+import { afterCheck, CORE_ID, jobsText, type VersionRow } from "@/lib/version-rows";
+import { Facts, RowState } from "./Details";
 import { afterSwitch, type SwitchPress } from "./use-pack-switch";
 
 type Shown = RecordView<VersionRecord>;
@@ -25,12 +25,15 @@ type At = { level: 2 | 3 };
 const VERSIONS = { href: "/system?tab=versions", label: "Versions and updates" };
 /** What the switches in the list did since the page was read, by the id of the row. */
 export const PressesContext = createContext<Record<string, SwitchPress>>({});
+/** The release check as the list follows it, so that an open row says what the list says. Null away from the list. */
+export const CheckContext = createContext<(Parameters<typeof afterCheck>[1] & { start: () => unknown }) | null>(null);
 
 /** `asOf`: when the record was read; without one it is the row of the list. */
 function RowStatus({ row, asOf }: { row: VersionRow; asOf?: string }) {
   const listed = useContext(ListContext).asOf;
-  const { state } = afterSwitch(row, asOf ?? listed ?? "", useContext(PressesContext)[row.id]).row;
-  return <State state={state} />;
+  const check = useContext(CheckContext);
+  const switched = afterSwitch(row, asOf ?? listed ?? "", useContext(PressesContext)[row.id]).row;
+  return <RowState row={check ? afterCheck(switched, check) : switched} />;
 }
 const header = (row: VersionRow, asOf?: string) => ({ title: row.name, status: <RowStatus row={row} asOf={asOf} />, facts: [row.installed ? `Version ${row.installed}` : "Version not known"] });
 
@@ -44,6 +47,7 @@ const inCode = (text: string) => text.split(/`([^`]+)`/).map((part, i) => (i % 2
 function Said({ version: { row, kind, why, words, asOf }, away }: { version: Shown; away: boolean }) {
   const press = useContext(PressesContext)[row.id];
   const after = afterSwitch(row, asOf, press);
+  const check = useContext(CheckContext);
   const back = away ? <TextLink as={Link} href={`${VERSIONS.href}&pack=${encodeURIComponent(row.id)}`} kind="filter" label={`Open ${VERSIONS.label}`} /> : undefined;
   if (after.said) return <InlineAlert tone={press?.failed ? "warning" : "info"} text={after.said} />;
   // The switch says something else than what was read: the next reading is on its way.
@@ -51,7 +55,9 @@ function Said({ version: { row, kind, why, words, asOf }, away }: { version: Sho
   if (kind === "off") return <InlineAlert tone="info" text={`This pack is turned off. It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again.${away ? " Its switch is in Versions and updates." : ""}`} action={back} />;
   if (kind === "held") return <InlineAlert tone="warning" text={`This pack is installed, and it does not run. ${why ?? ""}`.trim()} sources={words} action={back} />;
   if (kind === "unread") return <InlineAlert tone="warning" text={`This pack is installed, and what it holds is not loaded. ${why ?? ""}`.trim()} sources={words} action={back} />;
-  return row.reasons.length ? <InlineAlert tone="warning" text={`${row.reasons.join(". ")}.`} /> : null;
+  const seen = check ? afterCheck(row, check) : row;
+  const again = seen.lost && check ? <Button busy={check.running} busyLabel="Checking…" onClick={() => void check.start()}>Check now</Button> : undefined;
+  return seen.reasons.length ? <InlineAlert tone="warning" text={`${seen.reasons.join(". ")}.`} action={again} /> : null;
 }
 
 function Jobs({ version: { packId, jobs, jobsUnread, asOf }, ...at }: { version: Shown } & At) {

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { collectUpgradeNotes, compareVersions, releaseFile, sectionsBetween } from './changelog.mjs';
+import { gitStatusFailure } from './git-status.mjs';
 import { CORE_NAME, CORE_REPO, readManifest } from './release-artifact.mjs';
 import { listReleases } from './release-fetch.mjs';
 import { coreDist } from '../../../packages/core-lib/src/core-dist.mjs';
@@ -30,33 +31,6 @@ const tryGit = (dir, ...a) => {
 export const MAIN_REF = 'refs/dodd/release-check/main';
 
 const hasOrigin = (dir) => (tryGit(dir, 'remote') ?? '').split('\n').includes('origin');
-
-function existingMainRefs(dir) {
-  const out = tryGit(dir, 'for-each-ref', '--format=%(refname)%09%(objecttype)%09%(*objecttype)', MAIN_REF, 'refs/remotes/origin/main', 'refs/heads/main');
-  const set = new Set();
-  if (out) {
-    for (const line of out.split(/\r?\n/)) {
-      if (!line) continue;
-      const [refname, type, peeled] = line.split('\t');
-      if (type === 'commit' || (type === 'tag' && peeled === 'commit')) set.add(refname);
-    }
-  }
-  return set;
-}
-
-/**
- * The refs a release tag may be checked against: the release check's private copy
- * of origin's main, then a dev clone's origin/main, then (only in a repo with no
- * origin at all) its own main. Return only the first existing ref: a stale
- * fallback must not override the authoritative private ref.
- */
-export function mainRefs(dir) {
-  const present = existingMainRefs(dir);
-  if (present.has(MAIN_REF)) return [MAIN_REF];
-  if (present.has('refs/remotes/origin/main')) return ['refs/remotes/origin/main'];
-  if (present.has('refs/heads/main') && !hasOrigin(dir)) return ['refs/heads/main'];
-  return [];
-}
 
 /**
  * The repo's releases: its v<X.Y.Z> tags whose commit is reachable from origin's main
@@ -100,17 +74,15 @@ export function releaseTagState(dir) {
     for (const v of all) rejected.push({ version: v, reason: "origin's main has not been fetched, so the tag cannot be checked: run the release check or git fetch origin main" });
     return { tags, rejected, mainRef: null };
   }
-  const merged = new Set(all.length ? (tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') ?? '').split(/\r?\n/).filter(Boolean) : []);
+  const listed = all.length ? tryGit(dir, 'tag', '--merged', mainRef, '-l', 'v*') : '';
+  // Not listed is not "none is on main".
+  if (out === null || listed === null) return { tags: [], rejected: [], mainRef, unread: true };
+  const merged = new Set(listed.split(/\r?\n/).filter(Boolean));
   for (const v of all) {
     if (merged.has(`v${v}`)) tags.push(v);
     else rejected.push({ version: v, reason: `v${v} is not on origin/main (a release tag must point at a commit on main)` });
   }
   return { tags, rejected, mainRef };
-}
-
-/** Release versions from the repo's v* tags that are on main, oldest first. */
-export function releaseTags(dir) {
-  return releaseTagState(dir).tags;
 }
 
 /** Fetch the release tags and origin's main (the tags' reference) from origin: refs only, safe while the checkout is in use. */
@@ -148,7 +120,7 @@ export const releaseBranchRef = (branch) => `refs/dodd/release-check/${branch}`;
  * separate fetch from the tags, so a repo without the branch keeps its tag check.
  */
 export function fetchReleaseBranch(dir) {
-  if (!(tryGit(dir, 'remote') ?? '').split('\n').includes('origin')) return { ok: false, error: 'no origin remote' };
+  if (!hasOrigin(dir)) return { ok: false, error: 'no origin remote' };
   const fetchBranch = (branch) => {
     try {
       git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${releaseBranchRef(branch)}`);
@@ -218,15 +190,18 @@ export function repoState(dir, { name } = {}) {
   } catch {
     /* no package.json */
   }
-  const { tags, rejected } = releaseTagState(dir);
+  const { tags, rejected, unread } = releaseTagState(dir);
   const latest = tags[tags.length - 1] ?? null;
-  const dirty = (tryGit(dir, 'status', '--porcelain') ?? '').split('\n').filter(Boolean);
+  const status = tryGit(dir, 'status', '--porcelain');
+  const dirty = (status ?? '').split('\n').filter(Boolean);
   return {
     name: name ?? path.basename(dir),
     dir,
     current,
     latest,
     tags,
+    /** The tags could not be listed, so `latest` and `newer` say nothing. */
+    tagsUnread: Boolean(unread),
     /** v* tags that are not on main, with why: never offered as releases (S-15). */
     rejected,
     /** Releases newer than this checkout. */
@@ -236,7 +211,7 @@ export function repoState(dir, { name } = {}) {
     /** The release tag HEAD is exactly at, or null. */
     atTag: (tryGit(dir, 'describe', '--tags', '--exact-match', 'HEAD') ?? '').replace(/^v/, '') || null,
     dirty,
-    hasOrigin: (tryGit(dir, 'remote') ?? '').split('\n').includes('origin'),
+    hasOrigin: hasOrigin(dir),
   };
 }
 
@@ -305,16 +280,28 @@ export function upgradeNotesBetween(dir, from, to, { name, sections } = {}) {
   return collectUpgradeNotes(between, { label: (v) => `${name ?? path.basename(dir)} ${v}`, readFile: (v) => tryGit(dir, 'show', `v${to}:${releaseFile(v)}`) });
 }
 
+/** Why the parsed settings can't name the packs, or null. An empty file (null) names none. */
+export function settingsProblem(cfg) {
+  if (cfg != null && (typeof cfg !== 'object' || Array.isArray(cfg))) return 'it holds no settings (saved as UTF-16, or a word or a list alone)';
+  const roots = cfg?.moduleRoots ?? [];
+  if (!Array.isArray(roots)) return 'moduleRoots is not a list';
+  return roots.every((r) => typeof r === 'string') ? null : 'moduleRoots has an entry that is not a path';
+}
+
 /** The workspace's packs: each moduleRoots folder's git checkout that has a
- *  package.json (its version) and release tags or an origin. `yaml` parses the config. */
+ *  package.json (its version) and release tags or an origin. `yaml` parses the config; a config that is
+ *  there and can't be read is an error, never "no packs". */
 export function packRepos(ws, yaml) {
   const cfg = path.join(ws, 'dodd.config.yaml');
   if (!yaml || !fs.existsSync(cfg)) return [];
   let roots = [];
   try {
-    roots = yaml.parse(fs.readFileSync(cfg, 'utf8'))?.moduleRoots ?? [];
-  } catch {
-    return [];
+    const parsed = yaml.parse(fs.readFileSync(cfg, 'utf8'));
+    const problem = settingsProblem(parsed);
+    if (problem) throw new Error(problem);
+    roots = parsed?.moduleRoots ?? [];
+  } catch (e) {
+    throw new Error(`${cfg} can't be read, so its packs aren't known: ${e.message.split('\n')[0]}`);
   }
   const seen = new Map();
   for (const r of roots) {
@@ -331,6 +318,8 @@ export function packRepos(ws, yaml) {
 /** Why a checkout cannot fast-forward to v<target>, or [] when it can. */
 export function upgradeProblems(state, target) {
   const problems = [];
+  const unknown = gitStatusFailure(state.dir);
+  if (unknown) problems.push(`whether ${state.dir} has uncommitted changes is not known: git status failed (${unknown}). Run git status there, repair what it says, then try again`);
   if (state.dirty.length) problems.push(`uncommitted changes in ${state.dir}:\n${state.dirty.join('\n')}`);
   if (state.branch !== 'main') problems.push(`${state.dir} is on ${state.branch ?? 'a detached HEAD'}, not main`);
   if (tryGit(state.dir, 'merge-base', '--is-ancestor', 'HEAD', `v${target}`) === null) {

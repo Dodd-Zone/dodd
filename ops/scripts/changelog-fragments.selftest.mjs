@@ -10,16 +10,8 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isFragmentPath, mergeSteps, parseFragment } from './lib/changelog-fragments.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
-  }
-};
 const frag = (type, summary, body = '') => `---\ntype: ${type}\nsummary: ${summary}\n---\n${body}`;
 const F = 'changelog/unreleased/2026-12-09-f.md';
 

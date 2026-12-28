@@ -11,9 +11,10 @@
 //     tools: { <name>: n }, skills: { <name>: n }, agents: { <type>: n },
 //     errors: [{ tool, sig, n }], denied: [{ tool, sig, n }], retries: [{ tool, n }],
 //     compactions: [{ trigger, preTokens }], lessons: [<lesson id fired>] }
-// `sig` is a normalized, secret-redacted first line of the error (at most 140
-// characters: digits, hex ids and paths collapsed) so the same failure in two
-// sessions has the same signature.
+// `sig` is the line that says why it failed, else the first one (failure-line.mjs), with
+// secrets redacted and digits, hex ids and paths collapsed (at most 140 characters), so the
+// same failure in two sessions has the same signature. Records from before 2026-12-28 hold
+// first lines only; they stay as they are and are counted under their old names.
 //
 // Plain ESM, no heavy imports (the hooks load it). Fails open: every public function
 // catches and returns null / [] rather than throw into a hook.
@@ -22,7 +23,9 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { stateDirOf } from "./names.mjs";
+import { failureLine, isNoFailure, readNotFailures } from "./failure-line.mjs";
 import { redactSecrets } from "./secrets.mjs";
+import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const FACTS_VERSION = 1;
 /** Read at most this much transcript per extraction (the tail of a larger gap is kept). */
@@ -30,23 +33,88 @@ export const FACTS_READ_MAX = 8 * 1024 * 1024;
 const SIG_MAX = 140;
 const LIST_MAX = 20;
 
-/** A failure's signature: first non-empty line, redacted, with variable parts collapsed. */
-export function signature(text) {
-  const lines = String(text ?? "")
-    .replace(/<\/?tool_use_error>/g, "")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+/** Of a longer line only the start is redacted and collapsed: a hook has no time for a megabyte. */
+const LINE_MAX = 4000;
+/** So much of the text before an error line is redacted with it: "password:" can stand on the line above its value. */
+const BEFORE_MAX = 1000;
+
+/** The opening tag of a secret's value: <password>, <ns:password type="x">. The second one is not masked by redactSecrets. */
+const SECRET_TAG_NAME = String.raw`(?:token|secret|passw|passphrase|passcode|pwd|credential|(?:api|access|private)[_-]?key)[\w.-]{0,40}`;
+const SECRET_TAG = new RegExp(String.raw`<[\w:.-]{0,40}${SECRET_TAG_NAME}(?:\s[^<>]{0,200})?>`, "i");
+const TAG_VALUE = new RegExp(String.raw`(<(?:[\w.-]{1,40}:[\w.-]{0,40}${SECRET_TAG_NAME}(?:\s[^<>]{0,200})?|[\w.-]{0,40}${SECRET_TAG_NAME}\s[^<>=]{0,60}=[^<>]{0,200})>)\s{0,20}(?:<!\[CDATA\[[^\]\n]{0,1000}|[^<\s][^<\n]{0,1000})`, "gi");
+const mask = (text) => redactSecrets(text.includes("<") ? text.replace(TAG_VALUE, "$1[redacted]") : text);
+
+/** The start of a long line. It ends at a blank, so that no half of a secret, which nothing recognizes, is left at the cut. */
+function lineHead(line) {
+  if (line.length <= LINE_MAX) return line;
+  const cut = line.slice(0, LINE_MAX);
+  const blank = cut.search(/\s\S*$/);
+  const word = blank > 0 ? blank : cut.search(/[^\w-][\w-]*$/);
+  const head = word > 0 ? cut.slice(0, word) : cut;
+  // A value between tags is masked only with its closing tag: without that one, the value goes too.
+  const open = head.lastIndexOf("</") + 1;
+  const tag = SECRET_TAG.exec(head.slice(open));
+  return tag ? head.slice(0, open + tag.index + tag[0].length) : head;
+}
+
+const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
+
+const collapse = (line) => line
+  .replace(/(?:[A-Za-z]:)?[\\/][^\s"'`]+/g, "<path>")
+  .replace(/\b[0-9a-f]{7,}\b/gi, "<id>")
+  .replace(/\d+/g, "N")
+  .replace(/\s+/g, " ")
+  .slice(0, SIG_MAX);
+
+/** The first line, and the second one behind a heading. */
+function firstLine(text) {
+  const lines = [];
+  for (const m of text.matchAll(/\S[^\n]*/g)) if (lines.push(lineHead(m[0]).trim()) === 2) break;
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
   // the line after such a heading says what failed.
   const heading = /^exit code \d+$/i.test(lines[0] ?? "") || /:$/.test(lines[0] ?? "");
-  const first = heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? "";
-  return redactSecrets(first)
-    .replace(/(?:[A-Za-z]:)?[\\/][^\s"'`]+/g, "<path>")
-    .replace(/\b[0-9a-f]{7,}\b/gi, "<id>")
-    .replace(/\d+/g, "N")
-    .replace(/\s+/g, " ")
-    .slice(0, SIG_MAX);
+  return collapse(mask(heading && lines[1] ? `${lines[0].replace(/:$/, "")}: ${lines[1]}` : lines[0] ?? ""));
+}
+
+/** The line at { start, end }, behind the exit code when the text begins with one. */
+function errorLine(text, { start, end }) {
+  const from = Math.max(0, start - BEFORE_MAX);
+  const masked = mask(`${text.slice(from, start)}${lineHead(text.slice(start, end))}`);
+  const line = masked.slice(Math.max(masked.lastIndexOf("\n"), masked.lastIndexOf("\r")) + 1);
+  const heading = /^\s*(exit code \d+|script error:)[ \t]*\r?\n/i.exec(text.slice(0, 200));
+  const plain = line.replace(UUID, "<id>").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").replace(/^(?:\s|\|(?=\s))+/, "").trimEnd();
+  return collapse(heading && heading[0].length <= start ? `${heading[1].replace(/:$/, "")}: ${plain}` : plain);
+}
+
+const TOOL_ERROR = /<\/?tool_use_error>/g;
+// A refusal of a tool itself says why in its first line; below it can stand the text of a file.
+const isToolRefusal = (text) => /^\s*<tool_use_error>/.test(text.slice(0, 200));
+
+/** The error line of a failure's text, or null: failureLine(), but none for a tool's refusal. */
+const reasonIn = (text) => isToolRefusal(text) ? null : failureLine(text);
+// The name ends its line, or a sign that a value follows does: "password:", "Password?", "token >", "secret: {", "password: >- # old".
+const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)?s?\b|pwd|\b(?:pin|otp|auth|bearer)\b|(?:api|access|private|signing|encryption)[ _-]?key|authorization|cookie|credential|recovery phrase)(?:[^\n]{0,120}[:=?>|→\\[{(]|[^\n]{0,120}[:=][ \t]{0,5}[|>][+-]?[ \t]{1,5}#[^\n]{0,80}|["'`*]{0,3})[\s"'`*]{0,5}$/i;
+// The title of a failed test in vitest and jest, and "all 12 checks pass": they end in such a word and ask for nothing. A title
+// counts only as a sentence of three words or more: "● login › Password" and "› Enter your password" can be a prompt.
+const ASKS_NOTHING = /^\s*(?:(?:FAIL\s{1,4}\S{1,200}\.[cm]?[jt]sx? > (?:[^\n]{1,200} > )?|● [^\n]{1,200} › )(?!(?:please|enter|type|paste|give|set|choose|repeat|confirm|your|the|new|old|current)\b)\w[\w'-]*(?: [\w'"`()-]+){2,}|(?:all )?\d{1,9}(?: tests?| checks?)? pass|(?:all )?(?:the )?(?:tests|checks) pass)$/i;
+/** What can stand between "password:" and its value: a remark in brackets, a line under a heading, an opening bracket. */
+const BETWEEN = /(?:^|[\r\n])[ \t]*(?:\([^()\r\n]{0,60}\)|[-=_*~]{3,80}|[{[(])$/;
+/** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
+function belowSecretName(text, start) {
+  let before = text.slice(Math.max(0, start - BEFORE_MAX), start).normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
+  for (let i = 0; i < 2; i++) before = before.replace(BETWEEN, "").trimEnd();
+  const above = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
+  return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
+}
+const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+
+/**
+ * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with
+ * variable parts collapsed.
+ */
+export function signature(text) {
+  const all = String(text ?? "");
+  return nameOf(all, reasonIn(all));
 }
 
 const DENIED_RE = /permission (?:for this action |to use \S+ )?(?:was|has been) denied|doesn't want to proceed|user (?:rejected|denied)|denied by the claude code|permission check failed|denied by (?:a |the )?(?:pre-tool |PreToolUse )?hook/i;
@@ -77,9 +145,10 @@ function pushSig(list, tool, sig) {
  *     (attributed to the tool call before it);
  *   - Codex rollouts: `response_item` payloads (function_call, custom_tool_call and their
  *     outputs; a failure is "Script failed" or a non-zero exit code) and `compacted` records.
- * Other shapes give no facts rather than wrong ones.
+ * Other shapes give no facts rather than wrong ones. `notFailures`: answers that are no
+ * failure (`lessons.notFailures` in dodd.config.yaml).
  */
-export function extractFacts(text) {
+export function extractFacts(text, { notFailures = [] } = {}) {
   const out = { tools: {}, skills: {}, agents: {}, errors: [], denied: [], retries: [], compactions: [] };
   const toolById = new Map();
   let lastKey = null;
@@ -103,7 +172,13 @@ export function extractFacts(text) {
     lastKey = key;
     lastTool = name;
   };
-  const onFailure = (tool, body) => pushSig(DENIED_RE.test(body) ? out.denied : out.errors, tool, signature(body));
+  const onFailure = (tool, body) => {
+    // A denial says it in its first line.
+    if (DENIED_RE.test(body)) return pushSig(out.denied, tool, nameOf(body, null));
+    const line = reasonIn(body);
+    if (notFailures.length && isNoFailure(body, line, notFailures)) return;
+    pushSig(out.errors, tool, nameOf(body, line));
+  };
   for (const line of String(text ?? "").split("\n")) {
     if (!line.trim()) continue;
     let e;
@@ -190,6 +265,19 @@ function lessonsFiredSince(ws, sessionId, sinceIso) {
   return [...ids];
 }
 
+/** Add one line so that the file holds all of it or none: the whole file is written anew. A half line an earlier
+ *  append left is ended first, so it can't swallow this one. A file that can't be read is not replaced. */
+function appendWhole(file, line) {
+  let old = Buffer.alloc(0);
+  try {
+    old = fs.readFileSync(file);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const end = old.length && old[old.length - 1] !== 10 ? "\n" : "";
+  writeFileAtomic(file, Buffer.concat([old, Buffer.from(end + line)]));
+}
+
 /**
  * Read the transcript since this session's last record, extract its facts and append
  * one record to facts.jsonl. Returns the record, or null (nothing new, no transcript,
@@ -218,14 +306,12 @@ export function collectFacts(ws, { sessionId, transcriptPath, harness = "claude-
     } finally {
       fs.closeSync(fd);
     }
-    const facts = extractFacts(text);
+    const facts = extractFacts(text, { notFailures: readNotFailures(ws) });
     const at = now.toISOString();
     const record = { v: FACTS_VERSION, at, session: sessionId, harness, event, from, to: size, ...facts, lessons: lessonsFiredSince(ws, sessionId, prev.at) };
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify(record)}\n`);
-    const tmp = `${offFile}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ offset: size, at }));
-    fs.renameSync(tmp, offFile);
+    appendWhole(path.join(dir, "facts.jsonl"), `${JSON.stringify(record)}\n`);
+    writeFileAtomic(offFile, JSON.stringify({ offset: size, at }));
     return record;
   } catch {
     return null;

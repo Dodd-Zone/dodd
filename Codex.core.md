@@ -11,11 +11,11 @@ Project knowledge access is described in `<core>/docs/project-context.md`, where
 `<core>` is the installed Dodd core checkout (normally the workspace's sibling,
 `../dodd-core/docs/project-context.md`). Resolve it from the workspace rather
 than looking for a workspace-local `docs/` folder. Use its
-scoped read tools from an existing user-started conversation. Knowledge edits
-require a persisted proposal, review of its diff and reason, and explicit user
-direction to apply the exact revision. A restore is a new proposal for review.
-Task capture is not
-authorization to launch agents or execute an unspecified task.
+scoped read tools from an existing user-started conversation. When a check
+proves project knowledge wrong, correct it with `knowledge_propose_update` and
+`apply: true`; leave `apply` out for what the user should decide, such as rules
+for agents. A restore is a new proposal for review. Task capture is not authorization to launch agents
+or execute an unspecified task.
 
 ## In a Codex session
 
@@ -30,16 +30,14 @@ authorization to launch agents or execute an unspecified task.
   where a tool asks for one (`task_link_session`, `session_log_write`). If you have
   neither, say so and leave it out; never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
-  folder and works from any working folder). Before a `/compact` in a long
+  folder and works from any working folder). When the tools are missing, use
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.
 - Worktrees: when the Worktrees pack is installed, use `dodd wt`
   (`node <core>/ops/scripts/wt.mjs`; `--json` for machine-readable output), not the
   Codex app's own worktrees. Without the pack it says so and exits 2.
-- Changelog: a core PR never edits `CHANGELOG.md` or `changelog/unreleased.md`; it
-  adds a fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
-  (`changelog/unreleased/README.md` has the format).
 - In a workspace, `AGENTS.md` is generated from `CLAUDE.md` by
   `node <core>/ops/scripts/codex-sync.mjs` (or `agy-sync.mjs`). Edit `CLAUDE.md`
   and the files it imports, never `AGENTS.md`, then rerun it (`docs/codex.md`,
@@ -57,7 +55,8 @@ authorization to launch agents or execute an unspecified task.
   installed). Pass it with `harness: "antigravity"` where a tool asks for one
   (`task_link_session`); never invent one.
 - Session logs: write them with the `session_log_write` MCP tool (it finds the
-  folder and works from any working folder). Before a `/compact` in a long
+  folder and works from any working folder). When the tools are missing, use
+  `dodd log write --kind <kind> --file <file>`: the same rules. Before a `/compact` in a long
   session, save a short checkpoint first (`kind: "checkpoint"`: decisions,
   changes, open items, ids); Codex has no pre-compaction hook that sees the
   conversation.

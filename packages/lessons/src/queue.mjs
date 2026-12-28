@@ -16,10 +16,11 @@ import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDig
 import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
-import { ActivationError, activationRecord, currentLesson, recordDigest } from "./activation.mjs";
+import { ActivationError, activationRecord, recordDigest } from "./activation.mjs";
 import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
-import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
+import { clip, suggestAll } from "./small.mjs";
+import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, triggerLint, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
 export const CANDIDATE_EXPIRY_DAYS = 30;
@@ -50,15 +51,19 @@ function saveQueue(ws, q) {
 
 const short = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 10);
 
-/** A lesson id from a title: lower-case words joined by -, at most 6 words. */
+/** A lesson id from a title: lower-case words joined by -, at most 6 words. A title that is mostly in another script than
+ *  Latin gets a short mark of its whole text, or all such lessons would have the same id. */
 export function slugify(title) {
-  return String(title)
+  const text = String(title).trim();
+  const words = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
     .slice(0, 6)
-    .join("-") || "lesson";
+    .join("-");
+  const letters = text.match(/\p{L}/gu) ?? [], latin = letters.filter((l) => /[a-z]/i.test(l));
+  return words && latin.length * 2 >= letters.length ? words : `${words || "lesson"}-${short(text)}`;
 }
 
 const DAY = 86_400_000;
@@ -363,20 +368,14 @@ function reopenItem(item, now, expiryDays, counts) {
   counts.reopened++;
 }
 
-/** Expire pending candidates whose review window has elapsed. */
-export function expireCandidates(ws, { now = Date.now() } = {}) {
-  return mutateQueue(ws, (q) => {
-    const before = q.items.filter((item) => item.status === "expired").length;
-    expirePending(q, now);
-    return q.items.filter((item) => item.status === "expired").length - before;
-  });
-}
-
 /** The session facts (facts.mjs) a failure must recur in, over this many days, to be offered. */
 export const FACTS_MIN_SESSIONS = 3;
 export const FACTS_WINDOW_DAYS = 30;
 /** At most this many new facts candidates per intake run: the queue is decided by hand. */
 export const FACTS_MAX_NEW = 3;
+
+/** Codex's transcript names its shell tools so; its hook calls each of them Bash (codex-hook.mjs). */
+const CODEX_SHELL = new Set(["exec_command", "shell_command", "shell"]);
 
 const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -405,12 +404,17 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
       }
       if (added >= FACTS_MAX_NEW) continue;
       const sig = x.sig.length > 110 ? `${x.sig.slice(0, 109)}…` : x.sig;
+      // Plain lessons are shown before some tools only (triggerLint). For another tool the draft gets no trigger: its name
+      // as a prompt word ("edit", "read") would fit nearly any message, and a guard would stop each of its calls.
+      const triggers = { tools: [`^${reEscape(CODEX_SHELL.has(x.tool) ? "Bash" : x.tool)}$`] };
+      // triggerLint lets any name with "mcp" pass, because it reads patterns; this is one exact name, such as ReadMcpResourceTool.
+      const dead = triggerLint(triggers).neverFires || (/mcp/i.test(x.tool) && !x.tool.startsWith("mcp__"));
       const draft = {
         title: `${x.kind === "denied" ? "Repeatedly denied" : "Repeated failure"}: ${x.tool}: ${sig}`.slice(0, 160),
         summary: `${x.tool} ${x.kind === "denied" ? "was denied" : "failed"} with "${sig}" in ${x.sessions} sessions. Find the usual cause and say how to avoid it.`.slice(0, 240),
         category: x.kind === "denied" ? "behaviour" : "action",
         severity: "medium",
-        triggers: { tools: [`^${reEscape(x.tool)}$`] },
+        ...(dead ? {} : { triggers }),
       };
       if (validateCandidate(draft).length) continue;
       const pushed = pushCandidate(q, {
@@ -420,7 +424,7 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
         claim: cid, // a facts candidate is its own claim: its signature
         source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: localDate(new Date(now)) },
         draft,
-        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)`,
+        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)${dead ? `. It came without a trigger, because a lesson can't be shown before a call of ${x.tool}. It reaches a session only with one, such as words of a message.` : ""}`,
       });
       if (pushed) added++;
     }
@@ -625,10 +629,6 @@ export function rejectionOutcomeOf(ws, cid) {
  * until it ships). "keep": leave it waiting, with a note on what decides it.
  */
 export const CANDIDATE_SUGGESTIONS = ["accept", "merge", "reject", "tool-fix", "keep"];
-const clip = (s, n) => {
-  const t = String(s ?? "").trim();
-  return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
-};
 
 function setCandidateSuggestion(q, cid, s, at) {
   const item = pendingItem(q, cid);
@@ -670,19 +670,7 @@ export function suggestCandidate(ws, cid, suggestion) {
 
 /** Several suggestions in one write. Returns { applied, errors: [{ cid, error }] }; a bad entry does not stop the rest. */
 export function suggestCandidates(ws, entries, { by } = {}) {
-  return mutateQueue(ws, (q) => {
-    const at = new Date().toISOString();
-    const out = { applied: 0, errors: [] };
-    for (const e of Array.isArray(entries) ? entries : []) {
-      try {
-        setCandidateSuggestion(q, e?.cid, e?.action === null ? null : { ...e, by: e?.by ?? by }, at);
-        out.applied++;
-      } catch (err) {
-        out.errors.push({ cid: e?.cid ?? null, error: err.message });
-      }
-    }
-    return out;
-  });
+  return mutateQueue(ws, (q) => suggestAll(q, entries, by, setCandidateSuggestion));
 }
 
 /** Set a lesson's last_verified to today. */
@@ -755,17 +743,15 @@ export function escalatedRecord(record, next) {
  * nothing when the file's activation fields are no longer those, so a concurrent
  * edit is never carried into an approval along with the escalation.
  */
-export function applyEscalation(ws, id, next, { expectedDigest, afterCheck } = {}) {
+export function applyEscalation(ws, id, next, { expectedDigest } = {}) {
   const lesson = loadLessons(ws, { useCache: false }).lessons.find((l) => l.id === id);
   if (!lesson) throw new Error(`no lesson "${id}"`);
   if (next !== 4 && next !== 5) throw new Error("only rungs 4 (always on) and 5 (guard) are applied automatically; add triggers by editing the lesson");
   if (next === 5 && !lesson.triggers.tools.length) throw new Error("a guard needs triggers.tools");
   const stale = () => new ActivationError("stale", "The lesson changed since this page was loaded; reload it before escalating.");
-  if (expectedDigest !== undefined && currentLesson(ws, id).digest !== expectedDigest) throw stale();
-  afterCheck?.(); // test seam: a concurrent edit landing between the check and the write
   const after = editFrontmatter(path.join(ws, LESSONS_DIR, id, "README.md"), (doc) => {
-    // Check again on the text this edit is made from, so an edit that landed after the
-    // check above is never merged into the escalation (and so never approved with it).
+    // Checked on the text this edit is made from, so an edit that landed since the page was
+    // loaded is never merged into the escalation (and so never approved with it).
     if (expectedDigest !== undefined) {
       let seen = null;
       try {

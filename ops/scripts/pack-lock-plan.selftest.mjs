@@ -4,13 +4,8 @@
 //   node ops/scripts/pack-lock-plan.selftest.mjs
 import { parsePacksLock } from '../../packages/core-lib/src/pack-host.mjs';
 import { planLock } from './lib/pack-lock-plan.mjs';
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  cond ? passed++ : failed++;
-  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `\n     ${detail}` : ''}`);
-};
 const hex = (c, n) => c.repeat(n);
 const art = (c, bytes = 100) => ({ algorithm: 'sha256', digest: hex(c, 64), bytes });
 const C1 = hex('1', 40);
@@ -166,6 +161,33 @@ const releaseEntry = (id, over = {}) => ({ version: '1.0.0', source: 'dodd-zone'
   check('P5 a moved tag with the pinned bytes still installed keeps the pin, with a warning', rowOf(same, 'alpha').action === 'keep' && rowOf(same, 'alpha').warning?.code === 'tag-moved' && JSON.parse(same.lockText).packs.alpha.commit === C1);
   const other = planLock({ current: cur, packs: [pack('alpha', { identity: art('f'), provenance: ok('dodd-pack-alpha', C2) })] });
   check('P5 re-pinning the same version to a moved tag is a blocker', rowOf(other, 'alpha').code === 'tag-moved' && codes(other).includes('alpha:tag-moved'));
+}
+
+// ------------------------------------------------------------------ allowStopped (upgrade.mjs --allow-stopped)
+{
+  const range = { code: 'core-out-of-range', message: 'core 2.0.0 is outside' };
+  const out = (id, over = {}, ...more) => pack(id, { held: true, reasons: [range, ...more.map((code) => ({ code, message: code }))], ...over });
+  const cur = lockOf({ alpha: releaseEntry('alpha'), beta: releaseEntry('beta') });
+  const stop = (packs, allowStopped = ['alpha'], current = cur) => planLock({ current, packs, allowStopped });
+  const one = stop([out('alpha'), out('beta')]);
+  check('two pinned packs out of range, one named: only the named one passes, with its pin as it was',
+    codes(one).join() === 'beta:core-out-of-range' && rowOf(one, 'alpha').action === 'keep' && !rowOf(one, 'alpha').active && JSON.stringify(JSON.parse(one.lockText).packs.alpha) === JSON.stringify(JSON.parse(planLock({ current: cur, packs: [pack('alpha'), pack('beta')] }).lockText).packs.alpha), JSON.stringify(one.rows));
+  const both = stop([out('alpha'), out('beta', {}, 'dependency-unavailable')], ['alpha', 'beta']);
+  check('both named, the second one needing the first: the lock does not change', !both.blockers.length && both.lockText === planLock({ current: cur, packs: [pack('alpha'), pack('beta')] }).lockText, JSON.stringify(both.blockers));
+  check('no name, or the name of another pack, lets nothing pass', codes(stop([out('alpha')], [])).join() === 'alpha:core-out-of-range' && codes(stop([out('alpha')], ['beta'])).join() === 'alpha:core-out-of-range');
+  for (const code of ['platform-unsupported', 'pack-api-unsupported', 'capability-missing', 'duplicate-pack', 'dependency-cycle', 'missing-required-dependency', 'dependency-version',
+    'not-locked', 'lock-version-mismatch', 'artifact-mismatch', 'artifact-unverified']) {
+    check(`the named pack still refuses for ${code}`, codes(stop([out('alpha', {}, code)])).join() === `alpha:${code}`);
+  }
+  for (const [code, over] of [['linked-folder', { identityProblem: { code: 'linked-folder', message: '' } }], ['identity-unavailable', { identity: null }],
+    ['release-bytes-changed', { identity: art('f') }], ['tag-moved', { identity: art('f'), provenance: ok('dodd-pack-alpha', C2) }], ['needs-adoption', { identity: art('f'), provenance: notRelease }]]) {
+    check(`the named pack still refuses for ${code}`, codes(stop([out('alpha', over)])).join() === `alpha:${code}`);
+  }
+  check('the named pack still refuses for a damaged manifest', codes(stop([pack('alpha', { idSource: 'damaged', held: true, reasons: [{ code: 'invalid-manifest', message: '' }], identity: null })])).join() === 'alpha:invalid-manifest');
+  check('a name opens nothing for a pack whose only fault is another one', codes(stop([pack('alpha', { held: true, reasons: [{ code: 'platform-unsupported', message: '' }] })])).join() === 'alpha:platform-unsupported');
+  const adopted = lockOf({ alpha: { version: '1.0.0', source: 'local', origin: 'adopted', modules: ['alpha-a', 'alpha-b'], artifact: art('a') } });
+  check('a named pack with an adopted pin keeps that pin', rowOf(stop([out('alpha', { provenance: notRelease })], ['alpha'], adopted), 'alpha').action === 'keep');
+  check('the plan id covers the names', stop([pack('alpha')]).planId !== stop([pack('alpha')], []).planId);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

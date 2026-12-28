@@ -34,10 +34,6 @@ export const WORK_SCOPES = [
 ] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];
 
-export function isWorkScope(v: unknown): v is WorkScope {
-  return typeof v === "string" && (WORK_SCOPES as readonly string[]).includes(v);
-}
-
 interface ScopeDef {
   /** What the count is called: the menu entry, and the words next to a number. */
   label: string;
@@ -131,37 +127,6 @@ export function inProject(t: Pick<WorkTask, "project">, filter: { project?: stri
   if (filter.unfiled) return projectOf(t.project) === null;
   if (!filter.project) return true;
   return projectOf(t.project) === (projectOf(filter.project) ?? filter.project);
-}
-
-/** Every displayed count at once, each from its scope. */
-export interface WorkCounts {
-  open: number;
-  overdue: number;
-  overdueWorkable: number;
-  dueToday: number;
-  dueWeek: number;
-  inProgress: number;
-  waiting: number;
-  blocked: number;
-  planned: number;
-  ready: number;
-  byProject: { project: string | null; count: number }[];
-}
-
-export function workCounts(tasks: readonly WorkTask[], today = localDate(), projectOf: ProjectKeyOf = storedProject): WorkCounts {
-  return {
-    open: countScope(tasks, "open", today),
-    overdue: countScope(tasks, "overdue", today),
-    overdueWorkable: countScope(tasks, "overdue-workable", today),
-    dueToday: countScope(tasks, "due-today", today),
-    dueWeek: countScope(tasks, "due-week", today),
-    inProgress: countScope(tasks, "in-progress", today),
-    waiting: countScope(tasks, "waiting", today),
-    blocked: countScope(tasks, "blocked", today),
-    planned: countScope(tasks, "planned", today),
-    ready: countScope(tasks, "ready", today),
-    byProject: projectCounts(tasks, "open", today, projectOf),
-  };
 }
 
 /** A question still waiting for the user: the records behind "questions waiting". */

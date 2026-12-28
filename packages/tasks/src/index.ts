@@ -5,8 +5,6 @@
 export {
   STATUSES,
   OWNERS,
-  PRIORITIES,
-  CLOSED,
   TaskFieldsSchema,
   TaskPatchSchema,
   TaskValidationError,
@@ -16,7 +14,6 @@ export {
 export type { Task, TaskFields, TaskPatch, TaskStatus, TaskOwner, TaskPriority, TaskWorker } from "./schema.ts";
 export {
   openTaskStore,
-  taskFromText,
   taskFileData,
   TaskNotFoundError,
   TaskConflictError,
@@ -27,20 +24,21 @@ export {
   isReadyForAgent,
   categoryOfTask,
   compareTasks,
+  revisionOf,
   slugsNamedBy,
 } from "./store.ts";
-export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
+export { addDays, daysBetween, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
 export type { TaskStore, TaskStoreOptions, SettingsRemap } from "./store.ts";
 export type { MoveKind, TaskMove, TaskNotMoved } from "./settings-moves.ts";
 export { taskUsage, unknownProjectLabels, plainReason } from "./task-usage.ts";
 export type { TaskUsage, UnknownProject, UnreadSource } from "./task-usage.ts";
 export { briefOf, checklistOf, localDate, slugify, splitFrontmatter, joinFrontmatter } from "./format.ts";
-export { capturedIn, noteTitleIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
+export { capturedIn, firstWords, noteTitleIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
 export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, whyNotMoved, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";
 export type { ArchiveOptions, TrashedNote } from "./inbox.ts";
-export { trashNote, trashedNotes, readTrashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
+export { trashNote, readTrashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
 export { triageNote } from "./triage.ts";
 export type { TriageTaskInput, TriageResult } from "./triage.ts";
 export { projectChoices, labelChoices, linkChoices } from "./projects.ts";
@@ -75,7 +73,6 @@ export {
   missionsBySession,
   sessionIdsIn,
   sessionTracking,
-  isTracked,
   isSessionId,
 } from "./sessions.ts";
 export type { SessionRef, SessionTracking } from "./sessions.ts";
@@ -106,14 +103,14 @@ export {
 } from "./decisions.ts";
 export type { Decision, DecisionInput, DecisionFilter, UnreadDecision, TaskResolver, AskOptions, ClaimOptions } from "./decisions.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./decisions.ts";
-export { StoreBusyError } from "./write-lock.ts";
+export { isLockFault, StoreBusyError, withStoreWrite } from "./write-lock.ts";
 export { deliverTaskAnswer, deliverPendingTaskAnswers, deliverTaskAnswersFor } from "./task-delivery.ts";
 export type { DeliveryResult, DeliveryStatus, DeliveryContext } from "./task-delivery.ts";
 export { recordActivity, readActivity, stateDirOf, withActivityActor, enterRequest } from "./activity.ts";
 export * from "./feed.ts";
 export type { ActivityEvent, ActivityQuery } from "./activity.ts";
-export { buildBrief, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
-export type { BriefInput, BriefJob, BriefMission, BriefNextAction } from "./brief.ts";
+export { buildBrief, briefRounds, activeMissions, BRIEF_MAX_CHARS, BRIEF_EXTRAS_MAX, BRIEF_EXTRA_LINE_MAX } from "./brief.ts";
+export type { BriefInput, BriefRound, BriefJob, BriefMission, BriefNextAction } from "./brief.ts";
 export { presenceNextActions, workspaceFingerprint, BRIEF_WORKSPACE_HEADER } from "./brief-next.ts";
 export {
   WORK_SCOPES,
@@ -122,16 +119,15 @@ export {
   storedProject,
   inProject,
   projectKeyOfChoices,
-  isWorkScope,
   inScope,
   selectScope,
   countScope,
   scopeHref,
   projectCounts,
-  workCounts,
   isOpenQuestion,
   selectOpenQuestions,
 } from "./selectors.ts";
-export type { WorkScope, WorkTask, WorkCounts, ProjectKeyOf } from "./selectors.ts";
+export type { WorkScope, WorkTask, ProjectKeyOf } from "./selectors.ts";
+export { unreadAnswersLine, withSavedNextActions } from "./brief-next.ts";
 export { addComment, listComments, CommentInvalidError } from "./comments.ts";
 export type { TaskComment, CommentAuthor, CommentInput } from "./comments.ts";

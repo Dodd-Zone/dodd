@@ -7,13 +7,8 @@ import { compareExamples, STATES } from './examples/compare.tsx';
 import { CompareFiles, diffLines, Log, type ComparedFile, type CompareFilesProps, type LogProps } from './index.ts';
 import { linesGone, logLines } from './log/lines.ts';
 import { textInMarkup } from './markup-text.ts';
+import { test } from './test-runner.ts';
 
-let passed = 0;
-const test = (name: string, fn: () => void) => {
-  fn();
-  passed += 1;
-  console.log(`ok - ${name}`);
-};
 const SIGNS = { same: ' ', removed: '-', added: '+' };
 const shape = (before: string, after: string, first?: number) => diffLines(before, after, first).lines.map((l) => `${SIGNS[l.kind]}${l.before ?? '.'}:${l.after ?? '.'} ${l.text}`);
 const compare = (props: CompareFilesProps) => render(createElement(CompareFiles, props));
@@ -227,4 +222,3 @@ test('Log: times and errors are told apart, colours of a terminal go, and nothin
   assert.match(log({ text: '<img src=x onerror=1>' }), /<span data-part="text">&lt;img src=x onerror=1&gt;</);
 });
 
-console.log(`compare: ${passed} passed`);

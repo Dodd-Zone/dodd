@@ -9,16 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { clip, fallbackSummary, firstSentence, parseEntry, parseSection, prFromSubject, previousTag, releaseNotes, releasePrs, untaggedBullets } from './lib/release-notes.mjs';
-
-let passed = 0;
-let failed = 0;
-const check = (name, cond, detail = '') => {
-  if (cond) passed++;
-  else {
-    failed++;
-    console.log(`FAIL ${name}${detail ? `\n     ${JSON.stringify(detail)}` : ''}`);
-  }
-};
+import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 // ---------- first sentence and clipping
 check('firstSentence stops at the first full stop', firstSentence('One thing. Then more.') === 'One thing.');

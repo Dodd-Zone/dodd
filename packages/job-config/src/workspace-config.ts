@@ -19,6 +19,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { configFileOf, writeFileAtomic } from "@dodd/core-lib";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { join } from "node:path";
 import { parseDocument, isMap } from "yaml";
 import { z } from "zod";
@@ -123,6 +124,9 @@ export const WorkspaceConfigSchema = z
       })
       .strict()
       .optional(),
+    /** `notFailures`: answers of a command that are no failure (docs/configuration.md). A broken entry is skipped and
+     *  named by validate-cli.ts and doctor; it never fails the file. */
+    lessons: z.object({ notFailures: z.unknown().optional() }).strict().nullish(),
     /** Model advisor overrides (docs/configuration.md, "advisor.models"). */
     advisor: z
       .object({
@@ -253,39 +257,29 @@ export function resolveModuleConfig(
 }
 
 /** Effective enabled for one job: workspace override, else the definition default; fail closed for Claude jobs. */
-export function effectiveEnabled(cfg: JobConfig, ws: LoadedWorkspaceConfig): boolean {
+export function effectiveEnabled(cfg: Pick<JobConfig, "name" | "runner" | "enabled">, ws: LoadedWorkspaceConfig): boolean {
   if (ws.error) return cfg.runner === "claude" ? false : cfg.enabled;
   const override = ws.config.jobs?.[cfg.name]?.enabled;
   return override ?? cfg.enabled;
 }
 
-/** The schedule override for one job (jobs.<name>.cron), or null. Ignored when the file is broken. */
-export function scheduleOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.cron;
-  return typeof v === "string" && v.trim() ? v.trim() : null;
+/** Is the job in the lists here? One for the maintainers of Dodd is while it is on, so that nothing runs unseen, and once
+ *  dodd.config.yaml says anything about it, also that it is off. Only the lists ask this: the scheduler goes by effectiveEnabled alone. */
+export function isListedJob(cfg: Pick<JobConfig, "name" | "audience" | "runner" | "enabled">, ws: LoadedWorkspaceConfig): boolean {
+  return cfg.audience !== "maintainer" || ws.config.jobs?.[cfg.name] !== undefined || effectiveEnabled(cfg, ws);
 }
 
-/** The zone override for one job (jobs.<name>.timezone), or null. Ignored when the file is broken. */
-export function timezoneOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.timezone;
-  return typeof v === "string" && v.trim() ? v.trim() : null;
+/** One text setting of a job (jobs.<name>.<key>), or null. Ignored when the file is broken. */
+function jobText(name: string, ws: LoadedWorkspaceConfig, key: "cron" | "timezone" | "category" | "group" | "note", max?: number): string | null {
+  const v = ws.error ? null : ws.config.jobs?.[name]?.[key];
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 }
-
-/** The category override for one job (jobs.<name>.category), or null. Ignored when the file is broken. */
-export function categoryOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.category;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : null;
-}
-
-/** The group override for one job (jobs.<name>.group), or null. Ignored when the file is broken. */
-export function groupOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.group;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : null;
-}
+export const scheduleOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "cron");
+export const timezoneOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "timezone");
+export const categoryOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "category", 40);
+export const groupOverride = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "group", 40);
+/** Why a job is off, say. */
+export const jobNote = (name: string, ws: LoadedWorkspaceConfig) => jobText(name, ws, "note", 300);
 
 /** scheduler.paused in dodd.config.yaml. A broken file does not pause (Claude jobs are off then anyway). */
 export function isSchedulerPaused(ws: LoadedWorkspaceConfig): boolean {
@@ -293,11 +287,11 @@ export function isSchedulerPaused(ws: LoadedWorkspaceConfig): boolean {
 }
 
 /** Parse dodd.config.yaml for an in-place edit, apply `edit`, write it back
- *  atomically with comments and layout kept. Refuses a file that does not parse,
+ *  atomically with comments and layout kept. Refuses a file that does not parse or is not UTF-8,
  *  and any edit whose result fails WorkspaceConfigSchema. */
 function editWorkspaceConfig(workspaceRoot: string, filePath: string | undefined, edit: (doc: ReturnType<typeof parseDocument>) => void): void {
   const path = filePath ?? configFileOf(workspaceRoot);
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const text = existsSync(path) ? readToWrite(path) : "";
   const doc = parseDocument(text, { logLevel: "error" }); // as in load.ts
   if (doc.errors.length) {
     throw new Error(`Refusing to edit ${path}: it does not parse (${doc.errors[0].message})`);
@@ -351,13 +345,6 @@ export function writeJobSchedule(workspaceRoot: string, name: string, schedule: 
       doc.setIn(["jobs", name, "timezone"], schedule.timezone);
     }
   });
-}
-
-/** The note for one job (jobs.<name>.note: why it is off, say), or null. Ignored when the file is broken. */
-export function jobNote(name: string, ws: LoadedWorkspaceConfig): string | null {
-  if (ws.error) return null;
-  const v = ws.config.jobs?.[name]?.note;
-  return typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null;
 }
 
 /** Set or clear (null or "") jobs.<name>.note in dodd.config.yaml. */

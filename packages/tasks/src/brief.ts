@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import type { Decision } from "./decisions.ts";
+import { countsOf, isRoundOpen, type Round } from "./round-model.ts";
 import type { Task } from "./schema.ts";
 import { categoryOfTask, compareTasks, isOpen, localDate } from "./derive.ts";
 import { projectCounts, selectOpenQuestions, selectScope, type ProjectKeyOf, type WorkScope } from "./selectors.ts";
@@ -32,23 +33,49 @@ export interface BriefMission {
   mtime: number;
 }
 
-/** What a session left to do next (its presence note's `next`, brief-next.ts). */
+/** What a session left to do next (its presence note's or its saved log's `next`, brief-next.ts). */
 export interface BriefNextAction {
   /** The first 8 characters of the session id. */
   session: string;
+  /** When every task of its session was closed, in milliseconds. */
+  closed?: number;
+  /** The log that names it, for one that isn't a note. */
+  path?: string;
+  /** The whole id: two Codex sessions of the same minute share the first 8 characters. */
+  id?: string;
+  /** When the session wrote it down, in milliseconds. */
+  at?: number;
   harness?: string;
   /** The task the session said it was on. */
   task?: string;
   next: string;
-  /** When the session was last seen: "4 min ago". */
+  /** When the session was last seen ("4 min ago"), or the day and path of its log. */
   seen: string;
 }
+
+/** A round of questions that waits for the user. */
+export interface BriefRound {
+  id: string;
+  title: string;
+  /** Of `total` questions, withdrawn ones left out. */
+  answered: number;
+  total: number;
+}
+
+/** The open ones of these rounds. Only what was sent counts as answered: what is typed is the user's alone until then. */
+export const briefRounds = (rounds: readonly Round[]): BriefRound[] =>
+  rounds.filter(isRoundOpen).map((r) => {
+    const { sent, total } = countsOf(r.questions, {});
+    return { id: r.id, title: r.title, answered: sent, total };
+  });
 
 export interface BriefInput {
   now?: Date;
   tasks: Task[];
   /** Open questions. */
   decisions: Decision[];
+  /** Open rounds of questions (briefRounds). */
+  rounds?: readonly BriefRound[];
   missions: BriefMission[];
   /** null: job health could not be read (the dashboard could not be reached). */
   jobs: BriefJob[] | null;
@@ -58,8 +85,8 @@ export interface BriefInput {
   /** Needs you rows, most urgent first; null when only the dashboard can compute them. */
   needsYou: { title: string; reason: string }[] | null;
   /** Sources that could not be read, so the brief says unknown instead of nothing. With "decisions", `decisions`
-   *  holds the ones that could be read. */
-  unread?: ("tasks" | "decisions" | "missions")[];
+   *  holds the ones that could be read, and with "rounds" `rounds` does. */
+  unread?: ("tasks" | "decisions" | "rounds" | "missions")[];
   /** What Needs you could not consult, by name ("jobs", "questions"): it is then never "Nothing.". */
   notChecked?: readonly string[];
   /** The files-only result cannot inspect dashboard sources. */
@@ -109,6 +136,8 @@ interface Caps {
   groups: [number, number, number, number, number];
   title: number;
   decisions: number;
+  /** Rounds of questions with a line of their own; the others share one short line, so that every round is named at every size. */
+  rounds: number;
   /** Rows under "Next actions"; 0 shows the count only. */
   nextRows: number;
   /** Projects named in the "Open by project" line; 0 leaves the line out. */
@@ -120,11 +149,11 @@ interface Caps {
 }
 
 const LEVELS: Caps[] = [
-  { groups: [4, 4, 4, 3, 3], title: 70, decisions: 3, nextRows: 3, projects: 5, others: 5, jobs: 6, labels: 3, missions: 5 },
-  { groups: [3, 3, 3, 2, 2], title: 60, decisions: 2, nextRows: 2, projects: 4, others: 3, jobs: 4, labels: 3, missions: 4 },
-  { groups: [2, 2, 2, 1, 1], title: 50, decisions: 1, nextRows: 1, projects: 3, others: 2, jobs: 3, labels: 2, missions: 3 },
-  { groups: [1, 1, 1, 0, 0], title: 40, decisions: 1, nextRows: 1, projects: 0, others: 1, jobs: 2, labels: 1, missions: 2 },
-  { groups: [0, 0, 0, 0, 0], title: 30, decisions: 0, nextRows: 0, projects: 0, others: 0, jobs: 0, labels: 0, missions: 0 },
+  { groups: [4, 4, 4, 3, 3], title: 70, decisions: 3, rounds: 3, nextRows: 3, projects: 5, others: 5, jobs: 6, labels: 3, missions: 5 },
+  { groups: [3, 3, 3, 2, 2], title: 60, decisions: 2, rounds: 2, nextRows: 2, projects: 4, others: 3, jobs: 4, labels: 3, missions: 4 },
+  { groups: [2, 2, 2, 1, 1], title: 50, decisions: 1, rounds: 1, nextRows: 1, projects: 3, others: 2, jobs: 3, labels: 2, missions: 3 },
+  { groups: [1, 1, 1, 0, 0], title: 40, decisions: 1, rounds: 1, nextRows: 1, projects: 0, others: 1, jobs: 2, labels: 1, missions: 2 },
+  { groups: [0, 0, 0, 0, 0], title: 30, decisions: 0, rounds: 0, nextRows: 0, projects: 0, others: 0, jobs: 0, labels: 0, missions: 0 },
 ];
 
 function renderBody(input: BriefInput, c: Caps): string {
@@ -198,11 +227,11 @@ function renderBody(input: BriefInput, c: Caps): string {
   const nexts = input.nextActions ?? [];
   if (nexts.length) {
     L.push("", `## Next actions (${nexts.length})`);
-    if (c.nextRows === 0) L.push("Sessions left next actions: ask presence_list for them.");
+    if (c.nextRows === 0) L.push("Sessions left next actions: presence_list and the newest handoffs name them.");
     for (const n of nexts.slice(0, c.nextRows)) {
-      L.push(`- ${n.task ? `${n.task} ` : ""}${clip(n.next, c.title + 40)} (session ${n.session}${n.harness && n.harness !== "claude-code" ? `, ${n.harness}` : ""}, ${n.seen})`);
+      L.push(`- ${n.task ? `${n.task} ` : ""}${clip(n.next, c.title + (n.path ? 10 : 40))} (${[n.path ? "" : `session ${n.session}`, n.harness === "claude-code" ? "" : n.harness, n.seen].filter(Boolean).join(", ")})`);
     }
-    if (nexts.length > c.nextRows && c.nextRows > 0) L.push(`- and ${nexts.length - c.nextRows} more (presence_list)`);
+    if (nexts.length > c.nextRows && c.nextRows > 0) L.push(`- and ${nexts.length - c.nextRows} more (presence_list, the newest handoffs)`);
   }
 
   L.push("", "## Needs you");
@@ -214,6 +243,14 @@ function renderBody(input: BriefInput, c: Caps): string {
       L.push(`- ${q.id} ${clip(q.question, c.title)} [${clip(q.options.join(" / "), 150)}]`);
     }
   }
+  const rounds = input.rounds ?? [], roundsShort = unread.has("rounds");
+  if (roundsShort && !rounds.length) L.push("Rounds of questions: unknown (they could not be read).");
+  else if (rounds.length) {
+    L.push(`Rounds of questions: ${roundsShort ? `at least ${rounds.length} (not all could be read)` : rounds.length}`);
+    for (const r of rounds.slice(0, c.rounds)) L.push(`- ${r.id} ${clip(r.title, c.title)} (${r.answered} of ${r.total} answered)`);
+    const others = rounds.slice(c.rounds).map((r) => `${r.id} (${r.answered} of ${r.total})`).join(", ");
+    if (others) L.push(`- ${c.rounds ? "also: " : ""}${others}`);
+  }
   if (input.needsYou === null) L.push("Other items: unknown (only the dashboard computes them).");
   else {
     const others = input.needsYou.filter((n) => !questions.some((q) => q.question === n.title));
@@ -222,7 +259,7 @@ function renderBody(input: BriefInput, c: Caps): string {
       for (const n of others.slice(0, c.others)) L.push(`- ${clip(n.title, 50)}: ${clip(n.reason, 60)}`);
       if (others.length > c.others) L.push(`- and ${others.length - c.others} more`);
     }
-    if (!others.length && !questions.length && !short && !input.notChecked?.length) L.push("Nothing.");
+    if (!others.length && !questions.length && !short && !rounds.length && !roundsShort && !input.notChecked?.length) L.push("Nothing.");
   }
   if (input.notChecked?.length) L.push(`Not checked: ${clip(input.notChecked.join(", "), 400)}.`);
 

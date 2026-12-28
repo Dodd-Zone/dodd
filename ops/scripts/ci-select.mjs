@@ -9,7 +9,11 @@
 // queue, docs/shipping.md, "Landing: merge queue"). A merge_group run itself runs
 // every group, like a train.
 // Writes `groups` (space-separated, or `none`) and `code` (true when any group
-// is selected) to $GITHUB_OUTPUT, and prints them.
+// is selected) to $GITHUB_OUTPUT, and prints them. A pull request also gets `skip`,
+// a JSON list of the tests inside those groups that are not near its files
+// (lib/ci-tests.mjs; the runners leave them out, lib/ci-skip.mjs). It is empty for
+// every other event, for a change that can touch everything and when the list
+// cannot be made: then every test of the groups runs.
 //
 //   EVENT=pull_request BASE=<sha> HEAD=<sha> node ops/scripts/ci-select.mjs
 //   EVENT=push REF=refs/heads/stage SHA=<sha> REPO=<owner/name> GH_TOKEN=... node ops/scripts/ci-select.mjs
@@ -22,6 +26,26 @@ import { CI_GROUPS, selectGroups } from './lib/ci-paths.mjs';
 import { parseRawDiff } from './lib/path-map.mjs';
 import { ciCommands } from './lib/ci-commands.mjs';
 import { gitIn, reusablePushRun } from './lib/release-flow.mjs';
+
+/** The tests this change cannot reach, [] when that cannot be told: a doubt never leaves a test out. */
+async function testsToLeaveOut(changed) {
+  try {
+    const { affectedTests, listTests, readFrom, repoGraph, runnerSuites } = await import('./lib/ci-tests.mjs');
+    const began = Date.now();
+    const cwd = process.cwd();
+    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
+    // A deleted file still has users: it stays in the graph, without a text.
+    const graph = repoGraph({ files: [...new Set([...tracked, ...changed])], read: readFrom(cwd) });
+    const tests = listTests({ graph, suites: await runnerSuites(cwd) });
+    const r = affectedTests({ graph, tests, changed, nearest: process.env.TARGET !== 'main' }); // a pull request into main is a release
+    console.log(r.everything ? `ci-select: every test, because ${r.everything}` : `ci-select: ${r.run.length} of ${r.run.length + r.skip.length} tests can be affected and are near${r.far.length ? `, ${r.far.length} more only in the merge queue` : ''} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
+    for (const [name, file] of Object.entries(r.why)) console.log(`  ${name}  <-  ${file}`);
+    return r.skip;
+  } catch (e) {
+    console.log(`ci-select: every test, the list could not be made (${String(e?.message ?? e).split('\n')[0]})`);
+    return [];
+  }
+}
 
 const argv = process.argv.slice(2);
 const at = argv.indexOf('--files');
@@ -43,8 +67,9 @@ if (at >= 0) {
 }
 
 let groups;
+let selection = null;
 if (files) {
-  const r = selectGroups(files, typeChanged);
+  const r = selection = selectGroups(files, typeChanged);
   groups = r.groups;
   console.log(`ci-select: groups from ${why}`);
   if (r.typeChanged.length) console.log(`ci-select: symlink, submodule or mode changes select every group: ${r.typeChanged.slice(0, 10).map((file) => JSON.stringify(file)).join(', ')}${r.typeChanged.length > 10 ? ', ...' : ''}`);
@@ -73,3 +98,7 @@ if (files) {
 const out = `groups=${groups.length ? groups.join(' ') : 'none'}\ncode=${groups.length > 0}\n`;
 process.stdout.write(out);
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
+// A symlink, a submodule, a protected path or one the map does not know: every test, like every group.
+const doubt = !files || !groups.length || selection.unmapped.length || selection.protectedPaths.length || selection.typeChanged.length;
+const skip = doubt ? [] : await testsToLeaveOut(files);
+if (skip.length && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `skip=${JSON.stringify(skip)}\n`);

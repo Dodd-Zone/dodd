@@ -30,12 +30,12 @@ import { listSessionFolders } from "./session-roots.mjs";
 import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { ShownStateError, assertShown, assertTarget } from "./shown-state.mjs";
 import { writeFileAtomic } from "./store.mjs";
+import { clip, suggestAll } from "./small.mjs";
 
 /** owner/name from a git remote URL (https or ssh), or null. */
 export { repoFromRemoteUrl as repoFromRemote } from "../../core-lib/src/repo-url.mjs";
 
 const VERSION = 1;
-export const PROPOSAL_STATUSES = ["pending", "issue", "task", "lesson", "merged", "rejected", "done"];
 /** What a suggestion can recommend for a proposal ("keep": leave it waiting, with a note on what decides it). */
 export const PROPOSAL_SUGGESTIONS = ["done", "merge", "issue", "task", "lesson", "reject", "keep"];
 // Items still open: waiting, or sent to an issue or a task that may not be built yet.
@@ -119,6 +119,16 @@ function push(q, { cid, source, draft }) {
   return "added";
 }
 
+/**
+ * One source's ideas, the unchanged ones first: they claim their own items, so a new or edited draft placed
+ * above an unchanged one under the same title never takes its item (and is never lost as a mention).
+ */
+function unchangedFirst(q, { kind, path: rel }, ideas) {
+  const known = new Set(q.items.filter((i) => i.source?.kind === kind && i.source?.path === rel).map((i) => draftDigest(i.draft)));
+  const isUnchanged = (c) => known.has(draftDigest(c.draft));
+  return [...ideas.filter(isUnchanged), ...ideas.filter((c) => !isUnchanged(c))];
+}
+
 /** Top-level bullets under "## Jarvis Improvements" / "## Dodd Improvements" in a summary. */
 export function summaryImprovements(text) {
   const m = /^##\s+(?:Jarvis|Dodd)\s+Improvements\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(text);
@@ -188,13 +198,9 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
       const errors = intakeProblems(parsed, "proposal");
       for (const error of errors) counts.errors.push({ path: src.rel, error });
       const date = String(parsed.frontmatter.date ?? "").slice(0, 10) || null;
-      // Unchanged drafts claim their own items first, so a new or edited draft placed above an
-      // unchanged one under the same title never takes its item (and is never lost as a mention).
-      const improvements = extractImprovements(parsed);
-      const unchanged = new Set(q.items.filter((i) => i.source?.kind === src.kind && i.source?.path === src.rel).map((i) => draftDigest(i.draft)));
-      const isUnchanged = (c) => unchanged.has(draftDigest(c.draft));
-      for (const c of [...improvements.filter(isUnchanged), ...improvements.filter((c) => !isUnchanged(c))]) {
-        const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source: { kind: src.kind, path: src.rel, session: src.session ?? null, date }, draft: c.draft });
+      const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date };
+      for (const c of unchangedFirst(q, source, extractImprovements(parsed))) {
+        const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source, draft: c.draft });
         if (r === "added") counts.added++;
         if (r === "mention") counts.mentions++;
       }
@@ -215,11 +221,14 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
           continue;
         }
         const date = /^date:\s*['"]?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1] ?? s.session?.slice(0, 10) ?? null;
-        summaryImprovements(text).forEach((b, i) => {
-          const r = push(q, { cid: `summary:${s.rel}#${i}`, source: { kind: "summary", path: s.rel, session: s.session ?? null, date }, draft: { ...b, layer: "unsure", evidence: [] } });
+        const source = { kind: "summary", path: s.rel, session: s.session ?? null, date };
+        // An earlier run that failed part-way may have read this summary already.
+        const ideas = summaryImprovements(text).map((b, i) => ({ key: i, draft: { ...b, layer: "unsure", evidence: [] } }));
+        for (const c of unchangedFirst(q, source, ideas)) {
+          const r = push(q, { cid: `summary:${s.rel}#${c.key}`, source, draft: c.draft });
           if (r === "added") counts.added++, counts.fromSummaries++;
           if (r === "mention") counts.mentions++;
-        });
+        }
       }
       if (!failed) q.backfilled = new Date().toISOString();
     }
@@ -322,11 +331,6 @@ export function proposalToTask(ws, cid, task, opts = {}) {
   return decide(ws, cid, "task", typeof task === "function" ? (item) => ({ ref: task(item) }) : { ref: task }, opts);
 }
 
-const clip = (s, n) => {
-  const t = String(s ?? "").trim();
-  return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;
-};
-
 /**
  * Record that an idea is built: from pending, or after its issue or task. `ref` is where
  * it landed (a PR, a commit, a release, a file); `note` says how. An earlier ref (the
@@ -387,19 +391,7 @@ export function suggestProposal(ws, cid, suggestion) {
  * clears). Returns { applied, errors: [{ cid, error }] }; a bad entry does not stop the rest.
  */
 export function suggestProposals(ws, entries, { by } = {}) {
-  return mutate(ws, (q) => {
-    const at = new Date().toISOString();
-    const out = { applied: 0, errors: [] };
-    for (const e of Array.isArray(entries) ? entries : []) {
-      try {
-        setSuggestion(q, e?.cid, e?.action === null ? null : { ...e, by: e?.by ?? by }, at);
-        out.applied++;
-      } catch (err) {
-        out.errors.push({ cid: e?.cid ?? null, error: err.message });
-      }
-    }
-    return out;
-  });
+  return mutate(ws, (q) => suggestAll(q, entries, by, setSuggestion));
 }
 
 /**

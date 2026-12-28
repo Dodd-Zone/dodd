@@ -96,10 +96,14 @@ test("what the Feed page says", async (t) => {
     const leads = (all: string[]) => all.map((s) => s.split(" | ")[1]);
     assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
-    // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
+    // One file name for two notes of a day: capture gives none twice now, but older logs have such notes. The rows of the old note must
+    // not open the new one.
     await next(); const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
     await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
+    const archive = path.join(at.contentDir, "inbox", "triaged");
+    fs.renameSync(archive, `${archive}-away`);
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
+    fs.renameSync(`${archive}-away`, archive);
     assert.equal(second.id, first.id);
     await next(); tasks.updateNote(at.contentDir, second.id, { fields: { colour: "red" } });
     const again = (await says("type=inbox")).slice(5);
@@ -125,6 +129,15 @@ test("what the Feed page says", async (t) => {
     for (const row of [`Asked "Ship on which day?" | /?question=${open!.id}`, `Asked "Freeze when?" | ${history(answered!.id)}`, `Asked "Freeze when?" | /?question=${same!.id}`, `Answered "Freeze when?": Friday | ${history(answered!.id)}`, `Withdrew "Still needed?": decided elsewhere | ${history(withdrawn!.id)}`]) {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
+
+    // A round's rows lead to its page, for as long as it is there.
+    const { askRound, withdrawFromRound } = await import("@dodd/tasks/rounds");
+    const round = askRound(at.stateDir, { title: "How version 2 starts", settles: "The start.", asked_by: { kind: "session", ref: "someone" }, questions: [{ question: "Ship it?", kind: "text" }, { question: "When?", kind: "text" }] });
+    await next(); withdrawFromRound(at.stateDir, round.id, { question: "2", reason: "Doubled", by: "agent" });
+    const ofRound = async () => (await says("type=review")).filter((s) => s.includes("How version 2 starts"));
+    assert.deepEqual(await ofRound(), [`Asked 2 questions: "How version 2 starts" | /review/round/${round.id}`, `Withdrew question 2 of "How version 2 starts" | /review/round/${round.id}`]);
+    fs.rmSync(path.join(at.stateDir, "decisions", `${round.id}.json`));
+    assert.ok((await ofRound()).every((s) => s.endsWith("| -")), "one that is gone leads nowhere");
 
     // A kept report's row opens it for as long as it is there. A rejected one's says that and no more, and two are two.
     const feedback = await import("@dodd/tasks/feedback");
@@ -188,6 +201,13 @@ test("what the Feed page says", async (t) => {
       ["decision.answered", "Freeze when?", { detail: "Friday" }, 'Answered "Freeze when?": Friday'],
       ["decision.withdrawn", "Freeze when?", { detail: "decided elsewhere" }, 'Withdrew "Freeze when?": decided elsewhere'],
       ["decision.closed", "Freeze when?", { detail: "Friday" }, 'Question "Freeze when?" closed'],
+      ["round.asked", "How version 2 starts", { detail: "8" }, 'Asked 8 questions: "How version 2 starts"'],
+      ["round.asked", "How version 2 starts", { detail: "1" }, 'Asked 1 question: "How version 2 starts"'],
+      ["round.sent", "How version 2 starts", { detail: "3" }, 'Replied to 3 questions of "How version 2 starts"'],
+      ["round.sent", "How version 2 starts", { detail: "1" }, 'Replied to 1 question of "How version 2 starts"'],
+      ["round.replied", "How version 2 starts", { detail: "5" }, 'Replied to question 5 of "How version 2 starts"'],
+      ["round.withdrawn", "How version 2 starts", { detail: "5" }, 'Withdrew question 5 of "How version 2 starts"'],
+      ["round.withdrawn", "How version 2 starts", {}, 'Withdrew "How version 2 starts"'],
       ["review.approved", "Confirm signatures", { detail: "approved", ref: "lesson:confirm" }, 'Approved lesson "Confirm signatures"'],
       ["review.applied", "Retry policy", { ref: "update:ATLAS/u1" }, 'Applied knowledge update "Retry policy"'],
       ["review.declined", "Record the port", { detail: "declined", ref: "update:ATLAS/u2" }, 'Declined knowledge update "Record the port"'],

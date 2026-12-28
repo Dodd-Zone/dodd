@@ -21,9 +21,10 @@ import { HOST_PACK_APIS, TRUSTED_SOURCES } from '../../../packages/core-lib/src/
 import { satisfiesRange } from '../../../packages/core-lib/src/version.mjs';
 import { parseOriginUrl, trustedOrigin, verifyRelease } from './pack-provenance.mjs';
 import { MAIN_REF, fetchTags, releaseTagState, repoState } from './releases.mjs';
-import { advance, begin, ensureSelection, loadSelection, rollback } from './update-transaction.mjs';
+import { advance, begin, ensureSelection, loadSelection, recoverCommand, rollback } from './update-transaction.mjs';
 import { candidateLock, restoreMoved } from './upgrade-txn.mjs';
 import { MANIFEST_FILE, readManifest } from './release-artifact.mjs';
+import { gitStatusFailure } from './git-status.mjs';
 import { folderRevision, prepareVersion, readState, removeVersionDir, samePath, takeInstallLock, versionDirName, versionInfo } from './versions.mjs';
 import { yamlLib } from './migrations.mjs';
 import { configFileOf } from './legacy-names.mjs';
@@ -62,6 +63,8 @@ export function planAdd({ coreRoot, dir, sources = TRUSTED_SOURCES }) {
   if (isLink(at)) return refuse('wrong-place', `${at} is a link, not a checkout`);
   const st = repoState(at, { name: repo });
   if (!st.hasOrigin) return refuse('no-origin', `${at} has no origin remote`);
+  const unknown = gitStatusFailure(at);
+  if (unknown) return refuse('tree-unknown', `whether ${at} has uncommitted changes is not known: git status failed (${unknown})`);
   if (st.dirty.length) return refuse('tree-dirty', `${at} has uncommitted changes:\n${st.dirty.join('\n')}`);
   if (!st.atTag || st.atTag !== st.current) return refuse('not-at-tag', `${at} is not exactly at its release tag v${st.current}`);
   const c = classifyPackFolder(at);
@@ -136,16 +139,19 @@ export function planInstall({ coreRoot, coreVersion, id, url = null, sources = T
   const yaml = yamlLib(coreRoot);
   const skipped = [];
   let pick = null;
+  let platforms = [];
   for (const v of [...releaseTagState(store).tags].reverse()) {
     let m = null;
     try { m = yaml.parse(git('--git-dir', store, 'show', `refs/tags/v${v}:dodd.pack.yaml`)); } catch { /* no manifest */ }
     const range = typeof m?.host?.core === 'string' ? m.host.core : null;
     let fits = false;
     try { fits = m?.schema === 'dodd.pack/1' && m.id === id && HOST_PACK_APIS.includes(m.packApi) && range !== null && satisfiesRange(coreVersion, range); } catch { /* bad range */ }
-    if (fits) { pick = v; break; }
+    if (fits) { pick = v; platforms = [m.platforms ?? []].flat(); break; }
     skipped.push(`v${v}${m?.schema === 'dodd.pack/1' ? ` supports core ${range}` : ' has no contract manifest'}`);
   }
   if (!pick) return drop('no-compatible-release', `no release of ${repo} supports core ${coreVersion}${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
+  // The pack gate would hold it (checkHostCompatibility in pack-host.mjs): say so before anything is installed.
+  if (platforms.length && !platforms.includes(process.platform)) return drop('platform-unsupported', `the pack '${id}' runs only on ${platforms.map((p) => ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[p] ?? p).join(', ')}, not on this system; nothing was installed`);
   return { ok: true, kind: 'install', root: l.root, org: l.org, repo, id, version: pick, revision: git('--git-dir', store, 'rev-parse', `refs/tags/v${pick}^{commit}`), oldDir, oldVersion: oldDir ? versionOf(oldDir) ?? '0.0.0' : null, url: origin, store, link, madeStore };
 }
 
@@ -304,7 +310,7 @@ function switchMove({ ws, root, repo, id, version, store, link, dir, plan, toLoc
     advance(txn, 'committed', { result: { code: 'committed' } });
   } catch (e) {
     let back;
-    try { back = rollback(txn, { restore: restoreMoved }).state; } catch (r) { back = `not finished (${r.message}): run upgrade.mjs --recover`; }
+    try { back = rollback(txn, { restore: restoreMoved }).state; } catch (r) { back = `not finished (${r.message}): run ${recoverCommand(ws)}`; }
     return refuse(e.code ?? 'move-failed', `${e.message}; the move was rolled back (${back})`);
   }
   return { ok: true, code: plan.kind === 'add' ? 'added' : 'installed', dir, moduleRoot: plan.oldDir ? null : path.relative(ws, path.join(link, 'modules')).split(path.sep).join('/'),

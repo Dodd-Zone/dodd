@@ -1,4 +1,4 @@
-// A made-up workspace with the jobs of frame 0047 in two packs, beside the core's own seven: 18 jobs, 14 of them on, one failing, three off,
+// A made-up workspace with the jobs of frame 0047 in two packs, beside the five of the core that every install lists: 16 jobs, 14 of them on, one failing, one off,
 // one that another scheduler runs. For e2e/specs/33-jobs-list.spec.mjs and scripts/jobs-read.selftest.ts. Its zone is Asia/Yerevan.
 import fs from "node:fs";
 import path from "node:path";

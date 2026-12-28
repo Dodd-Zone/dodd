@@ -12,12 +12,15 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
-import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { SETTLED_MS, stampOf } from "@dodd/core-lib/file-memory";
+import { replaceFile, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
   OWNERS,
@@ -31,10 +34,10 @@ import {
   type TaskPatch,
   type TaskWorker,
 } from "./schema.ts";
-import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
+import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
-import { withStoreWrite } from "./write-lock.ts";
+import { overSaves, withStoreWrite } from "./write-lock.ts";
 import {
   DEFAULT_SETTINGS,
   TaskSettingsInvalidError,
@@ -104,13 +107,21 @@ export class TaskConflictError extends Error {
   }
 }
 
+/** The notes that the first run of an update read, those it wanted to write, and the key it took. */
+interface FirstRun { read?: string; wanted?: string; key?: string }
+
 function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** An item of a list as text. "- Note: see this" is a mapping to YAML and a line of words to whoever wrote it. */
+const itemText = (x: unknown): string =>
+  (typeof x === "object" && x !== null && !Array.isArray(x) ? Object.entries(x).map(([k, v]) => (v === null ? `${k}:` : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)).join(", ") : String(x)).trim();
+
+/** One value written by hand without a list ("labels: urgent") is a list of one. */
 function asStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
-  const out = v.map((x) => String(x).trim()).filter(Boolean);
+  if (!Array.isArray(v) && typeof v !== "string" && typeof v !== "number") return undefined;
+  const out = [v].flat().map(itemText).filter(Boolean);
   return out.length ? out : undefined;
 }
 
@@ -132,10 +143,6 @@ function decorate(t: Task, s: TaskSettings): Task {
 
 /** A file on disk -> a Task. Tolerant: hand-edited values that do not fit the
  *  schema are shown as they are rather than hiding the task. */
-export function taskFromText(text: string, relPath: string, fallbackId: string, settings: TaskSettings = DEFAULT_SETTINGS): Task {
-  return taskFromDoc(splitFrontmatter(text), relPath, fallbackId, settings);
-}
-
 function taskFromDoc({ data, body }: SplitDoc, relPath: string, fallbackId: string, settings: TaskSettings): Task {
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) if (!KNOWN.has(k)) extra[k] = v;
@@ -259,10 +266,6 @@ const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered
   clockLead: number;
 };
 
-/** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
- *  clock (2 seconds on the coarsest) would leave its dates as they are. */
-const SETTLED_MS = 2000;
-
 /** A clock set back can give a later save the dates of an earlier one, so nothing kept from before is used. */
 function forgetAfterClockStepBack(): void {
   const lead = Date.now() - performance.now();
@@ -270,17 +273,6 @@ function forgetAfterClockStepBack(): void {
     memory.remembered.clear();
     memory.clockLead = lead;
   } else memory.clockLead = Math.max(memory.clockLead, lead);
-}
-
-/** A file's dates, size and identity, and when it last changed; undefined when they can't be read. The change date
- *  (ctime) and the file number also catch a file put in place with an old modification date. */
-function stampOf(path: string): { stamp: string; changed: number } | undefined {
-  try {
-    const s = statSync(path, { bigint: true });
-    return { stamp: `${s.mtimeNs} ${s.ctimeNs} ${s.size} ${s.ino} ${s.dev}`, changed: Number(s.mtimeMs > s.ctimeMs ? s.mtimeMs : s.ctimeMs) };
-  } catch {
-    return undefined;
-  }
 }
 
 /** A copy to keep, or undefined when it would not be the same as what was read: odd values in the frontmatter can't
@@ -324,6 +316,13 @@ function frontmatterOf(t: Task): Record<string, unknown> {
     ...t.extra,
   };
 }
+
+/** A task's revision for somebody who reads it now and writes later: `updated`, and behind a # a mark of its properties and notes. An edit
+ *  of them by hand leaves `updated` as it was; the mark shows it. A comment in the header is in neither. It is the mark of the text that the store writes, so a task has the same one before
+ *  and after it is stored. The store takes both forms back. */
+export const revisionOf = (t: Task): string => `${t.updated}#${createHash("sha256").update(joinFrontmatter(frontmatterOf(t), t.body)).digest("hex").slice(0, 12)}`;
+/** The task's revision in the form that the caller has. */
+export const revisionAs = (t: Task, seen: string | undefined): string => (seen !== t.updated && /#[0-9a-f]{12}$/.test(seen ?? "") ? revisionOf(t) : t.updated);
 
 export function openTaskStore(opts: TaskStoreOptions) {
   const dir = join(opts.contentDir, "tasks");
@@ -579,16 +578,18 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
+  /** Apply a patch. `ifUpdated` (the `updated` value the caller saw, or its revisionOf) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite.
    *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
    *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
-    return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
+    // An editor that saves meanwhile knows no lock: then the patch goes into the text it saved, or it is refused.
+    const first: FirstRun = {};
+    return withStoreWrite(opts.stateDir, "task", () => overSaves("task", () => updateLocked(ref, patchInput, ifUpdated, log, first)));
   }
 
-  function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
+  function updateLocked(ref: string, patchInput: unknown, ifUpdated: string | undefined, log: "auto" | "none", first: FirstRun): Task {
     const id = idOf(ref);
     const s = settings();
     const check = (input: unknown): TaskPatch => {
@@ -601,12 +602,27 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
+    // The text first: when the task read after it is a newer one, the write sees that the file isn't `raw` any more.
+    let raw = "", unread: unknown;
+    try {
+      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
+    } catch (e) {
+      unread = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
+    if (unread) throw unread;
+    if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
+    first.read ??= splitFrontmatter(raw).body; // not `cur`'s: an editor may have saved between the two reads
+    // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
+    // leaves `updated` alone, so `ifUpdated` doesn't always tell.
+    if (cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body.trim() !== cur.body.trim()) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
+    first.wanted ??= p.body;
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
+    // One number for all runs: a second one would leave a gap.
+    const newKey = (project: string) => (first.key?.startsWith(`${project}-`) ? first.key : (first.key = reserveKey(project)));
     const next: Task = { ...cur };
     for (const [k, v] of Object.entries(p) as [keyof TaskPatch, unknown][]) {
       if (k === "body") continue;
@@ -629,19 +645,19 @@ export function openTaskStore(opts: TaskStoreOptions) {
       needSettings(s);
       const registered = findProject(s, next.project);
       // A task that only changes from a project's name to its key keeps the number it has there.
-      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : reserveKey(registered.key);
+      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : newKey(registered.key);
     } else if (!next.key && settingsReadable(s) && findProject(s, next.project)) {
       // A free-text project that a settings project now matches (added after
       // the task): store its key, and give the task a key there.
       const registered = findProject(s, next.project)!;
       next.project = registered.key;
-      next.key = reserveKey(registered.key);
+      next.key = newKey(registered.key);
     }
     // The legacy revision must advance even within a clock tick or after a
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), joinFrontmatter(frontmatterOf(next), next.body));
+    replaceFile(join(dir, file), raw, rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;
@@ -705,8 +721,17 @@ export function openTaskStore(opts: TaskStoreOptions) {
     try {
       if (!hasComments(from, id)) return;
       if (hasComments(to, id)) {
-        const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
-        writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
+        // latin1 gives every byte back as it was, also those of a file that isn't UTF-8.
+        const both = [there, comments].map((f) => readFileSync(f, "latin1"));
+        const lines = both.flatMap((text) => text.split("\n").filter(Boolean));
+        // UTF-16 has a zero byte beside each line end: taken apart and put together it would be broken.
+        const [older, newer] = both as [string, string];
+        // One byte more between two UTF-16 parts would shift the second. Everywhere else a last line without an end gets one.
+        const wide = (two: string) => two.includes("\0") || two === "\xff\xfe" || two === "\xfe\xff";
+        const gap = older.endsWith("\n") || (wide(older.slice(-2)) && wide(newer.slice(0, 2))) ? "" : "\n";
+        // A try that was refused after this write has put the older ones in front already.
+        const whole = newer.startsWith(older) ? newer : `${older}${gap}${newer}`;
+        writeFileAtomic(comments, whole.includes("\0") ? whole : `${[...new Set(lines)].join("\n")}\n`, "latin1");
         rmSync(there);
       }
       renameSync(comments, there);

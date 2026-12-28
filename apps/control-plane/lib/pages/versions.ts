@@ -16,7 +16,9 @@ import { entriesOf } from "@/lib/readable-roots";
 import { UNRELEASED_NOT_LOOKED, unreleasedRows } from "@/lib/unreleased";
 import { dashboardRow, terminalRow, type UpdateHistoryRow } from "@/lib/update-history";
 import { atWork, attemptDetails, installAlerts, lastCheckLine, noteInWords, waitingMigrations, type AtWork, type Detail, type FoldRow, type HistoryLine, type PageAlert, type WaitingMigration } from "@/lib/version-history";
-import { placedRows, type PlacedRow, type VersionRow } from "@/lib/version-rows";
+import { getJobsService, recentRunsFor } from "@/lib/jobs";
+import { lastRun, stillRuns } from "@/lib/release-check-refresh";
+import { afterCheck, placedRows, type PlacedRow, type VersionRow } from "@/lib/version-rows";
 import { pageLoader } from "./page-view";
 
 export interface VersionsPage {
@@ -104,7 +106,10 @@ export async function readVersions({ withMigrations = true } = {}) {
     return label === id ? [] : [[dir.toLowerCase(), label]];
   }));
   const ids = Object.fromEntries([...states, ...packs, ...(s?.packs ?? [])].map(({ dir }) => [dir.toLowerCase(), identityOf(dir).id]));
-  const placed = placedRows(s, states, packs, facts, now, { names, ids, checkUnread: Boolean(sources.unread.check), contentsRead: loaded !== null, gitUnread: new Set(sources.gitUnread) });
+  // The newest run of the release check is part of a row's state, the same in the list, in an open row and on a pack's page.
+  const check = { ...releaseCheckRun(now), checkedAt: s?.lastCheck?.checkedAt ?? null };
+  const placed = placedRows(s, states, packs, facts, now, { names, ids, checkUnread: Boolean(sources.unread.check), contentsRead: loaded !== null, gitUnread: new Set(sources.gitUnread) })
+    .map((p) => ({ ...p, row: afterCheck(p.row, check) }));
 
   /** What is known of the pack in a row. */
   const packAt = (dir: string) => {
@@ -137,6 +142,16 @@ export async function readVersions({ withMigrations = true } = {}) {
 
 /** The row of an id, with the folder of its pack. One whose manifest can't be read has another id than usual: its folder's name leads to it. */
 export const placeOf = (placed: PlacedRow[], id: string): PlacedRow | undefined => placed.find((p) => p.row.id === id) ?? placed.find((p) => p.row.repo === id);
+
+function releaseCheckRun(now: number) {
+  try {
+    const run = lastRun(recentRunsFor("release-check", 10));
+    const timeout = getJobsService().jobs.find((j) => j.name === "release-check")?.timeoutMin ?? 3;
+    return { run, running: stillRuns(run, timeout, now) };
+  } catch {
+    return { run: null, running: false }; // the run store is named where the jobs are
+  }
+}
 
 /** The attempts to update. Their receipts can fail to be read one by one, which is said once. `known`: the files of the last runs can be read. */
 function readHistory(unread: UnreadSource[], known: boolean) {

@@ -4,12 +4,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { runBatch } from './lib/parallel-runner.mjs';
+import { runChosen } from './lib/ci-skip.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Longest-first (LPT) order.
-const suites = [
+export const SUITES = [
   'pack-services.selftest.mjs',
   'council-status.selftest.mjs',
   'council-scan.selftest.mjs',
@@ -20,12 +20,14 @@ const suites = [
   'council-small.selftest.mjs',
   'council-report.selftest.mjs',
   'ci-summary.selftest.mjs',
+  'ci-tests.selftest.mjs',
   'attach.selftest.mjs',
   'child-needs.selftest.mjs', 'child-process.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',
   'agent-integration-shim.selftest.mjs',
   'claude-sync.selftest.mjs',
+  'user-files.selftest.mjs',
   'statusline.selftest.mjs',
   'review-tier.selftest.mjs',
   'review-gate.selftest.mjs',
@@ -33,7 +35,7 @@ const suites = [
 ];
 
 if (isMainModule(import.meta.url)) {
-  process.exitCode = await runBatch(suites, {
+  process.exitCode = await runChosen(SUITES, {
     label: 'ci-parallel-checks-scripts',
     baseDir: HERE,
   });

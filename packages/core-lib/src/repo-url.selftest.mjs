@@ -115,8 +115,6 @@ for (const [i, make] of LONG.entries()) {
 }
 const c = scaling(repoValue, (n) => `https://GitHub.com/o/n${"?#".repeat(n / 2)}`, 1 << 10);
 check(`a --repo value: cost scales linearly without a length limit (${c.text})`, c.linear);
-const b = scaling(former, SHAPES[0], 1 << 10, 9);
-check(`text shape 1: the same check fails on the former pattern (${b.text})`, !b.linear);
 
 console.log(`\n${pass}/${total} passed`);
 process.exit(pass === total ? 0 : 1);

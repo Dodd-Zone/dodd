@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { eq, ne, and, or, gte, inArray, isNull, isNotNull, desc, getTableColumns, sql } from "drizzle-orm";
+import { eq, ne, and, or, notLike, gte, inArray, isNull, isNotNull, desc, getTableColumns, sql } from "drizzle-orm";
 import { jobRuns, jobsState, CREATE_SQL, ADDED_COLUMNS, type RunRow, type JobStateRow, type Trigger } from "./schema.ts";
 
 function nowIso(): string {
@@ -105,6 +105,8 @@ export function openRunStore(dbPath: string) {
   if (!existsSync(dirname(dbPath))) mkdirSync(dirname(dbPath), { recursive: true });
   const raw = new Database(dbPath);
   raw.pragma("journal_mode = WAL");
+  // WAL alone may lose the last commits in a power cut: the run would be missing, and its job would run a second time.
+  raw.pragma("synchronous = FULL");
   raw.pragma("foreign_keys = ON");
   raw.exec(CREATE_SQL);
   migrate(raw);
@@ -263,9 +265,16 @@ export function openRunStore(dbPath: string) {
   const scheduledFor = (slot: string) => sql`julianday(${jobRuns.scheduledAt}) = julianday(${slot})`;
 
   /** Recorded slot identity takes precedence. Older and manual successes/skips
-   * keep the legacy start-time boundary. An interruption requires a known slot. */
+   * keep the legacy start-time boundary. An interruption requires a known slot.
+   * A slot that failed twice is handled too: a failed job is tried once more at the
+   * next start, not at every start, where each try of a Claude job costs money. A refusal
+   * ("refused: ": a value was missing, or the lock was busy) started nothing and doesn't count. */
   function isHandledForPeriod(jobName: string, periodStartIso: string): boolean {
     const good = inArray(jobRuns.status, ["success", "skipped"]);
+    const failed = db.select({ id: jobRuns.id }).from(jobRuns)
+      .where(and(eq(jobRuns.jobName, jobName), scheduledFor(periodStartIso), eq(jobRuns.status, "failed"), or(isNull(jobRuns.error), notLike(jobRuns.error, "refused: %"))))
+      .limit(2).all();
+    if (failed.length === 2) return true;
     return !!db
       .select({ id: jobRuns.id })
       .from(jobRuns)

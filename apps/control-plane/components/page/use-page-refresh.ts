@@ -11,7 +11,7 @@ import { mayRead, refreshWhenBack, sameDashboard, useRefresh } from "./use-refre
 const TOGETHER_MS = 150;
 
 /**
- * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost, if the same
+ * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost or the page was hidden, if the same
  * dashboard still answers. What the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
  * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
  * While the dashboard is away the page stays as it is, and catches up when it is back.
@@ -49,17 +49,33 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
     setChanges((n) => n + 1);
   }, [router]);
 
+  // Only while the page is seen: a browser opens six connections to one address for all its tabs together, and with a stream in each
+  // hidden tab the next request, a save too, would wait until one is closed. Seen again, the page is read as after a lost stream.
   useEffect(() => {
     if (!events) return;
-    const stream = new EventSource(events);
+    let stream: EventSource | null = null;
     let lost = false;
-    stream.onmessage = () => setChanges((n) => n + 1);
-    stream.onerror = () => { lost = true; };
-    stream.onopen = () => {
-      if (lost) setChanges((n) => n + 1);
-      lost = false;
+    const turn = () => {
+      if (document.hidden) {
+        stream?.close();
+        stream = null;
+        lost = true;
+      } else if (!stream) {
+        stream = new EventSource(events);
+        stream.onmessage = () => setChanges((n) => n + 1);
+        stream.onerror = () => { lost = true; };
+        stream.onopen = () => {
+          if (lost) setChanges((n) => n + 1);
+          lost = false;
+        };
+      }
     };
-    return () => stream.close();
+    turn();
+    document.addEventListener("visibilitychange", turn);
+    return () => {
+      document.removeEventListener("visibilitychange", turn);
+      stream?.close();
+    };
   }, [events]);
 
   useEffect(() => {

@@ -205,15 +205,4 @@ try {
 }
 ok(named < 16 * 96 + 100, `100,000 runs name ${named} times, at most one per quarter hour of the days they span`);
 
-// Reached only when every check above held. CI's proof of a check names one of these lines.
-for (const title of [
-  "the badge, the list, the kinds and the project rows agree",
-  "a source read in part or not at all says so, never a sure 0",
-  "history follows stored times in the owner's zone, across a month end and a clock change",
-  "a dropped or closed task leaves every count when it closed",
-  "open, overdue and due today equal the Tasks scopes",
-  "the details and the flow come from the same lists as the numbers",
-  "a failing job is judged by the last run that had ended",
-  "a run history is named by quarter hours, not by runs",
-]) console.log(`OK   ${title}`);
 console.log(`counts.selftest: ${n} checks passed`);

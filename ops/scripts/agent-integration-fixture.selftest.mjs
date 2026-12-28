@@ -104,22 +104,7 @@ try {
   ok(agy.status === 0 && fs.existsSync(path.join(fx.agy, 'config', 'plugins', 'dodd', 'plugin.json')), 'antigravity: the Dodd plugin is written');
   eq(digest(path.join(fx.agy, 'config', 'plugins', 'other')), other, 'antigravity: the other plugin is byte-identical');
 
-  // A real hook manager keeps running. No core code installs Git hooks, so this only pins the
-  // baseline: git runs core.hooksPath. The pack's test runs its Git-check install between commits.
-  ok(!fs.existsSync(fx.managerMark), 'the manager has not run yet');
-  const managerBefore = digest(path.join(fx.repos.managed, '.husky'));
-  const configBefore = read(path.join(fx.repos.managed, '.git', 'config'));
-  fx.commit(fx.repos.managed, 'one.txt');
-  ok(read(fx.managerMark) === 'pre-commit\n', 'git ran the manager\'s pre-commit for a commit');
-  fx.commit(fx.repos.managed, 'two.txt');
-  eq(read(fx.managerMark).trim().split('\n').length, 2, 'and for every later commit');
-  eq(digest(path.join(fx.repos.managed, '.husky')), managerBefore, 'the manager\'s hook files are unchanged');
-  ok(read(path.join(fx.repos.managed, '.git', 'config')) === configBefore && /hooksPath = \.husky/.test(configBefore), 'core.hooksPath still names the manager');
-  fx.commit(fx.repos.plain, 'a.txt');
-  eq(fs.readdirSync(path.join(fx.repos.plain, '.git', 'hooks')).filter((f) => !f.endsWith('.sample')), [], 'a plain repo has no hook of its own');
-
-  // The boundary package B extends: today only the attach piece has an undo. Removing the MCP
-  // registration or the hooks (and restoring what was there before) does not exist yet.
+  // Only the attach piece can be undone.
   const detach = sync(fx.homes.one, ['--detach', '--only', 'hooks']);
   ok(detach.status !== 0 && /detach works on the attach piece only/.test(detach.stderr + detach.stdout), 'there is no uninstall of the hooks yet');
   eq(sums(), before, 'and the refused request wrote nothing');

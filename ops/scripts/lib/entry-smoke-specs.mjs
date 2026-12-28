@@ -20,7 +20,7 @@ const json = (keys, exit = [0]) => ({ json: keys, exit });
 // dodd.mjs: one plan per registry action, so an action without a backend (or a backend that
 // moved) shows up as a missing script, not as a user's failed command.
 // The actions the documentation promises, pinned here: cases derived from the registry alone could not notice a row deleted from it.
-const PROMISED_ACTIONS = ['setup', 'start', 'stop', 'open', 'logs', 'status', 'update', 'upgrade', 'rollback', 'versions', 'release', 'publish', 'doctor', 'staging', 'wt', 'task-get', 'pack-grant', 'packs', 'sync', 'hook'];
+const PROMISED_ACTIONS = ['setup', 'start', 'stop', 'open', 'logs', 'log', 'status', 'update', 'upgrade', 'rollback', 'versions', 'release', 'publish', 'doctor', 'staging', 'wt', 'task-get', 'pack-grant', 'packs', 'sync', 'hook'];
 const planCases = [...new Set([...PROMISED_ACTIONS, ...Object.keys(actions.actions)])].map((action) => ({
   name: `${action} --plan`,
   args: (e) => [action, ...(action === 'sync' ? ['claude-code'] : action === 'hook' ? ['claude-code', 'session-start'] : []), '--plan', '--json', '--ws', e.ws],
@@ -140,6 +140,7 @@ export const ENTRY_SPECS = {
   },
   'ops/scripts/changelog-check.mjs': { cases: [{ name: 'no changes', args: ['--base', 'HEAD'], cwd: (e) => e.core, stdout: /changelog-check/ }] },
   'ops/scripts/ci-select.mjs': { cases: [{ name: 'files', args: ['--files', 'ops/scripts/doctor.mjs,docs/a.md'], stdout: /groups=/ }] },
+  'ops/scripts/ci-build.mjs': { cases: [{ name: 'left out', args: [], env: () => ({ CI_SKIP: '["build"]' }), stdout: /left out/ }] },
   'ops/scripts/session-usage.mjs': { cases: [{ name: 'no transcripts', args: (e) => ['--ws', e.ws, '--json'], exit: [0, 1] }] },
   'ops/scripts/statusline.mjs': { cases: [{ name: 'stdin', args: [], stdin: '{"model":{"display_name":"Fixture"},"workspace":{"current_dir":"."}}' }] },
   'ops/scripts/versions.mjs': { cases: [{ name: 'status', args: (e) => ['status', '--ws', e.ws], stdout: /checkout|versions/i }] },
@@ -185,6 +186,9 @@ export const ENTRY_SPECS = {
   },
   'ops/scripts/task-get.mjs': {
     cases: [{ name: 'a task', args: ['T-0001'], exit: [0, 1], env: (e) => ({ DODD_HOME: e.ws }) }],
+  },
+  'ops/scripts/log-write.mjs': {
+    cases: [{ name: 'a file that is not there', args: (e) => ['write', '--file', path.join(e.dir, 'no-such-log.md')], exit: [1], stderr: /There is no file/, env: (e) => ({ DODD_HOME: e.ws }) }],
   },
   'plugins/dodd/hooks/lessons-hook.mjs': {
     cases: ['session-start', 'prompt', 'tool', 'stop'].map((mode) => ({
@@ -234,7 +238,7 @@ export const SKIPPED = {
   'ops/scripts/staging.mjs': 'needs an org layout; covered by the staging rows of pipeline.selftest.mjs',
   'ops/scripts/start-dashboard.mjs': 'starts the dashboard on a port; covered by start-dashboard.selftest.mjs',
   'ops/scripts/train.mjs': 'merges PRs through GitHub; covered by train.selftest.mjs',
-  'ops/scripts/update-acceptance.mjs': 'a packaged rehearsal of the update path with its own fixture world; run `node ops/scripts/update-acceptance.mjs --faults` for the upgrade and rollback fault rows',
+  'ops/scripts/update-acceptance.mjs': 'checks the update path in a fixture world of its own; covered by upgrade-txn.selftest.mjs',
   'ops/scripts/ci-summary.mjs': 'reads a CI run through the GitHub jobs API with a token; covered by ci-summary.selftest.mjs',
   'ops/scripts/council-gate.mjs': 'posts a commit status through the GitHub API on a merge-group commit; covered by council-gate.selftest.mjs',
   'ops/scripts/council-report.mjs': 'reads merged pull requests from git and GitHub; covered by council-report.selftest.mjs',

@@ -106,6 +106,20 @@ async function main() {
     assert.ok(said(both.brief, "questions"), both.brief);
   });
 
+  await check("a round of questions that waits is one line; a damaged one is named as not checked", async () => {
+    const { askRound } = await import("@dodd/tasks/rounds"), ws = workspace();
+    const { id } = askRound(path.join(ws, ".dodd"), { title: "How version 2 starts", settles: "What comes first.", asked_by: { kind: "session", ref: "made-up-session" }, questions: [{ question: "Ship it?", kind: "text" }] });
+    const waits = read(ws);
+    assert.match(waits.brief, new RegExp(`^Rounds of questions: 1\n- ${id} How version 2 starts \\(0 of 1 answered\\)$`, "m"));
+    assert.deepEqual(waits.unchecked.filter((n) => n.includes("questions")), []);
+    put(ws, `.dodd/decisions/${id}.json`, "{");
+    const damaged = read(ws);
+    assert.deepEqual(damaged.unchecked.filter((n) => n.includes("questions")), ["rounds of questions"]);
+    assert.ok(said(damaged.brief, "rounds of questions"), damaged.brief);
+    assert.match(damaged.brief, /^Rounds of questions: unknown/m);
+    assert.doesNotMatch(damaged.brief, /^Nothing\.$|^Questions waiting/m);
+  });
+
   await check("a question, or the questions folder, that may not be opened is named the same way", () => {
     const ws = workspace();
     const q = asked(ws, "Which port?");

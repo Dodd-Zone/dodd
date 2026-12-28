@@ -8,7 +8,7 @@
 
 import { normalizeProjectName, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import type { ProjectKeyOf, Task, TaskProject } from "@dodd/tasks";
-import { compareTasks, isDueToday, isOpen, isOverdue, localDate, localDay } from "@dodd/tasks/derive";
+import { isDueToday, isOpen, isOverdue } from "@dodd/tasks/derive";
 import { missionHomes, projectsOfHomes } from "./ties";
 
 export type ProjectStatus = "active" | "paused" | "archived";
@@ -20,34 +20,6 @@ export interface ProjectMission {
   href: string;
   /** In ms (lib/mission-activity.ts). */
   lastActivity: number;
-}
-
-export interface ProjectTaskLine {
-  id: string;
-  /** The project key of the task, such as ATL-138, when the store set one. */
-  key: string;
-  title: string;
-  status: string;
-  statusLabel: string;
-  due?: string;
-  late: boolean;
-  updated: string;
-}
-
-/** One line of "Recent work": a task, a mission or a recorded session of the project, newest first. */
-export interface ProjectRecent {
-  kind: "task" | "mission" | "session";
-  id: string;
-  title: string;
-  /** Status or mission, and the date. */
-  meta: string;
-  href: string;
-  when: number;
-}
-
-export interface ProjectQuestion {
-  id: string;
-  question: string;
 }
 
 export interface ProjectCard {
@@ -82,11 +54,6 @@ export interface ProjectCard {
 
 export interface ProjectDetail extends ProjectCard {
   revision?: string;
-  openTasks: ProjectTaskLine[];
-  recentClosed: ProjectTaskLine[];
-  questionList: ProjectQuestion[];
-  /** The tasks, missions and sessions touched most recently: the recorded work. */
-  recent: ProjectRecent[];
 }
 
 export interface ProjectsModel {
@@ -108,10 +75,7 @@ export interface ProjectInput {
   settingsProjects: readonly TaskProject[];
   tasks: readonly Task[];
   projectOf: ProjectKeyOf;
-  statusLabels: Readonly<Record<string, string>>;
-  missions: readonly { slug: string; id: string; title: string; status: string | null; project?: string; /** When it was last recorded itself. */ mtime: number; lastActivity: number }[];
-  /** Recorded session logs, each under the mission folder it was filed in, with the time it was logged. */
-  sessions: readonly { id: string; title: string; mission: string; mtime: number }[];
+  missions: readonly { slug: string; id: string; title: string; status: string | null; project?: string; lastActivity: number }[];
   questions: readonly { id: string; question: string; taskId?: string | null }[];
   /** What waits for the owner in a project, everything that does and not only questions (lib/data/projects.ts).
    *  Without it: the open questions of the project's tasks. */
@@ -123,8 +87,6 @@ export interface ProjectInput {
   today: string;
 }
 
-const MAX_LINES = 12;
-
 /** Whose a task is by its key, where its file can't be read. */
 export const projectOfKey = (task: Task, projectOf: ProjectKeyOf) => projectOf(task.key?.replace(/-\d+$/, ""));
 
@@ -132,10 +94,6 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
   const { projectOf, today } = input;
   // The store stands in for a file it can't read with an open task that has no project: nothing true could be counted from it.
   const tasks = input.tasks.filter((t) => !t.broken);
-  const line = (t: Task): ProjectTaskLine => ({
-    id: t.id, key: t.key ?? t.id, title: t.title, status: t.status, statusLabel: input.statusLabels[t.status] ?? t.status,
-    ...(t.due ? { due: t.due } : {}), late: isOverdue(t, today), updated: t.updated,
-  });
   const unreadable = input.tasks.flatMap((t) => (t.broken ? [{ id: t.id, path: `content/${t.path}`, why: t.broken, project: projectOfKey(t, projectOf) }] : []));
   const manifests = new Map(input.manifests.map((m) => [m.manifest.key, m]));
   const rows = new Map<string, TaskProject>(input.settingsProjects.map((p) => [p.key, p]));
@@ -178,22 +136,9 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
       ...(input.tasksShut || unreadable.some((t) => t.project === key || !t.project) ? { tasksUnread: true } : {}),
       ...(input.lostIn?.some((slug) => slug === null || missions.some((m) => m.slug === slug)) ? { activityUnread: true } : {}),
       // A task of another project can belong to one of its missions.
-      lastActivity: Math.max(recentWork(key)[0]?.when ?? 0, ...missions.map((m) => m.lastActivity)) || null,
+      lastActivity: Math.max(0, ...mine.map((t) => Date.parse(t.updated) || 0), ...missions.map((m) => m.lastActivity)) || null,
       missions,
     };
-  };
-
-  // The workspace's calendar day.
-  const day = (ms: number) => localDate(new Date(ms));
-  const recentWork = (key: string): ProjectRecent[] => {
-    const own = missionsOf(key);
-    const slugs = new Set(own.map((m) => m.slug));
-    const byId = new Map(input.missions.map((m) => [m.slug, m]));
-    return [
-      ...(byProject.get(key) ?? []).map((t): ProjectRecent => ({ kind: "task", id: t.id, title: `${t.key ?? t.id} ${t.title}`, meta: `${input.statusLabels[t.status] ?? t.status} · ${localDay(t.updated)}`, href: `/tasks?task=${encodeURIComponent(t.id)}`, when: Date.parse(t.updated) || 0 })),
-      ...own.map((m): ProjectRecent => ({ kind: "mission", id: m.slug, title: m.title, meta: `Mission · ${m.status} · ${day(byId.get(m.slug)?.mtime ?? 0)}`, href: m.href, when: byId.get(m.slug)?.mtime ?? 0 })),
-      ...input.sessions.filter((s) => slugs.has(s.mission)).map((s): ProjectRecent => ({ kind: "session", id: s.id, title: s.title, meta: `Session · ${s.mission.replace(/^\d{4}-\d{2}-\d{2}-/, "")} · ${day(s.mtime)}`, href: `/library?item=${encodeURIComponent(s.id)}`, when: s.mtime })),
-    ].sort((a, b) => b.when - a.when).slice(0, 6);
   };
 
   const projects = keys.map(card).sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived") || a.name.localeCompare(b.name));
@@ -215,15 +160,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     unreadable,
     detail(key) {
       if (!keys.includes(key)) return null;
-      const mine = byProject.get(key) ?? [];
-      return {
-        ...card(key),
-        ...(manifests.get(key) ? { revision: manifests.get(key)!.revision } : {}),
-        openTasks: mine.filter(isOpen).sort(compareTasks).slice(0, MAX_LINES).map(line),
-        recentClosed: mine.filter((t) => !isOpen(t)).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 3).map(line),
-        questionList: questionsOf(key).map(({ id, question }) => ({ id, question })),
-        recent: recentWork(key),
-      };
+      return { ...card(key), ...(manifests.get(key) ? { revision: manifests.get(key)!.revision } : {}) };
     },
   };
 }

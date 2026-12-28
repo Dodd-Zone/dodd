@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import http from "node:http";
@@ -19,6 +20,7 @@ import { knowledgeProposeAction, projectDataSaveAction, projectFeedReadAction, p
 import { refreshFeed } from "./project-feeds.ts";
 import type { ToolInputSchema } from "@dodd/core-lib/pack-tools";
 import { createProjectContextService } from "./index.ts";
+import { place } from "./update-lock.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-actions-")));
 const contentDir = path.join(root, "content");
@@ -208,6 +210,39 @@ try {
     assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." }, ifRevision: "none" }), code("stale"));
     save.invoke({ name: "notes", value: { text: "Second." }, ifRevision: first.value.revision });
     assert.throws(() => save.invoke({ name: "notes", value: { text: "Third." }, ifRevision: first.value.revision }), code("stale"));
+    // A lock whose process is gone is taken over, also one without a place (Dodd up to 0.66.3). One of another system on
+    // this workspace stays: that its process number means nothing here says nothing about it.
+    const lock = path.join(root, ".dodd/locks/project-saves.lock");
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    const under = (holder: object) => { fs.writeFileSync(lock, JSON.stringify(holder)); return save.invoke({ name: "notes", value: { text: "Second." } }); };
+    under({ pid: gone });
+    under({ pid: gone, at: place() });
+    assert(!fs.existsSync(lock));
+    assert.throws(() => under({ pid: gone, at: "another-system this-pc" }), code("stale"));
+    assert.equal(JSON.parse(fs.readFileSync(lock, "utf8")).at, "another-system this-pc");
+    // Two minutes old: no save takes that long, so it was left behind.
+    const old = new Date(Date.now() - 120_000);
+    fs.utimesSync(lock, old, old);
+    save.invoke({ name: "notes", value: { text: "Second." } });
+    assert(!fs.existsSync(lock));
+    const during = (step: () => void, run: () => unknown) => {
+      const open = fs.openSync;
+      fs.openSync = ((...args: Parameters<typeof open>) => { if (/notes\.json\..*\.tmp$/.test(String(args[0]))) step(); return open(...args); }) as typeof open;
+      syncBuiltinESMExports();
+      try { return run(); } finally { fs.openSync = open; syncBuiltinESMExports(); }
+    };
+    // The lock names its place while the save writes, and one of a process that runs here stays, however old it is.
+    let held = "";
+    during(() => { held = fs.readFileSync(lock, "utf8"); }, () => save.invoke({ name: "notes", value: { text: "Second." } }));
+    assert.deepEqual([JSON.parse(held).pid, JSON.parse(held).at], [process.pid, place()]);
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, at: place() }));
+    fs.utimesSync(lock, old, old);
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
+    // 50 seconds are not enough for one of another system.
+    fs.writeFileSync(lock, JSON.stringify({ pid: gone, at: "another-system this-pc" }));
+    fs.utimesSync(lock, new Date(Date.now() - 50_000), new Date(Date.now() - 50_000));
+    assert.throws(() => save.invoke({ name: "notes", value: { text: "Late." } }), code("stale"));
+    fs.rmSync(lock);
     // ORBIT's view has its own folder; a _local link out of the project is refused.
     const orbitLocal = path.join(contentDir, "projects/orbit/_local");
     fs.mkdirSync(path.join(root, "outside"), { recursive: true });
