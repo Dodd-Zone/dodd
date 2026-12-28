@@ -160,6 +160,9 @@ try {
   check("an error line below it does too", /Error: made up/.test(codex("one step\nError: made up")), codex("one step\nError: made up"));
 }
 
+names("a message below a first line that is only a heading", "Error:\nodd message", "Error: odd message");
+names("a heading further down is taken as it is", "Exit code 1\nstart\nError:\nodd message", "Exit code N: Error:");
+
 // --- cost: this runs in a hook
 const SHAPES = { "short lines": "a b\n", "blank lines": "\n", "one line": "a error (b ", "words of errors": "no error\n", "an npm block": "npm error 404 x\n", "digits": "0 ", "colour codes": "\x1b[", "carriage returns": "abcd\r", "one long word": "a", "near misses": "Errorx cannot-fail 0 error x: (\n" };
 for (const [name, piece] of Object.entries(SHAPES)) {

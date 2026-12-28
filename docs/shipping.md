@@ -199,7 +199,7 @@ node ops/scripts/release.mjs <version> --finish
 
 - **`--prepare`** folds the fragments, sets the version, pushes `stage`, waits for CI and opens the pull request with its evidence. It can be run again
   after a stop. It refuses when the checkout is behind, a fragment is invalid, the dodd plugin changed without a [new version](#versions), or another release is open. While it runs, the git guard stops other agent sessions on this computer from merging into `stage`.
-- **Four checks look at the install on this computer.** They only read it. The dry run runs them too.
+- **Four checks look at the install on this computer.** They only read it, except that the staging dashboard of `smoke` writes its run database and its serving record into the staging copy (`.dodd/`). The dry run runs them too.
 
   | Name | What it does |
   | --- | --- |

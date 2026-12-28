@@ -356,7 +356,7 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   await press(page, "Accept as suggested");
   // The lesson keeps the name that the page shows, which comes from the first title.
   await eventually(() => assert.match(fs.readFileSync(fileOf(ws, `content/vault/lessons/look-at-the-${n}-twice/README.md`), "utf8"), new RegExp(`title: Look at the ${n}\\n`)));
-  assert.equal(kept("candidate", cid)[0], "accepted");
+  await eventually(() => assert.equal(kept("candidate", cid)[0], "accepted"));
 
   // One part "Evidence": a path is a link only where a page shows the file.
   await go(at(idea));

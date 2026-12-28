@@ -58,7 +58,10 @@ const workspace = (files: Record<string, string>) => {
   }
   return ws;
 };
-const home = temp();
+// However a process ends, also after a failed check: it takes its folders with it.
+process.on("exit", () => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+const READS = process.argv[2] === "read"; // a process that reads one workspace makes no folder
+const home = READS ? "" : temp();
 const read = (ws: string, extra: Record<string, string> = {}): Health => {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra, DODD_HOME: ws, DODD_SCHEDULER: "0", CLAUDE_CONFIG_DIR: path.join(home, ".claude") };
   delete env.DODD_STAGING;
@@ -86,7 +89,6 @@ const approve = async (ws: string) => {
 const unknown = (h: Health) => h.checks.filter((c) => c.count === null).map((c) => c.id).sort();
 
 async function main() {
- try {
   const broken = workspace({
     "CLAUDE.md": "@missing-import.md\n",
     "content/ops-runs/nightly/2020-01/2020-01-05-nightly.md": md("title: Old report\ndate: 2020-01-05", "Body.\n"),
@@ -573,13 +575,16 @@ async function main() {
     assert.deepEqual([row.result, /^(\d+) broken/.exec(row.detail)?.[1]], ["warn", String(byId(problems, "file-links").count)]);
   });
 
+  await check("a process that reads a workspace leaves no folder behind", () => {
+    const tmp = temp();
+    read(broken, { TMPDIR: tmp, TEMP: tmp, TMP: tmp });
+    assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.startsWith("dodd-health-")), []);
+  });
+
   console.log(`health.selftest: ${passed} checks passed`);
-} finally {
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
- }
 }
 
-(process.argv[2] === "read" ? readOne() : main()).catch((err) => {
+(READS ? readOne() : main()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

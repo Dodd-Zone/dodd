@@ -106,7 +106,9 @@ function belowSecretName(text, start) {
   const above = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
   return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
 }
-const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+/** A first line that is only a heading, such as "Error:": the message stands below it, and firstLine() takes both. */
+const isHeading = (text, { start, end }) => /:\s*$/.test(text.slice(Math.max(start, end - 40), end)) && !/\S/.test(text.slice(Math.max(0, start - BEFORE_MAX), start)) && start <= BEFORE_MAX;
+const nameOf = (text, line) => line && !isHeading(text, line) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
  * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with
