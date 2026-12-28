@@ -52,7 +52,11 @@ for (const line of ["0 errors, 0 warnings", "no error found", "error.log written
   names("a value behind its name is masked", "Exit code 1\nstart\nError: refused, password=hunter22opensesame", "Exit code N: Error: refused, password=[redacted]");
   names("a token beside the error line is absent", `Exit code 1\nuse ${token}\nError: login failed\nused ${token}`, "Exit code N: Error: login failed");
   const below = signature("Exit code 1\nstart\npassword:\nq9xQ2kd8Zz1 FATAL stop");
-  check("name: a value whose name stands on the line above is masked", !below.includes("xQ") && below.includes("[redacted]"), below);
+  check("name: a value whose name stands on the line above is absent", below === "Exit code N: start", below);
+  for (const ask of ["password:", "api_key=", "Enter the passphrase for the key:", "\x1b[1mtoken:\x1b[0m", "password:\n", "\"secret\": \""])
+    for (const value of ["Error: q9xQ2kd8Zz1", "fatal: q9xQ2kd8Zz1 end", "q9xQ2kd8Zz1: command not found"])
+      names(`"${value}" below ${JSON.stringify(ask)}`, `Exit code 1\r\nstart\r\n${ask}\r\n${value}\r\n`, "Exit code N: start");
+  names("an error below another heading", "Exit code 1\nstart\nresult:\nError: boom", "Exit code N: Error: boom");
   const cut = Array.from({ length: 45 }, (_, i) => signature(`Error: /${"x".repeat(3950 + i)} ${token} end ${"y ".repeat(500)}`));
   check("name: no half of a token is left where a long line is cut", cut.every((s) => !/ghp_/.test(s)), cut.find((s) => /ghp_/.test(s)));
 }

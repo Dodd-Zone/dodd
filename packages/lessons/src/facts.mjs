@@ -81,7 +81,13 @@ const isToolRefusal = (text) => /^\s*<tool_use_error>/.test(text.slice(0, 200));
 
 /** The error line of a failure's text, or null: failureLine(), but none for a tool's refusal. */
 const reasonIn = (text) => isToolRefusal(text) ? null : failureLine(text);
-const nameOf = (text, line) => line ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)|pwd|\bpin\b|api[ _-]?key|private[ _-]?key|authorization|cookie|credential)[^\n]{0,120}[:=]\s{0,5}["'`]?$/i;
+/** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
+function belowSecretName(text, start) {
+  const before = text.slice(Math.max(0, start - BEFORE_MAX), start).replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
+  return ASKS_SECRET.test(before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1));
+}
+const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
  * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with
