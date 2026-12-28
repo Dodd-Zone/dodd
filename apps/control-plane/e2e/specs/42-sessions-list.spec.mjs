@@ -154,15 +154,17 @@ flow("sessions.search-stopped", desktop, async ({ page, go }) => {
   await why.waitFor({ timeout: 30_000 });
   await page.getByText("Nothing found, but not every session could be searched").waitFor();
   const read = page.waitForResponse((r) => r.url().includes("_rsc=") && new URL(r.url()).pathname === "/sessions");
-  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  // Exactly "Retry": until the page has the answer it is "Retrying…" and takes no press.
+  const again = page.getByRole("button", { name: "Retry", exact: true });
+  await again.press("Enter");
   await read;
-  await page.getByRole("button", { name: "Retry" }).waitFor();
+  await again.waitFor();
   assert.equal(await why.count(), 1, "it still says why");
   // Dodd is stopped: the press ends and says so.
   await page.route("**/icon.svg", (route) => route.abort());
-  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  await again.press("Enter");
   await page.getByText(/^Dodd isn't answering\..* Searched 0 of 120 sessions\./).waitFor();
-  await page.getByRole("button", { name: "Retry" }).waitFor();
+  await again.waitFor();
 });
 
 // The rows are those of the newest words: a slow earlier answer must not replace them (V60-30).
