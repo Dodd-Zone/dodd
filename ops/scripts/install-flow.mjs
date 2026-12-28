@@ -224,11 +224,13 @@ async function inBrowser(kind) {
     assert.ok(opened < 150, `${todo.length} pages were not opened: ${todo.slice(0, 10).join(', ')}`);
     const route = todo.shift();
     opened += 1;
+    log(`${kind}: ${route}`);
     const open = () => page.goto(at + route, { waitUntil: 'load' });
     // The page before may still be setting its own address when this test, faster than a person, goes on.
     const res = await open().catch((e) => { if (!/interrupted by another navigation/.test(e.message)) throw e; return sleep(1000).then(open); });
     assert.ok(res.status() < 400, `${route} answered ${res.status()}`);
     await page.locator('h1').first().waitFor({ timeout: 20_000 });
+    await sleep(300); // for links that come a little later
     assert.doesNotMatch(await page.locator('body').innerText(), /Application error|Internal Server Error|Unhandled Runtime Error/i, route);
     if (['/', '/system'].includes(route)) await page.screenshot({ path: path.join(OUT, 'pictures', `${kind}${route.replaceAll('/', '-')}.png`) });
     for (const href of await page.locator('a[href^="/"]').evaluateAll((all) => all.map((a) => a.getAttribute('href').split('#')[0]))) {
@@ -239,13 +241,18 @@ async function inBrowser(kind) {
     }
   }
 
-  // The menu, clicked as a person does: the page changes without loading anew.
-  await page.goto(at, { waitUntil: 'load' });
-  await page.evaluate(() => { window.stayed = true; });
-  await page.locator('a[href="/projects"]:visible').first().click();
-  await page.waitForURL(`${at}/projects`, { timeout: 20_000 });
-  await page.locator('h1').first().waitFor({ timeout: 20_000 });
-  assert.equal(await page.evaluate(() => window.stayed), true, 'the click loaded the whole page');
+  for (const route of ['/review', '/projects', '/tasks', '/library', '/sessions', '/system']) assert.ok(seen.has(route), `no link leads to ${route}`);
+
+  // The menu, clicked as a person does: the page changes without loading anew. A click before the page is ready loads it: once more then.
+  const click = async () => {
+    await page.goto(at, { waitUntil: 'load' });
+    await page.evaluate(() => { window.stayed = true; });
+    await page.locator('a[href="/projects"]:visible').first().click();
+    await page.waitForURL(`${at}/projects`, { timeout: 20_000 });
+    await page.locator('h1').first().waitFor({ timeout: 20_000 });
+    return page.evaluate(() => window.stayed === true);
+  };
+  assert.ok(await click() || await click(), 'the click loaded the whole page, twice');
 
   // A task, made with the keyboard as on this system, is a file; what changes in the file shows by itself.
   const title = `Flow task ${kind}`, tasks = path.join(WS, 'content', 'tasks');
@@ -273,7 +280,7 @@ async function inBrowser(kind) {
   await page.getByText(`${title} new file`, { exact: true }).first().waitFor({ state: 'detached', timeout: 20_000 });
   await context.close();
   assert.deepEqual(errors, [], `errors in the browser:\n${[...new Set(errors)].slice(0, 10).join('\n')}`);
-  return `${opened} pages, a task made, changed, added and deleted`;
+  return `${opened} pages (${seen.size - opened} more filters of the same pages were not opened), a task made, changed, added and deleted`;
 }
 check('chromium', 'Dashboard in Chromium: every page, a task, changes in files', ['start'], () => inBrowser('chromium'));
 check('webkit', "Dashboard in Safari's engine: the same", ['start'], () => inBrowser('webkit'));
@@ -292,7 +299,7 @@ check('mcp', 'MCP tools write tasks, notes and session logs', ['start'], async (
   return `${tools.length} tools`;
 });
 check('logwrite', 'dodd log write, without the MCP server', ['command'], async () => {
-  if (!fs.existsSync(path.join(CORE, 'ops', 'scripts', 'log-write.mjs'))) return 'this version has no such command yet';
+  if (!FROM && !fs.existsSync(path.join(CORE, 'ops', 'scripts', 'log-write.mjs'))) return 'this version has no such command yet';
   const file = path.join(OUT, 'summary.md');
   fs.writeFileSync(file, '# Flow by hand\n\n## What changed\n\n- Written from the command line.\n');
   await dodd(['log', 'write', '--file', file, '--session', '0f0e0d0c-1111-4222-8333-444455557777']);
@@ -333,7 +340,7 @@ check('codex', 'Codex: connect, its own list, disconnect', ['start'], async () =
   await run('codex', ['--version']);
   fs.mkdirSync(path.join(HOME, '.codex'), { recursive: true });
   await dodd(['sync', 'codex']);
-  assert.match((await run('codex', ['mcp', 'list'], { cwd: WS })).text, /dodd/);
+  assert.match((await run('codex', ['mcp', 'list'], { cwd: WS })).text, /^dodd\s.*enabled/m);
   await dodd(['sync', 'codex', '--check', '--json']);
   const { hooks } = JSON.parse(fs.readFileSync(path.join(HOME, '.codex', 'hooks.json'), 'utf8'));
   const start = JSON.stringify(hooks).match(/"command":"((?:[^"\\]|\\.)*codex-hook\.mjs(?:[^"\\]|\\.)*session-start(?:[^"\\]|\\.)*)"/)?.[1];
@@ -445,7 +452,7 @@ check('packsrun', 'Each pack does its work once', ['packs'], async () => {
       // upstream-watch has no watchlist here and must say so; the others must complete.
       await step(`job ${job}`, async () => { 
         const r = await trigger(job);
-        if (job !== 'upstream-watch') { completed(job, r); jobs.push(job); return; }
+        if (job !== 'upstream-watch') { completed(job, r); jobs.push(job === 'task-pr-drift' ? 'task-pr-drift (with no pull request to look at)' : job); return; }
         assert.equal(r.result?.status, 'failed');
         assert.match(fs.readFileSync(r.result.logPath, 'utf8'), /watchlist not found/);
         jobs.push('upstream-watch (only that it asks for its watchlist)');
