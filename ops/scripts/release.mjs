@@ -11,8 +11,9 @@
 //   1. refuses unless <version> is above package.json's, "## Unreleased" has
 //      content or changelog/unreleased/ has fragments (all valid), the tag is new
 //      and stage contains main; without fragments, also unless
-//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts), and unless
-//      the dodd plugin has a higher version when it changed since the last release;
+//      changelog/unreleased.md has filled "## Upgrade steps" ("None." counts). In both
+//      cases also when the dodd plugin changed since the last release and its version
+//      didn't go up;
 //   2. runs the leak scan with --untracked --require-denylist and checks the current
 //      HEAD: reuse a passed stage push of ci.yml, or run the CI commands locally;
 //   3. sets the version in package.json, dates the changelog section, and either
@@ -179,7 +180,7 @@ const INSTALL = 'Update now on System > Versions and updates (on 0.65.0 and earl
 
 /** The GitHub release page for `version` from its changelog section and the PRs merged up to `to` (lib/release-notes.mjs). */
 function pageNotes(to, body) {
-  const prevTag = previousTag((g.try('tag', '--list', 'v*') ?? '').split('\n'), version);
+  const prevTag = previousTag((g.try('tag', '--no-column', '--list', 'v*') ?? '').split('\n'), version);
   const { prs, releasePr } = releasePrs((...a) => g.try(...a), { from: prevTag, to, stage: STAGE, main: MAIN });
   const steps = releaseSteps(to);
   return releaseNotes({ version, prevTag, body, prs, releasePr, repo, install: INSTALL, steps, stepsUrl: steps === null ? '' : releaseFileUrl() });
@@ -387,7 +388,8 @@ async function prepare() {
   }
   if (g.try('rev-parse', '--verify', '--quiet', `refs/tags/v${version}`)) fail(`tag v${version} already exists: that release is made (--finish, if it is not finished)`);
   // Only tags on main are releases. This script never raises the plugin's version itself.
-  const lastRelease = previousTag(g.run('tag', '--list', 'v*', '--merged', remoteMain).split('\n'), version);
+  // --no-column: with column.ui=always in the user's Git several tags share a line, and none is found.
+  const lastRelease = previousTag(g.run('tag', '--no-column', '--list', 'v*', '--merged', remoteMain).split('\n'), version);
   const since = pluginSinceRelease(g, { tag: lastRelease });
   const plugin = evidence('dodd plugin version', since.result, since.detail);
   if (plugin.result === 'failed') fail(`the dodd plugin: ${plugin.detail}\nAn installed copy changes only with a new version: raise "version" in plugins/dodd/.claude-plugin/plugin.json by a PR into ${STAGE} (docs/shipping.md, "Versions"). Nothing was changed.`);

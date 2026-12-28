@@ -657,6 +657,13 @@ try {
     p = prepare(() => { changeHook(); sh(dir, ['add', '-A']); sh(dir, ['commit', '-q', '-m', 'Side']); sh(dir, ['tag', 'v1.0.5']); });
     check('a newer tag that is not on main is not the last release', refused(p, 'since v1.0.0, but its version is still 0.5.0'), p.out);
     sh(dir, ['tag', '-d', 'v1.0.5']);
+    // A setting of the user's Git that puts several tags on one line must not hide the last release.
+    sh(dir, ['tag', 'v0.9.0', released]);
+    sh(dir, ['config', 'column.ui', 'always']);
+    p = prepare(changeHook);
+    check('column.ui=always with two release tags: the last release is still found', refused(p, 'since v1.0.0, but its version is still 0.5.0'), p.out);
+    sh(dir, ['config', '--unset', 'column.ui']);
+    sh(dir, ['tag', '-d', 'v0.9.0']);
 
     sh(dir, ['tag', '-d', 'v1.0.0']);
     sh(dir, ['push', '-q', 'origin', ':refs/tags/v1.0.0']);
