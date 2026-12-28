@@ -23,7 +23,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { makeLogger } from "./logger";
-import { watchFolder, type FolderWatcher } from "./watch-folder";
+import { folderAt, watchFolder, type FolderWatcher } from "./watch-folder";
 
 const log = makeLogger("content-watch");
 const MAX_AGE_MS = 30_000;
@@ -94,16 +94,6 @@ function onEvent(root: string, type: string, filename: string | null) {
   }
 }
 
-/** Which folder stands at `root` now, behind a link too; "" when there is none or it can't be asked. */
-function folderAt(root: string): string {
-  try {
-    const st = fs.statSync(root, { bigint: true });
-    return `${st.dev}:${st.ino}:${st.birthtimeNs}`; // ext4 gives the number of a deleted folder to the next one
-  } catch {
-    return "";
-  }
-}
-
 /** Start watching `roots` (once each). False when any root could not be watched. */
 function watching(roots: string[]): boolean {
   const s = state();
@@ -127,7 +117,7 @@ function watching(roots: string[]): boolean {
       s.folders.set(root, folderAt(root)); // before the watcher starts: a folder replaced in between is seen as another one
       try {
         w = watchFolder(root, (type, filename) => onEvent(root, type, filename),
-          (e) => log.warn("not everything can be watched; scans of this root are not reused until it can", { root, error: e.message }));
+          (e) => log.warn("not everything can be watched; scans of this root are not reused while that is so", { root, error: e.message }));
       } catch (e) {
         log.warn("cannot watch; scans of this root are not reused", { root, error: (e as Error).message });
       }

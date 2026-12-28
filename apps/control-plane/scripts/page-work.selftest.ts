@@ -215,8 +215,8 @@ test("a folder that another one replaced is read, and what changes in it later",
   await shows("a later change", () => swapped() === "Three" && linked() === "Three");
   let reads = 0;
   const kept = () => reuseWhileUnchanged("test-swapped-kept", [dir, link], () => (reads += 1));
-  kept();
-  await pause(20);
+  // Until a call reads nothing again: on a busy computer the events of the changes above may still come.
+  for (let i = 0, before = -1; i < 100 && before !== reads; i++) { before = reads; kept(); await pause(50); }
   reads = 0;
   assert.deepEqual([kept() > 0, kept() > 0, reads <= 1], [true, true, true], "they are watched again, not read each time");
   for (const name of ["content/swapped", "content/linked", "away", "first", "second"]) fs.rmSync(at(name), { recursive: true, force: true });

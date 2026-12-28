@@ -49,6 +49,11 @@ test("a file that is written, new, moved or deleted is told, also in a new folde
   assert.equal(watcher.complete(), true);
 }));
 
+test("what came and went before anything was heard is told: a page may have read it in between", () => watched(async ({ at, put, told }) => {
+  await told("a file", "a/gone.md", () => { put("a/gone.md"); fs.rmSync(at("a/gone.md")); });
+  await told("a folder", "gone", () => { put("gone/one.md"); fs.rmSync(at("gone"), { recursive: true }); });
+}));
+
 test("a folder becomes a file, and a folder again", () => watched(async ({ at, put, told, watcher, problems }) => {
   for (let i = 0; i < 5; i++) {
     await told("a file in its place", "a", () => { fs.rmSync(at("a"), { recursive: true }); fs.writeFileSync(at("a"), ""); });
@@ -105,6 +110,61 @@ test("a link tells what changes in the folder it points to", { skip: process.pla
   await told("a change beside it", "a/one.md", () => put("a/one.md"));
   assert.equal(watcher.complete(), true);
 }));
+
+test("many folders deleted at once don't have every path gone through for each of them", { skip: process.platform !== "linux" && "the system watches the tree there" }, () => watched(async ({ at, put, told, watcher }) => {
+  for (let i = 0; i < 600; i++) put(`many/m${i}/s/one.md`);
+  await told("made", "a/one.md", () => put("a/one.md"));
+  await pause(300);
+  const startsWith = String.prototype.startsWith;
+  let asked = 0;
+  String.prototype.startsWith = function (this: string, ...args: [string, number?]) { asked += 1; return startsWith.apply(this, args); };
+  try {
+    await told("deleted", "many", () => fs.rmSync(at("many"), { recursive: true }));
+  } finally {
+    String.prototype.startsWith = startsWith;
+  }
+  assert.ok(asked < 100_000, `${asked} paths compared for 1200 folders`);
+  await told("made again", "many/m1/s/one.md", () => put("many/m1/s/one.md"));
+  await told("a later change in it", "many/m1/s/one.md", () => put("many/m1/s/one.md"));
+  assert.equal(watcher.complete(), true);
+}));
+
+/** Watches a folder while more is changed in one go than the system keeps. `lost`: how often everything was watched anew; `whole`: what complete() said before that. */
+async function storm(act: (o: { at: (rel: string) => string; put: (rel: string) => void }) => void, watchers = 1) {
+  const root = path.join(base, String(n += 1)), at = (rel: string) => path.join(root, rel), seen: string[] = [], whole: boolean[] = [];
+  const put = (rel: string) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), String(Math.random())); };
+  put("a/one.md");
+  let lost = 0;
+  const all = Array.from({ length: watchers }, () => watchFolder(root, (_type, file) => {
+    if (file === null) lost += 1;
+    else { seen.push(file); if (!lost) whole.push(all[0]!.complete()); }
+  }));
+  await pause(150);
+  act({ at, put });
+  for (let i = 0, before = -1; i < 100 && (before !== seen.length || !seen.length); i++) { before = seen.length; await pause(200); }
+  const now = { lost, whole: whole.at(-1), after: all[0]!.complete() };
+  seen.length = 0;
+  put("last/one.md");
+  for (let i = 0; i < 40 && !seen.includes(path.normalize("last/one.md")); i++) await pause(50);
+  for (const watcher of all) watcher.close();
+  fs.rmSync(root, { recursive: true });
+  return { ...now, later: seen.includes(path.normalize("last/one.md")) };
+}
+const most = process.platform === "linux" ? Number(fs.readFileSync("/proc/sys/fs/inotify/max_queued_events", "utf8")) : 0;
+const linux = { skip: !most && "the system watches the tree there" };
+
+test("more changes than the system keeps: a folder among those that are lost is watched, and until then nothing says that all is", linux, async () => {
+  // A new file is two changes, and all of this is one go: nothing is heard before the end of it.
+  assert.deepEqual(await storm(({ put }) => { for (let i = 0; i <= most / 2; i++) put(`a/n${i}.md`); put("last/one.md"); }), { lost: 1, whole: false, after: true, later: true });
+});
+
+test("they are counted too where the folder they are in was watched anew first", linux, async () => {
+  assert.deepEqual(await storm(({ at, put }) => { fs.chmodSync(at("a"), 0o700); for (let i = 0; i <= most / 2; i++) put(`a/n${i}.md`); put("last/one.md"); }), { lost: 1, whole: false, after: true, later: true });
+});
+
+test("a change that several watchers tell of counts once", linux, async () => {
+  assert.deepEqual(await storm(({ put }) => { for (let i = 0; i < most / 8; i++) put(`a/n${i}.md`); }, 5), { lost: 0, whole: true, after: true, later: true });
+});
 
 test("nothing is told after it is closed, and a folder that isn't there can't be watched", () => watched(async ({ put, watcher }) => {
   let told = 0;

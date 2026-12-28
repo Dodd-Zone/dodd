@@ -10,9 +10,55 @@ import fs from "node:fs";
 import path from "node:path";
 
 export interface FolderWatcher {
-  /** Whether everything under the folder is watched now. False while a folder in it is shut, and for good after a failure. */
+  /** Whether everything under the folder is watched now. False while a folder in it is shut or changes may have been lost, and for good
+   *  after a failure. */
   complete(): boolean;
   close(): void;
+}
+
+/** Which folder stands at `root` now: a watcher stays with the one it began with, behind a link too; "" when there is none or it can't be asked. */
+export function folderAt(root: string): string {
+  try {
+    const st = fs.statSync(root, { bigint: true });
+    return `${st.dev}:${st.ino}:${st.birthtimeNs}`; // ext4 gives the number of a deleted folder to the next one
+  } catch {
+    return "";
+  }
+}
+
+// Linux keeps a number of changes for a process that is busy, for all its watchers together. It drops the rest, and neither
+// it nor Node says so: a new folder among them would stay unwatched. So the changes that are heard in one go are counted, each
+// one once however many watchers tell of it, and when they are half of that number, every tree is watched anew. The startup
+// code and the pages are separate bundles with one queue, so the count hangs on globalThis.
+interface Queue { heard: number; type: string; folder: string; name: unknown; by: Set<unknown>; old: fs.FSWatcher[]; trees: Set<() => void> }
+const KEY = Symbol.for("dodd.watch-queue");
+const queue = ((globalThis as Record<symbol, unknown>)[KEY] ??= { heard: 0, type: "", folder: "", name: null, by: new Set(), old: [], trees: new Set() }) as Queue;
+let most = 0;
+function full(): boolean {
+  if (!most) {
+    try { most = Number(fs.readFileSync("/proc/sys/fs/inotify/max_queued_events", "utf8")); } catch { /* the usual number */ }
+    most ||= 16_384;
+  }
+  return queue.heard >= most / 2;
+}
+function count(watcher: unknown, type: string, folder: string, name: unknown): void {
+  // All watchers of a folder tell of one change before the next change: the same one again is the next.
+  if (queue.heard && type === queue.type && folder === queue.folder && name === queue.name && !queue.by.has(watcher)) {
+    queue.by.add(watcher);
+    return;
+  }
+  Object.assign(queue, { type, folder, name });
+  queue.by.clear();
+  queue.by.add(watcher);
+  queue.heard += 1;
+  if (queue.heard > 1) return;
+  setImmediate(() => { // everything that waited is heard now
+    const lost = full();
+    queue.heard = 0;
+    queue.by.clear();
+    if (lost) for (const again of [...queue.trees]) again();
+    for (const old of queue.old.splice(0)) old.close();
+  });
 }
 
 /** `onChange` gets what fs.watch gives: "rename" for what came, went or was replaced (a folder with new rights too), "change" for a file
@@ -27,27 +73,28 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
 
   /** Every path that was seen, with the watcher of a folder or a link. */
   const known = new Map<string, fs.FSWatcher | null>();
+  /** By folder, the paths in it: a folder that is gone takes only its own with it, not a walk through all there are. */
+  const inside = new Map<string, Set<string>>();
   /** Folders that may not be read now. The folder around one tells when that changes. */
   const shut = new Set<string>();
   let closed = false, broken = false;
   const close = () => {
     closed = true;
+    queue.trees.delete(again);
     for (const watcher of known.values()) watcher?.close();
     known.clear();
+    inside.clear();
     shut.clear();
   };
   const forget = (file: string) => {
     const watcher = known.get(file);
+    if (watcher) queue.old.push(watcher); // closed when all that waits is heard: what is still told of it has to be counted
     known.delete(file);
     shut.delete(file);
-    if (!watcher) return;
-    watcher.close();
-    for (const [inner, own] of known) {
-      if (!inner.startsWith(file + path.sep)) continue;
-      own?.close();
-      known.delete(inner);
-      shut.delete(inner);
-    }
+    inside.get(path.dirname(file))?.delete(file);
+    const inner = inside.get(file);
+    inside.delete(file);
+    if (inner) for (const one of inner) forget(one);
   };
   const tell = (type: string, file: string) => { if (!closed) onChange(type, path.relative(dir, file)); };
 
@@ -55,12 +102,22 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
   const add = (file: string, entry: { isDirectory(): boolean; isSymbolicLink(): boolean }, first: boolean) => {
     if (closed) return;
     known.set(file, null);
+    if (file !== dir) {
+      const around = path.dirname(file), beside = inside.get(around);
+      if (beside) beside.add(file);
+      else inside.set(around, new Set([file]));
+    }
     const link = file !== dir && entry.isSymbolicLink();
     if (!link && !entry.isDirectory()) return;
     try {
-      const watcher = fs.watch(file, { persistent: false }, (type, name) => (link ? tell("rename", file) : heard(type, file, name)));
+      const watcher = fs.watch(file, { persistent: false }, (type, name) => {
+        count(watcher, type, file, name);
+        if (known.get(file) !== watcher) return;
+        if (link) tell("rename", file);
+        else heard(type, file, name);
+      });
       known.set(file, watcher);
-      watcher.on("error", failed);
+      watcher.on("error", (err) => { if (known.get(file) === watcher) failed(err); });
       if (link) return;
       // Watched before it is listed: what comes in between is in the list or told of.
       for (const inner of fs.readdirSync(file, { withFileTypes: true })) {
@@ -85,6 +142,18 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
     onProblem(err);
   }
 
+  /** Changes may have been lost: every folder is watched anew, and whoever listens hears that something changed, not what. */
+  function again() {
+    if (closed) return;
+    forget(dir);
+    try {
+      add(dir, { isDirectory: () => true, isSymbolicLink: () => false }, true);
+    } catch (err) {
+      return failed(err as Error);
+    }
+    if (!closed) onChange("rename", null);
+  }
+
   function heard(type: string, folder: string, name: string | Buffer | null) {
     if (closed) return;
     const file = name === null ? folder : path.join(folder, String(name));
@@ -95,9 +164,7 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
       // Its folder is shut, or is no folder any more. The folder around that one tells the rest.
       return tell(type, file);
     }
-    // It came and went. A folder's own event comes under its own name, as if something in it had that name: the folder around it tells
-    // the same, and only `dir` has none.
-    if (!now && !known.has(file) && !(folder === dir && name === path.basename(dir))) return;
+    // Told also when it came and went before this was heard: a page may have read it in between, and keeps what it read.
     const isFolder = now?.isDirectory() ?? false;
     if (type === "rename" || isFolder) {
       forget(file); // a watcher stays with the folder it began with, so the one that is here now gets a new one
@@ -107,5 +174,6 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
   }
 
   add(dir, { isDirectory: () => true, isSymbolicLink: () => false }, true);
-  return { complete: () => !broken && !shut.size, close };
+  if (!closed) queue.trees.add(again);
+  return { complete: () => !broken && !shut.size && !full(), close };
 }

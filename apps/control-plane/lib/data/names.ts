@@ -25,7 +25,7 @@ import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameQuery, type NameRecord, type NameSearch, type NameUnread, type PreparedName } from "@/lib/names";
 import { reviewStamp } from "@/lib/review-reader";
 import { buildItem, classifyItem, itemRoots, loadJobsConfig, type Item } from "@/lib/scan";
-import { watchFolder, type FolderWatcher } from "@/lib/watch-folder";
+import { folderAt, watchFolder, type FolderWatcher } from "@/lib/watch-folder";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
@@ -392,7 +392,7 @@ function readContent(): Loaded {
   try {
     const roots = itemRoots().filter((r) => !OWN_SOURCE.has(r.prefix));
     // A watcher follows its folder when that is moved: another folder under the same name is watched anew.
-    const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { bigint: true, throwIfNoEntry: false })?.ino}`).join("|");
+    const key = roots.map((r) => `${r.dir}:${folderAt(r.dir)}`).join("|");
     const own = tree?.key === key ? tree : (tree = watchTree(key, roots));
     if (!own.value || own.value.again || own.dirty || !own.watched || own.watchers.some((w) => !w.complete())) return walkTree(own, roots);
     if (!own.due && Date.now() - own.at >= MAX_AGE_MS) {
