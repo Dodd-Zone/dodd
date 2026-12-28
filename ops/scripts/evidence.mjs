@@ -135,9 +135,11 @@ function dirty(cwd) {
 function ghGet(apiPath, cwd) {
   if (process.env.EVIDENCE_NO_GH) return { ok: false, error: 'gh is disabled (EVIDENCE_NO_GH)' };
   const args = ['api', '-X', 'GET', apiPath];
+  // A commit that takes in many changes has an answer of over 1 MB, Node's limit when none is given.
+  const opts = { cwd, encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 26 };
   const r = process.env.EVIDENCE_GH_JS
-    ? spawnSync(process.execPath, [process.env.EVIDENCE_GH_JS, ...args], { cwd, encoding: 'utf8', timeout: 30000 })
-    : spawnSync('gh', args, { cwd, encoding: 'utf8', timeout: 30000 });
+    ? spawnSync(process.execPath, [process.env.EVIDENCE_GH_JS, ...args], opts)
+    : spawnSync('gh', args, opts);
   if (r.error) return { ok: false, error: `gh could not run (${r.error.code || r.error.message})` };
   if (r.status !== 0) return { ok: false, error: `gh api failed (${(r.stderr || '').trim().split('\n')[0] || `exit ${r.status}`})` };
   try { return { ok: true, data: JSON.parse(r.stdout) }; } catch { return { ok: false, error: 'gh returned invalid JSON' }; }
