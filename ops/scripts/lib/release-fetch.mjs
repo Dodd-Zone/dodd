@@ -39,6 +39,8 @@ export const MAIN_REF = `refs/heads/${MAIN_BRANCH}`;
 export const SUMS_ASSET = 'SHA256SUMS';
 /** The workflow that builds and attests release artifacts. */
 export const RELEASE_WORKFLOW = '.github/workflows/release-artifacts.yml';
+/** The kind of attestation that says where a file was built. GitHub also lists other kinds (an SBOM, a release). */
+export const PROVENANCE = 'https://slsa.dev/provenance/v1';
 export const RECEIPT_SCHEMA = 'dodd.release-receipt/1';
 export const RECEIPT_NAME = 'receipt.json';
 /** Fetch locks live in <cacheDir>/.locks/, one per artifact (tombstones in .locks/old/), outside the artifact folders. */
@@ -208,15 +210,26 @@ function apiError(ctx, res, what) {
       + `${ctx.token ? '' : ' (60 requests an hour without a token)'}.${when} Sign in with \`gh auth login\` or set GH_TOKEN, `
       + 'wait for the reset, or install from downloaded files with --from <folder>.');
   }
+  if (res.status === 401 && !ctx.token) return new FetchError('auth', `GitHub wants a sign-in for ${what} (401): sign in with \`gh auth login\` or set GH_TOKEN, or install from downloaded files with --from <folder>.`);
   if (res.status === 401) return new FetchError('auth', `GitHub refused the token while reading ${what} (401): check GH_TOKEN or \`gh auth status\`, or unset GH_TOKEN to read the public API without one.`);
   if (res.status === 404) return new FetchError('not-found', `${what} was not found (404).`);
   return new FetchError('http', `reading ${what} failed: HTTP ${res.status}.`);
 }
 
-/** An API GET as JSON; a 5xx is retried once. */
+/**
+ * An API GET as JSON; a 5xx is retried once, and so is a broken connection: GitHub or a proxy may have closed the
+ * one kept from an earlier question while a hash or gh held this program up. Not after an idle timeout.
+ */
 async function apiJson(ctx, p, what) {
   for (let attempt = 1; ; attempt++) {
-    const o = await open(ctx, new URL(p, ctx.api), { accept: 'application/vnd.github+json' });
+    const asked = Date.now();
+    let o;
+    try {
+      o = await open(ctx, new URL(p, ctx.api), { accept: 'application/vnd.github+json' });
+    } catch (e) {
+      if (e.code === 'network' && attempt < 2 && Date.now() - asked < ctx.idleMs) continue;
+      throw e;
+    }
     if (!o.res.ok) {
       o.idle.stop();
       await o.res.body?.cancel();
@@ -370,24 +383,28 @@ export function ghAttest({ file, repo, tag, token, env = process.env, gh = findG
  * The same question without gh: does GitHub's public list name this file, as built by this repo's release
  * workflow, on GitHub's machines, from this tag at this commit? { result: listed | failed | not-checked, reason }.
  * The signature is not checked, so it is never `verified`: this stops files that somebody exchanged who may
- * write releases but not attestations. An entry in a form not known here is `not-checked`: if GitHub changes
- * the form, installs and updates must go on. No answer throws, as every other question to the API does.
+ * write releases but not attestations. An entry of another kind (an SBOM, a release) says nothing about the build
+ * and counts for nothing: GitHub is asked for the build kind only, because it adds a release entry by itself to each
+ * file of an immutable release, with a link in place of the bundle. An entry in a form not known here is `not-checked`:
+ * if GitHub changes the form, installs and updates must go on. No answer throws, as every other question to the API does.
  */
 export async function listedAttestation(ctx, { repo, tag, commit, sha256: digest, name }) {
-  const ask = (as) => apiJson(as, `/repos/${repo}/attestations/sha256:${digest}?per_page=100`, `the attestations of ${name}`);
+  const ask = (as) => apiJson(as, `/repos/${repo}/attestations/sha256:${digest}?per_page=100&predicate_type=provenance`, `the attestations of ${name}`);
   let list;
   try {
-    // The list is public: a token without the right to it must not be in the way.
-    list = (await ask(ctx).catch((e) => { if (!['auth', 'http'].includes(e.code) || !ctx.token) throw e; return ask({ ...ctx, token: null }); }))?.attestations;
+    // The list is public: a token without the right to it (GitHub answers 401, 403 or 404) must not be in the way.
+    list = (await ask(ctx).catch((e) => { if (!['auth', 'http', 'not-found'].includes(e.code) || !ctx.token) throw e; return ask({ ...ctx, token: null }); }))?.attestations;
   } catch (e) {
     if (e.code !== 'not-found') throw e;
     list = [];
   }
   if (!Array.isArray(list)) return { result: 'not-checked', reason: 'GitHub lists its attestations in a form not known here' };
+  // A statement, false (another kind) or null (a form not known here).
   const statements = list.map((a) => {
     try {
       const s = JSON.parse(Buffer.from(a.bundle.dsseEnvelope.payload, 'base64').toString('utf8'));
-      return Array.isArray(s.subject) && s.predicate.buildDefinition.externalParameters.workflow ? s : null;
+      if (typeof s.predicateType === 'string' && !s.predicateType.startsWith('https://slsa.dev/provenance/')) return false;
+      return s.predicateType === PROVENANCE && Array.isArray(s.subject) && s.predicate.buildDefinition.externalParameters.workflow ? s : null;
     } catch {
       return null;
     }
@@ -402,8 +419,8 @@ export async function listedAttestation(ctx, { repo, tag, commit, sha256: digest
       && Array.isArray(resolvedDependencies) && resolvedDependencies.some((d) => d?.uri === `git+${home}@${ref}` && d.digest?.gitCommit === commit);
   };
   if (statements.some((s) => s && names(s))) return { result: 'listed', reason: 'GitHub lists this file as built from this tag; the signature was not checked' };
-  if (statements.some((s) => !s)) return { result: 'not-checked', reason: 'GitHub lists its attestations in a form not known here' };
-  return { result: 'failed', reason: list.length ? `GitHub lists it as built by another workflow, tag or commit than ${tag}` : 'GitHub lists no attestation for this file' };
+  if (statements.includes(null)) return { result: 'not-checked', reason: 'GitHub lists its attestations in a form not known here' };
+  return { result: 'failed', reason: statements.some(Boolean) ? `GitHub lists it as built by another workflow, tag or commit than ${tag}` : 'GitHub lists no build attestation for this file' };
 }
 
 // ------------------------------------------------------------------ checks
@@ -822,6 +839,7 @@ async function verifyInto(ctx, { repo, name, version, platform, arch, from, file
   } catch (e) {
     // Without an answer from GitHub nothing is wrong with the files: the next run needs no second download.
     if (!['network', 'rate-limit', 'http', 'auth'].includes(e.code)) discard();
+    else e.message = `${e.message.replace(/\.$/, '')}. The download is kept: the next run does not fetch it again.`;
     throw e;
   }
   const receipt = {
