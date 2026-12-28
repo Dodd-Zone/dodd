@@ -435,8 +435,9 @@ export async function checkTargetPackRanges(ws, { core, packs }, { allowStopped 
     const block = (id, message) => (allow.has(id) ? stopped.push(id) : problems.push({ code: 'pack-incompatible', pack: id, message }));
     for (const f of folders) {
       const moving = view.planned(f.dir);
-      // An ordinary pack-only update need not recheck unchanged folders.
-      if (!moving && !core.revision && !inspectInstalled) continue;
+      // An ordinary pack-only update need not recheck unchanged folders. A named one it does: a pack outside any
+      // git checkout has no row, so only this check finds that it stays held, and the new lock needs the consent.
+      if (!moving && !core.revision && !inspectInstalled && !allow.has(f.id)) continue;
       onFolder?.(f, overrides[f.id]?.enabled !== false);
       // A module root with no pack folder around it is a folder, not a pack.
       if (f.kind === 'legacy' || f.kind === 'unpacked') unprotected.push(`${f.kind === 'legacy' ? 'pack' : 'folder'} '${f.id}'`);

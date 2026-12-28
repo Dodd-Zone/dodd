@@ -795,6 +795,26 @@ try {
     const later = up(['--yes', '--only', 'fixture-two', ...STOP]);
     check('stopped: named again, the other pack moves alone and the held pack keeps its pin',
       later.status === 0 && at('2.0.0', '0.1.0', '0.3.0') && pin('two')?.version === '0.3.0' && JSON.stringify(pin('one')) === onePin && gate()['fixture-two'] === 'active', tail(later));
+
+    // A pack in a plain folder (an adopted pin, no git checkout) is held the same way, and its name counts in a pack-only update too.
+    const plain = path.join(org, 'packages', 'three');
+    put(plain, 'dodd.pack.yaml', of('three', '0.1.0', '>=1.0.0 <2.0.0')['dodd.pack.yaml']);
+    put(plain, 'modules/m-three/dodd.module.yaml', 'name: m-three\n');
+    fs.appendFileSync(path.join(ws, 'dodd.config.yaml'), '  - ../packages/three/modules\n');
+    const { installedIdentity } = await import('../../packages/core-lib/src/pack-gate.mjs');
+    const { parsePackManifest } = await import('../../packages/core-lib/src/pack-host.mjs');
+    const withThree = JSON.parse(bytes());
+    withThree.packs['fixture-three'] = { version: '0.1.0', source: 'local', origin: 'adopted', modules: ['m-three'],
+      artifact: installedIdentity(plain, parsePackManifest(JSON.parse(fs.readFileSync(path.join(plain, 'dodd.pack.yaml'), 'utf8'))).manifest) };
+    fs.writeFileSync(lockFile, `${JSON.stringify(withThree, null, 2)}\n`);
+    const threePin = JSON.stringify(pin('three'));
+    release(src('two'), '0.4.0', of('two', '0.4.0', '>=1.0.0 <3.0.0'));
+    const heldThree = gate()['fixture-three'];
+    const oneNamed = up(['--yes', ...STOP]);
+    const bothHeld = up(['--yes', ...STOP, '--allow-stopped', 'fixture-three']);
+    check('stopped: a held pack outside any git checkout refuses a pack-only update unnamed, and keeps its adopted pin when named',
+      heldThree === 'core-out-of-range' && oneNamed.status === 2 && /fixture-three: core-out-of-range/.test(oneNamed.stderr) &&
+      bothHeld.status === 0 && at('2.0.0', '0.1.0', '0.4.0') && JSON.stringify(pin('three')) === threePin && JSON.stringify(pin('one')) === onePin, `${heldThree} ${tail(oneNamed)} ${tail(bothHeld)}`);
   }
 
   // ---------- a single checkout (D24) ----------
