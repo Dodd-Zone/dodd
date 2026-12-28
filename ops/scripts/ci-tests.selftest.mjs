@@ -177,6 +177,7 @@ for (const [file, starter] of [['ops/scripts/setting-names.selftest.mjs', 'dodd.
 const crowded = [...tests, ...['aa', 'ab'].map((n) => ({ name: `@dodd/tasks src/${n}.selftest.ts`, entry: 'packages/tasks/src/list-memory.selftest.ts', kind: 'script' }))];
 for (const n of ['settings-text', 'task-usage']) check(`the test with the file's own name always runs: ${n}`, affectedTests({ graph, tests: crowded, changed: [`packages/tasks/src/${n}.ts`], nearest: true }).run.includes(`@dodd/tasks src/${n}.selftest.ts`));
 for (const f of ['packages/lessons/src/facts.mjs', 'packages/lessons/src/session-home.mjs', 'plugins/dodd/hooks/verify-hook.mjs']) check(`a quick self-test that imports a user of the changed file runs: ${f}`, nearBy(f).run.includes('codex-sync.selftest.mjs'), nearBy(f).run);
+for (const [f, n] of [['activation', '../../plugins/dodd/hooks/pretool-timing.selftest.mjs'], ['small', 'scripts/lesson-delivery.selftest.ts']]) check(`a command that a test only holds as a text pushes no other test out: ${f}.mjs`, nearBy(`packages/lessons/src/${f}.mjs`).run.includes(n), nearBy(`packages/lessons/src/${f}.mjs`).run);
 {
   // Half the repository stands on this file: a minute of such tests more, not all of them.
   const r = nearBy('packages/core-lib/src/fs-atomic.mjs');

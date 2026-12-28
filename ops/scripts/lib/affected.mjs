@@ -140,10 +140,11 @@ export function createGraph({ files, read, mention = (f) => mentions(f, read(f))
     const imports = new Set();
     const out = new Set();
     const m = mention(file);
-    const beside = packageOf(file) ?? '';
+    const beside = packageOf(file);
     for (const s of m.imports) {
       // `node -e "import('./lib/a.ts')"` in a test: the program starts in the package's folder, not beside the test.
-      const f = fromImport(file, s) ?? (s.startsWith('./') ? code(join(beside, s)) : null);
+      // Outside every package there is no such folder, and the text is mostly a sample (knowledge-guard.selftest.mjs).
+      const f = fromImport(file, s) ?? (beside && s.startsWith('./') ? code(join(beside, s)) : null);
       if (f) imports.add(f);
     }
     const above = [];

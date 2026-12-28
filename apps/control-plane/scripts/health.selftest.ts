@@ -58,7 +58,7 @@ const workspace = (files: Record<string, string>) => {
   }
   return ws;
 };
-// However a process ends, also after a failed check: it takes its folders with it.
+// A process takes its folders with it, also after a failed check. Only one that a signal ends (Ctrl+C, a time limit) leaves them.
 process.on("exit", () => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 const READS = process.argv[2] === "read"; // a process that reads one workspace makes no folder
 const home = READS ? "" : temp();
@@ -581,10 +581,18 @@ async function main() {
     assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.startsWith("dodd-health-")), []);
   });
 
+  await check("a run with a failed check leaves no folder behind either", () => {
+    const tmp = temp();
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF, "fail"], { env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }, encoding: "utf8" });
+    assert.equal(run.status, 1, run.stderr.slice(-600));
+    assert.match(run.stderr, /made to fail/);
+    assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.startsWith("dodd-health-")), []);
+  });
+
   console.log(`health.selftest: ${passed} checks passed`);
 }
 
-(READS ? readOne() : main()).catch((err) => {
+(READS ? readOne() : process.argv[2] === "fail" ? Promise.reject(new Error("made to fail")) : main()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

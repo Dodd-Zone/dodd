@@ -161,6 +161,10 @@ try {
 }
 
 names("a message below a first line that is only a heading", "Error:\nodd message", "Error: odd message");
+for (const heading of ["Error: Incorrect API key provided:", "Error: wrong pin:", "Error: this token was refused:", "Error: enter password (hidden):"]) {
+  for (const end of ["\n", "\r\n", "\n\n"]) names(`the line below ${JSON.stringify(heading + end)} can be the value, so it stays out`, `${heading}${end}harmless-value-one`, heading);
+}
+names("the same in colours", "\x1b[31mError:\x1b[0m\r\n\x1b[31modd message\x1b[0m", "Error: odd message");
 names("a heading further down is taken as it is", "Exit code 1\nstart\nError:\nodd message", "Exit code N: Error:");
 
 // --- cost: this runs in a hook

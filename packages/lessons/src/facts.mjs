@@ -59,6 +59,8 @@ function lineHead(line) {
 
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 
+const COLOUR = /\x1b\[[0-9;?]{0,20}[A-Za-z]/g;
+
 const collapse = (line) => line
   .replace(/(?:[A-Za-z]:)?[\\/][^\s"'`]+/g, "<path>")
   .replace(/\b[0-9a-f]{7,}\b/gi, "<id>")
@@ -69,7 +71,10 @@ const collapse = (line) => line
 /** The first line, and the second one behind a heading. */
 function firstLine(text) {
   const lines = [];
-  for (const m of text.matchAll(/\S[^\n]*/g)) if (lines.push(lineHead(m[0]).trim()) === 2) break;
+  for (const m of text.matchAll(/\S[^\n]*/g)) {
+    const line = lineHead(m[0]).replace(COLOUR, "").trim();
+    if (line && lines.push(line) === 2) break;
+  }
   // A shell failure starts with "Exit code N", a Codex script failure with "Script error:":
   // the line after such a heading says what failed.
   const heading = /^exit code \d+$/i.test(lines[0] ?? "") || /:$/.test(lines[0] ?? "");
@@ -107,8 +112,9 @@ function belowSecretName(text, start) {
   return ASKS_SECRET.test(above) && !ASKS_NOTHING.test(above);
 }
 /** A first line that is only a heading, such as "Error:": the message stands below it, and firstLine() takes both. */
-const isHeading = (text, { start, end }) => /:\s*$/.test(text.slice(Math.max(start, end - 40), end)) && !/\S/.test(text.slice(Math.max(0, start - BEFORE_MAX), start)) && start <= BEFORE_MAX;
-const nameOf = (text, line) => line && !isHeading(text, line) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
+const isHeading = (text, { start, end }) => /:\s*$/.test(text.slice(Math.max(start, end - 40), end).replace(COLOUR, "")) && !/\S/.test(text.slice(Math.max(0, start - BEFORE_MAX), start).replace(COLOUR, "")) && start <= BEFORE_MAX;
+// Below a heading that names a secret ("Error: Incorrect API key provided:") can stand its value: the heading alone is the name.
+const nameOf = (text, line) => line && !(isHeading(text, line) && !belowSecretName(text, line.end)) && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));
 
 /**
  * A failure's signature: the last line that says why it failed, else the first non-empty line; redacted, with
