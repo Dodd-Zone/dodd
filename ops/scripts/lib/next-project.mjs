@@ -1,6 +1,7 @@
 // Next writes next-env.d.ts at its project root even with a custom tsconfigPath.
 // Selected-port stock launches therefore need a private project root as well as
 // a private dist directory. Default launch and adapter build contracts stay put.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -69,7 +70,7 @@ function whenFree(run) {
 function leadsTo(source, target, io, last) {
   try { return io.realpathSync.native(target) === io.realpathSync.native(source); }
   catch (error) {
-    // Busy is no answer: a right link must not be removed for it.
+    // Busy is no answer yet. One that can't be read in any try is made anew, which is harmless for a right link too.
     if (!last && BUSY.includes(error.code)) throw error;
     return false;
   }
@@ -114,16 +115,20 @@ export function linkFolder(source, target, io = fs) {
 
 // The mirror writes and deletes below these paths, so none of them may lead somewhere else.
 function refuseLink(target) {
-  if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  if (!whenFree(() => fs.lstatSync(target, { throwIfNoEntry: false }))?.isSymbolicLink()) return;
   throw new Error(`${target} is a link, and Dodd would write and delete files where it leads: remove the link (what it leads to stays) and start again`);
 }
 
 // A running `next dev` restarts itself on every write of next.config.mjs, also one with the same text.
 function writeChanged(file, text, same = (old) => old === text) {
+  refuseLink(file);
   let old;
   try { old = whenFree(() => fs.readFileSync(file, 'utf8')); } catch { /* not there yet */ }
   if (old === undefined || !same(old)) writeFileAtomic(file, text);
 }
+
+/** The dashboard's config, the files of its own that it imports, and what tsconfig.json extends. A self-test compares the list. */
+export const CONFIG_FILES = ['next.config.mjs', 'runtime-import-meta.mjs', 'lib/redirects.mjs', 'tsconfig.json'];
 
 export function nextProject(dashboard, env, port) {
   if (port === DEFAULT_DASHBOARD_PORT) return dashboard;
@@ -184,7 +189,15 @@ export function nextProject(dashboard, env, port) {
   for (const watcher of watchers) watcher.unref();
   projects.set(project, () => { clearTimeout(pending); for (const watcher of watchers) watcher.close(); projects.delete(project); });
   const distDir = path.relative(project, path.resolve(dashboard, env.DODD_DIST_DIR || `.next-port-${port}`)).split(path.sep).join('/');
-  writeChanged(path.join(project, 'next.config.mjs'), `import config from '../next.config.mjs';
+  // Next watches only the project's own config, not the dashboard's files that it leads to: their
+  // state is part of its text, so a start after one of them changed still restarts `next dev`.
+  const state = createHash('sha256');
+  for (const name of CONFIG_FILES) {
+    const file = path.join(dashboard, name);
+    state.update(`${name}\0`).update(fs.existsSync(file) ? whenFree(() => fs.readFileSync(file)) : '').update('\0');
+  }
+  writeChanged(path.join(project, 'next.config.mjs'), `// ${state.digest('hex')}
+import config from '../next.config.mjs';
 export default { ...config, distDir: ${JSON.stringify(distDir)}, typescript: { ...config.typescript, tsconfigPath: 'tsconfig.json' } };
 `);
   // Do not inherit includes: those would pull in the shared next-env and other

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareStartup } from './start-dashboard.mjs';
 import { dashboardEnvironment, nextDashboardArgs } from './lib/launch-port.mjs';
-import { closeNextProject, linkFolder, nextBin, nextProject, nextWebCommand } from './lib/next-project.mjs';
+import { CONFIG_FILES, closeNextProject, linkFolder, nextBin, nextProject, nextWebCommand } from './lib/next-project.mjs';
 import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
 import { artifactStartProblem } from './lib/doctor-artifact.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, sha256File } from './lib/release-artifact.mjs';
@@ -279,6 +279,7 @@ try {
     ['the whole .next-launch folder', [], []],
     ['app in it', ['app'], ['app']],
     ['a folder inside app', ['app', 'sub'], ['app']],
+    ['the config in it', ['next.config.mjs'], ['app']],
     // A file link needs a right that Windows does not give everybody.
     ...(process.platform === 'win32' ? [] : [['a file in it', ['package.json'], ['package.json']]]),
   ]) {
@@ -314,6 +315,27 @@ try {
   check('a second start writes neither next.config.mjs nor the tsconfig.json that Next added to', untouched(config) && untouched(tsconfig));
   closeNextProject(nextProject(dashOf(steady), { DODD_DIST_DIR: '.next-other' }, 4000));
   check('another DODD_DIST_DIR still arrives in both', [config, tsconfig].every((file) => !untouched(file) && fs.readFileSync(file, 'utf8').includes('../.next-other')));
+
+  // Next does not watch the dashboard's own config behind the project's: a start has to pass a change on.
+  for (const name of CONFIG_FILES) {
+    startLinks(steady);
+    fs.utimesSync(config, old, old);
+    fs.writeFileSync(path.join(dashOf(steady), name), '// changed');
+    startLinks(steady);
+    check(`a change of the dashboard's ${name} reaches a running next dev`, !untouched(config));
+  }
+
+  // The list has every file of the dashboard that the real config reads, also those behind another one.
+  const reads = new Set();
+  const follow = (name) => {
+    if (reads.has(name)) return;
+    reads.add(name);
+    const text = fs.readFileSync(path.join(dashOf(CORE), name), 'utf8');
+    const next = name.endsWith('.json') ? [JSON.parse(text).extends].filter(Boolean).flat() : [...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)].map((m) => m[1]);
+    for (const to of next) follow(path.posix.join(path.posix.dirname(name), to));
+  };
+  for (const name of ['next.config.mjs', 'tsconfig.json']) follow(name);
+  check('the list of files behind the config is whole', [...reads].sort().join() === [...CONFIG_FILES].sort().join(), [...reads]);
 
   // Two starts copy the same file: Windows answers "busy" to one of them for a moment.
   const both = path.join(tmp, 'copied at once');
