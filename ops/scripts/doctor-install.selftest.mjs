@@ -298,12 +298,14 @@ try {
       }
       jsonFile(path.join(fx.claudeDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': [{ scope: 'user', installPath: dir, ...(registered ? { version: registered } : {}) }] } });
     };
-    const fxs = { current: makeFixture('plugin-current'), stale: makeFixture('plugin-stale'), drift: makeFixture('plugin-drift'), unknown: makeFixture('plugin-unknown'), none: makeFixture('plugin-none'), crlf: makeFixture('plugin-crlf') };
+    const fxs = { current: makeFixture('plugin-current'), stale: makeFixture('plugin-stale'), drift: makeFixture('plugin-drift'), unknown: makeFixture('plugin-unknown'), none: makeFixture('plugin-none'), crlf: makeFixture('plugin-crlf'), tests: makeFixture('plugin-tests') };
     copyPlugin(fxs.current, 'dodd', { version: coreVersion });
     copyPlugin(fxs.stale, 'dodd', { version: '0.16.0', registered: '0.16.0' });
     copyPlugin(fxs.drift, 'dodd', { version: coreVersion, hooks: 'edited' });
     copyPlugin(fxs.unknown, 'dodd', {});
     copyPlugin(fxs.crlf, 'dodd', { version: coreVersion });
+    copyPlugin(fxs.tests, 'dodd', { version: coreVersion });
+    fs.writeFileSync(path.join(fxs.tests.claudeDir, 'plugins', 'cache', 'dodd', 'hooks', 'older.selftest.mjs'), '// only a self-test differs\n');
     for (const file of fs.readdirSync(path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks')).filter((n) => n.endsWith('.json'))) {
       const p = path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks', file);
       fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\r?\n/g, '\r\n'));
@@ -321,6 +323,7 @@ try {
     assert.equal(version('unknown')?.result, 'skip', JSON.stringify(version('unknown')));
     assert.equal(version('none'), undefined, 'no installed copy: no version row (the installation row already says so)');
     assert.equal(version('crlf')?.result, 'ok', 'line endings alone are not drift');
+    assert.equal(version('tests')?.result, 'ok', 'a self-test alone is not drift: a release does not ask for a new version for it');
     for (const k of Object.keys(fxs)) assert.notEqual(reps[k].find('Claude Code', 'dodd plugin version')?.result, 'fail', k);
   }
 
