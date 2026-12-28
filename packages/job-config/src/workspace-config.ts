@@ -124,7 +124,7 @@ export const WorkspaceConfigSchema = z
       .optional(),
     /** `notFailures`: answers of a command that are no failure (docs/configuration.md). A broken entry is skipped and
      *  named by validate-cli.ts and doctor; it never fails the file. */
-    lessons: z.object({ notFailures: z.unknown().optional() }).strict().optional(),
+    lessons: z.object({ notFailures: z.unknown().optional() }).strict().nullish(),
     /** Model advisor overrides (docs/configuration.md, "advisor.models"). */
     advisor: z
       .object({

@@ -19,7 +19,7 @@ const LEAD = /^(?:\s|\|(?=\s))+/;
 
 // Lines that speak of an error without being one: warnings, hints, a call in a stack trace, source code, a command that
 // is only repeated, PowerShell's details below its message, and a step that says it is fine.
-const OTHER = /^(?:\+ |at\s|hint:|help:|note:|= |npm (?:error|ERR!)(?: 404)?\s*$|npm (?:error|ERR!) (?:errno|syscall|path|cwd|workspace|location|command(?! failed)|A complete log)\b|(?:npm |\S{1,80}:\s)?\W{0,2}warn(?:ing)?\b|(?:OK|PASS(?:ED)?|SUCCESS)\b|[✓✔√]|throw |raise |except |class |return |const |let |def |function |\/\/)/i;
+const OTHER = /^(?:\+ |at\s|hint:|help:|note:|= |npm (?:error|ERR!)(?: 404)?\s*$|npm (?:error|ERR!) (?:errno|syscall|path|cwd|workspace|location|command(?! failed)|A complete log)\b|(?:npm |\S{1,80}:\s)?\W{0,2}warn(?:ing)?\b|(?:OK|PASS(?:ED)?|SUCCESS)\b|[✓✔√]|throw |\[ERROR\]\s*(?:$|\[Help |To see the full|Re-run Maven|For more information)|raise |except |class |return |const |let |def |function |\/\/)/i;
 // "0 errors", "no error found", "errors: 0": taken out before a line is judged.
 const NONE = /\b(?:no|without|zero|0) (?:\w{1,20} )?(?:errors?|failures?|failed|failing|exceptions?|problems?)\b|\b(?:errors?|failures?|failed|fail|exceptions?)["']?\s{0,3}[:=]?\s{0,3}(?:0|none|null|false|\[\])(?=\s*(?:$|[,;)}\]]))/gi;
 
@@ -28,8 +28,17 @@ const CLOSING = [
   /^(?:error:? )?(?:aborting due to|could not compile|failed to push some refs|test failed, to rerun|Command failed with exit code)/i,
   /^(?:make(?:\[\d+\])?: \*\*\*|npm (?:error|ERR!) (?:code|command failed)\b|\W{0,3}ELIFECYCLE\b|exit status [1-9]|FAILED \(|FAIL(?:ED)?$)/,
   /^\W{0,40}[1-9]\d* (?:\w{1,20} )?(?:errors?|failed|failures?|failing|problems?)\b/i,
+  // What a runner says below the output of the step that failed: go test, npm, pnpm -r, turbo.
+  /^FAIL\t\S{1,200}\t[\d.]{1,20}s$/,
+  /^npm (?:error|ERR!) (?:Lifecycle script|Test failed|Failed at the|Exit status|This is probably not|\S{1,100}@\S{1,40} \S{1,40}: `)/,
+  /^\W{0,3}ERR_PNPM_RECURSIVE_(?:RUN|EXEC)_FIRST_FAIL\b/,
+  /^ERROR\s{1,3}(?:run failed: command|\S{1,100}#\S{1,60}: command)\s/,
 ];
 const SUMMARY = /(?:^|\s)[1-9]\d* (?:errors?|failed|failures?|failing|problems?)\b|^\W{0,3}(?:fail|failed|failures|errors):? [1-9]/i;
+
+// A finding of a linter, such as "F401 `os` imported" or "a.go:3:5: unused". It is taken only above a summary such as
+// "Found 1 error": elsewhere the same signs can stand in any output.
+const FINDING = /^(?:\S{1,200}:\d+:\d+:? )?[A-Z]{1,4}\d{3,4} (?:\[\*\] )?\S|^\S{1,200}:\d+:\d+: (?!note|info)\S/;
 
 const REASON = [
   // error: …, fatal: …, error[E0308]: …, error TS2322: …, "error": …, panic: …
@@ -70,6 +79,8 @@ export function failureLine(text) {
   const floor = Math.max(0, text.length - LOOK_BACK);
   let found = null;
   let block = false;
+  let summary = false;
+  let wrapper = false;
   const tail = text.slice(floor);
   // Both signs end a line. Each place is looked up once: a search per line would walk to the start of the text each time.
   let nl = tail.length;
@@ -89,7 +100,12 @@ export function failureLine(text) {
         found = { start, end };
         block = NPM.test(line);
         if (!block) return found;
-      } else if (w === 1 && !found) found = { start, end };
+      } else if (w === 1 && (!found || (wrapper && !WRAPPER.test(line)))) {
+        // "1 failed, 3 passed" says more than the "make: *** Error 1" below it.
+        wrapper = WRAPPER.test(line);
+        found = { start, end };
+        summary = SUMMARY.test(line);
+      } else if (summary && !OTHER.test(line) && FINDING.test(line)) return { start, end };
     }
     end = start - 1;
   }
@@ -98,12 +114,19 @@ export function failureLine(text) {
 
 // ------------------------------------------------------------------ answers that are no failure
 
+/** The hook compares every failure with every entry, so a list has an end. */
+const ENTRIES_MAX = 200;
+
 // Signs alone, such as the "{" of a broken line, would match far too much.
 const usable = (x) => typeof x === "string" && /[\p{L}\p{N}]/u.test(x);
 
+/** What make, npm, pnpm, yarn and turbo say when the command that they ran ended with an error code. */
+const WRAPPER = /^(?:make(?:\[\d+\])?: \*\*\* \[|npm (?:error|ERR!) (?:Lifecycle script|code (?:\d|ELIFECYCLE)|command failed)|\W{0,3}ELIFECYCLE\b|(?:error:? )?Command failed with exit code|\W{0,3}ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\b|ERROR\s{1,3}(?:run failed: command|\S{1,100}#\S{1,60}: command)\s)/;
+
 /** Whether a line begins with the entry, as whole words. */
 function beginsWith(text, at, entry) {
-  return text.startsWith(entry, at) && !(/\w$/.test(entry) && /\w/.test(text[at + entry.length] ?? ""));
+  const next = at + entry.length;
+  return text.startsWith(entry, at) && !(/[\p{L}\p{M}\p{N}_]$/u.test(entry) && /^[\p{L}\p{M}\p{N}_]/u.test(text.slice(next, next + 2)));
 }
 
 /** Whether only blanks and colour codes stand before a place in its line. */
@@ -123,10 +146,12 @@ function ends(text) {
 
 /**
  * Whether an output is an answer that the workspace lists as no failure: one of its lines begins with an entry, and no
- * line beside it says that something failed. `line` is what failureLine() found in the output. Of a long output only
+ * line beside it says that something failed. `found` is what failureLine() found in the output. Of a long output only
  * the start and the end are searched.
  */
-export function isNoFailure(output, line, entries) {
+export function isNoFailure(output, found, entries) {
+  // "make: *** [gate] Error 1" says only that the step below it ended with an error code: so does an answer in the list.
+  const line = found && !WRAPPER.test(judged(output.slice(found.start, found.end))) ? found : null;
   const text = line ? output : ends(output);
   for (const raw of Array.isArray(entries) ? entries : []) {
     if (!usable(raw)) continue;
@@ -148,7 +173,7 @@ export function readNotFailures(ws) {
     const raw = fs.readFileSync(path.join(ws, "dodd.config.yaml"), "utf8");
     if (!/^lessons\s*:/m.test(raw)) return [];
     const list = parseSimpleYaml(raw)?.lessons?.notFailures;
-    return Array.isArray(list) ? list.filter(usable) : [];
+    return Array.isArray(list) ? list.slice(0, ENTRIES_MAX).filter(usable) : [];
   } catch {
     return [];
   }
@@ -159,5 +184,6 @@ export function notFailuresProblems(list) {
   if (list === undefined || list === null) return [];
   const where = "lessons.notFailures in dodd.config.yaml";
   if (!Array.isArray(list)) return [`${where} is not a list, so it is skipped`];
-  return list.flatMap((x, i) => usable(x) ? [] : [`${where}: entry ${i + 1} is ${typeof x === "string" ? "without a letter or a digit" : "not a text (put it in quotes)"}, so it is skipped`]);
+  const over = list.length > ENTRIES_MAX ? [`${where} has ${list.length} entries; only the first ${ENTRIES_MAX} are used`] : [];
+  return over.concat(list.slice(0, ENTRIES_MAX).flatMap((x, i) => usable(x) ? [] : [`${where}: entry ${i + 1} is ${typeof x === "string" ? "without a letter or a digit" : "not a text (put it in quotes)"}, so it is skipped`]));
 }

@@ -14,3 +14,4 @@ summary: "A failed chain of commands is named by the line that says why it faile
 ## Upgrade steps
 
 - **Optional:** list the answers that are no failure under `lessons.notFailures` in `dodd.config.yaml`.
+- **Before going back to an older Dodd:** take `lessons` out of `dodd.config.yaml`. An older Dodd refuses the whole file because of it: paused jobs run again and Claude jobs stay off.

@@ -38,12 +38,14 @@ const LINE_MAX = 4000;
 /** So much of the text before an error line is redacted with it: "password:" can stand on the line above its value. */
 const BEFORE_MAX = 1000;
 
-/** The start of a long line. It ends before a word, so that no half of a secret, which nothing recognizes, is left at the cut. */
+/** The start of a long line. It ends at a blank, so that no half of a secret, which nothing recognizes, is left at the cut. */
 function lineHead(line) {
   if (line.length <= LINE_MAX) return line;
   const cut = line.slice(0, LINE_MAX);
-  const word = cut.search(/[^\w-][\w-]*$/);
-  return word > 0 ? cut.slice(0, word) : cut;
+  const blank = cut.search(/\s\S*$/);
+  const word = blank > 0 ? blank : cut.search(/[^\w-][\w-]*$/);
+  // A value between tags is masked only with its closing tag: without that one, the value goes too.
+  return (word > 0 ? cut.slice(0, word) : cut).replace(/<[a-z][^<>]{0,200}>[^<]*$/i, "");
 }
 
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
@@ -81,10 +83,11 @@ const isToolRefusal = (text) => /^\s*<tool_use_error>/.test(text.slice(0, 200));
 
 /** The error line of a failure's text, or null: failureLine(), but none for a tool's refusal. */
 const reasonIn = (text) => isToolRefusal(text) ? null : failureLine(text);
-const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)|pwd|\bpin\b|api[ _-]?key|private[ _-]?key|authorization|cookie|credential)[^\n]{0,120}[:=]\s{0,5}["'`]?$/i;
+// The name ends its line, or a sign that a value follows does: "password:", "Password?", "token >", "secret: {", "password: >- # old".
+const ASKS_SECRET = /(?:token|secret|pass(?:word|wd|phrase|code)?s?\b|pwd|\b(?:pin|otp|auth|bearer)\b|(?:api|access|private|signing|encryption)[ _-]?key|authorization|cookie|credential|recovery phrase)(?:[^\n]{0,120}[:=?>|→\\[{(]|[^\n]{0,120}[:=][ \t]{0,5}[|>][+-]?[ \t]{1,5}#[^\n]{0,80}|["'`*]{0,3})[\s"'`*]{0,5}$/i;
 /** Whether the line at `start` stands right below "password:": it may be the value, whatever it looks like. */
 function belowSecretName(text, start) {
-  const before = text.slice(Math.max(0, start - BEFORE_MAX), start).replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
+  const before = text.slice(Math.max(0, start - BEFORE_MAX), start).normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\x1b\[[0-9;?]{0,20}[A-Za-z]/g, "").trimEnd();
   return ASKS_SECRET.test(before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1));
 }
 const nameOf = (text, line) => line && !belowSecretName(text, line.start) ? errorLine(text, line) : firstLine(text.replace(TOOL_ERROR, ""));

@@ -114,6 +114,9 @@ try {
   const named = validateList();
   const skipped = named.stdout.split(/\r?\n/).filter((l) => l.startsWith("warning: lessons.notFailures"));
   check("validate names each broken entry of lessons.notFailures by its number, as a warning", named.status === 0 && skipped.length === 3 && [2, 3, 4].every((n, i) => skipped[i].includes(`entry ${n} is`)), named.stdout + named.stderr);
+  writeFileSync(listFile, "scheduler:\n  paused: true\nlessons:\n  # notFailures:\n  #   - HOLD\n");
+  const emptied = loadWorkspaceConfig(listWs, listFile);
+  check("an empty lessons key keeps the other settings", !emptied.error && emptied.config.scheduler?.paused === true, emptied.error);
   writeFileSync(listFile, "lessons:\n  notFailures: HOLD\n");
   check("validate says when lessons.notFailures is no list", /^warning: lessons\.notFailures .* is not a list/m.test(validateList().stdout));
   writeFileSync(listFile, "lessons:\n  notFailures: [HOLD, 'WAIT: later']\n");

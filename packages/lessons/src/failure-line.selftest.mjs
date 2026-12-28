@@ -34,6 +34,16 @@ names("Git: why the push was refused", "Exit code 1\nTo https://git.example.org/
 names("npm: the first reason of its block", `Exit code 1\nchecking\n${NPM_404}`, "Exit code N: npm error N Not Found - GET http<path>");
 names("npm: the script's own error before npm's block", "Exit code 1\n> demo@1.0.0 test\nError: boom\nnpm error code ELIFECYCLE\nnpm error errno 1\nnpm error command failed\nnpm error command sh -c node x.js", "Exit code N: Error: boom");
 
+for (const [what, below] of [["npm -w", "npm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /demo\nnpm error command failed"], ["npm 8", "npm ERR! Test failed.  See above for more details."], ["pnpm -r", "/demo/a:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  a@1.0.0 test: `node x.cjs`\nExit status 1"], ["turbo", " ERROR  a#test: command (/demo/a) pnpm run test exited (1)\n\nFailed:    a#test\n\n ERROR  run failed: command  exited (1)"], ["Maven", "[ERROR] \n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] [Help 1] http://example.org/x"]])
+  names(`the step's own error, not the closing line of ${what}`, `Exit code 1\nstart\nError: no database\n${below}`, "Exit code N: Error: no database");
+names("go test: the failed test, not its package", "Exit code 1\n--- FAIL: TestAdd (0.00s)\n    a_test.go:3: got 2 want 3\nFAIL\nFAIL\tdemo\t0.003s\nFAIL", "Exit code N: --- FAIL: TestAdd (N.Ns)");
+names("go test: a package that does not build keeps its line", "Exit code 1\n# demo\nFAIL\tdemo [build failed]\nFAIL", "Exit code N: FAIL demo [build failed]");
+names("a closing line still names a failure when nothing else does", "Exit code 1\nstart\n ERROR  run failed: command  exited (1)", "Exit code N: ERROR run failed: command exited (N)");
+
+names("a linter's finding, not the count below it", "Exit code 1\nOK: CPU 20%\nF401 [*] `os` imported but unused\n --> r.py:1:8\n  |\n1 | import os\n\nFound 1 error.\n[*] 1 fixable with `--fix`.", "Exit code N: FN [*] `os` imported but unused");
+names("a linter's finding in one line", "Exit code 1\nr.py:1:8: F401 `os` imported but unused\nFound 3 errors.", "Exit code N: r.py:N:N: FN `os` imported but unused");
+names("the signs of a finding without a count name nothing", "Exit code 1\nstart\nSHA256 digest\na.txt:1:2: text", "Exit code N: start");
+
 // --- as before
 names("one line", "Error: boom 12", "Error: boom N");
 names("no error line", "Exit code 1\nOK: CPU 20%\nall quiet", "Exit code N: OK: CPU N%");
@@ -56,6 +66,18 @@ for (const line of ["0 errors, 0 warnings", "no error found", "error.log written
   for (const ask of ["password:", "api_key=", "Enter the passphrase for the key:", "\x1b[1mtoken:\x1b[0m", "password:\n", "\"secret\": \""])
     for (const value of ["Error: q9xQ2kd8Zz1", "fatal: q9xQ2kd8Zz1 end", "q9xQ2kd8Zz1: command not found"])
       names(`"${value}" below ${JSON.stringify(ask)}`, `Exit code 1\r\nstart\r\n${ask}\r\n${value}\r\n`, "Exit code N: start");
+  const word = "hunterZebraLake";
+  for (const ask of ["Password", "Password?", "Enter password >", "**Password:**", "access key:", "signing_key=", "pass:", "OTP:", "passwd:", "pwd:", "passcode:", "PIN:", "private key:", "Authorization:", "cookie:", "credentials:", "password: >- # old", "password: [", "pass\u200bword:", "password\uff1a"])
+    for (const value of [`Error: ${word}`, `${word}: command not found`]) {
+      const sig = signature(`Exit code 1\nstart\n${ask}\n${value}`);
+      check(`name: "${value}" below ${JSON.stringify(ask)} is absent`, sig === "Exit code N: start", sig);
+    }
+  names("an error below a line that only speaks of a token", "Exit code 1\nstart\nchecking the token of demo\nError: boom", "Exit code N: Error: boom");
+  names("a value in JSON whose name stands on the line above its own", `Exit code 1\nstart\n{"name": "DB_PASSWORD",\n "value": "Error: ${word}"}`, 'Exit code N: "value": "[redacted]"}');
+  for (const [what, tail] of [["a key in base64", `whsec_aB3d+${word}/${"Qz4".repeat(7)}= end`], ["a value between tags", `<password>${word}+${"z".repeat(60)}</password> end`], ["a value with a blank between tags", `<password>${word} ${"z".repeat(60)}</password> end`]]) {
+    const sigs = Array.from({ length: 80 }, (_, i) => signature(`Error: /${"x".repeat(3900 + i)} ${tail} ${"y ".repeat(200)}`));
+    check(`name: no half of ${what} is left where a long line is cut`, sigs.every((s) => !s.includes(word)), sigs.find((s) => s.includes(word)));
+  }
   names("an error below another heading", "Exit code 1\nstart\nresult:\nError: boom", "Exit code N: Error: boom");
   const cut = Array.from({ length: 45 }, (_, i) => signature(`Error: /${"x".repeat(3950 + i)} ${token} end ${"y ".repeat(500)}`));
   check("name: no half of a token is left where a long line is cut", cut.every((s) => !/ghp_/.test(s)), cut.find((s) => /ghp_/.test(s)));
@@ -77,6 +99,11 @@ try {
   check("list: an entry can be the error line itself", JSON.stringify(sigs(["Error: no network"])) === JSON.stringify(all.slice(0, 2)), sigs(["Error: no network"]));
   check("list: a broken entry is skipped, the others work", JSON.stringify(sigs([42, "", null, { a: 1 }, "HOLD"])) === JSON.stringify(all.slice(1)), sigs([42, "", null, { a: 1 }, "HOLD"]));
   check("list: an entry with the signs of a pattern is plain text", sigs(["(HOLD", ".*", "H+"]).length === 3 && isNoFailure("a\n  (HOLD x", null, ["(HOLD"]));
+  for (const below of [" ELIFECYCLE  Command failed with exit code 1.", "make: *** [Makefile:2: gate] Error 1", "npm error Lifecycle script `gate` failed with error:\nnpm error code 1", "error Command failed with exit code 1."]) {
+    const errors = (text) => extractFacts(answer("w", `Exit code 1\n${text}\n${below}`), { notFailures: ["HOLD"] }).errors.length;
+    check(`list: an answer above ${JSON.stringify(below.slice(0, 30))} is no failure, a real error is`, errors("HOLD: not yet") === 0 && errors("HOLD\nError: no network") === 1 && errors("HOLD\n1 failed, 3 passed") === 1 && errors("odd") === 1, [errors("HOLD: not yet"), errors("HOLD\nError: no network"), errors("HOLD\n1 failed, 3 passed"), errors("odd")]);
+  }
+  check("list: an entry is not the start of a longer word in any script", !isNoFailure("\u0416\u0414\u0418\u0422\u0415", null, ["\u0416\u0414\u0418"]) && isNoFailure("\u0416\u0414\u0418: x", null, ["\u0416\u0414\u0418"]) && !isNoFailure("OK\u00c9AN", null, ["OK"]));
   const long = "word word\n".repeat(100_000);
   check("list: found at the start and at the end of a megabyte, not inside a line", isNoFailure(`HOLD\n${long}`, null, ["HOLD"]) && isNoFailure(`${long}HOLD: x`, null, ["HOLD"]) && !isNoFailure(`${long}x HOLD`, null, ["HOLD"]) && !isNoFailure(`${"x".repeat(1 << 20)}HOLD`, null, ["HOLD"]));
   check("list: a denied call stays a denied call", extractFacts(answer("d", "Permission for this action was denied\nHOLD"), { notFailures: ["HOLD", "Permission"] }).denied.length === 1);
@@ -86,6 +113,10 @@ try {
   check("settings: the list is read in the usual spellings", spellings.every((t) => (config(t), JSON.stringify(readNotFailures(ws)) === '["HOLD","WAIT: x"]')), spellings.map((t) => (config(t), readNotFailures(ws))));
   const none = ["{}\n", "", "lessons:\n", "lessons:\n  notFailures:\n", "lessons:\n  notFailures: HOLD\n", "lessons: [\n", "lessons:\n  notFailures:\n    - 42\n    - {\n"];
   check("settings: none, an empty or a broken one gives no entry", none.every((t) => (config(t), readNotFailures(ws).length === 0)) && readNotFailures(path.join(ws, "nowhere")).length === 0);
+
+  const many = Array.from({ length: 10_000 }, (_, i) => `HOLD ${i}`);
+  config(`lessons:\n  notFailures:\n${many.map((x) => `    - ${x}\n`).join("")}`);
+  check("settings: only the first 200 entries are used, and the check says so", readNotFailures(ws).length === 200 && notFailuresProblems(many).length === 1 && /first 200/.test(notFailuresProblems(many)[0]) && notFailuresProblems(many.slice(0, 200)).length === 0);
 
   const file = path.join(ws, "transcript.jsonl");
   fs.writeFileSync(file, `${transcript}\n`);

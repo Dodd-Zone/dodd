@@ -85,9 +85,13 @@ lessons:
 ```
 
 - An answer is not counted when one of its lines begins with an entry. Capitals matter, and `HOLD` doesn't match `HOLDING`.
-- If a line looks like an error, only that line is compared. So `HOLD` never hides a real error beside it.
+- If a line looks like an error, only that line is compared. So `HOLD` doesn't hide an error beside it. Only the usual English messages are recognized: another failure
+  below a listed answer isn't counted. So list the whole answer, not one short word that other programs print too.
 - An entry is plain text, not a pattern. A broken entry is skipped, and `dodd doctor` names it. The others still work.
+- The first 200 entries are used.
 - It applies from the next turn of a session. What was counted before stays counted.
+- **Before you go back to Dodd 0.66.3 or older, take `lessons` out of the file.** An older Dodd refuses the whole file because of it: paused jobs run again, Claude jobs stay off,
+  and `instance.kind` and your other settings don't count.
 
 ### A launch adapter
 
