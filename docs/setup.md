@@ -18,7 +18,8 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon (there is no release for Intel Macs).
+You need Node 24 or newer, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
+after 0.2.1. If setup says that there is no Dodd release or no file for `darwin-x64`, install [from source](#from-source).
 Install Git too: packs, their updates and project folders need it.
 
 ```bash
@@ -86,6 +87,8 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
   reaches Dodd, that Codex lists it, that the hooks
   run without an error when they are called as the program calls them (of Codex: the one at the start of a session), and that the session record, the guard and the compaction text work;
   not what a model does with it.
+  On a Mac with Intel the same way was walked once, in December 2026 with a build made for the test: all of it but update and rollback, which need an older release for Intel.
+  Since then each build for Intel is checked and started on such a Mac, and the same check installs, starts and stops the latest release there.
   **Its files only:** Antigravity itself is not started. Nobody has reported daily use on a Mac, a restart or sleep yet: reports are welcome.
 - **Unverified:** the commands are written from the code. No current version is tested under WSL.
 
