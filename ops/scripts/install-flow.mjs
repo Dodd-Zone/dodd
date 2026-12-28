@@ -96,6 +96,11 @@ const ours = async (org, pids = []) => {
   return rows.filter((r) => all.has(r.pid) && r.pid !== process.pid);
 };
 
+/** Dodd's own logs, beside the ones of the checks; again before the check that deletes them. */
+const keepLogs = () => {
+  for (const ws of [WS, path.join(HOME, 'second org', 'dodd'), path.join(HOME, 'older org', 'dodd')]) for (const from of ['logs', 'jobs/logs', 'updates']) if (fs.existsSync(path.join(ws, '.dodd', from))) fs.cpSync(path.join(ws, '.dodd', from), path.join(LOGS, path.basename(path.dirname(ws)), from), { recursive: true });
+};
+
 const CHECKS = [];
 const check = (id, title, needs, body) => CHECKS.push({ id, title, needs, body });
 
@@ -124,7 +129,7 @@ async function trigger(job) {
   assert.equal(res.status, 200, `${job}: ${text.slice(0, 300)}`);
   return JSON.parse(text);
 }
-const completed = (job, answer) => assert.match(JSON.stringify(answer), /"(status|outcome)":"(completed|success|ok)"/, `${job} did not complete: ${JSON.stringify(answer).slice(0, 500)}`);
+const completed = (job, { result }) => assert.equal(result?.status, 'success', `${job} did not complete: ${result?.error}: ${result?.logPath && fs.existsSync(result.logPath) ? tail(fs.readFileSync(result.logPath, 'utf8'), 6) : ''}`);
 
 /** setup, without a GitHub login; when the machine's address has used up GitHub's free calls, once more with one. */
 async function setup(cmd, args, options = {}) {
@@ -205,7 +210,9 @@ async function inBrowser(kind) {
   const context = await (await browser(kind)).newContext({ viewport: { width: 1360, height: 900 }, locale: 'en-GB' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`${page.url()}: ${m.text()}`); });
+  // Not faults: WebKit's remark on every report-only policy, and what it says of a page read ahead when this test already goes on.
+  const remark = /delivered in report-only mode, but does not specify a 'report-to'|^Failed to fetch RSC payload .* TypeError: Load failed$/;
+  page.on('console', (m) => { if (m.type() === 'error' && !remark.test(m.text())) errors.push(`${page.url()}: ${m.text()}`); });
   page.on('response', (r) => { if (r.status() >= 500) errors.push(`${r.status()} ${r.url()}`); });
   const at = `http://localhost:${PORT}`;
 
@@ -213,7 +220,9 @@ async function inBrowser(kind) {
   const seen = new Set(['/']), todo = ['/'];
   while (todo.length && seen.size < 60) {
     const route = todo.shift();
-    const res = await page.goto(at + route, { waitUntil: 'load' });
+    const open = () => page.goto(at + route, { waitUntil: 'load' });
+    // The page before may still be setting its own address when this test, faster than a person, goes on.
+    const res = await open().catch((e) => { if (!/interrupted by another navigation/.test(e.message)) throw e; return sleep(1000).then(open); });
     assert.ok(res.status() < 400, `${route} answered ${res.status()}`);
     await page.locator('h1').first().waitFor({ timeout: 20_000 });
     assert.doesNotMatch(await page.locator('body').innerText(), /Application error|Internal Server Error|Unhandled Runtime Error/i, route);
@@ -226,7 +235,7 @@ async function inBrowser(kind) {
   // A task, made with the keyboard as on this system, is a file; what changes in the file shows by itself.
   const title = `Flow task ${kind}`, tasks = path.join(WS, 'content', 'tasks');
   await page.goto(`${at}/tasks`, { waitUntil: 'load' });
-  await page.getByRole('button', { name: 'Create task' }).click();
+  await page.getByRole('button', { name: 'Create task' }).first().click(); // an empty list has a second one
   const dialog = page.getByRole('dialog', { name: 'Create task' });
   await dialog.getByRole('textbox', { name: 'Title' }).fill(title);
   await dialog.getByRole('textbox', { name: 'Notes' }).fill('Zażółć gęślą jaźń');
@@ -265,6 +274,7 @@ check('mcp', 'MCP tools write tasks, notes and session logs', ['start'], async (
   return `${tools.length} tools`;
 });
 check('logwrite', 'dodd log write, without the MCP server', ['command'], async () => {
+  if (!/^\s+log\s/m.test((await dodd(['--help'])).stdout)) return 'this version has no such command yet';
   const file = path.join(OUT, 'summary.md');
   fs.writeFileSync(file, '# Flow by hand\n\n## What changed\n\n- Written from the command line.\n');
   await dodd(['log', 'write', '--file', file, '--session', '0f0e0d0c-1111-4222-8333-444455557777']);
@@ -317,8 +327,14 @@ check('antigravity', 'Antigravity: the files it reads (the program itself needs 
 // ---------------------------------------------------------------- jobs, crashes
 check('jobs', 'Jobs by hand', ['start'], async () => {
   const jobs = ['maintenance-review', 'lessons-intake', 'proposals-intake', 'release-check'];
-  for (const job of jobs) completed(job, await trigger(job));
-  return jobs.join(', ');
+  let limit = '';
+  for (const job of jobs) {
+    const answer = await trigger(job);
+    // release-check asks GitHub without a login, and the machine's address may have used up its free calls.
+    if (job === 'release-check' && answer.result?.status === 'failed' && /rate limit/i.test(fs.readFileSync(answer.result.logPath, 'utf8'))) limit = " (release-check: only that it says GitHub's limit was reached)";
+    else completed(job, answer);
+  }
+  return jobs.join(', ') + limit;
 });
 check('ontime', 'A job of the user runs at its time', ['start'], async () => {
   const dir = path.join(ORG, 'my jobs', 'modules', 'my'), done = path.join(OUT, 'job-ran.txt');
@@ -384,12 +400,15 @@ check('packsrun', 'Each pack does its work once', ['packs'], async () => {
   await git(WS, 'config', 'user.name', 'Flow'); await git(WS, 'config', 'user.email', 'flow@example.com');
   await git(WS, 'add', 'dodd.config.yaml'); await git(WS, 'commit', '-qm', 'workspace');
   fs.mkdirSync(path.join(WS, 'profiles'), { recursive: true });
-  fs.writeFileSync(path.join(WS, 'profiles', 'FLOW.yaml'), `project: FLOW\nrepos:\n  - name: my-project\n    path: ${JSON.stringify(repo)}\n    integration: main\n`);
+  fs.writeFileSync(path.join(WS, 'profiles', '_defaults.yaml'), `wtRoot: ${JSON.stringify(path.join(HOME, 'work trees'))}\n`);
+  fs.writeFileSync(path.join(WS, 'profiles', 'FLOW.yaml'), `project: FLOW\nrepos:\n  - name: my-project\n    base: ${JSON.stringify(repo)}\n    remote: example/my-project\n`);
+  const old = new Date(Date.now() - 3_600_000); // content-commit leaves what changed in the last ten minutes
+  for (const f of [...files(path.join(WS, 'content')), ...files(path.join(WS, 'profiles'))]) fs.utimesSync(f, old, old);
   const failed = [], jobs = [];
   const step = async (name, body) => { try { await body(); } catch (e) { failed.push(`${name}: ${e.message}`); } };
   await dodd(['start', '--background']);
   await until('a healthy status', async () => (await status()).healthy);
-  await step('dodd wt', async () => { await dodd(['wt', 'help']); await dodd(['wt', 'profiles']); await dodd(['wt', 'list']); });
+  await step('dodd wt', async () => { await dodd(['wt', 'help']); await dodd(['wt', 'profiles']); await dodd(['wt', 'create', 'my-project', 'try-it']); assert.match((await dodd(['wt', 'list'])).stdout, /try-it/); assert.ok(fs.existsSync(path.join(HOME, 'work trees', 'my-project', 'try-it', 'README.md')), 'no worktree'); });
   await step('pack jobs', async () => {
     const all = (await (await fetch(`http://127.0.0.1:${PORT}/api/jobs`)).json());
     const names = (Array.isArray(all) ? all : all.jobs).map((j) => j.id);
@@ -449,6 +468,7 @@ check('update', 'Update from the release before, back, and forward again', ['com
 });
 check('remove', 'Remove Dodd by the steps of the README', ['command'], async () => {
   await dodd(['stop'], { codes: null });
+  keepLogs();
   for (let i = 0; i < 6 && !/nothing to undo/i.test((await dodd(['sync', 'claude-code', '--undo', '--yes'], { codes: null })).text); i++);
   await dodd(['sync', 'claude-code', '--detach', '--yes'], { codes: null });
   const claude = [path.join(HOME, '.claude.json'), path.join(HOME, '.claude', 'settings.json'), path.join(HOME, '.claude', 'CLAUDE.md')].filter((f) => fs.existsSync(f) && /38474|statusline\.mjs|CLAUDE\.attach|DODD_HOME/.test(fs.readFileSync(f, 'utf8')));
@@ -477,7 +497,7 @@ for (const { id, title, needs, body } of CHECKS.filter((c) => wanted.has(c.id)))
   if (row.result === 'failed' && process.env.GITHUB_ACTIONS) console.log(`::error title=${title}::${row.note.replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
 }
 for (const b of Object.values(browsers)) await b.close().catch(() => {});
-for (const ws of [WS, path.join(HOME, 'second org', 'dodd'), path.join(HOME, 'older org', 'dodd')]) if (fs.existsSync(path.join(ws, '.dodd', 'logs'))) fs.cpSync(path.join(ws, '.dodd', 'logs'), path.join(LOGS, path.basename(path.dirname(ws))), { recursive: true });
+keepLogs();
 fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| Check | Result | Seconds | |\n| --- | --- | --- | --- |\n${results.map((r) => `| ${r.title} | ${r.result} | ${r.seconds} | ${r.note.split('\n')[0].replaceAll('|', '\\|').slice(0, 300)} |`).join('\n')}\n`);
 const bad = results.filter((r) => r.result !== 'ok');
