@@ -85,6 +85,8 @@ import { stopDashboardExtensions } from './lib/dashboard-extension-stop.mjs';
 import { listenerPids, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
 import { psQuote, writePsFile } from './lib/powershell.mjs';
 import { MAIN_REF, artifactRepoState, changelogBetween, fastForward, fetchTags, packRepos, repoState, upgradeNotesBetween, upgradeNotesFromFolder, upgradeProblems } from './lib/releases.mjs';
+import { GIT_MAX_BUFFER, gitFailure } from './lib/git-status.mjs';
+import { keepChanges, undoHalfway } from './lib/way-back.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { codexMisfits, codexText } from './lib/codex-doctor-rows.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
@@ -156,7 +158,7 @@ const DIST = ARTIFACT_CORE || opt('--dist') === 'artifact' ? 'artifact' : 'git';
 // adopt moves git checkouts at a release tag: an artifact core outside the layout is reinstalled instead.
 if (ARTIFACT_CORE && !VINFO) fail(`this core is a release artifact outside the versions layout (no versions/state.json names ${CORE}), so it cannot update in place, and versions.mjs adopt takes only git checkouts: reinstall it. Move ${CORE} aside, then run npx @dodd-zone/dodd@latest setup --org "${path.dirname(CORE)}" (it installs the newest release into the versions layout and links ${path.basename(CORE)} to it); your workspace stays as it is`);
 if (DIST === 'artifact' && !VINFO) fail('release artifacts install only into the versions layout: run versions.mjs adopt first');
-const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8' }).trim();
+const git = (...a) => execFileSync('git', a, { cwd: CORE, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER }).trim();
 /** The files of a pack folder that were changed or added since its release; null when Git can't say. What Git ignores and installed packages are left out. */
 const ownFiles = (dir) => { try { return [...new Set([['diff', '--name-only', '-z', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '--exclude=node_modules', '-z']]
   // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
@@ -240,10 +242,25 @@ function switchSingle(j) {
     }
   }
 }
-/** Its rollback: each checkout back at its *from* revision and installed again. Idempotent. */
+/** What the way back had to save, for the last line. */
+let keptNote = '';
+/** Its rollback: each checkout back at its *from* revision and installed again. Idempotent. A change made since the update
+ *  looked is copied into the workspace first; what a fast-forward that stopped halfway wrote is taken back. */
 function restoreSingle(j) {
   for (const f of j.from.repos) {
-    if (execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() === f.revision) continue;
+    const head = execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    if (head === f.revision) {
+      const to = j.to?.repos.find((t) => t.name === f.name)?.revision;
+      if (to && to !== f.revision) undoHalfway(f.dir, f.revision, to);
+      continue;
+    }
+    const kept = path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name);
+    const files = keepChanges(f.dir, head, kept);
+    if (files.length) {
+      const note = `${files.length} file(s) of ${f.name} were changed since the update looked, copied to ${kept}: ${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}.`;
+      say(note);
+      keptNote += ` ${note}`;
+    }
     execFileSync('git', ['-C', f.dir, 'reset', '--quiet', '--hard', f.revision]);
     say(`${f.name}: back at ${f.revision.slice(0, 7)}`);
     if (f.dir === refusedBeforeInstall) continue;
@@ -318,7 +335,7 @@ async function commitTxn(txn) {
   } catch (e) {
     const back = e.rolledBack;
     fail(`${e.message}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
-      : back?.state === 'rolled-back' ? 'Rolled back: the previous release set is back in place.'
+      : back?.state === 'rolled-back' ? `Rolled back: the previous release set is back in place.${keptNote}`
       : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
         : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run ${recoverCommand(WS)}`}`);
   }
@@ -412,6 +429,7 @@ if (DIST === 'artifact') {
 coreState ??= repoState(CORE);
 const tags = coreState.tags;
 const target = opt('--to') ? opt('--to').replace(/^v/, '') : tags[tags.length - 1];
+if (coreState.tagsUnread) fail('git could not list the release tags, so whether there is a newer release is not known');
 if (!target) fail(coreState.rejected.length ? `no release tags on main found (${coreState.rejected[0].reason})` : 'no release tags found');
 if (!tags.includes(target)) {
   const bad = coreState.rejected.find((r) => r.version === target);
@@ -435,7 +453,8 @@ let packDirs = [];
 try { packDirs = WS ? packRepos(WS, yamlLib(CORE)) : []; } catch (e) { fail(e.message); }
 for (const p of packDirs) {
   const f = bundle ? { ok: false, error: 'not fetched (bundle mode)' } : fetchTags(p.dir);
-  packs.push({ ...repoState(p.dir, { name: p.name }), fetchError: f.ok ? null : f.error, target: null });
+  const st = repoState(p.dir, { name: p.name });
+  packs.push({ ...st, fetchError: !f.ok ? f.error : st.tagsUnread ? 'git could not list its release tags' : null, target: null });
   receiptRepos.push(installedRevision(p.dir, p.name));
 }
 let packRows = [];
@@ -575,23 +594,38 @@ for (const p of packs) {
 for (const r of packRows.filter((x) => !x.dir)) say(`Pack ${r.id}: stays installed and held (--allow-stopped).`);
 for (const w of warnings) say(`Warning: ${w}.`);
 if (!coreMoves && !packMoves.length && !(ONLY && problems.length)) {
-  say(ONLY ? `Up to date: no newer release of pack '${ONLY}'.` : 'Up to date.');
+  const unchecked = bundle ? [] : packs.filter((p) => p.fetchError).map((p) => `pack ${p.name} (${p.fetchError})`);
+  say(ONLY ? `Up to date: no newer release of pack '${ONLY}'.` : unchecked.length ? `Nothing to install, but whether there is a newer release is not known for ${unchecked.join(', ')}.` : 'Up to date.');
   receiptState = 'up-to-date';
   process.exit(0);
 }
 // A release artifact's changelog is read from its folder once it is installed (below, after prepare).
-const between = coreMoves && DIST === 'git' ? sectionsBetween(git('show', `v${target}:CHANGELOG.md`), current, target) : [];
+let between = [];
 // What needs a person, per release of the core and of each pack: changelog/<v>.md's
 // "## Upgrade steps" at the target tag, else the CHANGELOG's "### Upgrade notes".
-const notes = coreMoves && DIST === 'git' ? upgradeNotesBetween(CORE, current, target, { name: 'core', sections: between }) : [];
+const notes = [];
+const packSections = new Map();
+// Nothing has moved yet. Steps that can't be read may not pass for "nothing to do by hand", so it ends here.
+try {
+  if (coreMoves && DIST === 'git') {
+    between = sectionsBetween(git('show', `v${target}:CHANGELOG.md`), current, target);
+    notes.push(...upgradeNotesBetween(CORE, current, target, { name: 'core', sections: between }));
+  }
+} catch (e) {
+  fail(`the changelog of core v${target} could not be read, so what it needs from you is not known (${gitFailure(e)}). Nothing was changed`);
+}
+for (const p of packMoves) {
+  try {
+    packSections.set(p, changelogBetween(p.dir, p.current, p.target));
+    notes.push(...upgradeNotesBetween(p.dir, p.current, p.target, { name: p.name, sections: packSections.get(p) }));
+  } catch (e) {
+    fail(`the changelog of pack ${p.name} v${p.target} could not be read, so what it needs from you is not known (${gitFailure(e)}). Nothing was changed`);
+  }
+}
 if (coreMoves && DIST === 'artifact') say(`\nCore ${target} comes as a release artifact${ARTIFACT_CORE ? '' : ' (this install moves from git to release artifacts; its git folder stays as the previous release)'}: its changelog and upgrade steps are shown once it is downloaded and checked.`);
 say('');
 for (const s of between) say(`## ${s.heading}\n\n${s.body}\n`);
-for (const p of packMoves) {
-  const packSections = changelogBetween(p.dir, p.current, p.target);
-  for (const s of packSections) say(`## ${p.name} ${s.heading}\n\n${s.body}\n`);
-  notes.push(...upgradeNotesBetween(p.dir, p.current, p.target, { name: p.name, sections: packSections }));
-}
+for (const [p, sections] of packSections) for (const s of sections) say(`## ${p.name} ${s.heading}\n\n${s.body}\n`);
 if (flag('--check')) {
   if (coreMoves && DIST === 'artifact') say('Core upgrade notes: not known yet. A release artifact carries its changelog and upgrade steps inside; the update shows them once it has downloaded and checked it, before anything switches.');
   say(notes.length ? `Upgrade notes in: ${notes.map((n) => n.label).join(', ')}.` : coreMoves && DIST === 'artifact' ? 'No pack upgrade notes.' : 'No upgrade notes.');

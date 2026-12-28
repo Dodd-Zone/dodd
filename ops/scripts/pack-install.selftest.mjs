@@ -125,6 +125,16 @@ try {
   const otherSystem = planFw();
   check('install refuses a pack that does not run on this system, by name, and leaves no store',
     otherSystem.code === 'platform-unsupported' && otherSystem.message === `the pack 'fw-two' runs only on ${elsewhere === 'win32' ? 'Windows' : 'Linux'}, not on this system; nothing was installed` && !fs.existsSync(path.join(V, 'dodd-pack-fw.git')), JSON.stringify(otherSystem));
+  if (process.platform !== 'win32') { // a `git` first on the PATH that can't list refs; Windows starts no script by this name
+    const wrong = path.join(TMP, 'wrong-git');
+    put(wrong, 'git', `#!/bin/sh\n[ "$1" = for-each-ref ] && exit 128\nPATH='${process.env.PATH}' exec git "$@"\n`);
+    fs.chmodSync(path.join(wrong, 'git'), 0o755);
+    const PATH = process.env.PATH;
+    process.env.PATH = `${wrong}${path.delimiter}${PATH}`;
+    let unlisted;
+    try { unlisted = planFw(); } finally { process.env.PATH = PATH; }
+    check('install says that the releases could not be listed, not that none fits, and leaves no store', unlisted.code === 'tags-unread' && /git could not list the releases of dodd-pack-fw/.test(unlisted.message) && !fs.existsSync(path.join(V, 'dodd-pack-fw.git')), JSON.stringify(unlisted));
+  }
   release(fw.src, '1.1.0', forPlatforms('1.1.0', [elsewhere, process.platform]));
   const thisSystem = planFw();
   check('install plans a pack whose platforms name this system', thisSystem.ok && thisSystem.version === '1.1.0', JSON.stringify(thisSystem));

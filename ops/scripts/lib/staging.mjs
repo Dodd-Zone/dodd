@@ -20,6 +20,7 @@ import { claudeKey, makeRewriter } from './path-rewrite.mjs';
 import { instanceValue } from '../../../packages/core-lib/src/linear-text.mjs';
 import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
 import { listenerPids } from './dashboard-ownership.mjs';
+import { GIT_MAX_BUFFER } from './git-status.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
 export const STAGING_PORT = 38473;
@@ -104,7 +105,7 @@ function moduleRootRelative(root, base) {
 /** git in `cwd`, trimmed stdout, or null when it fails. */
 export function tryGit(cwd, ...args) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER }).trim();
   } catch {
     return null;
   }
