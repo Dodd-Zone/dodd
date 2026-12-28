@@ -580,10 +580,12 @@ export function installOf(checkout, ws, { core, staging } = {}) {
   // Given the staging copy itself, its install is one folder up.
   const copy = ws && isStagingWorkspace(ws) && path.basename(path.dirname(ws)).toLowerCase() === 'dev';
   const org = copy ? path.dirname(path.dirname(ws)) : path.dirname(ws || installPath(core || checkout));
-  const beside = !!own && !!ws && samePath(org, own.org);
+  // Its own workspace may be a link, or be named through one: then the folder around that name says nothing.
+  const mine = own && ws ? [path.join(own.org, path.basename(ws)), own.prodWs].find((p) => samePath(p, ws)) : undefined;
+  const beside = !!own && !!ws && (!!mine || samePath(org, own.org));
   // The checkout's own layout counts only for a workspace in it. For one somewhere else it is another install.
   const inOrg = !!own && (!ws || beside);
-  if (inOrg) return { ...layoutOf(where.base, beside ? path.join(own.org, path.basename(ws)) : undefined, { org: own.org, prodCore: core, staging }), inOrg };
+  if (inOrg) return { ...layoutOf(where.base, beside ? mine ?? path.join(own.org, path.basename(ws)) : undefined, { org: own.org, prodCore: core, staging }), inOrg };
   if (!ws && !core) return null;
   return { ...layoutOf(where.base ?? checkout, copy ? path.join(org, path.basename(ws)) : ws, { org, prodCore: core, staging }), inOrg };
 }

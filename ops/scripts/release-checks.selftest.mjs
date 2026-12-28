@@ -450,6 +450,20 @@ try {
     }
   });
 
+  await check('staging stop --copy with a folder that is no staging copy: refused, and nothing is written there', () => {
+    // A claim that cannot be read: stop would tell whichever background start runs for that workspace to end.
+    put(path.join(ws, '.dodd/run/background.json'), '{');
+    const was = listing(ws);
+    try {
+      const r = spawnSync(process.execPath, [path.join(here, 'staging.mjs'), 'stop', '--org', org, '--copy', ws, '--port', String(port)], { cwd: away, env, encoding: 'utf8', timeout: 60_000 });
+      assert.match(r.stderr, /is not a staging copy/);
+      assert.equal(r.status, 2);
+      assert.deepEqual(listing(ws), was);
+    } finally {
+      fs.rmSync(path.join(ws, '.dodd/run'), { recursive: true });
+    }
+  });
+
   // ---------- the org layout: as before, without any option
   await check('in the org layout all four checks run without an option', async () => {
     const inside = await install(at('org'));
@@ -469,6 +483,33 @@ try {
   await check('DODD_HOME is the staging copy, from the dev clone: the installed packs are looked at, not the ones in dev', () =>
     changed(at('org/packages/gateway/dodd.pack.yaml'), JSON.stringify({ schema: 'dodd.pack/1', id: 'gateway', version: '1.0.0', packApi: 1, host: { core: '<1.1.0' }, contributions: [] }), () =>
       assert.equal(prepare(at('org/dev/dodd-core'), ['--no-smoke'], { DODD_HOME: at('org/dev/dodd') }).results.packs, 'FAILED')));
+
+  await check('from the dev clone, its own workspace named through a link, or by the real folder behind one: found', () => {
+    const inside = at('org');
+    const moved = at('data');
+    fs.mkdirSync(moved);
+    fs.symlinkSync(path.join(inside, 'dodd'), at('data/dodd'), 'junction');
+    const L = staging.installOf(path.join(inside, 'dev/dodd-core'), at('data/dodd'));
+    assert.deepEqual([L.inOrg, L.prodWs, L.prodCore], [true, path.join(inside, 'dodd'), path.join(inside, 'dodd-core')]);
+    fs.rmSync(at('data/dodd'));
+    fs.renameSync(path.join(inside, 'dodd'), at('data/dodd'));
+    fs.symlinkSync(at('data/dodd'), path.join(inside, 'dodd'), 'junction');
+    try {
+      const real = staging.installOf(path.join(inside, 'dev/dodd-core'), at('data/dodd'));
+      assert.deepEqual([real.inOrg, real.prodWs, real.stagingWs], [true, path.join(inside, 'dodd'), path.join(inside, 'dev/dodd')]);
+    } finally {
+      fs.rmSync(path.join(inside, 'dodd'));
+      fs.renameSync(at('data/dodd'), path.join(inside, 'dodd'));
+    }
+  });
+  await check('in the org layout, a workspace that is not called dodd: the checklist names it', () => {
+    const inside = at('org');
+    fs.cpSync(path.join(inside, 'dodd'), path.join(inside, 'other'), { recursive: true });
+    fs.cpSync(path.join(inside, 'dev/dodd'), path.join(inside, 'dev/other'), { recursive: true });
+    const line = (r) => r.body.split('\n').find((l) => l.includes('Test it on staging'));
+    assert.match(line(prepare(path.join(inside, 'dev/dodd-core'), ['--no-smoke', '--ws', path.join(inside, 'other')])), /refresh --org "<org>" --ws "<workspace>", .* --copy "<staging copy>"/);
+    assert.match(line(prepare(path.join(inside, 'dev/dodd-core'), ['--no-smoke'])), /staging\.mjs refresh, then/);
+  });
 
   // ---------- --finish
   git(seed, 'fetch', '-q', at('origin.git'), 'stage');

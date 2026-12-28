@@ -692,7 +692,9 @@ function sayResults(rows, where) {
 
 /** How to try the release on the staging copy, for the checklist of the PR. */
 function stagingCommand(L) {
-  return L ? `node ops/scripts/staging.mjs refresh${L.inOrg ? '' : ` --org "${L.org}" --ws "${L.prodWs}"`}, then node ops/scripts/staging.mjs start${L.inOrg ? '' : ` --org "${L.org}" --copy "${L.stagingWs}"`} --core <a checkout of ${STAGE}> (http://localhost:${STAGING_PORT})` : '';
+  // Without options staging.mjs takes <org>/dodd and its copy.
+  const usual = L?.inOrg && L.stagingWs === path.join(L.org, 'dev', 'dodd');
+  return L ? `node ops/scripts/staging.mjs refresh${usual ? '' : ` --org "${L.org}" --ws "${L.prodWs}"`}, then node ops/scripts/staging.mjs start${usual ? '' : ` --org "${L.org}" --copy "${L.stagingWs}"`} --core <a checkout of ${STAGE}> (http://localhost:${STAGING_PORT})` : '';
 }
 
 /** This install's folders that may appear in outward text, as placeholders (redactLocal). */

@@ -54,6 +54,8 @@ const where = resolveOrg(CORE, { org: args.org });
 if (where.error) fail(where.error);
 if (args.copy && !['start', 'stop', 'status'].includes(cmd)) fail('--copy goes with start, stop and status', 2);
 const L = layoutOf(where.base, args.ws, { org: where.org, staging: args.copy });
+// stop leaves a note for the background start of the workspace it is given: never for an installed one.
+if (args.copy && cmd === 'stop' && !fs.existsSync(path.join(L.stagingWs, MARKER))) fail(`--copy ${L.stagingWs} is not a staging copy`, 2);
 const port = args.port;
 /** A yaml library from whichever core has its dependencies installed. */
 const yaml = () => {
