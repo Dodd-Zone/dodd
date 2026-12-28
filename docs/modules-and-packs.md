@@ -382,7 +382,9 @@ of it runs, its settings and history stay, and System > Versions and updates and
 - A pack without a contract manifest loads only in a workspace without a lock and without `packOverrides`.
 - **Private override:** `packOverrides.<id>.enabled` in `.dodd/machine.yaml` goes before the lock's `enabled`. It is for this computer only.
 - A changed manifest or lock reaches the dashboard in seconds, jobs and services at the next restart.
-- An update refuses a core that an installed pack does not allow, before it stops anything.
+- An update refuses a core that an installed pack does not allow, before it stops anything. `dodd update --allow-stopped <pack>` goes on: the pack stays
+  installed and held, and its pin in the lock still names the installed release. Only the packs you name pass, and only for the core's version; any other problem with the
+  lock still refuses. Name them again at each update until a release fits.
 - The lock covers the manifest, each `entry`, job folders and `files:`. It compares bytes, so a checkout with changed line ends does not fit.
 
 ## Rules for the core

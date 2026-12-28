@@ -3,12 +3,14 @@
 // Pure: data in, data out. ops/scripts/packs.mjs gathers the input (gate folders, installed identity,
 // release provenance) and does the writing.
 //
-// planLock({ current, packs, adopt, remove, sources? }) -> { rows, blockers, lock, lockText, planId }
+// planLock({ current, packs, adopt, remove, allowStopped?, sources? }) -> { rows, blockers, lock, lockText, planId }
 //   current  the parsed lock ({ schema, packs: Map }) or null; `current.text`, when given, is its exact bytes
 //   packs    one per gate folder (the core excluded): { id, kind, idSource, dir, version, modules, held,
 //            reasons, identity, identityProblem, provenance }, plus optional `fileCount` (files the identity covers)
 //   adopt    pack ids the owner confirmed by hash (`--adopt <id>`, one per pack)
 //   remove   pack ids whose pin goes (`--remove <id>`): only for a pack not installed here
+//   allowStopped  pack ids that may stay installed and held outside the core's range (upgrade.mjs --allow-stopped).
+//            The pin names the installed bytes, not whether they run, so such a pack keeps its pin
 //
 // Row actions: add-release, add-adopted, update, keep, needs-adoption, unpinned-legacy, carry, remove, blocked.
 // `active` on a row is true when the pack should be active once the lock is written: the write puts the old
@@ -25,6 +27,9 @@ export const LOCK_REASONS = Object.freeze(['not-locked', 'lock-version-mismatch'
 /** Reasons that hold a pack without making it unsafe to pin: the owner turned it off, or a dependency is off. */
 const PASSIVE_REASONS = Object.freeze([...LOCK_REASONS, 'disabled', 'dependency-unavailable']);
 
+/** What may hold a pack the owner lets stop. It does not move, so a LOCK_REASON is a fault that no write should cover up. */
+const STOPPED_REASONS = Object.freeze(['core-out-of-range', 'dependency-unavailable', 'disabled']);
+
 const sameArtifact = (a, b) => !!a && !!b && a.algorithm === b.algorithm && a.digest === b.digest && a.bytes === b.bytes;
 const sameList = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
 const sameEntry = (a, b) => a.version === b.version && a.source === b.source && a.repo === b.repo && a.commit === b.commit
@@ -32,7 +37,7 @@ const sameEntry = (a, b) => a.version === b.version && a.source === b.source && 
 const sortedUnique = (xs) => [...new Set((xs ?? []).filter((x) => typeof x === 'string' && x))].sort();
 const byIdThenDir = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : String(a.dir) < String(b.dir) ? -1 : String(a.dir) > String(b.dir) ? 1 : 0);
 
-export function planLock({ current = null, packs = [], adopt = [], remove = [], sources = TRUSTED_SOURCES }) {
+export function planLock({ current = null, packs = [], adopt = [], remove = [], allowStopped = [], sources = TRUSTED_SOURCES }) {
   const pinned = current?.packs ?? new Map();
   // `--adopt <id>@<sha256 prefix>` (owner decision Q70): the owner confirms the hash they were shown, 8 to 64 hex digits.
   const adoptOf = new Map();
@@ -60,7 +65,8 @@ export function planLock({ current = null, packs = [], adopt = [], remove = [], 
     const reasons = p.reasons ?? [];
     const row = { id: p.id, action: null, version: p.version ?? null, kind: p.kind, active: false, ...(cur ? { pinned: cur.version } : {}) };
     rows.push(row);
-    const hard = reasons.filter((r) => !PASSIVE_REASONS.includes(r.code));
+    const stopped = allowStopped.includes(p.id) && reasons.some((r) => r.code === 'core-out-of-range');
+    const hard = reasons.filter((r) => !(stopped ? STOPPED_REASONS : PASSIVE_REASONS).includes(r.code));
     const turnedOff = reasons.some((r) => r.code === 'disabled');
 
     if (p.kind !== 'contract') {
@@ -205,6 +211,7 @@ export function planLock({ current = null, packs = [], adopt = [], remove = [], 
     })),
     adopt: [...adoptOf].map(([id, h]) => (h ? `${id}@${h}` : id)).concat(badAdopt),
     remove: removeIds,
+    allowStopped: sortedUnique(allowStopped),
   };
   const planId = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
   return { rows, blockers, lock, lockText, planId, changed: lockText !== null && lockText !== (current?.text ?? null) };

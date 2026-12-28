@@ -31,7 +31,8 @@
 // host.core range holds the target core (lib/upgrade-launch.mjs selectPackReleases), or stays.
 // A pack that no release fits blocks the upgrade before anything stops, unless the owner passes
 // --allow-stopped <pack id> (repeatable): the pack then stays installed at its version and the
-// gate holds it on the new core, with its settings, state and history kept.
+// gate holds it on the new core, with its settings, state and history kept. Its pin in
+// dodd.packs.lock.json still names that version. Name it again for each update until a release fits.
 // --check --json lists `blockers` (text) and `problems` ({ code, pack?, message }) beside them.
 //
 // In the versions layout (versions.mjs adopt; lib/versions.mjs), steps 1 and 2 differ:
@@ -481,6 +482,7 @@ if (VINFO) {
 }
 
 let selection;
+const stoppedNow = () => packRows.filter((r) => r.choice === 'stopped').map((r) => r.id).sort();
 // Packs with no tested core range: nothing checks them against the target core.
 let unprotected = [];
 if (!problems.length && (coreMoves || packMoves.length)) {
@@ -509,15 +511,15 @@ if (!problems.length && (coreMoves || packMoves.length)) {
       }
     }
     // A pinned pack that moves is re-pinned by the update: the launch preflight reads that candidate lock.
-    const inputs = WS && await checkTargetLaunch(WS, selection, { followLock: packRows.some((r) => r.target && lockPins.has(r.id)) });
+    const inputs = WS && await checkTargetLaunch(WS, selection, { followLock: packRows.some((r) => r.target && lockPins.has(r.id)), stopped: stoppedNow() });
     if (inputs) selection.id = createHash('sha256').update(selection.id + inputs).digest('hex');
   } catch (error) {
     problem('preflight', error.message);
   }
 }
-const stoppedIds = packRows.filter((r) => r.choice === 'stopped').map((r) => r.id).sort();
+const stoppedIds = stoppedNow();
 // --only: the new pack lock may differ from the present one in that pack's pin alone (lib/upgrade-launch.mjs).
-const checkOnlyPin = async () => { if (ONLY && VINFO) await checkPinsStay(WS, selection, ONLY); };
+const checkOnlyPin = async () => { if (ONLY && VINFO) await checkPinsStay(WS, selection, ONLY, stoppedIds); };
 if (selection && !problems.length) {
   try { await checkOnlyPin(); } catch (error) { problem('lock-other-pins', error.message); }
 }

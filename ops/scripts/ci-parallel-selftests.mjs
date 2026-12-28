@@ -24,7 +24,7 @@ export const SUITES = [
   // Heaviest flattened --part items first (ordered by measured solo part time).
   // Part 4 ends in 26-42 s on a runner; it hung to the 15 minute limit three times, so it gets 5 minutes.
   ...partEntries('upgrade-txn.selftest.mjs', [4], { timeoutMs: 5 * 60_000 }),
-  ...partEntries('upgrade-txn.selftest.mjs', [2, 1]),
+  ...partEntries('upgrade-txn.selftest.mjs', [2, 5, 1]),
   ...partEntries('pipeline.selftest.mjs', [4, 3, 5, 2, 1]),
   'pack-lock-write.selftest.mjs',
   'pack-batch.selftest.mjs',

@@ -5,6 +5,7 @@
 // by --recover, and a second recovery changes nothing (T4, T5 through the command); a pack the owner
 // turned off stays off; the single-checkout layout fast-forwards and resets (D24); release artifacts
 // (part 4: update-acceptance.mjs --artifacts) update, roll back across kinds and recover from a crash at each step.
+// Part 5: --allow-stopped with pinned packs, and the lock file after an update, a failure, a crash and a rollback.
 // Disposable folders under the OS temp folder, local bare repos as origins, an ephemeral port.
 //
 //   node ops/scripts/upgrade-txn.selftest.mjs
@@ -33,7 +34,7 @@ for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.starts
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
 if (!partArg) {
   const self = fileURLToPath(import.meta.url);
-  const parts = ['1', '2', '3', '4'];
+  const parts = ['1', '2', '3', '4', '5'];
   const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
     const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
@@ -669,6 +670,151 @@ try {
   check('a release that the pack gate refuses is not installed: the old one stays, lock included',
     brokenRun.status === 2 && /platform/.test(brokenRun.stderr) && at('p', '0.4.0') && fs.readFileSync(lockFile).equals(lockHere), tail(brokenRun));
   }
+  }
+
+  // ---------- a pinned pack the owner lets stop (--allow-stopped) ----------
+  if (want('5')) {
+    // Two pinned packs. Core 2.0.0 is outside the range of every release of `one`; `two` gets a release that fits it,
+    // and provides the launch adapter, so the launch preflight builds the candidate lock too.
+    const org = path.join(TMP, 'stop-org');
+    const V = path.join(org, 'versions');
+    const ws = path.join(org, 'dodd');
+    const lockFile = path.join(ws, 'dodd.packs.lock.json');
+    const src = (name) => path.join(TMP, 'stop-src', name);
+    const link = (name) => (name === 'dodd-core' ? path.join(org, name) : path.join(org, 'packages', name));
+    const of = (name, version, core) => ({ 'dodd.pack.yaml': manifest(version, { id: `fixture-${name}`, host: { core } }) });
+    coreFixture(src('dodd-core'));
+    put(src('dodd-core'), 'ops/scripts/migrate.mjs', 'process.exit(process.env.FIXTURE_MIGRATE_FAIL ? 1 : 0);\n');
+    initRepo(src('dodd-core'));
+    release(src('dodd-core'), '1.0.0');
+    for (const name of ['one', 'two']) {
+      put(src(name), `modules/m-${name}/dodd.module.yaml`, `name: m-${name}\n${name === 'two' ? 'launchAdapter:\n  version: 1\n  entry: adapter.mjs\n' : ''}`);
+      put(src(name), `modules/m-${name}/adapter.mjs`, "throw new Error('a static preflight ran the adapter');\n");
+      initRepo(src(name));
+      release(src(name), '0.1.0', of(name, '0.1.0', '>=1.0.0 <2.0.0'));
+    }
+    const repos = {};
+    fs.mkdirSync(path.join(org, 'packages'), { recursive: true });
+    for (const [name, version] of [['dodd-core', '1.0.0'], ['one', '0.1.0'], ['two', '0.1.0']]) {
+      const store = path.join(V, `${name}.git`);
+      git(TMP, 'clone', '-q', '--bare', src(name), store);
+      repos[name] = { link: link(name), store, current: version, previous: null };
+    }
+    writeState(V, { repos });
+    const prepareCore = (version) => {
+      const dir = prepareVersion(V, { name: 'dodd-core', store: repos['dodd-core'].store }, version);
+      for (const [pkg, f] of [['job-config', 'src'], ['job-config', 'node_modules'], ['core-lib', 'node_modules']]) { const l = path.join(dir, 'packages', pkg, f); flipLink(l, path.join(CORE, 'packages', pkg, f)); outward.push(l); }
+      return dir;
+    };
+    flipLink(link('dodd-core'), prepareCore('1.0.0'));
+    for (const name of ['one', 'two']) {
+      flipLink(link(name), prepareVersion(V, { name, store: repos[name].store }, '0.1.0'));
+      // The store names a dodd-zone repository and fetches from the local source: no network.
+      git(TMP, '--git-dir', repos[name].store, 'config', 'remote.origin.url', `https://github.com/dodd-zone/${name}.git`);
+      git(TMP, '--git-dir', repos[name].store, 'config', `url.${src(name).replace(/\\/g, '/')}.insteadOf`, `https://github.com/dodd-zone/${name}.git`);
+      git(link(name), 'fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/dodd/release-check/main');
+    }
+    put(ws, 'content/.keep', '');
+    put(ws, 'dodd.config.yaml', 'launch:\n  strategy: m-two\nmoduleRoots:\n  - ../packages/one/modules\n  - ../packages/two/modules\n');
+    const run = (script, args, extra = {}) => spawnSync(process.execPath, [path.join(link('dodd-core'), 'ops', 'scripts', script), '--ws', ws, ...args], { encoding: 'utf8', env: { ...env, ...extra } });
+    const up = (args, extra) => run('upgrade.mjs', ['--port', port, ...args], extra);
+    const packs = (...args) => { const r = spawnSync(process.execPath, [path.join(link('dodd-core'), 'ops', 'scripts', 'packs.mjs'), ...args, '--ws', ws, '--json'], { encoding: 'utf8', env }); try { return JSON.parse(r.stdout); } catch { return { error: tail(r) }; } };
+    const plan = (...args) => { const r = up(['--check', '--json', ...args]); return r.status === 0 ? JSON.parse(r.stdout) : { error: tail(r) }; };
+    const at = (...versions) => ['dodd-core', 'one', 'two'].every((name, i) => samePath(link(name), path.join(V, `${name}@${versions[i]}`)));
+    const bytes = () => fs.readFileSync(lockFile);
+    const pin = (name) => JSON.parse(bytes())?.packs[`fixture-${name}`];
+    // What the core that runs now makes of the lock that is on the disk.
+    const gate = () => Object.fromEntries((packs('check').packs ?? []).map((p) => [p.id, p.held ? p.reasons.join() : 'active']));
+    const STOP = ['--allow-stopped', 'fixture-one'];
+
+    packs('lock', '--write', '--expected-plan', packs('lock', '--preview').planId);
+    const start = bytes();
+    const onePin = JSON.stringify(pin('one'));
+    check('stopped: both packs are pinned as releases and active on core 1.0.0', pin('one')?.origin === 'release' && pin('two')?.origin === 'release' && gate()['fixture-one'] === 'active' && gate()['fixture-two'] === 'active', JSON.stringify(gate()));
+
+    release(src('dodd-core'), '2.0.0');
+    const neither = plan();
+    prepareCore('2.0.0');
+    check('stopped: without a consent both packs refuse, and the refusal names the option',
+      neither.problems?.filter((p) => p.code === 'pack-incompatible').length === 2 && neither.problems.every((p) => p.message.includes(`--allow-stopped ${p.pack}`)), JSON.stringify(neither.problems ?? neither));
+    const half = up(['--yes', ...STOP]);
+    check('stopped: two pinned packs with only one named: the other one still refuses, nothing moves',
+      half.status === 2 && /no release of pack 'fixture-two' supports core v2\.0\.0/.test(half.stderr) && !/no release of pack 'fixture-one'/.test(half.stderr) && at('1.0.0', '0.1.0', '0.1.0') && bytes().equals(start), tail(half));
+
+    // The pack that provides the launcher cannot stop. Without it, both named packs stop, and no pin changes.
+    const config = fs.readFileSync(path.join(ws, 'dodd.config.yaml'), 'utf8');
+    put(ws, 'dodd.config.yaml', config.replace(/^launch:\n.*\n/, ''));
+    const bothNamed = up(['--phase', 'prepare', ...STOP, '--allow-stopped', 'fixture-two']);
+    const bothTxn = last(ws);
+    check('stopped: a core update with both pinned packs named is prepared, with the lock bytes unchanged',
+      bothNamed.status === 0 && bothTxn.state === 'prepared' && fs.readFileSync(path.join(ws, '.dodd', 'updates', 'txn', bothTxn.id, 'to.lock.json')).equals(start), tail(bothNamed));
+    if (bothTxn.state === 'prepared') up(['--phase', 'rollback', '--txn', bothTxn.id]);
+    put(ws, 'dodd.config.yaml', config);
+
+    release(src('two'), '0.2.0', of('two', '0.2.0', '>=1.0.0 <3.0.0'));
+    const go = plan(...STOP);
+    check('stopped: the plan with one pack named and the other one moving has no blocker',
+      go.blockers?.length === 0 && go.consents?.stopped?.join() === 'fixture-one' && go.lock?.changes?.map((c) => c.id).join() === 'fixture-two', JSON.stringify(go.blockers ?? go));
+
+    // The consent is for the core range only: installed bytes the lock does not pin still refuse, also for the named pack.
+    const file = path.join(link('one'), 'dodd.pack.yaml');
+    const released = fs.readFileSync(file);
+    fs.appendFileSync(file, '\n# edited\n');
+    const edited = up(['--yes', ...STOP]);
+    fs.writeFileSync(file, released);
+    check('stopped: the named pack with changed files still refuses for that reason, nothing moves',
+      edited.status === 2 && /fixture-one: artifact-mismatch/.test(edited.stderr) && at('1.0.0', '0.1.0', '0.1.0') && bytes().equals(start), tail(edited));
+
+    // Half-way: a step that fails goes back by itself, a crash goes back with --recover.
+    const failing = up(['--yes', ...STOP], { FIXTURE_MIGRATE_FAIL: '1' });
+    check('stopped: an update that fails after the switch puts the lock file back, and both packs are active again',
+      failing.status === 2 && last(ws).state === 'rolled-back' && at('1.0.0', '0.1.0', '0.1.0') && bytes().equals(start) && gate()['fixture-one'] === 'active' && gate()['fixture-two'] === 'active', tail(failing));
+    const crash = up(['--yes', ...STOP], { DODD_UPGRADE_FAULT: 'after:link:dodd-core' });
+    const crashed = last(ws).state;
+    const mid = pin('two')?.version;
+    const recovered = up(['--recover', '--yes']);
+    check('stopped: a crash in the switch, with the new lock on the disk already, is recovered to the old lock file',
+      crash.status === 70 && crashed === 'switching' && mid === '0.2.0' && recovered.status === 0 && at('1.0.0', '0.1.0', '0.1.0') && bytes().equals(start) && gate()['fixture-one'] === 'active', `${mid} ${tail(crash)} ${tail(recovered)}`);
+
+    const updated = () => at('2.0.0', '0.1.0', '0.2.0') && JSON.stringify(pin('one')) === onePin && pin('two')?.version === '0.2.0' &&
+      pin('two').commit === git(src('two'), 'rev-parse', 'v0.2.0^{commit}') && gate()['fixture-one'] === 'core-out-of-range' && gate()['fixture-two'] === 'active';
+    const done = up(['--yes', ...STOP]);
+    check('stopped: after the update the lock file pins the installed release of each pack; only the core range holds the named one',
+      done.status === 0 && last(ws).state === 'committed' && updated(), `${tail(done)} ${JSON.stringify(gate())}`);
+    const back = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'versions.mjs'), 'rollback', '--yes', '--ws', ws, '--core', path.join(V, 'dodd-core@2.0.0'), '--port', port], { encoding: 'utf8', env });
+    check('stopped: after a rollback the lock file has the old bytes, and both packs are active on the old core',
+      done.status === 0 && back.status === 0 && at('1.0.0', '0.1.0', '0.1.0') && bytes().equals(start) && gate()['fixture-one'] === 'active' && gate()['fixture-two'] === 'active', tail(back));
+
+    // On the new core the pack is held already. A later update of another pack builds the lock again: it needs the name again.
+    const again = up(['--yes', ...STOP]);
+    release(src('two'), '0.3.0', of('two', '0.3.0', '>=1.0.0 <3.0.0'));
+    const held = bytes();
+    const unnamed = up(['--yes']);
+    check('stopped: a later pack-only update that does not name the held pack still refuses, nothing moves',
+      again.status === 0 && unnamed.status === 2 && /fixture-one: core-out-of-range: .*\(--allow-stopped fixture-one keeps it/.test(unnamed.stderr) && at('2.0.0', '0.1.0', '0.2.0') && bytes().equals(held), tail(unnamed));
+    const later = up(['--yes', '--only', 'fixture-two', ...STOP]);
+    check('stopped: named again, the other pack moves alone and the held pack keeps its pin',
+      later.status === 0 && at('2.0.0', '0.1.0', '0.3.0') && pin('two')?.version === '0.3.0' && JSON.stringify(pin('one')) === onePin && gate()['fixture-two'] === 'active', tail(later));
+
+    // A pack in a plain folder (an adopted pin, no git checkout) is held the same way, and its name counts in a pack-only update too.
+    const plain = path.join(org, 'packages', 'three');
+    put(plain, 'dodd.pack.yaml', of('three', '0.1.0', '>=1.0.0 <2.0.0')['dodd.pack.yaml']);
+    put(plain, 'modules/m-three/dodd.module.yaml', 'name: m-three\n');
+    fs.appendFileSync(path.join(ws, 'dodd.config.yaml'), '  - ../packages/three/modules\n');
+    const { installedIdentity } = await import('../../packages/core-lib/src/pack-gate.mjs');
+    const { parsePackManifest } = await import('../../packages/core-lib/src/pack-host.mjs');
+    const withThree = JSON.parse(bytes());
+    withThree.packs['fixture-three'] = { version: '0.1.0', source: 'local', origin: 'adopted', modules: ['m-three'],
+      artifact: installedIdentity(plain, parsePackManifest(JSON.parse(fs.readFileSync(path.join(plain, 'dodd.pack.yaml'), 'utf8'))).manifest) };
+    fs.writeFileSync(lockFile, `${JSON.stringify(withThree, null, 2)}\n`);
+    const threePin = JSON.stringify(pin('three'));
+    release(src('two'), '0.4.0', of('two', '0.4.0', '>=1.0.0 <3.0.0'));
+    const heldThree = gate()['fixture-three'];
+    const oneNamed = up(['--yes', ...STOP]);
+    const bothHeld = up(['--yes', ...STOP, '--allow-stopped', 'fixture-three']);
+    check('stopped: a held pack outside any git checkout refuses a pack-only update unnamed, and keeps its adopted pin when named',
+      heldThree === 'core-out-of-range' && oneNamed.status === 2 && /fixture-three: core-out-of-range/.test(oneNamed.stderr) &&
+      bothHeld.status === 0 && at('2.0.0', '0.1.0', '0.4.0') && JSON.stringify(pin('three')) === threePin && JSON.stringify(pin('one')) === onePin, `${heldThree} ${tail(oneNamed)} ${tail(bothHeld)}`);
   }
 
   // ---------- a single checkout (D24) ----------
