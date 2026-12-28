@@ -624,7 +624,7 @@ export interface FactsRecord extends Facts {
 export const FACTS_VERSION: number;
 export const FACTS_READ_MAX: number;
 export function signature(text: string): string;
-export function extractFacts(text: string): Facts;
+export function extractFacts(text: string, opts?: { notFailures?: string[] }): Facts;
 export function factsDir(ws: string, sessionId: string): string;
 export function collectFacts(ws: string, opts: { sessionId: string; transcriptPath: string; harness?: string; event?: string; now?: Date }): FactsRecord | null;
 export function listFacts(ws: string, opts?: { sinceIso?: string | null }): { session: string; records: FactsRecord[] }[];

@@ -68,8 +68,26 @@ instance:
 | `scheduler.paused` | Stops scheduled runs; **Run now** still works. What was paused is not run later |
 | `instance.kind: work` | Ideas that look private can't be made a public issue from this install |
 | `advisor.models` | More or other models for the [model advisor](lessons.md#the-model-advisor) |
+| `lessons.notFailures` | Answers that [are no failure](#answers-that-are-no-failure) although the command ends with an error code |
 | `release.publishRepos` | For maintainers: [release-only repositories](shipping.md#publishing-to-a-release-repo) |
 | `launch.strategy` | A pack starts and stops Dodd in place of the built-in launcher |
+
+### Answers that are no failure
+
+Dodd counts the failed commands of a session ([session facts](lessons.md#session-facts)). The last line that looks like an error names the failure. Without
+such a line it is the first line. Some programs end with an error code although nothing failed. List what they say:
+
+```yaml
+lessons:
+  notFailures:
+    - HOLD
+    - "WAIT: not before"      # quotes, because of the colon
+```
+
+- An answer is not counted when one of its lines begins with an entry. Capitals matter, and `HOLD` doesn't match `HOLDING`.
+- If a line looks like an error, only that line is compared. So `HOLD` never hides a real error beside it.
+- An entry is plain text, not a pattern. A broken entry is skipped, and `dodd doctor` names it. The others still work.
+- It applies from the next turn of a session. What was counted before stays counted.
 
 ### A launch adapter
 

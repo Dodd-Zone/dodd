@@ -104,6 +104,23 @@ try {
   writeFileSync(file, ["advisor:", "  models:", "    authorVendors:", '      custom: ["(", "nebula-bot"]', ""].join("\n"));
   check("advisor.models.authorVendors loads, even with an invalid regex in it", !loadWorkspaceConfig(dir, file).error);
 
+  // --- lessons.notFailures: a broken entry never fails the file; the check of the settings names it ---
+  const validateList = () => spawnSync(process.execPath, ["--import", "tsx", "src/validate-cli.ts"], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: listWs }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  const listWs = join(dir, "not-failures");
+  mkdirSync(join(listWs, "content"), { recursive: true });
+  const listFile = join(listWs, "dodd.config.yaml");
+  writeFileSync(listFile, 'lessons:\n  notFailures:\n    - HOLD\n    - 42\n    - ""\n    - WAIT: later\n');
+  check("lessons.notFailures loads, even with broken entries", !loadWorkspaceConfig(listWs, listFile).error, loadWorkspaceConfig(listWs, listFile).error);
+  const named = validateList();
+  const skipped = named.stdout.split(/\r?\n/).filter((l) => l.startsWith("warning: lessons.notFailures"));
+  check("validate names each broken entry of lessons.notFailures by its number, as a warning", named.status === 0 && skipped.length === 3 && [2, 3, 4].every((n, i) => skipped[i].includes(`entry ${n} is`)), named.stdout + named.stderr);
+  writeFileSync(listFile, "lessons:\n  notFailures: HOLD\n");
+  check("validate says when lessons.notFailures is no list", /^warning: lessons\.notFailures .* is not a list/m.test(validateList().stdout));
+  writeFileSync(listFile, "lessons:\n  notFailures: [HOLD, 'WAIT: later']\n");
+  check("validate is silent about a good list", !/lessons\.notFailures/.test(validateList().stdout));
+  writeFileSync(listFile, "lessons:\n  notFailure: [HOLD]\n");
+  check("an unknown lessons key is refused", /notFailure/.test(loadWorkspaceConfig(listWs, listFile).error ?? ""));
+
   // --- a broken dodd.config.yaml keeps Claude jobs off (they spend tokens); node jobs keep their default ---
   const claudeJob = { name: "digest", runner: "claude", enabled: true } as JobConfig;
   const nodeJob = { name: "sweep", runner: "node", enabled: true } as JobConfig;

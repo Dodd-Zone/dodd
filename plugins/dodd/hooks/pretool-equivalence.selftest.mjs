@@ -73,9 +73,10 @@ try {
   // is broken, so import only what it needs. Raise a number only when the hook needs the new file.
   // The three hooks for shell commands need guard-clock.mjs: it answers a very long one in time.
   // Not counted is guard-files.mjs: it loads only for a file tool on the registry, and a broken one refuses that call.
+  // The hooks that write session facts need failure-line.mjs, and with it models.mjs, which reads the workspace's settings.
   const mayLoad = {
-    "lessons-hook": 27, "checkpoint-hook": 19, "model-advisor": 8, "verify-hook": 4,
-    "git-guard": 11, "codex-hook": 45, "agy-hook": 39,
+    "lessons-hook": 27, "checkpoint-hook": 21, "model-advisor": 8, "verify-hook": 4,
+    "git-guard": 11, "codex-hook": 46, "agy-hook": 40,
   };
   const registeredHooks = fs.readFileSync(path.join(plugin, "hooks/hooks.json"), "utf8").matchAll(/hooks\/([\w-]+)\.mjs/g);
   for (const [, name] of registeredHooks) assert.ok(name in mayLoad, `${name} is registered: say how many files it may load`);

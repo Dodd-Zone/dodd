@@ -160,7 +160,7 @@ suggestions per session; "keep this model" ends them. The models are in `package
 
 ### Session facts
 
-At the end of a turn the hooks write down what the session did, without a model: tools, skills, errors by their first line, retries, compactions, lessons shown.
+At the end of a turn the hooks write down what the session did, without a model: tools, skills, errors by the last line that looks like one ([more](configuration.md#answers-that-are-no-failure)), retries, compactions, lessons shown.
 One line at a time in `.dodd/sessions/<session>/facts.jsonl`, with keys and paths removed. A failure that repeats in three sessions becomes a lesson candidate.
 
 ### The pre-compaction checkpoint

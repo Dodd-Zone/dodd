@@ -8,6 +8,8 @@ import { join, resolve } from "node:path";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 // By path: @dodd/jobs depends on this package. The scheduler's own check, so the two can't disagree.
 import { neverStarts } from "../../../services/jobs/src/service.ts";
+// By path, as the plugin hooks import it: the check of the list that they read.
+import { notFailuresProblems } from "../../lessons/src/failure-line.mjs";
 import { loadWorkspaceConfig } from "./workspace-config.ts";
 import { discoverModules } from "./modules.ts";
 
@@ -15,7 +17,8 @@ const repoRoot = repoRootFrom(import.meta.url);
 // Same sources the scheduler scans (services/jobs/src/discover.ts): core
 // modules, the workspace's dodd.config.yaml moduleRoots, the legacy folder.
 const ws = resolveWorkspace(repoRoot);
-const extraRoots = (loadWorkspaceConfig(ws.root).config.moduleRoots ?? []).map((r) => resolve(ws.root, r));
+const settings = loadWorkspaceConfig(ws.root).config;
+const extraRoots = (settings.moduleRoots ?? []).map((r) => resolve(ws.root, r));
 const sources = {
   moduleRoots: [join(repoRoot, "modules"), ...extraRoots],
   legacyJobDirs: [join(repoRoot, "services", "jobs", "definitions")],
@@ -50,6 +53,9 @@ for (const j of jobs) {
   const never = neverStarts({ workspaceRoot: ws.root }, j);
   if (never) console.log(`\nwarning: ${never}`);
 }
+
+// Not errors either: the hooks skip such an entry and use the others.
+for (const p of notFailuresProblems(settings.lessons?.notFailures)) console.log(`\nwarning: ${p}`);
 
 if (errors.length) {
   console.error(`\n${errors.length} invalid job config(s):\n`);
