@@ -262,7 +262,7 @@ interface Remembered {
 
 /** Per tasks folder, for the whole process: callers open a store for every request, and the dashboard's startup code and its
  *  pages are separate bundles, so it hangs on globalThis. A file's entry holds only while its stamp is the same, and only list()
- *  reads it. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
+ *  reads it; idOf() asks list() where to look. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
 const MEMORY = Symbol.for("dodd.task-list");
 const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered: new Map(), clockLead: -Infinity }) as {
   remembered: Map<string, Map<string, Remembered>>;
@@ -452,7 +452,19 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function idOf(ref: string): string {
     const r = ref.trim().toUpperCase();
     if (!KEY_RE.test(r) || ID_RE.test(r)) return r;
-    return listFromDisk().find((t) => t.key === r)?.id ?? r;
+    const carrier = (tasks: Task[]) => tasks.find((t) => t.key === r);
+    if (opts.scopedReads) return carrier(listFromDisk())?.id ?? r;
+    // What list() remembers only says where to look: a write goes to the task found here, so its file is read again.
+    // Without anything remembered, list() has just read every file.
+    const remembers = Boolean(memory.remembered.get(dir)?.size);
+    const found = carrier(list());
+    if (!remembers) return found?.id ?? r;
+    if (found) {
+      const file = basename(found.path);
+      const [onDisk] = readAll(dir, "tasks", [{ id: FILE_RE.exec(file)![1], file }], settings());
+      if (onDisk?.key === r) return onDisk.id;
+    }
+    return carrier(listFromDisk())?.id ?? r;
   }
 
   function fileOf(ref: string): string | null {
