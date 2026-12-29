@@ -289,6 +289,33 @@ export const TOOLS = {
 };
 Object.assign(TOOLS, { npx: TOOLS.npm, pnpm: TOOLS.npm, pnpx: TOOLS.npm, yarn: TOOLS.npm, corepack: TOOLS.npm, gemini: TOOLS.agy, ssh: TOOLS.git, "git-remote-https": TOOLS.git });
 
+// ---- the reasons, in short -----------------------------------------------------------------
+/** The nearest folder around all of the paths. */
+function folderAround(files) {
+  const [first, ...rest] = files.map((file) => upwards(path.dirname(file)));
+  return first.find((dir) => rest.every((above) => above.includes(dir)));
+}
+/**
+ * The reasons of an answer (`why`) for one line of a log. Those that differ only in their path are said together: the
+ * first three paths and how many more. Files below one folder that can't be read itself are said as that folder.
+ */
+export function shortReasons(why) {
+  const kinds = new Map();
+  for (const reason of new Set(why)) {
+    const [, place, what] = /^(.+) ((?:can't be|is too|holds more|includes too) .+)$/s.exec(reason) ?? [null, reason, ""];
+    kinds.set(what, [...(kinds.get(what) ?? []), place]);
+  }
+  return [...kinds].flatMap(([what, places]) => {
+    if (!what) return places;
+    if (places.length > 1 && what.startsWith("can't be read (") && places.every((p) => path.isAbsolute(p))) {
+      const folder = folderAround(places);
+      try { if (folder) fs.readdirSync(folder); } catch (e) { if (!MISSING.has(e.code)) return [`${folder} can't be read (${e.code ?? "error"})`]; }
+    }
+    const named = places.length > 3 ? [...places.slice(0, 3), `${places.length - 3} more`] : places;
+    return [`${[named.slice(0, -1).join(", "), named.at(-1)].filter(Boolean).join(" and ")} ${what}`];
+  });
+}
+
 // ---- the search ----------------------------------------------------------------------------
 const SKIPPED_FOLDERS = new Set(["node_modules", ".git", ".dodd", "__pycache__", ".venv", "venv"]);
 const NO_TEXT = /\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|db|sqlite3?|woff2?|ttf|mp[34]|wav|log|map)$/i;

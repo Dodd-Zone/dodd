@@ -13,6 +13,7 @@ import { adapterAction } from './adapter-action.mjs';
 import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
 import { flipLink } from './lib/versions.mjs';
 import { freePort } from './lib/free-port.mjs';
+import { holdsSecret } from '../../packages/core-lib/src/child-process.mjs';
 import { classifyPackFolder, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
@@ -552,15 +553,32 @@ fs.rmSync(pack);
   // root and a share on Windows, a name with a backslash elsewhere.
   write(refusal, 'receipt-missing');
   for (const at of process.platform === 'win32' ? [path.parse(tmp).root, '\\\\server\\share\\ws'] : [path.join(tmp, 'ws\\'), path.join(tmp, 'a\\b')]) {
-    const said = [];
-    const { log, error } = console;
-    console.log = () => {};
-    console.error = (...words) => said.push(words.join(' '));
-    try {
-      assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env }), 1);
-    } finally { Object.assign(console, { log, error }); }
-    assert.match(said[0], /No command is shown/, at);
-    assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+    // Windows answers UNKNOWN for a share that is not there. Every system does so here, without asking the network.
+    const share = at !== path.parse(at).root && (process.platform === 'win32' ? path.parse(at).root : at);
+    // The caller's own secrets stay out; with a made-up one, a note about what can't be read comes before the sentence.
+    const plain = Object.fromEntries(Object.entries(env).filter(([name, value]) => !holdsSecret(name, value)));
+    for (const secret of [{}, { MADE_UP_PASSWORD: 'made-up-value-4712' }]) {
+      const said = [];
+      const { log, error } = console;
+      const { readFileSync, readdirSync, statSync } = fs;
+      const unknown = read => function (file, ...rest) {
+        if (share && String(file).startsWith(share)) throw Object.assign(new Error('UNKNOWN: unknown error'), { code: 'UNKNOWN' });
+        return read.call(this, file, ...rest);
+      };
+      Object.assign(fs, { readFileSync: unknown(readFileSync), readdirSync: unknown(readdirSync), statSync: unknown(statSync) });
+      console.log = () => {};
+      console.error = (...words) => said.push(words.join(' '));
+      try {
+        assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env: { ...plain, ...secret } }), 1);
+      } finally { Object.assign(console, { log, error }); Object.assign(fs, { readFileSync, readdirSync, statSync }); }
+      const why = `${at}: ${said.join('\n')}`;
+      assert.ok(said.some(line => /^Dodd was not started: .*No command is shown/.test(line)), why);
+      assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+      assert.equal(said.join('\n').includes('made-up-value'), false, at);
+      const notes = said.filter(line => line.startsWith('[dodd] handed to '));
+      if (share) assert.equal(notes.length, secret.MADE_UP_PASSWORD ? 1 : 0, why);
+      if (notes.length) assert.match(notes[0], /can't be read \(UNKNOWN\).*: MADE_UP_PASSWORD$/, why);
+    }
   }
   fs.rmSync(refusal);
 

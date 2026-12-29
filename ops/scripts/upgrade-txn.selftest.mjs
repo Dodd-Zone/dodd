@@ -32,11 +32,13 @@ const check = (name, cond, detail = '') => {
 // The caller's DODD_* switches are not part of what is tested here.
 for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+// For the check of the summary below: no part runs its checks, each only ends as this JSON says ({ "3": ["its last line", 7] }).
+const endsArg = process.argv.includes('--ends') ? process.argv[process.argv.indexOf('--ends') + 1] : null;
 if (!partArg) {
   const self = fileURLToPath(import.meta.url);
   const parts = ['1', '2', '3', '4', '5'];
   const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [self, '--part', p, ...(endsArg ? ['--ends', endsArg] : [])], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -53,6 +55,11 @@ if (!partArg) {
       totalPassed += Number(m[1]);
       totalFailed += Number(m[2]) - Number(m[1]);
       lines.pop();
+      // Its checks are all named, so an end that they don't explain is a failure of its own.
+      if (r.signal || r.code !== (m[1] === m[2] ? 0 : 1)) {
+        totalFailed += 1;
+        lines.push(`FAIL part ${r.p} printed its last line and then ended with ${r.signal ?? `exit code ${r.code}`}`);
+      }
     } else {
       // It died on the way: the checks after that point never ran.
       totalFailed += 1;
@@ -63,6 +70,11 @@ if (!partArg) {
   }
   console.log(`upgrade-txn selftest: ${totalPassed}/${totalPassed + totalFailed} passed (${process.platform}/${process.arch})`);
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+if (endsArg) {
+  const [line, code] = JSON.parse(endsArg)[partArg] ?? ['upgrade-txn selftest: 1/1 passed', 0];
+  console.log(line);
+  process.exit(code);
 }
 const want = (p) => partArg === 'all' || partArg === p;
 // Part 2 pins packs as releases, which needs their exact bytes: it runs with the default of Git for Windows on every system.
@@ -139,6 +151,19 @@ const tail = (r) => {
 
 try {
   const port = await freePort();
+
+  // ---------- the summary of this test names a part that ends badly ----------
+  if (want('1')) {
+    const ends = (parts) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--ends', JSON.stringify(parts)], { encoding: 'utf8', windowsHide: true });
+    const good = ends({});
+    check('five parts that end well are a green run', good.status === 0 && good.stdout.trim() === `upgrade-txn selftest: 5/5 passed (${process.platform}/${process.arch})`, good.stdout + good.stderr);
+    const late = ends({ 3: ['upgrade-txn selftest: 1/1 passed', 7] });
+    check('a part that prints its last line and still ends with an error code is named', late.status === 1 && /^FAIL part 3 printed its last line and then ended with exit code 7$/m.test(late.stdout) && /upgrade-txn selftest: 5\/6 passed/.test(late.stdout), late.stdout + late.stderr);
+    const red = ends({ 2: ['FAIL made up\nupgrade-txn selftest: 1/2 passed', 1] });
+    check('a part with a failed check is not counted twice', red.status === 1 && !/^FAIL part/m.test(red.stdout) && /upgrade-txn selftest: 5\/6 passed/.test(red.stdout), red.stdout + red.stderr);
+    const early = ends({ 4: ['OK   made up', 0] });
+    check('a part without its last line is named', early.status === 1 && /^FAIL part 4 ended without its last line \(exit code 0\)$/m.test(early.stdout), early.stdout + early.stderr);
+  }
 
   // ---------- the versions layout ----------
   if (want('1') || want('2')) {

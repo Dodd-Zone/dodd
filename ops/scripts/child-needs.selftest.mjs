@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { andNames, childEnv, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, settingsNotes, spawnSync, WITHHELD } from '../../packages/core-lib/src/child-process.mjs';
-import { programNeeds } from '../../packages/core-lib/src/child-needs.mjs';
+import { programNeeds, shortReasons } from '../../packages/core-lib/src/child-needs.mjs';
 import { moduleSources, rootsIn } from '../../packages/core-lib/src/module-roots.mjs';
 import { moduleRootsOf } from '../../packages/core-lib/src/pack-commands.mjs';
 
@@ -400,6 +400,24 @@ try {
     fs.chmodSync(at('small/modules/light/run.mjs'), 0o600);
     check('a file without the right to read it', said(open) === 'FX_USED_TOKEN?' && /run\.mjs can't be read \(EACCES\)/.test(open.why.join()), open);
   }
+  // The line about it: short, however many places there are, and with every name of a setting.
+  const noted = (why, opened = ['STRAY_API_TOKEN']) => settingsNotes('scheduler', { opened, why })[0];
+  const unread = (n, folder = 'home') => Array.from({ length: n }, (_, i) => `${at(`${folder}/f${i + 1}.json`)} can't be read (UNKNOWN)`);
+  const place = (i) => at(`home/f${i}.json`);
+  fs.mkdirSync(at('home'), { recursive: true });
+  const names = Array.from({ length: 12 }, (_, i) => `FX_${i}_TOKEN`);
+  check('34 places that can\'t be read: three by name, the rest as a number, and all names of settings',
+    noted(unread(34), names) === `handed to scheduler although nothing was found that names them, because ${place(1)}, ${place(2)}, ${place(3)} and 31 more can't be read (UNKNOWN): ${names.join(', ')}`, noted(unread(34), names));
+  check('one, two and three places are all named', shortReasons(unread(1)).join() === unread(1).join() && shortReasons(unread(2)).join() === `${place(1)} and ${place(2)} can't be read (UNKNOWN)`
+    && shortReasons(unread(3)).join() === `${place(1)}, ${place(2)} and ${place(3)} can't be read (UNKNOWN)`, shortReasons(unread(3)));
+  const mixed = shortReasons([...unread(9), `${at('x.yaml')} can't be understood`, 'the list is damaged', `${at('y')} can't be read (EACCES)`]);
+  check('another reason is not lost behind them', mixed.length === 4 && mixed[1] === `${at('x.yaml')} can't be understood` && mixed[2] === 'the list is damaged' && mixed[3] === `${at('y')} can't be read (EACCES)`, mixed);
+  const { readdirSync } = fs;
+  fs.readdirSync = function (dir, ...rest) { if (dir === at('share')) throw Object.assign(new Error('made up'), { code: 'UNKNOWN' }); return readdirSync.call(this, dir, ...rest); };
+  let folder, two;
+  try { folder = shortReasons([...unread(20, 'share'), ...unread(3, 'share/deep')]); two = shortReasons([...unread(20, 'share'), ...unread(3)]); } finally { fs.readdirSync = readdirSync; }
+  check('all below one folder that can\'t be read: the folder, once', folder.join() === `${at('share')} can't be read (UNKNOWN)`, folder);
+  check('not all below it: places by name', two.length === 1 && / and 20 more can't be read \(UNKNOWN\)$/.test(two[0]), two);
   fs.writeFileSync(write('calls/wide/run.ps1', ''), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('$env:FX_WIDE_TOKEN', 'utf16le')]));
   module('calls', 'wide');
   check('a script in UTF-16', said(moduleNeeds(at('calls/wide'), { env: env('FX_WIDE_TOKEN') })) === 'FX_WIDE_TOKEN');
