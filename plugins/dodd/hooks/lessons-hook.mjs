@@ -1058,8 +1058,8 @@ function* writtenReasons(call, command, textOnly, filled) {
           if (kind) yield hit(kind, shown(step));
         }
         if ((piped.length || finds.length) && (PIPE_REMOVES_RE.test(program) || changesHanded(words)) && !writes.some((w) => w.how === "gone" && !/^\{?\}$/.test(w.word))) {
-          // `rm` without `-r` leaves folders alone.
-          const run = words.some((w) => programName(w) === "rm") && !words.some((w) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(w)) ? ["rm"] : ["rm", "-r"];
+          // `rm` without `-r` leaves folders alone, and `rmdir` takes only an empty one.
+          const run = words.some((w) => /^(?:rm|rmdir|unlink|truncate|shred)$/.test(programName(w))) && !words.some((w) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(w)) ? ["rm"] : ["rm", "-r"];
           for (const [word, how] of [...piped.map(([word, how]) => [word, fewer ? "write" : how]), ...finds.flatMap((find) => findHands(find, run))]) {
             const kind = reached(word, how, true);
             if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
@@ -1088,8 +1088,10 @@ function* writtenReasons(call, command, textOnly, filled) {
           if (program === "find") finds.push(words);
           if (loops) toLoop.push(...loopWords(program, words));
         }
-        // A name that `find` turns round is one that stays.
-        const listed = removesList && words.find((w, at) => STATE_END_RE.test(w) && !(program === "find" && /^-i?name$/.test(words[at - 1]) && /^(?:\\?!|-not)$/.test(words[at - 2])));
+        // A name that `find` turns round is one that stays, when its tests together leave the state folder out.
+        const named = removesList && words.some((w) => STATE_END_RE.test(w));
+        const spares = named && program === "find" && !findHands(words, ["rm", "-r"]).some(([word, how]) => reached(word, how, true));
+        const listed = named && words.find((w, at) => STATE_END_RE.test(w) && !(spares && /^-i?name$/.test(words[at - 1]) && /^(?:\\?!|-not)$/.test(words[at - 2])));
         if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
       }
       after.push([folders, lost]);

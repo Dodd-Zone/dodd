@@ -263,11 +263,15 @@ try {
     "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 rm -rf",
     "find . -maxdepth 1 -mindepth 1 -not -name content -not -name .git | xargs rm -rf",
     "find -type f | xargs rm",
+    "find . -type f ! -name .dodd | grep -v node_modules | xargs rm",
+    "find . ! -name .dodd | head -50 | xargs rm -rf",
   ]);
   rows("... and one that leaves it out", "pass", [
     "find . -mindepth 1 -maxdepth 1 ! -name content ! -name .dodd -print0 | xargs -0 rm -rf",
     "find . -mindepth 1 -maxdepth 1 -name '*.log' -print0 | xargs -0 rm -rf",
+    "find . -mindepth 1 -maxdepth 1 ! -name .dodd | grep -v content | xargs rm -rf",
     "find dist -mindepth 1 -maxdepth 1 ! -name keep -print0 | xargs -0 rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -type d ! -name content -print0 | xargs -0 rmdir",
     "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 ls",
     "cd /tmp/x && find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 rm -rf",
   ]);
