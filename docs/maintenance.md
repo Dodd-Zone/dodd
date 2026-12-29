@@ -170,6 +170,11 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 - When a `--push` fails, Overview says so in the same place: at once if the sign-in or the right to write is missing; if there is no network, or for
   another reason, once pushes have failed for 3 hours or more with no good one between. A single failure of that kind is only in the output, or in
   the log of the job. Neither place shows what Git said, as that can hold an address with a login.
+- When the sign-in is missing or refused, Dodd can push again once `git push --dry-run origin main` in the workspace folder works without asking:
+  - "Authentication failed" at the first try: run it once more. Git has dropped the old sign-in and asks for a new one now.
+  - It fails and never asks: renew the sign-in where it is kept, with `gh auth login` for the GitHub CLI, or in the address of the remote.
+  - It asks for a password every time: Git doesn't keep it. Set up a credential helper (`git help credentials`).
+  - An address with SSH: the remote has to know your key. If the key has a passphrase, load it with `ssh-add` where Dodd runs.
 
 ## Troubleshooting
 

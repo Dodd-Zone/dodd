@@ -128,8 +128,7 @@ test("Overview", async () => {
   assert.match(unsent.html, /class="dodd-alert" data-tone="warning"/);
   assert.doesNotMatch(unsent.text("health"), /All healthy/);
   assert.match(says("network"), /Warning: The last push of your content failed: there was no connection to the remote\. Check the network/);
-  assert.match(says("sign-in"), /failed: the sign-in to the remote is missing or was refused\. Run git push --dry-run /);
-  assert.match(says("sign-in"), /answers Authentication failed, run it once more/, "Git drops a refused sign-in and asks only the second time");
+  assert.match(says("sign-in"), /failed: the sign-in to the remote is missing or was refused, .* Run git push --dry-run origin main .* until it works without asking; .* docs\/maintenance\.md says/);
   assert.match(says("rights"), /failed: this sign-in has no right to write to the remote\. Ask the owner/);
   assert.match(says("other"), /failed for another reason\. The log of the content-commit job \(System &gt; Jobs\)/);
   for (const why of ["network", "sign-in", "rights", "other"]) assert.doesNotMatch(says(why), /was stopped|git push(?! --dry-run)/, `${why}: a git push by hand would skip the scan for keys`);
