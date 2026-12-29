@@ -120,7 +120,7 @@ try {
     ok(by(dir, "pending").length === offered && stdout.includes(`${offered} offered`) && (stdout.match(/not offered yet, over this week's limit/g) ?? []).length === 6 - offered, `the job with ${config}: ${stdout}`);
   }
   const cli = (...args) => run([path.join(CORE, "ops/scripts/proposals.mjs"), "--ws", path.join(root, "job-1"), ...args]).stdout;
-  ok(/1 more held back/.test(cli("list")) && /held back until \d{4}-\d\d-\d\d at the earliest/.test(cli("list", "--held")), "list says that one is held back, and --held until when");
+  ok(/1 more held back/.test(cli("list")) && !/more held back/.test(cli("list", "--all")) && /held back until \d{4}-\d\d-\d\d at the earliest/.test(cli("list", "--held")), "list says that one is held back, and --held until when");
   ok(/^Offered /.test(cli("admit", by(path.join(root, "job-1"), "deferred")[0].cid)) && /Nothing is held back/.test(cli("list", "--held")), "admit offers it");
 
   console.log(`proposal limit: ${checks} checks passed`);

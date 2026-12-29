@@ -174,8 +174,8 @@ An agent can write ideas for Dodd at the end of a session. The job `proposals-in
 [Review](dashboard/review.md): make an issue or a task of it, make it a lesson, merge it into another idea, reject it, or mark it done. Nothing is posted
 before you press the button. The same from the command line: `node ops/scripts/proposals.mjs`. The queue is `.dodd/proposals/queue.json`.
 
-At most 5 new ideas are offered per 7 days (`modules.dodd-improve.config.maxNewProposalsPerWeek`). The others are held back, the oldest first in line, and none
-expires. They don't stand in Review: the job's output and `proposals.mjs list --held` say which and until when. An agent that saves its log is told how many of
+At most 5 new ideas are offered per 7 days (`modules.dodd-improve.config.maxNewProposalsPerWeek`). The others are held back, the ones collected on an earlier day
+first in line, and none expires. They don't stand in Review: the job's output and `proposals.mjs list --held` say which and until when. An agent that saves its log is told how many of
 its ideas are over the limit; ideas that the job hasn't collected yet don't count there.
 `proposals.mjs admit <cid>` offers one now. An edited idea and your decisions don't count.
 

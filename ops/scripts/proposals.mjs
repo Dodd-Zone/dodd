@@ -112,7 +112,7 @@ if (cmd === 'intake') {
     const items = q.items.filter((i) => flag('--all') || i.status === 'pending');
     items.sort((a, b) => (b.mentions?.length ?? 0) - (a.mentions?.length ?? 0));
     console.log(items.length ? items.map(line).join('\n') : 'No proposals. Sessions add them as improvement-candidates; run intake.');
-    if (held.length) console.log(`${held.length} more held back, over the weekly limit: list --held`);
+    if (held.length && !flag('--all')) console.log(`${held.length} more held back, over the weekly limit: list --held`);
   }
 } else if (cmd === 'admit') {
   const cid = resolveCid(rest[0]);
