@@ -761,11 +761,13 @@ const HELD_FILES = ["settings.json", "settings.local.json", "hooks.json", "confi
 function listedOf(step, said) {
   const option = (re) => allWords(re.exec(said)?.[1].replaceAll(",", " ") ?? "");
   const [include, exclude] = [option(/-include[\s:]+((?:(?!\s-)[^])*)/i), option(/-exclude[\s:]+((?:(?!\s-)[^])*)/i)];
-  const deep = /\s-(?:r|recurse|s|depth)\b/i.test(step);
+  // PowerShell also takes the beginning of an option.
+  const deep = /\s-(?:r(?:e\w*)?|s|d(?:e\w*)?)\b/i.test(step);
   return listed(step).flatMap((p) => {
     if (!p.endsWith("/*")) return [p];
     if (include.length) return include.map((name) => p.slice(0, -1) + name);
-    if (!deep && exclude.some((name) => name.toLowerCase() === ".dodd")) return [];
+    // It leaves nothing out of .dodd itself.
+    if (!deep && !/(?:^|\/)\.dodd\/\*$/i.test(p.replaceAll("\\", "/")) && exclude.some((name) => name.toLowerCase() === ".dodd")) return [];
     return !deep && /\s-file\b/i.test(step) ? HELD_FILES.map((name) => p.slice(0, -1) + name) : [p];
   });
 }
@@ -1050,6 +1052,8 @@ function findMeans(tests, from) {
   const dropped = [];
   // Only what stands in the folder itself is taken, and not the folder: there the name says it.
   const flat = tests.some((w, at) => w === "-maxdepth" && tests[at + 1] === "1") && tests.some((w, at) => w === "-mindepth" && tests[at + 1] === "1");
+  // With `-depth`, wherever it stands, a folder comes after what it holds, so a prune leaves nothing out.
+  const late = tests.some((w) => /^-d(?:epth)?$/.test(w));
   const value = () => String(tests[i++] ?? "");
   const act = (told, files) => {
     changes = true;
@@ -1090,7 +1094,6 @@ function findMeans(tests, from) {
         if (!not) names.push(name);
         else if (state && flat) says = around = true;
         else if (state) dropped.push(name);
-        held ||= not && name === ".dodd";
         heldByName ||= !not && state;
         one = true;
       } else if (/^-i?(?:path|wholename|regex)$/.test(w)) {
@@ -1107,7 +1110,7 @@ function findMeans(tests, from) {
       else if (w === "-type") files ||= value() === "f" && !not;
       else if (w === "-prune") {
         pruned = true;
-        if (plain && asked === 1 && !unsure && acts === 0) {
+        if (plain && asked === 1 && !unsure && !late && acts === 0) {
           spared ||= heldByPath;
           sparedByName ||= heldByName;
         }
