@@ -14,9 +14,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { takeLock, releaseLock, readLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readState, writeState, samePath } from './versions.mjs';
-import { processSnapshot } from './dashboard-ownership.mjs';
+import { lockHolderGone, processSnapshot } from './dashboard-ownership.mjs';
 import { writeReceiptAtomic as writeAtomic } from './update-receipts.mjs';
 
+export { lockHolderGone };
 export const TXN_SCHEMA = 'dodd.update-txn/1';
 export const SELECTION_SCHEMA = 'dodd.selection/1';
 export const LOCK_FILE_NAME = 'dodd.packs.lock.json';
@@ -49,34 +50,6 @@ function readBytes(file) {
 const putBytes = (file, bytes) => (bytes ? writeAtomic(file, bytes) : fs.rmSync(file, { force: true }));
 
 // ------------------------------------------------------------------ the update lock
-
-const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
-function definitelyGone(pid) {
-  try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }
-}
-
-/**
- * True only when the lock's holder is proven gone: its pid is free, or it belongs to a process
- * born at another time (a reused pid). A live pid whose identity cannot be read keeps the lock:
- * missing OS metadata is not evidence that the holder went away.
- *
- * A pid can answer although the listing doesn't know it, or has no birth for it: the system gave the
- * number to a new process since the listing. So one fresh listing is asked for: `snapshot({ fresh: true })`,
- * where a caller that keeps its listing must take a new one.
- */
-export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
-  if (!validPid(holder?.pid)) return true;
-  const reused = (row) => typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth;
-  let row;
-  try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder.pid); }
-  if (reused(row)) return true;
-  // The process can exit after enumeration, including when recovery reuses
-  // the lock's snapshot. Check the PID before treating that snapshot as live.
-  if (definitelyGone(holder.pid)) return true;
-  if (typeof holder.birth !== 'string' || typeof row?.birth === 'string') return false;
-  try { row = snapshot({ fresh: true }).get(holder.pid); } catch { return definitelyGone(holder.pid); }
-  return reused(row) || definitelyGone(holder.pid);
-}
 
 /**
  * Take the update lock for `txnId`, held by `ownerPid` (update.mjs passes its own pid; a bare run

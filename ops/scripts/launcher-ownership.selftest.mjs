@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
+import { alreadyRunning } from './lib/background.mjs';
+import { liveDashboardClaim, listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
@@ -157,6 +158,61 @@ try {
       const claim = registerDashboardOwner(fx.ws, fx.port);
       check(`${label} ownership is safely replaced`, claim.claimed && readJson(ownerFile(fx.ws))?.owner.pid === process.pid);
       claim();
+    }
+    {
+      // A claim whose number answers. Each listing is made up; the last one stands for all later ones.
+      const other = launch(['-e', 'setInterval(() => {}, 1000)']), pid = other.pid, holder = { pid, birth: 'b1', born: 1 };
+      check('a program stands for the owner', await until(() => processSnapshot().has(pid)));
+      const none = () => new Map([[process.pid, selfRow]]), has = (row) => () => none().set(pid, { pid, ...row });
+      const fails = () => { throw new Error('no listing'); };
+      const same = has({ birth: 'b1', born: 1 }), later = has({ birth: 'b2', born: 2 }), unread = has({ birth: null, born: null });
+      const asked = (...each) => { let n = 0; return { snapshot: () => each[Math.min(n++, each.length - 1)]() }; };
+      const claimOf = (owner, port = fx.port) => writeJsonAtomic(ownerFile(fx.ws), { ...receipt, port, owner });
+      for (const [name, ...each] of [['is listed', same], ['only the second listing has', none, same], ['is in no listing', none], ['has no birth in any listing', unread],
+        ['cannot be listed', fails], ['cannot be listed again', none, fails], ['has a birth only in the second listing', unread, same]]) {
+        claimOf(holder);
+        check(`a living owner that ${name} keeps its claim`, liveDashboardClaim(fx.ws, asked(...each))?.owner.pid === pid);
+        const release = registerDashboardOwner(fx.ws, fx.port, asked(none, ...each)); release();
+        check(`...and no new start takes it over (${name})`, !release.claimed && readJson(ownerFile(fx.ws))?.owner.pid === pid);
+      }
+      for (const [name, first] of [['does not have', none], ['has without a birth', unread]]) {
+        claimOf(holder);
+        check(`a dead owner's number that went to a new program, which the first listing ${name}: no claim`, liveDashboardClaim(fx.ws, asked(first, later)) === null);
+        const release = registerDashboardOwner(fx.ws, fx.port, asked(none, first, later));
+        check(`...and a new start takes it over (${name})`, release.claimed === true, release.reason); release();
+      }
+      if (process.platform === 'linux') {
+        const read = fs.readFileSync, owner = processSnapshot().get(pid), stat = read(`/proc/${pid}/stat`, 'utf8');
+        const upToBirth = stat.slice(0, stat.indexOf(` ${owner.born} `) + String(owner.born).length); // its last digit is missing
+        for (const [how, text] of [['is empty', ''], ['ends before the birth', stat.slice(0, stat.lastIndexOf(')') + 6)], ['ends within the birth', upToBirth]]) {
+          claimOf(owner);
+          let kept, release;
+          fs.readFileSync = (f, ...rest) => (f === `/proc/${pid}/stat` ? text : read(f, ...rest));
+          try { kept = liveDashboardClaim(fx.ws); release = registerDashboardOwner(fx.ws, fx.port); } finally { fs.readFileSync = read; }
+          release();
+          check(`a living owner whose process record ${how} keeps its claim`, kept?.owner.pid === pid && !release.claimed);
+        }
+        // The computer was cut off and started again; this program's own thread stands for the one that has the number now.
+        const thread = fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== process.pid);
+        const [boot, ticks] = selfRow.birth.split(':');
+        const before = { pid: thread, birth: `00000000-0000-4000-8000-000000000000:${ticks}`, born: selfRow.born };
+        const start0 = (port) => alreadyRunning(fx.ws, port, { graceMs: 0, say: () => {}, warn: () => {} });
+        const elsewhere = await freePort();
+        claimOf(before);
+        check('the owner is from before the last start and a thread has its number: no claim', liveDashboardClaim(fx.ws) === null);
+        check('...and dodd start goes on', await start0(fx.port) === null);
+        claimOf(before, elsewhere);
+        check('...also when it ran on another port', await start0(fx.port) === null);
+        const again = start(fx); await ready(fx, again);
+        check('...and the launcher itself takes the claim over', readJson(ownerFile(fx.ws))?.owner.pid === again.pid, again.output);
+        r = await stop(fx.ws, fx.port); check('...and can be stopped', r.status === 0, r.output);
+        claimOf({ ...before, birth: `${boot}:${ticks}` });
+        check('a thread has the number, but the owner is from this start and can live in a container: the claim stays', liveDashboardClaim(fx.ws)?.owner.pid === thread);
+        check('...and dodd start refuses', await start0(fx.port) === 2);
+      }
+      await cleanup(other);
+      claimOf(holder);
+      check('the owner has ended after the listing: no claim', liveDashboardClaim(fx.ws, asked(same)) === null);
     }
     write(ownerFile(fx.ws), '{');
     const partial = registerDashboardOwner(fx.ws, fx.port); partial();

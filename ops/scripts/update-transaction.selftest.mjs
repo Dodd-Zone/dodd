@@ -305,6 +305,32 @@ try {
     says('T7 one listing is enough for a free number', 'gone after 1', judged({ pid: DEAD_A, birth: 'b1' }, NOBODY));
     says('T7 one listing is enough when the lock has no birth to compare', 'live after 1', judged({ pid: P, birth: null }, NOBODY, OTHER));
 
+    if (process.platform === 'linux') {
+      // A thread answers to its number, and no listing has it: this program's own thread stands for another program's.
+      const thread = fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== P);
+      const [boot, ticks] = processSnapshot().get(P).birth.split(':');
+      const BEFORE = `00000000-0000-4000-8000-000000000000:${ticks}`; // from another start of the computer
+      const asked = (pid, birth) => judged({ pid, birth }, NOBODY);
+      says('T7 a number from before the last start of the computer that a thread has now: gone', 'gone after 1', asked(thread, BEFORE));
+      says('T7 ...a process has it that no listing knows: live', 'live after 2', asked(P, BEFORE));
+      says('T7 ...a thread has it, but the holder is from this start and can live in a container: live', 'live after 2', asked(thread, `${boot}:${ticks}`));
+      says('T7 ...a thread has it, but the birth is written by Windows: live', 'live after 2', asked(thread, '2026-12-29T01:10:11.1234560Z'));
+      says('T7 ...a thread has it, but the lock has no birth: live', 'live after 1', asked(thread, null));
+      const read = fs.readFileSync;
+      for (const [file, name] of [[`/proc/${thread}/status`, "the thread's"], ['/proc/sys/kernel/random/boot_id', "this start's"]]) {
+        for (const [how, answer] of [['cannot be read', () => { throw new Error('unreadable'); }], ['is empty', () => '']]) {
+          let got;
+          fs.readFileSync = (f, ...rest) => (f === file ? answer() : read(f, ...rest));
+          try { got = asked(thread, BEFORE); } finally { fs.readFileSync = read; }
+          says(`T7 ...${name} record ${how}: live`, 'live after 2', got);
+        }
+      }
+      const t = fixture();
+      startTxn(t, { ownerPid: thread, snapshot: snapOf({ [thread]: BEFORE }) });
+      const back = rec(t, { snapshot: processSnapshot });
+      check('T7 recovery goes on when a thread has the crashed updater\'s number', back.ok && back.action === 'abandoned', back.code);
+    }
+
     // Recovery keeps the listing it took for the lock: the fresh one must be a new one, and serves the journal's check too.
     const f = fixture();
     startTxn(f, { ownerPid: P, snapshot: HOLDER });
