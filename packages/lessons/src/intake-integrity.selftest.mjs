@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
+import { askCandidateChanges, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
 import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
 import { withQueueLock } from "./queue-state.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
@@ -138,6 +138,65 @@ if (process.argv[2] === "--writer") {
     const aboveRun = runProposalsIntake(above);
     ok(aboveRun.added === 1 && aboveRun.mentions === 0 && readProposals(above).items.map((i) => i.draft.summary).sort().join("|") === "The flaky one.|The slow one.", `a same-title idea added above an unchanged one is kept (${JSON.stringify(aboveRun)})`);
     ok(readProposals(above).items.every((i) => !i.revises && !i.supersededBy), "a same-title twin is not labelled a revision of the other idea");
+    // The same, with the old one edited in the same go: the nearest text is the edited idea, wherever it stands.
+    for (const [name, old, edit, other] of [
+      ["words", "The login test waits too long for the page.", "The login test waits far too long for the start page.", "Payment mocks answer in the wrong currency."],
+      ["no-spaces", "登录测试等待页面的时间太长", "登录测试等待首页的时间实在太长", "付款模拟返回了错误的货币"],
+    ]) for (const newFirst of [true, false]) {
+      const both = workspace(`proposal-edit-and-new-${name}-${newFirst}`);
+      write(both, [], [idea("Fix the tests", old)]);
+      runProposalsIntake(both);
+      rejectProposal(both, readProposals(both).items[0].cid, "no");
+      write(both, [], (newFirst ? [other, edit] : [edit, other]).map((text) => idea("Fix the tests", text)));
+      const run = runProposalsIntake(both), [first, ...added] = readProposals(both).items;
+      ok(run.added === 1 && run.mentions === 1 && first.status === "rejected" && added.map((i) => i.draft.summary).join("|") === other, `a new idea beside an edited, rejected one with its title is the one that is added (${name}, new ${newFirst ? "above" : "below"}: ${JSON.stringify(added.map((i) => i.draft.summary))})`);
+      // Lesson candidates: the edit replaces the draft it was made from, as ever, and the new one stands beside it.
+      const lesson = (summary) => ({ title: "Wait for the page", summary });
+      const twin = workspace(`lesson-edit-and-new-${name}-${newFirst}`);
+      const waiting = () => readQueue(twin).items.filter((i) => !i.supersededBy).map((i) => i.draft.summary).sort();
+      write(twin, [lesson(old)]);
+      runIntake(twin);
+      rejectCandidate(twin, readQueue(twin).items[0].cid);
+      write(twin, (newFirst ? [other, edit] : [edit, other]).map(lesson));
+      runIntake(twin);
+      const items = readQueue(twin).items;
+      ok(waiting().join("|") === [edit, other].sort().join("|") && items.find((i) => i.draft.summary === edit).revises === items[0].cid && !items.find((i) => i.draft.summary === other).revises, `a new lesson candidate beside an edited one with its title is kept (${name}, new ${newFirst ? "above" : "below"}: ${JSON.stringify(waiting())})`);
+      write(twin, [lesson(edit), lesson(`${other}!!`)]);
+      runIntake(twin);
+      ok(waiting().join("|") === [edit, `${other}!!`].sort().join("|"), `a later edit of one of them replaces only that one (${JSON.stringify(waiting())})`);
+    }
+    // Two lesson candidates with one title: each edit replaces the text it was made from, and takes over the owner's note on that one only.
+    {
+      const [one, two] = ["The login test waits too long for the page.", "Payment mocks answer in the wrong currency."];
+      const [oneEdited, twoEdited] = ["The login test waits far too long for the start page.", "Mocks of payments return a currency nobody expects."];
+      const lesson = (summary) => ({ title: "Wait for the page", summary });
+      const from = (ws, summary) => { const { items } = readQueue(ws); return items.find((i) => i.cid === items.find((x) => x.draft.summary === summary).revises)?.draft.summary; };
+      const pair = workspace("lesson-two-edited");
+      write(pair, [lesson(one), lesson(two)]);
+      runIntake(pair);
+      askCandidateChanges(pair, readQueue(pair).items.find((i) => i.draft.summary === two).cid, "name the currency");
+      write(pair, [lesson(oneEdited), lesson(twoEdited)]);
+      runIntake(pair);
+      ok(from(pair, oneEdited) === one && from(pair, twoEdited) === two, "two edited candidates with one title each replace their own text");
+      ok(readQueue(pair).items.filter((i) => i.changesAsked && !i.supersededBy).map((i) => i.draft.summary).join("|") === twoEdited, "the owner's note stays with the text that it is about");
+      const gone = workspace("lesson-edited-and-removed");
+      write(gone, [lesson(one), lesson(two)]);
+      runIntake(gone);
+      write(gone, [lesson(oneEdited)]);
+      runIntake(gone);
+      ok(from(gone, oneEdited) === one && readQueue(gone).items.filter((i) => !i.supersededBy).map((i) => i.draft.summary).sort().join("|") === [oneEdited, two].sort().join("|"), "an edited candidate does not wait beside its own old text when its twin was removed");
+    }
+    // A new candidate beside one that was edited in an earlier run replaces no draft, so it waits for a place of its own.
+    const places = workspace("lesson-new-beside-earlier-edit");
+    const page = (summary) => ({ title: "Wait for the page", summary });
+    write(places, [page("The login test waits too long.")]);
+    runIntake(places, { maxNewPerWeek: 1 });
+    write(places, [page("The login test waits far too long.")]);
+    runIntake(places, { maxNewPerWeek: 1 });
+    write(places, [page("The login test waits far too long."), page("Payment mocks answer in the wrong currency.")]);
+    runIntake(places, { maxNewPerWeek: 1 });
+    const beside = readQueue(places).items;
+    ok(beside.length === 3 && beside[0].supersededBy === beside[1].cid && beside[1].status === "pending" && beside[2].status === "deferred" && !beside[2].revises, `a new candidate beside an earlier edited one keeps to the weekly limit (${JSON.stringify(beside.map((i) => [i.status, !!i.revises]))})`);
     // The same title in another Unicode normalization form is the same idea.
     const nfc = workspace("proposal-nfc");
     write(nfc, [], [idea("Caf\u00e9 brief", "First.")]);

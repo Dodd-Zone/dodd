@@ -43,15 +43,17 @@ export function resolveTarget(stateDir: string, to: string, now: number): Target
 
 /** A task key (ATLAS-12), as @dodd/tasks reads one. An id (T-0042) is not one. */
 const TASK_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
+const TASK_ID_RE = /^T-\d{4,}$/;
 
 /**
  * What presence_set stores for `task`: a key becomes its task's id, because whoever
- * reads the record (where a session log goes) knows tasks by id only. Anything that is
- * not a key is kept as given. `error` when the key does not name exactly one task;
+ * reads the record (where a session log goes) knows tasks by id only. An id in small
+ * letters gets its capital. Anything else is kept as given. `error` when the key does not name exactly one task;
  * `find` says there how to look one up. `dodd log write --task` reads a key the same way.
  */
 export function presenceTask(store: Pick<TaskStore, "idOf" | "listFromDisk">, ref: string, find = "find the task with task_list and pass its key or id"): { task: string } | { error: string } {
   const key = ref.trim().toUpperCase();
+  if (TASK_ID_RE.test(key)) return { task: key };
   if (!TASK_KEY_RE.test(key)) return { task: ref };
   const id = store.idOf(key);
   const tasks = store.listFromDisk();
@@ -60,7 +62,11 @@ export function presenceTask(store: Pick<TaskStore, "idOf" | "listFromDisk">, re
     const hint = broken.length ? `repair ${broken.join(", ")}, which may carry it, or pass the task's id` : find;
     return { error: `no task has the key ${key}: ${hint}; nothing was written` };
   }
-  const ids = tasks.filter((t) => t.key === key).map((t) => t.id).sort();
+  const same = tasks.filter((t) => t.key === key), ids = same.map((t) => t.id).sort();
+  if (new Set(ids).size < ids.length) {
+    const files = same.map((t) => `content/${t.path}`).sort();
+    return { error: `${files.length} task files carry the key ${key}, and an id stands in more than one of them (${files.join(", ")}): give each task its own id and key; nothing was written` };
+  }
   if (ids.length > 1) return { error: `${ids.length} tasks carry the key ${key} (${ids.join(", ")}): pass the id of the one you mean; nothing was written` };
   return { task: id };
 }

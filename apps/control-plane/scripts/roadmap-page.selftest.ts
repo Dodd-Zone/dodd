@@ -142,9 +142,9 @@ async function loading() {
   for (const n of [3, 4]) put(`content/tasks/T-000${n}-twin.md`, `---\nid: T-000${n}\nkey: DUP-1\ntitle: Twin\nstatus: todo\nowner: me\n---\n`);
   put("content/roadmaps/twins/README.md", "---\ntype: roadmap\ntitle: Twins\n---\n");
   put("content/roadmaps/twins/streams/one.yaml", 'stream: one\ntitle: One\nphases:\n  - { id: "1", title: Work, items: [{ step: "1.1", title: Open, status: todo, task: dup-1 }] }\n');
-  assert.equal(stepsOf((await loadRoadmapPage("twins")).streams[0]!)[0]!.task?.lost, "More than one task has this key.");
+  assert.equal(stepsOf((await loadRoadmapPage("twins")).streams[0]!)[0]!.task?.lost, "2 tasks have this key (T-0003, T-0004).");
   const { auditRoadmaps } = await import("@dodd/roadmaps");
-  assert.match(auditRoadmaps(path.join(root, "content"), path.join(root, ".dodd")).find((p) => p.slug === "twins")?.message ?? "", /more than one task has that key/);
+  assert.match(auditRoadmaps(path.join(root, "content"), path.join(root, ".dodd")).find((p) => p.slug === "twins")?.message ?? "", /names the task dup-1, and 2 tasks have that key \(T-0003, T-0004\): write the id/);
 
   // An active roadmap with no change for long says since when; one without a date says nothing.
   put("content/roadmaps/still/README.md", "---\ntype: roadmap\ntitle: Still\nupdated: 2026-01-05\n---\n");

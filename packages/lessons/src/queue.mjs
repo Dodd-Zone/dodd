@@ -12,7 +12,7 @@ import { localDate } from "../../core-lib/src/local-date.mjs";
 import { stateDirOf } from "./names.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { extractFromLog, intakeProblems, listLogs, parseLog, validateCandidate } from "./logs.mjs";
-import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDigest, heldOrder, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
+import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDigest, heldOrder, readQueueState, sourceCandidate, unchangedFirst, withQueueLock } from "./queue-state.mjs";
 import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
@@ -222,9 +222,17 @@ export function runIntake(ws, { memDir = null, now = Date.now(), ...given } = {}
           /* no summary.md */
         }
       }
-      for (const c of ex.candidates) {
-        const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date: ex.date };
-        const done = collect(q, sourceCandidate(q, { source, draft: c.draft, why: c.why, status: "deferred", expiryDays, now }), { ...opts, ws, ids, sessionId: ex.sessionId, counts });
+      const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date: ex.date };
+      const taken = new Set();
+      for (const c of unchangedFirst(q, source, ex.candidates)) {
+        const incoming = sourceCandidate(q, { source, draft: c.draft, why: c.why, status: "deferred", expiryDays, now, taken });
+        const done = collect(q, incoming, { ...opts, ws, ids, sessionId: ex.sessionId, counts, taken });
+        // With every earlier draft that it replaces: they have their answer, too.
+        for (let i = incoming.existing ?? incoming.item; i && !taken.has(i); ) {
+          taken.add(i);
+          const { revises } = i;
+          i = revises && q.items.find((x) => x.cid === revises);
+        }
         if (done === "new") counts.candidates++;
       }
       for (const r of ex.recurrences) {
@@ -303,12 +311,12 @@ const CLAIM_RANK = { pending: 0, deferred: 0, accepted: 1, merged: 1, rejected: 
  * another source (evidence is added to that item and no new item is made); or a new item.
  * Returns "new" | "revision" | "claim" | null.
  */
-function collect(q, incoming, { ws, ids, now, expiryDays, sessionId = null, counts }) {
+function collect(q, incoming, { ws, ids, now, expiryDays, sessionId = null, counts, taken = new Set() }) {
   const item = incoming.item;
   if (!item) return null;
   item.claimKey = claimKey(item.draft);
   item.evidence = [evidenceOf(item.source, item.draft, incoming.digest, iso(now))];
-  let owner = !item.revises && item.claimKey && q.items.filter((i) => i.claimKey === item.claimKey && !i.supersededBy).sort((a, b) => CLAIM_RANK[a.status] - CLAIM_RANK[b.status] || String(a.created).localeCompare(String(b.created)))[0];
+  let owner = !item.revises && item.claimKey && q.items.filter((i) => i.claimKey === item.claimKey && !i.supersededBy && !taken.has(i)).sort((a, b) => CLAIM_RANK[a.status] - CLAIM_RANK[b.status] || String(a.created).localeCompare(String(b.created)))[0];
   // The same source with a retitled draft (case or punctuation) is a revision of that item, not a claim against itself.
   if (owner && (owner.status === "pending" || owner.status === "deferred") && owner.evidence.some((e) => e.source.path === item.source.path)) {
     item.revises = owner.cid;

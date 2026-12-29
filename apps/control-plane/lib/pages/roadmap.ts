@@ -6,6 +6,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { tasksSharingKey } from "@dodd/roadmaps";
 import type { ResolvedRoadmap, ResolvedRoadmapItem, ResolvedRoadmapStream, RoadmapCustomSection } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { readMission } from "@/lib/data/missions";
@@ -74,8 +75,11 @@ const broke = (raw: string) => {
   return { error: reason, advice };
 };
 
+/** The tasks that share the key a step names; empty when they don't. */
+type Sharing = (ref: string) => string[];
+
 /** `asksForProof`: a finished or archived roadmap is history, its steps are not asked for proof any more. */
-function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<string, string>, shared: ReadonlySet<string>, asksForProof: boolean): Step {
+function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<string, string>, sharing: Sharing, asksForProof: boolean): Step {
   const id = it.id ?? it.step;
   const prs: Step["prs"] = [];
   const links: Step["links"] = [];
@@ -89,9 +93,10 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
     } else if (href) links.push({ href, label: shortLink(href) });
     else if (!/^\s*[a-z][a-z0-9+.-]*:/i.test(raw)) files.push(raw.trim()); // a file of the workspace: nothing to follow from here
   }
+  const same = it.task && !it.linkedTask ? sharing(it.task) : [];
   const task = it.linkedTask
     ? { id: it.linkedTask.id, key: it.linkedTask.key, ...(broken.has(it.linkedTask.id) ? { lost: broken.get(it.linkedTask.id)! } : {}) }
-    : it.task ? { id: it.task, lost: shared.has(it.task.trim().toUpperCase()) ? "More than one task has this key." : broken.size ? "Not found, and some task files can't be read." : "There is no such task." } : undefined;
+    : it.task ? { id: it.task, lost: same.length ? `${same.length} tasks have this key (${same.join(", ")}).` : broken.size ? "Not found, and some task files can't be read." : "There is no such task." } : undefined;
   const due = it.linkedTask?.due ?? it.due;
   return {
     tie: id ? `${stream}:${id}` : null,
@@ -114,7 +119,7 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
 /** "Phase 2 · Retries"; a phase that is named by a word keeps its title alone. */
 const phaseTitle = (id: string, title: string) => (/^\d+(\.\d+)*$/.test(id) && !/^phase\b/i.test(title) ? `Phase ${id} · ${title}` : title);
 
-function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>, shared: ReadonlySet<string>, asksForProof: boolean, errors: ReadonlyMap<string, string>): Stream {
+function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>, sharing: Sharing, asksForProof: boolean, errors: ReadonlyMap<string, string>): Stream {
   const slug = missionSlugOf(s.mission);
   const mission = slug ? readMission(slug) : null;
   return {
@@ -130,7 +135,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
     phases: s.phases.map((p) => ({
       anchor: phaseAnchor(s.id, p.id),
       title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, wordsOf(p.title)) : "",
-      steps: p.items.map((it) => stepOf(s.id, it, broken, shared, asksForProof)),
+      steps: p.items.map((it) => stepOf(s.id, it, broken, sharing, asksForProof)),
     })),
     done: s.counts.done,
     total: s.counts.total,
@@ -179,10 +184,9 @@ function pageOf(slug: string) {
   const errors = new Map(roadmap.streams.some((s) => s.error) ? loadRoadmaps().find((r) => r.slug === slug)?.streamErrors?.map((e) => [e.stream, e.reason]) : []);
   const tasks = taskStore().list();
   const broken = new Map(tasks.flatMap((t) => (t.broken ? [[t.id, "Its file can't be read."] as const] : [])));
-  const keys = new Set<string>(), shared = new Set<string>();
-  for (const key of tasks.map((t) => t.key?.toUpperCase())) if (key) (keys.has(key) ? shared : keys).add(key);
+  const sharing: Sharing = (ref) => tasksSharingKey(tasks, ref);
   const asksForProof = roadmap.status !== "complete" && roadmap.status !== "archived";
-  const streams = roadmap.streams.map((s) => streamOf(s, broken, shared, asksForProof, errors));
+  const streams = roadmap.streams.map((s) => streamOf(s, broken, sharing, asksForProof, errors));
   const first = streams[0]?.mission;
   const mission = streams.length > 1 && streams.every((s) => s.mission && s.mission.href === first?.href) ? first : undefined;
   return {

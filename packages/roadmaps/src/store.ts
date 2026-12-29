@@ -412,6 +412,13 @@ function taskResolver(tasks: readonly Task[]): TaskResolver {
   return (ref) => (ref ? byRef.get(ref.trim().toUpperCase()) ?? undefined : undefined);
 }
 
+/** The ids of the tasks that carry this key, when they are more than one: the resolver above then finds neither. */
+export function tasksSharingKey(tasks: readonly Task[], ref: string): string[] {
+  const key = ref.trim().toUpperCase();
+  const ids = [...new Set(tasks.filter((t) => t.key?.toUpperCase() === key).map((t) => t.id))].sort();
+  return ids.length > 1 ? ids : [];
+}
+
 /** A step's status before readiness: as its linked task ended (done or dropped) when that task is closed, else
  *  as written. A step done with proof stays done when its task is dropped: the proof is the step's own. */
 function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapItemStatus {
@@ -1524,13 +1531,14 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
       for (const p of s.phases) {
         for (const it of p.items) {
           if (it.task && !taskOf(it.task)) {
+            const sharing = tasksSharingKey(allTasks, it.task);
             problems.push({
               slug,
               kind: "missing-task",
               streamId: s.id,
               taskId: it.task,
-              message: allTasks.filter((t) => t.key?.toUpperCase() === it.task!.trim().toUpperCase()).length > 1
-                ? `Step "${it.title}" names the task ${it.task}, and more than one task has that key: write the id of the one you mean`
+              message: sharing.length
+                ? `Step "${it.title}" names the task ${it.task}, and ${sharing.length} tasks have that key (${sharing.join(", ")}): write the id of the one you mean`
                 : `Step "${it.title}" references missing task ${it.task}`,
             });
           }

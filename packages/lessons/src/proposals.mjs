@@ -29,7 +29,7 @@ import path from "node:path";
 import { stateDirOf } from "./names.mjs";
 import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.mjs";
 import { localDate } from "../../core-lib/src/local-date.mjs";
-import { INTAKE_MAX_NEW_PER_WEEK, INTAKE_WINDOW_DAYS, admit, beginIdentityIntake, draftDigest, heldOrder, placesFrom, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
+import { INTAKE_MAX_NEW_PER_WEEK, INTAKE_WINDOW_DAYS, admit, beginIdentityIntake, draftDigest, heldOrder, placesFrom, readQueueState, sourceCandidate, titleKey, unchangedFirst, withQueueLock } from "./queue-state.mjs";
 import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
@@ -76,9 +76,6 @@ export function ideaKey(title) {
 }
 const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this", "should", "could", "would", "add", "make", "use", "new"]);
 
-/** A title with case, punctuation and spacing removed: the same title written twice is one idea. */
-const titleKey = (title) => String(title ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
 /** Items one intake run has already matched or added, so one source's drafts each claim a different item. */
 const CLAIMED = Symbol("claimed this run");
 
@@ -101,17 +98,8 @@ function push(q, { cid, source, draft, now }) {
     return exact ? "seen" : "mention";
   }
   // Every same-title item of this source is claimed by now, so a new draft here is a twin, not a
-  // revision: keep sourceCandidate from marking an unrelated (maybe decided) idea as superseded.
-  const sameTitle = q.items.filter((i) => i.source?.kind === source.kind && i.source?.path === source.path && i.draft?.title === draft.title).at(-1);
-  const priorSupersededBy = sameTitle?.supersededBy;
-  const incoming = sourceCandidate(q, { source, draft, status: "deferred", now });
-  if (incoming.item?.revises) {
-    if (sameTitle && sameTitle.supersededBy === incoming.cid) {
-      if (priorSupersededBy === undefined) delete sameTitle.supersededBy;
-      else sameTitle.supersededBy = priorSupersededBy;
-    }
-    delete incoming.item.revises;
-  }
+  // revision: with every item taken, sourceCandidate marks no unrelated (maybe decided) idea as superseded.
+  const incoming = sourceCandidate(q, { source, draft, status: "deferred", now, taken: new Set(q.items) });
   if (incoming.existing) {
     claimed.add(incoming.existing);
     return "seen";
@@ -122,16 +110,6 @@ function push(q, { cid, source, draft, now }) {
   q.items.push(item);
   claimed.add(item);
   return "added";
-}
-
-/**
- * One source's ideas, the unchanged ones first: they claim their own items, so a new or edited draft placed
- * above an unchanged one under the same title never takes its item (and is never lost as a mention).
- */
-function unchangedFirst(q, { kind, path: rel }, ideas) {
-  const known = new Set(q.items.filter((i) => i.source?.kind === kind && i.source?.path === rel).map((i) => draftDigest(i.draft)));
-  const isUnchanged = (c) => known.has(draftDigest(c.draft));
-  return [...ideas.filter(isUnchanged), ...ideas.filter((c) => !isUnchanged(c))];
 }
 
 /** Top-level bullets under "## Jarvis Improvements" / "## Dodd Improvements" in a summary. */

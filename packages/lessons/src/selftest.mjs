@@ -1395,6 +1395,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
   fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
   check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
+  const small = "cccc0003-0000-1111-2222-333344445555", smallRecord = path.join(ws, ".dodd", "presence", `${small}.json`);
+  fs.mkdirSync(path.dirname(smallRecord), { recursive: true });
+  fs.writeFileSync(smallRecord, JSON.stringify({ session: small, task: "t-0001" }));
+  check("session home: a presence record with the task's id in small letters finds the mission", resolveSessionHome(ws, { sessionId: small }).home === "missions/remote");
+  fs.rmSync(smallRecord);
   const linked = (...links) => {
     fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), `---\nid: T-0001\nlinks:\n${links.map((l) => `  - "${l}"\n`).join("")}---\n`);
     return resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home;

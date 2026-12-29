@@ -135,6 +135,7 @@ try {
 
   // A task.
   await both("a task by its id", true, { session_id: id(10), content: lean("x"), task: task.id }, new RegExp(mission));
+  await both("a task by its id in small letters", true, { session_id: id(200), content: lean("x"), task: task.id.toLowerCase() }, new RegExp(`${mission}[^]*--task ${task.id}`));
   const byKey = { session_id: id(11), content: lean("x"), task: task.key as string };
   const keyTool = await viaTool(client, byKey), keyCmd = viaCommand(byKey);
   check("a task by its key: the tool takes ids only, the command finds the id", !keyTool.ok && keyCmd.ok && keyCmd.v.folder.includes(mission), { keyTool, keyCmd });

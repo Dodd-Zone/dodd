@@ -1730,11 +1730,17 @@ try {
     check('C1: --allow-stopped <id> continues the plan with that pack stopped and named as a consent',
       cp.blockers?.length === 0 && cp.consents?.stopped?.join() === 'wt' && cp.packs?.some((r) => r.id === 'wt' && r.choice === 'stopped') && typeof cp.planId === 'string', consented.stdout);
     const extra = up('--check', '--json', '--allow-stopped', 'wt', '--allow-stopped', 'nope');
-    check('an --allow-stopped the plan does not need is a warning, and the consents change the plan id',
-      JSON.parse(extra.stdout).warnings?.some((w) => /--allow-stopped nope: not needed/.test(w)) && JSON.parse(extra.stdout).planId === cp.planId, extra.stdout);
+    check('an --allow-stopped for a pack that is not there is a warning that says so, and the consents change the plan id',
+      JSON.parse(extra.stdout).warnings?.some((w) => w === "--allow-stopped nope: no pack 'nope' is installed here") && JSON.parse(extra.stdout).planId === cp.planId, extra.stdout);
+    const typo = JSON.parse(up('--check', '--json', '--allow-stopped', 'wtt').stdout);
+    check('a misspelt --allow-stopped beside the pack that blocks says that there is no such pack',
+      typo.blockers.length === 1 && typo.warnings.some((w) => w === "--allow-stopped wtt: no pack 'wtt' is installed here"), JSON.stringify(typo));
     wtRange('>=1.0.0 <2.0.0');
     const ok = up('--check', '--json');
     check('single-checkout: a compatible pack passes', ok.status === 0 && JSON.parse(ok.stdout).blockers.length === 0, ok.stdout);
+    const spare = up('--check', '--json', '--allow-stopped', 'wt');
+    check('an --allow-stopped for a pack outside a git checkout that fits is only not needed',
+      JSON.parse(spare.stdout).warnings?.some((w) => /^--allow-stopped wt: not needed/.test(w)), spare.stdout);
     fs.rmSync(path.join(wt, 'dodd.pack.yaml'));
     const legacy = up('--check', '--json');
     const plan = legacy.status === 0 ? JSON.parse(legacy.stdout) : {};
