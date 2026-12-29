@@ -177,10 +177,17 @@ function whileHalfSaved(id: string, half: string | Buffer, then: () => void, go:
   assert.ok(n, "the editor had its turn");
 }
 
-test("a paragraph for the end goes in when an editor saves between the read and the write", () => {
+test("a paragraph for the end waits when an editor saves between the two looks, and the same call works later", () => {
   const task = store.create({ title: "Paragraph" }, "One.\n");
   const adding = () => store.update(task.id, (t: { body: string }) => ({ body: `${t.body.trimEnd()}\n\nFrom an agent.\n` }));
-  whileHalfSaved(task.path, read(task.path), adds(task.path, "From the editor."), adding);
+  const whole = read(task.path);
+  // Its whole text, or the first part of it: nobody can tell which.
+  for (const saved of [`${whole}From the editor.\n`, whole.slice(0, whole.indexOf("ne."))]) {
+    assert.throws(() => whileHalfSaved(task.path, whole, () => fs.writeFileSync(at(task.path), saved), adding), StoreBusyError);
+    assert.equal(read(task.path), saved);
+  }
+  fs.writeFileSync(at(task.path), `${whole}From the editor.\n`);
+  adding();
   assert.match(read(task.path), /One\.\nFrom the editor\.\n\nFrom an agent\.\n$/);
   assert.equal(read(task.path).match(/From an agent/g)!.length, 1);
   // Notes that don't look at the editor's are still refused, given as they are or by a function.

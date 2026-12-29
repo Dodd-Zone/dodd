@@ -625,7 +625,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!file) throw new TaskNotFoundError(id);
     const seen = readToChange(id, file, s);
     // Read twice: an editor that has emptied the file since the first read has only begun to save.
-    if ("refused" in seen || "refused" in readToChange(id, file, s)) {
+    const now = readToChange(id, file, s);
+    if ("refused" in seen || "refused" in now) {
       // Never written in this call: a file that can be read a moment later may still be growing. The new look only chooses the words.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOOK_AGAIN);
       const again = readToChange(id, file, s);
@@ -634,7 +635,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
     }
     const { raw, cur } = seen;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
-    const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
+    const made = (from: Task): TaskPatch => given ?? check((patchInput as (cur: Task) => TaskPatch)(from));
+    const p = made(cur);
+    // Notes built from a text that changed between the two looks: the newer one may be a part of what the editor saves.
+    if (now.raw !== raw && p.body !== made(now.cur).body) throw new StoreBusyError("task", `${file} is being saved by another program; nothing was saved. Try again`);
     first.read ??= cur.body;
     // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
     // leaves `updated` alone, so `ifUpdated` doesn't always tell.
