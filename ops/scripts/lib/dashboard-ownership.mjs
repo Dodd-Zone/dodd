@@ -19,6 +19,9 @@ const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
 export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === b.pid &&
   typeof a.birth === 'string' && a.birth.length > 0 && a.birth === b.birth;
 
+/** Linux: the id of this start of the computer. */
+const bootId = () => fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+
 /** OS identities, never inferred from command lines. Failure refuses a stop. `pgid`, the process group, only on macOS and Linux. */
 export function processSnapshot() {
   const rows = new Map();
@@ -26,13 +29,15 @@ export function processSnapshot() {
     const json = powershell("Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop | Where-Object { $null -ne $_.CreationDate } | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; ppid=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); born=[double]($_.CreationDate.ToUniversalTime().Ticks) } } | ConvertTo-Json -Compress");
     for (const row of [].concat(JSON.parse(json))) rows.set(row.pid, row);
   } else if (process.platform === 'linux') {
-    const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    const boot = bootId();
     for (const dir of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
       try {
         // comm can contain spaces and parentheses; fields start after its last ')'.
         const stat = fs.readFileSync(`/proc/${dir}/stat`, 'utf8');
         const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         if (fields[0] === 'Z') continue;
+        // An empty or cut-off record has no birth: a made-up one would call a living owner gone.
+        if (fields.length < 21 || !/^\d+$/.test(fields[19])) continue;
         const pid = Number(dir), born = Number(fields[19]);
         rows.set(pid, { pid, ppid: Number(fields[1]), pgid: Number(fields[2]), birth: `${boot}:${fields[19]}`, born });
       } catch { /* exited or unavailable: cannot establish ownership through it */ }
@@ -137,10 +142,47 @@ export function listenerPids(port) {
 const ownerRecord = (record, workspace, port) => record?.schema === 1 && record.kind === 'stock-dashboard-launcher' &&
   record.workspace === workspace && record.port === port && sameProcess(record.owner, record.owner) &&
   Number.isFinite(record.owner.born) && typeof record.nonce === 'string' && record.nonce.length > 0;
-const definitelyGone = (pid) => {
-  try { process.kill(pid, 0); return false; }
-  catch (error) { return error.code === 'ESRCH'; }
-};
+
+/**
+ * Linux: a thread answers to its number as a process does, and no listing has it. So the number of a holder from
+ * before the last start of the computer can be a thread's now. With a birth from this very start, or in another
+ * system's form, the holder can live in another namespace (a container, Windows beside WSL): that proves nothing.
+ * Not seen: a holder that lives on another computer, or in a container with a start id of its own, and shares the
+ * folder. It counts as gone here, as it always did when its number is free or another process's.
+ */
+function definitelyGone({ pid, birth }) {
+  try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; }
+  if (process.platform !== 'linux') return false;
+  try {
+    const born = /^([0-9a-f-]{36}):\d+$/.exec(birth), boot = bootId();
+    if (!born || boot.length !== 36 || born[1] === boot) return false;
+    const tgid = /^Tgid:\s*(\d+)$/m.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
+    return !!tgid && Number(tgid[1]) !== pid;
+  } catch { return false; }
+}
+
+/**
+ * True only when the holder of a lock, or of the dashboard's claim, is proven gone: its pid is free, or it
+ * belongs to a process born at another time (a reused pid) or to a thread (definitelyGone). A live pid whose
+ * identity cannot be read keeps the lock: missing OS metadata is not evidence that the holder went away.
+ *
+ * A pid can answer although the listing doesn't know it, or has no birth for it: the system gave the
+ * number to a new process since the listing. So one fresh listing is asked for: `snapshot({ fresh: true })`,
+ * where a caller that keeps its listing must take a new one.
+ */
+export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
+  if (!validPid(holder?.pid)) return true;
+  const reused = (row) => typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth;
+  let row;
+  try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder); }
+  if (reused(row)) return true;
+  // The process can exit after enumeration, including when recovery reuses
+  // the lock's snapshot. Check the PID before treating that snapshot as live.
+  if (definitelyGone(holder)) return true;
+  if (typeof holder.birth !== 'string' || typeof row?.birth === 'string') return false;
+  try { row = snapshot({ fresh: true }).get(holder.pid); } catch { return definitelyGone(holder); }
+  return reused(row) || definitelyGone(holder);
+}
 
 /** This workspace's launcher claim while its launcher lives (or cannot be proven gone), else null.
  * Missing OS metadata is not evidence that an existing claimant went away. */
@@ -148,12 +190,7 @@ export function liveDashboardClaim(workspace, { snapshot = processSnapshot } = {
   const ws = canonical(workspace);
   const record = readJson(ownerFile(ws));
   if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 || !ownerRecord(record, ws, record.port)) return null;
-  let current;
-  try { current = snapshot().get(record.owner.pid); } catch { /* retain unverified live claims */ }
-  if (current && sameProcess(current, current) && Number.isFinite(current.born)) {
-    return sameProcess(record.owner, current) ? record : null;
-  }
-  return definitelyGone(record.owner.pid) ? null : record;
+  return lockHolderGone(record.owner, { snapshot }) ? null : record;
 }
 
 /** A live workspace claimant on another port must be resolved before maintenance. */
@@ -178,9 +215,7 @@ export function registerDashboardOwner(workspace, port, { snapshot = processSnap
     // prove absence only; ownership always needs the OS creation identity.
     const taken = takeLock(file, record, { isStale: (previous) => {
       if (!Number.isInteger(previous?.port) || previous.port < 1 || previous.port > 65535 || !ownerRecord(previous, ws, previous.port)) return true;
-      const current = snapshot().get(previous.owner.pid);
-      if (current) return sameProcess(current, current) && Number.isFinite(current.born) && !sameProcess(previous.owner, current);
-      return definitelyGone(previous.owner.pid);
+      return lockHolderGone(previous.owner, { snapshot });
     } });
     if (!taken.ok) return Object.assign(skipped('another launcher holds the ownership receipt'), { heldPort: taken.holder?.port });
     return Object.assign(() => {
