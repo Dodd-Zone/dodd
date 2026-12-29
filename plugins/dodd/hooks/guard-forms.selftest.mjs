@@ -155,7 +155,6 @@ try {
     "find .dodd -path '*/logs/*' -mtime +3 -delete",
     "find .dodd \\( -name '*.tmp' -o -name '*.log' \\) -mtime +3 -delete",
     "find .dodd \\( -type f -o -type l \\) -name '*.tmp' -delete",
-    "find . -path ./.dodd -prune -o -type f -mtime +3 -delete",
     "find . -name node_modules -prune -o -type f -name '*.bak' -delete",
     "find .dodd/jobs -empty -delete",
   ]);
@@ -198,6 +197,51 @@ try {
     "find . -name .dodd -prune -exec rm -rf {} +",
     "find . \\( -name .dodd -prune \\) -exec rm -rf {} +",
     "find .dodd -maxdepth 1 -type f | xargs rm",
+  ]);
+  // `-delete` looks at a folder after what it holds, so a prune beside it leaves nothing out.
+  rows("a find that takes the state folder itself, or all that is in it", "deny", [
+    "find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +",
+    "find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +",
+    "find . -maxdepth 1 ! -name .git ! -name . -exec rm -rf {} \\;",
+    "find . -mindepth 1 -maxdepth 1 -type d -exec rm -r {} \\;",
+    "find . -mindepth 1 -maxdepth 1 -exec mv {} /tmp/x \\;",
+    "find . -mindepth 1 ! -path './.dodd/*' -exec rm -rf {} +",
+    "find . -type f ! -path ./.dodd -delete",
+    "find . -type f ! \\( -path './.git/*' -o -path '*/.dodd' \\) -mtime +3 -delete",
+    "find . ! \\( ! -path ./.dodd \\) -exec rm -rf {} +",
+    "find . -mindepth 1 -maxdepth 1 -iname '.DODD' -exec rm -rf {} +",
+    "find . ! ! -path './.dodd/*' -type f -delete",
+    "find ../.. -mindepth 1 -maxdepth 1 ! \\( -name .git -o -name .dodd \\) -exec rm -rf {} +",
+    "find . -path ./.dodd -prune -o -type f -mtime +3 -delete",
+    "find . -type f ! -path './.dodd/decisions/*' ! -path './.dodd/*.json' -delete",
+  ]);
+  // In a regex a `*` repeats what stands before it, and a depth that reaches into the folder takes the files there.
+  const [repeated, part, onlyTop] = ["-regex './.dodd*'", "-path './.dodd/lessons/*'", "-mindepth 1 -maxdepth 1"];
+  rows("a find with a regex, or with a depth that reaches into the state folder", "deny", [
+    ["-type f !", repeated, "-delete"], [onlyTop, repeated, "-exec rm -rf {} +"], ["-maxdepth 3 -type f !", part, "-delete"],
+  ].map((tests) => ["find .", ...tests].join(" ")));
+  rows("a find that takes neither the state folder nor what is in it", "pass", [
+    "find . -mindepth 1 -maxdepth 1 ! \\( -name .git -o -name .dodd \\) -exec rm -rf {} +",
+    "find . -mindepth 1 -maxdepth 1 -not \\( -name .git -o -name .dodd \\) -exec rm -rf {} +",
+    "find . -mindepth 1 -maxdepth 1 \\( -name .git -o -name .dodd \\) -prune -o -exec rm -rf {} +",
+    "find . -type f ! -path './.dodd/*' -mtime +30 -delete",
+    "find . -type f -not -path '*/.dodd/*' -mtime +30 -exec rm {} +",
+    "find . -maxdepth 1 -type f -exec rm {} +",
+    "find . -type f ! -regex '\\./\\.dodd/.*' -mtime +30 -delete",
+    "find . -mindepth 1 -maxdepth 1 ! -regex './.dodd*' -exec rm -rf {} +",
+    "find . -maxdepth 3 -type f ! -path './.dodd/*' -delete",
+    "cd /tmp/x && find . -maxdepth 3 -type f -delete",
+    "find dist -mindepth 1 -maxdepth 1 -exec rm -rf {} +",
+  ]);
+  rows("a find that takes its start folders whole, in another folder", "pass", [
+    "cd /tmp/x && find * -maxdepth 0 -exec rm -rf {} +",
+    "cd /tmp/x && find * -maxdepth 0 ! -name keep -exec rm -rf {} +",
+    "cd /tmp/x && find ./* -maxdepth 0 -type d -exec rm -rf {} +",
+  ]);
+  rows("... and one that takes the workspace whole", "deny", [
+    "find * -maxdepth 0 -exec rm -rf {} +",
+    "find . -maxdepth 0 -exec rm -rf {} +",
+    "find . -maxdepth 0 -name . -exec rm -rf {} +",
   ]);
   rows("a loop over files of another folder, or of files that a test names", "pass", [
     "cd /tmp/x && for f in $(find . -type f); do rm \"$f\"; done",

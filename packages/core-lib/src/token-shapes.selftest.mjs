@@ -48,6 +48,7 @@ const ESCAPES = ["\u001b[32m", "[0;1m", "\\n", "\\t", "\\u003d", "%3D", "%0a", "
 const randomText = () => Array.from({ length: 1 + ((rand() * 4) | 0) }, () => pick([jwt, jwt, key, key, app])() + (rand() < 0.15 ? pick(ESCAPES) : pick(JOIN))).join("");
 const APP_LIKE = /gh[pousr]_\d+_/;
 const ESCAPED = /[[\\%]|_eyJ/; // The former patterns missed a token right after an escape and a JWT after "_": such texts may give more.
+const JOINED = /[A-Za-z0-9]{30}_/; // Nor did they see a key with "_" right behind it.
 const LOG = { loose: true, also: [{ id: "key", re: FORMER_LOG_KEY }] };
 
 {
@@ -67,14 +68,14 @@ const LOG = { loose: true, also: [{ id: "key", re: FORMER_LOG_KEY }] };
     note("jwt", covers(findJwts(text), jwt) && (!plain || same(pairs(findJwts(text)), jwt)), text);
     note("jwt loose", covers(findJwts(text, [4, 4, 0]), logJwt) && (!plain || same(pairs(findJwts(text, [4, 4, 0])), logJwt)), text);
     note("jwt any length", findJwts(text, [1, 1, 0]).length > 0 ? !plain || matches(FORMER_ANY_JWT, text).length > 0 : !matches(FORMER_ANY_JWT, text).length, text);
-    note("github", covers(findGithubTokens(text), github) && (!plain || APP_LIKE.test(text) || same(pairs(findGithubTokens(text)), github)), text);
+    note("github", covers(findGithubTokens(text), github) && (!plain || APP_LIKE.test(text) || JOINED.test(text) || same(pairs(findGithubTokens(text)), github)), text);
     note("scan and mask", covers(tokenSpans(text), [...jwt, ...github]), text);
     note("service log", covers(tokenSpans(text, LOG), [...logJwt, ...logKey]), text);
     note("reporter", covers(tokenSpans(text, { loose: true }), reporter), text);
     note("rule patterns", covers(matches(TOKEN_RULES[1].re, text).map(([start, end]) => ({ start, end })), github) && (plain ? same(matches(TOKEN_RULES[0].re, text), jwt) : !jwt.length || matches(TOKEN_RULES[0].re, text).length > 0), text);
   }
   check("JWTs: 60,000 random texts give every former match, and nothing else without an escape or an underscore before one, at each setting", !bad.jwt && !bad["jwt loose"] && !bad["jwt any length"], bad);
-  check("GitHub tokens: every former match is found, and nothing else without an escape, an underscore before a JWT or an app token", !bad.github, bad);
+  check("GitHub tokens: every former match is found, and nothing else without an escape, an underscore before a JWT or behind a key, or an app token", !bad.github, bad);
   check("outcomes, lessons and leak rules: every former match is inside a found token", !bad["scan and mask"], bad);
   check("service log: every former JWT and key match is inside a found token", !bad["service log"], bad);
   check("council reporter: every former match is inside a found token", !bad.reporter, bad);
@@ -130,6 +131,9 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   // Text right behind a key, as Markdown, a file name or a cut leaves it.
   const touched = KEY_SAMPLES.filter(([id]) => !["private-key", "token-aws", "token-jwt", "token-github"].includes(id)).filter(([id, , key]) => [`**${key}__`, `<!--${key}-->`, `${key}-old`, `${key}_backup.txt`, `${key}xyz`, `${key.slice(0, -4)}…`].some((t) => !found(t).some(([f, k]) => f === id && k.startsWith(key.slice(0, -4)))));
   check("a key with text right behind it is reported", !touched.length, touched.map(([, name]) => name));
+  // These two have a fixed set of signs, so a letter behind an AWS key makes it another word; "_" and "-" don't.
+  const ended = KEY_SAMPLES.filter(([id]) => ["token-aws", "token-github"].includes(id)).filter(([id, , key]) => [`**${key}__`, `${key}_backup.txt`, `${key}-old`, `${key}.txt`].some((t) => !found(t).some(([f, k]) => f === id && k.startsWith(key))));
+  check("a GitHub or AWS key with an underscore right behind it is reported", !ended.length, ended.map(([, name]) => name));
   const byPattern = KEY_SAMPLES.filter(([id, , key]) => !matches(SCAN_RULES.find((r) => r.id === id).re, `a ${key} b`).some(([a, b]) => b - a === key.length));
   check("the pattern of each rule finds its key without the scan", !byPattern.length, byPattern.map(([, name]) => name));
   check("every rule has an example", SCAN_RULES.every((r) => KEY_SAMPLES.some(([id]) => id === r.id)));

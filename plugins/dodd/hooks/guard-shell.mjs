@@ -1036,12 +1036,127 @@ function findMatches(pattern, text) {
   }
   return true;
 }
+/** A pattern of `find` as one of `findMatches`: { glob, all }, `all`: it finds every match, not only some. Null where that can't say it. */
+function asPattern(test, pattern) {
+  if (!/regex$/.test(test)) return /[[\]]/.test(pattern) ? null : { glob: pattern, all: true };
+  // In a regex only `.*` is a wildcard. Another `*` repeats what stands before it: once is a match, more can't be said here.
+  const known = /\\([.\/-])|\.\*|\.|\*/g;
+  if (/[[\]\\+?(){}|^$]/.test(pattern.replace(known, ""))) return null;
+  let all = true;
+  const glob = pattern.replace(known, (m, c) => {
+    if (m === "*") all = false;
+    return c ?? { ".": "?", ".*": "*", "*": "" }[m];
+  });
+  return { glob, all };
+}
+/** What a program behind `-exec` takes of what it is handed: "" for nothing, "files", or "folders" for those too, with all they hold. */
+function runTakes(run) {
+  if (!changesHanded(run)) return "";
+  const program = programName(run[0]);
+  const emptied = program === "rm" && !run.some((arg) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(arg));
+  return emptied || /^(?:rmdir|unlink|truncate|shred)$/.test(program) ? "files" : "folders";
+}
+/**
+ * Does a `find` take these entries? Every test is asked for each of them: 1 is yes, 0 is no, and one half "can't be said here" (an age, a
+ * size). `entries`: [path below the start folder, "d" or "f"], a folder before what it holds. An action takes a folder only with all
+ * that it holds. Gives { files, folders }: how sure it is that one of them is taken.
+ */
+function findTakes(tests, from, entries, late, runs) {
+  const taken = { files: 0, folders: 0 };
+  const numbers = (name) => tests.flatMap((w, at) => (w === name ? [Number(tests[at + 1])] : []));
+  const [least, most] = [Math.min(...numbers("-mindepth"), Infinity), Math.max(...numbers("-maxdepth"), -1)];
+  for (const dir of from) {
+    const pruned = [];
+    for (const [rel, kind] of entries) {
+      const depth = rel ? rel.split("/").length : 0;
+      if ((Number.isFinite(least) && depth < least) || (most >= 0 && depth > most)) continue;
+      const full = rel ? `${dir.replace(/\/+$/, "")}/${rel}` : dir;
+      const open = Math.min(1, ...pruned.filter(([above]) => rel.startsWith(`${above}/`)).map(([, sure]) => 1 - sure));
+      if (!open) continue;
+      let i = 0;
+      const one = (reach, depth) => {
+        const w = tests[i++];
+        if (/^(?:\\?!|-not)$/.test(w)) return i < tests.length ? 1 - one(reach, depth) : 0.5;
+        if (/^\\?\($/.test(w)) {
+          if (depth >= GROUPS_MAX) throw new RangeError("groups");
+          const it = list(reach, depth + 1);
+          i++;
+          return it;
+        }
+        if (/^-(?:i?(?:name|path|wholename|regex))$/.test(w)) {
+          const asked = asPattern(w, String(tests[i++] ?? ""));
+          if (!asked) return 0.5;
+          const { glob, all } = asked;
+          const text = /name$/.test(w) && !/whole/.test(w) ? full.replace(/(?<=.)\/+$/, "").replace(/^.*\/(?=.)/, "") : full;
+          const found = /^-i/.test(w) ? findMatches(glob.toLowerCase(), text.toLowerCase()) : findMatches(glob, text);
+          return found ? 1 : all ? 0 : 0.5;
+        }
+        if (w === "-type") return Number(String(tests[i++] ?? "").split(",").includes(kind));
+        if (w === "-false") return 0;
+        if (w === "-prune") {
+          if (!late && kind === "d" && reach) pruned.push([rel, reach]);
+          return 1;
+        }
+        if (w === "-delete") {
+          if (kind === "f") taken.files = Math.max(taken.files, reach);
+          return 1;
+        }
+        if (/^-(?:exec|execdir|ok|okdir)$/.test(w)) {
+          const start = i;
+          while (i < tests.length && !/^(?:\+|\\?;|\\)$/.test(tests[i])) i++;
+          i++;
+          if (!runs.has(start)) runs.set(start, runTakes(fromProgram(tests.slice(start, i - 1))));
+          const takes = runs.get(start);
+          if (takes && kind === "f") taken.files = Math.max(taken.files, reach);
+          else if (takes === "folders") taken.folders = Math.max(taken.folders, reach);
+          return tests[i - 1] === "+" ? 1 : 0.5;
+        }
+        // The value of a test, or a test that says the same about every file.
+        return !/^-[A-Za-z]/.test(w) || /^-(?:true|print\w*|fprint\w*|ls|fls|depth|d|maxdepth|mindepth|mount|xdev|x|follow|daystart|regextype|warn|nowarn|noleaf|ignore_readdir_race|noignore_readdir_race)$/.test(w) ? 1 : 0.5;
+      };
+      const all = (reach, depth) => {
+        let it = 1;
+        while (i < tests.length && !/^(?:-o|-or|,|\\?\))$/.test(tests[i])) {
+          if (/^-a(?:nd)?$/.test(tests[i])) i++;
+          else it = Math.min(it, one(Math.min(reach, it), depth));
+        }
+        return it;
+      };
+      const list = (reach, depth) => {
+        let it = all(reach, depth);
+        while (/^(?:-o|-or|,)$/.test(tests[i] ?? "")) it = tests[i++] === "," ? all(reach, depth) : Math.max(it, all(Math.min(reach, 1 - it), depth));
+        return it;
+      };
+      for (; i < tests.length; i++) list(open, 0);
+    }
+  }
+  return taken;
+}
+/** Folders and files as they stand in a state folder, or in any other; the last ones have names that no test asks for. */
+const inFolder = (name) => [[name, "d"], [`${name}/decisions`, "d"], [`${name}/decisions/a.md`, "f"], [`${name}/state.json`, "f"], [`${name}/~0`, "d"], [`${name}/~0/~1`, "f"], [`${name}/~2`, "f"]];
+/**
+ * Does a `find` leave out .dodd by its name? { state, spared, only, deeper }. `state`: what it takes there; `spared`: nothing, but the same
+ * in a folder with another name; `only`: the one folder that it surely takes, "." for the start folder itself; `deeper`: it takes a folder that could hold a workspace, or the .dodd in it.
+ */
+function findSpares(tests, from, late) {
+  const gone = late || tests.includes("-delete");
+  // What each -exec does, worked out once.
+  const runs = new Map();
+  // The start folder itself, which `-mindepth 1` leaves out.
+  const whole = findTakes(tests, from, [["", "d"]], gone, runs).folders;
+  const state = findTakes(tests, from, inFolder(".dodd"), gone, runs);
+  const other = findTakes(tests, from, inFolder("other"), gone, runs);
+  const below = findTakes(tests, from, [["other", "d"], ...inFolder("other/.dodd")], gone, runs);
+  state.folders = Math.max(state.folders, whole);
+  const none = !state.files && !state.folders;
+  return { state, spared: none && (other.files > 0 || other.folders > 0), only: state.folders === 1 && other.folders < 1 ? (whole === 1 ? "." : ".dodd") : "", deeper: below.files > 0 || below.folders > 0 };
+}
 /** Groups inside each other that are read; what is deeper says nothing. */
 const GROUPS_MAX = 40;
 /**
  * What the tests of a `find` say about the files that it deletes, moves or empties: { changes, any, names }. `changes`: it does
- * that at all; `any`: a file gets there without a test that says which one, so any file can be one. An age or a size says
- * nothing, and a test that is turned round neither, unless it leaves out .dodd itself; `names`: all of them.
+ * that at all; `any`: a file gets there without a test that says which one, so any file can be one; `whole`: .dodd
+ * itself or a file in it can be one. An age or a size says nothing, and a test that is turned round neither, unless it leaves out .dodd itself; `names`: all of them.
  */
 function findMeans(tests, from) {
   const names = [];
@@ -1156,9 +1271,25 @@ function findMeans(tests, from) {
   // `-delete` takes a folder last, and then `-prune` keeps nothing out.
   spared ||= sparedByName && !folders;
   if (any && tests.includes("-delete")) names.push(...state);
-  any &&= !(spared && !from.some((dir) => /\.dodd\b/.test(dir)));
+  let whole = false;
+  if (!changes || from.some((dir) => /\.dodd\b/.test(dir))) {
+    if (any) names.push(...state);
+    return { changes, any, names, around, whole };
+  }
+  let it = null;
+  try { it = findSpares(tests, from, late); } catch { /* too many groups: what was read above has to do */ }
+  if (it?.spared) {
+    // It is asked for .dodd itself, so a name in the tests is one that stays.
+    const wide = any && it.deeper;
+    any = false;
+    return { changes, any, wide, names: names.filter((name) => !findMatches(name, ".dodd")), around, whole };
+  }
+  if (it && (it.state.files || it.state.folders)) {
+    whole = true;
+    if (it.only) names.push(it.only);
+  } else any &&= !spared;
   if (any) names.push(...state);
-  return { changes, any, names, around };
+  return { changes, any, names, around, whole };
 }
 /** What a `find` hands to a loop, judged as if it deleted that itself: [word, how]. */
 export function findHands(words) {
@@ -1254,12 +1385,12 @@ export function writtenWords(words) {
     const first = args.findIndex((w) => /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
     const from = args.slice(0, Math.max(first, 0)).filter((w) => !/^-[HLP]$/.test(w));
     if (!from.length) from.push(".");
-    const { changes, any, names, around } = first < 0 ? {} : findMeans(args.slice(first), from);
+    const { changes, any, names, around, whole, wide } = first < 0 ? {} : findMeans(args.slice(first), from);
     if (changes) {
       add("gone", names.flatMap((name) => from.map((dir) => `${dir}/${name}`)));
       // Only the files that stand in the folder itself, not what its folders hold.
-      if (any) add(onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w))) ? "top" : "gone", from);
-      else if (!names.length) add(around ? "around" : "write", from);
+      if (any) add(!whole && (onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w)))) ? "top" : "gone", from);
+      else if (wide || !names.length) add(wide || around ? "around" : "write", from);
     }
   } else if (program === "tar" || program === "bsdtar") {
     const file = after(/^-?\w*f$/);

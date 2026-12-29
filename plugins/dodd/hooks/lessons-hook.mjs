@@ -1211,6 +1211,11 @@ function* shellState(text) {
     if (words) yield hit(kind, words);
   }
 }
+/**
+ * A step of `find` without the paths that it leaves out: `! -path './x/*'`. What it takes then is judged by writtenReasons.
+ * One that is turned round twice stays.
+ */
+const withoutSpared = (step) => (programOf(step) === "find" ? step.replace(/(?<!(?:!|-not)\s+)(?<=\s)(?:\\?!|-not)\s+-i?(?:path|wholename)\s+\S+/g, " ") : step);
 /** Does it name any? */
 const namesState = (text) => !shellState(text).next().done;
 /**
@@ -1530,7 +1535,7 @@ function* approvalReasons(call, textOnly = false) {
       /^(rm|rmdir|rd|del|ri|remove-item)$/.test(programOf(s)) && /(?:^|\s)(?:\.[\\/])?\.dodd[\\/]*(?=\s|$)/i.test(s));
     if (cleanup && !relieved()) yield hit("cleanup", shown(cleanup));
     const state = function* () {
-      for (const s of segments) if (namesState(s) && !readOnlySegment(s)) yield* shellState(s);
+      for (const s of segments.map(withoutSpared)) if (namesState(s) && !readOnlySegment(s)) yield* shellState(s);
       // cd into the state folder, then anything that is not a read.
       const last = segments.findLastIndex((s) => s.trim() && !readOnlySegment(s));
       for (const s of segments.slice(0, Math.max(last, 0))) if (/^(cd|pushd|set-location|sl|chdir)$/.test(programOf(s))) yield* shellState(s);

@@ -39,7 +39,8 @@ const JWT_RE = new RegExp(String.raw`(?:\b|(?<=_)|${ESCAPE})eyJ[\w-]{10,}\.[\w-]
 const APP = String.raw`gh[pousr]_\d+_eyJ[\w-]*(?:\.[\w-]+){0,2}`;
 const APP_REPORT = String.raw`gh[pousr]_\d+_eyJ[\w-]{10,}(?:\.[\w-]+){0,2}`;
 const APP_LOOSE = String.raw`${START}gh[pousr]_\d+_[\w-]+(?:\.[\w-]+){0,2}`;
-const PLAIN = String.raw`${START}(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})\b`;
+// Its end is open: `_` belongs to a word, so there is no word boundary between a key and `_old`.
+const PLAIN = String.raw`${START}(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})`;
 const PLAIN_LOOSE = String.raw`${START}(?:gh[pousr]|github_pat)_[\w-]{8,}`;
 const GITHUB_RES = {
   default: [APP, PLAIN].map((p) => new RegExp(p, "g")),
@@ -164,7 +165,7 @@ const shape = (id, body) => ({ id, re: new RegExp(`${START}${body}`, "g") });
 export const SCAN_RULES = Object.freeze([
   ...TOKEN_RULES,
   shape("token-slack", "xox[abprs]-[A-Za-z0-9-]{10,}"),
-  shape("token-aws", "AKIA[0-9A-Z]{16}\\b"),
+  shape("token-aws", "AKIA[0-9A-Z]{16}(?![0-9A-Za-z])"),
   // OpenAI, Anthropic and the services that write their keys the same way: a digit, and a capital, 16 signs in a row or
   // the parts of a UUID (Langfuse).
   shape("token-openai-anthropic", "sk-(?=[\\w-]{0,80}\\d)(?=[\\w-]{0,80}(?:[A-Z]|[a-z0-9]{16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-))[\\w-]{24,}"),
