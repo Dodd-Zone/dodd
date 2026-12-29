@@ -41,7 +41,7 @@ if (!partArg) {
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('close', (code) => resolve({ p, code: code ?? 1, out, err }));
+    child.on('close', (code, signal) => resolve({ p, code: code ?? 1, signal, out, err }));
   })));
   let totalPassed = 0;
   let totalFailed = 0;
@@ -53,8 +53,10 @@ if (!partArg) {
       totalPassed += Number(m[1]);
       totalFailed += Number(m[2]) - Number(m[1]);
       lines.pop();
-    } else if (r.code !== 0) {
+    } else {
+      // It died on the way: the checks after that point never ran.
       totalFailed += 1;
+      lines.push(`FAIL part ${r.p} ended without its last line (${r.signal ?? `exit code ${r.code}`})`);
     }
     if (lines.length) console.log(lines.join('\n'));
     if (r.err) process.stderr.write(r.err);
@@ -200,7 +202,7 @@ try {
 
   // T1: the new core's MCP server does not start: prepare fails while the dashboard still runs.
   release(coreSrc, '1.1.0', { 'services/mcp/bin/dodd-mcp.mjs': 'process.exit(3);\n' });
-  const dashboard = net.createServer((s) => s.end());
+  const dashboard = net.createServer((s) => s.on('error', () => {}).end());
   await new Promise((resolve) => dashboard.listen(Number(port), '127.0.0.1', resolve));
   try {
     const p11 = plan();
@@ -210,7 +212,8 @@ try {
     const busy = up(['--yes', '--expected-plan', p11.planId]);
     check('an apply refuses while the dashboard listens', busy.status === 2 && at('dodd-core', '1.0.0'), tail(busy));
   } finally {
-    await new Promise((resolve) => dashboard.close(resolve));
+    // Not awaited: it stops listening at once, but on Windows its answer can stay out after a connection was destroyed.
+    dashboard.close();
   }
 
   // V3: the to-core's migrations fail after the switch: rolled back.
@@ -281,7 +284,7 @@ try {
   const foreign = spawnSync(process.execPath, [upgrade, '--ws', ws, '--recover', '--yes'], { encoding: 'utf8', env });
   check('another program on the default port: recovery names --port as the way on',
     foreign.status === 2 && /something answers on port 38472/.test(foreign.stderr) && /with --port/.test(foreign.stderr) && last(ws).state === 'rolling-back', tail(foreign));
-  if (stranger.listening) await new Promise((resolve) => stranger.close(resolve));
+  if (stranger.listening) stranger.close();
   const rec = up(['--recover', '--yes']);
   check('T4, T5: recovery converges on the from selection',
     rec.status === 0 && last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(rec));
