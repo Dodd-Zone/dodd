@@ -229,6 +229,27 @@ test("the release of the core: a release folder, a checkout and the development 
   assert.equal(said({ atTag: null, headUnread: true }).Code, "Release tag not known", "tags that can't be listed are not \"no release\"");
 });
 
+test("the origin of the core: as the installer wrote it down, and nothing better", async () => {
+  const { releaseProof } = await import("../lib/data/install");
+  const { coreRelease, proofText } = await import("../lib/pages/version");
+  const { placedRows } = await import("../lib/version-rows");
+  const read = (receipt?: string) => {
+    const dir = fs.mkdtempSync(path.join(ws, "core-"));
+    if (receipt !== undefined) fs.writeFileSync(path.join(dir, ".dodd-release-receipt.json"), receipt);
+    return proofText(releaseProof(dir));
+  };
+  const said = (result: unknown, source = "github") => read(JSON.stringify({ source, attestation: { policy: "advisory", result } }));
+  assert.equal(said("verified"), "Checked: Dodd's release workflow built it");
+  assert.equal(said("listed"), "On GitHub's list of Dodd's builds. The signature was not checked");
+  assert.equal(said("not-checked"), "Not checked");
+  assert.equal(said("not-checked", "folder"), "Not checked: installed from files on this computer");
+  for (const text of [read(), read("{"), read("null"), read("{}"), said("Verified"), said("failed"), said(["verified"])]) assert.equal(text, "Not known");
+  const s = { version: "0.67.0", layout: "versions", uncommitted: 0, packs: [], atTag: "0.67.0", lastCheck: null, staging: false } as unknown as InstallStatus;
+  const origin = (over: Partial<InstallStatus>) => coreRelease(placedRows(s, [])[0]!.row, { ...s, ...over }).find((f) => f.label === "Origin")?.value;
+  assert.equal(origin({ proof: { result: "listed" } }), "On GitHub's list of Dodd's builds. The signature was not checked");
+  assert.equal(origin({}), null, "a checkout came through git, so there is nothing to say");
+});
+
 test("two packs with one name: each address opens its own folder", async () => {
   const { placedRows } = await import("../lib/version-rows");
   const { placeOf } = await import("../lib/pages/versions");

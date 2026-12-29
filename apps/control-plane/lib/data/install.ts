@@ -39,10 +39,19 @@ export interface MigrationRow {
 /** "versions": the core runs from a release folder behind a junction (versions.mjs adopt); "single": a plain checkout. */
 export type InstallLayout = "versions" | "single";
 
+/** `unknown`: the receipt is gone, can't be read or says something newer than this version knows. */
+export interface ReleaseProof {
+  result: "verified" | "listed" | "not-checked" | "unknown";
+  /** It was installed from files on this computer, so GitHub was not asked. */
+  fromFolder?: true;
+}
+
 export interface InstallStatus {
   version: string | null;
   instance: { name?: string; kind?: string } | null;
   layout: InstallLayout;
+  /** How the installer checked who built this release, from its receipt. Absent for a checkout: it came through git. */
+  proof?: ReleaseProof;
   /** The checked-out branch; null when detached (a release folder's normal state) or unknown. */
   branch: string | null;
   /** Commits on origin/main this checkout lacks, and local ones origin/main lacks. Null: no remote ref. */
@@ -314,6 +323,13 @@ function artifactCore(): boolean {
   return fs.existsSync(path.join(ROOT, "dodd-release.json")) && !fs.existsSync(path.join(ROOT, ".git"));
 }
 
+/** What the installer wrote down about the origin of this release (ops/scripts/lib/release-fetch.mjs, ATTESTATION_POLICY). */
+export function releaseProof(root: string): ReleaseProof {
+  const receipt = readJson<{ source?: unknown; attestation?: { result?: unknown } }>(path.join(root, ".dodd-release-receipt.json"));
+  const result = (["verified", "listed", "not-checked"] as const).find((r) => r === receipt?.attestation?.result) ?? "unknown";
+  return { result, ...(result === "not-checked" && receipt?.source === "folder" ? { fromFolder: true as const } : {}) };
+}
+
 /** The newest core release the release check listed (modules/updates/jobs/release-check: GitHub Releases for an artifact core). */
 function artifactLatest(): string | undefined {
   const check = readJson<{ repos?: ReleaseCheckRepo[] }>(path.join(STATE_ROOT, "cache", "updates", "release-check.json"));
@@ -396,6 +412,7 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
     behind: behind ?? null,
     ahead: ahead ?? null,
     newerRelease,
+    ...(artifact ? { proof: releaseProof(ROOT) } : {}),
     // A release artifact has no git and nothing to change.
     uncommitted: artifact ? 0 : changesIn(status),
     migrations: mig.rows,
