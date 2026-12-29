@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { setJobScheduleByName } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 // POST /api/jobs/[name]/schedule  body { cron: string | null, timezone?: string }
 // Set the job's schedule override in dodd.config.yaml (jobs.<name>.cron), or
@@ -25,6 +26,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
   try {
     return NextResponse.json(setJobScheduleByName(name, body.cron, body.timezone));
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message) }, { status: 400 });
   }
 }

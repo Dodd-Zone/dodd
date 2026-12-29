@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { triggerJobByName } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 import { isStaging } from "@/lib/staging";
 
 // POST /api/jobs/[name]/trigger -> run the job NOW (manual trigger).
@@ -31,6 +32,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
     const result = await triggerJobByName(name);
     return NextResponse.json(result);
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: (e as { status?: number }).status ?? 400 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message) }, { status: (e as { status?: number }).status ?? 400 });
   }
 }

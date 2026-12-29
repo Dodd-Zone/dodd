@@ -11,6 +11,7 @@
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { maskSecrets } from "@dodd/core-lib/mask-secrets";
 import { andNames, moduleNeeds, reserved, WITHHELD, type Needs } from "@dodd/core-lib/child-process";
 import { loadWorkspaceConfig, MODULE_MANIFEST_FILE, type JobConfig } from "@dodd/job-config";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, INTERRUPTED_SCHEDULED_RUN, type RunStore, type Trigger } from "@dodd/run-state";
@@ -205,7 +206,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
         extraAllowedTools = resolveCapabilities(cfg, deps.render.workspaceRoot, deps.render.workspaceConfigPath);
         promptPath = renderPrompt(cfg, { ...deps.render, date }, answersForPrompt(answered)).promptPath ?? undefined;
       } catch (e) {
-        const error = REFUSED_PREFIX + (e as Error).message;
+        const error = maskSecrets(REFUSED_PREFIX + (e as Error).message);
         writeRunLog(logPath, `run preparation failed, nothing was spawned:\n${error}\n`);
         const failed: RunResult = {
           status: "failed",
@@ -239,6 +240,8 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     }
     const cut = result.status !== "success" ? stopReason(deps, result) : null;
     if (cut) result.error = cut;
+    // Hidden at writing: the history's reason is shown in many places (the job, the feed, alerts, agents), and the run's log keeps the whole.
+    if (result.error) result.error = maskSecrets(result.error);
     deps.store.finishRun(runId, {
       status: result.status,
       exitCode: result.exitCode,
@@ -260,7 +263,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     }
     return result;
   } catch (e) {
-    deps.store.finishRun(runId, { status: "failed", error: (e as Error).message, logPath });
+    deps.store.finishRun(runId, { status: "failed", error: maskSecrets((e as Error).message), logPath });
     throw e;
   } finally {
     releaseLock(deps.lockPath);

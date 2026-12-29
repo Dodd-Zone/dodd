@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs";
 import { oneJobDetail, oneRun } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 // GET /api/jobs/[name]                  -> { config, state, recent } from @dodd/jobs jobDetail (recent: the last 20 runs, newest first)
 // GET /api/jobs/[name]?tail=N           -> + logTail: last N lines of the latest run's log
@@ -21,7 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
     if (logPath && fs.existsSync(logPath)) {
       try {
         const lines = fs.readFileSync(logPath, "utf8").split(/\r?\n/);
-        logTail = lines.slice(-tailN).join("\n");
+        logTail = maskSecrets(lines.slice(-tailN).join("\n"));
       } catch {
         /* unreadable log -> null */
       }

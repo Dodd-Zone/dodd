@@ -83,7 +83,7 @@ async function stop(ws, port, { ps1 = false } = {}) {
   });
 }
 function copyOwnership(root) {
-  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/program-paths.mjs', 'packages/core-lib/src/child-needs.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/write-whole.mjs']) write(path.join(root, file), source(file));
+  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mask-secrets.mjs', 'packages/core-lib/src/token-shapes.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/program-paths.mjs', 'packages/core-lib/src/child-needs.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/write-whole.mjs']) write(path.join(root, file), source(file));
   for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
   for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
 }
@@ -99,7 +99,11 @@ async function fixture(name) {
   write(path.join(core, 'ops/scripts/start-dashboard.mjs'), entry);
   write(path.join(core, 'ops/scripts/ensure-native.mjs'), 'console.log("fixture native preparation");');
   const listener = path.join(root, 'listener.mjs');
+  // It prints a made-up key in two pieces, as a stream may cut one.
   write(listener, `import fs from 'node:fs'; import net from 'node:net';
+    const key = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    process.stderr.write('fixture says ' + key.slice(0, 20)); setTimeout(() => process.stderr.write(key.slice(20) + ' at /srv/x.mjs\\n'), 200);
+    if (process.env.DODD_FIXTURE_TALK) { process.stdout.on('error', () => {}); setInterval(() => process.stdout.write('one more line\\n'), 50); }
     const start = () => { if (process.env.DODD_FIXTURE_GATE && !fs.existsSync(process.env.DODD_FIXTURE_GATE)) return setTimeout(start, 25); net.createServer().listen(${port}, '127.0.0.1'); }; start();`);
   write(path.join(core, 'apps/control-plane/node_modules/next/dist/bin/next'), `require(${JSON.stringify(listener)});`);
   write(path.join(core, 'ops/scripts/lib/pnpm.mjs'), `import { spawnSync } from 'node:child_process';
@@ -132,6 +136,8 @@ try {
     check('first entry registers before listener startup', await until(() => !!readJson(ownerFile(fx.ws))), first.output);
     const receipt = readJson(ownerFile(fx.ws)); capture(first);
     const second = start(fx, 'direct', 'available', gateB);
+    const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    check('a direct start hides a key that the dashboard prints, and keeps the line', await until(() => /fixture says .*x\.mjs/.test(first.output)) && first.output.includes('fixture says <redacted> at /srv/x.mjs') && !first.output.includes(madeUp.slice(20)), first.output.replaceAll(madeUp, '<the key>'));
     check('contending entry reaches direct runtime', await until(() => second.output.includes('starting the dashboard directly') || !alive(second)), second.output);
     capture(second);
     check('contender does not overwrite valid live receipt', readJson(ownerFile(fx.ws))?.nonce === receipt.nonce);
@@ -278,6 +284,17 @@ try {
     try { for (; lookups < 100; lookups += 1) listenerPids(port); } catch { /* counted */ }
     check('a listener that closes during the look is no error', lookups === 100, `failed at look ${lookups + 1}`);
     await cleanup(closing);
+  }
+
+  {
+    const fx = await fixture('nobody-reads');
+    const child = launch([fx.entry, '--port', String(fx.port)], { DODD_HOME: fx.ws, DODD_SUPERVISOR: '0', DODD_FIXTURE_TALK: '1' });
+    await ready(fx, child);
+    child.stdout.destroy(); child.stderr.destroy();
+    await sleep(1500);
+    check('a direct start goes on when nobody reads its output any more', alive(child) && await listening(fx.port), `exit ${child.exitCode ?? child.signalCode}`);
+    const r = await stop(fx.ws, fx.port);
+    check('...and can still be stopped', r.status === 0 && await until(() => !alive(child)), r.output);
   }
 
   {

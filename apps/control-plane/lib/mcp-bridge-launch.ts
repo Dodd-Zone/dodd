@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
 
 export function mcpBridgePlan(input: {
@@ -53,7 +54,8 @@ export async function startMcpBridge(opts: {
       env: { ...env, DODD_MCP_BRIDGE_PARENT_PID: String(process.pid), DODD_HOME: opts.workspace },
     });
     child = proc;
-    proc.stderr?.on("data", (chunk) => console.error(String(chunk).trimEnd()));
+    // Whole lines: a key that a chunk cuts in two would be two lines, and no mask knows it then.
+    if (proc.stderr) createInterface({ input: proc.stderr }).on("line", (line) => console.error(line));
     proc.on("error", () => console.error("[dodd] MCP bridge process failed to start"));
     proc.on("close", () => {
       if (child === proc) child = undefined;

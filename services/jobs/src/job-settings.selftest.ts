@@ -1,5 +1,5 @@
 // What a job gets of the scheduler's environment (docs/jobs.md, "What a job gets from the environment"):
-// a script job and a Claude job are started for real, with made-up secrets in this process.
+// a script job and a Claude job are started for real, with made-up secrets in this process. And what its history keeps of a key.
 //   node --import tsx src/job-settings.selftest.ts      (from services/jobs)
 
 import fs from "node:fs";
@@ -96,6 +96,14 @@ try {
   const ownKept = /Not handed to this job[^:]*: ([^.]*)\./.exec(own.log)?.[1].split(", ") ?? MADE_UP;
   check("a job with agent.promptFile: the names in that prompt and in the skill it names", !["PROMPT_TOKEN", "SKILL_TOKEN"].some((n) => ownKept.includes(n)) && ownKept.includes("STRAY_API_TOKEN")
     && (windows || (own.names.includes("PROMPT_TOKEN") && own.names.includes("SKILL_TOKEN"))), own.log);
+
+  // The reason of a run goes to the job's page, the feed, alerts and agents: a key in it is hidden before it is kept.
+  const key = ["gh", "p_", "aB3dE6gH9kLm4TqW".repeat(3).slice(0, 36)].join("");
+  const says = { status: "failed", exitCode: 1, durationMs: 1, logPath: "", timedOut: false, isError: null, tokensEstimate: 0, costUsd: 0, permissionDenials: [], degraded: false } as const;
+  const { result: told } = await triggerJob(svc, "declared", { runner: async () => ({ ...says, permissionDenials: [], error: `exit 1: refused ${key} at /srv/x.mjs` }) });
+  check("a key in the reason of a run is hidden, the rest stays", told?.error === "exit 1: refused ••• at /srv/x.mjs" && svc.store.getLastRun("declared")?.error === told.error);
+  await triggerJob(svc, "declared", { runner: async () => { throw new Error(`no ${key}`); } }).catch(() => {});
+  check("so is one in an error that ends the run", svc.store.getLastRun("declared")?.error === "no •••");
 
   // Damaged after the start: whether it lists a secret for this job can't be known.
   write("ws/dodd.config.yaml", "moduleRoots: [modules]\njobs: {\n");

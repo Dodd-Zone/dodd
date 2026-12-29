@@ -299,6 +299,38 @@ if (child) {
     const torn = logged("script-job", Buffer.from("ok\n€").subarray(0, 5));
     assert.deepEqual([(await get("script-job", `?run=${torn.id}`)).body.state, (await get("script-job", `?run=${torn.id}`)).body.next], ["ok", null]);
 
+    // Keys and passwords are hidden where the log is shown; the file and all else in the log stay as the job wrote them.
+    const key = ["gh", "p_", "aB3dE6gH9kLm4TqW".repeat(3).slice(0, 36)].join("");
+    const commit = "9f8e7d6c5";
+    const plain = [`12:00:01 core 0.66.2 -> 0.66.3 (${commit})`, "/srv/dodd/.dodd/logs/web.log", "GET https://example.test/a?page=2 200", "Error: ENOENT: no such file, open 'x.md'"];
+    const wrote = [...plain, `remote: https://user:${key}@example.test/r.git`, `API_TOKEN=${key}`, "last line"].join("\n");
+    const kept = logged("script-job", wrote);
+    const shown = (await get("script-job", `?run=${kept.id}`)).body.text as string;
+    assert.ok(!shown.includes(key) && shown.startsWith(plain.join("\n")) && shown.endsWith("API_TOKEN=•••\nlast line"), shown);
+    assert.equal(fs.readFileSync(kept.logPath, "utf8"), wrote);
+    const { GET: detail } = await import("../app/api/jobs/[name]/route");
+    const { logTail } = await (await detail(new Request("http://localhost/api/jobs/script-job?tail=2"), { params: Promise.resolve({ name: "script-job" }) })).json();
+    assert.equal(logTail, "API_TOKEN=•••\nlast line");
+    // An answer that says why something failed hides one too.
+    const { POST } = await import("../app/api/jobs/[name]/enabled/route");
+    const refused = await POST(new Request("http://localhost/api/jobs/x/enabled", { method: "POST", body: JSON.stringify({ enabled: true }) }), { params: Promise.resolve({ name: key }) });
+    const { error: why } = await refused.json();
+    assert.ok(refused.status === 400 && why.includes("•••") && !why.includes(key), why);
+    const { POST: decide } = await import("../app/api/lessons/candidates/route");
+    const undecided = await decide(new Request("http://localhost/api/lessons/candidates", { method: "POST", body: JSON.stringify({ cid: key, action: "admit" }) }));
+    assert.deepEqual([undecided.status, await undecided.json()], [400, { error: "no candidate •••" }]);
+    // In a line longer than a part, wherever the cut falls: in the key, before it, between its name and it. No text is lost.
+    for (const back of [0, 1, 5, 20, 39, 40, 41, 50, 60]) {
+      const begin = "word ".repeat(300_000).slice(0, LOG_PART - back);
+      const one = logged("script-job", `${begin} {"token": "${key}"} ${"word ".repeat(10)}`);
+      const read = await whole("script-job", one.id);
+      const all = read.map((p) => p.text).join("");
+      assert.ok(read.length === 2 && all === `${begin} {"token": "•••"} ${"word ".repeat(10)}`, `${back}: ${all.slice(begin.length - 20)}`);
+      // A reading of the end can begin within the key.
+      const from = Buffer.byteLength(begin) + 12 + 15;
+      assert.ok((await get("script-job", `?run=${one.id}&from=${from}`)).body.text.startsWith('•••"} word'), "the rest of a key is no text to show");
+    }
+
     fs.rmSync(big.logPath);
     assert.deepEqual(part((await get("script-job", `?run=${big.id}`)).body), { run: String(big.id), from: 0, next: null, size: 0, text: "", state: "gone" });
     fs.mkdirSync(big.logPath);

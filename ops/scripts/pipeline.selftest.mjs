@@ -1277,6 +1277,11 @@ try {
     const failed = JSON.parse(fs.readFileSync(cliFile, 'utf8'));
     check('a real CLI failure keeps history and cannot supersede a blocked updater', bad.status !== 0 && failed.state === 'failed' && /no release/.test(failed.error) && history().length === historyCount + 1 && !cliSupersedesUpdate(blocked, failed, installed));
     check('a later completed updater makes an older CLI failure historical too', updateSupersedesCliFailure({ state: 'updated', at: new Date(Date.now() + 5000).toISOString() }, failed) && !updateSupersedesCliFailure(blocked, failed));
+    // A made-up key in what upgrade.mjs says: hidden on the terminal, in the receipt and in its log.
+    const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    const secretive = invoke('--to', madeUp, '--yes');
+    const hiding = JSON.parse(fs.readFileSync(cliFile, 'utf8'));
+    check('upgrade.mjs hides a key in its error, its receipt and its log', secretive.status !== 0 && [secretive.stderr, hiding.error, fs.readFileSync(hiding.log, 'utf8')].every((t) => t.includes('<redacted>') && !t.includes(madeUp)), hiding.error?.replaceAll(madeUp, '<the key>'));
     const nested = recordCliUpgrade(state, { state: 'updated', startedAt: receipt.startedAt, at: new Date(Date.now() + 1000).toISOString(), parentAttempt: 'outer-attempt', before: installed, after: installed }, 'fixture nested upgrade');
     check('nested CLI success never hides its outer restart failure or in-progress attempt', !cliSupersedesUpdate({ state: 'failed', at: blocked.at }, nested, installed) && !cliSupersedesUpdate({ state: 'starting', at: blocked.at }, receipt, installed));
 
@@ -1376,6 +1381,19 @@ try {
       check('the reason of a failed commit skips the notes about names', reason.startsWith('step one broke step two broke') && !reason.includes('STRAY_API_TOKEN'), reason);
       reason = reasonFor('step one broke', '[dodd] the disk is full', kept);
       check('another line that begins with "[dodd] " stays in the reason', reason.startsWith('step one broke [dodd] the disk is full') && !reason.includes('STRAY_API_TOKEN'), reason);
+      const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+      const commit = '9f8e7d6c5b'.repeat(4);
+      const updates = path.join(state, 'updates');
+      reason = reasonFor(`the core is at ${commit}`, `fatal: no access to https://user:${madeUp}@example.test/r.git`);
+      const log = fs.readFileSync(JSON.parse(fs.readFileSync(statusFile, 'utf8')).log, 'utf8');
+      check('a key that an upgrade printed is hidden in the updater\'s status and log, a commit is not',
+        [reason, log].every((t) => t.includes(`the core is at ${commit}`) && t.includes('https://<redacted>@example.test/r.git')) && ![reason, log].join('').includes(madeUp)
+        && !fs.readdirSync(path.join(updates, 'history')).some((n) => fs.readFileSync(path.join(updates, 'history', n), 'utf8').includes(madeUp)), reason.replaceAll(madeUp, '<the key>'));
+      const masker = path.join(receiptCore, 'packages', 'core-lib', 'src', 'mask-secrets.mjs');
+      fs.renameSync(masker, `${masker}.away`);
+      reason = reasonFor('step one broke');
+      check('a core without the masker is still updated', reason.startsWith('step one broke'), reason);
+      fs.renameSync(`${masker}.away`, masker);
       reason = reasonFor(kept);
       check('a failed commit that printed only such notes still has a reason', reason.startsWith('upgrade.mjs --phase commit exited 1'), reason);
       fs.rmSync(stopper);

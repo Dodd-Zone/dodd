@@ -16,8 +16,10 @@
 
 import { andNames, childEnv, installedNeeds, settingsNotes, spawn, spawnSync, withWithheld } from "../../packages/core-lib/src/child-process.mjs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
+import { maskSecrets } from "../../packages/core-lib/src/mask-secrets.mjs";
 import { RELEASE_MANIFEST, coreDist, strayManifest } from "../../packages/core-lib/src/core-dist.mjs";
 import { artifactStartProblem } from "./lib/doctor-artifact.mjs";
 import { ensureNativeRecorded } from "./lib/native-repair.mjs";
@@ -61,6 +63,10 @@ export function prepareStartup({ env = process.env, root = coreRoot, dashboard =
 
 const echo = (role, line) => process.stdout.write(`[${role}] ${line}\n`);
 
+const hidden = (text) => maskSecrets(text, () => "<redacted>");
+/** A child's output, line by line, with keys and passwords hidden, as the supervisor does it. Resolves at its end. */
+const passOn = (from, to) => new Promise((resolve) => createInterface({ input: from }).on("line", (line) => to.write(`${hidden(line)}\n`)).once("close", resolve));
+
 // No top-level await here or in what this file imports statically: the dashboard's
 // self-tests import it through tsx, which may transform it as CommonJS. The supervisor
 // chain (which reaches pack-services.mjs and its top-level await) loads only in main().
@@ -103,11 +109,18 @@ async function main() {
         const found = workspace ? installedNeeds(workspace, coreRoot, { env: dashboardEnv }) : { names: [], open: [], why: [] };
         const made = childEnv({ env: dashboardEnv, needs: andNames(found, ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS']), inherited: process.env });
         for (const line of settingsNotes('the dashboard', made, 'nothing installed names them')) console.log(`[dodd] ${line}`);
-        const child = spawn(web.command, web.args, { cwd: project, env: withWithheld(made.env, made.removed), stdio: 'inherit', windowsHide: true });
+        const child = spawn(web.command, web.args, { cwd: project, env: withWithheld(made.env, made.removed), stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
+        // Nobody reads it any more (a closed window, a full disk): the dashboard goes on, and a stop still tidies up.
+        for (const to of [process.stdout, process.stderr]) to.on('error', () => {});
+        const said = Promise.all([passOn(child.stdout, process.stdout), passOn(child.stderr, process.stderr)]);
         const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [signal, () => { deliberate = true; child.kill(signal); }]);
         for (const [signal, handler] of signals) process.on(signal, handler);
         child.once('error', reject);
-        child.once('close', code => {
+        // 'exit', not 'close': a program that the dashboard started and that lives on can hold the output open.
+        child.once('exit', async code => {
+          await Promise.race([said, new Promise(done => { setTimeout(done, 1000).unref(); })]);
+          child.stdout.destroy();
+          child.stderr.destroy();
           for (const [signal, handler] of signals) process.off(signal, handler);
           resolve(code ?? 1);
         });
@@ -127,7 +140,7 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(`[dodd] startup failed: ${error.message}`);
+    console.error(`[dodd] startup failed: ${hidden(error.message)}`);
     process.exitCode = 1;
   });
 }

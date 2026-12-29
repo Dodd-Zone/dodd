@@ -254,15 +254,19 @@ try {
   // commit() throws verify-failed and rolls back. The fixture's packs.mjs holds the pack only on the
   // post-switch check (no --what-if) and only while FIXTURE_VERIFY_HOLD is set.
   const realPacks = fs.readFileSync(path.join(CORE, 'ops', 'scripts', 'packs.mjs'), 'utf8');
-  const holdAfterSwitch = "if (process.env.FIXTURE_VERIFY_HOLD && process.argv[2] === 'check' && !process.argv.includes('--what-if')) { process.stdout.write(JSON.stringify({ packs: [{ id: 'fixture-pack', held: true, state: 'held', reasons: ['fixture: held after the switch'] }], launch: { ok: true } })); process.exit(0); }\n";
+  const holdAfterSwitch = "if (process.env.FIXTURE_VERIFY_HOLD && process.argv[2] === 'check' && !process.argv.includes('--what-if')) { process.stdout.write(JSON.stringify({ packs: [{ id: 'fixture-pack', held: true, state: 'held', reasons: ['fixture: ' + process.env.FIXTURE_VERIFY_HOLD] }], launch: { ok: true } })); process.exit(0); }\n";
   const shebang = realPacks.startsWith('#!') ? realPacks.indexOf('\n') + 1 : 0;
   release(coreSrc, '1.2.1', { 'ops/scripts/migrate.mjs': migrateStub(0), 'ops/scripts/packs.mjs': realPacks.slice(0, shebang) + holdAfterSwitch + realPacks.slice(shebang) });
   const p121 = plan();
   prepareCore('1.2.1');
-  const vf = up(['--yes', '--expected-plan', p121.planId], { FIXTURE_VERIFY_HOLD: '1' });
+  const vf = up(['--yes', '--expected-plan', p121.planId], { FIXTURE_VERIFY_HOLD: 'held after the switch' });
   check('V2 after the switch: a pack the to-core\'s gate holds after the switch fails verify and rolls back: the from selection again, journal rolled-back',
     !!p121.planId && vf.status === 2 && /core 1\.2\.1's gate: pack fixture-pack \(held: fixture: held after the switch\) is not active/.test(vf.stderr) && /Rolled back/.test(vf.stderr) &&
     last(ws).state === 'rolled-back' && at('dodd-core', '1.0.0') && at('p', '0.3.0') && readState(V).repos['dodd-core'].current === '1.0.0', tail(vf));
+  // The mask hides the rest of a line behind "password:". update.mjs reads "Rolled back:" there, so it has to stay.
+  const told = up(['--yes', '--expected-plan', p121.planId], { FIXTURE_VERIFY_HOLD: 'the store says password: violet harbour' });
+  check('...and an error text with a password hides that, not what became of the update',
+    told.status === 2 && /password: <redacted>\. Rolled back: /.test(told.stderr) && !/violet|harbour/.test(told.stdout + told.stderr) && last(ws).state === 'rolled-back', tail(told));
 
   // T4 and T5 through the command: a crash after the core link moved, then one inside the rollback.
   // Its doctor can have a failing row (FIXTURE_DOCTOR_FAIL): a report, never a failed commit (D17).

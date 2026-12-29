@@ -33,6 +33,7 @@ import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { ONE_PACK } from "@/lib/version-rows";
 import { makeLogger } from "@/lib/logger";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 const run = promisify(execFile);
 const log = makeLogger("install");
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json({ ...(await preflight(only)), status: readStatus(), staging: isStaging() });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message.split("\n")[0], status: readStatus() }, { status: 500 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message.split("\n")[0]), status: readStatus() }, { status: 500 });
   }
 }
 
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
   const only = restartOnly ? undefined : body.only === null ? null : onlyPack(body.only);
   if (only === null) return NextResponse.json({ error: NOT_A_PACK }, { status: 400 });
   if (!restartOnly) {
-    const pre = await preflight(only).catch((e: Error) => ({ error: e.message }));
+    const pre = await preflight(only).catch((e: Error) => ({ error: maskSecrets(e.message) }));
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
     if (only && pre.plan.only !== only) return NextResponse.json({ error: NOT_THAT_PLAN }, { status: 409 });
@@ -135,8 +136,9 @@ export async function POST(req: Request) {
       spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: "ignore", env }).unref();
     }
   } catch (e) {
-    recordNotStarted(attempt, (e as Error).message);
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    const error = maskSecrets((e as Error).message);
+    recordNotStarted(attempt, error);
+    return NextResponse.json({ error }, { status: 500 });
   }
   log.info("update started", { copy });
   return NextResponse.json({ started: true }, { status: 202 });
