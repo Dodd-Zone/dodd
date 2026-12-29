@@ -776,6 +776,18 @@ try {
   check("a token in the text refuses the write, naming the rule and line, not the value", r.err && JSON.stringify(r.v).includes("token-github") && !JSON.stringify(r.v).includes("ghp_"), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean('\nconfig: "password": "<redacted>" and api_key = abcdef123456\n') }));
   check("a credential-named key is a warning, a placeholder nothing", !r.err && (r.v.warnings ?? []).length === 1, JSON.stringify(r.v));
+  {
+    const ideas = (n: number) => lean(`\n\`\`\`yaml\nfriction-signals: []\nimprovement-candidates: ${JSON.stringify(Array.from({ length: n }, (_, i) => ({ title: `Idea ${i}`, summary: `About ${i}.`, layer: "core" })))}\n\`\`\`\n`);
+    const say = (n: number) => res(saveOnce(lw, { session_id: "1234abcd-0000-1111-2222-333344449999", kind: "summary", content: ideas(n), dry_run: true }, new Date("2026-11-19T10:00:00Z")));
+    const over = (v: { warnings?: string[] }) => (v.warnings ?? []).filter((w) => w.includes("over this week's limit"));
+    check("an agent is told which of its ideas are over the weekly limit", !say(7).err && /^2 of the 7 .*held back, not lost/.test(over(say(7).v)[0] ?? ""), JSON.stringify(say(7).v));
+    check("and nothing when all of them fit", !say(5).err && over(say(5).v).length === 0, JSON.stringify(say(5).v));
+    const queue = join(lw, ".dodd", "proposals", "queue.json");
+    mkdirSync(dirname(queue), { recursive: true });
+    writeFileSync(queue, "not json");
+    check("a damaged queue of ideas doesn't keep a log from being saved", !say(7).err && over(say(7).v).length === 0, JSON.stringify(say(7).v));
+    writeFileSync(queue, JSON.stringify({ version: 1, seen: {}, items: [] }));
+  }
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean("\n```yaml\nfriction-signals:\n  - type: retry\n```\n") }));
   check("a lean summary failing schema 3 is refused with its errors", r.err && JSON.stringify(r.v).includes("what is required"), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: "---\nsession_id: ffff0000-0000-1111-2222-333344445555\n---\n# x\n" }));

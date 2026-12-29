@@ -335,6 +335,14 @@ async function main() {
     assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
 
+    // An idea that the weekly limit held back waited only since it was offered; one that is held back still doesn't count.
+    const ideas = ".dodd/proposals/queue.json", stored = json(ideas) as { items: object[] };
+    put(ideas, { ...stored, items: [...stored.items, idea("p-late", { status: "rejected", admittedAt: daysAgo(6), decided: daysAgo(4) }), idea("p-held", { status: "deferred" })] });
+    const heldBack = await counts();
+    assert.deepEqual(heldBack.total.waiting.days.slice(0, -1).map((n, i) => n! - c.total.waiting.days[i]!), [0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
+    assert.equal(heldBack.total.waiting.now, c.total.waiting.now);
+    put(ideas, stored);
+
     // A round of questions is one item, until its last question was decided; the first time of an answer that was changed isn't kept.
     const round = (id: string, questions: object[], more: object = {}) => put(`.dodd/decisions/${id}.json`, { schema: 1, id, title: "How it starts", settles: "The start.", project: "BB", asked_by: { kind: "session", ref: "someone" }, created: daysAgo(10), questions: questions.map((q, i) => ({ id: `${i + 1}`, question: "Which way?", kind: "text", ...q })), ...more });
     const answered = (n: number, more: object = {}) => ({ answer: { text: "Left", at: daysAgo(n), by: "me", ...more } }), dropped = { at: daysAgo(6), reason: "No longer needed", by: "me" };

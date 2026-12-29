@@ -821,7 +821,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const repDir = path.join(p, "content", "missions", "m4", "sessions", "2026-10-22-dodd-improvement-review");
   fs.mkdirSync(repDir, { recursive: true });
   fs.writeFileSync(path.join(repDir, "report.md"), `# Review\n${ideas([{ title: "Weekly digest of proposals", summary: "Summarise pending ideas weekly.", layer: "core" }])}`);
-  const c1 = runProposalsIntake(p);
+  const c1 = runProposalsIntake(p, { maxNewPerWeek: 100 }); // the later runs keep it; the limit itself: proposal-limit.selftest.mjs
   let q = readProposals(p);
   check("intake reads dodd:improve's session report.md", q.items.some((i) => i.draft.title === "Weekly digest of proposals" && i.source.kind === "report"));
   check("intake: similar ideas remain independent with a possible-duplicate hint", c1.added === 4 && c1.mentions === 0 && q.items.find((i) => i.draft.title === "Cache the brief!")?.possibleDuplicates.length === 1, JSON.stringify(c1));
@@ -1415,6 +1415,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
 
 await import("./intake-integrity.selftest.mjs");
 await import("./intake-admission.selftest.mjs");
+await import("./proposal-limit.selftest.mjs");
 // ---- texts in other scripts than Latin
 {
   const ws = makeWorkspace("scripts"), transcriptPath = path.join(ws, "transcript.jsonl");

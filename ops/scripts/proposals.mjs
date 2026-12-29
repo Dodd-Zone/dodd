@@ -4,7 +4,8 @@
 // the same, and also turns one into a task. docs/shipping.md, "Ideas from sessions".
 //
 //   node ops/scripts/proposals.mjs [--ws <workspace>] intake [--backfill]   # read logs (and, once, old summaries)
-//   node ops/scripts/proposals.mjs list [--all]                            # pending (or every) item
+//   node ops/scripts/proposals.mjs list [--held|--all]                     # pending items, those over the weekly limit, or every one
+//   node ops/scripts/proposals.mjs admit <cid>                             # offer a held back one now, over the weekly limit
 //   node ops/scripts/proposals.mjs show <cid>                              # one item and its issue text
 //   node ops/scripts/proposals.mjs issue <cid> [--yes] [--force] [--again]  # open it as a core proposal issue
 //   node ops/scripts/proposals.mjs lesson <cid>                            # send it to the lesson queue
@@ -99,13 +100,28 @@ if (cmd === 'intake') {
   const openIssues = L.openProposalIssues(repo, runGh);
   const c = L.runProposalsIntake(WS, { backfill: flag('--backfill'), openIssues });
   const q = L.readProposals(WS);
-  console.log(`proposals-intake: read ${c.read} log(s)/report(s); +${c.added} idea(s)${c.fromSummaries ? ` (${c.fromSummaries} from old summaries)` : ''}, +${c.mentions} mention(s) of known ones. Queue: ${q.items.filter((i) => i.status === 'pending').length} pending.${repo ? '' : ' (No core repo found: open issues were not checked.)'}`);
+  console.log(`proposals-intake: read ${c.read} log(s)/report(s); +${c.added} idea(s)${c.fromSummaries ? ` (${c.fromSummaries} from old summaries)` : ''}, +${c.mentions} mention(s) of known ones. Queue: ${q.items.filter((i) => i.status === 'pending').length} pending, ${c.held} held back.${repo ? '' : ' (No core repo found: open issues were not checked.)'}`);
+  for (const l of L.heldBackLines(c)) console.log(l);
   for (const e of c.errors) console.error(`${e.path}: ${e.error}`);
   if (c.errors.length) process.exitCode = 1;
 } else if (cmd === 'list') {
-  const items = L.readProposals(WS).items.filter((i) => flag('--all') || i.status === 'pending');
-  items.sort((a, b) => (b.mentions?.length ?? 0) - (a.mentions?.length ?? 0));
-  console.log(items.length ? items.map(line).join('\n') : 'No proposals. Sessions add them as improvement-candidates; run intake.');
+  const q = L.readProposals(WS);
+  const held = L.heldProposals(q);
+  if (flag('--held')) console.log(held.length ? held.map((h) => `${line(h.item)}\n         held back ${h.until}`).join('\n') : 'Nothing is held back.');
+  else {
+    const items = q.items.filter((i) => flag('--all') || i.status === 'pending');
+    items.sort((a, b) => (b.mentions?.length ?? 0) - (a.mentions?.length ?? 0));
+    console.log(items.length ? items.map(line).join('\n') : 'No proposals. Sessions add them as improvement-candidates; run intake.');
+    if (held.length && !flag('--all')) console.log(`${held.length} more held back, over the weekly limit: list --held`);
+  }
+} else if (cmd === 'admit') {
+  const cid = resolveCid(rest[0]);
+  try {
+    L.admitProposal(WS, cid);
+    console.log(`Offered ${cid}: it is pending now, over the weekly limit, and counts in the window.`);
+  } catch (e) {
+    fail(e.message);
+  }
 } else if (cmd === 'show') {
   const cid = resolveCid(rest[0]);
   const item = L.readProposals(WS).items.find((i) => i.cid === cid);
@@ -199,5 +215,5 @@ if (cmd === 'intake') {
     fail(e.message);
   }
 } else {
-  fail(`unknown command "${cmd}" (intake, list, show, issue, lesson, merge, reject, done, suggest)`);
+  fail(`unknown command "${cmd}" (intake, list, admit, show, issue, lesson, merge, reject, done, suggest)`);
 }

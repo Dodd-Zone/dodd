@@ -459,6 +459,7 @@ export function validateImprovement(c: unknown): string[];
 export function listReports(ws: string): { file: string; rel: string; mtimeMs: number }[];
 /** Every session folder's report.md. */
 export function listSessionReports(ws: string): { file: string; rel: string; session: string; mtimeMs: number }[];
+/** The file also has "deferred": over the weekly limit, held back until a place is free (heldProposals). No page shows those. */
 export type ProposalStatus = "pending" | "issue" | "task" | "lesson" | "merged" | "rejected" | "done";
 export type ProposalSuggestionAction = "done" | "merge" | "issue" | "task" | "lesson" | "reject" | "keep";
 export const PROPOSAL_SUGGESTIONS: ProposalSuggestionAction[];
@@ -484,6 +485,8 @@ export interface ProposalItem {
   draft: ImprovementDraft;
   mentions: ProposalMention[];
   created: string;
+  /** When the weekly limit offered it (or `proposals.mjs admit` did). Absent on ideas from before there was one. */
+  admittedAt?: string;
   decided?: string;
   /** "me": the owner's click in Review (a rejection). Absent on older decisions and on those of the command line. */
   decidedBy?: "me";
@@ -523,7 +526,22 @@ export interface GhResult {
 export function readProposals(ws: string): ProposalQueue;
 export function ideaKey(title: string): string;
 export function summaryImprovements(text: string): { title: string; summary: string }[];
-export function runProposalsIntake(ws: string, opts?: { backfill?: boolean; openIssues?: ({ title: string; url?: string; number?: number }[] & { lookup?: IssueLookup }) | null }): { read: number; added: number; mentions: number; fromSummaries: number; errors: IntakeError[] };
+export function runProposalsIntake(ws: string, opts?: { backfill?: boolean; openIssues?: ({ title: string; url?: string; number?: number }[] & { lookup?: IssueLookup }) | null; now?: number; maxNewPerWeek?: number }): ProposalsIntake;
+export interface ProposalsIntake {
+  read: number; added: number; mentions: number; fromSummaries: number;
+  /** Offered for a decision in this run, held back in all, and the held back ones that this run collected. */
+  offered: number; held: number; heldNew: { cid: string; title: string; until: string }[];
+  maxNewPerWeek: number;
+  errors: IntakeError[];
+}
+/** The held back ideas in the order they are offered; `until` says in words when each gets a place at the earliest. */
+export function heldProposals(q: ProposalQueue, opts?: { now?: number; maxNewPerWeek?: number }): { item: ProposalItem; until: string }[];
+/** One line for each idea of an intake run that was held back. */
+export function heldBackLines(counts: ProposalsIntake): string[];
+/** What to tell an agent about the ideas in the log it just wrote (`rel` under content/) that are over the limit; null: none. */
+export function newIdeasHeldBack(ws: string, rel: string, parsed: ParsedLog, opts?: { now?: number }): string | null;
+/** Offer one held back idea now, over the weekly limit; it counts in the window. */
+export function admitProposal(ws: string, cid: string, opts?: { now?: number }): ProposalItem;
 export function rejectProposal(ws: string, cid: string, note?: string, opts?: ExpectedItem & DecidedBy & QueueWait): ProposalItem;
 export function askProposalChanges(ws: string, cid: string, note: string, opts?: ExpectedItem): ProposalItem;
 export function mergeProposal(ws: string, cid: string, into: string, opts?: ExpectedMerge): ProposalItem;

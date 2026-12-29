@@ -78,7 +78,7 @@ export async function writeLabSize(ws, homes, now) {
         if (n > 0) writeDocument(ws, `${folder}/interaction-log.md`, { date: date(day) }, `\`\`\`yaml\nimprovement-candidates:\n${Array.from({ length: n }, () => `  - title: ${JSON.stringify(title(2000 + ideas++))}\n    summary: ${JSON.stringify(ideas % 9 ? "It was done by hand again, and took an hour." : `${LONG}. `.repeat(3))}\n    layer: ${pick(["core", "workspace", "pack"], ideas)}`).join("\n")}\n\`\`\``, day * DAY);
       }
     }
-    lessons.runProposalsIntake(ws);
+    lessons.runProposalsIntake(ws, { maxNewPerWeek: COUNTS.proposals }); // all of them are offered, over the usual weekly limit
 
     // ---- roadmaps: the first mission has twelve checkpoints, the second one ----
     for (let r = 0; r < COUNTS.roadmaps; r++) {

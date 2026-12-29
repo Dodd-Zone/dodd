@@ -53,6 +53,8 @@ export function getProposalsState(): ProposalsState {
   const q = readProposals(WORKSPACE_ROOT);
   const pending = q.items
     .filter((i) => i.status === "pending")
+    // One that was held back waits for the owner only since it was offered.
+    .map((i) => (i.admittedAt ? { ...i, created: i.admittedAt } : i))
     .sort((a, b) => (b.mentions?.length ?? 0) - (a.mentions?.length ?? 0) || String(b.source.date ?? "").localeCompare(String(a.source.date ?? "")));
   const sent = q.items.filter((i) => i.status === "issue" || i.status === "task").sort((a, b) => String(b.decided ?? "").localeCompare(String(a.decided ?? "")));
   return { pending, sent, repo: proposalsRepo(), instance: instanceOf() };
