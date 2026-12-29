@@ -124,6 +124,15 @@ try {
   const scoped = workspace();
   const scopedFirst = workspace();
   const gone = workspace();
+  // Four tasks with a key each, for the look-up by key.
+  const keyed = () => {
+    const ws = workspace(taskText("Alpha", { key: "WEB-1", project: "WEB" }));
+    const file = (n: number) => (n === 1 ? ws.file : join(ws.contentDir, "tasks", `T-000${n}-task.md`));
+    const text = (n: number, key: string, title = "Alpha") => taskText(title, { id: `T-000${n}`, key, project: "WEB" });
+    for (const n of [2, 3, 4]) writeFileSync(file(n), text(n, `WEB-${n}`));
+    return { ...ws, file, text, get: (key: string, scopedReads = false) => ws.open(scopedReads).get(key)?.id };
+  };
+  const [lookUp, lookGone, lookHeld, lookTwins, lookScoped, lookOther] = Array.from({ length: 6 }, keyed);
   const big = workspace();
   for (let n = 2; n <= 430; n += 1) {
     const id = `T-${String(n).padStart(4, "0")}`;
@@ -354,6 +363,83 @@ try {
     writeFileSync(aside, taskText("Bravo"));
     renameSync(aside, gone.file);
     check("a file that was gone is read again when it is back", without === 0 && gone.title() === "Bravo", `${without}, ${gone.title()}`);
+  }
+
+  // A look-up by key opens the file it finds, and all of them only when that one has another key or none was found.
+  {
+    const { file, text, get } = lookUp;
+    const [cold, a] = readsOf(() => lookUp.open().idOf("WEB-3"));
+    const [warm, b] = readsOf(() => lookUp.open().idOf("web-3"));
+    const [got, c] = readsOf(() => get("WEB-3"));
+    check("by key: the first look-up reads each file once, the next one only the file it finds",
+      cold === "T-0003" && warm === "T-0003" && got === "T-0003" && a === 4 && b === 1 && c === 2, `${a}, then ${b}, get ${c}`);
+    const [none, d] = readsOf(() => lookUp.open().idOf("WEB-99"));
+    check("by key: before it says that there is no such task, it reads every file", none === "WEB-99" && d === 4, `${none}, ${d} reads`);
+
+    writeFileSync(file(3), text(3, "WEB-8"));
+    check("by key: a key changed by hand a moment ago is found, the old one no more", get("WEB-8") === "T-0003" && get("WEB-3") === undefined, `${get("WEB-8")} ${get("WEB-3")}`);
+    writeFileSync(file(3), text(3, "WEB-9"));
+    check("by key: also when it is changed again at once", get("WEB-9") === "T-0003" && get("WEB-8") === undefined);
+
+    // A change that the file's dates don't show.
+    lookUp.list();
+    freeze(file(4));
+    writeFileSync(file(4), text(4, "WEB-7"));
+    const listed = lookUp.list().find((t) => t.id === "T-0004")?.key;
+    check("by key: a new key is found although the remembered list still has the old one", listed === "WEB-4" && get("WEB-7") === "T-0004" && get("WEB-4") === undefined, `${listed}, ${get("WEB-7")}, ${get("WEB-4")}`);
+  }
+  {
+    const { file, text, get } = lookGone;
+    lookGone.list();
+    rmSync(file(2));
+    check("by key: a deleted task is not found, the others are", get("WEB-2") === undefined && get("WEB-3") === "T-0003");
+    // Deleted between the look at the list and the read: the list reads file 1, which has changed, and file 3 goes then.
+    writeFileSync(file(1), text(1, "WEB-1", "Bravo"));
+    afterRead = { path: file(1), run: () => rmSync(file(3)) };
+    check("by key: one deleted during the look-up is not found either, and nothing breaks", get("WEB-3") === undefined && afterRead === undefined);
+  }
+  {
+    const { file, get } = lookHeld;
+    lookHeld.list();
+    busyOnce = file(2);
+    const [found] = readsOf(() => lookHeld.open().idOf("WEB-2"));
+    check("by key: a file held for one moment is found by the second read", found === "T-0002" && busyOnce === undefined, found);
+    held = file(2);
+    const during = get("WEB-2");
+    held = undefined;
+    check("by key: one that stays held is not found, as on disk, and is found once it is free", during === undefined && get("WEB-2") === "T-0002", `${during}`);
+  }
+  {
+    const { file, text } = lookTwins;
+    writeFileSync(file(4), text(4, "WEB-2"));
+    lookTwins.list();
+    const onDisk = () => lookTwins.open().listFromDisk().filter((t) => t.key === "WEB-2").map((t) => t.id);
+    const both = onDisk();
+    check("by key: of two tasks with one key it is the same one as on disk", both.length === 2 && lookTwins.open().idOf("WEB-2") === both[0], `${both}`);
+    const first = Number(both[0].slice(-1));
+    freeze(file(first));
+    writeFileSync(file(first), text(first, "WEB-6"));
+    check("by key: when that one has another key by now, it is the second", lookTwins.open().idOf("WEB-2") === both[1], lookTwins.open().idOf("WEB-2"));
+  }
+  {
+    const { file, text, get } = lookScoped;
+    lookScoped.list();
+    freeze(file(2));
+    writeFileSync(file(2), text(2, "WEB-7"));
+    const [scopedOld, n] = readsOf(() => lookScoped.open(true).idOf("WEB-2"));
+    check("by key: a scoped read asks the disk, not what is remembered", scopedOld === "WEB-2" && n === 4 && get("WEB-7", true) === "T-0002", `${scopedOld}, ${n} reads`);
+  }
+  {
+    const code = `const [store, contentDir, stateDir, file, text] = process.argv.slice(1);
+      const { openTaskStore } = await import(store);
+      (await import("node:fs")).writeFileSync(file, text);
+      console.log(openTaskStore({ contentDir, stateDir }).create({ title: "Made elsewhere", project: "WEB" }).key);`;
+    saveTaskSettings(lookOther.contentDir, WEB);
+    lookOther.list();
+    const key = execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", code, new URL("./store.ts", import.meta.url).href,
+      lookOther.contentDir, lookOther.stateDir, lookOther.file(2), lookOther.text(2, "WEB-20")], { encoding: "utf8" }).trim();
+    check("by key: what a second process made or changed is found, its old key is not",
+      key === "WEB-21" && lookOther.get(key) === "T-0005" && lookOther.get("WEB-20") === "T-0002" && lookOther.get("WEB-2") === undefined, key);
   }
 
   // Check 6: 430 tasks, on the real disk functions.
