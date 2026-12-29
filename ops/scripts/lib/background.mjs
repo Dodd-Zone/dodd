@@ -17,6 +17,7 @@ import path from 'node:path';
 import { spawn, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 import { listening } from './action-runtime.mjs';
@@ -436,7 +437,7 @@ function startRunner({ ws, args, env }) {
     const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: wholeEnv(own), detached: true, stdio: 'ignore' });
     return { child, pid: () => child.pid };
   }
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+  const child = spawn(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
     env: wholeEnv({ ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` }) });
   let told = '';
   child.stdout?.on('data', (d) => { told += d; });

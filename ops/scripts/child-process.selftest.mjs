@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // What a started program gets of the environment (packages/core-lib/src/child-process.mjs), and that every
-// place in the core starts programs through that file. Values here are made up.
+// place in the core starts programs through that file, and Windows PowerShell and gh in one fixed way. Values here are made up.
 //   node ops/scripts/child-process.selftest.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync as nodeExecFileSync } from 'node:child_process';
 import {
   childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, spawn, spawnSync, wholeEnv, WITHHELD,
 } from '../../packages/core-lib/src/child-process.mjs';
+import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
+import { ghActingTarget } from '../../packages/core-lib/src/outward-action.mjs';
+import { ghStart, windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { runGh } from './lib/gh.mjs';
 import { createSupervisor } from './lib/service-supervisor.mjs';
 import { productionRoles } from './lib/supervised-start.mjs';
@@ -34,6 +37,26 @@ const MADE_UP = {
 };
 
 const names = 'process.stdout.write(JSON.stringify(Object.keys(process.env)))';
+
+/** A line without its remarks. */
+const codeOf = (line) => (/^\s*(?:\/\/|\*)/.test(line) ? '' : line.replace(/\/\*.*?(?:\*\/|$)/g, '').replace(/\s\/\/\s.*$/, ''));
+
+/**
+ * Whether a line of code starts Windows PowerShell by its name alone: the name as a whole text (in a start, a list or a
+ * constant), or at the head of a command line. "PowerShell" beside "Bash" or behind === is the name of an agent's tool.
+ */
+function startsByName(line, file = 'x.mjs') {
+  if (/\.(?:bat|cmd|ps1|sh|ya?ml)$/.test(file)) {
+    return !/^\s*(?:rem\b|::|#|<#)/i.test(line) && (/(?:^|[\s&|;(@"'])powershell(?:\.exe)?["']?\s+[-/]/i.test(line)
+      || /(?:^\s*@?|[&|(]\s*|\b(?:start|call|Start-Process)\s(?:.*\s)?)["']?powershell(?:\.exe)?["']?(?:\s|$)/i.test(line));
+  }
+  const code = codeOf(line).replace(/[!=]==?\s*(["'`])PowerShell\1/g, '');
+  const names = /(["'`])Bash\1/.test(code) ? code.replace(/(?<!\(\s*)(["'`])PowerShell\1/g, '') : code;
+  return /(["'`])(?:[^"'`]*[\s&|;(])?powershell(?:\.exe)?(?:\1|\$\{|\s+(?:[-/]|[a-z]+-[a-z]))/i.test(names);
+}
+
+/** Whether a line of code starts gh by its name alone: the first argument of a call, a constant, or the head of a command line. */
+const startsGh = (line) => /\(\s*(?:[^()]*\?[^()]*:\s*)?(["'`])gh(?:\.exe)?\1\s*,\s*(?:$|[^\s"'`\d])|(?:=|\|\||\?\?|\?[^:]*:)\s*(["'`])gh(?:\.exe)?\2\s*(?:[;)]|$)|\bexec(?:Sync)?\(\s*["'`]gh(?:\.exe)?\s/.test(codeOf(line).replace(/[!=]==?\s*(["'`])gh(?:\.exe)?\1/g, ''));
 const seenBy = (options) => upper(JSON.parse(execFileSync(process.execPath, ['-e', names], { encoding: 'utf8', ...options })));
 
 try {
@@ -186,6 +209,101 @@ try {
   const stray = loads.filter((f) => !TOOLS.test(f) && !(f in SPECIAL));
   check('no other file starts programs by itself (import from core-lib child-process instead)', stray.length === 0, stray.join(', '));
   check('the special cases still exist', Object.keys(SPECIAL).every((f) => loads.includes(f)), Object.keys(SPECIAL).filter((f) => !loads.includes(f)).join());
+
+  // ---- Windows PowerShell and gh start in one fixed way (core-lib program-paths.mjs) ----
+  {
+    const starts = [
+      "spawn('powershell.exe', ['-File', f]);", 'spawnSync("powershell", args);', "execFile('powershell', args, done);", 'const out = execFileSync("powershell.exe", args).trim();',
+      "const SHELL = 'powershell';", 'const shell = "PowerShell.exe";', "  'powershell.exe', '-NoLogo',", "spawn('PowerShell', args);", 'run(`powershell`, args); // the look', "const [cmd] = win ? ['powershell.exe', '-Command', x] : ['sh'];",
+      "exec('powershell -NoProfile -File x.ps1');", "spawn('cmd.exe', ['/c', 'start /min powershell.exe -File x.ps1']);",
+      'spawn(`powershell${ext}`, args);', "/* the look */ spawn('powershell', args);", "if (tool !== 'Bash') spawn('PowerShell', args);", "exec('powershell Get-Process');",
+    ];
+    check('a start of PowerShell by its name is seen, however it is written', starts.every((l) => startsByName(l)), starts.filter((l) => !startsByName(l)).join('\n'));
+    const texts = [
+      '// spawn("powershell.exe") was here', ' * On Windows `powershell.exe` reads it.', "say('Open PowerShell 7 and type dodd start.');", "log('Windows PowerShell could not start its process.');", "spawn('pwsh', args);",
+      'if (tool === "PowerShell") return;', 'const TOOLS = ["Bash", "PowerShell"];', 'const powershell = (script) => run(windowsPowerShell(), script);', "import { psQuote } from './lib/powershell.mjs';",
+      "const at = 'C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe';", 'start(); // as "powershell" does',
+    ];
+    check('ordinary text is no start', !texts.some((l) => startsByName(l)), texts.filter((l) => startsByName(l)).join('\n'));
+    check('a start in a batch file is seen, its remarks are not', startsByName('@powershell -NoProfile -File x.ps1', 'x.bat') && startsByName('  run: powershell.exe -File x.ps1', 'x.yaml') && startsByName('start "" powershell', 'x.bat') && startsByName('Start-Process powershell -ArgumentList $a', 'x.ps1') && !startsByName('echo Open PowerShell first.', 'x.bat') && !startsByName('rem powershell -File x.ps1', 'x.cmd'));
+    // [file, what the line has to be, why it may say the name]
+    const MAY_NAME = [
+      ['ops/scripts/codex-sync.mjs', /shell: 'powershell'/, 'the name of a way to quote'],
+      ['packages/core-lib/src/command-quote.d.mts', /shell\?: /, 'the name of a way to quote'],
+      ['packages/core-lib/src/command-quote.mjs', /shell === "powershell"/, 'the name of a way to quote'],
+      ['packages/core-lib/src/command-shells.mjs', /POWERSHELLS = .*where\.exe/, 'for self-tests: finds the shells as Codex does'],
+      ['plugins/dodd/hooks/git-guard-lib.mjs', /POWERSHELLS = new Set/, 'names in a command that the guard reads'],
+      ['plugins/dodd/hooks/guard-shell.mjs', /RUNNERS = new Set/, 'names in a command that the guard reads'],
+    ];
+    const shipped = nodeExecFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
+      .filter((f) => files.includes(f) || (/\.(?:bat|cmd|ps1|sh|ya?ml|json)$/.test(f) && !/^\.github\/|^pnpm-lock/.test(f) && fs.existsSync(path.join(ROOT, f))));
+    const linesOf = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).map((line, i) => ({ f, line, at: `${f}:${i + 1}` }));
+    const named = shipped.flatMap(linesOf).filter(({ f, line }) => startsByName(line, f));
+    const allowed = ({ f, line }) => MAY_NAME.some(([file, like]) => file === f && like.test(line));
+    check('no file starts Windows PowerShell by its name (use windowsPowerShell from core-lib program-paths)', named.every(allowed), named.filter((n) => !allowed(n)).map((n) => n.at).join(', '));
+    check('the allowed places still exist', MAY_NAME.every(([file, like]) => named.some((n) => n.f === file && like.test(n.line))), MAY_NAME.filter(([file, like]) => !named.some((n) => n.f === file && like.test(n.line))).map(([file]) => file).join());
+    const ownPath = (f) => /windowsPowerShell = \(\) =>\s*([^;]+);/.exec(fs.readFileSync(path.join(ROOT, f), 'utf8'))?.[1].replaceAll('"', "'");
+    check('the copy in update.mjs says the same path', !!ownPath('ops/scripts/update.mjs') && ownPath('ops/scripts/update.mjs') === ownPath('packages/core-lib/src/program-paths.mjs'));
+    const ownGh = (f) => /export function findGh\([\s\S]*?\n\}\n/.exec(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'))?.[0].replaceAll('"', "'");
+    check('the copy of findGh in release-fetch.mjs is the same', !!ownGh('ops/scripts/lib/release-fetch.mjs') && ownGh('ops/scripts/lib/release-fetch.mjs') === ownGh('packages/core-lib/src/program-paths.mjs'));
+    const roots = [process.env.SystemRoot, process.env.WINDIR];
+    const pathWith = (root, dir) => {
+      for (const [name, value] of [['SystemRoot', root], ['WINDIR', dir]]) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      return windowsPowerShell();
+    };
+    const rest = '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+    const paths = [pathWith('D:\\Win', 'E:\\Other'), pathWith(undefined, 'E:\\Other'), pathWith('', ''), pathWith(undefined, undefined)];
+    pathWith(...roots);
+    check('the path follows SystemRoot, then WINDIR, else the usual folder', paths.join() === ['D:\\Win', 'E:\\Other', 'C:\\Windows', 'C:\\Windows'].map((d) => d + rest).join(), paths.join());
+    if (process.platform === 'win32') check('Windows PowerShell is at that path', fs.existsSync(windowsPowerShell()), windowsPowerShell());
+
+    const ghStarts = ["spawnSync('gh', ['api', 'user'], o);", "spawnSync('gh', argv, o);", 'run("gh", words);', '  spawn("gh",', "const GH = 'gh';", "const cmd = win ? 'gh.exe' : 'gh';", "spawnSync(fake ? process.execPath : 'gh', a, o);", "execSync('gh api user');", 'exec(`gh pr view ${n}`);'];
+    check('a start of gh by its name is seen, however it is written', ghStarts.every(startsGh), ghStarts.filter((l) => !startsGh(l)).join('\n'));
+    const ghTexts = ["// spawnSync('gh', args)", "const names = ['git', 'gh', 'npm'];", "if (b !== 'gh' && b !== 'gh.exe') continue;", "const dir = path.join(HOME, 'gh');", "say('gh pr create failed');", "const { command } = ghStart(env);"];
+    check('ordinary text is no start of gh', !ghTexts.some(startsGh), ghTexts.filter(startsGh).join('\n'));
+    const ghByName = files.filter((f) => linesOf(f).some(({ line }) => startsGh(line)));
+    const GH_BY_NAME = {
+      'packages/core-lib/src/program-paths.mjs': 'the shared file',
+      'ops/scripts/lib/release-fetch.mjs': 'its own copy of findGh',
+      'ops/scripts/evidence.mjs': 'asks for the repository of the folder it runs in',
+      'plugins/dodd/hooks/git-guard-lib.mjs': 'a hook: it loads only a few files',
+    };
+    check('gh starts through ghStart, but for the listed places', ghByName.sort().join() === Object.keys(GH_BY_NAME).sort().join(), ghByName.join(', '));
+
+    // A stand-in for gh that notes its folder. The current folder has one of its own.
+    const here = path.join(tmp, 'here'), ghLog = path.join(tmp, 'gh-folders.txt'), win = process.platform === 'win32';
+    const note = write('note.mjs', "import fs from 'node:fs'; fs.appendFileSync(process.env.FX_GH_LOG, `${process.execPath}|${process.cwd()}\\n`); console.log('made-up'); process.exit(0);\n");
+    const standIn = (dir) => {
+      const file = path.join(dir, win ? 'gh.exe' : 'gh');
+      fs.mkdirSync(dir, { recursive: true });
+      if (win) fs.copyFileSync(process.execPath, file);
+      else fs.writeFileSync(file, '#!/bin/sh\necho "$0|$(pwd -P)" >> "$FX_GH_LOG"\necho made-up\n', { mode: 0o755 });
+      return file;
+    };
+    const inPath = standIn(path.join(tmp, 'gh bin'));
+    standIn(here);
+    const before = { cwd: process.cwd(), PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS };
+    process.env.PATH = [path.dirname(inPath), before.PATH].join(path.delimiter);
+    process.env.FX_GH_LOG = ghLog;
+    if (win) process.env.NODE_OPTIONS = `--import=${pathToFileURL(note).href}`;
+    process.chdir(here);
+    try {
+      const noted = (run) => { fs.rmSync(ghLog, { force: true }); run(); return fs.existsSync(ghLog) ? fs.readFileSync(ghLog, 'utf8').trim().split(/\r?\n/).map((l) => l.split('|')) : []; };
+      const real = (p) => fs.realpathSync.native(p);
+      const ok = (seen, folder) => seen.length > 0 && seen.every(([program, cwd]) => real(program) === real(inPath) && real(cwd) === real(folder));
+      const token = noted(() => ghEnvFor(['--repo', 'made-up-owner/x'], { DODD_GH_ACCOUNTS: 'made-up-owner=someone' }));
+      check('gh auth token: the gh of PATH, in the fixed folder', ok(token, ghStart().cwd) && real(ghStart().cwd) !== real(here), JSON.stringify(token));
+      const acting = noted(() => ghActingTarget({ owner: 'o', repo: 'r' }).resolve());
+      check('the acting account and repository: the same', ok(acting, ghStart().cwd), JSON.stringify(acting));
+      const script = noted(() => runGh(['api', 'user']));
+      check("a maintenance script's gh: the gh of PATH, in the core's folder", ok(script, ROOT), JSON.stringify(script));
+    } finally {
+      process.chdir(before.cwd);
+      process.env.PATH = before.PATH;
+      if (before.NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before.NODE_OPTIONS;
+      delete process.env.FX_GH_LOG;
+    }
+  }
   const whole = files.filter((f) => /\bwholeEnv\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
   const MAY = ['ops/scripts/activation.mjs', 'ops/scripts/lessons.mjs', 'ops/scripts/lib/action-runtime.mjs', 'ops/scripts/lib/background-runner.mjs', 'ops/scripts/lib/background.mjs', 'ops/scripts/lib/supervisor-roles/pack-service.mjs', 'ops/scripts/setup.mjs', 'ops/scripts/statusline.mjs', 'packages/core-lib/src/child-process.d.mts', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/pack-commands.mjs'];
   check('a whole environment is handed on only where Dodd starts itself or a person typed the command', whole.join() === MAY.sort().join(), whole.filter((f) => !MAY.includes(f)).join(', ') || MAY.filter((f) => !whole.includes(f)).join(', '));

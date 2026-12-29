@@ -1,15 +1,10 @@
 import type { ChildProcess } from "node:child_process";
 import { execFile } from "./child-process.mjs";
-import { join } from "node:path";
+import { windowsPowerShell } from "./program-paths.mjs";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const timeFormat = "'yyyy-MM-ddTHH:mm:ss.ffffffZ', [Globalization.CultureInfo]::InvariantCulture";
-
-export function windowsPowerShell(): string {
-  const root = process.env.SystemRoot ?? process.env.WINDIR;
-  return root ? join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
-}
 
 async function powershell(script: string, members?: string): Promise<string> {
   const env = { ...process.env, DODD_WINDOWS_TREE_MEMBERS: members };

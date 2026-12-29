@@ -15,7 +15,7 @@
 //   gone      > 24 h: the next reader deletes the file (lazy pruning, no job)
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoFromRemoteUrl } from './gh-accounts.mjs';
+import { repoFromRemoteUrl } from './repo-url.mjs';
 
 export const WORKING_MS = 10 * 60_000;
 export const IDLE_MS = 2 * 3_600_000;

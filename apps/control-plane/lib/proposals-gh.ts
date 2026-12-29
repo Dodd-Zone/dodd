@@ -10,6 +10,7 @@
 
 import { spawnSync } from "@dodd/core-lib/child-process";
 import { ghEnvStrict, proposalsGhUser } from "@dodd/core-lib/gh-accounts";
+import { ghStart } from "@dodd/core-lib/program-paths";
 
 export interface ProposalsGhResult {
   status: number | null;
@@ -40,9 +41,10 @@ export function runProposalsGh(args: string[], opts: ProposalsGhOptions = {}): P
     return { status: 1, stdout: "", stderr: (e as Error).message };
   }
   const fake = base.DODD_GH_BIN;
+  const gh = ghStart(env);
   const r = fake
     ? spawnSync(process.execPath, [fake, ...args], { encoding: "utf8", windowsHide: true, env })
-    : spawnSync("gh", args, { encoding: "utf8", windowsHide: true, env });
+    : spawnSync(gh.command, args, { encoding: "utf8", windowsHide: true, env, cwd: gh.cwd });
   if (r.error) return { status: null, stdout: "", stderr: r.error.message };
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
 }

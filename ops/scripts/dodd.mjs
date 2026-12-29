@@ -13,6 +13,7 @@ import { adapterAction, adapterStatus } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
 import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
@@ -259,7 +260,7 @@ export async function main(input) {
         const stopPs1 = path.join(app, 'stop-running.ps1');
         const stop = windows ? (fs.existsSync(stopMjs) ? stopMjs : stopPs1) : stopMjs;
         need('dashboard-stopper', fs.existsSync(stop));
-        const stopOwned = () => stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+        const stopOwned = () => stop.endsWith('.ps1') ? run(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
           : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
         if (action === 'stop') {
           // The stop half of start: this workspace's owned dashboard on the selected port, nothing else.
@@ -298,7 +299,7 @@ export async function main(input) {
       }
       if ((!strategy.entry && strategy.name !== 'staging') || action === 'update') {
         if (!strategy.entry || process.platform === 'win32') {
-          for (const bin of tools.stop) need(bin, available(bin, env));
+          for (const bin of tools.stop) need(path.basename(bin), available(bin, env));
         }
         // A release artifact starts without an install (start-dashboard.mjs) and updates to another
         // verified artifact (upgrade.mjs, lib/versions.mjs prepareArtifactVersion): no pnpm, no git.

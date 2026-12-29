@@ -107,7 +107,7 @@ assert.equal(JSON.parse((await run('nosuch', '--plan', '--json')).out).code, 'un
 // What is known, and everything behind `--`, reaches the script as it was typed.
 const samples = { '<': '7', '[': '7' };
 const bin = path.join(tmp, 'bin');
-for (const t of ['lsof', 'ss', 'ps', 'powershell.exe']) write(path.join(bin, t), '#!/bin/sh\nexit 0\n');
+for (const t of ['lsof', 'ss', 'ps']) write(path.join(bin, t), '#!/bin/sh\nexit 0\n');
 process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
 for (const name of names.filter(scriptOf)) {
   if (COMMANDS[name].passes) continue;

@@ -10,7 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
-import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { available, hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { flipLink } from './lib/versions.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { holdsSecret } from '../../packages/core-lib/src/child-process.mjs';
@@ -118,7 +119,8 @@ for (const name of ['start.sh', 'start.bat']) {
 write(path.join(fakeCore, 'package.json'), '{"name":"fixture","version":"0.0.0","packageManager":"pnpm@9.15.0"}');
 const credentialKeys = ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS', 'JARVIS_MCP_BRIDGE_TOKEN', 'JARVIS_MCP_BRIDGE_HEADERS'];
 const probeBin = path.join(tmp, 'probe-bin');
-for (const name of hostTools(process.platform, process.arch).stop) {
+// Windows PowerShell has a full path: it needs no stand-in.
+for (const name of hostTools(process.platform, process.arch).stop.filter((n) => !path.isAbsolute(n))) {
   write(path.join(probeBin, name), '#!/bin/sh\nexit 0\n');
   fs.chmodSync(path.join(probeBin, name), 0o755);
 }
@@ -224,7 +226,7 @@ write(consoleBackend, "import fs from 'node:fs'; fs.writeFileSync(process.argv[2
 const consoleArgv = ['with spaces', '&|<>^%!literal%', '"quoted"', '$(must remain data)'];
 const desktop = windowsConsoleLaunch([consoleBackend, consoleResult, ...consoleArgv]);
 assert.equal(desktop.command, 'cmd.exe');
-assert.deepEqual(desktop.args.slice(0, 8), ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k', 'powershell.exe']);
+assert.deepEqual(desktop.args.slice(0, 8), ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k', windowsPowerShell()]);
 if (process.platform === 'win32') {
   const launched = spawnSync('powershell.exe', ['-NoProfile', '-EncodedCommand', desktop.args.at(-1)], {
     encoding: 'utf8', windowsHide: true,
@@ -989,6 +991,8 @@ write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: pe
 assert.equal((await launchStrategy(ws, root)).name, 'staging');
 assert.deepEqual(hostTools('linux', 'x64').stop, []); // it reads /proc
 assert.deepEqual(hostTools('darwin', 'arm64').stop, ['lsof', 'ps']);
+assert.deepEqual(hostTools('win32', 'x64').stop, [windowsPowerShell()]);
+assert.deepEqual([process.execPath, `${process.execPath}-gone`].map((f) => available(f, { PATH: '' })), [true, false], 'a full path is looked at as it stands');
 assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
 
 // Windows, the real START path: a restart whose first attempt is still starting when the next one begins.

@@ -29,6 +29,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
 import { REPAIRABLE_NATIVE, isRuntimeExtra } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
@@ -265,7 +266,7 @@ export function processBirth(pid) {
       return /^\d+$/.test(ticks ?? '') && boot ? `linux:${boot}:${ticks}` : null;
     }
     if (win) {
-      const out = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 }).trim();
+      const out = execFileSync(windowsPowerShell(), ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 }).trim();
       return /^\d+$/.test(out) ? `win:${out}` : null;
     }
     const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }).trim();

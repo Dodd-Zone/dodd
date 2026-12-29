@@ -7,12 +7,13 @@ import crypto from 'node:crypto';
 import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 
 const run = (command, args) => execFileSync(command, args, {
   encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 8 * 1024 * 1024,
   stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
-const powershell = (script) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+const powershell = (script) => run(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', script]);
 const canonical = (workspace) => fs.realpathSync.native(path.resolve(workspace));
 export const ownerFile = (workspace) => path.join(workspace, '.dodd', 'run', 'dashboard-owner.json');
 const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;

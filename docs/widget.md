@@ -10,6 +10,7 @@ the core does for it.
 - **Start:** the dashboard starts it, for its own workspace and port. `DODD_WIDGET=0` in the environment of the dashboard keeps it off (do that for a staging copy).
 - **Stop:** a deliberate stop of the dashboard stops it. After a crash it stays and shows "down". It stops per workspace, not per port.
 - **By hand,** in `<pack>/modules/health-widget/`: `start.cmd [workspace]`, `restart.cmd`, `stop.ps1`, and `dodd-health.ps1 -Probe`, which prints as text what it would show.
+  From the pack's next version on, `stop.ps1` needs `-Workspace <path>` for the widget of one workspace, or `-All` for every widget.
 - **Address it reads:** `DODD_DASHBOARD_URL`, else `http://127.0.0.1:38472`.
 - **Address its links open:** `DASHBOARD_PUBLIC_URL` (environment, else the workspace's `.env`), else the older `DODD_URL` (environment, else `open.bat`), else the address it reads.
 - **Its files:** `<workspace>/.dodd/widget/` (position, muted jobs, log).

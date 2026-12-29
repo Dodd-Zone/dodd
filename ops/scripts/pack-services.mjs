@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childEnv, moduleNeeds, settingsNotes, spawn, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
+import { windowsPowerShell } from "../../packages/core-lib/src/program-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
 import { parseSimpleYaml } from "../../packages/core-lib/src/models.mjs";
@@ -67,7 +68,7 @@ export function isPidAlive(pid) {
 }
 
 function powershell(script, options = {}) {
-  return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; ${script}`], {
+  return spawnSync(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; ${script}`], {
     windowsHide: true,
     encoding: "utf8",
     ...options,
