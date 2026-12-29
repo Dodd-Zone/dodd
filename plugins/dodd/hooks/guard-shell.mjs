@@ -1036,11 +1036,18 @@ function findMatches(pattern, text) {
   }
   return true;
 }
-/** A pattern of `find` as one of `findMatches`; null where that can't say it. */
+/** A pattern of `find` as one of `findMatches`: { glob, all }, `all`: it finds every match, not only some. Null where that can't say it. */
 function asPattern(test, pattern) {
-  let glob = pattern;
-  if (/regex$/.test(test)) glob = pattern.replace(/\\([.\/-])|\.\*|\./g, (m, c) => c ?? (m === "." ? "?" : "*"));
-  return /[[\]]/.test(glob) || (/regex$/.test(test) && /[\\+(){}|^$]/.test(glob)) ? null : glob;
+  if (!/regex$/.test(test)) return /[[\]]/.test(pattern) ? null : { glob: pattern, all: true };
+  // In a regex only `.*` is a wildcard. Another `*` repeats what stands before it: once is a match, more can't be said here.
+  const known = /\\([.\/-])|\.\*|\.|\*/g;
+  if (/[[\]\\+?(){}|^$]/.test(pattern.replace(known, ""))) return null;
+  let all = true;
+  const glob = pattern.replace(known, (m, c) => {
+    if (m === "*") all = false;
+    return c ?? { ".": "?", ".*": "*", "*": "" }[m];
+  });
+  return { glob, all };
 }
 /** What a program behind `-exec` takes of what it is handed: "" for nothing, "files", or "folders" for those too, with all they hold. */
 function runTakes(run) {
@@ -1077,10 +1084,12 @@ function findTakes(tests, from, entries, late, runs) {
           return it;
         }
         if (/^-(?:i?(?:name|path|wholename|regex))$/.test(w)) {
-          const glob = asPattern(w, String(tests[i++] ?? ""));
-          if (glob === null) return 0.5;
+          const asked = asPattern(w, String(tests[i++] ?? ""));
+          if (!asked) return 0.5;
+          const { glob, all } = asked;
           const text = /name$/.test(w) && !/whole/.test(w) ? full.replace(/(?<=.)\/+$/, "").replace(/^.*\/(?=.)/, "") : full;
-          return Number(/^-i/.test(w) ? findMatches(glob.toLowerCase(), text.toLowerCase()) : findMatches(glob, text));
+          const found = /^-i/.test(w) ? findMatches(glob.toLowerCase(), text.toLowerCase()) : findMatches(glob, text);
+          return found ? 1 : all ? 0 : 0.5;
         }
         if (w === "-type") return Number(String(tests[i++] ?? "").split(",").includes(kind));
         if (w === "-false") return 0;
@@ -1126,8 +1135,8 @@ function findTakes(tests, from, entries, late, runs) {
 /** Folders and files as they stand in a state folder, or in any other; the last ones have names that no test asks for. */
 const inFolder = (name) => [[name, "d"], [`${name}/decisions`, "d"], [`${name}/decisions/a.md`, "f"], [`${name}/state.json`, "f"], [`${name}/~0`, "d"], [`${name}/~0/~1`, "f"], [`${name}/~2`, "f"]];
 /**
- * Does a `find` leave out .dodd by its name? { state, spared, deeper }. `state`: what it takes there; `spared`: nothing, but the same
- * in a folder with another name; `deeper`: it takes a folder that could hold a workspace, or the .dodd in it.
+ * Does a `find` leave out .dodd by its name? { state, spared, only, deeper }. `state`: what it takes there; `spared`: nothing, but the same
+ * in a folder with another name; `only`: the one folder that it surely takes, "." for the start folder itself; `deeper`: it takes a folder that could hold a workspace, or the .dodd in it.
  */
 function findSpares(tests, from, late) {
   const gone = late || tests.includes("-delete");
@@ -1140,14 +1149,14 @@ function findSpares(tests, from, late) {
   const below = findTakes(tests, from, [["other", "d"], ...inFolder("other/.dodd")], gone, runs);
   state.folders = Math.max(state.folders, whole);
   const none = !state.files && !state.folders;
-  return { state, spared: none && (other.files > 0 || other.folders > 0), only: state.folders === 1 && !other.folders, deeper: below.files > 0 || below.folders > 0 };
+  return { state, spared: none && (other.files > 0 || other.folders > 0), only: state.folders === 1 && other.folders < 1 ? (whole === 1 ? "." : ".dodd") : "", deeper: below.files > 0 || below.folders > 0 };
 }
 /** Groups inside each other that are read; what is deeper says nothing. */
 const GROUPS_MAX = 40;
 /**
  * What the tests of a `find` say about the files that it deletes, moves or empties: { changes, any, names }. `changes`: it does
  * that at all; `any`: a file gets there without a test that says which one, so any file can be one; `whole`: .dodd
- * itself can be one. An age or a size says nothing, and a test that is turned round neither, unless it leaves out .dodd itself; `names`: all of them.
+ * itself or a file in it can be one. An age or a size says nothing, and a test that is turned round neither, unless it leaves out .dodd itself; `names`: all of them.
  */
 function findMeans(tests, from) {
   const names = [];
@@ -1276,8 +1285,8 @@ function findMeans(tests, from) {
     return { changes, any, wide, names: names.filter((name) => !findMatches(name, ".dodd")), around, whole };
   }
   if (it && (it.state.files || it.state.folders)) {
-    whole = it.state.folders > 0;
-    if (it.only) names.push(".dodd");
+    whole = true;
+    if (it.only) names.push(it.only);
   } else any &&= !spared;
   if (any) names.push(...state);
   return { changes, any, names, around, whole };
