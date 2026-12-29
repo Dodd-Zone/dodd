@@ -37,7 +37,7 @@ import {
 import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
-import { overSaves, withStoreWrite } from "./write-lock.ts";
+import { overSaves, StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import {
   DEFAULT_SETTINGS,
   TaskSettingsInvalidError,
@@ -109,6 +109,9 @@ export class TaskConflictError extends Error {
 
 /** The notes that the first run of an update read, those it wanted to write, and the key it took. */
 interface FirstRun { read?: string; wanted?: string; key?: string }
+
+/** How long an update waits (ms) before its new look at a file that can't be read: an editor may have written half of it. */
+const LOOK_AGAIN = 100;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -357,11 +360,11 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** One file -> its task, or a stand-in that says why it cannot be read (brokenTask). A scoped read throws
    *  instead, and so does a file that is gone. `keep` gets the parsed text, never that of a stand-in: a file can
-   *  be unreadable for a moment without its stamp changing. */
-  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings, keep?: (doc: SplitDoc) => void): Task {
+   *  be unreadable for a moment without its stamp changing. `known`: the file's text, when the caller has read it. */
+  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings, keep?: (doc: SplitDoc) => void, known?: string): Task {
     let text = "";
     try {
-      text = readFileSync(join(base, file), "utf8");
+      text = known ?? readFileSync(join(base, file), "utf8");
       const damage = damageOf(text);
       if (damage) throw new Error(damage);
       const doc = splitFrontmatter(text);
@@ -386,8 +389,26 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  function read(id: string, file: string, s: TaskSettings = settings()): Task {
-    return readIn(dir, "tasks", id, file, s);
+  function read(id: string, file: string, s: TaskSettings = settings(), known?: string): Task {
+    return readIn(dir, "tasks", id, file, s, undefined, known);
+  }
+
+  /** A task to change, and the very text it was read from: what is written is made from that one, never from a second read
+   *  that an editor's save can come before. `refused`: why the file can't be changed. */
+  function readToChange(id: string, file: string, s: TaskSettings): { raw: string; cur: Task } | { refused: unknown } {
+    let raw: string | undefined, refused: unknown;
+    try {
+      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
+    } catch (e) {
+      refused = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
+    try {
+      const cur = read(id, file, s, raw);
+      if (cur.broken) return { refused: new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]) };
+      return raw === undefined ? { refused } : { raw, cur };
+    } catch (e) {
+      return { refused: e };
+    }
   }
 
   /** Every task, each read from its file. Whatever writes a task, or decides what to write there or into
@@ -602,19 +623,25 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
-    // The text first: when the task read after it is a newer one, the write sees that the file isn't `raw` any more.
-    let raw = "", unread: unknown;
-    try {
-      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
-    } catch (e) {
-      unread = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    const seen = readToChange(id, file, s);
+    // Read twice: an editor that has emptied the file since the first read has only begun to save.
+    const now = readToChange(id, file, s);
+    if ("refused" in seen || "refused" in now) {
+      // Never written in this call: a file that can be read a moment later may still be growing. The new look only chooses the words.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOOK_AGAIN);
+      const again = readToChange(id, file, s);
+      if ("refused" in again) throw again.refused;
+      throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
     }
-    const cur = read(id, file, s);
-    if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    if (unread) throw unread;
+    const { raw, cur } = seen;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
-    const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
-    first.read ??= splitFrontmatter(raw).body; // not `cur`'s: an editor may have saved between the two reads
+    const made = (from: Task): TaskPatch => given ?? check((patchInput as (cur: Task) => TaskPatch)(from));
+    const p = made(cur);
+    // Notes built from a text that changed between the two looks: the newer one may be a part of what the editor saves.
+    if (now.raw !== raw && p.body !== made(now.cur).body) throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
+    // The version that the caller saw must be the one of both looks: the next run could meet a save that has come as far as the old text.
+    if (ifUpdated !== undefined && ifUpdated !== revisionAs(now.cur, ifUpdated)) throw new TaskConflictError(id, revisionAs(now.cur, ifUpdated));
+    first.read ??= cur.body;
     // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
     // leaves `updated` alone, so `ifUpdated` doesn't always tell.
     if (cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body.trim() !== cur.body.trim()) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
