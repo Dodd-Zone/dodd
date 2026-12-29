@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, innerCommands, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, grepLeaves, innerCommands, listsInside, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -800,12 +800,14 @@ const LOOP_FED_RE = /\bdone\b[ \t]{0,20}<[ \t]{0,20}<\(([^()\n]{1,1000})\)/g;
 const MEASURES_RE = /\b(?:stat|wc|du|date|find)\b/;
 /** The paths that a program lists for a loop. The shell itself takes no hidden name for `*`. */
 function loopWords(program, words) {
-  if (program === "find") return findHands(words);
+  if (program === "find") return findHands(words).map((it) => [...it, words]);
   const list = program === "printf" ? [words[0], ...words.slice(2)] : words;
   return listedWords(program, list).filter(([w]) => !/^(?:"\$\w+"|)$/.test(w) && !(program === "ls" && /^\*/.test(w) && !words.some((o) => /^-\w*[aA]/.test(o))));
 }
 /** The loop that begins with the words of a `for x in $(find ...)` or a `while read x`: { handed, listed, fewer, depth }, or null when nothing listed goes through it. */
-function loopOver(words, piped, fewer, text) {
+function loopOver(words, piped, fewer, text, paths) {
+  /** A filter behind the `find` in `done < <(find ... | grep ...)` that isn't known to leave the state folder in. */
+  let cut = false;
   let names = [];
   let listed = piped;
   /** What the first command of a substitution lists. */
@@ -827,14 +829,16 @@ function loopOver(words, piped, fewer, text) {
       for (const m of text.matchAll(LOOP_FED_RE)) {
         const [first, ...then] = segmentsOf(m[1]);
         add(readingsOf(first).flat(2)[0] ?? []);
-        fewer ||= then.some((step) => FILTERS_RE.test(programName(readingsOf(step).flat(2)[0]?.[0])) && !onlyByAge(step));
+        const filters = then.filter((step) => FILTERS_RE.test(programName(readingsOf(step).flat(2)[0]?.[0])) && !onlyByAge(step));
+        fewer ||= filters.length > 0;
+        cut ||= filters.some((step) => grepLeaves(readingsOf(step).flat(2)[0], paths) !== "keeps");
       }
     }
   }
   names = names.filter((name) => /^\w+$/.test(name));
   if (!names.length) names = ["REPLY"];
   const handed = new RegExp(String.raw`^\$\{?(?:${names.join("|")})\}?$`);
-  return listed.length ? { handed, names, about: () => new RegExp(String.raw`\$\{?(?:${names.join("|")})\b`), listed: [...listed], fewer, depth: 0, body: false } : null;
+  return listed.length ? { handed, names, about: () => new RegExp(String.raw`\$\{?(?:${names.join("|")})\b`), listed: [...listed], fewer, cut, depth: 0, body: false } : null;
 }
 /** The paths that a program lists for the next one: [word, how], "top" for only the files that stand in the folder itself. */
 function listedWords(program, words) {
@@ -843,6 +847,17 @@ function listedWords(program, words) {
   const top = program === "find" ? onlyTopFiles(words)
     : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
   return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
+}
+/** The words of a `Get-ChildItem` with the folder it lists: without one, that is the folder it runs in, with its hidden names. `-names`: powershellForm. */
+function withFolder(program, words, powershell) {
+  if (!(powershell ? /^(?:dir|ls|gci|get-childitem)$/ : /^(?:gci|get-childitem)$/).test(program)) return words;
+  if (words.some((w) => /^-(?:names$|(?:path|literalpath|lp|pspath):.)/i.test(w))) return words;
+  return words.some((w, at) => at > 0 && !/^-/.test(w) && !/^-(?:dep\w*|at\w*)$/i.test(words[at - 1])) ? words : [...words, "."];
+}
+/** Do the steps behind this one hand on the paths as they are, up to the one that deletes or moves them? `dirname` makes another folder of each. */
+function staysSo(steps, ends, at) {
+  for (let i = at + 1; ends[i - 1] === "|"; i++) if (!/^\s*(?:grep|egrep|rg|sort|uniq|head|tail)\s/.test(`${steps[i]} `) && !LIST_REMOVES_RE.test(steps[i])) return false;
+  return true;
 }
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
@@ -957,15 +972,23 @@ function* writtenReasons(call, command, textOnly, filled) {
     return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length || ways.some((w) => !w.folders.length)) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
+  /** The state folder and a file in it, as a `find` lists them from the workspace and by the whole path. */
+  const statePaths = [".", ws.replaceAll("\\", "/")].flatMap((at) => [`${at}/.dodd`, `${at}/.dodd/~`]);
   const patched = patchedFiles(command);
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   /** Each `find` of this pipe, while no step behind it says which files are meant. */
   let finds = [];
+  /** Do they list only what lies in the workspace, by paths that begin with `./`? Else a folder that holds .dodd can be in the list. */
+  let below = true;
+  /** Did a `cd` go somewhere that can't be read? Behind `;` the folders before it are looked at, but the `find` can run elsewhere. */
+  let away = false;
   /** The same for a loop. */
   let toLoop = [];
   let fewer = false;
+  /** Has a step taken some out of the list in a way that isn't known here? A `find` with names in its tests is judged by them. */
+  let cut = false;
   /** The loop that goes through what was listed. */
   let loop = null;
   const loops = /\bfind\b|\bls\b/.test(text) && /\bdone\b/.test(text);
@@ -985,8 +1008,10 @@ function* writtenReasons(call, command, textOnly, filled) {
     if (ends[i - 1] !== "|") {
       piped = [];
       finds = [];
+      below = true;
       toLoop = [];
       fewer = false;
+      cut = false;
       pipeStart = folders;
     }
     for (const name of step.includes("=") ? namesSet(step) : []) own.add(name);
@@ -998,6 +1023,8 @@ function* writtenReasons(call, command, textOnly, filled) {
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.set(step, true);
     if (loop) {
       loop.body ||= /^\s*do\b/.test(step);
+      // `case "$f" in ./dist) rm -rf "$f"` in one step: the name is tested before the program that is judged.
+      if (/^\s*(?:do\s+)?case\s/.test(step)) loop.cut = true;
       // Also `done)`, which closes a group.
       if (/^\s*done\b/.test(step)) loop = loop.depth-- > 0 ? loop : null;
       else if (/^(?:for|while|until|select)$/.test(/^\s*(?:(?:do|then|else)\s+)?(\w+)/.exec(step)?.[1] ?? "")) loop.depth++;
@@ -1031,6 +1058,7 @@ function* writtenReasons(call, command, textOnly, filled) {
             if (w.folders.some((f) => !w.all.includes(f))) w.all = [...new Set([...w.all, ...w.folders])].slice(-FOLDERS_MAX);
           }
           const next = movedFrom(folders, to);
+          away ||= !next.length;
           // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
           const beside = ends[i] === "|" || ends[i - 1] === "|" || !last;
           // From a folder that isn't known, a name leads to another one that isn't known.
@@ -1068,28 +1096,41 @@ function* writtenReasons(call, command, textOnly, filled) {
         if (loop) {
           // A test of the name says which files are meant.
           const about = loop.about();
-          if ((!loop.body && FILTERS_RE.test(program) && !onlyByAge(step)) || /^(?:grep|egrep|rg|case)$/.test(program) || (/^(?:test|\[{1,2})$/.test(program) && words.some((w) => about.test(w)) && words.some((w) => /^(?:!?={1,2}|=~)$/.test(w)))) loop.fewer = true;
+          if ((!loop.body && FILTERS_RE.test(program) && !onlyByAge(step)) || /^(?:grep|egrep|rg|case)$/.test(program) || (/^(?:test|\[{1,2})$/.test(program) && words.some((w) => about.test(w)) && words.some((w) => /^(?:!?={1,2}|=~)$/.test(w)))) loop.fewer = loop.cut = true;
           if (takesHanded(words, loop.handed)) {
             // The names were listed where the loop began, not where this step runs.
             const now = [folders, lost, ways];
             [folders, lost, ways] = loop.at;
-            const kinds = loop.listed.map(([word, how]) => reached(word, loop.fewer ? "write" : how, true));
+            // What a `find` lists is judged once more where the loop takes folders with all they hold.
+            const whole = /^(?:mv|rm)$/.test(program) && (program === "mv" || words.some((w) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(w)));
+            const folded = whole && !loop.cut ? [...new Set(loop.listed.map(([, , find]) => find).filter(Boolean))].flatMap((find) => findHands(find, ["rm", "-r"])) : [];
+            const kinds = [...loop.listed.map(([word, how]) => [word, loop.fewer ? "write" : how]), ...folded].map(([word, how]) => reached(word, how, true));
             [folders, lost, ways] = now;
             for (const kind of kinds) if (kind) yield hit(kind, shown(step));
           }
         } else if (loops && /^(?:for|read)$/.test(program)) {
-          loop = loopOver(words, toLoop, fewer, text);
+          loop = loopOver(words, toLoop, fewer, text, statePaths);
+          if (loop) loop.cut ||= cut;
           if (loop) loop.at = [folders, lost, ways.map((w) => ({ ...w }))];
         }
         if ((FILTERS_RE.test(program) && !onlyByAge(step)) || words.some((w) => NAMES_SOME_RE.test(w))) fewer = true;
-        if (FILTERS_RE.test(program) && !onlyByAge(step)) finds = [];
+        const leaves = finds.length ? grepLeaves(words, statePaths) : "";
+        const left = leaves === "drops" && !(below && staysSo(steps, ends, i)) ? "" : leaves;
+        if (finds.length && !/^(?:grep|egrep|rg|find|sort|uniq)$/.test(program)) below = false;
+        if (FILTERS_RE.test(program) && !onlyByAge(step) && left !== "keeps") {
+          finds = [];
+          cut = true;
+        }
         if (LISTS_RE.test(program)) {
-          piped.push(...listedWords(program, words));
-          if (program === "find") finds.push(words);
+          piped.push(...listedWords(program, withFolder(program, words, call.tool === "PowerShell")));
+          if (program === "find") {
+            finds.push(words);
+            below &&= !lost && !away && folders.length > 0 && folders.every((f) => look(f) === path.dirname(live)) && listsInside(words);
+          }
           if (loops) toLoop.push(...loopWords(program, words));
         }
-        // A name that `find` turns round is one that stays, when its tests together leave the state folder out.
-        const named = removesList && words.some((w) => STATE_END_RE.test(w));
+        // A name that `find` turns round is one that stays, when its tests together leave the state folder out. So is one that `grep -v` drops.
+        const named = removesList && left !== "drops" && words.some((w) => STATE_END_RE.test(w));
         const spares = named && program === "find" && !findHands(words, ["rm", "-r"]).some(([word, how]) => reached(word, how, true));
         const listed = named && words.find((w, at) => STATE_END_RE.test(w) && !(spares && /^-i?name$/.test(words[at - 1]) && /^(?:\\?!|-not)$/.test(words[at - 2])));
         if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
