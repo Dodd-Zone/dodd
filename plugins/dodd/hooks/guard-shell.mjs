@@ -782,7 +782,8 @@ export function listsInside(words) {
   const first = words.findIndex((w, at) => at > 0 && /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
   const tests = first < 0 ? [] : words.slice(first);
   const from = words.slice(1, first < 0 ? undefined : first).filter((w) => !/^-/.test(w));
-  if (from.some((w) => !/^\.\/?$/.test(w)) || tests.some((w) => /^-(?:exec|execdir|ok|okdir|f?ls|f?printf|fprint0?|files0-from)$/.test(w))) return false;
+  // With `-L` a link can show the same files under another name.
+  if (words.some((w) => /^-(?:L|follow)$/.test(w)) || from.some((w) => !/^\.\/?$/.test(w)) || tests.some((w) => /^-(?:exec|execdir|ok|okdir|f?ls|f?printf|fprint0?|files0-from)$/.test(w))) return false;
   const simple = !tests.some((w) => /^(?:-o|-or|,|-not|\\?[(!])$/.test(w));
   return tests.some((w, at) => (w === "-mindepth" && Number(tests[at + 1]) >= 1) || (simple && w === "-type" && tests[at + 1] === "f"));
 }

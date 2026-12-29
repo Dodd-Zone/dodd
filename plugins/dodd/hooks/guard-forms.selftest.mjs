@@ -306,6 +306,9 @@ try {
     "find . -maxdepth 1 | grep -v .dodd | xargs realpath | xargs rm -rf",
     "find . -mindepth 1 -maxdepth 1 -printf '%P\\n' | grep -v ./.dodd | xargs rm -rf",
     "cd .dodd; find . -type f | grep -v .dodd | xargs rm",
+    "cd \"$X\"; find . -mindepth 1 -maxdepth 1 | grep -v .dodd | xargs rm -rf",
+    "find . -type f | grep -v .dodd | xargs realpath | xargs dirname | xargs rm -rf",
+    "find -L . -type f | grep -v .dodd | xargs rm",
   ]);
   rows("a loop that deletes the folders of a find", "deny", [
     "find . -mindepth 1 -maxdepth 1 ! -name content | while read -r f; do rm -rf \"$f\"; done",

@@ -854,6 +854,11 @@ function withFolder(program, words, powershell) {
   if (words.some((w) => /^-(?:names$|(?:path|literalpath|lp|pspath):.)/i.test(w))) return words;
   return words.some((w, at) => at > 0 && !/^-/.test(w) && !/^-(?:dep\w*|at\w*)$/i.test(words[at - 1])) ? words : [...words, "."];
 }
+/** Do the steps behind this one hand on the paths as they are, up to the one that deletes or moves them? `dirname` makes another folder of each. */
+function staysSo(steps, ends, at) {
+  for (let i = at + 1; ends[i - 1] === "|"; i++) if (!/^\s*(?:grep|egrep|rg|sort|uniq|head|tail)\s/.test(`${steps[i]} `) && !LIST_REMOVES_RE.test(steps[i])) return false;
+  return true;
+}
 /** Programs that delete or move what a list names. */
 const LIST_REMOVES_RE = /\bxargs\b[^|;\n]*\b(?:rm|rmdir|mv|unlink|shred)\b/;
 
@@ -977,6 +982,8 @@ function* writtenReasons(call, command, textOnly, filled) {
   let finds = [];
   /** Do they list only what lies in the workspace, by paths that begin with `./`? Else a folder that holds .dodd can be in the list. */
   let below = true;
+  /** Did a `cd` go somewhere that can't be read? Behind `;` the folders before it are looked at, but the `find` can run elsewhere. */
+  let away = false;
   /** The same for a loop. */
   let toLoop = [];
   let fewer = false;
@@ -1051,6 +1058,7 @@ function* writtenReasons(call, command, textOnly, filled) {
             if (w.folders.some((f) => !w.all.includes(f))) w.all = [...new Set([...w.all, ...w.folders])].slice(-FOLDERS_MAX);
           }
           const next = movedFrom(folders, to);
+          away ||= !next.length;
           // Beside a pipe or before `&` a shell of its own changes its folder, and what follows stays where it was: both count.
           const beside = ends[i] === "|" || ends[i - 1] === "|" || !last;
           // From a folder that isn't known, a name leads to another one that isn't known.
@@ -1107,7 +1115,7 @@ function* writtenReasons(call, command, textOnly, filled) {
         }
         if ((FILTERS_RE.test(program) && !onlyByAge(step)) || words.some((w) => NAMES_SOME_RE.test(w))) fewer = true;
         const leaves = finds.length ? grepLeaves(words, statePaths) : "";
-        const left = leaves === "drops" && !below ? "" : leaves;
+        const left = leaves === "drops" && !(below && staysSo(steps, ends, i)) ? "" : leaves;
         if (finds.length && !/^(?:grep|egrep|rg|find|sort|uniq)$/.test(program)) below = false;
         if (FILTERS_RE.test(program) && !onlyByAge(step) && left !== "keeps") {
           finds = [];
@@ -1117,7 +1125,7 @@ function* writtenReasons(call, command, textOnly, filled) {
           piped.push(...listedWords(program, withFolder(program, words, call.tool === "PowerShell")));
           if (program === "find") {
             finds.push(words);
-            below &&= !lost && folders.length > 0 && folders.every((f) => look(f) === path.dirname(live)) && listsInside(words);
+            below &&= !lost && !away && folders.length > 0 && folders.every((f) => look(f) === path.dirname(live)) && listsInside(words);
           }
           if (loops) toLoop.push(...loopWords(program, words));
         }
