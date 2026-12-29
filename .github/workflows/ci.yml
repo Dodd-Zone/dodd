@@ -15,8 +15,8 @@ name: ci
 # - the five self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`,
 #   `checks-dashboard-2`, `checks-dashboard-scripts`) and the six browser jobs
 #   `dashboard-e2e-1` to `-6` run in parallel on ubuntu-latest;
-# - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
-#   so they never wait for a self-test job;
+# - the short job `changes` (shown as `leak-scan`) runs on ubuntu-latest too: it scans for
+#   leaks and says which self-tests the change needs;
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
 #   and then only for the release PR (stage -> main), pushes to main and manual runs;
 #   a manual run with the `macos` input runs it whatever the variable;
@@ -55,48 +55,6 @@ permissions:
   contents: read
 
 jobs:
-  leak-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 26
-      # The org denylist is a repository secret, never a committed file. It is
-      # passed through env (not interpolated into the script) and the scan prints
-      # denylisted matches masked. On pushes (main, stage) and manual runs a missing secret fails the
-      # gate; pull requests from forks get no secrets and run the generic rules.
-      - name: Leak scan
-        env:
-          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            node ops/scripts/leak-scan.mjs --require-denylist
-          else
-            node ops/scripts/leak-scan.mjs
-          fi
-
-  # A change to shipped code needs a changelog fragment (docs/shipping.md).
-  # Pull requests into stage only: the release PR (stage -> main) has dated the
-  # section, and release-pr.yml gates it instead. The step's run: is not a
-  # "- run:" line, so release.mjs (which replays those) skips it.
-  changelog:
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 26
-      - name: Changelog entry
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
-        run: node ops/scripts/changelog-check.mjs --base "$BASE"
-
   # Which self-test groups the run needs (ops/scripts/ci-select.mjs): from a PR's
   # changed paths, every group for pushes and manual runs. Only docs/, changelog/,
   # CHANGELOG.md and README.md count as docs (a .md elsewhere can be read by a
@@ -104,7 +62,11 @@ jobs:
   # train head whose full run passed) selects none: the train ran the suite
   # (docs/shipping.md, "Merge train"). The event and SHAs go through env, never
   # into the script; actions: read lets it read the train's run.
+  # The leak scan runs in the same job, so a run starts one short job, not two. The job shows as `leak-scan`: the
+  # council looks for a check with that name (council-small.mjs). Its id stays `changes`, which every gate below names.
+  # A leak stops the tests: the run is red anyway, and the next commit starts them. The changelog check is in pr-text.yml.
   changes:
+    name: leak-scan
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -141,6 +103,22 @@ jobs:
             node "$RUNNER_TEMP/ci-base/ops/scripts/ci-select.mjs"
           else
             printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+      # The org denylist is a repository secret, never a committed file. It is
+      # passed through env (not interpolated into the script) and the scan prints
+      # denylisted matches masked. On pushes (main, stage) and manual runs a missing secret fails the
+      # gate; pull requests from forks get no secrets and run the generic rules.
+      # Also when the step above failed: one run shows both faults.
+      - name: Leak scan
+        if: ${{ !cancelled() }}
+        env:
+          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            node ops/scripts/leak-scan.mjs --require-denylist
+          else
+            node ops/scripts/leak-scan.mjs
           fi
 
   # The self-tests are split into five jobs that run at the same time on separate
@@ -506,15 +484,14 @@ jobs:
           test "$PARTS" = "success success success success success success"
 
   # The required check: one name for the whole workflow. Red when a job failed or was cancelled
-  # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
-  # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
+  # (a skipped job counts as passed: a group the change did not select, macOS), when the jobs API shows any job that is not success or skipped, and when a leg
   # of the `checks` matrix, or a dashboard job the selected groups call for, is missing or not
   # success: GitHub can report a matrix as success when a leg was cancelled before a runner was
   # assigned, so the needs result is not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
   # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
-    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, checks-dashboard-2, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos]
+    needs: [changes, checks, checks-scripts, checks-dashboard, checks-dashboard-2, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read

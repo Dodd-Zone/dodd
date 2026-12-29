@@ -31,7 +31,7 @@
 // --pr-text <file>  with --changed: leak-scan this file (the PR title and body), as pr-text.yml does
 //
 // With --changed the changelog check (`changelog-check.mjs --base <ref>`, committed changes only,
-// as in the PR job; `SKIP=true` passes it like the skip-changelog label) and the PR text scan run
+// as in pr-text.yml; `SKIP=true` passes it like the skip-changelog label) and the PR text scan run
 // after the steps, also when no group is selected. Without --pr-text the PR text scan is reported
 // as not run. Not included: `pnpm install` (the checkout must be installed). Exit 0 when every command passed, 1 on a failure,
 // 2 on a usage error.
@@ -200,7 +200,7 @@ if (!flag('--no-leak-scan') && !scanLeaks && (!failed.length || flag('--keep-goi
   if (r.status !== 0) failed.push({ n: 'leak', c: 'leak scan --require-denylist', status: r.status });
 } else if (!flag('--no-leak-scan')) leak = 'not run (stopped at the first failure)';
 
-// The always-run set of the path map, beside the leak scan: the changelog job and pr-text.yml.
+// The always-run set of the path map, beside the leak scan: the two checks of pr-text.yml.
 let changelog = 'not run';
 let prTextScan = 'not run';
 if (changed && (!failed.length || flag('--keep-going'))) {

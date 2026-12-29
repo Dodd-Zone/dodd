@@ -140,6 +140,20 @@ r = run('council-status.mjs', status([]));
 check('an app bot name that resolves to a non-bot account is refused', r.status === 1 && get().posts.length === 0 && /not a bot account/.test(r.stderr), r);
 put({ prs: { 7: { state: 'open', head: H('a') } } });
 
+// --- the check pr-text: no ruleset asks for it, so a PASS needs it by name, not only no red one
+for (const [name, prText, ok, why] of [
+  ['never ran', [], false, /pr-text never ran/],
+  ['ran only as a check of another app', [{ name: 'pr-text', app: { id: 4242 } }], false, /pr-text never ran/],
+  ['was skipped', [{ name: 'pr-text', conclusion: 'skipped' }], false, /pr-text is skipped/],
+  ['is red', [{ name: 'pr-text', conclusion: 'failure' }], false, /"pr-text" concluded "failure"/],
+  ['is still running', [{ name: 'pr-text', status: 'in_progress', conclusion: null }], false, /"pr-text" is "in_progress"/],
+  ['was cancelled by a newer run that is green', [{ name: 'pr-text', conclusion: 'cancelled' }, { name: 'pr-text' }], true],
+]) {
+  put({ prs: { 7: { state: 'open', head: H('a') } }, canned: world({ prText }).canned });
+  r = run('council-status.mjs', status([]));
+  check(`PASS when pr-text ${name}: ${ok ? 'posted' : 'refused, nothing posted'}`, ok ? r.status === 0 && get().posts.length === 1 : r.status === 1 && get().posts.length === 0 && why.test(r.stderr), r);
+}
+
 // --- a PASS only for a PR that targets the integration branch (a stacked PR gets it after retargeting)
 put({ prs: { 7: { state: 'open', head: H('a'), base: 'feat/lower-layer' } } });
 r = run('council-status.mjs', status([]));

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The `ci-summary` job of ci.yml: the one check the stage ruleset requires. It fails when
 //   - a job it needs failed or was cancelled (a skipped job counts as passed), or
+//   - the first job (`changes`: the leak scan and the choice of the tests) was skipped, or gave no choice, or
 //   - the jobs API (filter=latest: the latest attempt of each job) shows any job of this run that is not success or skipped, or
 //   - a leg of the `checks` matrix that this run must have (Node 26 on a pull request; 24 and 26
 //     on every other event; only when the change selected code) is missing or not success, or
 //   - a job the selected groups call for (the jobs of the dashboard's checks, the parts of the browser suite and
 //     `dashboard-e2e`) is missing, skipped or not success (only when the workflow passes GROUPS).
-// The last three exist because GitHub can aggregate a matrix to success when a leg was cancelled
+// The first job is never skipped, and a choice that is missing would leave every test out. The last three exist because GitHub can aggregate a matrix to success when a leg was cancelled
 // before a runner was assigned (seen on a public run): the needs result alone cannot be trusted.
 //
 //   NEEDS='<toJSON(needs)>' EVENT=<event_name> CODE=<changes.code> GROUPS=<changes.groups> REPO=<owner/name> RUN_ID=<id>
@@ -70,6 +71,10 @@ export function judgeRun({ needs, event, code, groups, jobs }) {
   for (const [name, v] of Object.entries(needs ?? {})) {
     if (v?.result === 'failure' || v?.result === 'cancelled') problems.push(`${name} ${v.result}`);
   }
+  const first = needs?.changes?.result;
+  if (first === 'skipped') problems.push('changes skipped: no leak scan and no choice of the tests');
+  if (first === 'success' && !['true', 'false'].includes(String(code))) problems.push('changes did not say whether the change needs tests');
+  if (first === 'success' && String(code) === 'true' && groups !== undefined && !String(groups).trim()) problems.push('changes named no test groups');
   for (const j of jobs) {
     if (j.name === 'ci-summary') continue;
     if (j.conclusion !== 'success' && j.conclusion !== 'skipped') problems.push(`job "${j.name}" is ${j.conclusion || j.status || 'unknown'}`);
