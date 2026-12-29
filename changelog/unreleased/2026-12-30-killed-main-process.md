@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "When Dodd's main process is killed, the dashboard no longer goes on by itself and holds the port: it ends within a few seconds, and `dodd start` works again."
+summary: "On macOS and Linux, when Dodd's main process is killed, the dashboard no longer goes on by itself and holds the port: it ends within a few seconds, and `dodd start` works again."
 ---
 
 ## What changed

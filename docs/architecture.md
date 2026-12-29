@@ -41,8 +41,8 @@ flowchart LR
   shared tool server; agents can then start their own over stdio.
 - `dodd stop` stops only a process that it can prove was started for this workspace and port. Otherwise it refuses with exit code 2, and you stop that
   process yourself.
-- When Dodd's main process is killed, the roles end by themselves within a few seconds, the dashboard too. On macOS and Linux `dodd stop` also ends a
-  dashboard that stays, once it has proved that it is the one that this process started.
+- When Dodd's main process is killed, the roles end by themselves within a few seconds, the dashboard too. On macOS and Linux, after a normal start, `dodd stop`
+  also ends a dashboard that stays, once it has proved that it is the one that this process started.
 - Another port (`dodd start --port <n>`) lets two workspaces run at once.
 - To try the roles without touching your workspace, use `node ops/scripts/service-supervisor.mjs fixture --dir <empty folder>`.
 
