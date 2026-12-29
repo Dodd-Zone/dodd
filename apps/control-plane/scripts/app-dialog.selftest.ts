@@ -131,10 +131,10 @@ test("a question that comes up while somebody types opens on the dialog, and so 
   from("field");
   const first = await ask(() => askConfirm("", { title: "First?", confirmLabel: "One" }));
   const second = await ask(() => askConfirm("", { title: "Second?", confirmLabel: "Two" }));
-  assert.equal(document.activeElement, dialog(), "no key meant for the field answers it");
+  assert.ok(document.activeElement === dialog(), "no key meant for the field answers it");
   await act(ways.Escape!);
   assert.deepEqual([first.said, title()], [false, "Second?"]);
-  assert.equal(document.activeElement, dialog());
+  assert.ok(document.activeElement === dialog(), "the focus stays on the dialog");
   await act(ways.Escape!);
   assert.deepEqual([second.said, focus()], [false, "field"]);
 });
