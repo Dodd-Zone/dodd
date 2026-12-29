@@ -34,7 +34,7 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 
 ## Quick start
 
-You need **[Node.js](https://nodejs.org) 24 to 26**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
+You need **[Node.js](https://nodejs.org) 24 to 26**. Install **[Git](https://git-scm.com)** 2.25 or newer too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
 and macOS, and is tested on all three. Does something not work on your computer? [Tell us](https://github.com/Dodd-Zone/dodd/issues/new?template=bug_report.yml).
 
 ```bash
@@ -43,8 +43,8 @@ npx @dodd-zone/dodd@latest setup
 
 In Windows PowerShell, type `npx.cmd` in place of `npx` when it says "running scripts is disabled".
 
-Setup asks before each step. It downloads and checks the release, creates your workspace in `~/dodd/dodd` (on Windows `C:\Users\<you>\dodd\dodd`), offers packs, offers to connect the agents it finds, and
-opens the dashboard at <http://localhost:38472>. Run it again at any time: it adds what is missing and never overwrites your files.
+Setup downloads and checks the release, creates your workspace in `~/dodd/dodd` (on Windows `C:\Users\<you>\dodd\dodd`), and offers packs and a connection to the agents you have started before. It asks before each of these.
+At the end it starts the dashboard at <http://localhost:38472> without asking. Run it again at any time: it adds what is missing and never overwrites your files.
 
 **Then:**
 
@@ -59,7 +59,7 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 - **The short command `dodd`** is used from here on. Run `npm install -g @dodd-zone/dodd` once to get it, or type `npx @dodd-zone/dodd@latest` in its place.
 - **Work from any folder:** you don't have to start your agent in the workspace. Run `dodd sync claude-code --attach`, `dodd sync codex --attach` or `dodd sync antigravity` once, keep Dodd running, and
   use your agent in your own projects as usual. What works in which agent: [docs/attach.md](docs/attach.md).
-- You said no to connecting an agent, or installed one later? Run setup again.
+- You said no to connecting an agent, or installed one later? Start that agent once, then run setup again.
 - **On your phone:** Dodd has no sign-in and answers only on this computer. To open it on a phone, set up a private way to this computer yourself, one that asks for a sign-in.
   Never open its port to the internet. Which names Dodd accepts: [Safety rails](docs/architecture.md#safety-rails). The icon for the home screen: [docs/dashboard/phone.md](docs/dashboard/phone.md).
 - Jobs that would cost tokens are off until you switch them on.

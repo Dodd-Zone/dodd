@@ -12,7 +12,7 @@ agent.
 | Knowledge update | An agent leaves a change of a document to you ([project-context.md](../project-context.md)) | Apply, decline |
 | Activation | A skill, a check or an app changed ([activation.md](../activation.md)) | Approve; the approved version runs meanwhile |
 | Idea | A change to Dodd that a session proposed | Issue, task, lesson, merge, reject, done |
-| Inbound request | An item from outside that asks you | Archive |
+| Inbound request | An item from outside that asks you | Open it at its source, archive |
 | Feedback report | An agent reports a fault of Dodd | Keep, reject |
 
 ## Waiting
@@ -30,7 +30,7 @@ Open an item to see its text, the files that would change and where it came from
 - A damaged store is named above the list and never written over.
 - What you type stays in this browser until the item is decided. If no answer came, press **Check again**; nothing is sent twice.
 - A warning that a lesson would go to every session, or that a guard would stop calls, asks for one more tick.
-- **Paused:** this computer has no approved set of lessons or activation yet. The notice has the button.
+- **Paused:** there are lessons, skills, checks or apps, but no approved set on this computer yet, or the record of it is damaged. The notice has the button; with nothing to approve and no record there is no notice.
 
 ### A round of questions
 

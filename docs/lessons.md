@@ -188,7 +188,7 @@ facts. It never writes a lesson. In [Review](dashboard/review.md) you:
 
 | Action | Effect |
 | --- | --- |
-| **Accept** | Writes the lesson, with your edits, and approves it |
+| **Accept** | Writes the lesson, with your edits, and approves it. Before the first [**Approve current set**](#approving-lesson-changes) on a computer it only writes it |
 | **Merge into** | Adds it as a source to an existing lesson |
 | **Reject** | It is not offered again |
 | **Accept** or **Merge** on a held back one | Admits it over the weekly limit, then does that. It has no **Reject** |
@@ -227,7 +227,7 @@ approval is per computer, in `.dodd/lessons/activations.json`.
 
 - **There is no command to approve.** `lessons.mjs approve` only opens Review.
 - **First time on a computer,** or when the record is lost or damaged: no lesson is shown, guards included, until you press **Approve current set**. In a Git
-  workspace that approves the committed versions.
+  workspace with a commit that approves the committed versions, and a lesson that isn't committed then needs its own **Approve** in Review. Without a commit it approves the files as they are.
 - A lesson file over 64 KB cannot be approved.
 
 ## Escalation

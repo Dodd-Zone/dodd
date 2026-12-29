@@ -20,7 +20,7 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 You need Node 24 to 26, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
 after 0.2.1. If setup says that there is no Dodd release or no file for `darwin-x64`, install [from source](#from-source).
-Install Git too: packs, their updates and project folders need it.
+Install Git 2.25 or newer too: packs, their updates and project folders need it.
 
 ```bash
 npx @dodd-zone/dodd@latest setup
@@ -63,7 +63,7 @@ Use Node 24 to 26: for these Dodd knows the SQLite file. With another Node, or o
 | Tool | Needed for |
 | --- | --- |
 | Node.js 24 to 26 | Everything. With a newer one you build the SQLite file yourself. |
-| Git | Packs and their updates, project folders, and a source install. |
+| Git 2.25 or newer | Packs and their updates, project folders, and a source install. `dodd packs trust` needs 2.29, and on Windows [commits of the workspace](maintenance.md#committing-workspace-content) by Dodd need 2.36. |
 | pnpm 10.33.2 | A source install, and to install or update a pack that names npm packages under `dependencies`, such as the Worktrees pack. |
 | `lsof`, on macOS | `dodd start`, `stop`, `open` and `update`: it finds the running dashboard. |
 | Claude Code, Codex or Antigravity | The agents. Claude jobs run `claude -p`. |
@@ -116,7 +116,7 @@ dependencies on: `esbuild` needs them. The scripts check the pnpm version agains
 The npm tool runs this for you. From a clone:
 
 ```bash
-node ops/scripts/dodd.mjs setup              # asks before each step
+node ops/scripts/dodd.mjs setup              # asks you as it goes
 node ops/scripts/dodd.mjs setup --yes        # default answers
 ```
 
@@ -125,9 +125,9 @@ node ops/scripts/dodd.mjs setup --yes        # default answers
 | Picks the org folder: the one named, else the folder that holds a core named `dodd-core`, else `~/dodd`. With `--yes`, a folder that isn't a Dodd org is used only when you name it. | `--org <folder>`, `--core <folder>` |
 | Creates the workspace from `templates/workspace/`, with your name and the paths filled in. A new Git repository starts on `main`. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
 | Notes the org in `~/.dodd/installs.json`. | |
-| Offers the catalog packs. One that doesn't run on your system is not installed, and setup says so. When a pack named with `--packs` is missing at the end, the exit code is 1. | `--packs github,widget` or `none` |
+| Offers the catalog packs; from a clone it only lists them ([§4](#4-optional-a-pack)). One that doesn't run on your system is not installed, and setup says so. When a pack named with `--packs` is missing at the end, the exit code is 1. | `--packs github,widget` or `none` |
 | Offers to connect each agent program it finds, and shows the change first. With `--yes` it connects only what `--sync` names. | `--sync claude-code,codex`, `all`, `none` |
-| Opens the dashboard at <http://localhost:38472>. | `--no-start` |
+| Starts the dashboard, without a question, and opens <http://localhost:38472>. | `--no-start` |
 
 A program without its settings folder isn't found: start it once, then connect it with `dodd sync` ([§6](#6-register-the-mcp-server)),
 or run setup again. When setup finds none, it says so. Running setup again is
@@ -197,7 +197,7 @@ dashboard of this workspace runs any more, on this computer or in another contai
 
 **After a crash** the launcher restarts a part that ended, up to five times. A background start also restarts the whole
 launcher after 2, 15 and 30 seconds, then stays off and says why in the log. Ten minutes without a fault start the
-count again. Nothing restarts a foreground start. Stop a background start with `dodd stop`: ending its processes by hand
+count again. After any other start, also by `dodd setup` or `dodd open`, nothing restarts the launcher. Stop a background start with `dodd stop`: ending its processes by hand
 counts as a crash, and it comes back.
 
 **Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked. On macOS and Linux, a dashboard that `dodd setup`
