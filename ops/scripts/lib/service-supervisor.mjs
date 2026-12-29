@@ -707,11 +707,12 @@ export function createSupervisor(options) {
    */
   function stillBeats() {
     try {
-      const last = readJson(lockFile)?.heartbeatAt;
+      // readLock tries again when a file that is just being replaced can't be read (Windows): that isn't a lock given back.
+      const last = readLock(lockFile)?.heartbeatAt;
       const until = Date.now() + SILENT_MS - Math.abs(timeBeside(lockFile) - fs.statSync(lockFile).mtimeMs);
       while (Date.now() < until) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-        const now = readJson(lockFile);
+        const now = readLock(lockFile);
         if (now?.heartbeatAt !== last) return !!now; // no lock any more: it was given back
       }
       return false;

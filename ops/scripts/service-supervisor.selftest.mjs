@@ -79,6 +79,8 @@ async function ports(n) {
   return pickPorts(n);
 }
 const dead = (pid) => eventually(() => !isPidAlive(pid), 6000);
+/** For a second process: updateLock tries a rename again that Windows refuses while the file is read. */
+const LOCKS = new URL("../../packages/core-lib/src/locks.mjs", import.meta.url).href;
 const hb = (ws) => readJson(path.join(runDirOf(ws), "scheduler.heartbeat.json"));
 function post(port, body) {
   return fetch(`http://127.0.0.1:${port}/mcp`, {
@@ -354,9 +356,18 @@ try {
       check("... and from elsewhere when its heartbeat was silent for five seconds", r.taken && r.ms >= 4000 && r.ms < 12000, `${r.ms} ms, ${r.refused?.message}`);
       r = await take({ ...liveOwner, pid: gone, birth: "x", at: away }, 6);
       check("... which it doesn't wait for when they are over already", r.taken && r.ms < 3000, `${r.ms} ms, ${r.refused?.message}`);
+      // Windows can't read a file for a moment while it is replaced: no reason to take the lock early.
+      const read = fs.readFileSync;
+      let reads = 0;
+      fs.readFileSync = (file, ...rest) => {
+        if (file === left && ++reads === 3) throw Object.assign(new Error("busy"), { code: "EPERM" });
+        return read(file, ...rest);
+      };
+      try { r = await take({ ...liveOwner, pid: gone, birth: "x", at: away }, 0); } finally { fs.readFileSync = read; }
+      check("a lock that can't be read for a moment isn't taken for one that was given back", reads > 3 && r.taken && r.ms >= 4000, `${reads} reads, ${r.ms} ms`);
       // The same records, but somebody still writes the heartbeat: that supervisor lives, whatever its number says here.
       for (const [whose, holder] of [["the same name", { pid: process.pid, birth: "another start", at: restarted }], ["another name", { pid: gone, birth: "x", at: away }], ["an older Dodd", { pid: gone, birth: undefined, at: undefined }]]) {
-        const beat = spawn(process.execPath, ["-e", "const fs = require('node:fs'), [f, t] = process.argv.slice(1); const w = () => { fs.writeFileSync(f + '.b', JSON.stringify({ ...JSON.parse(t), heartbeatAt: new Date().toISOString() })); fs.renameSync(f + '.b', f); }; console.log('on'); setInterval(w, 500);", left, JSON.stringify({ ...liveOwner, ...holder })], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+        const beat = spawn(process.execPath, ["-e", "const [u, f, t] = process.argv.slice(1); import(u).then(({ updateLock }) => { console.log('on'); setInterval(() => updateLock(f, { ...JSON.parse(t), heartbeatAt: new Date().toISOString() }), 500); });", LOCKS, left, JSON.stringify({ ...liveOwner, ...holder })], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
         await new Promise((resolve) => beat.stdout.once("data", resolve));
         r = await take({ ...liveOwner, ...holder }, 0);
         check(`a supervisor whose heartbeat goes on keeps its lock (a container with ${whose})`, kept(r), r.refused?.message ?? "taken over");
@@ -370,7 +381,7 @@ try {
       const at = place()?.replace(os.hostname(), "another-host"), ended = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
       const winner = { ...liveOwner, instanceId: "the-winner", startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() };
       writeJsonAtomic(lock, { ...liveOwner, pid: ended, birth: "x", at, startedAt: "2026-01-01T00:00:00.000Z" });
-      const other = spawn(process.execPath, ["-e", "const fs = require('node:fs'), [f, t] = process.argv.slice(1); setTimeout(() => { fs.writeFileSync(f + '.b', t); fs.renameSync(f + '.b', f); }, 1000);", lock, JSON.stringify(winner)], { stdio: "ignore", windowsHide: true });
+      const other = spawn(process.execPath, ["-e", "const [u, f, t] = process.argv.slice(1); import(u).then(({ updateLock }) => setTimeout(() => updateLock(f, JSON.parse(t)), 1000));", LOCKS, lock, JSON.stringify(winner)], { stdio: "ignore", windowsHide: true });
       const closed = new Promise((resolve) => other.once("close", resolve));
       const refused = await createSupervisor({ workspace: both, roles: [] }).start().then(() => null, (e) => e);
       await closed;
