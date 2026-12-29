@@ -8,9 +8,10 @@ import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { calmZone } from "./lib/calm-zone";
 
 const workspace = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-one-state-")));
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: "UTC" });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: calmZone() });
 for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
