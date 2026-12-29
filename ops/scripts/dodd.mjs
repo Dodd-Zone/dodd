@@ -14,7 +14,7 @@ import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
-import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
+import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
 import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
@@ -273,14 +273,14 @@ export async function main(input) {
                 const status = stopOwned();
                 for (let i = 0; !background && !status && i < 50 && liveDashboardClaim(ws); i++) await sleep(200);
                 const left = background || status ? null : liveDashboardClaim(ws);
-                if (left) console.error(`The Dodd launcher (pid ${left.owner.pid}) is still starting its dashboard. Stop it with Ctrl+C in its window.`);
+                if (left) console.error(`The Dodd launcher (pid ${left.owner.pid}) is still starting its dashboard. Stop it with Ctrl+C in its window.${unseenOwnerHint(ws)}`);
                 else if (!background && !status) console.log(`Stopped the Dodd launcher for port ${port} (${ws}).`);
                 return left ? 2 : status;
               }
               if (background) return 1;
               const other = elsewhere();
               console.log(other === null ? `Nothing listens on port ${port}: no dashboard to stop.`
-                : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}`);
+                : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}${unseenOwnerHint(ws)}`);
               return 0;
             }
             // A port of this workspace's supervisor that is not its dashboard's (the MCP role's, say) stops that supervisor.

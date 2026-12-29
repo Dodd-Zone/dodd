@@ -191,7 +191,9 @@ starts without the MCP server, and the start, `dodd status` and `dodd logs` say 
 
 **Whose dashboard it is.** Each start notes its owner in `.dodd/run/dashboard-owner.json`. `stop`, `--restart` and `open` act only on
 this workspace's own dashboard and leave any other program on the port alone. If the owner can't be proven, they
-refuse: stop that dashboard in its own window, then start again.
+refuse: stop that dashboard in its own window, then start again. When `dodd start` or `dodd stop` can't tell if that dashboard
+still runs (after a container was started again, for example), the message names this file. It is safe to delete it when no
+dashboard of this workspace runs any more, on this computer or in another container or computer that shares the folder.
 
 **After a crash** the launcher restarts a part that ended, up to five times. A background start also restarts the whole
 launcher after 2, 15 and 30 seconds, then stays off and says why in the log. Ten minutes without a fault start the

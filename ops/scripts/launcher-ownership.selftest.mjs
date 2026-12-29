@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { alreadyRunning } from './lib/background.mjs';
-import { liveDashboardClaim, listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
+import { alreadyRunning, backgroundFile, newRecord } from './lib/background.mjs';
+import { liveDashboardClaim, listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
@@ -180,6 +180,33 @@ try {
         check(`a dead owner's number that went to a new program, which the first listing ${name}: no claim`, liveDashboardClaim(fx.ws, asked(first, later)) === null);
         const release = registerDashboardOwner(fx.ws, fx.port, asked(none, first, later));
         check(`...and a new start takes it over (${name})`, release.claimed === true, release.reason); release();
+      }
+      const SAFE = 'when no dashboard of this workspace runs any more, on this computer or in another container or computer that shares the folder.';
+      const names = (text, ws = fx.ws) => text.includes(`\nDodd can't tell if that dashboard still runs. It is safe to delete ${ownerFile(ws)} ${SAFE}`), silent = (text) => !/dashboard-owner|delete/.test(text);
+      claimOf(holder);
+      check('words: a launcher that is seen gets none', unseenOwnerHint(fx.ws, asked(same)) === '');
+      for (const [name, listing] of [['is in no listing', none], ['has no birth', unread], ['cannot be listed', fails]]) check(`words: a launcher that ${name}: the file, and when it is safe to delete it`, names(unseenOwnerHint(fx.ws, asked(listing))));
+      check('words: a dead launcher gets none, there is no refusal', unseenOwnerHint(fx.ws, asked(later)) === '');
+      {
+        // The real messages of dodd start and dodd stop. Seen: the program above. Not seen (Linux): a thread's number, as after a container was started again.
+        const thread = process.platform === 'linux' && fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== process.pid);
+        const seen = processSnapshot().get(pid), elsewhere = await freePort();
+        const said = async (ws, port) => { let text = ''; const tell = (line) => { text += `${line}\n`; }; const code = await alreadyRunning(ws, port, { graceMs: 0, say: tell, warn: tell }); return { code, text }; };
+        const doddStop = async (ws) => { const child = launch([path.join(CORE, 'ops/scripts/dodd.mjs'), 'stop', '--port', String(fx.port), '--ws', ws, '--core', CORE]); await until(() => child.closed, 60000); return { code: child.exitCode, text: child.output }; };
+        await Promise.all([['seen', seen, silent], ...(thread ? [['not seen', { ...seen, pid: thread }, names]] : [])].flatMap(([who, owner, right]) => [['the same port', fx.port, /already starting/, /still starting its dashboard/, 2], ['another port', elsewhere, /another port/, /runs on port/, 0]].map(async ([where, port, starts, stops, stopCode]) => {
+          const ws = path.join(fx.root, `words ${who} ${where}`);
+          write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+          fs.mkdirSync(path.join(ws, 'content'));
+          writeJsonAtomic(ownerFile(ws), { ...receipt, workspace: ws, port, owner });
+          const a = await said(ws, fx.port), b = await doddStop(ws);
+          check(`words: dodd start, launcher ${who}, ${where}`, a.code === 2 && starts.test(a.text) && right(a.text, ws), a.text);
+          check(`words: dodd stop, launcher ${who}, ${where}`, b.code === stopCode && stops.test(b.text) && right(b.text, ws), b.text);
+          check(`words: the claim is still there (${who}, ${where})`, readJson(ownerFile(ws))?.owner.pid === owner.pid);
+          if (who !== 'not seen') return;
+          write(backgroundFile(ws), JSON.stringify(newRecord({ ws, port, strategy: 'standard', runner: selfRow, nonce: 'n' })));
+          const c = await said(ws, fx.port);
+          check(`words: dodd start beside a background start that is seen names no file (${where})`, c.code === 2 && silent(c.text), c.text);
+        })));
       }
       if (process.platform === 'linux') {
         const read = fs.readFileSync, owner = processSnapshot().get(pid), stat = read(`/proc/${pid}/stat`, 'utf8');

@@ -20,7 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 import { listening } from './action-runtime.mjs';
-import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
+import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess, unseenOwnerHint } from './dashboard-ownership.mjs';
 import { logDirOf, startLogs, tailLines } from './start-log.mjs';
 
 export const backgroundFile = (ws) => path.join(ws, '.dodd', 'run', 'background.json');
@@ -190,7 +190,7 @@ export async function askDashboard(ws, port, { timeoutMs = 5000 } = {}) {
 }
 
 /**
- * This workspace's dashboard before a start: { state, port?, pid? }.
+ * This workspace's dashboard before a start: { state, port?, pid?, background? } (`background`: a background start's runner, seen alive, says so).
  *   running    it answers on `port` (`answers`), or its launcher provably owns a listener there that does not
  *   elsewhere  its launcher runs on another port
  *   starting   its launcher runs, but nothing answers yet
@@ -214,13 +214,14 @@ export async function dashboardState(ws, port) {
     try { proof = inspectDashboardOwner(ws, port); } catch { /* unproven: not ours */ }
     if (proof) return { state: 'running', port, pid: proof.root };
     const claim = claims();
-    if (claim && claim.port !== port) return { state: 'elsewhere', port: claim.port };
-    if (answer?.silent) return claim ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid } : { state: 'silent', port };
+    if (claim && claim.port !== port) return { state: 'elsewhere', port: claim.port, background: !!claim.runner };
+    if (answer?.silent) return claim ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid, background: !!claim.runner } : { state: 'silent', port };
     return { state: answer ? 'other' : 'foreign', port };
   }
   const claim = claims();
   if (!claim) return { state: 'free' };
-  return claim.port === port ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid } : { state: 'elsewhere', port: claim.port };
+  const background = !!claim.runner;
+  return claim.port === port ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid, background } : { state: 'elsewhere', port: claim.port, background };
 }
 
 /**
@@ -233,11 +234,12 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
   const end = Date.now() + graceMs;
   let found = await dashboardState(ws, port);
   while (found.state === 'starting' && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
+  const hint = () => (found.background ? '' : unseenOwnerHint(ws));
   switch (found.state) {
     case 'free': clearLeftovers(ws); return null;
     case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
-    case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}`); return 2;
-    case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}`); return 2;
+    case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}${hint()}`); return 2;
+    case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}${hint()}`); return 2;
     case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>`); return 2;
     case 'silent': warn(`Port ${port} is in use, but what has it did not answer in time. It can be a Dodd dashboard that is busy or still starting, or another program. Nothing was started. Wait a moment and try again, or pick another port: dodd start --port <n>`); return 2;
     default: warn(`Port ${port} is used by another program, not by Dodd. Nothing was started. Stop that program, or pick another port: dodd start --port <n>`); return 2;
