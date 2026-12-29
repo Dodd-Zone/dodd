@@ -738,6 +738,41 @@ export const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string
 const BY_AGE_RE = /\b(?:LastWriteTime|LastAccessTime|CreationTime|Length)(?:Utc)?\b/i;
 const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b|\$(?:_|PSItem)\s+-[ci]?(?:not)?(?:like|match|eq|in)\b/i;
 export const onlyByAge = (text) => BY_AGE_RE.test(text) && !BY_NAME_RE.test(text);
+/**
+ * What a `grep -v` does with a list: "keeps" when none of these paths is taken out of it, "drops" when all are, and nothing when it
+ * takes some, or can't be read. Only plain text is read, with `.` for any character and a bar between two.
+ */
+export function grepLeaves(words, paths) {
+  const program = programName(words[0]);
+  if (!/^(?:grep|egrep|rg)$/.test(program)) return "";
+  const flags = [];
+  const plain = [];
+  const patterns = [];
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (w === "--invert-match") flags.push("v");
+    else if (/^-[vnizZEFwae]+$/.test(w)) {
+      flags.push(...w.slice(1));
+      if (w.includes("e")) patterns.push(words[++i] ?? "");
+    } else if (/^-/.test(w)) return "";
+    else plain.push(w);
+  }
+  if (!patterns.length) patterns.push(plain.shift() ?? "");
+  if (!flags.includes("v") || flags.includes("F") || plain.length) return "";
+  // Without `-E`, only `\|` stands between two names; the other bar is a character, which none of these paths has.
+  const bars = program !== "grep" || flags.includes("E") ? /(?<!\\)\|/ : /\\\|/;
+  const parts = patterns.flatMap((p) => p.split(bars)).filter((p) => !p.includes("|"));
+  const small = (s) => (flags.includes("i") ? s.toLowerCase() : s);
+  const asked = [];
+  for (const part of parts) {
+    const inner = part.replace(/^\^|\$$/g, "");
+    if (!inner || inner.length > 200 || /[^\w./ \\-]|\\(?![./-])/.test(inner)) return "";
+    asked.push({ glob: `*${small(inner).replace(/\\?(.)/g, (m, c) => (m === "." ? "?" : c))}*`, whole: inner === part && !flags.includes("w") });
+  }
+  const taken = (path, sure) => asked.some(({ glob, whole }) => (whole || !sure) && findMatches(glob, small(path)));
+  if (!paths.some((path) => taken(path, false))) return "keeps";
+  return paths.every((path) => taken(path, true)) ? "drops" : "";
+}
 /** A filter whose block begins here, and steps that hand on a list whole: a filter by age or size, an order. */
 const PS_FILTER_RE = /(?:^|[\n;])([^\n;]*)\|\s*(?:where-object|where|\?)\s*(?:-filterscript\s*)?$/i;
 const PS_JOIN_RE = /\(\s*join-path\s+(?:-path\s+)?([^\s()]+)\s+(?:-childpath\s+)?([^\s()]+)\s*\)/gi;

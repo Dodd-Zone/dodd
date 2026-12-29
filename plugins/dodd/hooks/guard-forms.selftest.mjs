@@ -279,6 +279,38 @@ try {
     "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 ls",
     "cd /tmp/x && find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 rm -rf",
   ]);
+  rows("a list of find from which a grep takes other names", "deny", [
+    "find . -mindepth 1 -maxdepth 1 | grep -v content | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep -vE 'content|src' | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep -v -e content -e src | xargs -I{} mv {} /tmp/y",
+    "find . -type f | grep -v '\\.md$' | sort | xargs rm -f",
+    "find . -mindepth 1 -maxdepth 1 | grep -v 'content|.dodd' | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep -v '.dodd/' | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep .dodd | xargs rm -rf",
+  ]);
+  rows("... and one from which it takes the state folder, or nobody can say", "pass", [
+    "find . -mindepth 1 -maxdepth 1 | grep -vE 'content|\\.dodd' | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep -v content | grep -v .dodd | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 | grep -v 'content\\|.dodd' | xargs rm -rf",
+    "find . -type f | grep -v '/\\.' | xargs rm",
+    "find . -type f | grep '\\.orig$' | xargs rm",
+    "find . -type f | grep -vf keep.txt | xargs rm",
+    "find . -type f | grep -v \"$KEEP\" | xargs rm",
+    "find dist -mindepth 1 -maxdepth 1 | grep -v keep | xargs rm -rf",
+    "find . -type f | grep -v content | xargs wc -l",
+  ]);
+  rows("a loop that deletes the folders of a find", "deny", [
+    "find . -mindepth 1 -maxdepth 1 ! -name content | while read -r f; do rm -rf \"$f\"; done",
+    "find . -mindepth 1 -maxdepth 1 | grep -v content | while read -r f; do rm -rf \"$f\"; done",
+    "for f in $(find . -mindepth 1 -maxdepth 1 ! -name content); do rm -rf \"$f\"; done",
+  ], { agents: ["claude"] });
+  rows("... and one that leaves the state folder out", "pass", [
+    "find . -mindepth 1 -maxdepth 1 ! -name content ! -name .dodd | while read -r f; do rm -rf \"$f\"; done",
+    "find . -mindepth 1 -maxdepth 1 -name '*.tmp' | while read -r f; do rm -rf \"$f\"; done",
+    "find . -type d -name node_modules -prune | while read -r d; do rm -rf \"$d\"; done",
+    "find . -mindepth 1 -maxdepth 1 | while read -r f; do if [ \"$f\" = ./dist ]; then rm -rf \"$f\"; fi; done",
+    "cd /tmp/x && find . -mindepth 1 -maxdepth 1 ! -name content | while read -r f; do rm -rf \"$f\"; done",
+  ], { agents: ["claude"] });
   rows("a loop over files of another folder, or of files that a test names", "pass", [
     "cd /tmp/x && for f in $(find . -type f); do rm \"$f\"; done",
     "cd /tmp/x && find . -type f | while read f; do mv \"$f\" /tmp/y/; done",
@@ -296,6 +328,20 @@ try {
     "(find . -type f | while read f; do echo \"$f\"; done); for f in *.tmp; do rm -f \"$f\"; done",
   ]);
   rows("a loop in or above the state folder", "deny", ["cd .dodd && for f in $(find . -mtime +3); do rm \"$f\"; done", "cd .. && find ws -type f | while read f; do rm \"$f\"; done", "find . -type f | while read f; do s=$(stat -c %s \"$f\"); [ \"$s\" = 0 ] && rm \"$f\"; done"], { agents: ["claude"] });
+  rows("a list of PowerShell that names no folder", "deny", [
+    "Get-ChildItem -Force | Remove-Item -Recurse -Force",
+    "gci | ri -r -fo",
+    "Get-ChildItem -Directory | Remove-Item -Recurse",
+    "Get-ChildItem -Depth 1 -Recurse | Remove-Item -Recurse",
+  ], { tool: "PowerShell" });
+  rows("... and one that takes only some names", "pass", [
+    "Get-ChildItem -File | Remove-Item",
+    "Get-ChildItem -Recurse -Filter *.log | Remove-Item",
+    "Get-ChildItem -Force -Exclude .dodd | Remove-Item -Recurse -Force",
+    "Get-ChildItem | Where-Object Name -like 'tmp*' | Remove-Item -Recurse",
+    "Get-ChildItem dist | Remove-Item -Recurse",
+    "Get-ChildItem -Force | Select-Object Name",
+  ], { tool: "PowerShell" });
   rows("a list of PowerShell with files only, or without the state folder", "pass", [
     "Get-ChildItem . -File | Where-Object { $_.LastWriteTime -lt $d } | ForEach-Object { Remove-Item $_.FullName }",
     "Get-ChildItem . -Include *.log,*.tmp -Recurse | Where-Object { $_.Length -gt 1MB } | ForEach-Object { Remove-Item $_.FullName }",
