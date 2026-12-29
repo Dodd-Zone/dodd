@@ -14,6 +14,7 @@ import { focusSeen, scrolled, tabScrollsNothing } from "../lib/device.mjs";
 import { eventually, keepMine, settle } from "../lib/page.mjs";
 import { expectRecord, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
+import { expectNoQuestion, expectOldTitleBack, expectTitleKept, TITLE_LOSSES } from "../lib/title-kept.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-panel-")));
 const ws = path.join(root, "ws");
@@ -329,6 +330,15 @@ flow("task.title-refused", desktop, async ({ page, go }) => {
     writeTasks(ws);
   }
 });
+
+// An ordinary title whose save failed: the same question as for one that was held.
+const titled = () => ({
+  url: url(), name: "Add 429 Retry-After header unit tests", other: "Publish payout worker", writes: isTask("ATLAS-154"), restore: () => writeTasks(ws), stored: () => file("ATLAS-154"),
+  theirs: () => writeTask(ws, numbers["ATLAS-154"], { key: "ATLAS-154", title: "Theirs", project: "ATLAS", priority: "p2", due: 4, body: "Notes of ATLAS-154.\n" }),
+});
+for (const loss of TITLE_LOSSES) flow(`task.title-failed: ${loss.join(", ")}`, desktop, ({ page, go }) => expectTitleKept(page, go, loss, titled()));
+flow("task.title-failed: the old title again", desktop, ({ page, go }) => expectOldTitleBack(page, go, titled()));
+flow("task.title-saved asks nothing", desktop, ({ page, go }) => expectNoQuestion(page, go, titled()));
 
 // Notes, their checklist and the smaller fields: nothing typed is lost, lands on another task or replaces what nobody has seen.
 flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {

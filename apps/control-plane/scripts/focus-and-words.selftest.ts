@@ -255,7 +255,63 @@ test("a new title is said once it is saved, and one that failed is not", async (
   await rename("Refused");
   await draw("Another record", { renaming: true }, "T-2");
   await draw("Another record", { renaming: false, renameError: "Could not save the title: the file is locked" }, "T-2");
-  assert.deepEqual(said(), []);
+  assert.deepEqual(said(), ["Only Enter saves this title now."]);
+});
+
+test("a title whose save failed is told to the host until it is saved or dropped, and the field says both why and what saves it", async () => {
+  const { h, open } = await parts;
+  const { RecordHeader } = await import("@dodd/ui");
+  const at = await open();
+  const sent: string[] = [];
+  const held: (string | null)[] = [];
+  const onRename = (to: string) => void sent.push(to), onHeld = (title: string | null) => void held.push(title);
+  const draw = (title: string, more: object = {}) => at.draw(h(RecordHeader, { record: "T-1", title, renaming: false, onRename, onHeld, ...more }));
+  const field = () => at.place.querySelector("textarea")!;
+  const begin = async (to: string) => { await press(at.place.querySelector('[data-part="rename"]')); await type(field(), to); };
+  const renameError = "Could not save the title: the file is locked";
+  await draw("Old");
+  await begin("New");
+  await key(field(), "Enter");
+  await draw("Old", { renaming: true });
+  assert.deepEqual(held, [], "not while it is being saved");
+  await draw("Old", { renameError });
+  assert.deepEqual(held, ["New"]);
+  const described = field().getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
+  assert.deepEqual(described, [renameError, "Only Enter saves this title now."]);
+  await type(field(), "New one");
+  assert.equal(held.at(-1), "New one", "also after typing on");
+  await key(field(), "Enter");
+  await draw("Old", { renaming: true });
+  assert.equal(held.at(-1), null, "not while it is sent again");
+  await draw("New one");
+  assert.deepEqual([sent, held.at(-1), at.place.querySelector("textarea")], [["New", "New one"], null, null]);
+  // Dropped with Escape; the error that is still there says nothing about the next editing.
+  await begin("Third");
+  await key(field(), "Enter");
+  await draw("New one", { renaming: true });
+  await draw("New one", { renameError });
+  assert.equal(held.at(-1), "Third");
+  await key(field(), "Escape");
+  assert.equal(held.at(-1), null);
+  await begin("Fourth");
+  assert.equal(held.at(-1), null, "nothing has failed yet");
+  await key(field(), "Escape");
+  // The answer was lost, but the title was saved: there is nothing to ask about.
+  await begin("Fifth");
+  await key(field(), "Enter");
+  await draw("New one", { renaming: true });
+  await draw("Fifth", { renameError });
+  assert.equal(held.at(-1), null);
+  await key(field(), "Escape");
+  // Another title came meanwhile: the one from before the editing is a new one then, and is neither dropped by Enter nor lost on the way out.
+  await begin("Sixth");
+  await key(field(), "Enter");
+  await draw("Fifth", { renaming: true });
+  await draw("Theirs", { renameError });
+  await type(field(), "Fifth");
+  assert.equal(held.at(-1), "Fifth");
+  await key(field(), "Enter");
+  assert.equal(sent.at(-1), "Fifth");
 });
 
 // What is said after a save is what was sent: never the value from before, never a change of somebody else.

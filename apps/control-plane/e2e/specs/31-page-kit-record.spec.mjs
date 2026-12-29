@@ -460,7 +460,14 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await field.press("Enter");
   await panel(page).getByText("Could not save the title: The file is locked").waitFor();
   assert.equal(await field.inputValue(), "please refuse");
+  // Typed on after the failure, it is still not saved: Back asks, and only Enter sends it.
   await field.fill("Remove the importer");
+  await page.evaluate(() => history.back());
+  await asks(page).getByRole("button", { name: "Keep editing" }).click();
+  await asks(page).waitFor({ state: "detached" });
+  assert.equal(await field.inputValue(), "Remove the importer");
+  await field.press("Enter");
+  await heading(page).getByRole("button", { name: "Remove the importer" }).waitFor();
   await page.goBack();
   await row(page, "T-0021").filter({ hasText: "Remove the importer" }).waitFor();
   // Renamed elsewhere while somebody types: nothing is replaced unseen, and what was typed stays.

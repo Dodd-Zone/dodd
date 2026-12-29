@@ -12,6 +12,7 @@ import { expectAccessible, expectCount, expectWidths, focused, links, openList, 
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
+import { expectNoQuestion, expectOldTitleBack, expectTitleKept, TITLE_LOSSES } from "../lib/title-kept.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-inbox-list-")));
 const ws = path.join(root, "ws");
@@ -274,6 +275,19 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
 });
 
 // Process, Archive and Delete, one after the other: each says what happened, the list follows, and focus is never lost.
+// A new title of a note whose save failed is asked about before it is lost.
+const titled = () => ({
+  url: url(), name: "A note to rename", other: "Slow search on LUMEN", writes: (u) => u.pathname === "/api/inbox/note", stored: () => fs.readFileSync(fileOf(ws, "rename-me"), "utf8"),
+  restore: () => writeNote(ws, "rename-me", "A note to rename", { hours: 1, text: "Its text." }), theirs: () => writeNote(ws, "rename-me", "Theirs", { hours: 1, text: "Its text." }),
+});
+const withNote = async (body) => {
+  titled().restore();
+  try { await body(); } finally { fs.rmSync(fileOf(ws, "rename-me"), { force: true }); }
+};
+for (const loss of TITLE_LOSSES) flow(`inbox.title-failed: ${loss.join(", ")}`, desktop, ({ page, go }) => withNote(() => expectTitleKept(page, go, loss, titled())));
+flow("inbox.title-failed: the old title again", desktop, ({ page, go }) => withNote(() => expectOldTitleBack(page, go, titled())));
+flow("inbox.title-saved asks nothing", desktop, ({ page, go }) => withNote(() => expectNoQuestion(page, go, titled())));
+
 flow("inbox.actions", desktop, async ({ page, go }) => {
   const names = ["to-process", "to-file", "to-archive", "to-delete", "slow"];
   const clean = names.map((name, i) => own(page, name, `Note ${name}`, { hours: i / 100, text: `Text of ${name}.` }));
