@@ -15,11 +15,12 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { calmZone } from "./lib/calm-zone";
 
 const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-counts-"));
 const ghDir = fs.mkdtempSync(path.join(tmpdir(), "dodd-counts-gh-"));
 const ghCalls = path.join(ghDir, "calls.log");
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", DODD_GH_BIN: path.join(ghDir, "fake-gh.mjs"), GH_TOKEN: "tok-selftest" });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: calmZone(), DODD_GH_BIN: path.join(ghDir, "fake-gh.mjs"), GH_TOKEN: "tok-selftest" });
 for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 fs.writeFileSync(process.env.DODD_GH_BIN!, `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(ghCalls)}, process.argv.slice(2).join(" ") + "\\n");\nconsole.log("[]");\n`);
 

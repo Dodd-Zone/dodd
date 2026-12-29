@@ -10,9 +10,11 @@ import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { calmZone } from "./lib/calm-zone";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-hub-")));
 process.env.DODD_HOME = root;
+process.env.TZ = calmZone();
 const put = (rel: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
   fs.writeFileSync(path.join(root, rel), text);

@@ -19,13 +19,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OverviewPage, OverviewPart } from "../lib/pages/overview";
 import type { PageView } from "../lib/pages/page-view";
+import { calmZone } from "./lib/calm-zone";
 
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
 /** A second process, for the store of job runs: it is opened once for the life of a process. */
 const child = process.env.OVERVIEW_SELFTEST_WORKSPACE;
 const workspace = child ?? fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-overview-")));
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: "UTC" });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: child ? process.env.TZ : calmZone() });
 for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 
 const at = (rel: string) => path.join(workspace, rel);
@@ -481,6 +482,11 @@ async function main() {
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => {
-  if (!child) fs.rmSync(workspace, { recursive: true, force: true });
+  try {
+    if (!child) fs.rmSync(workspace, { recursive: true, force: true });
+  } catch (error) {
+    // This process has the store of job runs open until it ends, and Windows keeps a folder with an open file.
+    if (process.platform !== "win32") throw error;
+  }
   process.exit(process.exitCode ?? 0);
 });
