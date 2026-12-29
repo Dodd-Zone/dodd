@@ -21,6 +21,7 @@ The workspace is an operational hub, not a code project: **missions** (research 
 
 - **Start from the brief:** in a session about the user's work, call the Dodd MCP `dodd_brief` first instead of scanning the workspace (today's tasks, Needs you, job health, active missions, in at most 3000 characters).
 - **Tasks:** personal work that is not a Jira ticket is a task, through the Dodd MCP (`task_list`, `task_get`, `task_create`, `task_update` with `if_updated`: read before you write). Link this session with `task_link_session` (`CLAUDE_CODE_SESSION_ID`) and report with `task_comment`. Unsorted notes: `inbox_capture`. Questions that can wait: `decision_ask`. Details: `docs/tasks-and-mcp.md`.
+- **A new project** ("Add my project at `<folder>`"): add it with the Dodd MCP `project_add`; don't write its files by hand.
 - **Agents:** if the user doesn't name one, check whether the task falls inside an agent's scope and dispatch to it. `dodd:admin` covers Dodd's own machinery (jobs, the dashboard, the plugins, these conventions), not the content Dodd stores. An org pack's fragment adds its agents. Don't force a match.
 - **Another project** (`../../<repo>/`): read its `CLAUDE.md` / `AGENTS.md` and `.claude/settings.local.json` first and follow them; they override Dodd for that project's rules, and Dodd conventions still apply to what gets filed back here. Say which project you entered.
 

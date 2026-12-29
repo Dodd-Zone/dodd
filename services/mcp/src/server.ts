@@ -16,6 +16,7 @@ import { harnessFits, resumeCommandFor } from "@dodd/tasks/session-agents";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { readRounds } from "@dodd/tasks/rounds";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
+import { addProject } from "@dodd/project-context";
 import { registerProjectContextTools } from "./project-context.ts";
 import { registerContentTools } from "./content-tools.ts";
 import { registerPresenceTools } from "./presence-tools.ts";
@@ -38,7 +39,11 @@ import {
   TaskFieldsSchema,
   TaskNotFoundError,
   TaskPatchSchema,
+  TaskSettingsCommentsError,
+  TaskSettingsConflictError,
+  TaskSettingsInvalidError,
   TaskValidationError,
+  isLockFault,
   archiveNote,
   captureNote,
   compareTasks,
@@ -581,6 +586,37 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           statuses: settings.statuses.map((x) => ({ id: x.id, label: x.label, category: x.category })),
           priorities: settings.priorities.map((x) => ({ id: x.id, label: x.label })),
         });
+      }),
+  );
+
+  server.registerTool(
+    "project_add",
+    {
+      title: "Add a project to Dodd",
+      description:
+        "Add a project when the user asked for it, like Add project on the dashboard. It is saved when this returns, and project_context finds it by its folder. Refused, with nothing saved: a key or name that is taken, a folder that isn't there, that meets or is a worktree of another project's, or that holds the home folder or Dodd's workspace. No tool changes or removes a project.",
+      inputSchema: z.strictObject({
+        key: z.string().describe("2 to 10 capital letters or digits, a letter first, e.g. CSA. Its tasks are numbered CSA-1, CSA-2. It can't change later."),
+        name: z.string(),
+        folder: z.string().optional().describe("The whole path of its folder on this computer."),
+        description: z.string().optional().describe("What belongs in it, at most 500 characters."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (a) =>
+      guard(() => {
+        try {
+          const { dir: _dir, ...project } = runAct(() => addProject(store(), workspaceRoot, { key: a.key, name: a.name, description: a.description, dir: a.folder }, { strictFolder: true }));
+          return ok({ ...project, ...(a.folder?.trim() ? {} : { note: "Without a folder, project_context finds it by key or name only." }) });
+        } catch (e) {
+          if (e instanceof TaskSettingsInvalidError) return fail("the project was not added", { issues: e.issues.map(({ field, message }) => ({ field: field === "dir" ? "folder" : field, message })) });
+          if (e instanceof TaskSettingsConflictError) return fail("the task settings changed at the same moment and nothing was saved here; make the same call again");
+          if (e instanceof TaskSettingsCommentsError) return fail("the project was not added: the comments in content/tasks/settings.yaml would be lost. Ask the user to add it on the dashboard (Projects, Add project), which asks about them first");
+          // The system's own words name a path of this computer.
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code) return fail(`the project was not added: ${isLockFault(e) ? "Dodd's folder .dodd" : "content/tasks/settings.yaml"} can't be written (${code})`);
+          throw e;
+        }
       }),
   );
 

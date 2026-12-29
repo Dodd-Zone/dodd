@@ -885,7 +885,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
   }
 
   /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */
-  function addProject(input: unknown, dropComments = false, ifMtime?: number): TaskProject {
+  function addProject(input: unknown, dropComments = false, ifMtime?: number, check?: () => void): TaskProject {
+    // Agents in several processes add too. The file's date alone doesn't keep two saves of one moment apart, and two
+    // that add at once would both pass a `check` of the caller's that ran before the lock.
+    return withStoreWrite(opts.stateDir, "task", () => {
+      check?.();
+      return addProjectLocked(input, dropComments, ifMtime);
+    });
+  }
+
+  function addProjectLocked(input: unknown, dropComments: boolean, ifMtime?: number): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
     if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);
