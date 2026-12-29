@@ -8,6 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { WorkspaceConfigSchema } from "@dodd/job-config";
 import { configFileOf, stateDirOf } from "@dodd/core-lib/legacy-names";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { ELSEWHERE, installHolderGone, thisHolder } from "@dodd/core-lib/lock-owner";
 import { pruneTombstones, releaseLock, takeLock } from "@dodd/core-lib/locks";
 import { markdownTargets, relativeMarkdownTarget, wikiLinkTargets } from "@dodd/core-lib/content-links";
 
@@ -1183,26 +1184,19 @@ function dbPath(root: string) {
   return file;
 }
 
-function processAlive(pid: unknown): boolean {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ESRCH";
-  }
+/** Takes the lock of the index, or says who has it. */
+function takeIndexLock(lock: string): void {
+  const got = takeLock(lock, thisHolder(), { isStale: (h) => installHolderGone(h) });
+  if (got.ok) return;
+  const pid = (got.holder as { pid?: unknown } | null)?.pid;
+  throw new Error(`content index is being refreshed${typeof pid === "number" ? ` (process ${pid})` : ""}; try again. If it stays and that process isn't Dodd, and no Dodd runs ${ELSEWHERE}, it is safe to delete .dodd/index/content.db.lock`);
 }
 
 function withLock<T>(root: string, fn: () => T): T {
   const file = dbPath(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
-  const got = takeLock(
-    lock,
-    { pid: process.pid, started: Date.now() },
-    { isStale: (h) => !processAlive((h as { pid?: unknown }).pid) },
-  );
-  if (!got.ok) throw new Error("content index is being refreshed");
+  takeIndexLock(lock);
   try {
     return fn();
   } finally {
@@ -1223,12 +1217,7 @@ async function withLockAsync<T>(root: string, wsKey: string, fn: () => Promise<T
     const file = dbPath(root);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const lock = `${file}.lock`;
-    const got = takeLock(
-      lock,
-      { pid: process.pid, started: Date.now() },
-      { isStale: (h) => !processAlive((h as { pid?: unknown }).pid) },
-    );
-    if (!got.ok) throw new Error("content index is being refreshed");
+    takeIndexLock(lock);
     try {
       return await fn();
     } finally {

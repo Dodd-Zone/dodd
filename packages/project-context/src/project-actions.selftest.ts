@@ -22,7 +22,7 @@ import { refreshFeed } from "./project-feeds.ts";
 import { readProjectFile } from "./project-files.ts";
 import type { ToolInputSchema } from "@dodd/core-lib/pack-tools";
 import { createProjectContextService } from "./index.ts";
-import { place } from "./update-lock.ts";
+import { place } from "@dodd/core-lib/lock-owner";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-actions-")));
 const contentDir = path.join(root, "content");

@@ -20,7 +20,8 @@ the core does for it.
 A row above the Claude Code prompt, part of the `dodd` plugin (`plugins/dodd/hooks/band.tsx`): `documented`, `not documented` or `unknown`, and three buttons.
 
 - **Documented** means that a session summary carries this session's id. It does not mean the summary is up to date; **Status** tells you that. **Unknown** also means that the dashboard is down, or
-  doesn't list the session yet. It looks every 5 minutes, and about 35 seconds after **Summary**, at port 38472 only.
+  doesn't list the session yet. It looks every 5 minutes, and about 35 seconds after **Summary**, at the port in `DODD_DASHBOARD_PORT`, else 38472. A `--port` given to `dodd start`
+  isn't saved, so the band doesn't know it: set `DODD_DASHBOARD_PORT` where you start Claude Code too.
 - **Summary**, **Handoff** and **Status** run `dodd:session-summary`, `dodd:handoff` and `dodd:status`. Summary commits in the workspace, and pushes nothing. Status only reports.
 
 **For who changes it:** the list request needs `all=1`, or a session with a short first prompt is hidden and reads `unknown`. The buttons run commands (`$.command.run`), because the host refuses a

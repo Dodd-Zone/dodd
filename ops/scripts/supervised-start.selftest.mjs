@@ -94,7 +94,7 @@ function fakeSupervisor({ webState = "ready", throwOnStart = null } = {}) {
     handlers,
     status: () => status,
     start: async () => {
-      if (throwOnStart) throw Object.assign(new Error("busy"), { code: throwOnStart });
+      if (throwOnStart) throw Object.assign(new Error("another supervisor (pid 7) owns this workspace"), { code: throwOnStart });
       return status;
     },
     stop: async () => void calls.stop++,
@@ -137,7 +137,7 @@ try {
     check("web refused: falls back and stops what it started", r.mode === "fallback" && /port-in-use/.test(r.reason) && fake.calls.stop === 1, JSON.stringify(r));
     fake = fakeSupervisor({ throwOnStart: "supervisor-already-running" });
     r = await launch(fake);
-    check("supervisor cannot start: falls back and stops it", r.mode === "fallback" && /another supervisor/.test(r.reason) && fake.calls.stop === 1);
+    check("supervisor cannot start: falls back and stops it", r.mode === "fallback" && r.reason === "another supervisor (pid 7) owns this workspace" && fake.calls.stop === 1);
     let created = 0;
     r = await startSupervised({ coreRoot: CORE, dashboardEnv: { ...env, DODD_SUPERVISOR: "0" }, helperEnv: env, create: () => (created++, fake) });
     check("DODD_SUPERVISOR=0: no supervisor is created", r.mode === "fallback" && created === 0);

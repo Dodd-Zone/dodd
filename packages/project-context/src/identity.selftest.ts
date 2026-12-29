@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { stringify } from "yaml";
+import { place, processBirth } from "@dodd/core-lib/lock-owner";
 import {
   MACHINE_FILE, ProjectManifestSchema, ProjectRegistryError, readMachineRegistry, readProjectDocuments,
   updateProjectMetadata, withProjectRegistryLock, writeMachineRegistry,
@@ -57,6 +58,27 @@ try {
   fails(() => writeMachineRegistry(root, machine, saved.revision), "conflict");
   fails(() => withProjectRegistryLock(root, () => writeMachineRegistry(root, machine, reloaded.revision)), "busy");
   assert.deepEqual(readMachineRegistry(root), reloaded);
+  // A killed writer's lock whose number another process has by now (a container that was started again).
+  const registryLock = path.join(root, ".dodd", "locks", "project-identity.lock");
+  const leave = (holder: object) => fs.writeFileSync(registryLock, JSON.stringify(holder));
+  for (const holder of [{ pid: process.pid }, { pid: process.pid, birth: processBirth(process.pid) }, { pid: process.pid, birth: "another start", at: "linux another-host pid:[1]" }, { pid: "x" }, {}]) {
+    leave(holder);
+    assert.throws(() => withProjectRegistryLock(root, () => assert.fail("a held lock was taken")), /(that process isn't Dodd, and no Dodd runs|no Dodd runs here,) on another computer .*safe to delete \.dodd\/locks\/project-identity\.lock/);
+  }
+  leave({ pid: process.pid, birth: "another start", at: place() });
+  assert.equal(withProjectRegistryLock(root, () => "taken"), "taken");
+  // The same name in another process namespace: this container before it was started again, or a second one of that name that lives.
+  const again = { pid: process.pid, birth: "another start", at: place()!.replace(/ pid:.*$/, "") + " pid:[1]" };
+  leave({ ...again, started: Date.now() - 5_000 });
+  assert.throws(() => withProjectRegistryLock(root, () => assert.fail("a held lock was taken")), /Try again/);
+  leave({ ...again, started: Date.now() - 61_000 });
+  assert.equal(withProjectRegistryLock(root, () => "taken"), "taken");
+  withProjectRegistryLock(root, () => {
+    const { started, ...holder } = JSON.parse(fs.readFileSync(registryLock, "utf8"));
+    assert(Math.abs(Date.now() - started) < 10_000);
+    assert.deepEqual(holder, { pid: process.pid, at: place(), ...(process.platform === "linux" && { birth: processBirth(process.pid) }) });
+  });
+  assert.equal(fs.existsSync(registryLock), false);
 
   const service = createProjectContextService({ workspaceRoot: root });
   assert(service.validate().machinePresent);

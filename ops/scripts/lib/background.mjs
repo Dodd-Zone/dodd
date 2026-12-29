@@ -20,6 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
+import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
 import { listening } from './action-runtime.mjs';
 import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess, unseenOwnerHint } from './dashboard-ownership.mjs';
 import { logDirOf, startLogs, tailLines } from './start-log.mjs';
@@ -197,6 +198,7 @@ export async function askDashboard(ws, port, { timeoutMs = 5000 } = {}) {
  *   starting   its launcher runs, but nothing answers yet
  *   silent     what has the port did not answer in time: a busy dashboard, or another program
  *   other      another workspace's dashboard has the port; foreign: another program has it
+ *   mcp        a Dodd MCP server has it, of this workspace or another one
  *   free       nothing of the above
  */
 export async function dashboardState(ws, port) {
@@ -217,7 +219,9 @@ export async function dashboardState(ws, port) {
     const claim = claims();
     if (claim && claim.port !== port) return { state: 'elsewhere', port: claim.port, background: !!claim.runner };
     if (answer?.silent) return claim ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid, background: !!claim.runner } : { state: 'silent', port };
-    return { state: answer ? 'other' : 'foreign', port };
+    if (answer) return { state: 'other', port };
+    const mcp = await probeMcp(port, ws, { timeoutMs: 2000 });
+    return { state: mcp.live || mcp.state === 'foreign' ? 'mcp' : 'foreign', port };
   }
   const claim = claims();
   if (!claim) return { state: 'free' };
@@ -241,8 +245,9 @@ export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console
     case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
     case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}${hint()}`); return 2;
     case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}${hint()}`); return 2;
-    case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>`); return 2;
+    case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>, or DODD_DASHBOARD_PORT`); return 2;
     case 'silent': warn(`Port ${port} is in use, but what has it did not answer in time. It can be a Dodd dashboard that is busy or still starting, or another program. Nothing was started. Wait a moment and try again, or pick another port: dodd start --port <n>`); return 2;
+    case 'mcp': warn(`Port ${port} serves a Dodd MCP server, so the dashboard can't have it. Nothing was started. Pick another port for the dashboard: dodd start --port <n>, or DODD_DASHBOARD_PORT. DODD_MCP_PORT moves an MCP server`); return 2;
     default: warn(`Port ${port} is used by another program, not by Dodd. Nothing was started. Stop that program, or pick another port: dodd start --port <n>`); return 2;
   }
 }

@@ -436,7 +436,7 @@ async function prepare() {
   else if (DRY) {
     const holder = readLock(LOCK);
     const verdict = holder ? releaseLockVerdict(holder, version, lockContext()) : null;
-    console.log(!holder ? `  local lock: free (${LOCK})` : verdict.stale ? `  local lock: ${describeReleaseLock(holder)}, would be taken over (${verdict.why})` : `  local lock: HELD, ${verdict.why}; --prepare would refuse`);
+    console.log(!holder ? `  local lock: free (${LOCK})` : verdict.stale ? `  local lock: ${describeReleaseLock(holder)}, would be taken over (${verdict.why})` : `  local lock: HELD, ${verdict.why} (${LOCK}); --prepare would refuse`);
   } else {
     const record = { kind: 'release', repo, version, session: SESSION, pid: process.pid, host: os.hostname(), startedAt: new Date().toISOString(), phase: resumed && head === remoteStage ? 'pushed' : 'checks' };
     const ctx = lockContext();

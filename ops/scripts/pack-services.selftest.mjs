@@ -108,6 +108,23 @@ setTimeout(() => {}, 60_000);
   );
 
   const found = discoverServices({ ws, core, port: 38472 });
+  if (process.platform !== "win32") {
+    // A small container has no ps, or busybox's, which knows no -p: that says nothing about the process.
+    const bin = path.join(tmp, "busybox-bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "ps"), "#!/bin/sh\necho 'ps: unrecognized option: p' >&2\nexit 1\n", { mode: 0o755 });
+    const PATH = process.env.PATH, seen = [path.join(tmp, "no-bin"), bin].map((dir) => { process.env.PATH = dir; try { return isPidAlive(process.pid); } finally { process.env.PATH = PATH; } });
+    check("isPidAlive: a living process counts as alive without a usable ps", seen.every(Boolean), seen);
+    if (process.platform === "linux") {
+      // The program that takes the shell's place never asks for the child that ended.
+      const parent = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 60"], { stdio: ["ignore", "pipe", "ignore"] });
+      const ended = Number(await new Promise((resolve) => parent.stdout.once("data", resolve)));
+      for (let i = 0; i < 100 && !/^State:\s*Z/m.test(fs.readFileSync(`/proc/${ended}/status`, "utf8")); i++) pause();
+      const dead = [PATH, path.join(tmp, "no-bin"), bin].map((dir) => { process.env.PATH = dir; try { return isPidAlive(ended); } finally { process.env.PATH = PATH; } });
+      parent.kill("SIGKILL");
+      check("isPidAlive: one that ended and that nobody asked for doesn't, with ps or without", !dead.some(Boolean), dead);
+    }
+  }
   check("discoverServices: finds service from moduleRoots", found.length === 1 && found[0].id === "demo-tunnel" && found[0].module === "demo-svc", found);
 
   const p1 = prepareServices({ ws, core, port: 38472 });

@@ -3,6 +3,7 @@
 // Fixtures replace preparation/Next and suppress desktop/browser brokers only.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -269,8 +270,14 @@ try {
   const ws = workspace('mcp port'), port = await freePort(), used = await freePort(), other = await freePort(), good = await freePort();
   const holder = net.createServer((s) => s.destroy()).listen(used, '127.0.0.1');
   const web = net.createServer((s) => { s.on('error', () => {}); s.resume(); s.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); }).listen(other, '127.0.0.1');
+  const dash = await freePort();
+  const another = http.createServer((req, res) => { res.setHeader('content-type', 'application/json');
+    if (req.url.startsWith('/api/health')) return res.end(JSON.stringify({ schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }));
+    if (req.url === '/api/workspace-config') return res.end(JSON.stringify({ path: path.join(tmp, 'elsewhere', 'dodd.config.yaml') }));
+    res.statusCode = 404; res.end('{}'); }).listen(dash, '127.0.0.1');
   const at = ['--port', String(port)], said = /The MCP server does not run/;
-  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }], [String(good), null]]) {
+  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }],
+    [String(dash), /serves the Dodd dashboard of another workspace; set DODD_MCP_PORT to a free port/], [String(good), null]]) {
     const right = (text) => (why ? why.test(text) && text.match(new RegExp(said, 'g')).length === 1 : !said.test(text));
     let r = await result(cli(ws, ['start', '--background', ...at], { DODD_MCP_PORT: value, ...more }, false));
     const record = readJson(receipt(ws)); if (record) owners.push({ ws, port, row: record.owner, background: true }); // before the check: a failed one leaves nothing running
@@ -287,6 +294,7 @@ try {
   }
   await new Promise((r) => holder.close(r));
   await new Promise((r) => web.close(r));
+  another.closeAllConnections(); await new Promise((r) => another.close(r));
   }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {

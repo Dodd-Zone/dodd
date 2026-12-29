@@ -55,6 +55,7 @@ async function main() {
     ["DODD_MCP_HTTP=0", { ...base, env: { DODD_MCP_HTTP: "0" } }, /DODD_MCP_HTTP=0/],
     ["staging port", { ...base, port: 38473 }, /staging/],
     ["bad DODD_MCP_PORT", { ...base, env: { DODD_MCP_PORT: "99999" } }, /invalid DODD_MCP_PORT/],
+    ["the dashboard's own port", { ...base, env: { DODD_MCP_PORT: "38472" } }, /MCP server and the dashboard want the same port 38472.*DODD_MCP_PORT/],
     ["missing workspace", { ...base, workspace: "" }, /content\//],
     ["missing script", { ...base, exists: (p: string) => !p.endsWith("dodd-mcp.mjs") }, /not found/],
   ] as const) {

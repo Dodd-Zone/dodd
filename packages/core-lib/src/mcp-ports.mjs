@@ -20,6 +20,16 @@ export function resolveMcpBridgePort(env) {
   return port;
 }
 
+/** Why resolveMcpBridgePort gives no port, in a sentence that names the two services that want the same one. It never repeats the value. */
+export function mcpBridgePortSentence(env) {
+  const port = Number(env.DODD_MCP_BRIDGE_PORT ?? DEFAULT_BRIDGE_PORT);
+  const why = port === parseMcpPort(env.DODD_MCP_PORT) ? "the MCP bridge and the MCP server (DODD_MCP_PORT) want the same port"
+    : port === PROD_DASHBOARD_PORT ? "the MCP bridge and the dashboard want the same port"
+    : port === 38473 ? "the MCP bridge and the staging copy want the same port"
+    : "DODD_MCP_BRIDGE_PORT is not a port number from 1024 to 65535";
+  return `invalid or reserved bridge port: ${why}; set DODD_MCP_BRIDGE_PORT to a free port`;
+}
+
 const RESERVED = (port) => port >= 38472 && port <= 38475;
 
 /**
@@ -80,7 +90,7 @@ export function mcpPortProblem(env, dashboardPort) {
 
 export const MCP_PORT_PROBLEMS = Object.freeze(["invalid-port", "dashboard-port", "reserved-port"]);
 
-/** What a person reads for such a code, or for a port that is taken ("port-in-use", "other-workspace"). It never repeats the value. */
+/** What a person reads for such a code, or for a port that is taken ("port-in-use", "other-workspace", "other-dashboard"). It never repeats the value. */
 export function mcpPortSentence(code, port = null) {
   const at = port === null ? "its port" : `its port ${port}`;
   const [why, fix] = {
@@ -88,6 +98,7 @@ export function mcpPortSentence(code, port = null) {
     "dashboard-port": ["DODD_MCP_PORT is the dashboard's own port", "unset it or give it a free port"],
     "reserved-port": ["DODD_MCP_PORT is one of 38472 to 38475, which are kept for the Dodd on port 38472", "unset it or give it a free port"],
     "port-in-use": [`${at} is used by another program`, "stop that program or set DODD_MCP_PORT to a free port"],
+    "other-dashboard": [`${at} serves the Dodd dashboard of another workspace`, "set DODD_MCP_PORT to a free port"],
     "other-workspace": [`${at} serves the MCP server of another workspace`, "set DODD_MCP_PORT to a free port"],
   }[code];
   return `The MCP server does not run, so agents have no Dodd tools: ${why}; ${fix}, then start Dodd again with --restart. A session log can be saved without it: dodd log write --help.`;

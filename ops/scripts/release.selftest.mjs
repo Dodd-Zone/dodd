@@ -202,7 +202,7 @@ check('ciState: none, running, failed, passed', ciState([]) === 'missing' && ciS
   const ctx = (o = {}) => ({ alive: (p) => p === 42, selfPid: 1, tagExists: () => false, prState: () => 'none', ...o });
   const h = (o) => ({ version: '0.22.1', session: 'abcdef1234', pid: 7, phase: 'checks', ...o });
   const v = (holder, o) => releaseLockVerdict(holder, '0.23.0', ctx(o));
-  check('lock verdict: a live holder holds, whatever the version', !v(h({ pid: 42 })).stale && !releaseLockVerdict(h({ pid: 42, version: '0.23.0' }), '0.23.0', ctx()).stale && /running now/.test(v(h({ pid: 42 })).why));
+  check('lock verdict: a live holder holds, whatever the version', !v(h({ pid: 42 })).stale && !releaseLockVerdict(h({ pid: 42, version: '0.23.0' }), '0.23.0', ctx()).stale && /running now\. If process 42 isn't a release, and none runs on another computer .*, it is safe to delete/.test(v(h({ pid: 42 })).why));
   check('lock verdict: the same session rerunning the same version resumes even with a live pid; another session does not', releaseLockVerdict(h({ pid: 42, version: '0.23.0', session: 'me-123456' }), '0.23.0', ctx({ session: 'me-123456' })).stale && !releaseLockVerdict(h({ pid: 42, version: '0.23.0', session: 'other-1234' }), '0.23.0', ctx({ session: 'me-123456' })).stale);
   check('lock verdict: a dead holder of the same version is a rerun (resume, any phase)', releaseLockVerdict(h({ version: '0.23.0', phase: 'pr-open' }), '0.23.0', ctx()).stale);
   check('lock verdict: a dead holder of another version before its PR is stale', v(h({ phase: 'checks' })).stale && v(h({ phase: 'pushed' })).stale);

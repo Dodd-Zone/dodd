@@ -57,12 +57,13 @@ async function main() {
     const builtin = mcpPlan({ ...base, port: 38472, env: collision });
     assert.ok(builtin.run);
     assert.equal(builtin.port, 38474);
-    assert.deepEqual(mcpBridgePlan({ ...base, env: collision }), { run: false, reason: "invalid or reserved bridge port" });
+    const why = "invalid or reserved bridge port: the MCP bridge and the MCP server (DODD_MCP_PORT) want the same port; set DODD_MCP_BRIDGE_PORT to a free port";
+    assert.deepEqual(mcpBridgePlan({ ...base, env: collision }), { run: false, reason: why });
     const result = await checkMcpBridge({
       env: collision,
       fetch: () => { throw new Error("doctor must reject the port before probing"); },
     });
-    assert.deepEqual(result, { result: "fail", detail: "invalid or reserved bridge port" });
+    assert.deepEqual(result, { result: "fail", detail: why });
   }
   assert.equal(mcpBridgePlan({ ...base, env: { ...env, DODD_MCP_BRIDGE_TOKEN: "" } }).run, false);
   assert.equal(mcpBridgePlan({ ...base, exists: () => false }).run, false);

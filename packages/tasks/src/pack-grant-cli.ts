@@ -21,6 +21,7 @@ import { listPackTools, type PackTool } from "@dodd/core-lib/pack-tools";
 import { PROJECT_KEY } from "@dodd/core-lib/project-identity";
 import { currentInstalledTaskGrant, currentInstalledToolGrant, installedTaskSubject, installedTaskWorkspace } from "./installed-actions.ts";
 import { InstalledGrantStoreError, openInstalledTaskGrantStore } from "./installed-grants.ts";
+import { grantsBusy } from "./private-store.ts";
 
 const USAGE = "Usage: dodd pack-grant list [--json] | task <pack> --projects A,B | revoke-task <pack> | tool <pack> <tool> | revoke-tool <pack> <tool>  [--yes --confirm <token from the preview>] [--ws <workspace>]";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -157,7 +158,7 @@ export function runCli(argv: string[], workspaceRoot: string | null): { code: nu
     const code = run(argv, resolve(workspaceRoot.trim()), (s) => lines.push(s));
     return { code, out: lines.length ? `${lines.join("\n")}\n` : "", err: "" };
   } catch (e) {
-    const code = e instanceof InstalledGrantStoreError ? `grant store ${e.code}${e.code === "conflict" ? ": it changed since the preview; preview again" : ""}` : (e as Error).message;
+    const code = e instanceof InstalledGrantStoreError ? `grant store ${e.code}${e.code === "conflict" ? ": it changed since the preview; preview again" : e.code === "busy" ? `: ${grantsBusy("pack-grants.json")}` : ""}` : (e as Error).message;
     return { code: e instanceof UsageError ? 2 : 1, out: lines.length ? `${lines.join("\n")}\n` : "", err: `dodd pack-grant: ${code}\n` };
   }
 }

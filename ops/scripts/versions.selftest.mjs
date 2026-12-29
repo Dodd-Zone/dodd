@@ -17,6 +17,7 @@ import {
   parseVersionDir, prepareArtifactVersion, prepareVersion, readReceipt, readState, removeVersionDir, repoName, samePath, smokeMcp,
   takeInstallLock, versionInfo, writeState, inspectArtifactFolder, installHolderGone, processBirth, replaceFromCache,
 } from './lib/versions.mjs';
+import { place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { readLock } from '../../packages/core-lib/src/locks.mjs';
 import { cliSupersedesUpdate, installedRevision } from './lib/update-receipts.mjs';
 import { artifactRepoState, packRepos } from './lib/releases.mjs';
@@ -665,6 +666,17 @@ fs.writeFileSync(coreIndex, indexBytes);
   check('install lock: a core record whose birth differs (a reused pid) is stale; an equal birth is held; a birth that cannot be read is held',
     installHolderGone({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }) && !installHolderGone({ ...cliShaped, by: 'dodd-core', birth: myBirth })
     && !installHolderGone({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }, { birthOf: () => null }));
+  // Another container or computer on the folder: its number is another program's here, and its system can tell a start in another way.
+  const told = (birth, at, birthOf = () => 'linux:b:2') => installHolderGone({ ...cliShaped, birth, ...(at && { at }) }, { birthOf });
+  const here = place();
+  check('a living holder elsewhere keeps the lock: another name or system in its record, or a start told in another way',
+    !told('linux:b:1', here.replace(os.hostname(), 'another-host')) && !told('linux:b:1', here.replace(process.platform, 'plan9')) && !told('ps:Mon Jan  1', here) && !told('win:1') && !told('linux:b:1', undefined, () => 'ps:Mon Jan  1'));
+  check('a reused number is still seen: here, in a container that started again under its name, and in a record without a place',
+    told('linux:b:1', here) && told('linux:b:1', here.replace(/\d+\]$/, '1]')) && told('linux:b:1'));
+  fs.writeFileSync(cliLock, JSON.stringify({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process', at: here.replace(os.hostname(), 'another-host') }));
+  const awayHeld = await refused(async () => takeInstallLock(AV)());
+  check('install lock: the message of a held lock names the file and says when it is safe to delete it, with the other computer or container',
+    awayHeld?.code === 'busy' && awayHeld.message.includes(`no Dodd runs on another computer or in another container that shares the folder, it is safe to delete ${cliLock}`), awayHeld?.message);
   fs.writeFileSync(cliLock, JSON.stringify({ ...cliShaped, by: 'dodd-core', birth: 'not-this-process' }));
   const overReused = takeInstallLock(AV);
   const tookOver = readLock(cliLock)?.by === 'dodd-core' && readLock(cliLock)?.birth === myBirth;

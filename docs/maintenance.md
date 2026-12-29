@@ -188,6 +188,13 @@ not help: only this script fetches the file, and only one whose SHA-256 is in `o
 - `dodd status` shows what runs for this workspace, `dodd logs` what a background start printed.
 - Another Dodd: `dodd stop`, or use another port with `dodd start --port <n>`.
 - Another program: find it with `netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere.
+- A Dodd MCP server: Dodd's own services want the same port. `DODD_DASHBOARD_PORT` moves the dashboard, `DODD_MCP_PORT` the MCP server, `DODD_MCP_BRIDGE_PORT` the bridge. The message names the two.
+
+### Dodd says that another process holds a lock
+
+A lock whose process has certainly ended is taken over by itself. Where that isn't certain, it stays, and the message names the file, the process where it is known,
+and when it is safe to delete it: when that process isn't Dodd, and no Dodd runs on another computer or in another container that shares the folder.
+Leave everything else in `.dodd/updates/` where it is: it holds the way back.
 
 ### A `dodd` command says `unreadable-workspace-config`
 

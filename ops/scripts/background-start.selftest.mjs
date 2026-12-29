@@ -706,6 +706,15 @@ async function adapter() {
   r = await dodd(CORE, plain, ['open', ...at], { env: { DODD_NO_BROWSER: '' } });
   check('open names another program on the port and the way out', r.status === 2 && /used by another program/.test(r.output) && /dodd start --port/.test(r.output) && !/unverified/.test(r.output), r);
   foreign.close();
+  {
+    const at2 = await freePort();
+    const mcp = http.createServer((req, res) => { res.statusCode = req.url === '/health' ? 200 : 404; res.end(JSON.stringify({ ok: true, service: 'dodd-mcp', workspace: tmp, pid: process.pid })); }).listen(at2, '127.0.0.1');
+    await new Promise((resolve) => mcp.once('listening', resolve));
+    const start = await run('start', '--port', String(at2)), seen = await run('status', '--port', String(at2));
+    check('a Dodd MCP server on the port is named, with the settings for another one', start.status === 2 && /serves a Dodd MCP server/.test(start.output) && /DODD_DASHBOARD_PORT/.test(start.output) && !/another program/.test(start.output) && /serves a Dodd MCP server/.test(seen.output), [start, seen]);
+    mcp.closeAllConnections();
+    await new Promise((resolve) => mcp.close(resolve));
+  }
 }
 
 const count = (ws, text) => logText(ws).split(text).length - 1;
