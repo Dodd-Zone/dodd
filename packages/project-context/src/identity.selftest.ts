@@ -73,6 +73,14 @@ try {
   assert.throws(() => withProjectRegistryLock(root, () => assert.fail("a held lock was taken")), /Try again/);
   leave({ ...again, started: Date.now() - 61_000 });
   assert.equal(withProjectRegistryLock(root, () => "taken"), "taken");
+  // Another computer of the same host name has the same `at`; only the boot in the start tells that it can be one.
+  if (process.platform === "linux") {
+    const far = { pid: process.pid, at: place(), birth: "linux:another-boot:1" };
+    leave({ ...far, started: Date.now() - 5_000 });
+    assert.throws(() => withProjectRegistryLock(root, () => assert.fail("a held lock was taken")), /Try again/);
+    leave({ ...far, started: Date.now() - 61_000 });
+    assert.equal(withProjectRegistryLock(root, () => "taken"), "taken");
+  }
   withProjectRegistryLock(root, () => {
     const { started, ...holder } = JSON.parse(fs.readFileSync(registryLock, "utf8"));
     assert(Math.abs(Date.now() - started) < 10_000);

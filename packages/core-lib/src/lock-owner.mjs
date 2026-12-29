@@ -57,12 +57,17 @@ export function thisHolder() {
  * bootstrap CLI's lock.mjs judges it (the install lock, the content index and the project files). A record the core wrote also carries its holder's `birth`
  * (processBirth): a running pid whose birth now differs exactly is another process (a reused pid). A record
  * without one (the CLI's) is judged by its pid alone. A birth that cannot be read, or that another system wrote, keeps the lock.
+ * A short lock whose birth is from another boot stays for its first minute (below).
  */
 export function installHolderGone(h, { birthOf = processBirth } = {}) {
   if (h.unreadable || !alive(h.pid)) return true;
   if (typeof h.birth !== 'string' || elsewhere(h)) return false;
   const now = birthOf(h.pid), told = /^(?:linux|win|ps):/.exec(h.birth)?.[0] ?? '';
-  return now !== null && now.startsWith(told) && now !== h.birth;
+  if (now === null || !now.startsWith(told) || now === h.birth) return false;
+  // Two Linux computers of one host name write the same `at`: only the boot in a start tells them apart. Such a short lock (with
+  // `started`) stays for its first minute too, as from a second container of the same name.
+  const boot = (birth) => /^linux:([^:]+):/.exec(birth)?.[1];
+  return !(boot(h.birth) && boot(h.birth) !== boot(now) && Math.abs(Date.now() - h.started) < 60_000);
 }
 
 /** The other half of every "safe to delete": a number of another computer or container is another program here, and its lock can be in use. */
