@@ -282,14 +282,15 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
   read("proposal", "Past ideas can't be read.", () => {
     for (const p of readProposals(WORKSPACE_ROOT).items) {
       if (p.status === "pending" || !p.decided) continue;
+      const opened = p.admittedAt ?? p.created; // one that was held back waited only since it was offered
       let closed = p.decided;
       // "Done" after an issue or a task sets `decided` anew. A task was made when the idea left the queue; for an
       // issue no time is kept, so that one counts on no past day.
       if (p.outcome?.was) {
         const made = p.outcome.was === "task" ? tasks.find((t) => t.id === p.outcome!.prev || t.id === p.outcome!.ref)?.created : undefined;
-        closed = made && Date.parse(made) < Date.parse(p.decided) ? made : p.created;
+        closed = made && Date.parse(made) < Date.parse(p.decided) ? made : opened;
       }
-      out.push({ kind: "proposal", project: null, opened: p.created, closed, decided: true });
+      out.push({ kind: "proposal", project: null, opened, closed, decided: true });
     }
   });
   read("feedback", "Past feedback reports can't be read.", () => {

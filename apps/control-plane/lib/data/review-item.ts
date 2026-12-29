@@ -87,7 +87,8 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
   }
   if (kind === "proposal") {
     const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return item && item.status !== "pending" ? item.decided ?? null : undefined;
+    // One that the weekly limit holds back ("deferred", not in the type) is not decided.
+    return item && !["pending", "deferred"].includes(item.status) ? item.decided ?? null : undefined;
   }
   if (kind === "update") {
     const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref), at = ref.indexOf("/");

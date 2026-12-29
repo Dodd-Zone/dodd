@@ -15,7 +15,7 @@ import { z } from "zod";
 import { HEADER_TOO_LARGE, isHeaderTooLarge } from "@dodd/core-lib/frontmatter";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { localDate } from "@dodd/core-lib/local-date";
-import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newIdeasHeldBack, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isLockFault, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, stateDirOf, StoreBusyError, withStoreWrite, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
@@ -269,6 +269,14 @@ function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date, notes:
   };
   const linked = refuseLink();
   if (linked) return linked;
+
+  // Only these two are read by the intake (above, "Schema").
+  if ((a.kind === "summary" && declared === 3) || a.kind === "interaction-log") {
+    try {
+      const over = newIdeasHeldBack(workspaceRoot, fileRel, parsed, { now: now.getTime() });
+      if (over) warnings.push(over);
+    } catch { /* a queue that can't be read never stops a log; the intake job reports it */ }
+  }
 
   const before = logBytes(fileAbs);
   if (before) {

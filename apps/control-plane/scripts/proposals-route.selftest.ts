@@ -153,6 +153,23 @@ async function main() {
   const { readProposals, shownDigest } = await import("@dodd/lessons");
   const stored = (cid: string) => readProposals(workspace).items.find((i) => i.cid === cid)!;
   const queue = path.join(workspace, ".dodd", "proposals", "queue.json");
+  // One over the weekly limit isn't offered. Once it is, it waits since then and not since it was written.
+  {
+    const { getProposalsState } = await import("@/lib/data/proposals");
+    const text = fs.readFileSync(queue, "utf8"), q = JSON.parse(text) as { items: object[] };
+    const late = { cid: "p-late", source: { path: "content/x.md" }, draft: { title: "Late", summary: "Late." }, created: "2026-12-01T00:00:00.000Z" };
+    const shown = (more: object) => {
+      fs.writeFileSync(queue, JSON.stringify({ ...q, items: [...q.items, { ...late, ...more }] }));
+      return getProposalsState().pending.find((i) => i.cid === "p-late")?.created;
+    };
+    assert.equal(shown({ status: "deferred" }), undefined);
+    // Nobody decided it, and no answer says so.
+    const { loadReviewItem } = await import("@/lib/data/review-item"), refused = await post({ cid: "p-late", action: "reject" }), said = await json(refused);
+    assert.deepEqual([(await loadReviewItem("proposal:p-late")).status, refused.status, said.reason], ["unknown", 409, undefined]);
+    assert.match(String(said.error), /held back over the weekly limit/);
+    assert.equal(shown({ status: "pending", admittedAt: "2026-12-20T00:00:00.000Z" }), "2026-12-20T00:00:00.000Z");
+    fs.writeFileSync(queue, text);
+  }
   for (const cid of ["p-task", "p-clean"]) {
     const was = stored(cid), expectedSent = shownDigest("sent-proposal", was), text = fs.readFileSync(queue, "utf8");
     const done = (more: object = {}) => post({ cid, action: "done", note: "Built in #12", expectedSent, ...more });
