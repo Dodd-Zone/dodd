@@ -183,7 +183,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const restoring = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);
-  /** A title is typed that can't be saved now: leaving asks first. */
+  /** A title is typed that can't be saved now, or whose save failed: leaving asks first. */
   const [held, setHeld] = useState<string | null>(null);
   // The question names the record as it was called while it could be renamed: a name that changes under an open question would ask a second time.
   const [calledBy, setCalledBy] = useState(title);
