@@ -74,6 +74,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
+import { maskSecrets } from '../../packages/core-lib/src/mask-secrets.mjs';
 import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
@@ -138,7 +139,10 @@ const JSON_OUT = flag('--json');
 // The dashboard's port: it runs from the core, so it must be stopped (update.mjs passes its --port).
 const DASH_PORT = Number(opt('--port') || 38472);
 let receiptError = null;
-const fail = (msg) => {
+// The log, the receipt and what update.mjs reads all come from the lines below, so keys and passwords are hidden there.
+const hidden = (text) => maskSecrets(text, () => '<redacted>', { ids: true });
+const fail = (said) => {
+  const msg = hidden(said);
   receiptError = msg;
   if (JSON_OUT) console.log(JSON.stringify({ error: msg }));
   else console.error(`upgrade: ${msg}`);
@@ -165,7 +169,7 @@ const ownFiles = (dir) => { try { return [...new Set([['diff', '--name-only', '-
   // autocrlf=input: a folder that differs only in its Windows line endings has no edit, whatever the Git setting is now.
   .flatMap((args) => execFileSync('git', ['-C', dir, '-c', 'core.autocrlf=input', ...args], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 }).split('\0')).filter(Boolean))]; } catch { return null; } };
 const out = [];
-const say = (line = '') => { if (!JSON_OUT) console.log(line); out.push(line); };
+const say = (text = '') => { const line = hidden(text); if (!JSON_OUT) console.log(line); out.push(line); };
 // A Node below the floor is a warning on stderr (stdout stays clean for --json), never a stop.
 const nodeNote = nodeFloor();
 if (nodeNote.level !== 'ok') console.error(`upgrade: warning: Node ${nodeNote.text}`);
@@ -183,7 +187,7 @@ let receiptState = 'failed';
 // Exit also covers preflight/install failures. --check never writes a receipt.
 // A phase or recovery run is one step of a driver (update.mjs), which keeps its own record.
 if (WS && !flag('--check') && !PHASE && !flag('--recover')) {
-  process.on('uncaughtExceptionMonitor', (e) => { receiptError = e.message; });
+  process.on('uncaughtExceptionMonitor', (e) => { receiptError = hidden(e.message); });
   process.on('exit', (code) => {
     try {
       recordCliUpgrade(stateDirOf(WS), {
@@ -279,7 +283,7 @@ async function migrateWith(toCore, txnId, coreMoved) {
   say(`\nMigrating the workspace ${WS}:`);
   // stdin stays the terminal's (a migration may ask); what it prints is shown as it comes and kept for the log.
   const mig = await runTee(process.execPath, [path.join(toCore, 'ops', 'scripts', 'migrate.mjs'), '--ws', WS, '--apply', '--txn', txnId, ...(flag('--yes') ? ['--yes'] : [])]);
-  for (const line of mig.output.replace(/\r/g, '').trimEnd().split('\n')) if (line.trim()) out.push(`  ${line}`);
+  for (const line of mig.output.replace(/\r/g, '').trimEnd().split('\n')) if (line.trim()) out.push(hidden(`  ${line}`));
   say(mig.status === 0 ? '  migrations: done (any that need your yes are listed above)' : `  migrations: FAILED (exit ${mig.status}, see above)`);
   return { ok: mig.status === 0, run: runOfTxn(WS, txnId), error: `workspace migrations exited ${mig.status}` };
 }
@@ -337,10 +341,10 @@ async function commitTxn(txn) {
     return j;
   } catch (e) {
     const back = e.rolledBack;
-    fail(`${e.message}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
+    fail(`${hidden(e.message)}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
       : back?.state === 'rolled-back' ? `Rolled back: the previous release set is back in place.${keptNote}`
       : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
-        : `The rollback did not finish (${e.rollbackError?.message ?? 'unknown'}): run ${recoverCommand(WS)}`}`);
+        : `The rollback did not finish (${hidden(e.rollbackError?.message ?? 'unknown')}): run ${recoverCommand(WS)}`}`);
   }
 }
 
@@ -397,7 +401,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
       j = rollbackTxn(t.txn, { restoreSingle, fault });
     } catch (e) {
       if (e.code !== 'busy') throw e;
-      fail(`${e.message}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: once the other installer has finished, run ${recoverCommand(WS)}`);
+      fail(`${hidden(e.message)}. Nothing was moved; transaction ${t.txn.id} is still ${t.journal.state}: once the other installer has finished, run ${recoverCommand(WS)}`);
     }
     say(`Transaction ${t.txn.id}: ${j.state}.${keptNote}`);
     if (j.result?.message) say(j.result.message);

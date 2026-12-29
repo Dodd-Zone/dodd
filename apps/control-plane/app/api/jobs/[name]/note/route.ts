@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { setJobNoteByName } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 // POST /api/jobs/[name]/note  body { note: string | null, before?: string }
 // Why the job is set as it is here (why it is switched off, say), written to
@@ -21,6 +22,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
   try {
     return NextResponse.json(setJobNoteByName(name, note?.slice(0, 300) ?? null, before));
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message) }, { status: 400 });
   }
 }

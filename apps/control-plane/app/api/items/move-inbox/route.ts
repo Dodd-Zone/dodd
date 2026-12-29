@@ -19,6 +19,7 @@ import { isCaptureKind, scaffoldItem, type ScaffoldResult } from "@/lib/capture"
 import { invalidateLinkCache } from "@/lib/links";
 import { processingCounts } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 const log = makeLogger("items");
 
@@ -90,7 +91,7 @@ export async function POST(req: Request) {
     const message = (err as Error).message;
     log.warn(`move-inbox failed`, { id, toKind, error: message });
     const status = message.startsWith("forbidden") ? 403 : message.startsWith("already exists") ? 409 : 400;
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json({ error: maskSecrets(message) }, { status });
   }
 
   let archivedAs: string;

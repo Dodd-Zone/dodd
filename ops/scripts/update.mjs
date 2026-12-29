@@ -125,15 +125,22 @@ function pruneRestartLogs() {
   const logs = fs.readdirSync(dir).filter((n) => /-restart(?:-previous)?(?:-\d+)?\.log$/.test(n)).sort().reverse();
   for (const n of logs.slice(KEEP_RESTART_LOGS)) { try { fs.rmSync(path.join(dir, n)); } catch { /* in use: kept */ } }
 }
+// The shared masker, from the core and read before anything moves: this file may stand alone in the temp folder. A core
+// that has none is still updated, with its log as it was.
+const { maskSecrets } = await import(pathToFileURL(path.join(CORE, 'packages', 'core-lib', 'src', 'mask-secrets.mjs')).href).catch(() => ({}));
+const hidden = (s) => (maskSecrets && typeof s === 'string' ? maskSecrets(s, () => '<redacted>', { ids: true }) : s);
+/** For JSON.stringify: the texts of a record that quote another program. */
+const quoted = (key, value) => (key === 'error' || key === 'unfinalized' ? hidden(value) : value);
 const lines = [];
-const log = (s = '') => {
+const log = (text = '') => {
+  const s = hidden(text);
   lines.push(s);
   if (!flag('--check')) best(() => fs.appendFileSync(logFile, s + '\n'));
 };
 /** A line for the log and for the person who ran `dodd update` (stdout is ignored when the dashboard starts it). */
 const say = (s = '') => {
   log(s);
-  if (!flag('--check')) console.log(s);
+  if (!flag('--check')) console.log(hidden(s));
 };
 // Ctrl+C or a closed terminal must not leave a half-made switch and a stopped dashboard. It ends the step that runs
 // (on Windows the step goes on, it has no window), never this process: before the switch the update stops there,
@@ -155,7 +162,7 @@ function status(state, extra = {}) {
     const tmp = `${file}.${process.pid}.tmp`;
     const fd = fs.openSync(tmp, 'wx');
     try {
-      try { fs.writeFileSync(fd, JSON.stringify(body, null, 2) + '\n'); fs.fsyncSync(fd); }
+      try { fs.writeFileSync(fd, JSON.stringify(body, quoted, 2) + '\n'); fs.fsyncSync(fd); }
       finally { fs.closeSync(fd); }
       for (let retry = 0; ; retry++) {
         try { fs.renameSync(tmp, file); break; }
@@ -289,14 +296,14 @@ function holders(dirs, marks = dirs) {
 }
 /** Without that look nothing may be stopped or replaced: the update (or its preview) ends here and says why. */
 function unchecked(error) {
-  if (flag('--check')) console.log(JSON.stringify({ plan: { ...p, error }, blockers: [], mcpServers: [], mcpOnly: false }, null, 2));
+  if (flag('--check')) console.log(JSON.stringify({ plan: { ...p, error }, blockers: [], mcpServers: [], mcpOnly: false }, quoted, 2));
   else {
     status('failed', { error });
     say(`Not updated, the dashboard was not stopped: ${error}`);
   }
   process.exit(flag('--check') ? 0 : 1);
 }
-const describe = (h) => `${h.mcp ? 'Dodd MCP server of a Claude session, ' : ''}${h.name} (pid ${h.pid}): ${h.cmd.slice(0, 140)}`;
+const describe = (h) => `${h.mcp ? 'Dodd MCP server of a Claude session, ' : ''}${h.name} (pid ${h.pid}): ${hidden(h.cmd).slice(0, 140)}`;
 
 /** Stop the given Dodd MCP servers; returns the pids still running. */
 function stopMcp(list) {
@@ -511,7 +518,7 @@ const block = held.map(describe);
 
 if (flag('--check')) {
   // mcpOnly: everything that blocks is a Dodd MCP server, so --stop-mcp would get past it.
-  console.log(JSON.stringify({ plan: p, blockers: block, mcpServers: held.filter((h) => h.mcp).map((h) => h.pid), mcpOnly: held.length > 0 && held.every((h) => h.mcp), ...(waited ? { waited } : {}) }, null, 2));
+  console.log(JSON.stringify({ plan: p, blockers: block, mcpServers: held.filter((h) => h.mcp).map((h) => h.pid), mcpOnly: held.length > 0 && held.every((h) => h.mcp), ...(waited ? { waited } : {}) }, quoted, 2));
   process.exit(0);
 }
 
@@ -732,5 +739,5 @@ if (committed) {
 }
 status(result.state, result);
 log(`\n${result.state}${result.error ? `: ${result.error}` : ''}`);
-console.log(outcome(result));
+console.log(hidden(outcome(result)));
 process.exit(result.state === 'updated' || result.state === 'restarted' ? 0 : 1);
