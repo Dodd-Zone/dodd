@@ -164,6 +164,9 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 - It pushes only with `--push`, only its own commits that pass the same scan, and never with force. If the remote moved, it rebases once, and only
   in a clean folder. Else it says what blocks it.
 - `.dodd/commit-content.jsonl` lists what it committed and pushed.
+- When it stops a `--push` on purpose, [Overview](dashboard/overview.md) says why until the next good push, also one by hand from this folder, or until
+  the job runs with its push switched off. "Let Dodd push" there means the job, or `commit-content.mjs --machine --push`: `git push` by hand skips the
+  scan for keys. A push that fails for another reason (no network, no rights) is only in the output, or in the log of the job.
 
 ## Troubleshooting
 

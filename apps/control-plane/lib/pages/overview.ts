@@ -60,7 +60,7 @@ export interface OverviewPage {
 const none = (): OverviewNumber => ({ value: null, partial: false, note: "", days: [] });
 const blank: OverviewPage = {
   timeZone: "UTC", waiting: none(), overdue: none(), dueToday: none(), failing: { ...none(), latest: null }, projects: null, coming: null, flow: null,
-  health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
+  health: { jobs: null, packs: null, backup: null, push: null }, done: null, missing: {},
 };
 
 /** `unread`: sources of this number that can't be read and that the alert doesn't name, so the first words of their reason stand here. */

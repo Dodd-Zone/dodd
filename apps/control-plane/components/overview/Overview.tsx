@@ -16,6 +16,7 @@ import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useRegularRead } from "@/components/page/use-regular-read";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { PageTitle } from "@/components/shell/TopBar";
+import { pushStopWords } from "@/lib/content-push";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
 import { counted, eachOnce, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
@@ -39,7 +40,7 @@ const DONE_LAYOUT: RowLayout = { key: 48, cells: [{ width: 56, end: true }] };
 const NOTHING: OverviewNumber = { value: null, partial: false, note: "", days: [] };
 const blank: OverviewPage = {
   timeZone: "UTC", waiting: NOTHING, overdue: NOTHING, dueToday: NOTHING, failing: { ...NOTHING, latest: null }, projects: null, coming: null, flow: null,
-  health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
+  health: { jobs: null, packs: null, backup: null, push: null }, done: null, missing: {},
 };
 
 interface Clock { now: number; timeZone: string }
@@ -49,12 +50,12 @@ const clockOf = (at: string, clock: Clock) => timeWords({ value: at, ...clock, f
 const IDLE = { off: "scheduler is off", paused: "all jobs are paused" };
 
 /** `whole`: every source of Health could be read. One green line only when nothing is wrong and nothing is unknown. */
-function healthLines({ health: { jobs, packs, backup }, failing: { value: failingNow, partial, latest } }: OverviewPage, whole: boolean, clock: Clock): HealthLine[] {
+function healthLines({ health: { jobs, packs, backup, push }, failing: { value: failingNow, partial, latest } }: OverviewPage, whole: boolean, clock: Clock): HealthLine[] {
   const packWords = packs?.names.length ? (packs.behind ? (packs.behind.length ? `${packs.behind.length} of ${packs.names.length} behind` : `${packs.names.length} current`) : `${packs.names.length} installed`) : null;
   const last = backup && backup !== "none" ? backup.at : null;
   const backupOld = Boolean(last && clock.now - Date.parse(last) > BACKUP_DAYS * 86_400_000);
   const runs = jobs?.dots.length ? { runs: jobs.dots, label: "The last run of each job", dense: true } : undefined;
-  if (whole && failingNow === 0 && !partial && jobs && !jobs.idle && !jobs.trouble.length && packs && !packs.partial && !packs.behind?.length && last && !backupOld) {
+  if (whole && !push && failingNow === 0 && !partial && jobs && !jobs.idle && !jobs.trouble.length && packs && !packs.partial && !packs.behind?.length && last && !backupOld) {
     const said = [jobs.ended ? `${counted(jobs.ended, "job run")} ok in 24h` : "no job runs in 24h", packWords && `${packWords.replace(" ", packs.names.length === 1 ? " pack " : " packs ")}`, `last backup ${clockOf(last, clock)}`];
     return [{ name: "All healthy", state: "healthy", text: said.filter(Boolean).join(" · "), href: "/system", runs }];
   }
@@ -149,6 +150,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
         <div data-part="top">
           {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error, ...unread]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
             : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames(unread.map((s) => s.name))}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}
+          {v?.health.push ? <InlineAlert tone="warning" text={pushStopWords(v.health.push)} focusAfter={list} /> : null}
           <div data-part="numbers">
             <Metric {...metric(v?.waiting, "down")} label="Decisions waiting" href="/review" tone={v?.waiting.value ? "amber" : "neutral"} />
             <Metric {...metric(v?.overdue, "down")} label="Overdue tasks" href="/tasks?due=overdue" />

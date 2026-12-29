@@ -19,7 +19,7 @@ const dots: RunDot[] = ["ok", "failed", "degraded"];
 const QUIET: OverviewPage = {
   timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
   projects: { rows: [], more: 0, quiet: 3, unsure: false }, coming: [], flow: [{ date: "2026-12-15", opened: 1, closed: 2 }],
-  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" } }, done: [], missing: {},
+  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" }, push: null }, done: [], missing: {},
 };
 
 test("Overview", async () => {
@@ -106,6 +106,23 @@ test("Overview", async () => {
   const comes = (n: number) => draw({ coming: Array.from({ length: n }, (_, i) => ({ id: String(i), date: "2026-12-16", key: null, title: `Step ${i}`, owner: null, status: { is: "todo", label: "To do" }, href: "/roadmaps/plan" })) }).html;
   assert.match(comes(23), /Step 22<[\s\S]*>Show 3 more</);
   assert.doesNotMatch(comes(20), /Show \d+ more/);
+
+  // A push of the content that was stopped on purpose: one amber notice with the reason and what to do, and Health is not "All healthy".
+  const stop = (why: string, files: string[] = [], more = 0) => draw({ health: { ...QUIET.health, push: { why, files, more } } });
+  const held = stop("key", ["content/inbox/note.md"]);
+  assert.match(held.html, /class="dodd-alert" data-tone="warning"[\s\S]*role="status"/, "amber, and announced like its neighbours");
+  assert.match(held.text("top"), /Warning: The last push of your content was stopped: there is what looks like a key in content\/inbox\/note\.md\. Take it out, then let Dodd push again\. .*Decisions waiting/);
+  assert.doesNotMatch(held.text("health"), /All healthy/);
+  const says = (...args: Parameters<typeof stop>) => stop(...args).text("top").replaceAll("&#x27;", "'");
+  assert.match(says("key", [], 1), /a key in a file\. Take/, "a name that isn't safe to show");
+  assert.match(says("key", ["a.md", "b.md", "c.md", "d.md"], 2), /a key in a\.md, b\.md, c\.md and 3 more\. Take/);
+  assert.match(says("key", ["a.md"], 1), /a key in a\.md and 1 more\. Take/);
+  assert.match(says("staged", ["a.md"]), /: a\.md is staged/);
+  for (const why of ["key-in-commit", "commits", "waiting", "diverged", "staged", "branch", "link", "commit-hook", "hook", "server"]) assert.doesNotMatch(says(why), /: let Dodd push again in a terminal/, why);
+  for (const why of ["key", "key-in-commit", "waiting", "diverged", "staged", "branch", "link", "commit-hook", "of-a-newer-dodd"]) assert.match(says(why), /let Dodd push (again|all)/i, `${why}: a git push by hand would skip the scan for keys`);
+  for (const why of ["hook", "server"]) assert.match(says(why), /Run git push in a terminal to see why\./, `${why}: Dodd's own push doesn't show their words`);
+  assert.match(says("commits"), /hasn't checked them all for keys\. Check them, then push/, "nobody is told to push a key");
+  for (const why of ["of-a-newer-dodd", "constructor"]) assert.match(says(why), /was stopped: let Dodd push again in a terminal to see why\./, why);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });

@@ -43,6 +43,10 @@
 //   and only when all pending commits were originally recorded by this script.
 // - The ledger contains pending and completion events (time, sha, paths, task,
 //   session, pushed). The latest event for a sha is its publication status.
+// - A --push that is stopped on purpose is noted in <state>/cache/content-push-stop.json, for
+//   the notice on Overview: why, and the files, never what was found in them. The next good
+//   push removes it, and so does --machine --no-push, the job with its push switched off.
+//   A push that fails for another reason (network, rights) is not noted.
 //
 // Exit: 0 local success (including nothing to commit or a deferred push),
 // 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure, a moved HEAD, a
@@ -55,6 +59,7 @@ import { spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { GENERIC, scanText } from './lib/leak-rules.mjs';
 import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
+import { removeRetrying, writeFileAtomic } from '../../packages/core-lib/src/fs-atomic.mjs';
 import { retrying } from '../../packages/core-lib/src/locks.mjs';
 
 /** Workspace trees maintained by the content-commit job. Git ignore rules apply to untracked files. */
@@ -150,8 +155,38 @@ const same = (a, b) => {
   return n(a) === n(b);
 };
 if (!same(top.stdout.trim(), WS)) refuse(`DODD_HOME is inside a checkout, not its top (${top.stdout.trim()}); paths are workspace-relative`);
+
+// ---------- a push that was stopped on purpose ----------
+// Not in the ledger: every version of this script refuses to publish over a row that it does not know.
+const STOP = path.join(stateDirOf(WS), 'cache', 'content-push-stop.json');
+const STOP_NAMES = 20;
+/** `why` is a word that apps/control-plane/lib/content-push.ts has a sentence for. `selection`: what this run was asked to push. */
+function stopped(why, files = [], selection = roots) {
+  if (!PUSH || DRY) return;
+  // A name can hold a key too. Such a one is only counted.
+  const plain = (name) => name.length <= 300 && !/\p{C}/u.test(name) && !scanText(name, SECRET_RULES).length;
+  const all = [...new Set(files)], names = all.filter(plain).slice(0, STOP_NAMES);
+  const record = { at: new Date().toISOString(), why, files: names, more: all.length - names.length, selection: selection.every(plain) ? selection : ['content', 'profiles'] };
+  try { writeFileAtomic(STOP, JSON.stringify(record) + '\n'); } catch { /* the notice is lost, not the refusal */ }
+}
+/** `sent`: something was pushed, or pushes are switched off. With nothing left to send, the stop is over only if this run looked at all that was stopped. */
+function stopOver(sent) {
+  try {
+    if (!sent) {
+      const { files, more, selection } = JSON.parse(fs.readFileSync(STOP, 'utf8'));
+      const later = [...skipped.scratch, ...skipped.recent];
+      if (!selection.every((p) => under(roots, p)) || later.some((f) => more || files.includes(f))) return;
+    }
+    removeRetrying(STOP);
+  } catch { /* none, or a damaged one: the next push that sends something removes it */ }
+}
+
+// The job runs with --no-push once its push is switched off: then no push is coming that could end the notice.
+if (MACHINE && flag('--no-push') && !DRY) stopOver(true);
+
 const branch = git(['branch', '--show-current']).stdout.trim();
 if (branch !== 'main') {
+  stopped('branch', [], []);
   // `checkout -b` also works before the first commit, and it keeps the branch that was there.
   const has = git(['show-ref', '--verify', '--quiet', 'refs/heads/main'], { allowFail: true }).status === 0;
   refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main. ${has ? "Switch to it (the folder then has main's files)" : 'Make main from here'}: git -C ${quoteCommandArg(WS, { quotes: 'double' })} checkout ${has ? '' : '-b '}main`);
@@ -176,7 +211,10 @@ if (MACHINE) {
 
 // Git for Windows can descend into a junction during status itself. Walk
 // components first, then directories, without opening any linked target.
-const linked = () => refuse('refusing a symbolic link or junction in the selection');
+const linked = () => {
+  stopped('link');
+  refuse('refusing a symbolic link or junction in the selection');
+};
 function checkSelection(rel) {
   let dir = WS;
   // Git reports '/' on every platform; a lone path.sep split would skip the folders in between.
@@ -216,10 +254,11 @@ const isDeletion = (c) => c.x === 'D' || c.y === 'D';
 /** New scratch, never content: untracked files in _parts/ and _tools/ folders and *.tmp files under content/.
  *  A tracked file there was committed on purpose (evidence tooling, say), so its edits commit as usual. */
 const isScratch = (c) => c.x === '?' && c.file.startsWith('content/') && (/(^|\/)(_parts|_tools)\//.test(c.file) || /\.tmp$/i.test(c.file));
-const underExplicit = (file) => roots.slice(0, explicit.length).some((root) => {
+const under = (list, file) => list.some((root) => {
   const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 });
+const underExplicit = (file) => under(roots.slice(0, explicit.length), file);
 /** Why a --machine file waits: 'scratch', 'recent', or null. A file named with --paths and a deletion never wait. */
 function waitReason(c, now) {
   if (isDeletion(c) || underExplicit(c.file)) return null;
@@ -439,8 +478,11 @@ function checkPublication(commits) {
     const check = publicationCheck(sha, known.get(sha));
     if (check.findings) {
       for (const f of check.findings) console.error(`  ${f.file}  ${f.rule}`);
+      stopped('key-in-commit', check.findings.map((f) => f.file));
       refuse(`${check.reason}; nothing published`, 1);
     }
+    // A push of named paths also stops at commits that a push of all content takes along.
+    if (check.reason) stopped(MACHINE && !explicit.length ? 'commits' : 'waiting');
     if (check.ledgerMismatch) refuse(`refusing to publish local commit ${sha.slice(0, 8)}: ${check.reason}`, 3);
     if (check.reason) return { blocked: `local commit ${sha.slice(0, 8)}: ${check.reason}` };
     rows.push(check.row);
@@ -516,15 +558,20 @@ function publish() {
     for (const r of latestRecords().filter((r) => !r.pushed)) {
       if (git(['merge-base', '--is-ancestor', r.sha, remoteRef], { allowFail: true }).status === 0) record(r, true);
     }
+    stopOver(false);
     out('nothing pending to push');
     return;
   }
   if (git(['merge-base', '--is-ancestor', remoteRef, head], { allowFail: true }).status !== 0) {
     const blocker = divergenceBlocker(rows);
-    if (blocker) return pendingNotice(blocker);
+    if (blocker) {
+      stopped('diverged');
+      return pendingNotice(blocker);
+    }
     out('rebasing pending commits on origin/main once (clean index/worktree)');
     const beforeBase = git(['merge-base', remoteRef, head]).stdout.trim();
     if (git(['-c', 'rebase.autoStash=false', '-c', 'rebase.updateRefs=false', 'rebase', '--onto', remoteRef, beforeBase], { allowFail: true }).status !== 0) {
+      stopped('diverged');
       if (git(['rebase', '--abort'], { allowFail: true }).status !== 0) refuse('rebase failed and could not be aborted; inspect repository state manually', 3);
       refuse('rebase failed; aborted and kept pending commits locally', 3);
     }
@@ -544,8 +591,14 @@ function publish() {
   }
   // Push the exact checked object, not the moving branch name: an independent
   // writer cannot sneak an additional commit into this publication.
-  const pushed = git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${head}:refs/heads/main`], { allowFail: true });
-  if (pushed.status !== 0) return pendingNotice('push failed; retry with --push to confirm publication');
+  const pushed = git(['push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${head}:refs/heads/main`], { allowFail: true });
+  if (pushed.status !== 0) {
+    if (/^!.*\[remote rejected\].*declined/m.test(pushed.stdout)) stopped('server');
+    // Git answers a refusal of the pre-push hook with no line about the ref and no fatal error.
+    else if (!pushed.error && !/^!/m.test(pushed.stdout) && !/^fatal:/m.test(pushed.stderr) && fs.existsSync(path.resolve(WS, git(['rev-parse', '--git-path', 'hooks/pre-push']).stdout.trim()))) stopped('hook');
+    return pendingNotice('push failed; retry with --push to confirm publication');
+  }
+  stopOver(true);
   for (const r of rows) record(r, true);
   out(`pushed ${head.slice(0, 8)} to origin main (${pending.length} pending commit(s))`);
 }
@@ -583,7 +636,11 @@ const files = list.map((c) => c.file);
 // Do not turn another writer's partial staging into a full-file commit (or
 // destroy its staged version when a scan/commit fails). Unrelated staged paths
 // remain supported because the private index starts from HEAD.
-if (list.some((c) => c.x !== ' ' && c.x !== '?')) refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
+const staged = list.filter((c) => c.x !== ' ' && c.x !== '?').map((c) => c.file);
+if (staged.length) {
+  stopped('staged', staged);
+  refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
+}
 const nulList = files.join('\0') + '\0';
 
 const deleted = new Set(list.filter(isDeletion).map((c) => c.file));
@@ -638,6 +695,7 @@ const findings = scanStaged(present, '', isolated);
 if (findings.length) {
   console.error(`[commit-content] secret scan: ${findings.length} finding(s); nothing committed, this run's staging undone:`);
   for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
+  stopped('key', findings.map((f) => f.file));
   console.error('[commit-content] remove the secret from the file (or move the file out of the paths) and run again.');
   process.exit(1);
 }
@@ -669,7 +727,10 @@ function hook(name, ...args) {
 }
 for (const [name, ...args] of [['pre-commit'], ['prepare-commit-msg', msgFile, 'message'], ['commit-msg', msgFile]]) {
   const h = hook(name, ...args);
-  if (h.status !== 0) refuse(`${name} hook failed:\n${(h.stderr || h.stdout).trim()}`, 3);
+  if (h.status !== 0) {
+    stopped('commit-hook');
+    refuse(`${name} hook failed:\n${(h.stderr || h.stdout).trim()}`, 3);
+  }
 }
 const made = git(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', msgFile], { env: isolated, allowFail: true });
 if (made.status !== 0) refuse(`git commit-tree failed:\n${(made.stderr || made.stdout).trim()}`, 3);

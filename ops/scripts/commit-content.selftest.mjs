@@ -584,6 +584,10 @@ for (const committed of [false, true]) {
 }
 }
 
+/** What the dashboard is told of a push that was stopped on purpose, or null. */
+const stopFile = (ws) => path.join(ws, '.dodd', 'cache', 'content-push-stop.json');
+const stop = (ws) => { try { return JSON.parse(fs.readFileSync(stopFile(ws), 'utf8')); } catch { return null; } };
+
 // 5. Secret scan: a token-shaped string aborts, unstages, prints file and rule only.
 if (want('2')) {
 {
@@ -671,6 +675,7 @@ if (want('3')) {
   const sha = g(ws, 'rev-parse', 'HEAD');
   check('retry: unavailable remote is a publication notice after local success', failedPush.status === 0 &&
     /committed .*Content/.test(failedPush.out) && /publication pending: could not read origin\/main/.test(failedPush.out), failedPush.out);
+  check('stop: no network is no stop on purpose', !fs.existsSync(stopFile(ws)));
   check('retry: local commit remains visible and pending', sha !== oldRemote &&
     g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md') === 'pending push' && ledger(ws).some((r) => r.sha === sha && !r.pushed), failedPush.out);
   check('retry: failed publication changes no remote', g(remote, 'rev-parse', 'main') === oldRemote);
@@ -698,6 +703,7 @@ if (want('3')) {
   const file = 'content/tasks/T-0001-first.md';
   put(path.join(ws, file), 'pending after hook refusal\n');
   const blocked = run(ws, ['--machine', '--push']);
+  check('stop: a refusing pre-commit hook is remembered', stop(ws)?.why === 'commit-hook', JSON.stringify(stop(ws)));
   check('pre-commit hook: refusal is a local failure and skips publication', blocked.status === 3 &&
     /fixture refused the commit/.test(blocked.out) && !fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
     g(ws, 'rev-parse', 'HEAD') === base && g(ws, 'diff', '--cached', '--name-only') === '' && ledger(ws).length === 0, blocked.out);
@@ -706,6 +712,7 @@ if (want('3')) {
   const sha = g(ws, 'rev-parse', 'HEAD');
   check('pre-push hook: refusal is a separate publication notice', refused.status === 0 &&
     /publication pending: push failed/.test(refused.out), refused.out);
+  check('stop: a refusing pre-push hook is remembered', stop(ws)?.why === 'hook', JSON.stringify(stop(ws)));
   check('pre-push hook: executed and remote stayed at its base', fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
     g(remote, 'rev-parse', 'main') === base);
   check('pre-push hook: snapshot remains visible in HEAD and the pending ledger', sha !== base &&
@@ -731,6 +738,7 @@ for (const recorded of [false, true]) {
   const r = run(ws, ['--machine', '--push']);
   check(`scope: ${recorded ? 'recorded' : 'unrecorded'} out-of-scope commit is refused`,
     r.status === 0 && /publication pending:.*outside the selected paths/.test(r.out), r.out);
+  check('stop: a commit that this push may not take along is remembered', stop(ws)?.why === 'commits', JSON.stringify(stop(ws)));
   check('scope: remote unchanged', g(remote, 'rev-parse', 'main') === base);
   check('scope: machine content is retained and recorded locally', ledger(ws).some((l) => l.paths.includes('content/tasks/T-0001-first.md') && !l.pushed));
 }
@@ -849,6 +857,7 @@ for (const [label, paths, reason] of [
   const r = run(ws, ['--machine', '--push']);
   check('conflict: rebase fails visibly and aborts', r.status === 3 && /rebase failed; aborted/.test(r.out), r.out);
   check('conflict: local branch and pending content survive', g(ws, 'branch', '--show-current') === 'main' && fs.readFileSync(path.join(ws, file), 'utf8') === 'local conflicting content\n' && ledger(ws).some((l) => l.sha === g(ws, 'rev-parse', 'HEAD') && !l.pushed));
+  check('stop: a remote with other changes is remembered', stop(ws)?.why === 'diverged', JSON.stringify(stop(ws)));
   check('conflict: remote unchanged', g(remote, 'rev-parse', 'main') === remoteHead);
 }
 
@@ -865,7 +874,81 @@ for (const recorded of [true, false]) {
   if (recorded) put(path.join(ws, '.dodd/commit-content.jsonl'), JSON.stringify({ time: new Date().toISOString(), sha, paths: [file], task: null, session: null, pushed: false }) + '\n');
   const r = run(ws, ['--machine', '--push']);
   check(`pending secret: refuses a ${recorded ? 'recorded' : 'unrecorded'} commit`, r.status === 1 && /token-github/.test(r.out) && /secret scan of unpublished history/.test(r.out), r.out);
+  check('stop: a key in a waiting commit is remembered with its file, never the key', stop(ws)?.why === 'key-in-commit' && stop(ws).files.join() === file && !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)), JSON.stringify(stop(ws)));
   check('pending secret: remote unchanged and secret not echoed', g(remote, 'rev-parse', 'main') === base && !r.out.includes(fake));
+}
+
+// 15. A push that was stopped on purpose is remembered for the dashboard until the next good one.
+{
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  const leaky = 'content/missions/m1/leaky.md';
+  const why = () => JSON.stringify(stop(ws));
+  put(path.join(ws, leaky), `token: ${fake}\n`);
+  run(ws, ['--machine', '--no-push']);
+  run(ws, ['--machine', '--push', '--dry-run']);
+  check('stop: without a push, and in a preview, nothing is remembered', !fs.existsSync(stopFile(ws)));
+  const r = run(ws, ['--machine', '--push']);
+  check('stop: a key is remembered with its file', r.status === 1 && stop(ws)?.why === 'key' && stop(ws).files.join() === leaky && stop(ws).more === 0 && Date.parse(stop(ws).at) > 0, why());
+  check('stop: the key itself is not in the record', !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)));
+  run(ws, ['--paths', 'content/tasks', '--push']);
+  check('stop: a run over other files that sends nothing leaves it', stop(ws)?.why === 'key', why());
+  run(ws, ['--machine', '--push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('stop: a run that leaves the file for later leaves it', stop(ws)?.why === 'key', why());
+  run(ws, ['--machine']);
+  run(ws, ['--machine', '--no-push', '--dry-run']);
+  check('stop: a run that only leaves the push out, or a preview, leaves it', stop(ws)?.why === 'key', why());
+  const off = run(ws, ['--machine', '--no-push']);
+  check('stop: it goes when the push of the job is switched off, whatever the run finds', off.status === 1 && !fs.existsSync(stopFile(ws)), off.out + why());
+  run(ws, ['--machine', '--push']);
+  put(path.join(ws, leaky), 'token: taken out\n');
+  const good = run(ws, ['--machine', '--push']);
+  check('stop: the next good push forgets it', good.status === 0 && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !fs.existsSync(stopFile(ws)), good.out + why());
+
+  const named = `content/missions/m1/${fake}.md`;
+  put(path.join(ws, named), `token: ${fake}\n`);
+  run(ws, ['--paths', named, '--push']);
+  check('stop: a file name that holds a key is only counted', stop(ws)?.why === 'key' && stop(ws).files.length === 0 && stop(ws).more === 1 && !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)), why());
+  fs.rmSync(path.join(ws, named));
+  run(ws, ['--machine', '--push']);
+  check('stop: with the file gone and nothing left to send, it is forgotten', !fs.existsSync(stopFile(ws)), why());
+
+  put(stopFile(ws), '{broken');
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'good again\n');
+  const over = run(ws, ['--machine', '--push']);
+  check('stop: a damaged record is no obstacle and goes too', over.status === 0 && !fs.existsSync(stopFile(ws)), over.out);
+
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'staged by hand\n');
+  g(ws, 'add', 'content/tasks/T-0001-first.md');
+  run(ws, ['--machine', '--push']);
+  check('stop: files staged by somebody else are remembered', stop(ws)?.why === 'staged' && stop(ws).files.join() === 'content/tasks/T-0001-first.md', why());
+  g(ws, 'reset', '-q');
+  run(ws, ['--paths', 'content/tasks/T-0001-first.md']);
+  put(path.join(ws, 'content/tasks/T-0002-other.md'), 'other\n');
+  const part = run(ws, ['--paths', 'content/tasks/T-0002-other.md', '--push']);
+  check('stop: a commit of Dodd that a push of named paths leaves is only waiting', /outside the selected paths/.test(part.out) && stop(ws)?.why === 'waiting', part.out + why());
+  g(ws, 'checkout', '-qb', 'side');
+  run(ws, ['--machine', '--push']);
+  check('stop: another branch than main is remembered', stop(ws)?.why === 'branch', why());
+  g(ws, 'checkout', '-q', 'main');
+
+  const guard = path.join(remote, 'hooks', 'pre-receive');
+  put(guard, '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(guard, 0o755);
+  run(ws, ['--machine', '--push']);
+  check('stop: a refusal by a rule of the server is remembered', stop(ws)?.why === 'server', why());
+  fs.rmSync(guard);
+  run(ws, ['--machine', '--push']);
+  check('stop: and forgotten after the next good push', !fs.existsSync(stopFile(ws)), why());
+
+  g(ws, 'remote', 'set-url', '--push', 'origin', path.join(remote, 'gone'));
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'no rights\n');
+  const away = run(ws, ['--machine', '--push']);
+  check('stop: a push that could not be sent is no stop on purpose', /push failed/.test(away.out) && !fs.existsSync(stopFile(ws)), away.out + why());
+
+  fs.symlinkSync(remote, path.join(ws, 'content', 'elsewhere'), process.platform === 'win32' ? 'junction' : 'dir');
+  run(ws, ['--machine', '--push']);
+  check('stop: a link among the content is remembered', stop(ws)?.why === 'link', why());
 }
 }
 
