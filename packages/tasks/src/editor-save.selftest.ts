@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { againWhenChanged, FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
-import { archiveNote, openTaskStore, readNote, revisionOf, StoreBusyError, TaskConflictError, triageNote, unarchiveNote, updateNote } from "./index.ts";
+import { answerAndDeliver, archiveNote, askDecision, getDecision, openTaskStore, readNote, revisionOf, StoreBusyError, TaskConflictError, taskResolver, triageNote, unarchiveNote, updateNote } from "./index.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-editor-save-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -194,6 +194,34 @@ test("a paragraph for the end waits when an editor saves between the two looks, 
   for (const patch of [{ body: "Only mine.\n" }, () => ({ body: "Only mine.\n" })]) {
     assert.throws(() => whileHalfSaved(task.path, read(task.path), adds(task.path, "Once more."), () => store.update(task.id, patch)), TaskConflictError);
     assert.match(read(task.path), /From an agent\.[^]*Once more\.\n$/);
+  }
+});
+
+test("an answer that is saved while its task's file is being saved is not called unsaved", () => {
+  const task = store.create({ title: "Asked" }, "One.\n"), stateDir = path.join(root, ".dodd");
+  const q = askDecision(stateDir, { question: "Go on?", options: ["yes", "no"], asked_by: { kind: "task", ref: task.id } }, { resolveTask: taskResolver(store) });
+  const answering = () => answerAndDeliver(store, stateDir, q.id, "yes");
+  assert.throws(() => whileHalfSaved(task.path, read(task.path), adds(task.path, "From the editor."), answering), (e: Error) => e instanceof StoreBusyError && /the task was not changed/.test(e.message) && !/nothing was saved/.test(e.message));
+  assert.equal(getDecision(stateDir, q.id)!.answer!.choice, "yes");
+  answering();
+  assert.match(read(task.path), /From the editor\.\n\n\*\*Answered /);
+});
+
+test("a change with a version is refused when the second look isn't that version, also if the old text is back a moment later", () => {
+  const { wait } = Atomics;
+  for (const patch of [{ status: "doing" }, { body: "Only mine.\n" }]) {
+    const task = store.create({ title: "In parts" }, "One.\nTwo.\n"), whole = read(task.path), cut = whole.indexOf("Two.");
+    let fd = -1;
+    // Through the file it has opened, like an editor: a part, by the next run all of the old text, and its own line at the end.
+    Atomics.wait = (() => { fs.writeSync(fd, whole.slice(cut)); return "timed-out"; }) as typeof wait;
+    try {
+      assert.throws(() => whileHalfSaved(task.path, whole, () => { fd = fs.openSync(at(task.path), "w"); fs.writeSync(fd, whole.slice(0, cut)); }, () => store.update(task.id, patch, revisionOf(task))), TaskConflictError);
+    } finally {
+      Atomics.wait = wait;
+      fs.writeSync(fd, "From the editor.\n");
+      fs.closeSync(fd);
+    }
+    assert.match(read(task.path), /One\.\n[^]*From the editor\.\n$/);
   }
 });
 

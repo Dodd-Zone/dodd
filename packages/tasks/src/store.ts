@@ -631,14 +631,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOOK_AGAIN);
       const again = readToChange(id, file, s);
       if ("refused" in again) throw again.refused;
-      throw new StoreBusyError("task", `${file} is being saved by another program; nothing was saved. Try again`);
+      throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
     }
     const { raw, cur } = seen;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
     const made = (from: Task): TaskPatch => given ?? check((patchInput as (cur: Task) => TaskPatch)(from));
     const p = made(cur);
     // Notes built from a text that changed between the two looks: the newer one may be a part of what the editor saves.
-    if (now.raw !== raw && p.body !== made(now.cur).body) throw new StoreBusyError("task", `${file} is being saved by another program; nothing was saved. Try again`);
+    if (now.raw !== raw && p.body !== made(now.cur).body) throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
+    // The version that the caller saw must be the one of both looks: the next run could meet a save that has come as far as the old text.
+    if (ifUpdated !== undefined && ifUpdated !== revisionAs(now.cur, ifUpdated)) throw new TaskConflictError(id, revisionAs(now.cur, ifUpdated));
     first.read ??= cur.body;
     // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
     // leaves `updated` alone, so `ifUpdated` doesn't always tell.
