@@ -11,7 +11,7 @@
 // Exit 0 when the module loads (already, or after installing), 1 otherwise.
 
 import { createRequire } from "node:module";
-import { execFileSync, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
+import { childEnv as envFor, execFileSync, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -67,23 +67,37 @@ async function fetchChecked(pkgDir, into) {
   const kept = util.cachedPrebuild(url);
   // prebuild-install has unpacked it already, unchecked, and the cache can change meanwhile. So the bytes that
   // are compared here are also the ones that are unpacked, and nothing of "unchecked" is used.
-  const bytes = fs.existsSync(kept) ? fs.readFileSync(kept) : null;
-  if (bytes && createHash("sha256").update(bytes).digest("hex") !== sum) {
-    fs.rmSync(kept, { force: true });
+  let bytes = null;
+  let known = false;
+  try {
+    if (fs.existsSync(kept)) bytes = fs.readFileSync(kept);
+    known = bytes !== null && createHash("sha256").update(bytes).digest("hex") === sum;
+    if (bytes && !known) fs.rmSync(kept, { force: true });
+  } catch (e) {
+    throw new Error(`${name} in the npm cache ${bytes ? "is not the file that this version of Dodd knows (SHA-256), and it can't be deleted" : "can't be read"}: ${e.message}. It was not used. Delete ${kept} and run this again.`);
+  }
+  if (bytes && !known) {
     throw new Error(`${name} is not the file that this version of Dodd knows (SHA-256). It was not used, and it is deleted from the npm cache. Run this again; if it comes again, a proxy, a mirror or the maker's release has another file.`);
   }
-  if (failure) throw new Error(`${name} could not be fetched: ${failure.message}. If this computer needs a proxy, set HTTPS_PROXY; for a mirror, npm_config_better_sqlite3_binary_host. An .npmrc is not read for this file.`);
+  // With the known bytes at hand it doesn't matter whether prebuild-install could unpack them.
+  if (failure && !bytes) throw new Error(`${name} could not be fetched: ${failure.message}. If this computer needs a proxy, set HTTPS_PROXY; for a mirror, npm_config_better_sqlite3_binary_host. An .npmrc is not read for this file.`);
   if (!bytes) throw new Error(`${name} could not be compared: it is not at ${kept}. It was not used.`);
   const file = readTar(gunzipSync(bytes)).find((e) => e.type === "file" && e.path === `build/Release/${BINARY}`);
   if (!file) throw new Error(`${name} has no ${BINARY}.`);
-  fs.writeFileSync(path.join(into, BINARY), file.data, { mode: 0o755 });
+  fs.rmSync(opts.path, { recursive: true, force: true }); // makes room for the checked one
+  try {
+    fs.writeFileSync(path.join(into, BINARY), file.data, { mode: 0o755 });
+  } catch (e) {
+    throw new Error(`${BINARY} could not be unpacked into the folder for temporary files: ${e.message}. Make room in ${os.tmpdir()}, or name another folder in ${process.platform === "win32" ? "TEMP and TMP" : "TMPDIR"}.`);
+  }
 }
 
 function probe() {
   // Trying to load an addon from a different Node ABI can hold the DLL open
   // on Windows. Let that process exit before replacing the binary.
+  // "It doesn't load yet" is an answer and no failed program: with an environment made here nothing is said about it.
   return spawnSync(process.execPath, [script, "--probe"], {
-    env: childEnv,
+    env: envFor({ program: "dodd" }).env,
     stdio: "ignore",
     windowsHide: true,
   }).status === 0;

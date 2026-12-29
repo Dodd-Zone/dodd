@@ -422,12 +422,13 @@ async function startDashboard() {
 
 
 /** The error to show for a failed upgrade.mjs: its "Upgrade problem:" line, else its
- *  last two lines without Node's own warnings (a DeprecationWarning is not the cause) or the "upgrade: " prefix. */
+ *  last two lines without Node's own warnings (a DeprecationWarning is not the cause), without the notes about
+ *  what was kept back from a program ("[dodd] ...", child-process.mjs) and without the "upgrade: " prefix. */
 function upgradeError(output) {
   const lines = String(output).replace(/\r/g, '').trim().split('\n');
   const problem = lines.findLast((l) => l.startsWith('Upgrade problem: '));
   if (problem) return problem.slice('Upgrade problem: '.length);
-  const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l));
+  const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l) && !l.startsWith('[dodd] '));
   // upgrade.mjs's fail() prints "upgrade: <reason>".
   return own.slice(-2).map((l) => l.replace(/^upgrade: /, '')).join(' ');
 }

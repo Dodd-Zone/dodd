@@ -1292,10 +1292,10 @@ try {
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const named = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
       check('a failed upgrade reports its "Upgrade problem:" line, not the Node warning after it', /^doctor exited 1 \(failed: some check\)/.test(named.error) && !/DeprecationWarning/.test(named.error), named.error);
-      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');"]);
+      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');", "console.error('[dodd] not handed to git, which failed, because nothing names them: STRAY_API_TOKEN');"]);
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const plain = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
-      check('without that line, the error is the last two lines that are not Node warnings', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning/.test(plain.error), plain.error);
+      check('without that line, the error is the last two lines that are neither Node warnings nor notes about kept back names', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning|STRAY_API_TOKEN/.test(plain.error), plain.error);
 
       // A commit phase that died leaves its journal unfinished: Update now recovers it with the dashboard
       // stopped, and starts nothing when recovery does not finish (contract 4.6).

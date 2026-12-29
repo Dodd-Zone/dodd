@@ -18,7 +18,7 @@ variable. To move a folder later, see [Moving folders](maintenance.md#moving-fol
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
+You need Node 24 to 26, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
 after 0.2.1. If setup says that there is no Dodd release or no file for `darwin-x64`, install [from source](#from-source).
 Install Git too: packs, their updates and project folders need it.
 
@@ -62,7 +62,7 @@ Use Node 24 to 26: for these Dodd knows the SQLite file. With another Node, or o
 
 | Tool | Needed for |
 | --- | --- |
-| Node.js 24 or newer | Everything. |
+| Node.js 24 to 26 | Everything. With a newer one you build the SQLite file yourself. |
 | Git | Packs and their updates, project folders, and a source install. |
 | pnpm 10.33.2 | A source install, and to install or update a pack that names npm packages under `dependencies`, such as the Worktrees pack. |
 | `lsof`, on macOS | `dodd start`, `stop`, `open` and `update`: it finds the running dashboard. |

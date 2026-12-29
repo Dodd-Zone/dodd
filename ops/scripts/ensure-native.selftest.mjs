@@ -126,8 +126,9 @@ try {
 
   await check("the known file is fetched and put in, and a second repair by hand is recorded in the receipt too", async () => {
     const it = await installed("installed");
-    const { status, said } = await it.run();
+    const { status, said } = await it.run({ STRAY_API_TOKEN: "made-up" });
     assert.equal(status, 0, said);
+    assert.doesNotMatch(said, /failed/, "a good repair speaks of no failure");
     assert.deepEqual([it.now(), asked], ["new", [`/v9.9.9/${it.file}`]]);
     assert.equal(it.receipt(), sha256File(path.join(it.core, native)));
   });
@@ -173,6 +174,18 @@ try {
     const again = await it.run();
     assert.equal(again.status, 0, again.said);
     assert.equal(it.now(), "new");
+  });
+
+  await check("a file in the cache that can't be read is named, with what to do", async () => {
+    const it = await installed("unreadable");
+    assert.equal((await it.run()).status, 0);
+    const kept = path.join(it.core, "cache/_prebuilds", fs.readdirSync(path.join(it.core, "cache/_prebuilds"))[0]);
+    fs.rmSync(kept);
+    fs.mkdirSync(kept); // a folder can't be read as a file on any system
+    fs.writeFileSync(path.join(it.core, native), "first repair");
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /can't be read: .*It was not used\. Delete .*_prebuilds.* and run this again/);
   });
 
   await check("a Node without a checked file is told so, and nothing is asked", async () => {

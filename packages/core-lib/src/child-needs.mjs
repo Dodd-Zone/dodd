@@ -563,6 +563,10 @@ export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) 
   scriptsNamedBy(look, settings ?? "", reader, [workspace, coreRoot].filter(Boolean), home);
   // A prompt of the workspace that takes the place of a job's own.
   for (const [, double, single, plain] of (settings ?? "").matchAll(/\bpromptFile["']?\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"',}\n#]+))/g)) look.prompt(path.join(workspace, (double ?? single ?? plain).trim()));
+  // And as the job reads it: a name can hold a comma, or stand behind an alias. Without a YAML reader the line above has to do.
+  let jobs = {};
+  try { jobs = reader?.(settings ?? "")?.jobs ?? {}; } catch { /* declaration() says it */ }
+  for (const job of Object.values(jobs)) if (typeof job?.agent?.promptFile === "string") look.prompt(path.join(workspace, job.agent.promptFile));
   look.declaration(path.join(workspace, ".dodd", "machine.yaml"), reader);
   const legacy = coreRoot && path.join(coreRoot, "services", "jobs", "definitions");
   if (legacy) jobsIn(look, legacy, coreRoot, reader);

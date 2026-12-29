@@ -202,6 +202,13 @@ try {
     check(`agent.promptFile, ${how}: the scheduler gets what that prompt and its skill name`, found === 'FX_PROMPT_TOKEN,FX_SKILL_TOKEN', found);
   }
 
+  for (const [how, file, value] of [['with a comma', 'ask, weekly.md', 'prompts/ask, weekly.md'], ['with an apostrophe', "luffy's.md", "prompts/luffy's.md"], ['folded', 'mine.md', '>-\n        prompts/mine.md'], ['behind an alias', 'mine.md', '*mine']]) {
+    write(`ownprompt/prompts/${file}`, 'Call it with $FX_PROMPT_TOKEN, then use the skill sell-report.\n');
+    write('ownprompt/dodd.config.yaml', `mine: &mine prompts/mine.md\njobs:\n  dodd-improve-weekly:\n    agent:\n      promptFile: ${value}\n`);
+    found = said(installed('ownprompt', 'FX_PROMPT_TOKEN', 'FX_SKILL_TOKEN', 'STRAY_API_TOKEN'));
+    check(`agent.promptFile, ${how}: the scheduler gets the same`, found === 'FX_PROMPT_TOKEN,FX_SKILL_TOKEN', found);
+  }
+
   // ---- where a job and Dodd itself must find the same ----
   write('same/pack/dodd.pack.yaml', 'id: fx\nrequires: { secrets: [FX_PACK_TOKEN] }\n');
   write('same/pack/lib/shared.mjs', 'process.env.FX_SHARED_TOKEN;\n');
