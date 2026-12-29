@@ -207,10 +207,10 @@ test("typed text: a press on a tab asks first, and only a yes changes the tab", 
   await app.press("Tasks");
   assert.match(dialog()?.textContent ?? "", /Not saved: description/);
   await answer("Keep editing");
-  assert.deepEqual([dialog(), app.went], [null, []]);
+  assert.deepEqual([dialog() === null, app.went], [true, []]);
   await app.press("Tasks");
   await answer("Discard changes");
-  assert.deepEqual([dialog(), app.urls()], [null, ["/projects", "/projects/ATLAS?tab=tasks"]]);
+  assert.deepEqual([dialog() === null, app.urls()], [true, ["/projects", "/projects/ATLAS?tab=tasks"]]);
 });
 
 test("typed text of one record: a row of another list beside it asks nothing, one of its own list does", async () => {

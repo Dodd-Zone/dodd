@@ -136,7 +136,7 @@ test("a record that is not there is said by the panel's status line", async () =
   await draw("loading", "T-0009");
   const first = line();
   await draw("missing", "T-0009");
-  assert.equal(line(), first, "the line was there before its words");
+  assert.ok(line() === first, "the line was there before its words");
   assert.equal(line().textContent, "Record not found");
   assert.equal(panel.place.textContent!.split("No task called “T-0009”.").length - 1, 1, "the sentence of the notice stands once");
   await draw("loading", "T-0010");
@@ -171,7 +171,7 @@ test("a list drawn another way, such as the board, says how many were found, and
   await board.draw(h(ListPage, { ...list, fields: { q } } as never));
   assert.ok(count(), "a list that can be narrowed draws it");
   await board.draw(h(ListPage, { ...list, fields: {} } as never));
-  assert.deepEqual([live(), count()], ["", null], "nothing narrows it, so there is no \"2 of 2\"");
+  assert.deepEqual([live(), count() === null], ["", true], "nothing narrows it, so there is no \"2 of 2\"");
 });
 
 const step = (title: string, more: object = {}) => ({ tie: `s:${title}`, title, status: "doing", ready: false, unproven: false, waitsOn: [], prs: [], links: [], files: [], ...more });
