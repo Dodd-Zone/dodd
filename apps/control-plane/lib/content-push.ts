@@ -33,7 +33,7 @@ const TRY = "Run git push --dry-run origin main in a terminal in the workspace f
 /** Reasons of a push that Dodd wanted to make and couldn't. */
 const FAILED: Record<string, string> = {
   network: ": there was no connection to the remote. Check the network and the address of the remote, then let Dodd push again.",
-  "sign-in": `: the sign-in to the remote is missing or was refused. ${TRY}, and Git asks for the sign-in or says what is missing. If it answers Authentication failed, run it once more, and it asks for the sign-in. Then let Dodd push again.`,
+  "sign-in": `: the sign-in to the remote is missing or was refused. ${TRY}, and Git asks for the sign-in or says what is missing. If it answers Authentication failed, run it once more. If it never asks, renew the sign-in where it is kept: with gh auth login for GitHub CLI, or in the address of the remote. If it asks every time, set up a credential helper for Git. Then let Dodd push again.`,
   rights: ": this sign-in has no right to write to the remote. Ask the owner of the remote for it, or sign in to Git with another account, then let Dodd push again.",
   other: ` for another reason. The log of the content-commit job (System > Jobs), or the terminal where the push ran, has the step that failed. ${TRY}, and often Git says there what is wrong.`,
 };
