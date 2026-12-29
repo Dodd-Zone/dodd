@@ -31,8 +31,11 @@ export function straightQuotes(text) {
   }
   return out + straight(text.slice(from));
 }
-/** The readings of a command that are judged: as it stands, and in PowerShell also with straight quotes. */
-export const quotesRead = (tool, text) => [...new Set([text, tool === "PowerShell" ? straightQuotes(text) : text])];
+const ESCAPED_RE = /\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*"|(?<![^\s;&|()]|\\[;&|()])#[^\n]*/g;
+/** A command for Bash with each escaped quote outside a string as a plain letter, and the `\;` that ends a command of `find` as `+`: neither begins a string or ends a step. */
+export const plainEscapes = (text) => (/\\["';]/.test(text) ? text.replace(ESCAPED_RE, (t) => (t === "\\;" ? "+" : /^\\["']$/.test(t) ? "_" : t)) : text);
+/** The readings of a command that are judged: as it stands, in PowerShell also with straight quotes, and in Bash also with its escaped quotes as letters. */
+export const quotesRead = (tool, text) => [...new Set([text, tool === "PowerShell" ? straightQuotes(text) : plainEscapes(text)])];
 
 /**
  * Split a command into its simple commands at ; && || | and new lines outside quotes,
@@ -96,6 +99,7 @@ const WRAPPERS = {
   ionice: /^-[cnp]$/,
   stdbuf: /^-[ioe]$/,
   xargs: /^(?:-[InPdLsEa]|--(?:max-args|max-procs|delimiter|replace|arg-file))$/,
+  parallel: /^(?:-[jPNnaISdEL]|--(?:jobs|colsep|arg-file|delimiter|max-args|max-procs|sshlogin|timeout|delay|joblog|results|tmpdir))$/,
   npx: /^(?:-p|--package)$/,
   pnpx: /^(?:-p|--package)$/,
   bunx: /^(?:-p|--package)$/,
@@ -124,7 +128,7 @@ const [PLAIN_READING, BASH_READING] = ["", String.raw`\\[\\"']|`].map((pair) => 
   const quoted = String.raw`"(?:[^"\\]|\\[^])*"|'[^']*'`;
   const escaped = String.raw`\$'(?:[^'\\]|\\[^])*'|`;
   return {
-    split: new RegExp(String.raw`${pair}${quoted}|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)\d)>{1,2}(?=[^>=])`, "g"),
+    split: new RegExp(String.raw`${pair}${quoted}|(?<=[^\s=<>(&*\\-])(?<!(?:^|\s)(?:\d|\{\w{1,64}\}))>{1,2}(?=[^>=])|(?<=[^\s&>(])&(?=>)`, "g"),
     word: new RegExp(String.raw`(?:${pair}${escaped}${quoted}|[^\s"'])+`, "g"),
     quotes: new RegExp(pair + escaped + quoted, "g"),
     plain: new RegExp(String.raw`${pair}\$'((?:[^'\\]|\\[^])*)'|"((?:[^"\\]|\\[^])*)"|'([^']*)'`, "g"),
@@ -139,9 +143,9 @@ const asArguments = (words) => words.map((w) => (w[0] === TEXT_MARK ? `./${w.sli
 const allWords = (text) => markedWords(text).map((w) => (w[0] === TEXT_MARK ? w.slice(1) : w));
 /** Every word of a text without its quotes, a redirect and its file as words of their own. A quoted `>&` is a text: it stands as `>&1`, which names no file and takes no word behind it. */
 function markedWords(text, reading = PLAIN_READING) {
-  const spaced = String(text).replace(reading.split, (m) => (m[0] === ">" ? ` ${m}` : m));
+  const spaced = String(text).replace(reading.split, (m) => (/^[>&]/.test(m) ? ` ${m}` : m));
   return [...spaced.matchAll(reading.word)].flatMap(([w]) => {
-    const word = /^\{[^{}\s]*,[^{}\s]*\}/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
+    const word = /^\{(?:[^{}\s]*,[^{}\s]*\}|\w+\}[<>])/.test(w) ? w : w.replace(/^[({]+(?=.)/, "");
     if (!/["']/.test(word)) return braces(word);
     const plain = (s) => s.replace(reading.plain, (all, c, a, b) => (all[0] === "\\" ? all.slice(1) : c !== undefined ? c.replace(/\\([^])/g, (x, e) => ESCAPED[e] ?? e) : a ?? b));
     const whole = (s) => {
@@ -163,11 +167,11 @@ function afterValue(words, i) {
   }
   return i;
 }
-/** A redirect that stands before the program, with its file in the same word (group 1) or in the next one. `<(a)` is none. */
-const REDIRECT_RE = /^(?:(?:\d|&|\*)?>{1,2}|\d?<>|\d?<{1,3}-?)(?!\()([^]*)$/;
-/** The words from the program on, and behind them the redirects that stand before it: `> a b c` as `b c > a`, `> a` as `: > a`. */
-function fromProgram(words) {
-  let rest = withoutBefore(words);
+/** A redirect that stands before the program, with its file in the same word (group 1) or in the next one. `<(a)` is none. `{fd}>` gives its number to a variable. */
+const REDIRECT_RE = /^(?:(?:\d|&|\*|\{\w+\})?>{1,2}|(?:\d|\{\w+\})?(?:<>|<{1,3}-?))(?!\()([^]*)$/;
+/** The words from the program on, and behind them the redirects that stand before it: `> a b c` as `b c > a`, `> a` as `: > a`. `until`: a wrapper that counts as the program. */
+function fromProgram(words, until = "") {
+  let rest = withoutBefore(words, until);
   const moved = [];
   while (REDIRECT_RE.test(rest[0] ?? "")) {
     let i = 0;
@@ -178,18 +182,18 @@ function fromProgram(words) {
       for (let at = i; m && at < next && at < rest.length; at++) moved.push(rest[at]);
       i = next;
     }
-    rest = withoutBefore(rest.slice(i));
+    rest = withoutBefore(rest.slice(i), until);
   }
   return moved.length ? Object.assign([...(rest.length ? rest : [":"]), ...moved], { behind: true }) : rest;
 }
 /** The words from the program on: without assignments, `do`, a label of `case`, and wrapper programs with their options. */
-function withoutBefore(words) {
+function withoutBefore(words, until = "") {
   let i = 0;
   const labels = /^case$/i.test(words[0] ?? "") ? words.findIndex((w, at) => at > 2 && w.endsWith(")")) : -1;
   if (labels > 0) i = labels + 1;
-  else if (/^[^()\s]+\)$/.test(words[0] ?? "")) i = 1;
+  else if (/^[^()\s]+\)$/.test(words[0] ?? "") && !REDIRECT_RE.test(words[0])) i = 1;
   for (;;) {
-    while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i = afterValue(words, i);
+    while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || BEFORE.test(words[i]))) i = words[i] === "(" && REDIRECT_RE.test(words[i + 1] ?? "") ? i + 1 : afterValue(words, i);
     if (/^function$/i.test(words[i] ?? "")) {
       i += 2;
       continue;
@@ -200,6 +204,7 @@ function withoutBefore(words) {
       continue;
     }
     const name = programName(words[i]);
+    if (until && name === until) break;
     // Git Bash writes `cmd //c rmdir //s //q x\\y`.
     if (name === "cmd") {
       i++;
@@ -210,6 +215,8 @@ function withoutBefore(words) {
       i++;
       for (; /^-./.test(words[i] ?? ""); i++) if (WRAPPERS[name]?.test(words[i])) i++;
       if (name === "timeout") i++;
+      // `parallel 'rm {}'`: a command in one word.
+      if (name === "parallel" && /\s/.test(words[i] ?? "")) words = [...words.slice(0, i), ...words[i].trim().split(/\s+/), ...words.slice(i + 1)];
       // `env $OPTIONS A=b node x`
       if (name === "env") while (/^\$\{?\w+\}?$/.test(words[i] ?? "") && i + 1 < words.length) i++;
       continue;
@@ -233,12 +240,17 @@ function commandsOf(segment, reading) {
     if (w === "&" && out.at(-1).length) out.push([]);
     else out.at(-1).push(w);
   }
-  return out.map(fromProgram).filter((words) => words.length);
+  return out.map((words) => {
+    const from = fromProgram(words);
+    // `parallel 'a {}; b {}' ::: x`: the files stand behind the command, which can be a whole text. So it counts as a program that isn't known, too.
+    const whole = words.some((w) => programName(w) === "parallel") ? fromProgram(words, "parallel") : [];
+    return programName(whole[0]) === "parallel" ? Object.assign(from, { whole }) : from;
+  }).filter((words) => words.length);
 }
-/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. `behind`: a redirect stands before the program. */
+/** Where a text can be read in more than one way: its readings, each with its commands, and each command with its words in one or two ways (a quoted `>` behind the program is an argument, or a redirect: `eval echo a '>' b`). What stops one of them stops the text. `behind`: a redirect stands before the program. `apart`: `parallel` runs it, so its `cd` moves nothing here. */
 export function readingsOf(segment) {
   return (/\\["']/.test(segment) ? [PLAIN_READING, BASH_READING] : [PLAIN_READING]).map((reading) =>
-    commandsOf(segment, reading).map((words) => Object.assign([unmarked(words), ...(words.some((w, i) => i && w[0] === TEXT_MARK) ? [asArguments(words)] : [])], { behind: words.behind })));
+    commandsOf(segment, reading).map((words) => Object.assign([unmarked(words), ...(words.some((w, i) => i && w[0] === TEXT_MARK) ? [asArguments(words)] : []), ...(words.whole ? [unmarked(words.whole)] : [])], { behind: words.behind, apart: Boolean(words.whole) })));
 }
 
 // ---------------------------------------------------------------------------
@@ -717,8 +729,19 @@ export function withVariables(text) {
 const CMDLET_RE = /[^(]\)\s*\{|\|\s*(?:%|foreach)\s*\{|\b(?:ri|rm|rd|rmdir|del|erase)\s[^\n;|]*,|\b(?:add|clear|copy|expand|foreach|get|join|move|new|out|remove|rename|resolve|set|test|where|write)-[a-z]{3,}/i;
 /** Options whose values are no path that is written. */
 const PS_VALUE_RE = /\s-(?:exclude|include|errora\w*|ea|encoding|value)[\s:]+(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+)(?:\s*,\s*(?:"[^"]*"|'[^']*'|[^\s,;|{}"']+))*/iy;
-const PS_LIST_RE = /(?:^|[\n;])([^\n;|]*)\|\s*(?:foreach-object|foreach|%)\s*(?:-process\s*)?$/i;
+const PS_LIST_RE = /(?:^|[\n;])([^\n;]*)\|\s*(?:foreach-object|foreach|%)\s*(?:-process\s*)?$/i;
 const PS_LOOP_RE = /\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n]*)\)\s*$/i;
+
+/** What makes a list shorter before something is deleted from it. */
+export const FILTERS_RE = /^(?:grep|egrep|rg|where-object|\?|where|select-string|head|tail|select-object)$/;
+/** A filter by age or size doesn't say which files are meant, unless it also names some. */
+const BY_AGE_RE = /\b(?:LastWriteTime|LastAccessTime|CreationTime|Length)(?:Utc)?\b/i;
+const BY_NAME_RE = /\b(?:Name|BaseName|FullName|Extension|Directory|DirectoryName|PSPath)\b|\$(?:_|PSItem)\s+-[ci]?(?:not)?(?:like|match|eq|in)\b/i;
+export const onlyByAge = (text) => BY_AGE_RE.test(text) && !BY_NAME_RE.test(text);
+/** A filter whose block begins here, and steps that hand on a list whole: a filter by age or size, an order. */
+const PS_FILTER_RE = /(?:^|[\n;])([^\n;]*)\|\s*(?:where-object|where|\?)\s*(?:-filterscript\s*)?$/i;
+const PS_JOIN_RE = /\(\s*join-path\s+(?:-path\s+)?([^\s()]+)\s+(?:-childpath\s+)?([^\s()]+)\s*\)/gi;
+const PS_ORDER_RE = /^\s*(?:sort|sort-object)\b/i;
 
 /** What a step of PowerShell lists: the words of `'a' 'b'`, the names in the folder of `Get-ChildItem x`. */
 function listed(step) {
@@ -728,8 +751,26 @@ function listed(step) {
   if (!/^(?:get-childitem|gci|ls|dir|get-item|gi)$/.test(program)) return /["']/.test(step) && !/-\w+/.test(words[0] ?? "") ? words : [];
   const at = words.findIndex((w) => /^-filter$/i.test(w));
   const filter = at > 0 ? words[at + 1] : "*";
-  const paths = words.filter((w, i) => i > 0 && !/^-/.test(w) && !(at > 0 && i === at + 1));
+  // The value of `-Depth` or `-Attributes` is no folder.
+  const paths = words.filter((w, i) => i > 0 && !/^-/.test(w) && !(at > 0 && i === at + 1) && !/^-(?:dep\w*|at\w*)$/i.test(words[i - 1]));
   return /item$|^gi$/.test(program) && program !== "get-childitem" ? paths : (paths.length ? paths : ["."]).map((p) => (/[*?]/.test(p) ? p : `${p.replace(/\/+$/, "")}/${filter}`));
+}
+
+/** The files that a folder can hold and that are protected by their name. */
+const HELD_FILES = ["settings.json", "settings.local.json", "hooks.json", "config.toml", "machine.yaml", "pack-grants.json", "project-grants.json"];
+/** The same before a filter by age or an order, where `said` is its `-Include` and `-Exclude`: the names they give, and with `-File` no folder. */
+function listedOf(step, said) {
+  const option = (re) => allWords(re.exec(said)?.[1].replaceAll(",", " ") ?? "");
+  const [include, exclude] = [option(/-include[\s:]+((?:(?!\s-)[^])*)/i), option(/-exclude[\s:]+((?:(?!\s-)[^])*)/i)];
+  // PowerShell also takes the beginning of an option.
+  const deep = /\s-(?:r|re|rec\w*|s|d|de|dep\w*)\b/i.test(step);
+  return listed(step).flatMap((p) => {
+    if (!p.endsWith("/*")) return [p];
+    if (include.length) return include.map((name) => p.slice(0, -1) + name);
+    // It leaves nothing out of .dodd itself.
+    if (!deep && !/(?:^|\/)\.dodd\/\*$/i.test(p.replaceAll("\\", "/")) && exclude.some((name) => name.toLowerCase() === ".dodd")) return [];
+    return !deep && /\s-file\b/i.test(step) ? HELD_FILES.map((name) => p.slice(0, -1) + name) : [p];
+  });
 }
 
 /**
@@ -744,7 +785,27 @@ export function powershellForm(command, powershell = false) {
   let count = 0;
   // Only the end of what is written so far says where a block belongs.
   const tail = () => out.slice(-2000);
-  const named = () => blocks.findLast((b) => b)?.name;
+  const named = () => blocks.findLast((b) => b?.name)?.name;
+  /** What the filter that closed last let through, and what the steps before a pipe list: through each filter by age or size. */
+  let handedOn = [];
+  /** The options that are left out of what is written, and where they stood. */
+  const left = [];
+  const listOf = (steps, filtered = false) => {
+    const parts = steps.split("|");
+    const all = parts.length;
+    while (parts.length > 1 && (PS_ORDER_RE.test(parts.at(-1)) || (/^\s*(?:where-object|where|\?)\s/i.test(parts.at(-1)) && onlyByAge(parts.at(-1))))) parts.pop();
+    if (parts.every((part) => !part.trim())) return handedOn;
+    const through = filtered || parts.length < all;
+    // `gci (Join-Path $PWD dist)` lists that one folder, not each of its parts.
+    const step = current(through ? parts.at(-1).replace(PS_JOIN_RE, "$1/$2") : parts.at(-1));
+    const names = listed(step);
+    if (!through) return names;
+    // Names that aren't written out, behind a filter: `$_` also stays as it is, a name that isn't known.
+    const unread = names.length > 0 && (/\(/.test(step.replace(/^[\s(@]+/, "")) || names.some((v) => /[*?]/.test(v.replace(/\/\*$/, ""))));
+    const begins = Math.max(out.lastIndexOf("\n"), out.lastIndexOf(";"));
+    const meant = listedOf(step, left.filter((l) => l.at > begins).map((l) => l.text).join(" "));
+    return unread ? [...meant, "$_"] : meant;
+  };
   const loop = (name, values) => (values.length ? `\nfor ${name} in ${values.map((v) => (v.includes("'") ? v : `'${v}'`)).join(" ")}\n` : "\n");
   const current = (s) => (named() ? s.replace(/\$_(?!\w)(?:\.(?:FullName|PSPath|Path)\b)?|\$\(\$_(?:\.(?:FullName|PSPath|Path))?\)/gi, () => `\${${named()}}`) : s);
   for (let i = 0; i < text.length; i++) {
@@ -774,11 +835,14 @@ export function powershellForm(command, powershell = false) {
         const each = PS_LOOP_RE.exec(tail());
         const piped = each ? null : PS_LIST_RE.exec(tail());
         const name = piped ? `_ps${++count}` : "";
-        blocks.push(name ? { name } : null);
-        out += each ? loop(each[1], listed(each[2])) : piped ? loop(name, listed(current(piped[1]))) : "\n";
+        const filter = each || piped ? null : PS_FILTER_RE.exec(tail());
+        blocks.push(name ? { name } : filter ? { filter: listOf(filter[1], true), from: i } : null);
+        out += each ? loop(each[1], listed(each[2])) : piped ? loop(name, listOf(piped[1])) : "\n";
+        handedOn = [];
       }
     } else if (c === "}") {
-      blocks.pop();
+      const closed = blocks.pop();
+      handedOn = closed?.filter && onlyByAge(text.slice(closed.from, i)) ? closed.filter : [];
       out += "\n";
     } else if (c === "." && /^\.\w+\([^()\n]*\)/.test(text.slice(i, i + 300))) {
       // The commas of a method divide no list: `'a/b'.Replace('/', '-')`.
@@ -793,6 +857,7 @@ export function powershellForm(command, powershell = false) {
     } else {
       PS_VALUE_RE.lastIndex = i;
       const skipped = /\s/.test(c) && text[i + 1] === "-" ? PS_VALUE_RE.exec(text)?.[0] : "";
+      if (skipped) left.push({ at: out.length, text: skipped });
       if (skipped) i += skipped.length - 1;
       out += skipped ? " " : c;
     }
@@ -934,6 +999,174 @@ export function onlyTopFiles(args) {
   const [depth, type] = [value("-maxdepth"), value("-type")];
   return depth.length === 1 && /^[01]$/.test(depth[0]) && type.length === 1 && type[0] === "f" && !args.some((w) => /^(?:\\?!|-not|-o|-or|,|\\?[()])/.test(w));
 }
+/** Does this program delete, move or empty the file it is given? */
+const takesAway = (program) => REMOVE.has(program) || MOVE.has(program) || program === "truncate";
+/** Does a simple command do that, or write, to one of the words that `handed` finds? */
+export function takesHanded(words, handed) {
+  const { args, written } = argumentsOf(words);
+  return written.some((w) => handed.test(w ?? "")) || (takesAway(programName(words[0])) && args.some((w) => handed.test(w)));
+}
+/** The same for a command that gets its files from `find` or a pipe, also in the text of a shell: `sh -c 'rm "$1"' _ {}`. */
+export function changesHanded(words) {
+  const program = programName(words[0]);
+  if (!POSIX_SHELL_RE.test(program)) return takesAway(program);
+  const text = textForShell(words, "");
+  const names = [...text.matchAll(/\bfor[ \t]+(\w+)/g)].map((m) => m[1]);
+  const handed = new RegExp(String.raw`^(?:\$\{?(?:${["[@*\\d]", ...names].join("|")})\}?|\{?\})$`);
+  return segmentsOf(text).some((step) => readingsOf(step).flat(2).some((inner) => takesHanded(inner, handed)));
+}
+/** A path test of `find` that every file in the folder passes, once the folder itself is taken out. */
+const EVERY_PATH_RE = /^[*.\\/?]*$/;
+const STATE_PATH_RE = /(?:^|[*\/])\.dodd(?=\/|$)/g;
+/** Does a pattern of `find` match this name or path? Its `*` also takes a slash and a dot at the start. */
+function findMatches(pattern, text) {
+  if (pattern.length > 200) return false;
+  const parts = pattern.replace(/\\([^])/g, "$1").split(/\*+/);
+  const at = (part, from) => {
+    for (let i = from; i + part.length <= text.length; i++) if ([...part].every((c, j) => c === "?" || c === text[i + j])) return i;
+    return -1;
+  };
+  if (parts.length === 1) return parts[0].length === text.length && at(parts[0], 0) === 0;
+  let i = 0;
+  for (const [n, part] of parts.entries()) {
+    const last = n === parts.length - 1;
+    const found = last ? at(part, Math.max(i, text.length - part.length)) : at(part, i);
+    if (found < 0 || (n === 0 && found > 0)) return false;
+    i = found + part.length;
+  }
+  return true;
+}
+/** Groups inside each other that are read; what is deeper says nothing. */
+const GROUPS_MAX = 40;
+/**
+ * What the tests of a `find` say about the files that it deletes, moves or empties: { changes, any, names }. `changes`: it does
+ * that at all; `any`: a file gets there without a test that says which one, so any file can be one. An age or a size says
+ * nothing, and a test that is turned round neither, unless it leaves out .dodd itself; `names`: all of them.
+ */
+function findMeans(tests, from) {
+  const names = [];
+  let i = 0;
+  let [changes, any, held, spared, around, acts] = [false, false, false, false, false, 0];
+  /** A pruned name leaves .dodd out, and a folder is handed on, which could hold it. */
+  let [heldByName, folders] = [false, false];
+  let [heldByPath, sparedByName, unsure] = [false, false, false];
+  const dropped = [];
+  // Only what stands in the folder itself is taken, and not the folder: there the name says it.
+  const flat = tests.some((w, at) => w === "-maxdepth" && tests[at + 1] === "1") && tests.some((w, at) => w === "-mindepth" && tests[at + 1] === "1");
+  // With `-depth`, wherever it stands, a folder comes after what it holds, so a prune leaves nothing out.
+  // A `-d` behind `-exec` belongs to the program there.
+  let runs = false;
+  const late = tests.some((w) => {
+    runs = runs ? !/^(?:\+|\\?;|\\)$/.test(w) : /^-(?:exec|execdir|ok|okdir)$/.test(w);
+    return !runs && /^-d(?:epth)?$/.test(w);
+  });
+  const value = () => String(tests[i++] ?? "");
+  const act = (told, files) => {
+    changes = true;
+    acts++;
+    folders ||= !files;
+    any ||= !told;
+  };
+  /** One after the other up to an "or" or the end of the group: does any of them say which files? */
+  const chain = (told, depth, onlyFiles = false) => {
+    let says = false;
+    let files = onlyFiles;
+    // Hidden files are left out: that says enough where no folder is taken with all it holds.
+    let shown = false;
+    let not = false;
+    let pruned = false;
+    // A prune counts where its name or path is all that is asked: another test beside it can let .dodd through.
+    let [asked, plain] = [0, true];
+    if (depth === 0) heldByPath = heldByName = false;
+    const [namesBefore, actsBefore] = [names.length, acts];
+    while (i < tests.length && !/^(?:-o|-or|,|\\?\))$/.test(tests[i])) {
+      const w = tests[i++];
+      if (/^(?:\\?!|-not)$/.test(w)) {
+        not = !not;
+        plain = false;
+        continue;
+      }
+      if (/^\\?\($|^-i?(?:name|path|wholename|regex)$/.test(w)) asked++;
+      else if (!/^-(?:prune|type|maxdepth|mindepth)$/.test(w) || (w === "-type" && tests[i] !== "d") || (w === "-mindepth" && Number(tests[i]) > 1)) plain = false;
+      let one = false;
+      if (/^\\?\($/.test(w)) {
+        if (depth < GROUPS_MAX) one = list(told || says, depth + 1, files);
+        i++;
+        if (not && held) spared = true;
+      } else if (/^-i?name$/.test(w)) {
+        const name = value();
+        // A name that is turned round is one that stays.
+        const state = findMatches(name, ".dodd");
+        if (!not) names.push(name);
+        else if (state) {
+          if (flat) says = around = true;
+          // It counts again where something is taken that no test says.
+          dropped.push(name);
+        }
+        heldByName ||= !not && state;
+        one = true;
+      } else if (/^-i?(?:path|wholename|regex)$/.test(w)) {
+        const path = value();
+        const own = from.find((dir) => path.startsWith(`${dir}/`)) ?? "";
+        one = !EVERY_PATH_RE.test(path.slice(own.length).replace(STATE_PATH_RE, ""));
+        if (/(?:^|[*\/])\.dodd(?:\/\**)?$/.test(path)) {
+          held = heldByPath = true;
+          if (not) spared = true;
+        }
+        // `! -path '*/.*'` leaves out all that is hidden.
+        if (not && /path|wholename/.test(w) && from.every((dir) => ["/.dodd/a", "/.dodd/a/b.c"].every((p) => findMatches(path, dir.replace(/\/+$/, "") + p)))) shown = true;
+      } else if (w === "-empty") one = true;
+      else if (w === "-type") files ||= value() === "f" && !not;
+      else if (w === "-prune") {
+        pruned = true;
+        if (plain && asked === 1 && !unsure && !late && acts === 0) {
+          spared ||= heldByPath;
+          sparedByName ||= heldByName;
+        }
+      }
+      else if (w === "-delete") act(told || says || shown, false);
+      else if (/^-(?:exec|execdir|ok|okdir)$/.test(w)) {
+        const start = i;
+        while (i < tests.length && !/^(?:\+|\\?;|\\)$/.test(tests[i])) i++;
+        const run = fromProgram(tests.slice(start, i));
+        // `rm {}.bak` takes a file beside the one that was found.
+        const beside = REMOVE.has(programName(run[0])) && run.some((arg) => arg.includes("}")) && run.every((arg) => !arg.includes("}") || /^\{?\}\.\w+$/.test(arg));
+        if (!beside && changesHanded(run)) act(told || says || (shown && files), files);
+        i++;
+      }
+      says ||= one && !not;
+      not = false;
+    }
+    if (depth && (!plain || asked !== 1)) unsure = true;
+    // What is only pruned here isn't taken.
+    if (pruned && depth === 0 && acts === actsBefore) dropped.push(...names.splice(namesBefore));
+    return says;
+  };
+  /** Alternatives: together they only say which files when each one does. */
+  const list = (told, depth, files) => {
+    let each = chain(told, depth, files);
+    while (/^(?:-o|-or|,)$/.test(tests[i] ?? "")) {
+      i++;
+      each = chain(told, depth, files) && each;
+    }
+    return each;
+  };
+  for (; i < tests.length; i++) list(false, 0);
+  const state = dropped.filter((name) => findMatches(name, ".dodd"));
+  // `-delete` takes a folder last, and then `-prune` keeps nothing out.
+  spared ||= sparedByName && !folders;
+  if (any && tests.includes("-delete")) names.push(...state);
+  any &&= !(spared && !from.some((dir) => /\.dodd\b/.test(dir)));
+  if (any) names.push(...state);
+  return { changes, any, names, around };
+}
+/** What a `find` hands to a loop, judged as if it deleted that itself: [word, how]. */
+export function findHands(words) {
+  const tests = words.map((w) => (/^-print0?$/.test(w) ? "-exec rm {} +".split(" ") : [w])).flat();
+  if (tests.length === words.length) tests.push("-exec", "rm", "{}", "+");
+  const found = writtenWords(tests);
+  return found.map((w) => [w.word, /[*?[]/.test(w.word) ? "write" : w.how]);
+}
 /** What stands behind `>&` when it names no file. */
 const DUP_RE = /^(?:\d+-?|-)(?![\w./\\$~-])/;
 /** The arguments of a simple command, and the files its redirects write. */
@@ -941,15 +1174,15 @@ export function argumentsOf(words) {
   const args = [];
   const written = [];
   for (let i = 1; i < words.length; i++) {
-    const m = /^(?:\d|&|\*)?>{1,2}\|?(.*)$/.exec(words[i]);
+    const m = /^(?:\d|&|\*|\{\w+\})?>{1,2}\|?(.*)$/.exec(words[i]);
     // `>&2` and `>& 2` are no files, `>& a` and `>&a` are. What closes a group can stand behind it: `(a 2>&1)`.
     if (m?.[1] === "&" && DUP_RE.test(words[i + 1] ?? "")) i++;
     // The word behind `>&` counts as an argument too: not every shell takes it as a file.
     else if (m?.[1] === "&") {
       if (words[i + 1]) written.push(words[i + 1]);
     } else if (m && !(m[1][0] === "&" && DUP_RE.test(m[1].slice(1)))) written.push(m[1].replace(/^&/, "") || words[++i]);
-    else if (/^\d?<{1,3}-?$/.test(words[i])) i++;
-    else if (!m && !/^\d?<{1,3}/.test(words[i])) args.push(words[i]);
+    else if (/^(?:\d|\{\w+\})?<{1,3}-?$/.test(words[i])) i++;
+    else if (!m && !/^(?:\d|\{\w+\})?<{1,3}/.test(words[i])) args.push(words[i]);
   }
   return { args, written };
 }
@@ -1018,18 +1251,15 @@ export function writtenWords(words) {
     add("write", files.length ? files : plain);
   }
   else if (program === "find") {
-    const does = args.findIndex((w, i) => w === "-delete" || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && [REMOVE, MOVE].some((s) => s.has(programName(fromProgram(args.slice(i + 1))[0])))));
-    if (does >= 0) {
-      const first = args.findIndex((w) => /^[-(!]/.test(w));
-      const name = after(/^-i?name$/);
-      const from = args.slice(0, first);
-      if (name) add("gone", (from.length ? from : ["."]).map((dir) => `${dir}/${name}`));
-      else {
-        // A path says which files are meant. An age or a size doesn't, so any file there can be one.
-        const says = has(/^-(?:i?(?:path|wholename|regex)|empty)$/);
-        // Only the files that stand in the folder itself, not what its folders hold.
-        add(says ? "write" : onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w))) ? "top" : "gone", from.length ? from : ["."]);
-      }
+    const first = args.findIndex((w) => /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
+    const from = args.slice(0, Math.max(first, 0)).filter((w) => !/^-[HLP]$/.test(w));
+    if (!from.length) from.push(".");
+    const { changes, any, names, around } = first < 0 ? {} : findMeans(args.slice(first), from);
+    if (changes) {
+      add("gone", names.flatMap((name) => from.map((dir) => `${dir}/${name}`)));
+      // Only the files that stand in the folder itself, not what its folders hold.
+      if (any) add(onlyTopFiles(args) || (has(/^-maxdepth$/) && !args.some((w) => AGED_RE.test(w))) ? "top" : "gone", from);
+      else if (!names.length) add(around ? "around" : "write", from);
     }
   } else if (program === "tar" || program === "bsdtar") {
     const file = after(/^-?\w*f$/);

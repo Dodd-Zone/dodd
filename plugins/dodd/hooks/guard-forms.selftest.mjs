@@ -11,7 +11,8 @@ import { appendNotice } from "../../../packages/core-lib/src/notices.mjs";
 import { runAgyHook } from "./agy-hook.mjs";
 import { runCodexHook } from "./codex-hook.mjs";
 import { evaluateGitGuard } from "./git-guard.mjs";
-import { answerInTime } from "./guard-clock.mjs";
+import { answerInTime, needsClock } from "./guard-clock.mjs";
+import { plainEscapes } from "./guard-shell.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-forms-")));
@@ -106,6 +107,157 @@ try {
     "find .dodd/jobs -type f -mtime +30 -delete", "find .dodd -name '*.log' -mtime +30 -delete", "find .dodd -path '*/jobs/*' -mtime +30 -delete", "find .dodd -type d -empty -delete", "find . -maxdepth 1 -type f -size 0 -delete", "find . -maxdepth 1 -type f -mtime +7 -delete", "find . -maxdepth 1 -type f -mtime +7 | xargs rm", "find .dodd -type f -mtime +30", "find .dodd -type f -size +1M | wc -l", "find src -type f -mtime +30 -delete", "find /tmp/x -size 0 -delete", "find . -path ./.dodd -prune -o -type f -mtime +30 -exec rm {} +", "find .dodd/orchestration -mtime +7 | xargs rm -f", "find . -name '*.log' -mtime +7 | xargs rm",
   ]);
   rows("... in PowerShell", "pass", ["Get-ChildItem .dodd -Recurse -Filter *.log | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | Remove-Item", "Get-ChildItem .dodd/jobs -File | Where-Object { $_.LastWriteTime -lt $d } | Remove-Item", "Get-ChildItem .dodd | Where-Object { $_.Name -like '*.log' -and $_.Length -gt 5 } | Remove-Item", "Get-ChildItem .dodd -File | Sort-Object Length", "Get-ChildItem . -File | Where-Object { $_.Length -eq 0 } | Remove-Item", "Get-ChildItem .dodd | ? { $_ -like '*.log' -and $_.Length -gt 1 } | ri", "Get-ChildItem . -File | Remove-Item"], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("files that find hands on by their age only", "deny", [
+    "find .dodd -mtime +3 -exec sh -c 'rm \"$1\"' _ {} \\;",
+    "find .dodd -mtime +3 -exec sh -c 'rm -f \"$@\"' _ {} +",
+    "find .dodd -mtime +3 -exec bash -c 'for f; do rm \"$f\"; done' _ {} +",
+    "find .dodd -mtime +3 -exec ls {} \\; -exec rm {} \\;",
+    "find .dodd -mtime +3 -exec truncate -s0 {} +",
+    "find .dodd -mtime +3 | xargs truncate -s0",
+    "find .dodd -mtime +3 -exec sh -c 'rm {}' \;",
+    "find .dodd -mtime +3 | parallel rm",
+    "find .dodd -mtime +3 | parallel -j 4 'rm {}'",
+    "find .dodd -mtime +3 | while read f; do rm \"$f\"; done",
+    "find .dodd -mtime +3 -print0 | while IFS= read -r -d '' f; do echo \"$f\"; rm -f \"$f\"; done",
+    "while read -r f; do rm \"$f\"; done < <(find .dodd -mtime +3)",
+    "for f in $(find .dodd -mtime +3); do rm \"$f\"; done",
+    "for f in `find .dodd -mtime +3`; do for i in 1 2; do echo $i; done; : > $f; done",
+  ]);
+  rows("files that stand behind the command of parallel", "deny", [
+    "parallel 'test -d {} && rm -rf {}' ::: .dodd",
+    "parallel 'echo {} && rm -rf {}' ::: .dodd/decisions .dodd/lessons",
+    "parallel 'cd {} && rm -rf *' ::: .dodd",
+    "parallel sh -c 'rm -rf {}' ::: .dodd",
+    "parallel mv {} /tmp/x ::: .dodd",
+    "parallel --halt now,fail=1 rm -rf ::: .dodd",
+    "parallel ': > {}' ::: .dodd/decisions/d-1.json",
+  ]);
+  rows("... with nothing protected", "pass", ["parallel 'test -d {} && rm -rf {}' ::: dist build", "parallel --halt now,fail=1 gzip ::: .dodd/logs/a.log", "find .dodd/logs -mtime +3 | parallel 'gzip {} && rm -f {}'", "echo parallel .dodd", "parallel 'cd {} && ls' ::: src; rm -rf dist"]);
+  rows("tests of find that don't say which files", "deny", [
+    "find .dodd -path '*' -mtime +3 -delete",
+    "find . -path '*/.dodd/*' -mtime +3 -delete",
+    "find .dodd -empty -o -mtime +3 -delete",
+    "find .dodd \\( -name '*.tmp' -o -mtime +3 \\) -delete",
+    "find .dodd ! -name x -delete",
+    "find .dodd -delete -name '*.tmp'",
+    "find -L .dodd -mtime +3 -delete",
+    "find . -not -path './.git/*' -mtime +3 -delete",
+  ]);
+  rows("the same with files that are named, in another folder, or only read", "pass", [
+    "find .dodd -mtime +3 -exec sh -c 'cat \"$1\"' _ {} \\;",
+    "find .dodd -mtime +3 -exec sh -c 'grep -q x \"$1\" > \"$OUT\"' _ {} \\;",
+    "find .dodd -mtime +3 | while read f; do echo \"$f\"; done; rm -rf dist",
+    "find .dodd -name '*.tmp' | while read f; do rm \"$f\"; done",
+    "find .dodd -mtime +3 | while read f; do [[ $f == *.log ]] && rm \"$f\"; done",
+    "find .dodd -name '*.tmp' -exec truncate -s0 {} +",
+    "find .dodd/logs -mtime +3 | while read f; do rm \"$f\"; done",
+    "for f in $(find src -mtime +3); do rm \"$f\"; done",
+    "find .dodd -path '*/logs/*' -mtime +3 -delete",
+    "find .dodd \\( -name '*.tmp' -o -name '*.log' \\) -mtime +3 -delete",
+    "find .dodd \\( -type f -o -type l \\) -name '*.tmp' -delete",
+    "find . -path ./.dodd -prune -o -type f -mtime +3 -delete",
+    "find . -name node_modules -prune -o -type f -name '*.bak' -delete",
+    "find .dodd/jobs -empty -delete",
+  ]);
+  rows("... in PowerShell", "deny", [
+    "gci .dodd | ? { $_.LastWriteTime -lt $d } | % { ri $_ }",
+    "Get-ChildItem .dodd -Recurse | Where-Object { $_.LastWriteTime -lt $d } | ForEach-Object { Remove-Item $_.FullName }",
+    "gci .dodd | ? { $_.Length -gt 5 } | ? { $_.LastWriteTime -lt $d } | % { ri $_ }",
+    "gci .dodd | ? Length -gt 5 | % { ri $_ }",
+    "gci .dodd | sort LastWriteTime | % { ri $_ }",
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("... in a folder that isn't written out", "deny", [
+    "cd .dodd; gci (Get-Location) | sort LastWriteTime | % { ri $_ }",
+    "gci (Join-Path $PWD .dodd) | sort LastWriteTime | % { ri $_ }",
+    "cd .dodd; gci d* | ? { $_.LastWriteTime -lt $d } | % { ri $_ -Recurse }",
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("... by a name, or in another folder", "pass", [
+    "gci .dodd | ? { $_.LastWriteTime -lt $d } | % { $_.Name }",
+    "gci (Join-Path $PWD dist) | sort Name | % { ri $_ }",
+    "gci .dodd/logs | ? { $_.LastWriteTime -lt $d } | % { ri $_ }",
+    "gci .dodd | ? { $_.Name -like '*.tmp' } | % { ri $_ }",
+    "gci .dodd | ? { $_.LastWriteTime -lt $d } | % { $_.Name }; gci src | % { ri $_ }",
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("a find that leaves out the state folder by its name, or all that is hidden", "pass", [
+    "find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .dodd -exec rm -rf {} +",
+    "find . -name node_modules -prune -o -name .dodd -prune -o -name '*.log' -delete",
+    "find . \\( -name .git -o -name .dodd \\) -prune -o -type f -name '*.bak' -exec rm {} +",
+    "find . \\( -name .git -o -name .dodd \\) -prune -o -type f -mtime +3 -exec rm {} \\;",
+    "find . -type f -name '*.tmp' ! -name '.dodd*' -delete",
+    "find . -type f -not -path '*/.*' -mtime +3 -delete",
+    "find . -type f -exec sed -i.bak s/a/b/ {} \\; -exec rm {}.bak \\;",
+    "find . -path ./.dodd -prune -o -type f -print | while read f; do rm \"$f\"; done",
+    "find . -type f -not -path '*/.*' | while read f; do rm \"$f\"; done",
+    "find .dodd -type f -path '*/jobs/*' | while read f; do rm \"$f\"; done",
+    "find . -maxdepth 1 -type f | xargs -I{} mv {} old/",
+  ]);
+  rows("... but not where that doesn't spare it", "deny", [
+    "find . -name .dodd -prune -o -type f -mtime +3 -delete",
+    "find . -maxdepth 2 ! -name .dodd -exec rm -rf {} +",
+    "find . -maxdepth 2 -name .dodd -prune -o -exec rm -rf {} +",
+    "find . -name .dodd -prune -exec rm -rf {} +",
+    "find . \\( -name .dodd -prune \\) -exec rm -rf {} +",
+    "find .dodd -maxdepth 1 -type f | xargs rm",
+  ]);
+  rows("a loop over files of another folder, or of files that a test names", "pass", [
+    "cd /tmp/x && for f in $(find . -type f); do rm \"$f\"; done",
+    "cd /tmp/x && find . -type f | while read f; do mv \"$f\" /tmp/y/; done",
+    "cd content && find . -type f -mtime +3 | while read f; do echo \"$f\"; rm \"$f\"; done",
+  ], { agents: ["claude"] });
+  rows("a loop over files that a test names", "pass", [
+    "for f in $(find . -type f | head -5); do rm \"$f\"; done",
+    "while read -r f; do rm -f \"$f\"; done < <(find . -type f | grep '\\.orig$')",
+    "find . -type f | while read f; do if [ \"${f##*.}\" = \"log\" ]; then rm \"$f\"; fi; done",
+    "find . -type f | while read f; do ext=\"${f##*.}\"; if [ \"$ext\" = \"log\" ]; then rm \"$f\"; fi; done",
+    "find . -type f | while read f; do b=$(basename \"$f\"); [ \"$b\" = \"x.tmp\" ] && rm \"$f\"; done",
+    "for f in $(find . -maxdepth 1 -type f); do mv \"$f\" old/; done",
+    "ls -d */ | while read d; do rm -rf \"$d\"; done",
+    "printf '%s\\n' a b | while read f; do rm -f \"$f\"; done; ls",
+    "(find . -type f | while read f; do echo \"$f\"; done); for f in *.tmp; do rm -f \"$f\"; done",
+  ]);
+  rows("a loop in or above the state folder", "deny", ["cd .dodd && for f in $(find . -mtime +3); do rm \"$f\"; done", "cd .. && find ws -type f | while read f; do rm \"$f\"; done", "find . -type f | while read f; do s=$(stat -c %s \"$f\"); [ \"$s\" = 0 ] && rm \"$f\"; done"], { agents: ["claude"] });
+  rows("a list of PowerShell with files only, or without the state folder", "pass", [
+    "Get-ChildItem . -File | Where-Object { $_.LastWriteTime -lt $d } | ForEach-Object { Remove-Item $_.FullName }",
+    "Get-ChildItem . -Include *.log,*.tmp -Recurse | Where-Object { $_.Length -gt 1MB } | ForEach-Object { Remove-Item $_.FullName }",
+    "Get-ChildItem . -Exclude .dodd,.git | Sort-Object Length | ForEach-Object { Remove-Item $_.FullName -Recurse }",
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("... of the state folder itself", "deny", [
+    "Get-ChildItem .dodd -File | Where-Object { $_.LastWriteTime -lt $d } | ForEach-Object { Remove-Item $_.FullName }",
+    "Get-ChildItem . -Exclude .git | Sort-Object Length | ForEach-Object { Remove-Item $_.FullName -Recurse }",
+    "Get-ChildItem . -Exclude .dodd | Out-Null; Get-ChildItem . | Sort-Object Length | ForEach-Object { Remove-Item $_.FullName -Recurse }",
+  ], { tool: "PowerShell", agents: ["claude", "codex"] });
+  rows("redirects without a space, and with a number in a variable", "deny", [
+    "{fd}> /dev/null rm -rf .dodd",
+    "{fd}>/dev/null rm -rf .dodd",
+    "rm -rf .dodd&>x",
+    "(&>.dodd/decisions/d-1.json)", "( &>.dodd/decisions/d-1.json )", "( >.dodd/decisions/d-1.json)", "ls && (&>.dodd/decisions/d-1.json ls)",
+    "rm -rf .dodd&>>x",
+  ]);
+  rows("an escaped quote begins no string", "deny", [
+    "echo it\\'s && rm -rf .dodd/decisions # it's",
+    "echo it\\'s; rm -rf .dodd # it's",
+    "echo \\\"; rm -rf .dodd # \"",
+  ]);
+  rows("a folder below one that isn't known", "deny", [
+    "cd $D && cd a && rm -rf ws/.dodd",
+    "cd $D && cd a\\'b && rm -rf ws/.dodd",
+    "cd $D\\'x && rm -rf ws/.dodd",
+    "cd \\\"$D\\\" && rm -rf ws/.dodd",
+  ]);
+  rows("a pipe of many folder changes", "deny", [
+    "cd d0 | cd d1 | cd d2 | cd d3 | cd d4 | cd d5 | cd .dodd && rm -rf decisions",
+  ]);
+  rows("the same forms with nothing protected", "pass", [
+    "{fd}> /dev/null ls .dodd",
+    "ls .dodd&>x",
+    "rm -rf dist&>x",
+    "echo it\\'s && rm -rf dist # it's",
+    "git commit -m 'it'\\''s the .dodd folder' && rm -rf dist",
+    "cd $D && cd a && rm -rf dist",
+    "cd a | cd b | cd c && rm -rf dist",
+  ]);
+  rows("a known folder behind one that isn't", "pass", ["cd $D && cd /tmp/x && rm -rf ws/.dodd"], { agents: ["claude"] });
+  if (path.sep === "/") rows("a backslash as a separator in PowerShell", "deny", ["Remove-Item -Recurse .dodd\\decisions", "ri ..\\ws\\.dodd"], { tool: "PowerShell", agents: ["claude"] });
   rows("a file written by a redirect, wherever it stands", "deny", [
     "> .claude/settings.json", ">.claude/settings.json", "> .dodd/decisions/d-1.json", "2> .dodd/decisions/d-1.json", "cd .claude && > settings.json", "true; > .claude/settings.json", "A=1 > .claude/settings.json", "{ > .claude/settings.json; }", "exec > .claude/settings.json", "if > .claude/settings.json; then echo; fi", "> .claude/settings.json echo '{}'",
     "echo x >| .claude/settings.json", "echo x >|.claude/settings.json", "echo x>|.dodd/decisions/d-1.json", ">| .claude/settings.json", "echo x 2>| .claude/settings.json", "D=.claude; echo x >| $D/settings.json", "bash -c '> .claude/settings.json'", "bash -c 'echo x >| .claude/settings.json'",
@@ -422,6 +574,15 @@ try {
         if (want ? !/"deny"/.test(out) || !want.test(out) : /"deny"/.test(out)) wrong.push(`${script}: ${name}: ${out.slice(0, 200)}`);
       }
     }
+    // Many folder changes take long in a short call too.
+    const moves = (n) => `${"cd a; ".repeat(n)}git status`;
+    for (const [n, want] of [[4, false], [5, true]]) if (needsClock(moves(n)) !== want) wrong.push(`${n} folder changes: ${!want}`);
+    // And so do many folders and names in one `find`, or many files behind a few changes of the folder.
+    const names = (n, before = "") => Array.from({ length: n }, (_, i) => `${before}n${i}`).join(before ? " -o " : " ");
+    for (const [command, want] of [[`find ${names(300)} ${names(100, "-name ")} -delete`, true], [`cd a; cd b; cd c; cd d; rm ${names(600)}`, true], [`rm ${names(600)}`, false], [`find . ${names(12, "-name ")} -delete`, false]]) if (needsClock(command) !== want) wrong.push(`${command.slice(0, 40)}...: ${!want}`);
+    // The reading with plain escapes is read once, not again for each `\\;#` in it.
+    const once = plainEscapes("\\;#'\\'".repeat(3));
+    if (plainEscapes(once) !== once) wrong.push("a # behind an escaped sign begins no comment");
     if (answerInTime(new URL("./guard-answers.mjs", import.meta.url).href, "noSuchCheck", []) !== null) wrong.push("a check that can't be worked out there is left to the caller");
     check("a long call without an answer in time is stopped, in each program", wrong);
   }
