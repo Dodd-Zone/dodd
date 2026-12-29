@@ -193,6 +193,21 @@ export function liveDashboardClaim(workspace, { snapshot = processSnapshot } = {
   return lockHolderGone(record.owner, { snapshot }) ? null : record;
 }
 
+/**
+ * A line to add to a refusal because of this workspace's claim: what to do when its launcher is not seen running here. Empty
+ * when that launcher is seen, or there is no claim. Only words: liveDashboardClaim decides, and nothing is deleted.
+ */
+export function unseenOwnerHint(workspace, { snapshot = processSnapshot } = {}) {
+  try {
+    const claim = liveDashboardClaim(workspace, { snapshot });
+    if (!claim) return '';
+    let row;
+    try { row = snapshot().get(claim.owner.pid); } catch { /* not seen */ }
+    if (sameProcess(claim.owner, row)) return '';
+    return `\nDodd can't tell if that dashboard still runs. It is safe to delete ${ownerFile(claim.workspace)} when no dashboard of this workspace runs any more, on this computer or in another container or computer that shares the folder.`;
+  } catch { return ''; }
+}
+
 /** A live workspace claimant on another port must be resolved before maintenance. */
 export function conflictingDashboardPort(workspace, port, options) {
   if (readJson(ownerFile(canonical(workspace)))?.port === port) return null;
