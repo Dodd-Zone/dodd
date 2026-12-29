@@ -59,15 +59,23 @@ function definitelyGone(pid) {
  * True only when the lock's holder is proven gone: its pid is free, or it belongs to a process
  * born at another time (a reused pid). A live pid whose identity cannot be read keeps the lock:
  * missing OS metadata is not evidence that the holder went away.
+ *
+ * A pid can answer although the listing doesn't know it, or has no birth for it: the system gave the
+ * number to a new process since the listing. So one fresh listing is asked for: `snapshot({ fresh: true })`,
+ * where a caller that keeps its listing must take a new one.
  */
 export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
   if (!validPid(holder?.pid)) return true;
+  const reused = (row) => typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth;
   let row;
   try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder.pid); }
-  if (typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth) return true;
+  if (reused(row)) return true;
   // The process can exit after enumeration, including when recovery reuses
   // the lock's snapshot. Check the PID before treating that snapshot as live.
-  return definitelyGone(holder.pid);
+  if (definitelyGone(holder.pid)) return true;
+  if (typeof holder.birth !== 'string' || typeof row?.birth === 'string') return false;
+  try { row = snapshot({ fresh: true }).get(holder.pid); } catch { return definitelyGone(holder.pid); }
+  return reused(row) || definitelyGone(holder.pid);
 }
 
 /**
@@ -76,7 +84,7 @@ export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
  */
 function acquire({ workspace, root, ownerPid = process.pid, snapshot = processSnapshot }, txnId) {
   let rows;
-  const snap = () => (rows ??= snapshot());
+  const snap = ({ fresh = false } = {}) => (rows = (!fresh && rows) || snapshot());
   let birth = null;
   try { birth = snap().get(ownerPid)?.birth ?? null; } catch { /* then stale only once the pid is free */ }
   const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: workspace ? path.resolve(workspace) : null, journal: txnId };
