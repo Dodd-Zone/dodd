@@ -99,6 +99,13 @@ documentation, tests and CSS, can then land without a review. The limits and the
 `node ops/scripts/evidence.mjs run -- <command>` runs a check and records it for the current commit; `build` makes the block for the pull request's
 description; `check --pr <n>` compares it with GitHub. A new commit needs a new block. The format is in the head of the script.
 
+### Dependabot's pull request
+
+Once a month Dependabot opens one pull request into `stage` with the newest versions of the GitHub Actions (`.github/dependabot.yml`). It gets two
+reviewers, and it has no evidence block, so the council refuses it until a person adds one: check out its head, run the checks with
+`evidence.mjs run`, and put the block of `build --tier T1` into the description. That edit also starts `pr-text` again, now with the private word
+list, which Dependabot's own runs don't get. When Dependabot changes the branch, the new head needs a new block.
+
 ### The scan before a push
 
 ```sh

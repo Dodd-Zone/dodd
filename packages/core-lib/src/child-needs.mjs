@@ -561,12 +561,15 @@ export function installedNeeds(workspace, coreRoot, { env = process.env } = {}) 
   const settings = look.declaration(path.join(workspace, "dodd.config.yaml"), unsure.length ? null : reader);
   const home = homeOf(upper(env));
   scriptsNamedBy(look, settings ?? "", reader, [workspace, coreRoot].filter(Boolean), home);
-  // A prompt of the workspace that takes the place of a job's own.
-  for (const [, double, single, plain] of (settings ?? "").matchAll(/\bpromptFile["']?\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"',}\n#]+))/g)) look.prompt(path.join(workspace, (double ?? single ?? plain).trim()));
-  // And as the job reads it: a name can hold a comma, or stand behind an alias. Without a YAML reader the line above has to do.
-  let jobs = {};
-  try { jobs = reader?.(settings ?? "")?.jobs ?? {}; } catch { /* declaration() says it */ }
-  for (const job of Object.values(jobs)) if (typeof job?.agent?.promptFile === "string") look.prompt(path.join(workspace, job.agent.promptFile));
+  // A prompt of the workspace that takes the place of a job's own, as the job reads it: a name can hold a comma, or
+  // stand behind an alias. Without a YAML reader, or in settings that it can't read, the line has to do.
+  let prompts;
+  try {
+    if (reader) prompts = Object.values(reader(settings ?? "")?.jobs ?? {}).map((job) => job?.agent?.promptFile);
+  } catch { /* declaration() says it */ }
+  prompts ??= [...(settings ?? "").matchAll(/\bpromptFile["']?\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"',}\n#]+))/g)].map(([, double, single, plain]) => (double ?? single ?? plain).trim());
+  // A path that leaves the workspace is refused for a job (job-config's workspace-config.ts), so it opens nothing here.
+  for (const file of prompts) if (typeof file === "string" && !file.split(/[\\/]/).includes("..")) look.prompt(path.join(workspace, file));
   look.declaration(path.join(workspace, ".dodd", "machine.yaml"), reader);
   const legacy = coreRoot && path.join(coreRoot, "services", "jobs", "definitions");
   if (legacy) jobsIn(look, legacy, coreRoot, reader);

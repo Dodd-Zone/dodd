@@ -92,7 +92,8 @@ try {
   const abi = process.versions.modules;
   const asked = [];
   let served;
-  maker = http.createServer((req, res) => { asked.push(req.url); res.writeHead(served ? 200 : 404).end(served); });
+  // "/" is another program on this computer that looks at each new local server, not the fetch.
+  maker = http.createServer((req, res) => { if (req.url !== "/") asked.push(req.url); res.writeHead(served ? 200 : 404).end(served); });
   maker.listen(0, "127.0.0.1");
   await once(maker, "listening");
   async function installed(tag, { words = "new", known = true } = {}) {
@@ -188,6 +189,22 @@ try {
     assert.match(said, /can't be read: .*It was not used\. Delete .*_prebuilds.* and run this again/);
   });
 
+  await check("the known file is put in although prebuild-install could not unpack it, and another one never is", async () => {
+    const noRoom = `import fs from "node:fs"; import { Readable } from "node:stream"; const real = fs.createReadStream; fs.createReadStream = (p, ...a) => String(p).includes("_prebuilds") ? new Readable({ read() { this.destroy(new Error("no room")); } }) : real(p, ...a);`;
+    const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(noRoom)}` };
+    const it = await installed("not-unpacked");
+    const good = served;
+    await installed("not-unpacked-by", { words: "new, and more" });
+    const refused = await it.run(env);
+    assert.equal(refused.status, 1, refused.said);
+    assert.equal(it.now(), "first repair");
+    assert.doesNotMatch(it.loads(), /and more/);
+    served = good;
+    const { status, said } = await it.run(env);
+    assert.equal(status, 0, said);
+    assert.equal(it.now(), "new");
+  });
+
   await check("a Node without a checked file is told so, and nothing is asked", async () => {
     const it = await installed("unknown", { known: false });
     const { status, said } = await it.run();
@@ -234,5 +251,5 @@ try {
   console.log(`ensure-native selftest: ${passed} passed`);
 } finally {
   maker?.close();
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

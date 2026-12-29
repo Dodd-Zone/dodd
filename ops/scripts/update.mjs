@@ -423,12 +423,12 @@ async function startDashboard() {
 
 /** The error to show for a failed upgrade.mjs: its "Upgrade problem:" line, else its
  *  last two lines without Node's own warnings (a DeprecationWarning is not the cause), without the notes about
- *  what was kept back from a program ("[dodd] ...", child-process.mjs) and without the "upgrade: " prefix. */
+ *  what a program got or did not get ("[dodd] not handed to ...", settingsNotes in child-process.mjs) and without the "upgrade: " prefix. */
 function upgradeError(output) {
   const lines = String(output).replace(/\r/g, '').trim().split('\n');
   const problem = lines.findLast((l) => l.startsWith('Upgrade problem: '));
   if (problem) return problem.slice('Upgrade problem: '.length);
-  const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l) && !l.startsWith('[dodd] '));
+  const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l) && !/^\[dodd\] (?:not )?handed to /.test(l));
   // upgrade.mjs's fail() prints "upgrade: <reason>".
   return own.slice(-2).map((l) => l.replace(/^upgrade: /, '')).join(' ');
 }
@@ -615,7 +615,7 @@ try {
       const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
       if (said?.length) result = { ...result, codex: said };
     }
-    else result = { state: failedState(up.output), what, error: [await interrupted(), upgradeError(up.output)].filter(Boolean).join(': ') };
+    else result = { state: failedState(up.output), what, error: [await interrupted(), upgradeError(up.output)].filter(Boolean).join(': ') || `upgrade.mjs --phase commit exited ${up.status}` };
   }
 } catch (e) {
   result = { state: 'failed', what, error: e.message };

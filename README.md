@@ -34,7 +34,7 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 
 ## Quick start
 
-You need **[Node.js](https://nodejs.org) 24 or newer**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
+You need **[Node.js](https://nodejs.org) 24 to 26**. Install **[Git](https://git-scm.com)** too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
 and macOS, and is tested on all three. Does something not work on your computer? [Tell us](https://github.com/Dodd-Zone/dodd/issues/new?template=bug_report.yml).
 
 ```bash

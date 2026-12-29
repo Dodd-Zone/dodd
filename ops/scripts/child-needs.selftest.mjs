@@ -209,6 +209,15 @@ try {
     check(`agent.promptFile, ${how}: the scheduler gets the same`, found === 'FX_PROMPT_TOKEN,FX_SKILL_TOKEN', found);
   }
 
+  // Dodd refuses such a path for a job, and a line that isn't in force names nothing.
+  write('ownprompt-outside.md', 'Call it with $FX_PROMPT_TOKEN.\n');
+  write('ownprompt/prompts/ask', 'Call it with $FX_PROMPT_TOKEN.\n');
+  for (const [how, value] of [['plain', '../ownprompt-outside.md'], ['folded', '>-\n        ../ownprompt-outside.md'], ['behind an alias', '*out'], ['with the name of another file before its comma', 'prompts/ask, none.md'], ['in a comment', 'prompts/none.md # promptFile: prompts/ask']]) {
+    write('ownprompt/dodd.config.yaml', `out: &out ../ownprompt-outside.md\njobs:\n  dodd-improve-weekly:\n    agent:\n      promptFile: ${value}\n`);
+    found = said(installed('ownprompt', 'FX_PROMPT_TOKEN', 'STRAY_API_TOKEN'));
+    check(`agent.promptFile that the job doesn't read, ${how}: opens nothing`, found === '', found);
+  }
+
   // ---- where a job and Dodd itself must find the same ----
   write('same/pack/dodd.pack.yaml', 'id: fx\nrequires: { secrets: [FX_PACK_TOKEN] }\n');
   write('same/pack/lib/shared.mjs', 'process.env.FX_SHARED_TOKEN;\n');
