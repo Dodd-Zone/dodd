@@ -1136,7 +1136,8 @@ function findTakes(tests, from, entries, late, runs) {
 const inFolder = (name) => [[name, "d"], [`${name}/decisions`, "d"], [`${name}/decisions/a.md`, "f"], [`${name}/state.json`, "f"], [`${name}/~0`, "d"], [`${name}/~0/~1`, "f"], [`${name}/~2`, "f"]];
 /**
  * Does a `find` leave out .dodd by its name? { state, spared, only, deeper }. `state`: what it takes there; `spared`: nothing, but the same
- * in a folder with another name; `only`: the one folder that it surely takes, "." for the start folder itself; `deeper`: it takes a folder that could hold a workspace, or the .dodd in it.
+ * in a folder with another name; `only`: the one folder that it surely takes, "." for the start folder itself; `deeper`: it takes a folder that could hold a workspace, or the .dodd in it;
+ * `named`: any file of a .dodd is taken, and none of a folder with another name, so .dodd is what it asks for.
  */
 function findSpares(tests, from, late) {
   const gone = late || tests.includes("-delete");
@@ -1149,7 +1150,10 @@ function findSpares(tests, from, late) {
   const below = findTakes(tests, from, [["other", "d"], ...inFolder("other/.dodd")], gone, runs);
   state.folders = Math.max(state.folders, whole);
   const none = !state.files && !state.folders;
-  return { state, spared: none && (other.files > 0 || other.folders > 0), only: state.folders === 1 && other.folders < 1 ? (whole === 1 ? "." : ".dodd") : "", deeper: below.files > 0 || below.folders > 0 };
+  // Without state.json: a test can ask for one file, and that says which.
+  const any = findTakes(tests, from, inFolder(".dodd").filter(([rel]) => rel !== ".dodd/state.json"), gone, runs);
+  const named = (any.files === 1 || state.folders === 1) && !whole && !other.files && !other.folders;
+  return { state, named, spared: none && (other.files > 0 || other.folders > 0), only: state.folders === 1 && other.folders < 1 ? (whole === 1 ? "." : ".dodd") : "", deeper: below.files > 0 || below.folders > 0 };
 }
 /** Groups inside each other that are read; what is deeper says nothing. */
 const GROUPS_MAX = 40;
@@ -1286,15 +1290,22 @@ function findMeans(tests, from) {
   }
   if (it && (it.state.files || it.state.folders)) {
     whole = true;
-    if (it.only) names.push(it.only);
+    if (it.only || it.named) names.push(it.only || ".dodd");
   } else any &&= !spared;
   if (any) names.push(...state);
-  return { changes, any, names, around, whole };
+  // It asks for .dodd and goes deeper: the one of a workspace below counts too.
+  return { changes, any, wide: Boolean(it?.named && it.deeper), names, around, whole };
 }
-/** What a `find` hands to a loop, judged as if it deleted that itself: [word, how]. */
-export function findHands(words) {
-  const tests = words.map((w) => (/^-print0?$/.test(w) ? "-exec rm {} +".split(" ") : [w])).flat();
-  if (tests.length === words.length) tests.push("-exec", "rm", "{}", "+");
+/** What a `find` hands to a loop or to the next program, judged as if it ran `run` on that itself: [word, how]. */
+export function findHands(words, run = ["rm"]) {
+  const takes = ["-exec", ...run, "{}", "+"];
+  const tests = words.map((w) => (/^-print0?$/.test(w) ? takes : [w])).flat();
+  if (tests.length === words.length) {
+    // Without an action `find` lists what any of its alternatives finds, not only the last one.
+    const first = tests.findIndex((w, at) => at > 0 && /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
+    if (first > 0 && tests.some((w) => /^(?:-o|-or|,)$/.test(w)) && !tests.some((w) => /^-(?:exec|execdir|ok|okdir|delete|f?ls|f?printf|fprint0?|quit)$/.test(w))) tests.splice(first, tests.length, "(", ...tests.slice(first), ")");
+    tests.push(...takes);
+  }
   const found = writtenWords(tests);
   return found.map((w) => [w.word, /[*?[]/.test(w.word) ? "write" : w.how]);
 }

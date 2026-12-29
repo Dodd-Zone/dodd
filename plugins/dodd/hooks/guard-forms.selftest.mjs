@@ -243,6 +243,42 @@ try {
     "find . -maxdepth 0 -exec rm -rf {} +",
     "find . -maxdepth 0 -name . -exec rm -rf {} +",
   ]);
+  rows("a find that asks for the state folder by its name, also from above the workspace", "deny", [
+    "find .. -name .dodd -exec rm -rf {} +",
+    "find ../.. -type d -iname .DODD -prune -exec rm -rf {} \\;",
+    "find .. -path '*/.dodd*' -delete",
+    "find . -path './.dodd*' -type f -delete",
+  ]);
+  rows("... and one that asks for another folder, or for one file", "pass", [
+    "find .. -name node_modules -prune -exec rm -rf {} +",
+    "find .. -path '*/.dodd/logs/*' -mtime +3 -delete",
+    "find . -path './dist*' -delete",
+    "find .. -name .dodd -exec ls {} +",
+  ]);
+  rows("... and one in another folder", "pass", [
+    "find .. -maxdepth 1 -name .dodd -exec rm -rf {} +",
+    "cd /tmp/x && find . -name .dodd -exec rm -rf {} +",
+  ], { agents: ["claude"] });
+  rows("a list of find that takes the state folder", "deny", [
+    "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 rm -rf",
+    "find . -maxdepth 1 -mindepth 1 -not -name content -not -name .git | xargs rm -rf",
+    "find -type f | xargs rm",
+    "find . -type f ! -name .dodd | grep -v node_modules | xargs rm",
+    "find . ! -name .dodd | head -50 | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -type d -o -name '*.log' ! -name .dodd | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 ! -name content -o -name '*.log' | xargs rm -rf",
+  ]);
+  rows("... and one that leaves it out", "pass", [
+    "find . -mindepth 1 -maxdepth 1 ! -name content ! -name .dodd -print0 | xargs -0 rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -name '*.log' -print0 | xargs -0 rm -rf",
+    "find . -mindepth 1 -maxdepth 1 ! -name .dodd | grep -v content | xargs rm -rf",
+    "find . -name '*.log' -o -name '*.tmp' | xargs rm -f",
+    "find . -type d -name node_modules -o -name dist | xargs rm -rf",
+    "find dist -mindepth 1 -maxdepth 1 ! -name keep -print0 | xargs -0 rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -type d ! -name content -print0 | xargs -0 rmdir",
+    "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 ls",
+    "cd /tmp/x && find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 rm -rf",
+  ]);
   rows("a loop over files of another folder, or of files that a test names", "pass", [
     "cd /tmp/x && for f in $(find . -type f); do rm \"$f\"; done",
     "cd /tmp/x && find . -type f | while read f; do mv \"$f\" /tmp/y/; done",
