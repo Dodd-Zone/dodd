@@ -274,6 +274,58 @@ try {
     check('T7 recovery takes over a lock whose pid was reused', r.ok && r.action === 'abandoned');
   }
 
+  // ---------------------------------------------------------------- T7: a listing that says nothing about the lock's number
+  {
+    const P = process.pid; // a number that answers
+    const HELD = { pid: P, birth: 'b1' };
+    const FAILS = () => { throw new Error('no process listing'); };
+    /** One made-up listing per call, the last one again after that; `calls` counts them. */
+    const listings = (...each) => {
+      const f = () => each[Math.min(f.calls++, each.length - 1)]();
+      f.calls = 0;
+      return f;
+    };
+    const judged = (holder, ...each) => {
+      const snapshot = listings(...each);
+      return `${lockHolderGone(holder, { snapshot }) ? 'gone' : 'live'} after ${snapshot.calls}`;
+    };
+    const says = (name, want, got) => check(name, got === want, `${got}, not ${want}`);
+    const NAMELESS = snapOf({ [P]: undefined }); // a row without a birth
+    const HOLDER = snapOf({ [P]: 'b1' }), OTHER = snapOf({ [P]: 'b2' });
+    says('T7 the number went to a new process after the listing: a fresh one proves the holder gone', 'gone after 2', judged(HELD, NOBODY, OTHER));
+    says('T7 ...also when the first listing has the number without a birth', 'gone after 2', judged(HELD, NAMELESS, OTHER));
+    says('T7 a living holder that the first listing missed keeps the lock', 'live after 2', judged(HELD, NOBODY, HOLDER));
+    says('T7 a living holder that was listed without a birth keeps the lock', 'live after 2', judged(HELD, NAMELESS, HOLDER));
+    says('T7 a number that no listing knows: live, asked once more and not again', 'live after 2', judged(HELD, NOBODY));
+    says('T7 a birth that no listing can read: live', 'live after 2', judged(HELD, NAMELESS));
+    says('T7 the fresh listing fails: live', 'live after 2', judged(HELD, NOBODY, FAILS));
+    says('T7 the first listing fails: live', 'live after 1', judged(HELD, FAILS, OTHER));
+    says('T7 one listing is enough for the holder itself', 'live after 1', judged(HELD, HOLDER, OTHER));
+    says('T7 one listing is enough for another process', 'gone after 1', judged(HELD, OTHER, HOLDER));
+    says('T7 one listing is enough for a free number', 'gone after 1', judged({ pid: DEAD_A, birth: 'b1' }, NOBODY));
+    says('T7 one listing is enough when the lock has no birth to compare', 'live after 1', judged({ pid: P, birth: null }, NOBODY, OTHER));
+
+    // Recovery keeps the listing it took for the lock: the fresh one must be a new one, and serves the journal's check too.
+    const f = fixture();
+    startTxn(f, { ownerPid: P, snapshot: HOLDER });
+    const held = fs.readFileSync(updateLockFile(f), 'utf8');
+    for (const [name, ...each] of [['is only in the fresh listing', NOBODY, HOLDER], ['is in no listing', NOBODY], ['cannot be listed again', NOBODY, FAILS]]) {
+      const r = rec(f, { snapshot: listings(...each) });
+      check(`T7 recovery leaves the lock to a living updater that ${name}`, !r.ok && r.code === 'txn-live' && fs.readFileSync(updateLockFile(f), 'utf8') === held && journalState(f) === 'prepared', JSON.stringify(r));
+    }
+    const snapshot = listings(NOBODY, OTHER);
+    const r = rec(f, { snapshot });
+    check('T7 recovery goes on when the crashed updater\'s number went to a new process after its listing', r.ok && r.action === 'abandoned' && snapshot.calls === 2, `${r.code ?? r.action} after ${snapshot.calls}`);
+    // The lock file is gone, only the journal names the updater.
+    const g = fixture();
+    startTxn(g, { ownerPid: P, snapshot: HOLDER });
+    fs.rmSync(updateLockFile(g));
+    const alive = rec(g, { snapshot: listings(NOBODY, HOLDER) });
+    const gone = rec(g, { snapshot: listings(NOBODY, OTHER) });
+    check('T7 the same without a lock file: a living updater is left alone', alive.code === 'txn-live', JSON.stringify(alive));
+    check('T7 ...and a dead one whose number is in use again is recovered', gone.ok && gone.action === 'abandoned', gone.code);
+  }
+
   // ---------------------------------------------------------------- T6: two workspaces on one versions root
   {
     const f = fixture();
