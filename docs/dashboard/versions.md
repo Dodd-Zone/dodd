@@ -9,6 +9,8 @@ The core and every pack in one list, and above it what an update needs from you.
   its services and holds its jobs at once. A pack that was off when Dodd started begins with the next start. Runs missed while it was off are not caught up.
 - **Update now** updates the core and every pack; **Update** on a row updates that pack alone. The staging dashboard has neither.
 - **An open row** (`?pack=<id>`) has pages, jobs, folder, settings and the names of the pack's secrets, never their values, and why the pack doesn't run.
+- **Origin**, in the open row of the core: what the installer found out about who built this release. It is checked (`gh` was signed in), only on GitHub's list of builds, or not checked, as after an
+  install from a folder. A checkout has no such line.
 - **Waiting for a release:** what `stage` has that the newest release lacks, as the last check found it.
 - **Migrations waiting:** each with its command. What can't be read is named above the rows, with **Retry**.
 

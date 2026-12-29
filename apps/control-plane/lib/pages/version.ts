@@ -3,7 +3,7 @@
 // Pinned by scripts/version-record.selftest.ts.
 
 import { bare, sameFolder, type UnreadSource } from "@/lib/data/version-sources";
-import type { InstallStatus } from "@/lib/data/install";
+import type { InstallStatus, ReleaseProof } from "@/lib/data/install";
 import type { PackJob } from "@/lib/data/pack-about";
 import { identityOf } from "@/lib/data/packs";
 import { isPackOff } from "@/lib/pack-row";
@@ -59,6 +59,15 @@ const updates = (row: VersionRow, answered: boolean): string =>
   row.only ? "Alone, or with the core and every other pack" : row.repo ? "With the core and every other pack" : answered ? "Not by Dodd: its folder is not a release checkout" : "Not known";
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
+/** Who built the installed release, and how surely that is known. */
+export const proofText = ({ result, fromFolder }: ReleaseProof): string =>
+  ({
+    verified: "Checked: Dodd's release workflow built it",
+    listed: "On GitHub's list of Dodd's builds. The signature was not checked",
+    "not-checked": fromFolder ? "Not checked: installed from files on this computer" : "Not checked",
+    unknown: "Not known",
+  })[result];
+
 const commits = (n: number) => `${n} commit${n === 1 ? "" : "s"}`;
 /** Where a development checkout of the core stands; a release folder has neither. */
 export function coreCheckout(s: InstallStatus | null): Detail[] {
@@ -74,6 +83,7 @@ export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] 
     { label: "Installed", value: s.version ?? "Not known" },
     newest(row),
     { label: "Code", value: s.staging ? "The development copy" : releaseText(s) },
+    { label: "Origin", value: s.proof ? proofText(s.proof) : null },
     { label: "Instance", value: s.instance?.name ? `${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}` : null },
   ];
 }
