@@ -137,7 +137,9 @@ check('windows.yml has a concurrency group of its own', win.concurrency.group.st
 check('windows.yml leaves places at the runners for ci.yml', win.jobs.windows.strategy['max-parallel'] <= 2, win.jobs.windows.strategy);
 const winTests = win.jobs.windows.strategy.matrix.include.flatMap((part) => part.tests.split(' ').filter(Boolean));
 check('windows.yml names only self-tests that exist', winTests.length > 0 && winTests.every((t) => fs.existsSync(path.join(ROOT, 'ops', 'scripts', `${t}.selftest.mjs`))), winTests);
+const pins = {}; // an action -> the lines "commit # version" that the workflows have for it
 for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+  for (const [, action, pin] of fs.readFileSync(path.join(workflows, file), 'utf8').matchAll(/^[\s-]*uses:\s*([^\s.@][^\s@]*)(.*)$/gm)) (pins[action] ??= new Set()).add(pin.trim());
   const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   for (const [name, job] of Object.entries(workflow.jobs)) {
     const matrix = { 'ci.yml': ['checks'], 'macos-flow.yml': ['released', 'commit'] }[file]?.includes(name);
@@ -157,6 +159,9 @@ for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(na
     }
   }
 }
+check('every action is pinned to a commit, with its full version beside it',
+  Object.keys(pins).length >= 7 && Object.values(pins).every((set) => [...set].every((pin) => /^@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(pin))), Object.fromEntries(Object.entries(pins).map(([k, v]) => [k, [...v]])));
+check('every workflow has the same version of an action', Object.values(pins).every((set) => set.size === 1), Object.fromEntries(Object.entries(pins).map(([k, v]) => [k, [...v]])));
 {
   const parsed = (file) => yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   const always = (s) => String(s?.if).replace(/\s+/g, ' ');
@@ -176,6 +181,10 @@ for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(na
   check('pr-text.yml: asks for the changelog entry in every pull request but the release one, also after a failed scan, with the whole history',
     always(entry) === "${{ !cancelled() && github.event.pull_request.base.ref != 'main' }}" && entry.run === 'node ops/scripts/changelog-check.mjs --base "$BASE"' &&
     entry.env.BASE === 'origin/${{ github.event.pull_request.base.ref }}' && /'skip-changelog'\)/.test(entry.env.SKIP) && job.steps[0].with?.['fetch-depth'] === 0, entry);
+  const textScan = job.steps.find((s) => s.name === 'Leak scan of the PR title and body');
+  check('pr-text.yml: only a fork and Dependabot, which get no secrets, are scanned without the denylist',
+    textScan?.run.includes('if [ "$HEAD_REPO" = "$REPO" ] && [ "$ACTOR" != "dependabot[bot]" ]; then\n  node ops/scripts/leak-scan.mjs --require-denylist --text') &&
+    textScan.env.ACTOR === '${{ github.actor }}' && textScan.env.REPO === '${{ github.repository }}' && textScan.env.HEAD_REPO === '${{ github.event.pull_request.head.repo.full_name }}', textScan);
   check('pr-text.yml: nothing leaves the check out or makes a red step green',
     Object.keys(prText.on).join() === 'pull_request' && Object.keys(prText.on.pull_request).join() === 'types' &&
     [job, ...job.steps].every((x) => x['continue-on-error'] === undefined) && entry.env.SKIP === "${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}", prText);
