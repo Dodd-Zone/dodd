@@ -165,10 +165,15 @@ export async function build(o, env = process.env) {
   const childEnv = { ...env, NEXT_TELEMETRY_DISABLED: '1', DODD_NO_BROWSER: '1' };
   delete childEnv.DODD_DIST_DIR;
   delete childEnv.DODD_HOME;
+  const ensureNative = (dir) => {
+    const r = spawnSync(process.execPath, [path.join(dir, 'ops', 'scripts', 'ensure-native.mjs')], { cwd: dir, env: childEnv, stdio: 'inherit' });
+    if (r.status !== 0) refuse(`ensure-native failed in ${path.basename(dir)}`);
+  };
   try {
     if (o.build) {
       step(`build tree: export ${o.tag}`, () => exportTree(o.repo, commit, buildDir));
       step('build tree: pnpm install (hoisted)', () => pnpm(['install', '--frozen-lockfile', HOISTED], buildDir, childEnv));
+      step('build tree: ensure-native', () => ensureNative(buildDir));
       const buildEnv = o.skipTypecheck ? { ...childEnv, DODD_SKIP_BUILD_TYPECHECK: '1' } : childEnv;
       step('build tree: next build', () => pnpm(['--filter', '@dodd/control-plane', 'build'], buildDir, buildEnv));
     }
@@ -176,10 +181,7 @@ export async function build(o, env = process.env) {
     if (o.install) {
       step('ship tree: pnpm install --prod (hoisted)', () => pnpm(['install', '--prod', '--frozen-lockfile', HOISTED], shipDir, childEnv));
       if (!hasHoistedInstall(shipDir)) refuse('the production install was not hoisted');
-      step('ship tree: ensure-native', () => {
-        const r = spawnSync(process.execPath, [path.join(shipDir, 'ops', 'scripts', 'ensure-native.mjs')], { cwd: shipDir, env: childEnv, stdio: 'inherit' });
-        if (r.status !== 0) refuse('ensure-native failed in the ship tree');
-      });
+      step('ship tree: ensure-native', () => ensureNative(shipDir));
     }
     if (o.build) {
       const from = path.join(buildDir, 'apps', 'control-plane', '.next');
