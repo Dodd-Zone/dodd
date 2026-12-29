@@ -67,10 +67,24 @@ const goodAssets = () => new Map([
 
 // ------------------------------------------------------------------ fixture servers
 
+/** What GitHub's list holds for the release: a statement, wrapped as GitHub wraps it. `change` makes it a wrong one. */
+function statement(change = () => {}) {
+  const [home, ref] = [`https://github.com/${REPO}`, 'refs/tags/v9.8.7'];
+  const s = {
+    predicateType: 'https://slsa.dev/provenance/v1',
+    subject: [A.names.manifest, A.names.tarball].map((name) => ({ name, digest: { sha256: sha(goodAssets().get(name)) } })),
+    predicate: { buildDefinition: {
+      externalParameters: { workflow: { ref, repository: home, path: RELEASE_WORKFLOW } }, internalParameters: { github: { runner_environment: 'github-hosted' } },
+      resolvedDependencies: [{ uri: `git+${home}@${ref}`, digest: { gitCommit: COMMIT } }],
+    } },
+  };
+  change(s, s.predicate.buildDefinition);
+  return { bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify(s)).toString('base64') } } };
+}
 let S;
 const log = [];
 function reset(over = {}) {
-  S = { tag: 'v9.8.7', commit: COMMIT, compare: 'behind', mergeBase: null, release: {}, assets: goodAssets(), digests: {}, api: null, faults: {}, errors5xx: 0, ...over };
+  S = { tag: 'v9.8.7', commit: COMMIT, compare: 'behind', mergeBase: null, release: {}, assets: goodAssets(), digests: {}, api: null, faults: {}, errors5xx: 0, attestations: [statement()], listBreaks: 0, ...over };
   log.length = 0;
 }
 const json = (res, code, body, headers = {}) => {
@@ -101,6 +115,13 @@ const api = http.createServer((req, res) => {
   // Only the fully qualified branch ref: a bare `main` could name a tag.
   if (u === `${base}/compare/refs/heads/main...${S.commit}?per_page=1`) {
     return json(res, 200, { status: S.compare, merge_base_commit: { sha: S.mergeBase ?? (S.compare === 'ahead' ? 'f'.repeat(40) : S.commit) } });
+  }
+  const [asked, query] = u.split('?');
+  if (asked === `${base}/attestations/sha256:${sha(A.tarball)}` && S.attestations) {
+    const kind = new URLSearchParams(query).get('predicate_type');
+    if (S.listNeedsNoToken && req.headers.authorization) return json(res, S.listNeedsNoToken, { message: 'Resource not accessible by personal access token' });
+    if (S.listBreaks-- > 0) return req.socket.destroy();
+    return typeof S.attestations === 'number' ? json(res, S.attestations, {}, S.attestations === 403 ? { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' } : {}) : json(res, 200, { attestations: Array.isArray(S.attestations) ? S.attestations.filter((a) => !kind || !a.kind || a.kind === kind) : S.attestations });
   }
   json(res, 404, { message: 'Not Found' });
 });
@@ -398,8 +419,74 @@ try {
     check('attestation: no receipt after a failure', !fs.existsSync(path.join(o.cacheDir, 'dodd-core-9.8.7-linux-x64', RECEIPT_NAME)));
     const nc = async () => ({ result: 'not-checked', reason: 'gh is not installed' });
     const adv = await got(opts({ attest: nc }));
-    check('attestation: advisory records not-checked', adv.receipt.attestation.result === 'not-checked' && adv.receipt.attestation.reason === 'gh is not installed');
-    check('attestation: required refuses not-checked', await rejects(() => fetchRelease(opts({ attest: nc, policy: 'required' })), 'attestation'));
+    check('attestation: without gh the public list names the file, and the receipt says why', adv.receipt.attestation.result === 'listed' && /^gh is not installed; GitHub lists this file .*not checked$/.test(adv.receipt.attestation.reason), adv.receipt.attestation);
+    await got(opts());
+    check('attestation: with gh the list is not asked', log.filter((l) => l.url.includes('/attestations/')).length === 1);
+    // Each of these is no entry of this release, whoever made it.
+    const wrong = {
+      'another repository': (s, d) => { d.externalParameters.workflow.repository = 'https://github.com/someone/dodd'; },
+      'another workflow': (s, d) => { d.externalParameters.workflow.path = '.github/workflows/ci.yml'; },
+      'another tag': (s, d) => { d.externalParameters.workflow.ref = 'refs/tags/v9.8.6'; },
+      'a branch': (s, d) => { d.externalParameters.workflow.ref = 'refs/heads/v9.8.7'; },
+      'another commit': (s, d) => { d.resolvedDependencies[0].digest.gitCommit = 'd'.repeat(40); },
+      'the commit of another source': (s, d) => { d.resolvedDependencies[0].uri = 'git+https://github.com/someone/dodd@refs/tags/v9.8.7'; },
+      'no commit': (s, d) => { delete d.resolvedDependencies; },
+      'a machine of its own': (s, d) => { d.internalParameters.github.runner_environment = 'self-hosted'; },
+      'another file': (s) => { s.subject = [{ name: A.names.tarball, digest: { sha256: 'e'.repeat(64) } }]; },
+      'another name': (s) => { s.subject[1].name = 'dodd-core-9.8.7-darwin-arm64.tar.gz'; },
+    };
+    for (const [what, change] of Object.entries(wrong)) {
+      reset({ attestations: [statement(change)] });
+      const w = opts({ attest: nc });
+      check(`list: ${what} stops the fetch`, await rejects(() => fetchRelease(w), 'attestation', /gh is not installed; GitHub lists it as built by another workflow, tag or commit than v9\.8\.7/)
+        && !fs.existsSync(path.join(w.cacheDir, 'dodd-core-9.8.7-linux-x64', A.names.tarball)));
+    }
+    reset({ attestations: [statement(wrong['another tag']), statement()] });
+    check('list: the right one of several counts', (await got(opts({ attest: nc }))).receipt.attestation.result === 'listed');
+    for (const none of [[], null]) {
+      reset({ attestations: none });
+      check('list: no entry stops the fetch', await rejects(() => fetchRelease(opts({ attest: nc })), 'attestation', /GitHub lists no build attestation for this file/));
+    }
+    // GitHub lists other kinds too: they neither prove a build nor excuse a missing proof.
+    const release = statement((s) => { s.predicateType = 'https://in-toto.io/attestation/release/v0.1'; s.predicate = { repository: REPO, tag: 'v9.8.7' }; });
+    const alike = statement((s) => { s.predicateType = 'https://example.org/notes/v1'; });
+    // As GitHub gives it for each file of an immutable release (`kind` is for the stand-in's filter only).
+    const own = { kind: 'release', repository_id: 1, bundle_url: 'https://example.org/1.json.sn', initiator: 'github', bundle: null };
+    for (const [what, entries, why] of [["GitHub's own release entry", [own], /no build attestation/], ['a release entry', [release], /no build attestation/], ['another kind with the fields of a build', [alike], /no build attestation/],
+      ['a wrong build beside a release entry', [statement(wrong['another tag']), release], /built by another workflow, tag or commit/]]) {
+      reset({ attestations: entries });
+      check(`list: ${what} stops the fetch`, await rejects(() => fetchRelease(opts({ attest: nc })), 'attestation', why));
+    }
+    reset({ attestations: [release, statement()] });
+    check('list: the right one beside a release entry counts', (await got(opts({ attest: nc }))).receipt.attestation.result === 'listed');
+    for (const unknown of [statement((s) => { s.predicateType = 'https://slsa.dev/provenance/v2'; }), statement((s) => { delete s.predicateType; })].map((s) => [s]).concat([{}, [{ bundle_url: 'https://example.org/x' }], [{ bundle: { dsseEnvelope: { payload: 'e30=' } } }]])) {
+      reset({ attestations: unknown });
+      const u = await got(opts({ attest: nc }));
+      check('list: a form not known here is not-checked, and the fetch goes on', u.receipt.attestation.result === 'not-checked' && /form not known here/.test(u.receipt.attestation.reason), u.receipt.attestation);
+    }
+    for (const [status, code] of [[403, 'rate-limit'], [500, 'http'], [401, 'auth']]) {
+      reset({ attestations: status });
+      const w = opts({ attest: nc });
+      check(`list: no answer (${status}) stops the fetch and keeps the download`, await rejects(() => fetchRelease(w), code, /The download is kept/) && fs.existsSync(path.join(w.cacheDir, 'dodd-core-9.8.7-linux-x64', A.names.tarball))
+        && !fs.existsSync(path.join(w.cacheDir, 'dodd-core-9.8.7-linux-x64', RECEIPT_NAME)));
+      Object.assign(S, { attestations: [statement()] });
+      log.length = 0;
+      check('list: the next run needs no second download', (await got(w)).receipt.attestation.result === 'listed' && !log.some((l) => l.to === 'web' && l.url.includes(A.names.tarball)), log);
+    }
+    for (const status of [401, 403, 404]) {
+      reset({ listNeedsNoToken: status });
+      check(`list: a token without the right to it (${status}) is not in the way`, (await got(opts({ attest: nc }))).receipt.attestation.result === 'listed');
+    }
+    reset({ attestations: 401 });
+    check('list: 401 without a token does not blame a token', await rejects(() => fetchRelease(opts({ attest: nc, token: null })), 'auth', /wants a sign-in/));
+    reset({ listBreaks: 1 });
+    check('list: a connection that broke once is asked again', (await got(opts({ attest: nc }))).receipt.attestation.result === 'listed');
+    reset({ listBreaks: 2 });
+    check('list: one that breaks twice stops the fetch', await rejects(() => fetchRelease(opts({ attest: nc })), 'network', /could not reach/));
+    reset({ attestations: [] });
+    log.length = 0;
+    check('attestation: required refuses not-checked and asks no list', await rejects(() => fetchRelease(opts({ attest: nc, policy: 'required' })), 'attestation', /is not-checked/)
+      && !log.some((l) => l.url.includes('/attestations/')));
   }
 
   // ---------------------------------------------------------------- trust

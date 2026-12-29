@@ -47,7 +47,7 @@ export async function main(argv, log = console.log) {
     log(`[fetch-release] ${r.assets.tarball.name}: digests and manifest match (${res.manifest.totals.files} files, commit ${r.commit.slice(0, 12)})`);
     log(`[fetch-release]   sha256 ${r.assets.tarball.sha256} (${r.assets.sums.name})`);
     log(`[fetch-release]   on ${MAIN_BRANCH}: ${r.onMain}; attestation: ${r.attestation.result}${r.attestation.reason ? ` (${r.attestation.reason})` : ''}`);
-    if (r.attestation.result !== 'verified') log(`[fetch-release]   without an attestation, only the release's own ${r.assets.sums.name} ties these bytes to ${r.repo}`);
+    if (r.attestation.result === 'not-checked') log(`[fetch-release]   without an attestation, only the release's own ${r.assets.sums.name} ties these bytes to ${r.repo}`);
     log(`[fetch-release]   cached in ${res.dir}`);
   }
   return res;

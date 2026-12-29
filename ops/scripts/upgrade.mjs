@@ -743,7 +743,7 @@ try {
           from: artifactsFrom, expect: { commit: m.revision }, log: (line) => say(`  ${line}`),
           hooks: { afterExtract: () => fault('artifact:extracted'), beforeRename: () => fault('artifact:receipt'), rename: renameBusy() },
         });
-        say(`  verified: SHA-256 ok, on main: ${r.receipt.onMain}, attestation: ${r.receipt.attestation?.result ?? 'not-checked'}`);
+        say(`  verified: SHA-256 ok, on main: ${r.receipt.onMain}, attestation: ${r.receipt.attestation?.result ?? 'not-checked'}${r.receipt.attestation?.reason ? ` (${r.receipt.attestation.reason})` : ''}`);
         const fromFolder = upgradeNotesFromFolder(r.dir, current, m.target, { name: 'core' });
         for (const s of fromFolder.sections) say(`## ${s.heading}\n\n${s.body}\n`);
         notes.unshift(...fromFolder.notes);

@@ -33,7 +33,8 @@ The command line tool ([Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cl
 1. picks the org folder, `~/dodd` or `--org <folder>`. It asks before it uses a folder that holds something else;
 2. downloads the latest release for your platform (`--tag vX.Y.Z` for another one) and checks it: the tag is on
    `main`, the files match `SHA256SUMS`, and with the GitHub CLI signed in also the attestation. Without `gh`
-   the attestation is recorded as `not-checked`. A failed check stops the install;
+   version 0.2.1 of the tool records `not-checked` and goes on; only [updates](shipping.md#release-artifacts-from-github)
+   ask GitHub's public list. A failed check stops the install;
 3. installs it in the [versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout), without
    Git, pnpm or a build: `<org>/dodd-core` is a link to `<org>/versions/dodd-core@X.Y.Z`;
 4. notes the org in `~/.dodd/installs.json` and runs the core's own setup ([§3](#3-create-a-workspace)).
