@@ -1155,6 +1155,12 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:project_add",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
       "id": "mcp-tool:project_context",
       "kind": "mcp-tool",
       "source": "services/mcp/src/project-context.ts",

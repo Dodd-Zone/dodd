@@ -8,6 +8,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { memoryDirFor } from "@dodd/lessons";
+import { isNetworkOrDevicePath } from "@dodd/project-context";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 
 export interface FsEntry {
@@ -26,15 +27,7 @@ const MAX_ENTRIES = 2000;
 const isWin = process.platform === "win32";
 const norm = (p: string) => (isWin ? p.toLowerCase() : p);
 
-/**
- * True for a Windows network or device path in either slash style: UNC (`\\server\share`,
- * `//server/share`), the `\\?\` and `\\.\` device namespaces and the NT `\??\` prefix. Asking
- * the file system about one can make the host open a network connection (an SMB login leaks
- * credentials), so the picker never does. Textual, so it behaves the same on every platform.
- */
-export function isNetworkOrDevicePath(p: string): boolean {
-  return /^[\\/]{2}/.test(p) || /^\\\?\?\\/.test(p);
-}
+export { isNetworkOrDevicePath };
 
 /** True when the picker must refuse `p` before touching the file system: a NUL, or a network or
  *  device path as given or as resolved. Off Windows only a leading "//" counts (a backslash is
