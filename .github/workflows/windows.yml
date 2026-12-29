@@ -1,0 +1,75 @@
+name: windows
+
+# Installing, updating, starting and stopping Dodd on Windows, where ci.yml runs nothing: a path with backslashes,
+# a file that another program holds, a process tree without signals. The self-tests that touch these, and one start
+# of a built dashboard with every page. In the merge queue, so a pull request doesn't wait for it, and by hand.
+# For information only: `ci-summary` doesn't know it, and no rule asks for it. Not for a pull request into `main`:
+# there evidence.mjs counts every check on the commit, so a red one here would hold up the release.
+# A run by hand on the branch of a pull request can hold that one up for the same reason, while it runs and when it
+# is red: start it on a branch without one. Two parts at a time, so that `ci` keeps its places at GitHub's runners.
+on:
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - part: install and update
+            tests: ensure-native setup doctor-install release-fetch pack-install versions update-transaction upgrade-txn
+          - part: start and stop
+            tests: dodd entry-smoke start-dashboard stop-running dashboard-extension-stop launcher-ownership service-supervisor supervised-start stock-launch-port
+          - part: background
+            tests: background-start
+          - part: dashboard
+            tests: ""
+    steps:
+      # As on a PC: texts without \r\n, and a folder for temporary files without a short name (the machine's own is
+      # RUNNER~1, and a path that a program gives back is the long one).
+      - name: Line ends and temporary files
+        run: |
+          git config --global core.autocrlf false
+          mkdir "$env:RUNNER_TEMP\dodd"
+          "TEMP=$env:RUNNER_TEMP\dodd", "TMP=$env:RUNNER_TEMP\dodd" >> $env:GITHUB_ENV
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: node ops/scripts/ensure-native.mjs
+      - name: Self-tests
+        if: matrix.tests
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          $red = foreach ($t in $env:TESTS.Split()) {
+            node "ops/scripts/$t.selftest.mjs" | Out-Host
+            if ($LASTEXITCODE) { $t }
+          }
+          if ($red) { throw "Failed on Windows: $red" }
+      - name: Build
+        if: matrix.part == 'dashboard'
+        env:
+          # Next looks through the home folder when that is on another drive than the core, and may not read all of it.
+          USERPROFILE: ${{ runner.temp }}
+        run: node ops/scripts/ci-build.mjs
+      - name: Start it and open every page
+        if: matrix.part == 'dashboard'
+        run: node ops/scripts/core-only-smoke.mjs --reuse-build

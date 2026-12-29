@@ -130,6 +130,13 @@ const text = ci.join('\n');
 check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
 const workflows = path.join(ROOT, '.github', 'workflows');
 const yaml = yamlLib(ROOT);
+// windows.yml is for information only: on the head of a pull request evidence.mjs would count it, and a group of ci.yml's would cancel that.
+const win = yaml.parse(fs.readFileSync(path.join(workflows, 'windows.yml'), 'utf8'));
+check('windows.yml runs in the merge queue and by hand only', Object.keys(win.on).join() === 'merge_group,workflow_dispatch', Object.keys(win.on));
+check('windows.yml has a concurrency group of its own', win.concurrency.group.startsWith('windows-'), win.concurrency.group);
+check('windows.yml leaves places at the runners for ci.yml', win.jobs.windows.strategy['max-parallel'] <= 2, win.jobs.windows.strategy);
+const winTests = win.jobs.windows.strategy.matrix.include.flatMap((part) => part.tests.split(' ').filter(Boolean));
+check('windows.yml names only self-tests that exist', winTests.length > 0 && winTests.every((t) => fs.existsSync(path.join(ROOT, 'ops', 'scripts', `${t}.selftest.mjs`))), winTests);
 for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
   const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   for (const [name, job] of Object.entries(workflow.jobs)) {
