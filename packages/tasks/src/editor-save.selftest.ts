@@ -164,6 +164,86 @@ test("what is saved between two reads of the same change stays", () => {
   assert.match(read("inbox/c.md"), /Between\./);
 });
 
+/** Runs `go`; the file holds `half` when it is read for the first time, and `then` right after that look. */
+function whileHalfSaved(id: string, half: string | Buffer, then: () => void, go: () => unknown): void {
+  const { readFileSync } = fs;
+  let n = 0;
+  fs.writeFileSync(at(id), half);
+  withFs({ readFileSync: ((...args: Parameters<typeof readFileSync>) => {
+    const got = readFileSync(...args);
+    if (String(args[0]).endsWith(path.basename(id)) && ++n === 1) then();
+    return got;
+  }) as typeof readFileSync }, go);
+  assert.ok(n, "the editor had its turn");
+}
+
+test("a paragraph for the end goes in when an editor saves between the read and the write", () => {
+  const task = store.create({ title: "Paragraph" }, "One.\n");
+  const adding = () => store.update(task.id, (t: { body: string }) => ({ body: `${t.body.trimEnd()}\n\nFrom an agent.\n` }));
+  whileHalfSaved(task.path, read(task.path), adds(task.path, "From the editor."), adding);
+  assert.match(read(task.path), /One\.\nFrom the editor\.\n\nFrom an agent\.\n$/);
+  assert.equal(read(task.path).match(/From an agent/g)!.length, 1);
+  // Notes that don't look at the editor's are still refused, given as they are or by a function.
+  for (const patch of [{ body: "Only mine.\n" }, () => ({ body: "Only mine.\n" })]) {
+    assert.throws(() => whileHalfSaved(task.path, read(task.path), adds(task.path, "Once more."), () => store.update(task.id, patch)), TaskConflictError);
+    assert.match(read(task.path), /From an agent\.[^]*Once more\.\n$/);
+  }
+});
+
+/** Runs `go`; when it waits for its new look at a file (`any`: at any wait), the editor writes `next`. */
+function editorGoesOn(id: string, next: string, go: () => unknown, any = false): void {
+  const { wait } = Atomics;
+  let n = 0;
+  Atomics.wait = ((...args: Parameters<typeof wait>) => {
+    if (args[3] !== 100 && !any) return wait(...args);
+    n++;
+    fs.writeFileSync(at(id), next);
+    return "timed-out";
+  }) as typeof wait;
+  try {
+    go();
+  } finally {
+    Atomics.wait = wait;
+    assert.equal(n, 1, "one new look");
+  }
+}
+
+test("a file that an editor has saved by half is never written, and the same call works later", () => {
+  const task = store.create({ title: "Half \u00fc" }, "One.\nTwo.\n");
+  const whole = read(task.path), later = `${whole}From the editor.\n`;
+  const halves = { "no closing line": whole.slice(0, whole.indexOf("status")), "a quote left open": whole.replace(/title: .*/, 'title: "Ha'), empty: "", "half a letter": Buffer.from(whole).subarray(0, Buffer.from(whole).indexOf(0xc3) + 1) };
+  const scoped = openTaskStore({ contentDir, stateDir: path.join(root, ".dodd"), scopedReads: true });
+  const patches = [{ status: "doing" }, { body: "Only mine.\n" }, (t: { body: string }) => ({ body: `${t.body.trimEnd()}\nAdded.\n` })];
+  for (const [what, half] of Object.entries(halves)) {
+    // By the second look it holds everything, only the header, or the header and a part of the notes: nobody can tell which.
+    for (const next of [later, whole.slice(0, whole.indexOf("One.")), whole.slice(0, whole.indexOf("Two."))]) {
+      for (const by of [store, scoped]) {
+        for (const patch of patches) {
+          fs.writeFileSync(at(task.path), half);
+          assert.throws(() => editorGoesOn(task.path, next, () => by.update(task.id, patch)), StoreBusyError, what);
+          assert.equal(read(task.path), next, what);
+        }
+      }
+    }
+    // One that stays like this is refused as before, and nothing is written.
+    fs.writeFileSync(at(task.path), half);
+    assert.throws(() => store.update(task.id, { status: "doing" }), /can't be read|isn't saved as UTF-8/, what);
+    assert.deepEqual(fs.readFileSync(at(task.path)), Buffer.from(half), what);
+  }
+  // Half saved between the read and the write of one update: the same.
+  const half = () => fs.writeFileSync(at(task.path), halves["no closing line"]);
+  fs.writeFileSync(at(task.path), whole);
+  assert.throws(() => editorGoesOn(task.path, later, () => whileSaving(half, () => store.update(task.id, { status: "doing" }))), StoreBusyError);
+  assert.equal(read(task.path), later);
+  // Emptied right after the first read: the header that is there by the next look is not taken for the whole file.
+  const header = whole.slice(0, whole.indexOf("One."));
+  assert.throws(() => editorGoesOn(task.path, header, () => whileHalfSaved(task.path, whole, () => fs.writeFileSync(at(task.path), ""), () => store.update(task.id, { status: "doing" })), true), StoreBusyError);
+  assert.equal(read(task.path), header);
+  fs.writeFileSync(at(task.path), later);
+  store.update(task.id, { status: "doing" });
+  assert.match(read(task.path), /status: doing[^]*Two\.\nFrom the editor\.\n$/);
+});
+
 test("a note that an editor has just emptied waits for its new text", () => {
   // The editor empties the file while Dodd writes, and fills it right before Dodd's third look, or never.
   const whileEmptied = (id: string, fills: boolean, go: () => unknown) => {
