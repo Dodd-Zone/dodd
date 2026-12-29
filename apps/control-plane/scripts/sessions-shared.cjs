@@ -1,431 +1,411 @@
-// What every session reader shares (claude-sessions.cjs, codex-sessions.cjs):
-// the command line, secret masking, the deep search, the timeline cap and the
-// topic words. Each reader keeps what is specific to its agent's transcripts.
+// What the session readers have in common: the command line, reading files piece by piece, titles, the search, the
+// timeline and the finished list. claude-sessions.cjs, codex-sessions.cjs, agy-sessions.cjs and sessions-said.cjs load
+// it, so it can't load any of them.
+//
+// maskSecrets hides some values up to the end of their line, so a text is masked with its line breaks, and only then put
+// in one line or cut. Titles and snippets are masked once more in one line: there a value may stand on the next line.
 
 const fs = require('fs');
-const path = require('path');
 const { StringDecoder } = require('string_decoder');
 const { maskSecrets } = require('../lib/mask-secrets.mjs');
 
-/** The readers' common flags (see claude-sessions.cjs for what each does). */
-function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, tree: false, concurrency: 16 };
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--limit' && argv[i + 1]) {
-      o.limit = parseInt(argv[++i], 10) || 50;
-    } else if (argv[i] === '--filter' && argv[i + 1]) {
-      o.filter = argv[++i];
-    } else if (argv[i] === '--detail' && argv[i + 1]) {
-      o.detailId = argv[++i];
-    } else if (argv[i] === '--project' && argv[i + 1]) {
-      o.projectScope = argv[++i].toLowerCase();
-    } else if (argv[i] === '--since' && argv[i + 1]) {
-      o.sinceMs = parseDuration(argv[++i]);
-    } else if (argv[i] === '--by' && argv[i + 1]) {
-      o.by = argv[++i];
-    } else if (argv[i] === '--all') {
-      o.includeJunk = true;
-    } else if (argv[i] === '--tree') {
-      o.tree = true;
-    } else if (argv[i] === '--concurrency' && argv[i + 1]) {
-      o.concurrency = parseInt(argv[++i], 10) || 16;
-    }
+const collapsed = (text) => text.replace(/\s+/g, ' ');
+const oneLine = (text) => collapsed(text).trim();
+
+/** Puts a masked text in one line, and masks what only now stands behind the name of a secret. */
+function lineOf(masked) {
+  const line = collapsed(masked);
+  return line === masked ? line : collapsed(maskSecrets(line));
+}
+
+/** A blank for maskSecrets, and rare enough to be told from the blanks of a text. */
+const GLUE = '\u205f';
+const OPTION_AT_LINE_END = /(?<![\w.-])(--?[A-Za-z][\w.-]*)\s*[\r\n]\s*/g;
+/**
+ * Masks a text line by line. A sentence or a command below "password:" stays readable. Only an option at the end of a
+ * line is read together with the next line.
+ */
+function maskedByLine(text) {
+  const masked = maskSecrets(text);
+  const joined = masked.replace(OPTION_AT_LINE_END, `$1${GLUE}`);
+  return joined === masked ? masked : maskSecrets(joined).replaceAll(GLUE, '\n');
+}
+const maskedLines = (text) => oneLine(maskedByLine(text));
+
+/** Masks pieces that are shown side by side as if they were one line, and then each by itself. Between them stands a line break. */
+function maskedTogether(pieces) {
+  const masked = maskSecrets(pieces.join(GLUE));
+  return pieces.length > 1 ? maskSecrets(masked.replaceAll(GLUE, '\n')) : masked;
+}
+
+// ---- The command line ----
+
+const WITH_VALUE = new Set(['--filter', '--detail', '--project', '--since', '--by', '--limit', '--concurrency']);
+const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+
+/** "7d" in milliseconds; 0 for anything that is no such time. */
+function duration(text = '') {
+  const [, count, unit] = /^(\d+)\s*([smhdw])$/i.exec(text) ?? [];
+  return count ? Number(count) * UNIT_MS[unit.toLowerCase()] : 0;
+}
+
+/** The options of a reader. All but filterTerms, detailId, tree, by and concurrency are only for finishList. */
+function parseArgs(words) {
+  const given = {};
+  for (let i = 0; i < words.length; i++) {
+    if (!WITH_VALUE.has(words[i])) given[words[i]] = true;
+    else if (words[i + 1]) given[words[i]] = words[++i];
   }
-  o.filterTerms = o.filter ? o.filter.toLowerCase().split(/\s+/).filter(Boolean) : [];
-  return o;
+  return {
+    filterTerms: [...new Set((given['--filter'] ?? '').toLowerCase().split(/\s+/).filter(Boolean))],
+    detailId: given['--detail'] ?? null,
+    tree: !!given['--tree'],
+    by: given['--by'] ?? null,
+    concurrency: parseInt(given['--concurrency'], 10) || 16,
+    all: !!given['--all'],
+    project: (given['--project'] ?? '').toLowerCase(),
+    sinceMs: duration(given['--since']),
+    limit: parseInt(given['--limit'], 10) || 50,
+  };
 }
 
-function parseDuration(s) {
-  const m = String(s).match(/^(\d+)\s*([smhdw])$/i);
-  if (!m) return null;
-  const n = parseInt(m[1], 10);
-  const unit = m[2].toLowerCase();
-  const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[unit];
-  return n * mult;
-}
+// ---- Who started a session, and where ----
 
-// Who started a session. T3 Code puts a note before a message that did not come
-// from the person: another thread sent it, a schedule did, or it came through
-// T3 Code's tools from an agent it can't name. A child of a thread that goes on
-// in a new session starts with a handover that names it, in one of T3 Code's
-// forms (with its history, without it, or shortened for many handovers). A
-// handover of any other thread does not say who started it, so it stays "me".
+/** How a message begins that an agent, a schedule or a tool of T3 Code sent. */
 const NOTE_STARTS = ['[T3 Code: the agent in T3 thread "', '[T3 Code: scheduled task "', "[T3 Code: this message came through T3 Code's tools"];
-const CHILD_HANDOVER = /^Context handoff \([^)]*\)(?::?\s*(?:Provider context handoff\.\s*Thread:|From thread|Thread:)\s*|\.\s*\d+ handoff records;[^{]*\{threadId:")thread:delegated-task:/;
-// A thread's or a schedule's name can hold quotes and brackets, so the note ends after the words behind it.
-const T3_NOTE = /^\s*\[T3 Code: (?:(?:the agent in T3 thread|scheduled task) ".*?" sent this |this message came through T3 Code's tools)[^\]]*\]\s*/;
+const WHOLE_NOTE = /^\s*\[T3 Code: (?:(?:the agent in T3 thread|scheduled task) "[\s\S]*?" sent this |this message came through T3 Code's tools)[^\]]*\]\s*/;
+/** How Codex begins the thread of a child that got a task handed over. */
+const HANDOVERS = [
+  /^Context handoff \([^)]*\)\s*(?::\s*)?(?:Provider context handoff\.\s*Thread:|From thread|Thread:)\s*thread:delegated-task:/,
+  /^Context handoff \([^)]*\)\.\s*\d+\s*handoff records;[^{]*\{threadId:"thread:delegated-task:/,
+];
 
-/** "agent" or "me", from the first message of a session (without the blocks a harness adds). */
-function startedBy(firstMessage) {
-  const text = firstMessage || '';
-  return NOTE_STARTS.some((start) => text.startsWith(start)) || CHILD_HANDOVER.test(text) ? 'agent' : 'me';
-}
-
-/** Whether --by asks for a session: "me", "agents", or everything ("all" and no --by). */
-function wantedBy(who, by) {
-  if (!by || by === 'all') return true;
-  return by === 'agents' ? who === 'agent' : who !== 'agent';
-}
-
-/** A message without T3 Code's note. Nothing is left of a note that was cut off; any other text in brackets stays. */
+/** The text without T3 Code's note; '' when the note was cut off, since nothing behind it is left then. */
 function withoutT3Note(text) {
-  const rest = text.replace(T3_NOTE, '');
-  const lead = rest.trim().replace(/(?:…|\.{3})$/, '');
-  const cut = NOTE_STARTS.some((start) => lead.startsWith(start) || (lead.startsWith('[T3 Code:') && start.startsWith(lead)));
-  return cut ? '' : rest;
+  const rest = text.replace(WHOLE_NOTE, '');
+  const start = rest.trim().replace(/(?:…|\.\.\.)$/, '');
+  const cutNote = NOTE_STARTS.some((s) => start.startsWith(s) || (start.startsWith('[T3 Code:') && s.startsWith(start)));
+  return cutNote ? '' : rest;
 }
 
-/** What Claude Code writes around a text that was pasted. */
-const PASTED = /<\/?pasted_content\b[^>]*>/g;
-
-/** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
-function titleOf(text) {
-  return maskSecrets(text.replace(PASTED, '').trim() || text).slice(0, 240);
+/** 'agent' when the first message says that no person typed it. */
+function startedBy(text) {
+  const first = text ?? '';
+  return NOTE_STARTS.some((s) => first.startsWith(s)) || HANDOVERS.some((re) => re.test(first)) ? 'agent' : 'me';
 }
 
-// Where a session ran, from what the harness writes about itself: Claude Code's
-// `entrypoint`, Codex's `originator`.
-const RAN_IN = new Map([
+const wantedBy = (starter, by) => by === null || by === 'all' || (starter === 'agent') === (by === 'agents');
+
+const PLACES = new Map([
   ['t3-code', 't3'], ['cli', 'terminal'], ['sdk-cli', 'terminal'], ['claude-desktop', 'desktop'],
   ['T3 Code', 't3'], ['codex-tui', 'terminal'], ['codex_exec', 'terminal'], ['Codex Desktop', 'desktop'],
 ]);
+const ranIn = (program) => (typeof program === 'string' && program ? PLACES.get(program) ?? 'other' : null);
 
-/** "t3", "terminal", "desktop", "other" (a name not seen before), or null when the file does not say. */
-function ranIn(value) {
-  return value && typeof value === 'string' ? RAN_IN.get(value) || 'other' : null;
+// ---- Titles and topics ----
+
+const TITLE_CHARS = 240;
+
+function maskedTitle(text) {
+  const plain = text.replace(/<\/?pasted_content\b[^<>]*>/g, '').trim() || text;
+  return maskedTogether(plain.split('\n'));
 }
+/** A title with the line breaks of its text. */
+const titleOf = (text) => maskedTitle(text).slice(0, TITLE_CHARS);
+const titleInOneLine = (text) => lineOf(maskedTitle(text)).trim().slice(0, TITLE_CHARS);
 
-/** --project (substring of the folder name) and --since (by mtime). */
-function passesScope(session, { projectScope, sinceMs }) {
-  if (projectScope) {
-    const base = path.basename(session.cwd || '').toLowerCase();
-    if (!base.includes(projectScope)) return false;
+/** Words that say nothing about what a session was about: frequent English ones, and those of nearly every session with a coding agent. */
+const NO_TOPIC = new Set(`
+  about after again also always another because been before being between both cannot come could does doing done down
+  each else even every first from gets give good have here into just keep know last less like long look made make
+  many maybe more most much must need never next nothing once only other over please really same should show since some
+  something still such sure take than thank thanks that their them then there these they thing things think this those
+  through time under until used using very want wants well were what when where whether which while will with without
+  work works would yeah your yourself
+  agent change changes claude code codex command create edit error file files fix fixed folder issue line lines message
+  output path problem project read repo result run running session task test tests text tool tools update user write`
+  .split(/\s+/));
+
+/** The `n` most frequent words of the texts, equals by first use. */
+function topWords(texts, n = 8) {
+  const counts = new Map();
+  for (const text of texts) {
+    for (const [word] of text.toLowerCase().matchAll(/[a-z][a-z0-9_-]{3,}/g)) if (!NO_TOPIC.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
   }
-  if (sinceMs) {
-    const cutoff = Date.now() - sinceMs;
-    const t = session.mtime ? Date.parse(session.mtime) : 0;
-    if (t < cutoff) return false;
-  }
-  return true;
+  return [...counts].map(([word, count]) => ({ word, count })).sort((a, b) => b.count - a.count).slice(0, n);
 }
 
-function escapeRegex(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+// ---- The search ----
 
-// Search snippets and tool calls come from tool output too, so they are masked
-// (lib/mask-secrets.mjs) before they reach the page.
-function buildSnippet(content, terms, contextChars = 80) {
-  content = maskSecrets(content);
-  const lower = content.toLowerCase();
-  let firstIdx = -1;
-  for (const term of terms) {
-    const idx = lower.indexOf(term);
-    if (idx !== -1 && (firstIdx === -1 || idx < firstIdx)) firstIdx = idx;
-  }
-  if (firstIdx === -1) return null;
-  const start = Math.max(0, firstIdx - contextChars);
-  const end = Math.min(content.length, firstIdx + contextChars);
-  let slice = content.slice(start, end);
-  if (start > 0) slice = '…' + slice;
-  if (end < content.length) slice = slice + '…';
-  // Bold each term occurrence
-  for (const term of terms) {
-    const re = new RegExp(`(${escapeRegex(term)})`, 'gi');
-    slice = slice.replace(re, '**$1**');
-  }
-  return slice;
-}
+const WEIGHTS = { you: 3, claude: 2, codex: 2, antigravity: 2 };
+const SNIPPET_CHARS = 80;
 
-// Deep search over the whole conversation, scored while the file streams in
-// (no text is kept): what you typed counts most, then the agent's replies
-// ("claude", "codex"), then tool inputs and tool output. Every term must
-// appear somewhere in the session.
-const SOURCE_WEIGHT = { you: 3, claude: 2, codex: 2, antigravity: 2, 'tool input': 1, 'tool output': 1 };
-
-function newSearch(terms) {
-  return { terms, matched: new Set(), hits: 0, score: 0, best: null, bestScore: 0 };
+/** The place of the first term with `around` characters on each side; null when no term is there. `text` is masked. */
+function snippetOf(text, terms, around) {
+  const lower = text.toLowerCase();
+  const places = terms.map((t) => lower.indexOf(t)).filter((at) => at >= 0);
+  if (!places.length) return null;
+  const at = Math.min(...places);
+  const [from, to] = [Math.max(0, at - around), at + around];
+  let piece = text.slice(from, to);
+  for (const term of terms) piece = piece.replace(new RegExp(term.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'gi'), '**$&**');
+  return (from > 0 ? '…' : '') + piece + (to < text.length ? '…' : '');
 }
+const buildSnippet = (text, terms, around = SNIPPET_CHARS) => snippetOf(maskSecrets(text), terms, around);
+
+/** A search through the texts of one session: searchChunk takes them one by one, searchResult gives the answer. */
+const newSearch = (terms) => ({ hits: new Map(terms.map((t) => [t, 0])), score: 0, best: null, bestScore: 0 });
 
 function searchChunk(search, source, text) {
   if (!text) return;
   const lower = text.toLowerCase();
-  let hits = 0;
-  for (const term of search.terms) {
-    let i = lower.indexOf(term);
-    if (i === -1) continue;
-    search.matched.add(term);
-    for (; i !== -1; i = lower.indexOf(term, i + term.length)) hits++;
+  let found = 0;
+  for (const [term, before] of search.hits) {
+    let hits = 0;
+    for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) hits++;
+    if (hits) search.hits.set(term, before + hits);
+    found += hits;
   }
-  if (!hits) return;
-  search.hits += hits;
-  const score = hits * (SOURCE_WEIGHT[source] || 1);
+  const score = found * (WEIGHTS[source] ?? 1);
   search.score += score;
-  if (score > search.bestScore) {
-    search.bestScore = score;
-    // Masked before its lines become one: a value behind some names goes on to the end of its line.
-    search.best = { source, snippet: buildSnippet(maskSecrets(text).replace(/\s+/g, ' '), search.terms) };
-  }
+  if (score <= search.bestScore) return;
+  search.bestScore = score;
+  search.best = { source, snippet: snippetOf(lineOf(maskSecrets(text)), [...search.hits.keys()], SNIPPET_CHARS) };
 }
 
 function searchResult(search) {
-  if (!search || search.matched.size < search.terms.length) return null;
-  return { matchCount: search.hits, matchScore: search.score, matchSnippet: search.best ? search.best.snippet : null, matchIn: search.best ? search.best.source : null };
+  const hits = search ? [...search.hits.values()] : [0];
+  if (hits.includes(0)) return null;
+  return {
+    matchCount: hits.reduce((sum, n) => sum + n, 0),
+    matchScore: search.score,
+    matchSnippet: search.best?.snippet ?? null,
+    matchIn: search.best?.source ?? null,
+  };
 }
 
-// The conversation timeline (--detail only) keeps long parts and long
-// sessions bounded.
-const MAX_PART_CHARS = 6000;
-const TIMELINE_HEAD = 60;
-const TIMELINE_TAIL = 540;
+// ---- The timeline ----
 
-/** A part of the conversation, as it was said. capTimeline() hides the secrets in it and cuts it, when the page shows it. */
-const spokenPart = (text, own) => ({ said: [{ ...own, text }] });
-/** A part as the page shows it. Texts that follow each other are one part, until it is cut: the next one begins a new part. */
-function shownParts({ said, ...part }) {
-  if (!said) return [part];
-  const parts = [];
-  for (const { text, ...own } of said) {
-    // Each text by itself: a mask looks at whole lines, and what stands behind a name in one text is no value of the next.
-    const shown = maskSecrets(text), last = parts.at(-1);
-    if (last && !last.truncated) Object.assign(last, cut(`${last.text}\n\n${shown}`));
-    else parts.push({ ...part, ...own, ...cut(shown) });
-  }
-  return parts;
-}
-const shownEntry = (entry) => (entry.parts ? { ...entry, parts: entry.parts.flatMap(shownParts) } : shownParts(entry)[0]);
+const TEXT_CHARS = 6000;
+const MAX_ENTRIES = 600;
+const FIRST_ENTRIES = 60;
+const RUN_CALLS = 100;
 
-/** A masked text as the timeline shows it. */
 function cut(text) {
   const t = text.trim();
-  return t.length > MAX_PART_CHARS ? { text: t.slice(0, MAX_PART_CHARS), truncated: true } : { text: t };
+  return t.length > TEXT_CHARS ? { text: t.slice(0, TEXT_CHARS), truncated: true } : { text: t };
 }
 
-/** First TIMELINE_HEAD and last TIMELINE_TAIL entries, with a gap marker. */
+/** A text for an entry or a part that capTimeline masks and cuts, so that nothing is masked in vain. `joins`: it goes on
+ *  with the text part before it, until that one is full. */
+const spokenPart = (text, joins = false) => ({ spoken: { text, joins } });
+
+/** Adds a call to a run. The object itself: its result is not known yet. */
+function intoRun(part, call) {
+  (part.list ??= []).push(call);
+}
+
+const wentWrong = (call) => call.error || call.blocked;
+
+const finished = ({ spoken, ...rest }) => (spoken ? { ...rest, ...cut(maskSecrets(spoken.text)) } : rest);
+
+function finishedParts(parts) {
+  const out = [];
+  for (const part of parts) {
+    if (part.list) {
+      out.push({ ...part, list: [...part.list.slice(0, RUN_CALLS), ...part.list.slice(RUN_CALLS).filter(wentWrong).slice(0, RUN_CALLS)] });
+      continue;
+    }
+    const next = finished(part);
+    const last = out.at(-1);
+    if (part.spoken?.joins && last?.type === 'text' && !last.truncated) Object.assign(last, cut(maskSecrets(`${last.text}\n\n${next.text}`)));
+    else out.push(next);
+  }
+  return out;
+}
+
 function capTimeline(entries) {
-  if (entries.length <= TIMELINE_HEAD + TIMELINE_TAIL) return shortRuns(entries.map(shownEntry));
-  const omitted = entries.length - TIMELINE_HEAD - TIMELINE_TAIL;
-  return shortRuns([...entries.slice(0, TIMELINE_HEAD).map(shownEntry), { role: 'gap', omitted }, ...entries.slice(-TIMELINE_TAIL).map(shownEntry)]);
+  const omitted = entries.length - MAX_ENTRIES;
+  const kept = omitted > 0
+    ? [...entries.slice(0, FIRST_ENTRIES), { role: 'gap', omitted }, ...entries.slice(FIRST_ENTRIES + omitted)]
+    : entries;
+  return kept.map((entry) => (entry.parts ? { ...entry, parts: finishedParts(entry.parts) } : finished(entry)));
 }
 
-/** So many calls of one run of tools say what they were, and as many later ones that failed or were refused; the run counts them all. */
-const MAX_RUN_CALLS = 100;
-/** A tool call goes to its run in the timeline. What became of it is written into the same object later, so shortRuns() comes at the end. */
-function intoRun(run, call) {
-  (run.list ??= []).push(call);
-}
-function shortRuns(entries) {
-  for (const run of entries.flatMap((e) => e.parts || [])) {
-    if (!run.list || run.list.length <= MAX_RUN_CALLS) continue;
-    const late = run.list.slice(MAX_RUN_CALLS).filter((call) => call.error || call.blocked);
-    run.list = [...run.list.slice(0, MAX_RUN_CALLS), ...late.slice(0, MAX_RUN_CALLS)];
-  }
-  return entries;
-}
+// ---- Files ----
 
-const STOPWORDS = new Set([
-  'the','a','an','is','are','was','were','be','been','being','of','in','on','at','to','for','with',
-  'by','from','this','that','these','those','it','its','as','and','or','but','not','no','if','do',
-  'does','did','have','has','had','i','you','we','they','he','she','my','your','our','their','about',
-  'what','when','where','how','why','which','who','can','should','would','could','will','just','also',
-  'some','any','all','more','most','very','really','need','want','let','lets','like','okay','ok','yes',
-  'please','help','check','run','make','get','see','show','tell','look','know','think','find','use',
-  'using','set','etc','give','gave','put','take','here','there','then','than','only','even','still',
-  'one','two','three','first','last','next','new','old','same','other','out','up','down','off','over',
-  'into','onto','through','during','after','before','around','because','through',
-  'claude','code','session','file','files','folder','project','script','user','message','messages',
-  'tool','prompt','agent','data','time','case','way','thing','thanks','please',
-]);
+const PIECE_BYTES = 1 << 16;
+const TAIL_BYTES = 65_536;
 
-/** The n most frequent words of the given texts, without stopwords. */
-function topWords(texts, n = 8) {
-  const freq = new Map();
-  for (const text of texts) {
-    const words = (text.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) || []);
-    for (const w of words) {
-      if (STOPWORDS.has(w)) continue;
-      if (w.length < 4) continue;
-      freq.set(w, (freq.get(w) || 0) + 1);
-    }
-  }
-  return [...freq.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, n)
-    .map(([word, count]) => ({ word, count }));
-}
-
-async function processInChunks(items, n, fn) {
-  const results = [];
-  let i = 0;
-  async function worker() {
-    while (i < items.length) {
-      const idx = i++;
-      try { results[idx] = await fn(items[idx]); }
-      catch { results[idx] = null; }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(n, items.length || 1) }, worker));
-  return results.filter(Boolean);
-}
-
-/**
- * The lines of a file, one after the other. Only a line feed or a carriage
- * return ends one: readline also breaks at U+2028 and U+2029, which stand
- * unescaped in JSON, and a message that holds one was lost.
- */
-async function* linesOf(filePath) {
+/** Splits the pieces of a file at "\n": the lines that a piece ends, and what is left when no piece comes any more. */
+function newSplitter() {
+  const decoder = new StringDecoder('utf8');
   let rest = '';
-  for await (const chunk of fs.createReadStream(filePath, { encoding: 'utf8' })) {
-    const lines = chunk.split(/[\r\n]/);
-    lines[0] = rest + lines[0];
-    rest = lines.pop();
-    yield* lines;
-  }
-  if (rest) yield rest;
-}
-
-/** The first `bytes` of a file as lines, without the last one (cut, or the empty one after the final newline). */
-function readHead(filePath, bytes) {
-  let fd;
-  try {
-    fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(bytes);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    const lines = buf.slice(0, n).toString('utf8').split('\n');
-    if (lines.length > 1 || n === bytes) lines.pop();
-    return lines;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
-  }
-}
-
-/** The lines of a file after its first `skip` lines (split as in readHead), read piece by piece while they are asked for. */
-function* linesAfter(filePath, skip) {
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(1 << 20);
-    const decoder = new StringDecoder('utf8');
-    let rest = '';
-    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
-      const lines = decoder.write(buf.subarray(0, n)).split('\n');
+  return {
+    lines(bytes) {
+      const lines = decoder.write(bytes).split('\n');
       lines[0] = rest + lines[0];
       rest = lines.pop();
-      for (const line of lines) if (skip-- <= 0) yield line;
+      return lines;
+    },
+    rest: () => rest + decoder.end(),
+  };
+}
+
+const atReturns = (line) => (line.includes('\r') ? line.replace(/\r$/, '').split('\r') : [line]);
+
+/** Every line of a file, ended by "\n", "\r\n" or "\r". (readline would end one at U+2028, too, which JSON may hold.) */
+async function* linesOf(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    const buffer = Buffer.allocUnsafe(PIECE_BYTES);
+    const splitter = newSplitter();
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      for (const line of splitter.lines(buffer.subarray(0, bytesRead))) yield* atReturns(line);
     }
-    if (rest && skip <= 0) yield rest;
+    const rest = splitter.rest();
+    if (rest) yield* atReturns(rest);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The lines behind the first `skip` ones, split as readHead does. Reads only as far as they are taken. */
+function* linesAfter(file, skip) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(PIECE_BYTES);
+    const splitter = newSplitter();
+    let place = 0;
+    for (let n; (n = fs.readSync(fd, buffer, 0, buffer.length, null)); ) {
+      for (const line of splitter.lines(buffer.subarray(0, n))) if (place++ >= skip) yield line;
+    }
+    const rest = splitter.rest();
+    if (rest && place >= skip) yield rest;
   } finally {
     fs.closeSync(fd);
   }
 }
 
-/** The records in the last 64 KB of a file, newest first. A torn or cut line is left out. */
-function readTail(filePath, size) {
-  const bytes = Math.min(size, 65536);
-  let fd;
+/** The bytes of a file from `from` on, at most `length`. */
+function readPiece(file, from, length) {
+  const fd = fs.openSync(file, 'r');
   try {
-    fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(bytes);
-    fs.readSync(fd, buf, 0, bytes, size - bytes);
-    const out = [];
-    for (const line of buf.toString('utf8').split('\n').reverse()) {
-      try {
-        const obj = JSON.parse(line);
-        if (obj && typeof obj === 'object') out.push(obj);
-      } catch { /* cut */ }
-    }
-    return out;
+    const buffer = Buffer.allocUnsafe(length);
+    let filled = 0;
+    for (let n; filled < length && (n = fs.readSync(fd, buffer, filled, length - filled, from + filled)); ) filled += n;
+    return buffer.toString('utf8', 0, filled);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The lines in the first `bytes` of a file, without the last one, which may be cut; null when it can't be read. */
+function readHead(file, bytes) {
+  try {
+    const lines = readPiece(file, 0, bytes).split('\n');
+    return lines.length > 1 ? lines.slice(0, -1) : lines;
+  } catch {
+    return null;
+  }
+}
+
+/** The records at the end of a file of `size` bytes, newest first. */
+function readTail(file, size) {
+  let lines;
+  try {
+    const from = Math.max(0, size - TAIL_BYTES);
+    lines = readPiece(file, from, size - from).split('\n');
   } catch {
     return [];
-  } finally {
-    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
   }
+  return lines.reverse().flatMap((line) => {
+    try {
+      const record = JSON.parse(line);
+      return record && typeof record === 'object' ? [record] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
-/** The copy of a session that was written last, as the list over all agents shows it; the first of equals. */
-function newestOf(files) {
-  const time = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
-  return files.reduce((best, file) => (best && time(best) >= time(file) ? best : file), null);
-}
-
-/** The file is there and this process may not read it. */
-function unreadable(filePath) {
+function writtenAt(file) {
   try {
-    fs.closeSync(fs.openSync(filePath, 'r'));
-    return false;
-  } catch (e) {
-    return e.code !== 'ENOENT';
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return -Infinity;
   }
 }
 
-/** One session of --tree: what the list over all agents needs of it, with its subagents, oldest first. */
-function treeRow(row, id, file, children) {
-  const { size: bytes, mtimeMs } = fs.statSync(file);
+/** The file that was written last, the first of equals. */
+function newestOf(files) {
+  let newest = null;
+  let newestTime;
+  for (const file of files) {
+    const time = writtenAt(file);
+    if (newest === null || time > newestTime) [newest, newestTime] = [file, time];
+  }
+  return newest;
+}
+
+/** There, but it can't be opened. */
+function unreadable(file) {
+  try {
+    fs.closeSync(fs.openSync(file, 'r'));
+    return false;
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
+}
+
+/** Runs `work` on every item, at most `n` at once. What fails or gives nothing is left out. */
+async function processInChunks(items, n, work) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const place = next++;
+      try {
+        results[place] = await work(items[place]);
+      } catch { /* a session that can't be read must not stop the others */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return results.filter((r) => r !== undefined && r !== null);
+}
+
+// ---- The answers ----
+
+const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function treeRow({ label, job, startedBy: starter, ranIn: place, startTime, mtime }, id, file, children) {
+  const { size, mtimeMs } = fs.statSync(file);
   return {
-    sessionId: id, label: row.label, job: row.job, startedBy: row.startedBy, ranIn: row.ranIn, startTime: row.startTime, mtime: row.mtime,
-    file, bytes, mtimeMs, children: children.sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || '')),
+    sessionId: id, label, job, startedBy: starter, ranIn: place, startTime, mtime, file, bytes: size, mtimeMs,
+    children: children.toSorted((a, b) => ascending(a.startedAt ?? '', b.startedAt ?? '')),
   };
 }
 
-/**
- * List mode for a reader: sort, scope, hide junk, cap, and drop the deep-only
- * fields. Deep-search rows are ranked by relevance, the plain list by mtime.
- */
-function finishList(sessions, opts, deep) {
-  if (deep) {
-    const scored = [];
-    for (const s of sessions) {
-      if (!s || !s.sessionId) continue;
-      const { search, ...rest } = s;
-      if (!search) continue;
-      scored.push({ ...rest, ...search });
-    }
-    sessions = scored;
-    sessions.sort((a, b) => {
-      // Weighted: a term you typed or the agent discussed outranks one buried in tool output.
-      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
-      return (b.mtime || '').localeCompare(a.mtime || '');
-    });
-  } else {
-    sessions = sessions.filter(s => s && s.sessionId);
-    sessions.sort((a, b) => (b.mtime || '').localeCompare(a.mtime || ''));
-  }
-  // Before the cap, so that newer sessions of the other kind take no place.
-  sessions = sessions.filter((s) => wantedBy(s.startedBy, opts.by) && passesScope(s, opts));
-  if (!opts.includeJunk) sessions = sessions.filter(s => !s.isJunk);
-  sessions = sessions.slice(0, opts.limit);
-  // Deep-scan fields stay out of a list: the detail call returns them.
-  return sessions.map(({ userMessages, toolCalls, toolSummary, messages, ...rest }) => rest);
+const lastPart = (folder) => (folder ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+
+/** The rows that were asked for, sorted. `searched`: there was a term, so only sessions that hold all terms stay. */
+function finishList(rows, options, searched) {
+  const since = options.sinceMs ? Date.now() - options.sinceMs : null;
+  return rows
+    .filter((row) => row?.sessionId && (row.search || !searched))
+    .filter((row) => wantedBy(row.startedBy, options.by)
+      && (!options.project || lastPart(row.cwd).toLowerCase().includes(options.project))
+      && (since === null || Date.parse(row.mtime) >= since)
+      && (options.all || !row.isJunk))
+    .map(({ search, userMessages, toolCalls, toolSummary, messages, ...row }) => (searched ? { ...row, ...search } : row))
+    .sort((a, b) => (searched ? b.matchScore - a.matchScore : 0) || ascending(b.mtime, a.mtime))
+    .slice(0, options.limit);
 }
 
 module.exports = {
-  parseArgs,
-  parseDuration,
-  startedBy,
-  wantedBy,
-  withoutT3Note,
-  titleOf,
-  ranIn,
-  passesScope,
-  maskSecrets,
-  buildSnippet,
-  newSearch,
-  searchChunk,
-  searchResult,
-  MAX_PART_CHARS,
-  spokenPart,
-  cut,
-  capTimeline,
-  intoRun,
-  topWords,
-  processInChunks,
-  linesOf,
-  readHead,
-  linesAfter,
-  readTail,
-  newestOf,
-  unreadable,
-  treeRow,
-  finishList,
+  parseArgs, maskSecrets, maskedByLine, maskedLines, maskedTogether, oneLine, startedBy, wantedBy, withoutT3Note, ranIn, titleOf, titleInOneLine, topWords,
+  buildSnippet, newSearch, searchChunk, searchResult, cut, spokenPart, intoRun, capTimeline, wentWrong,
+  linesOf, linesAfter, readHead, readTail, newestOf, unreadable, processInChunks, treeRow, finishList,
 };
