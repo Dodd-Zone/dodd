@@ -8,6 +8,7 @@
 // serialization matters.
 
 import { execFileSync } from "@dodd/core-lib/child-process";
+import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
@@ -55,7 +56,7 @@ export function processStartMs(pid: number): number | null {
       return Number.isFinite(ticks) && Number.isFinite(btime) ? btime * 1000 + ticks * 10 : null;
     }
     const out = process.platform === "win32"
-      ? execFileSync("powershell", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToUniversalTime().ToString('o')`], { encoding: "utf8", windowsHide: true, timeout: 15_000, stdio: ["ignore", "pipe", "ignore"] })
+      ? execFileSync(windowsPowerShell(), ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToUniversalTime().ToString('o')`], { encoding: "utf8", windowsHide: true, timeout: 15_000, stdio: ["ignore", "pipe", "ignore"] })
       : execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] });
     const t = Date.parse(out.trim());
     return Number.isFinite(t) ? t : null;

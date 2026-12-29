@@ -22,6 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile, restartEnv, spawn } from "@dodd/core-lib/child-process";
+import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
@@ -125,7 +126,7 @@ export async function POST(req: Request) {
       const psFile = path.join(os.tmpdir(), `dodd-update-launch-${Date.now()}.ps1`);
       fs.writeFileSync(psFile, ps);
       try {
-        const { stdout } = await run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psFile], { windowsHide: true, timeout: 30_000, env });
+        const { stdout } = await run(windowsPowerShell(), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psFile], { windowsHide: true, timeout: 30_000, env });
         if (stdout.trim() !== "0") throw new Error(`Win32_Process.Create returned ${stdout.trim()}`);
       } finally {
         fs.rmSync(psFile, { force: true });

@@ -9,6 +9,7 @@
 // other command, and every command when the variable is unset, runs as gh's
 // active account, exactly as before. An explicit GH_TOKEN always wins.
 import { spawnSync } from "./child-process.mjs";
+import { ghStart } from "./program-paths.mjs";
 
 export { repoFromRemoteUrl } from "./repo-url.mjs";
 
@@ -138,9 +139,10 @@ function lookupToken(user) {
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
   const fake = env.DODD_GH_BIN;
+  const gh = ghStart(env);
   const r = fake
     ? spawnSync(process.execPath, [fake, "auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env })
-    : spawnSync("gh", ["auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env });
+    : spawnSync(gh.command, ["auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env, cwd: gh.cwd });
   return r.status === 0 ? String(r.stdout).trim() : "";
 }
 

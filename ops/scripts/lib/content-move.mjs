@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { rewriteJson } from './path-rewrite.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { isManagedDir } from './managed.mjs';
@@ -340,7 +341,7 @@ export function runningWriters() {
   const file = path.join(os.tmpdir(), `content-move-check-${process.pid}.ps1`);
   fs.writeFileSync(file, ps);
   try {
-    return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
+    return execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
   } finally {
     fs.rmSync(file, { force: true });
   }

@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { claudeKey, makeRewriter, normalizeWinPath, rewriteJson, rewriteRelative } from './lib/path-rewrite.mjs';
@@ -399,7 +400,7 @@ function running() {
   const file = path.join(os.tmpdir(), `move-workspace-check-${process.pid}.ps1`);
   fs.writeFileSync(file, ps);
   try {
-    return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
+    return execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
   } finally {
     fs.rmSync(file, { force: true });
   }
@@ -988,7 +989,7 @@ let desktops = [path.join(HOME, 'Desktop')];
 if (!opt('--home')) {
   // The real Desktop may be redirected (OneDrive); ask Windows for it.
   try {
-    const d = execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('Desktop')"], { encoding: 'utf8' }).trim();
+    const d = execFileSync(windowsPowerShell(), ['-NoProfile', '-Command', "[Environment]::GetFolderPath('Desktop')"], { encoding: 'utf8' }).trim();
     if (d && !desktops.some((x) => lower(x) === lower(d))) desktops.push(d);
   } catch { /* keep the default */ }
 }
@@ -1004,7 +1005,7 @@ if (lnks.length) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'move-lnk-'));
   fs.writeFileSync(path.join(tmp, 'read.ps1'), ps);
   fs.writeFileSync(path.join(tmp, 'list.txt'), lnks.join('\n'));
-  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(tmp, 'read.ps1'), '-List', path.join(tmp, 'list.txt'), '-Out', path.join(tmp, 'out.json')]);
+  execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(tmp, 'read.ps1'), '-List', path.join(tmp, 'list.txt'), '-Out', path.join(tmp, 'out.json')]);
   const found = [].concat(JSON.parse(fs.readFileSync(path.join(tmp, 'out.json'), 'utf8').replace(/^﻿/, '')));
   const changes = found.map((s) => ({ ...s, nt: rw.text(s.target || ''), nd: rw.text(s.dir || ''), na: rw.text(s.args || '') }))
     .filter((s) => s.nt !== (s.target || '') || s.nd !== (s.dir || '') || s.na !== (s.args || ''));
@@ -1018,7 +1019,7 @@ if (lnks.length) {
     ].join('\n');
     fs.writeFileSync(path.join(tmp, 'write.ps1'), write);
     fs.writeFileSync(path.join(tmp, 'in.json'), JSON.stringify(changes));
-    execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(tmp, 'write.ps1'), '-In', path.join(tmp, 'in.json')]);
+    execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(tmp, 'write.ps1'), '-In', path.join(tmp, 'in.json')]);
   }
   note('desktop shortcuts', shortcuts, changes.map((c) => path.basename(c.path)).join(', '));
   fs.rmSync(tmp, { recursive: true, force: true });

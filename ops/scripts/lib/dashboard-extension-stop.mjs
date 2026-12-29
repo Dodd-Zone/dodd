@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, moduleNeeds } from "../../../packages/core-lib/src/child-process.mjs";
+import { windowsPowerShell } from "../../../packages/core-lib/src/program-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { configFileOf } from "./legacy-names.mjs";
 import { yamlLib } from "./migrations.mjs";
@@ -29,7 +30,7 @@ try {
   fallbackHeldRoots = null;
 }
 
-const runPowerShell = (entry, workspace, moduleDir) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", entry, "-Workspace", workspace], {
+const runPowerShell = (entry, workspace, moduleDir) => execFileSync(windowsPowerShell(), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", entry, "-Workspace", workspace], {
   windowsHide: true, stdio: "ignore", timeout: 10_000,
   env: { ...process.env, DODD_HOME: workspace }, needs: moduleNeeds(moduleDir),
 });

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { instanceValue } from '../../../packages/core-lib/src/linear-text.mjs';
 import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
 import { listenerPids } from './dashboard-ownership.mjs';
@@ -441,7 +442,7 @@ export function listenerProcesses(port, { platform = process.platform, run = exe
         '})',
         '@{ pids = @($listeners | ForEach-Object { [int]$_.OwningProcess }); processes = $rows } | ConvertTo-Json -Compress',
       ].join('\n');
-      const data = JSON.parse(read('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query]));
+      const data = JSON.parse(read(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', query]));
       pids = data.pids;
       for (const row of data.processes) processes.set(row.pid, row);
     } else {

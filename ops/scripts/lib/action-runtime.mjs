@@ -4,6 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { capturePnpm } from './pnpm.mjs';
 import { stateDirOf } from './legacy-names.mjs';
@@ -11,13 +12,15 @@ import { stateDirOf } from './legacy-names.mjs';
 export function hostTools(platform, arch) {
   if (!['win32', 'linux', 'darwin'].includes(platform) || !['arm64', 'x64'].includes(arch)) throw new Error('unsupported-platform');
   return platform === 'win32'
-    ? { stop: ['powershell.exe'], opener: 'cmd.exe' }
+    ? { stop: [windowsPowerShell()], opener: 'cmd.exe' }
     : { stop: platform === 'linux' ? [] : ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
 }
 
+/** Whether the program is there: a full path as it stands, a name in the folders of PATH. */
 export function available(command, env) {
   const search = env.PATH ?? env.Path ?? '';
-  return search.split(path.delimiter).filter(path.isAbsolute).some(dir => {
+  const dirs = path.isAbsolute(command) ? [''] : search.split(path.delimiter).filter(path.isAbsolute);
+  return dirs.some(dir => {
     const f = path.join(dir, command);
     try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; }
   });
@@ -58,7 +61,7 @@ export function windowsConsoleLaunch(start) {
   const spec = Buffer.from(JSON.stringify({ node: process.execPath, runtime: fileURLToPath(import.meta.url) })).toString('base64');
   const script = `$ErrorActionPreference='Stop'; $spec=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${spec}'))|ConvertFrom-Json; & ([string]$spec.node) ([string]$spec.runtime) --dashboard-console '${payload}'; exit $LASTEXITCODE`;
   return { command: 'cmd.exe', args: ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k',
-    'powershell.exe', '-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] };
+    windowsPowerShell(), '-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] };
 }
 
 /** DODD_NO_BROWSER=1: never open a browser or start a dashboard; print the URL instead.

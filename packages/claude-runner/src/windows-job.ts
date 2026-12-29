@@ -1,7 +1,7 @@
 import { spawn } from "@dodd/core-lib/child-process";
 import { statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
-import { windowsPowerShell } from "@dodd/core-lib/windows-process-tree";
+import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 
 // Keep the job handle in a separate process so it can terminate the job even
 // when the scheduler itself exits. EOF on stdin is the cancellation signal.

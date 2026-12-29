@@ -74,6 +74,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { execFileSync, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
 import { compareVersions, localDate, sectionsBetween } from './lib/changelog.mjs';
@@ -684,7 +685,7 @@ if (process.platform === 'win32' && PHASE !== 'prepare') {
   if (dirs.length) writePsFile(file, ps);
   const scan = () => {
     const rows = dirs.length
-      ? execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
+      ? execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean)
         .map((l) => { const [pid, name, ...rest] = l.split('\t'); const cmd = rest.join('\t'); return { pid: Number(pid), name, mcp: /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i.test(cmd) }; })
       : [];
     try {

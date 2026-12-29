@@ -177,6 +177,10 @@ function run(cmd, args, opts = {}) {
   return { status: r.status ?? 1, output, stdout: r.stdout, stderr: r.stderr, error: r.error?.message };
 }
 
+/** The full path of Windows PowerShell, as in core-lib's program-paths.mjs. */
+const windowsPowerShell = () =>
+  path.win32.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+
 function selectLaunchAdapter() {
   const args = adapterArgs('select');
   // Older checkouts can still use their workspace restart script.
@@ -273,7 +277,7 @@ function holders(dirs, marks = dirs) {
     unchecked(`the temp folder ${os.tmpdir()} can't be written (${e.code ?? e.message}), so what runs from Dodd's folders can't be looked up. Free some space, or point TEMP to a folder that can be written`);
   }
   try {
-    const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
+    const r = run(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
     return r.output.trim().split(/\r?\n/).filter(Boolean).map((l) => {
       const [pid, parent, name, ...rest] = l.split('\t');
       const cmd = rest.join('\t');
@@ -351,7 +355,7 @@ function stopDashboard() {
     runPackServices('stop');
     return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.mjs exited ${r.status}` };
   }
-  const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(CORE, 'apps', 'control-plane', 'stop-running.ps1'), '-Port', String(PORT), '-Ws', WS]);
+  const r = run(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(CORE, 'apps', 'control-plane', 'stop-running.ps1'), '-Port', String(PORT), '-Ws', WS]);
   log(r.output.trim());
   runPackServices('stop');
   return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.ps1 exited ${r.status}` };
