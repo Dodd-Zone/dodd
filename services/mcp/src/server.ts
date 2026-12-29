@@ -594,7 +594,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "Add a project to Dodd",
       description:
-        "Add a project when the user asked for it, like Add project on the dashboard. It is saved when this returns, and project_context finds it by its folder. Refused, with nothing saved: a key or name that is taken, a folder that isn't there, that meets or is a worktree of another project's, or that holds the home folder or Dodd's workspace. No tool changes or removes a project.",
+        "Add a project when the user asked for it, like Add project on the dashboard. It is saved when this returns, and project_context finds it by its folder. Refused, with nothing saved: a key or name that is taken, a folder that isn't there, that meets or is a worktree of another project's, or that is a whole drive or holds the home folder or Dodd's workspace. No tool changes or removes a project.",
       inputSchema: z.strictObject({
         key: z.string().describe("2 to 10 capital letters or digits, a letter first, e.g. CSA. Its tasks are numbered CSA-1, CSA-2. It can't change later."),
         name: z.string(),

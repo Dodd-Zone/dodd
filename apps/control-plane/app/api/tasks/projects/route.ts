@@ -32,6 +32,6 @@ export async function POST(req: Request) {
     log.error("project add failed", { error: (e as Error).message });
     // The error's own words are for the log: those of the file system name a path of this computer and a code.
     const what = isLockFault(e) ? "Dodd's folder .dodd" : "The list of projects (content/tasks/settings.yaml)";
-    return NextResponse.json({ error: ofSystem(e) ? inWords(`${what} can't be written (${codeOf(e)}). Check that it can be written to, then try again.`) : "An error inside Dodd stopped it. Try again; the log of the dashboard says more." }, { status: 500 });
+    return NextResponse.json({ error: ofSystem(e) || isLockFault(e) ? inWords(`${what} can't be written (${codeOf(e)}). Check that it can be written to, then try again.`) : "An error inside Dodd stopped it. Try again; the log of the dashboard says more." }, { status: 500 });
   }
 }

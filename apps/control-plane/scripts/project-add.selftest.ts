@@ -100,6 +100,11 @@ test("what the server refuses stands at its field", async () => {
   assert.equal(stuck.status, 500);
   assert.match(stuck.error!, /^Dodd's folder \.dodd can't be written/);
   fs.rmSync(path.join(root, ".dodd/run"));
+  // So too when the file that gives out the turns can't be opened: the database's own error has no system code.
+  fs.rmSync(path.join(root, ".dodd/run"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(root, ".dodd/run/task-writes.sqlite"), { recursive: true });
+  assert.match((await add({ key: "NEW", name: "New one" })).error!, /^Dodd's folder \.dodd can't be written/);
+  fs.rmSync(path.join(root, ".dodd/run"), { recursive: true });
 
   // Two at the same moment: the store has the last word.
   assert.deepEqual(refusedAt([{ field: "projects", message: "That project key already exists." }, { field: "project", message: "name Sample is used twice" }]), { fields: { key: "Another project has this key.", name: "Another project has this name." }, rest: [] });
