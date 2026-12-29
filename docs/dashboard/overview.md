@@ -8,6 +8,8 @@ How the work stands and where to look first. It changes nothing; every number an
 - **Flow · 14 days:** tasks opened and closed per day; dropped ones count as closed.
 - **Health:** one dot per job, for its last run, then the packs and the last backup of the state, marked after 7 days.
 - **A push of your content that was stopped on purpose,** such as for a key in a file: an amber notice above the numbers, with the reason and what to do. It goes after the next good push.
+- **A push of your content that failed:** the same notice. A missing sign-in or right to write shows at once, no network or another reason only when pushes
+  have failed for 3 hours or more.
 - **Since yesterday:** releases, tasks an agent closed, roadmap steps and missions of the last 24 hours.
 
 **"–"** means it can't be read, **"4+"** that a part is missing; the alert above or the line under the number says why. Tasks, roadmaps and questions show a change at once; job runs, packs and backups every 2 minutes.

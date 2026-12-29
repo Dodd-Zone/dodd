@@ -123,7 +123,7 @@ export interface OverviewHealth {
   packs: { names: string[]; /** Names with the newer release. Null: the releases of a pack aren't known. */ behind: string[] | null; /** A pack or module may be missing. */ partial: boolean } | null;
   /** When the last backup finished; `none`: there is no record of one. */
   backup: { at: string } | "none" | null;
-  /** The last push of the content was stopped on purpose, and none went well since. */
+  /** The last push of the content was stopped on purpose or failed, and none went well since. */
   push: PushStop | null;
 }
 
@@ -217,8 +217,9 @@ function readBackup(): OverviewHealth["backup"] {
   return { at: last.finishedAt! };
 }
 
-/** What commit-content.mjs wrote down when it stopped a push. A record that is missing or damaged says nothing. A push made by hand
- *  leaves it there, but Git notes each push from this folder in the log of origin/main. */
+/** What commit-content.mjs wrote down when it stopped a push or one failed. A record that is missing, damaged or without a reason (one
+ *  failure that can pass by itself) says nothing. A push made by hand leaves it there, but Git notes each push from this folder in the
+ *  log of origin/main. */
 async function readPushStop(): Promise<PushStop | null> {
   try {
     const { at, why, files, more } = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "cache", "content-push-stop.json"), "utf8")) as Record<string, unknown>;

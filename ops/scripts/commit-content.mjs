@@ -46,7 +46,9 @@
 // - A --push that is stopped on purpose is noted in <state>/cache/content-push-stop.json, for
 //   the notice on Overview: why, and the files, never what was found in them. The next good
 //   push removes it, and so does --machine --no-push, the job with its push switched off.
-//   A push that fails for another reason (network, rights) is not noted.
+// - A --push that fails is noted there too: at once when the sign-in or the right to write is
+//   missing. No network, or a reason that isn't known, can pass by itself, so its first failure
+//   only notes the time, without a `why`; one 3 hours later or more, with no good push between, gives the reason.
 //
 // Exit: 0 local success (including nothing to commit or a deferred push),
 // 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure, a moved HEAD, a
@@ -58,6 +60,7 @@ import path from 'node:path';
 import { spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { stateDirOf } from './lib/legacy-names.mjs';
 import { GENERIC, scanText } from './lib/leak-rules.mjs';
+import { FAILURES, PASSING, failureNote, whyFailed } from './lib/push-failure.mjs';
 import { quoteCommandArg } from '../../packages/core-lib/src/command-quote.mjs';
 import { removeRetrying, writeFileAtomic } from '../../packages/core-lib/src/fs-atomic.mjs';
 import { retrying } from '../../packages/core-lib/src/locks.mjs';
@@ -73,6 +76,7 @@ const GIT_TIMEOUT_MS = 60 * 1000;
 const HOLD_MS = Number(process.env.COMMIT_CONTENT_TEST_HOLD_MS) || 0;
 const QUIET_DEFAULT_MIN = 10;
 const FUTURE_SLACK_MS = 60 * 1000;
+const PASSING_MS = 3 * 60 * 60 * 1000; // a time, not a number of tries: how often the push runs is a setting of the job
 const SECRET_RULES = GENERIC.filter((r) => r.secret);
 const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
 
@@ -173,12 +177,35 @@ function stopped(why, files = [], selection = roots) {
 function stopOver(sent) {
   try {
     if (!sent) {
-      const { files, more, selection } = JSON.parse(fs.readFileSync(STOP, 'utf8'));
-      const later = [...skipped.scratch, ...skipped.recent];
-      if (!selection.every((p) => under(roots, p)) || later.some((f) => more || files.includes(f))) return;
+      if (!lookedAt(JSON.parse(fs.readFileSync(STOP, 'utf8')))) return;
     }
     removeRetrying(STOP);
   } catch { /* none, or a damaged one: the next push that sends something removes it */ }
+}
+function lookedAt({ files, more, selection }) {
+  const later = [...skipped.scratch, ...skipped.recent];
+  return selection.every((p) => under(roots, p)) && !later.some((f) => more || files.includes(f));
+}
+/** A push that failed. `why` is one of FAILURES, never a word of Git. `checked`: all that waits was looked at, so only the remote was in the way. */
+function failed(why, checked = false) {
+  const now = Date.now(), at = new Date(now).toISOString(), passing = PASSING.includes(why);
+  try {
+    let old = null;
+    try { old = JSON.parse(fs.readFileSync(STOP, 'utf8')); } catch { /* none, or a damaged one */ }
+    if (!old || Number.isNaN(Date.parse(old.at)) || pushedByHand(Date.parse(old.at))) old = null;
+    // One notice: a stop on purpose stays before a failure, and what somebody has to do before what can pass.
+    if (typeof old?.why === 'string') {
+      if (!FAILURES.includes(old.why) ? passing || !checked || !lookedAt(old) : passing && !PASSING.includes(old.why)) return;
+    }
+    const since = Date.parse(old?.since) <= now ? old.since : at;
+    const shown = !passing || now - Date.parse(since) >= PASSING_MS;
+    writeFileAtomic(STOP, JSON.stringify({ at, since, ...(shown ? { why } : {}), files: [], more: 0, selection: [] }) + '\n');
+  } catch { /* the notice is lost, not the run */ }
+}
+/** Git notes each push from this folder in the log of origin/main. The dashboard asks the same (lib/data/overview.ts). */
+function pushedByHand(after) {
+  const log = git(['reflog', 'show', '--date=unix', '--format=%gd %gs', '-n', '1000', 'refs/remotes/origin/main'], { allowFail: true });
+  return Number(/@\{(\d+)\} update by push$/m.exec(log.stdout ?? '')?.[1]) * 1000 > after;
 }
 
 // The job runs with --no-push once its push is switched off: then no push is coming that could end the notice.
@@ -545,9 +572,14 @@ function publish() {
   // another session's origin/main tracking ref. Never force or infer an empty
   // remote: an existing main is required before unattended publication.
   const remoteRef = 'refs/dodd/content-commit/origin-main';
-  const fetch = git(['fetch', '--no-tags', 'origin', `+refs/heads/main:${remoteRef}`], { allowFail: true });
+  const env = { ...GIT_ENV, LC_ALL: 'C' }; // the reason of a failure is found by Git's own words
+  const fetch = git(['fetch', '--no-tags', 'origin', `+refs/heads/main:${remoteRef}`], { allowFail: true, env });
   const pendingNotice = (reason) => console.warn(`[commit-content] publication pending: ${reason}`);
-  if (fetch.status !== 0) return pendingNotice('could not read origin/main; nothing published');
+  if (fetch.status !== 0) {
+    // With nothing to send, nothing is missing at the remote.
+    if (git(['rev-list', '--count', 'refs/remotes/origin/main..HEAD'], { allowFail: true }).stdout?.trim() !== '0') failed(whyFailed('fetch', fetch));
+    return pendingNotice(`could not read origin/main; nothing published (${failureNote('fetch', fetch)})`);
+  }
   let head = git(['rev-parse', 'HEAD']).stdout.trim();
   let pending = unpublished(remoteRef, head);
   const checked = checkPublication(pending);
@@ -591,11 +623,16 @@ function publish() {
   }
   // Push the exact checked object, not the moving branch name: an independent
   // writer cannot sneak an additional commit into this publication.
-  const pushed = git(['push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${head}:refs/heads/main`], { allowFail: true });
+  const pushed = git(['push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${head}:refs/heads/main`], { allowFail: true, env });
   if (pushed.status !== 0) {
     if (/^!.*\[remote rejected\].*declined/m.test(pushed.stdout)) stopped('server');
     // Git answers a refusal of the pre-push hook with no line about the ref and no fatal error.
     else if (!pushed.error && !/^!/m.test(pushed.stdout) && !/^fatal:/m.test(pushed.stderr) && fs.existsSync(path.resolve(WS, git(['rev-parse', '--git-path', 'hooks/pre-push']).stdout.trim()))) stopped('hook');
+    else {
+      const why = whyFailed('push', pushed);
+      failed(why === 'newer' ? 'other' : why, true); // newer again and again: nothing takes it in
+      return pendingNotice(`push failed; retry with --push to confirm publication (${failureNote('push', pushed, why)})`);
+    }
     return pendingNotice('push failed; retry with --push to confirm publication');
   }
   stopOver(true);

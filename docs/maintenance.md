@@ -166,7 +166,10 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 - `.dodd/commit-content.jsonl` lists what it committed and pushed.
 - When it stops a `--push` on purpose, [Overview](dashboard/overview.md) says why until the next good push, also one by hand from this folder, or until
   the job runs with its push switched off. "Let Dodd push" there means the job, or `commit-content.mjs --machine --push`: `git push` by hand skips the
-  scan for keys. A push that fails for another reason (no network, no rights) is only in the output, or in the log of the job.
+  scan for keys.
+- When a `--push` fails, Overview says so in the same place: at once if the sign-in or the right to write is missing; if there is no network, or for
+  another reason, once pushes have failed for 3 hours or more with no good one between. A single failure of that kind is only in the output, or in
+  the log of the job. Neither place shows what Git said, as that can hold an address with a login.
 
 ## Troubleshooting
 

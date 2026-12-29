@@ -123,6 +123,16 @@ test("Overview", async () => {
   for (const why of ["hook", "server"]) assert.match(says(why), /Run git push in a terminal to see why\./, `${why}: Dodd's own push doesn't show their words`);
   assert.match(says("commits"), /hasn't checked them all for keys\. Check them, then push/, "nobody is told to push a key");
   for (const why of ["of-a-newer-dodd", "constructor"]) assert.match(says(why), /was stopped: let Dodd push again in a terminal to see why\./, why);
+  // One that failed: the same notice, other words.
+  const unsent = stop("network");
+  assert.match(unsent.html, /class="dodd-alert" data-tone="warning"/);
+  assert.doesNotMatch(unsent.text("health"), /All healthy/);
+  assert.match(says("network"), /Warning: The last push of your content failed: there was no connection to the remote\. Check the network/);
+  assert.match(says("sign-in"), /failed: the sign-in to the remote is missing or was refused\. Run git push --dry-run /);
+  assert.match(says("sign-in"), /answers Authentication failed, run it once more/, "Git drops a refused sign-in and asks only the second time");
+  assert.match(says("rights"), /failed: this sign-in has no right to write to the remote\. Ask the owner/);
+  assert.match(says("other"), /failed for another reason\. The log of the content-commit job \(System &gt; Jobs\)/);
+  for (const why of ["network", "sign-in", "rights", "other"]) assert.doesNotMatch(says(why), /was stopped|git push(?! --dry-run)/, `${why}: a git push by hand would skip the scan for keys`);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });
