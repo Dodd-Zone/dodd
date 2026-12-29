@@ -116,7 +116,7 @@ test("a project: three tabs and a number card, and one Back leads to the page be
   const app = await browser(["/projects", "/projects/ATLAS"], await project());
   for (const name of ["Tasks", "Missions", "Overview", "Overdue"]) {
     await app.press(name);
-    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays`);
+    assert.ok(document.activeElement === app.link(name), `${name}: the focus stays`);
   }
   assert.deepEqual(app.went, ["replace /projects/ATLAS?tab=tasks", "replace /projects/ATLAS?tab=missions", "replace /projects/ATLAS?tab=overview", "replace /projects/ATLAS?tab=tasks&due=overdue"], "and nothing scrolls");
   assert.deepEqual(app.urls(), ["/projects", "/projects/ATLAS?tab=tasks&due=overdue"]);
@@ -151,7 +151,7 @@ test("a pack's pages: one Back leads to the page before", async () => {
   const pack = await browser(["/projects", "/packs/demo/board"], (at) => h(PackPage, { key: at.pathname, around: { ...pages.find((p) => p.href === at.pathname)!, description: null, pack: { id: "demo", label: "Demo" }, pages }, view, query: {} }));
   for (const name of ["Page list", "Page more"]) {
     await pack.press(name);
-    assert.equal(document.activeElement, pack.link(name), `${name}: the focus stays, though the page is a new one`);
+    assert.ok(document.activeElement === pack.link(name), `${name}: the focus stays, though the page is a new one`);
   }
   assert.deepEqual(pack.urls(), ["/projects", "/packs/demo/more"]);
 });
@@ -293,7 +293,7 @@ for (const [what, start, tabs, first, second] of [
   for (const name of [second, first]) {
     await app.press(name);
     assert.deepEqual([limit(), keptPlaces()], [50, []], name);
-    assert.equal(document.activeElement, app.link(name), `${name}: the focus stays on the tab`);
+    assert.ok(document.activeElement === app.link(name), `${name}: the focus stays on the tab`);
   }
 });
 
@@ -322,5 +322,5 @@ test("a list that was still being read when its tab was left keeps nothing for t
   assert.deepEqual(keptPlaces(), []);
   state.ready = true;
   await app.press("Tasks");
-  assert.deepEqual([app.place.scrollTop, document.activeElement], [0, app.link("Tasks")]);
+  assert.deepEqual([app.place.scrollTop, document.activeElement === app.link("Tasks")], [0, true]);
 });
