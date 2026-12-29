@@ -961,6 +961,8 @@ function* writtenReasons(call, command, textOnly, filled) {
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
+  /** Each `find` of this pipe, while no step behind it says which files are meant. */
+  let finds = [];
   /** The same for a loop. */
   let toLoop = [];
   let fewer = false;
@@ -982,6 +984,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     }
     if (ends[i - 1] !== "|") {
       piped = [];
+      finds = [];
       toLoop = [];
       fewer = false;
       pipeStart = folders;
@@ -1054,9 +1057,11 @@ function* writtenReasons(call, command, textOnly, filled) {
           const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
           if (kind) yield hit(kind, shown(step));
         }
-        if (piped.length && (PIPE_REMOVES_RE.test(program) || changesHanded(words)) && !writes.some((w) => w.how === "gone" && !/^\{?\}$/.test(w.word))) {
-          for (const [word, how] of piped) {
-            const kind = reached(word, fewer ? "write" : how, true);
+        if ((piped.length || finds.length) && (PIPE_REMOVES_RE.test(program) || changesHanded(words)) && !writes.some((w) => w.how === "gone" && !/^\{?\}$/.test(w.word))) {
+          // `rm` without `-r` leaves folders alone.
+          const run = words.some((w) => programName(w) === "rm") && !words.some((w) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(w)) ? ["rm"] : ["rm", "-r"];
+          for (const [word, how] of [...piped.map(([word, how]) => [word, fewer ? "write" : how]), ...finds.flatMap((find) => findHands(find, run))]) {
+            const kind = reached(word, how, true);
             if (kind) yield hit(kind, shown(steps.slice(Math.max(0, i - 1), i + 1).join("|")));
           }
         }
@@ -1077,11 +1082,14 @@ function* writtenReasons(call, command, textOnly, filled) {
           if (loop) loop.at = [folders, lost, ways.map((w) => ({ ...w }))];
         }
         if ((FILTERS_RE.test(program) && !onlyByAge(step)) || words.some((w) => NAMES_SOME_RE.test(w))) fewer = true;
+        if (FILTERS_RE.test(program) && !onlyByAge(step)) finds = [];
         if (LISTS_RE.test(program)) {
           piped.push(...listedWords(program, words));
+          if (program === "find") finds.push(words);
           if (loops) toLoop.push(...loopWords(program, words));
         }
-        const listed = removesList && words.find((w) => STATE_END_RE.test(w));
+        // A name that `find` turns round is one that stays.
+        const listed = removesList && words.find((w, at) => STATE_END_RE.test(w) && !(program === "find" && /^-i?name$/.test(words[at - 1]) && /^(?:\\?!|-not)$/.test(words[at - 2])));
         if (listed && reached(listed, "gone", true)) yield hit("folder", shown(step));
       }
       after.push([folders, lost]);
