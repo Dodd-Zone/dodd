@@ -45,7 +45,7 @@ if (!partArg) {
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('close', (code) => resolve({ p, code: code ?? 1, out, err }));
+    child.on('close', (code, signal) => resolve({ p, code: code ?? 1, signal, out, err }));
   })));
   let totalPassed = 0;
   let totalFailed = 0;
@@ -57,8 +57,10 @@ if (!partArg) {
       totalPassed += Number(m[1]);
       totalFailed += Number(m[2]) - Number(m[1]);
       lines.pop();
-    } else if (r.code !== 0) {
+    } else {
+      // It died on the way: the checks after that point never ran.
       totalFailed += 1;
+      lines.push(`FAIL part ${r.p} ended without its last line (${r.signal ?? `exit code ${r.code}`})`);
     }
     if (lines.length) console.log(lines.join('\n'));
     if (r.err) process.stderr.write(r.err);
@@ -1292,10 +1294,10 @@ try {
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const named = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
       check('a failed upgrade reports its "Upgrade problem:" line, not the Node warning after it', /^doctor exited 1 \(failed: some check\)/.test(named.error) && !/DeprecationWarning/.test(named.error), named.error);
-      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');"]);
+      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');", "console.error('[dodd] not handed to git, which failed, because nothing names them: STRAY_API_TOKEN');"]);
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const plain = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
-      check('without that line, the error is the last two lines that are not Node warnings', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning/.test(plain.error), plain.error);
+      check('without that line, the error is the last two lines that are neither Node warnings nor notes about kept back names', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning|STRAY_API_TOKEN/.test(plain.error), plain.error);
 
       // A commit phase that died leaves its journal unfinished: Update now recovers it with the dashboard
       // stopped, and starts nothing when recovery does not finish (contract 4.6).
@@ -1323,6 +1325,35 @@ try {
       check('when recovery does not finish, nothing starts and the status names the recover command',
         stuck.state === 'failed' && /was not started\. Run: node ".*upgrade\.mjs" --recover --ws ".*" --yes/.test(stuck.error) && !attemptHistory(stuck.attempt).includes('starting'), JSON.stringify(stuck));
       fs.rmSync(path.dirname(path.dirname(journalFile)), { recursive: true, force: true });
+    }
+    // The reason that "dodd update" gives for a failed commit, on every system: a stand-in stops nothing, and a missing start file ends the restart.
+    {
+      const stopper = path.join(receiptCore, 'apps', 'control-plane', 'stop-running.mjs');
+      fs.mkdirSync(path.dirname(stopper), { recursive: true });
+      fs.writeFileSync(stopper, '');
+      const updater = path.join(TMP, 'updater-reasons.mjs');
+      fs.copyFileSync(path.join(CORE, 'ops', 'scripts', 'update.mjs'), updater);
+      const reasonFor = (...said) => {
+        fs.writeFileSync(path.join(scripts, 'upgrade.mjs'), [
+          'const args = process.argv.slice(2);',
+          "if (args.includes('--check')) { console.log(JSON.stringify({ core: { current: '1.0.0', target: '2.0.0' }, packs: [], upToDate: false })); process.exit(0); }",
+          "if (args.includes('prepare')) { console.log(JSON.stringify({ txn: 'fixture-txn' })); process.exit(0); }",
+          "if (!args.includes('commit')) process.exit(0);",
+          ...said.map((line) => `console.error(${JSON.stringify(line)});`),
+          'process.exit(1);',
+        ].join('\n'));
+        spawnSync(process.execPath, [updater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
+        return String(JSON.parse(fs.readFileSync(statusFile, 'utf8')).error);
+      };
+      const kept = '[dodd] not handed to git, which failed, because nothing names them: STRAY_API_TOKEN';
+      const handed = '[dodd] handed to git although nothing was found that names them, because x: STRAY_API_TOKEN';
+      let reason = reasonFor('step one broke', 'step two broke', kept, handed);
+      check('the reason of a failed commit skips the notes about names', reason.startsWith('step one broke step two broke') && !reason.includes('STRAY_API_TOKEN'), reason);
+      reason = reasonFor('step one broke', '[dodd] the disk is full', kept);
+      check('another line that begins with "[dodd] " stays in the reason', reason.startsWith('step one broke [dodd] the disk is full') && !reason.includes('STRAY_API_TOKEN'), reason);
+      reason = reasonFor(kept);
+      check('a failed commit that printed only such notes still has a reason', reason.startsWith('upgrade.mjs --phase commit exited 1'), reason);
+      fs.rmSync(stopper);
     }
     writeReceiptAtomic(cliFile, { schema: 1, source: 'cli', state: 'updated', after: [null] });
     check('malformed receipt data is ignored by the dashboard reader', readCliUpgrade(state) === null);
@@ -1462,7 +1493,7 @@ try {
       ranged.blockers.length === 1 && rangeBlocker.test(ranged.blockers[0]), JSON.stringify(ranged.blockers));
     const rangedText = preview();
     check('versions --check shows the same pack range blocker in text', rangedText.status === 0 && /Upgrade blockers:\n- Pack range preflight: pack 'wt' 0\.2\.0/.test(rangedText.stdout), rangedText.stdout.slice(-600));
-    const dashboard = net.createServer(socket => socket.end());
+    const dashboard = net.createServer(socket => socket.on('error', () => {}).end());
     await new Promise(resolve => dashboard.listen(Number(port), '127.0.0.1', resolve));
     try {
       const refused = update('--stop-mcp');
@@ -1472,7 +1503,8 @@ try {
         refused.status === 1 && last.state === 'failed' && /Pack range preflight: pack 'wt'/.test(last.error) && alive &&
         samePath(repos['dodd-core'].link, core1) && samePath(repos.p.link, pack1), `${refused.status} ${last?.error}`);
     } finally {
-      await new Promise(resolve => dashboard.close(resolve));
+      // Not awaited: it stops listening at once, but on Windows its answer can stay out after the connection above was destroyed.
+      dashboard.close();
     }
     put(uws, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  wt: { enabled: false }\n');
     check('a pack the owner turned off does not block', plan().blockers.length === 0, JSON.stringify(plan().blockers));
