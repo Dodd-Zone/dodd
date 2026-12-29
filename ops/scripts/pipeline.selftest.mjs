@@ -35,12 +35,14 @@ const check = (name, cond, detail = '') => {
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${detail})` : ''}`);
 };
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+// For the check of the summary below: no part runs its checks, each only ends as this JSON says ({ "3": ["its last line", 7] }).
+const endsArg = process.argv.includes('--ends') ? process.argv[process.argv.indexOf('--ends') + 1] : null;
 if (!partArg) {
-  // Run the four independent sections concurrently in child processes.
+  // Run the five independent sections concurrently in child processes.
   const self = fileURLToPath(import.meta.url);
   const parts = ['1', '2', '3', '4', '5'];
   const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [self, '--part', p, ...(endsArg ? ['--ends', endsArg] : [])], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -57,6 +59,11 @@ if (!partArg) {
       totalPassed += Number(m[1]);
       totalFailed += Number(m[2]) - Number(m[1]);
       lines.pop();
+      // Its checks are all named, so an end that they don't explain is a failure of its own.
+      if (r.signal || r.code !== (m[1] === m[2] ? 0 : 1)) {
+        totalFailed += 1;
+        lines.push(`FAIL part ${r.p} printed its last line and then ended with ${r.signal ?? `exit code ${r.code}`}`);
+      }
     } else {
       // It died on the way: the checks after that point never ran.
       totalFailed += 1;
@@ -67,6 +74,11 @@ if (!partArg) {
   }
   console.log(`${totalPassed}/${totalPassed + totalFailed} pipeline checks passed`);
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+if (endsArg) {
+  const [line, code] = JSON.parse(endsArg)[partArg] ?? ['1/1 pipeline checks passed', 0];
+  console.log(line);
+  process.exit(code);
 }
 const want = (p) => partArg === 'all' || partArg === p;
 
@@ -92,6 +104,19 @@ const release = (dir, version) => {
 
 try {
   if (want('1')) {
+  // ---------- the summary of this test names a part that ends badly ----------
+  {
+    const ends = (parts) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--ends', JSON.stringify(parts)], { encoding: 'utf8', windowsHide: true });
+    const good = ends({});
+    check('five parts that end well are a green run', good.status === 0 && good.stdout.trim() === '5/5 pipeline checks passed', good.stdout + good.stderr);
+    const late = ends({ 3: ['1/1 pipeline checks passed', 7] });
+    check('a part that prints its last line and still ends with an error code is named', late.status === 1 && /^FAIL part 3 printed its last line and then ended with exit code 7$/m.test(late.stdout) && /5\/6 pipeline checks passed/.test(late.stdout), late.stdout + late.stderr);
+    const red = ends({ 2: ['FAIL made up\n1/2 pipeline checks passed', 1] });
+    check('a part with a failed check is not counted twice', red.status === 1 && !/^FAIL part/m.test(red.stdout) && /5\/6 pipeline checks passed/.test(red.stdout), red.stdout + red.stderr);
+    const early = ends({ 4: ['OK   made up', 0] });
+    check('a part without its last line is named', early.status === 1 && /^FAIL part 4 ended without its last line \(exit code 0\)$/m.test(early.stdout), early.stdout + early.stderr);
+  }
+
   // ---------- gh accounts (DODD_GH_ACCOUNTS) and remote parsing ----------
   {
     resetGhTokens();

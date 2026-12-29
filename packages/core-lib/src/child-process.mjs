@@ -18,7 +18,7 @@
 import * as cp from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { BRIDGE, holdsSecret, installedNeeds, programNeeds, reserved, TOOLS } from "./child-needs.mjs";
+import { BRIDGE, holdsSecret, installedNeeds, programNeeds, reserved, shortReasons, TOOLS } from "./child-needs.mjs";
 
 export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, reserved, RESERVED_PREFIXES } from "./child-needs.mjs";
 /** Set for the dashboard and the scheduler: the names that were taken out when Dodd started, for a run's log. */
@@ -77,10 +77,10 @@ export function childEnv({ env = process.env, program = "", needs = [], secret =
   return { env: out, removed: removed.sort(), opened: opened.sort(), why: opened.length ? [...new Set([...given.why, ...wanted.why])] : [] };
 }
 
-/** The sentences a log gets about an environment: [] when nothing was kept back and everything could be read. */
+/** The sentences a log gets about an environment: [] when nothing was kept back and everything could be read. All names of settings, but not every place that can't be read. */
 export function settingsNotes(who, { removed = [], opened = [], why = [] }, because = "nothing names them for it") {
   return [
-    ...(opened.length ? [`handed to ${who} although nothing was found that names them, because ${why.join("; ")}: ${opened.join(", ")}`] : []),
+    ...(opened.length ? [`handed to ${who} although nothing was found that names them, because ${shortReasons(why).join("; ")}: ${opened.join(", ")}`] : []),
     ...(removed.length ? [`not handed to ${who}, because ${because}: ${removed.join(", ")}`] : []),
   ];
 }

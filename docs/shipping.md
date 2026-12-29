@@ -103,8 +103,10 @@ description; `check --pr <n>` compares it with GitHub. A new commit needs a new 
 
 Once a month Dependabot opens one pull request into `stage` with the newest versions of the GitHub Actions (`.github/dependabot.yml`). It gets two
 reviewers, and it has no evidence block, so the council refuses it until a person adds one: check out its head, run the checks with
-`evidence.mjs run`, and put the block of `build --tier T1` into the description. That edit also starts `pr-text` again, now with the private word
-list, which Dependabot's own runs don't get. When Dependabot changes the branch, the new head needs a new block.
+`evidence.mjs run`, and put the block of `build --tier T1 --criteria <file.json>` into the description. That edit also starts `pr-text` again,
+now with the private word list, which Dependabot's own runs don't get. When Dependabot changes the branch, the new head needs a new block.
+GitHub reads `dependabot.yml` from the default branch, `main`: the file, and every change to it, counts only after the next release.
+Until the release that brings it there, no pull request comes.
 
 ### The scan before a push
 
