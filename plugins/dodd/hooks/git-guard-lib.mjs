@@ -17,9 +17,13 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { onlyFromPath } from "../../../packages/core-lib/src/program-paths.mjs";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 import { askText, exactCommand } from "./guard-answers.mjs";
 import { innerCommands, namesSet, powershellStart, quotesRead, readable, withVariables } from "./guard-shell.mjs";
+
+// The hook runs in the folder of the session, which can be somebody else's repository: git and gh come from PATH.
+onlyFromPath();
 
 /** Subcommands denied in a protected checkout: they change its files, its index, HEAD or a ref. `branch` is denied only
  *  with a mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */

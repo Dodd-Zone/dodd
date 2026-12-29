@@ -13,16 +13,24 @@
 // caller picked out of its own environment on purpose belongs in `needs`.
 // Names count the same in upper and lower case, as on Windows.
 //
+// On Windows a program that is started by its name alone comes from PATH and never from the current folder, which can
+// be somebody else's repository. git, gh, pnpm, the agents and Dodd's own scripts hand that on; a job, a pack's
+// program and a typed command don't get it from Dodd.
+//
 // Plain ESM without dependencies: scripts load it before an install. child-process.selftest.mjs in ops/scripts
 // fails for a file that starts programs another way.
 import * as cp from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { BRIDGE, holdsSecret, installedNeeds, programNeeds, reserved, shortReasons, TOOLS } from "./child-needs.mjs";
+import { asWithoutDodd, onlyFromPath } from "./program-paths.mjs";
 
 export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, reserved, RESERVED_PREFIXES } from "./child-needs.mjs";
 /** Set for the dashboard and the scheduler: the names that were taken out when Dodd started, for a run's log. */
 export const WITHHELD = "DODD_WITHHELD_NAMES";
+
+// Windows reads it from the process that starts the program, so it has to stand here and not only in the child's environment.
+onlyFromPath();
 
 /** Dodd's own scripts: they call git, gh and pnpm in turn. */
 const DODD_SCRIPT = ["git", "gh", "npm"];
@@ -73,6 +81,8 @@ export function childEnv({ env = process.env, program = "", needs = [], secret =
     if (named.has(key)) out[name] = env[name];
     else if (open.has(key) && !reserved(key)) { out[name] = env[name]; opened.push(name); } else if (!reserved(key)) removed.push(name);
   }
+  if (programs.length) onlyFromPath(out, env);
+  else asWithoutDodd(out);
   finished.add(out);
   return { env: out, removed: removed.sort(), opened: opened.sort(), why: opened.length ? [...new Set([...given.why, ...wanted.why])] : [] };
 }
@@ -90,7 +100,7 @@ export function settingsNotes(who, { removed = [], opened = [], why = [] }, beca
  * hands on what its own children need), and a command that a person typed in a shell of their own.
  */
 export function wholeEnv(env = process.env) {
-  const out = { ...env };
+  const out = asWithoutDodd({ ...env });
   finished.add(out);
   return out;
 }

@@ -60,11 +60,16 @@ const updates = (row: VersionRow, answered: boolean): string =>
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
 /** Who built the installed release, and how surely that is known. */
-export const proofText = ({ result, fromFolder }: ReleaseProof): string =>
+const NOT_CHECKED_WHY = {
+  folder: "installed from files on this computer",
+  form: "GitHub answered in a form that this version does not know",
+  gh: "the GitHub CLI (gh) was missing, too old or not signed in",
+};
+export const proofText = ({ result, why }: ReleaseProof): string =>
   ({
     verified: "Checked: Dodd's release workflow built it",
     listed: "On GitHub's list of Dodd's builds. The signature was not checked",
-    "not-checked": fromFolder ? "Not checked: installed from files on this computer" : "Not checked",
+    "not-checked": why ? `Not checked: ${NOT_CHECKED_WHY[why]}` : "Not checked",
     unknown: "Not known",
   })[result];
 

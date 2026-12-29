@@ -38,7 +38,7 @@ timezone: Europe/London
 runner: node
 model: none                  # always none for node
 exec:
-  command: node
+  command: node                # a name comes from PATH; a program in the start folder: ./name
   args: ["send-digest.mjs"]
   base: job                  # start in this folder; code = the core's folder (default)
 outputs: [.dodd/cache/inbox-digest/last-run.json]

@@ -42,8 +42,8 @@ export type InstallLayout = "versions" | "single";
 /** `unknown`: the receipt is gone, can't be read or says something newer than this version knows. */
 export interface ReleaseProof {
   result: "verified" | "listed" | "not-checked" | "unknown";
-  /** It was installed from files on this computer, so GitHub was not asked. */
-  fromFolder?: true;
+  /** Why it is not checked: it came from files on this computer, GitHub answered in a form not known here, or `gh` could not check it. */
+  why?: "folder" | "form" | "gh";
 }
 
 export interface InstallStatus {
@@ -325,9 +325,13 @@ function artifactCore(): boolean {
 
 /** What the installer wrote down about the origin of this release (ops/scripts/lib/release-fetch.mjs, ATTESTATION_POLICY). */
 export function releaseProof(root: string): ReleaseProof {
-  const receipt = readJson<{ source?: unknown; attestation?: { result?: unknown } }>(path.join(root, ".dodd-release-receipt.json"));
+  const receipt = readJson<{ source?: unknown; attestation?: { result?: unknown; reason?: unknown } }>(path.join(root, ".dodd-release-receipt.json"));
   const result = (["verified", "listed", "not-checked"] as const).find((r) => r === receipt?.attestation?.result) ?? "unknown";
-  return { result, ...(result === "not-checked" && receipt?.source === "folder" ? { fromFolder: true as const } : {}) };
+  if (result !== "not-checked") return { result };
+  // The words of release-fetch.mjs. One without gh names both, and the last question decided. Its text itself is not shown.
+  const reason = typeof receipt?.attestation?.reason === "string" ? receipt.attestation.reason : "";
+  const why = receipt?.source === "folder" ? "folder" : reason.endsWith("in a form not known here") ? "form" : reason.startsWith("gh ") ? "gh" : null;
+  return { result, ...(why ? { why } : {}) };
 }
 
 /** The newest core release the release check listed (modules/updates/jobs/release-check: GitHub Releases for an artifact core). */

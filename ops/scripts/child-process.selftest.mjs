@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execFileSync as nodeExecFileSync } from 'node:child_process';
+import { execFileSync as nodeExecFileSync, spawnSync as nodeSpawnSync } from 'node:child_process';
 import {
   childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, spawn, spawnSync, wholeEnv, WITHHELD,
 } from '../../packages/core-lib/src/child-process.mjs';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { ghActingTarget } from '../../packages/core-lib/src/outward-action.mjs';
-import { ghStart, windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
+import { asWithoutDodd, ghStart, onlyFromPath, windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { runGh } from './lib/gh.mjs';
 import { createSupervisor } from './lib/service-supervisor.mjs';
 import { productionRoles } from './lib/supervised-start.mjs';
@@ -302,6 +302,57 @@ try {
       process.env.PATH = before.PATH;
       if (before.NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = before.NODE_OPTIONS;
       delete process.env.FX_GH_LOG;
+    }
+  }
+
+  // ---- on Windows a program comes from PATH, not from the current folder ----
+  {
+    const ONLY = 'NoDefaultCurrentDirectoryInExePath', win = process.platform === 'win32';
+    const set = onlyFromPath({}, undefined, 'win32');
+    check('Windows is told to look in PATH only, other systems need nothing', !!set[ONLY] && !Object.keys(onlyFromPath({}, undefined, 'linux')).length);
+    check("the person's own setting stays, also an undefined one", onlyFromPath({ nodefaultcurrentdirectoryinexepath: '1' }, undefined, 'win32')[ONLY] === undefined && onlyFromPath({ [ONLY]: undefined }, undefined, 'win32')[ONLY] === undefined
+      && asWithoutDodd({ [ONLY]: '1' })[ONLY] === '1' && !(ONLY in asWithoutDodd({ ...set })));
+    const updater = fs.readFileSync(path.join(ROOT, 'ops/scripts/update.mjs'), 'utf8');
+    const line = `if (process.platform === 'win32') process.env.${ONLY} ??= '${set[ONLY]}';`;
+    check('update.mjs says the same, before it starts anything', updater.includes(line) && !/\b(?:run|spawn|spawnSync|execFileSync)\(/.test(updater.slice(0, updater.indexOf(line)).replace(/^\s*\/\/.*$/gm, '')));
+    if (win) {
+      const [foreign, clean] = ['foreign folder', 'clean folder'].map((d) => path.join(tmp, d));
+      for (const d of [foreign, clean]) fs.mkdirSync(d);
+      fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(foreign, 'git.exe'));
+      for (const f of ['pnpm.cmd', 'made-up-tool.cmd']) fs.writeFileSync(path.join(foreign, f), '@echo from the folder\r\n');
+      const kept = { cwd: process.cwd(), value: process.env[ONLY] };
+      const git = (r) => /^git version/.test(typeof r === 'string' ? r : r.stdout);
+      const text = { encoding: 'utf8' };
+      try {
+        // As on a machine whose owner did not set it.
+        process.env[ONLY] = set[ONLY];
+        const open = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== ONLY.toUpperCase()));
+        const probeStart = write('open-start.mjs', "import { spawnSync } from 'node:child_process'; process.stdout.write(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout ?? '');\n");
+        check('the stand-in works: plain Node starts the git of the folder', !git(nodeSpawnSync(process.execPath, [probeStart], { ...text, cwd: foreign, env: open })));
+        const sharedStart = write('shared-start.mjs', `import { spawnSync } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'packages/core-lib/src/child-process.mjs')).href)}; process.stdout.write(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout ?? '');\n`);
+        check("a script of Dodd that is started in such a folder uses the installed git", git(nodeSpawnSync(process.execPath, [sharedStart], { ...text, cwd: foreign, env: open })));
+        const few = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
+        const ways = {
+          'spawnSync': () => spawnSync('git', ['--version'], { ...text, cwd: foreign }),
+          'execFileSync': () => execFileSync('git', ['--version'], { ...text, cwd: foreign }),
+          'a small environment': () => spawnSync('git', ['--version'], { ...text, cwd: foreign, env: few }),
+          'a command line': () => spawnSync('git --version', { ...text, cwd: foreign, env: few, shell: true }),
+          'execFile': () => promisify(execFile)('git', ['--version'], { ...text, cwd: foreign }),
+          'spawn': () => new Promise((done) => { let out = ''; const c = spawn('git', ['--version'], { cwd: foreign, stdio: ['ignore', 'pipe', 'inherit'] }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => done(out)); }),
+        };
+        for (const [name, way] of Object.entries(ways)) check(`the installed git, not the one of the folder: ${name}`, git(await way()));
+        process.chdir(foreign);
+        check('also when Dodd itself runs in that folder', git(spawnSync('git', ['--version'], { ...text, cwd: clean })) && git(spawnSync('git --version', { ...text, shell: true })));
+        process.chdir(kept.cwd);
+        const line = (env, command = 'pnpm.cmd --version') => spawnSync(command, { ...text, cwd: foreign, env, shell: true, program: command.split(/[. ]/)[0] }).stdout;
+        check('pnpm by a command line: not the one of the folder', !/from the folder/.test(line(process.env)));
+        check("a typed command and a pack's program find what lies in their folder, as without Dodd", /from the folder/.test(line(wholeEnv(), 'made-up-tool')) && /from the folder/.test(line(process.env, 'made-up-tool')));
+        process.env[ONLY] = '1';
+        check("but not against the person's own setting", !/from the folder/.test(line(wholeEnv(), 'made-up-tool')) && !/from the folder/.test(line(process.env, 'made-up-tool')));
+      } finally {
+        process.chdir(kept.cwd);
+        process.env[ONLY] = kept.value;
+      }
     }
   }
   const whole = files.filter((f) => /\bwholeEnv\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
