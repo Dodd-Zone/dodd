@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, grepLeaves, innerCommands, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, grepLeaves, innerCommands, listsInside, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -805,7 +805,9 @@ function loopWords(program, words) {
   return listedWords(program, list).filter(([w]) => !/^(?:"\$\w+"|)$/.test(w) && !(program === "ls" && /^\*/.test(w) && !words.some((o) => /^-\w*[aA]/.test(o))));
 }
 /** The loop that begins with the words of a `for x in $(find ...)` or a `while read x`: { handed, listed, fewer, depth }, or null when nothing listed goes through it. */
-function loopOver(words, piped, fewer, text) {
+function loopOver(words, piped, fewer, text, paths) {
+  /** A filter behind the `find` in `done < <(find ... | grep ...)` that isn't known to leave the state folder in. */
+  let cut = false;
   let names = [];
   let listed = piped;
   /** What the first command of a substitution lists. */
@@ -827,14 +829,16 @@ function loopOver(words, piped, fewer, text) {
       for (const m of text.matchAll(LOOP_FED_RE)) {
         const [first, ...then] = segmentsOf(m[1]);
         add(readingsOf(first).flat(2)[0] ?? []);
-        fewer ||= then.some((step) => FILTERS_RE.test(programName(readingsOf(step).flat(2)[0]?.[0])) && !onlyByAge(step));
+        const filters = then.filter((step) => FILTERS_RE.test(programName(readingsOf(step).flat(2)[0]?.[0])) && !onlyByAge(step));
+        fewer ||= filters.length > 0;
+        cut ||= filters.some((step) => grepLeaves(readingsOf(step).flat(2)[0], paths) !== "keeps");
       }
     }
   }
   names = names.filter((name) => /^\w+$/.test(name));
   if (!names.length) names = ["REPLY"];
   const handed = new RegExp(String.raw`^\$\{?(?:${names.join("|")})\}?$`);
-  return listed.length ? { handed, names, about: () => new RegExp(String.raw`\$\{?(?:${names.join("|")})\b`), listed: [...listed], fewer, depth: 0, body: false } : null;
+  return listed.length ? { handed, names, about: () => new RegExp(String.raw`\$\{?(?:${names.join("|")})\b`), listed: [...listed], fewer, cut, depth: 0, body: false } : null;
 }
 /** The paths that a program lists for the next one: [word, how], "top" for only the files that stand in the folder itself. */
 function listedWords(program, words) {
@@ -844,9 +848,10 @@ function listedWords(program, words) {
     : /^(?:dir|ls|gci|get-childitem)$/.test(program) && has(/^-file$/i) && !has(/^-(?:r|s|d)(?!ir)\w*$/i);
   return (named.length ? named : top ? ["."] : []).map((w) => [w, top ? "top" : "gone"]);
 }
-/** The words of a `Get-ChildItem` with the folder it lists: without one, that is the folder it runs in, with its hidden names. */
+/** The words of a `Get-ChildItem` with the folder it lists: without one, that is the folder it runs in, with its hidden names. `-names`: powershellForm. */
 function withFolder(program, words, powershell) {
   if (!(powershell ? /^(?:dir|ls|gci|get-childitem)$/ : /^(?:gci|get-childitem)$/).test(program)) return words;
+  if (words.some((w) => /^-(?:names$|(?:path|literalpath|lp|pspath):.)/i.test(w))) return words;
   return words.some((w, at) => at > 0 && !/^-/.test(w) && !/^-(?:dep\w*|at\w*)$/i.test(words[at - 1])) ? words : [...words, "."];
 }
 /** Programs that delete or move what a list names. */
@@ -962,12 +967,16 @@ function* writtenReasons(call, command, textOnly, filled) {
     return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length || ways.some((w) => !w.folders.length)) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
   const removesList = LIST_REMOVES_RE.test(text);
+  /** The state folder and a file in it, as a `find` lists them from the workspace and by the whole path. */
+  const statePaths = [".", ws.replaceAll("\\", "/")].flatMap((at) => [`${at}/.dodd`, `${at}/.dodd/~`]);
   const patched = patchedFiles(command);
   const judged = new Map();
   /** What the steps of this pipe have listed so far, for a program that deletes what it is handed. */
   let piped = [];
   /** Each `find` of this pipe, while no step behind it says which files are meant. */
   let finds = [];
+  /** Do they list only what lies in the workspace, by paths that begin with `./`? Else a folder that holds .dodd can be in the list. */
+  let below = true;
   /** The same for a loop. */
   let toLoop = [];
   let fewer = false;
@@ -992,6 +1001,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     if (ends[i - 1] !== "|") {
       piped = [];
       finds = [];
+      below = true;
       toLoop = [];
       fewer = false;
       cut = false;
@@ -1006,6 +1016,8 @@ function* writtenReasons(call, command, textOnly, filled) {
     if (!/\b(?:cd|pushd|set-location|sl|chdir)\b/i.test(step)) before.set(step, true);
     if (loop) {
       loop.body ||= /^\s*do\b/.test(step);
+      // `case "$f" in ./dist) rm -rf "$f"` in one step: the name is tested before the program that is judged.
+      if (/^\s*(?:do\s+)?case\s/.test(step)) loop.cut = true;
       // Also `done)`, which closes a group.
       if (/^\s*done\b/.test(step)) loop = loop.depth-- > 0 ? loop : null;
       else if (/^(?:for|while|until|select)$/.test(/^\s*(?:(?:do|then|else)\s+)?(\w+)/.exec(step)?.[1] ?? "")) loop.depth++;
@@ -1089,19 +1101,24 @@ function* writtenReasons(call, command, textOnly, filled) {
             for (const kind of kinds) if (kind) yield hit(kind, shown(step));
           }
         } else if (loops && /^(?:for|read)$/.test(program)) {
-          loop = loopOver(words, toLoop, fewer, text);
-          if (loop) loop.cut = cut;
+          loop = loopOver(words, toLoop, fewer, text, statePaths);
+          if (loop) loop.cut ||= cut;
           if (loop) loop.at = [folders, lost, ways.map((w) => ({ ...w }))];
         }
         if ((FILTERS_RE.test(program) && !onlyByAge(step)) || words.some((w) => NAMES_SOME_RE.test(w))) fewer = true;
-        const left = finds.length ? grepLeaves(words, [".", ws.replaceAll("\\", "/")].flatMap((at) => [`${at}/.dodd`, `${at}/.dodd/~`])) : "";
+        const leaves = finds.length ? grepLeaves(words, statePaths) : "";
+        const left = leaves === "drops" && !below ? "" : leaves;
+        if (finds.length && !/^(?:grep|egrep|rg|find|sort|uniq)$/.test(program)) below = false;
         if (FILTERS_RE.test(program) && !onlyByAge(step) && left !== "keeps") {
           finds = [];
           cut = true;
         }
         if (LISTS_RE.test(program)) {
           piped.push(...listedWords(program, withFolder(program, words, call.tool === "PowerShell")));
-          if (program === "find") finds.push(words);
+          if (program === "find") {
+            finds.push(words);
+            below &&= !lost && folders.length > 0 && folders.every((f) => look(f) === path.dirname(live)) && listsInside(words);
+          }
           if (loops) toLoop.push(...loopWords(program, words));
         }
         // A name that `find` turns round is one that stays, when its tests together leave the state folder out. So is one that `grep -v` drops.

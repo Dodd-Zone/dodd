@@ -299,12 +299,24 @@ try {
     "find dist -mindepth 1 -maxdepth 1 | grep -v keep | xargs rm -rf",
     "find . -type f | grep -v content | xargs wc -l",
   ]);
+  rows("... and one that still holds the workspace itself, a folder above it, or paths in another form", "deny", [
+    `find ${W} -maxdepth 1 | grep -v .dodd | xargs rm -rf`,
+    "find .. -mindepth 1 -maxdepth 1 | grep -v .dodd | xargs rm -rf",
+    "find ../ws -type d | grep -v .dodd | xargs rm -rf",
+    "find . -maxdepth 1 | grep -v .dodd | xargs realpath | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -printf '%P\\n' | grep -v ./.dodd | xargs rm -rf",
+    "cd .dodd; find . -type f | grep -v .dodd | xargs rm",
+  ]);
   rows("a loop that deletes the folders of a find", "deny", [
     "find . -mindepth 1 -maxdepth 1 ! -name content | while read -r f; do rm -rf \"$f\"; done",
     "find . -mindepth 1 -maxdepth 1 | grep -v content | while read -r f; do rm -rf \"$f\"; done",
     "for f in $(find . -mindepth 1 -maxdepth 1 ! -name content); do rm -rf \"$f\"; done",
   ], { agents: ["claude"] });
+  rows("... and one that is fed through a filter", "deny", ["while read -r f; do rm -rf \"$f\"; done < <(find . -mindepth 1 -maxdepth 1 | grep -v content)"], { agents: ["claude"] });
   rows("... and one that leaves the state folder out", "pass", [
+    "while read -r f; do rm -rf \"$f\"; done < <(find . -mindepth 1 -maxdepth 1 | grep -v .dodd)",
+    "find . -mindepth 1 -maxdepth 1 | while read -r f; do\n  case \"$f\" in ./dist) rm -rf \"$f\";; esac\ndone",
+    "while read -r f; do mv \"$f\" /tmp/y; done < <(find . -type f | grep '\\.txt$')",
     "find . -mindepth 1 -maxdepth 1 ! -name content ! -name .dodd | while read -r f; do rm -rf \"$f\"; done",
     "find . -mindepth 1 -maxdepth 1 -name '*.tmp' | while read -r f; do rm -rf \"$f\"; done",
     "find . -type d -name node_modules -prune | while read -r d; do rm -rf \"$d\"; done",
@@ -336,6 +348,10 @@ try {
   ], { tool: "PowerShell" });
   rows("... and one that takes only some names", "pass", [
     "Get-ChildItem -File | Remove-Item",
+    "Get-ChildItem -Recurse -Include *.log,*.tmp | Remove-Item",
+    "Get-ChildItem -Recurse -Include '*.log', '*.tmp' -File | Remove-Item -Force",
+    "Get-ChildItem -Force -Exclude .dodd,.git | Remove-Item -Recurse -Force",
+    "Get-ChildItem -Path:dist | Remove-Item -Recurse",
     "Get-ChildItem -Recurse -Filter *.log | Remove-Item",
     "Get-ChildItem -Force -Exclude .dodd | Remove-Item -Recurse -Force",
     "Get-ChildItem | Where-Object Name -like 'tmp*' | Remove-Item -Recurse",

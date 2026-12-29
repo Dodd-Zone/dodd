@@ -751,7 +751,8 @@ export function grepLeaves(words, paths) {
   for (let i = 1; i < words.length; i++) {
     const w = words[i];
     if (w === "--invert-match") flags.push("v");
-    else if (/^-[vnizZEFwae]+$/.test(w)) {
+    // What stands behind an `e` in one word is the pattern itself.
+    else if (/^-(?=.)[vnizZEFwa]*e?$/.test(w)) {
       flags.push(...w.slice(1));
       if (w.includes("e")) patterns.push(words[++i] ?? "");
     } else if (/^-/.test(w)) return "";
@@ -773,9 +774,22 @@ export function grepLeaves(words, paths) {
   if (!paths.some((path) => taken(path, false))) return "keeps";
   return paths.every((path) => taken(path, true)) ? "drops" : "";
 }
+/**
+ * Does this `find` list only what lies in the folder it runs in, each path with `./` before it? Not that folder itself, which holds
+ * the rest, and not another one, nor in a form of its own.
+ */
+export function listsInside(words) {
+  const first = words.findIndex((w, at) => at > 0 && /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
+  const tests = first < 0 ? [] : words.slice(first);
+  const from = words.slice(1, first < 0 ? undefined : first).filter((w) => !/^-/.test(w));
+  if (from.some((w) => !/^\.\/?$/.test(w)) || tests.some((w) => /^-(?:exec|execdir|ok|okdir|f?ls|f?printf|fprint0?|files0-from)$/.test(w))) return false;
+  const simple = !tests.some((w) => /^(?:-o|-or|,|-not|\\?[(!])$/.test(w));
+  return tests.some((w, at) => (w === "-mindepth" && Number(tests[at + 1]) >= 1) || (simple && w === "-type" && tests[at + 1] === "f"));
+}
 /** A filter whose block begins here, and steps that hand on a list whole: a filter by age or size, an order. */
 const PS_FILTER_RE = /(?:^|[\n;])([^\n;]*)\|\s*(?:where-object|where|\?)\s*(?:-filterscript\s*)?$/i;
 const PS_JOIN_RE = /\(\s*join-path\s+(?:-path\s+)?([^\s()]+)\s+(?:-childpath\s+)?([^\s()]+)\s*\)/gi;
+const PS_LISTS_RE = /(?:^|[\n;|(])\s*(?:get-childitem|gci|ls|dir)(?:\s[^\n;|]*)?$/i;
 const PS_ORDER_RE = /^\s*(?:sort|sort-object)\b/i;
 
 /** What a step of PowerShell lists: the words of `'a' 'b'`, the names in the folder of `Get-ChildItem x`. */
@@ -894,7 +908,8 @@ export function powershellForm(command, powershell = false) {
       const skipped = /\s/.test(c) && text[i + 1] === "-" ? PS_VALUE_RE.exec(text)?.[0] : "";
       if (skipped) left.push({ at: out.length, text: skipped });
       if (skipped) i += skipped.length - 1;
-      out += skipped ? " " : c;
+      // A list of names with commas goes, but not that there was one: such a list isn't of the whole folder.
+      out += skipped ? (/^\s-(?:in|ex)clude/i.test(skipped) && PS_LISTS_RE.test(tail()) ? " -names " : " ") : c;
     }
   }
   return out;
