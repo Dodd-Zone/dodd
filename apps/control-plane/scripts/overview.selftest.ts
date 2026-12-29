@@ -198,6 +198,11 @@ async function main() {
     }
     put(STOP, { at: ago(1), why: "new", files: [1, "a.md"], more: "x", extra: true });
     assert.deepEqual(await push(), { why: "new", files: ["a.md"], more: 0 });
+    const failed = { at: ago(1), since: ago(1), files: [], more: 0, selection: [] };
+    put(STOP, failed);
+    assert.equal(await push(), null, "one failure that can pass by itself has no reason yet");
+    put(STOP, { ...failed, why: "network", since: ago(5) });
+    assert.deepEqual(await push(), { why: "network", files: [], more: 0 });
     own("init", "-q", "-b", "main");
     own("commit", "-q", "--allow-empty", "-m", "One");
     own("init", "-q", "--bare", "remote.git");
@@ -207,6 +212,8 @@ async function main() {
     assert.deepEqual(await push(), stop, "a push from before the stop");
     put(STOP, { ...stop, at: ago(1) });
     assert.equal(await push(), null, "a push by hand after it");
+    put(STOP, { ...failed, why: "rights" });
+    assert.equal(await push(), null, "also after one that failed");
     own("update-ref", "-m", "fetch origin: fast-forward", "refs/remotes/origin/main", "HEAD");
     for (const made of [STOP, "remote.git", ".git"]) fs.rmSync(at(made), { recursive: true });
   });

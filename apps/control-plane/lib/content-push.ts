@@ -1,6 +1,7 @@
-// What the notice about a stopped content push says (Overview). ops/scripts/commit-content.mjs writes down why it stopped a push on
-// purpose; this has a sentence for each reason. It never says what was found, only in which file. "Let Dodd push", not "push": a git push
-// by hand sends what nobody scanned for keys. Only git push shows the words of a hook or the server, and by then all was scanned.
+// What the notice about a stopped or failed content push says (Overview). ops/scripts/commit-content.mjs writes down why it stopped a
+// push on purpose, or why one failed; this has a sentence for each reason. It never says what was found, only in which
+// file. "Let Dodd push", not "push": a git push by hand sends what nobody scanned for keys. Only git push shows the words of a hook or
+// the server, and by then all was scanned.
 
 import { firstNames } from "@/lib/pages/words";
 
@@ -28,6 +29,15 @@ const REASONS: Record<string, (stop: PushStop) => string> = {
   server: () => "a rule of the Git server refused it. Run git push in a terminal to see why.",
 };
 
+const TRY = "Run git push --dry-run origin main in a terminal in the workspace folder: it sends nothing";
+/** Reasons of a push that Dodd wanted to make and couldn't. */
+const FAILED: Record<string, string> = {
+  network: ": there was no connection to the remote. Check the network and the address of the remote, then let Dodd push again.",
+  "sign-in": ": the sign-in to the remote is missing or was refused, and nobody can answer when Git asks Dodd for one. Run git push --dry-run origin main in a terminal in the workspace folder until it works without asking; it sends nothing. Then let Dodd push again. If it asks every time or never, docs/maintenance.md says what to do.",
+  rights: ": this sign-in has no right to write to the remote. Ask the owner of the remote for it, or sign in to Git with another account, then let Dodd push again.",
+  other: ` for another reason. The log of the content-commit job (System > Jobs), or the terminal where the push ran, has the step that failed. ${TRY}, and often Git says there what is wrong.`,
+};
+
 /** What stopped the push and what to do. A reason that this version doesn't know has a sentence too. */
-export const pushStopWords = (stop: PushStop): string =>
+export const pushStopWords = (stop: PushStop): string => Object.hasOwn(FAILED, stop.why) ? `The last push of your content failed${FAILED[stop.why]}` :
   `The last push of your content was stopped: ${(Object.hasOwn(REASONS, stop.why) ? REASONS[stop.why]! : () => "let Dodd push again in a terminal to see why.")(stop)}`;

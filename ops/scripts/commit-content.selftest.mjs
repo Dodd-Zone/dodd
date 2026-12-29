@@ -4,11 +4,13 @@
 //
 //   node ops/scripts/commit-content.selftest.mjs
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
+import { failureNote, whyFailed } from './lib/push-failure.mjs';
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
 for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
@@ -675,7 +677,7 @@ if (want('3')) {
   const sha = g(ws, 'rev-parse', 'HEAD');
   check('retry: unavailable remote is a publication notice after local success', failedPush.status === 0 &&
     /committed .*Content/.test(failedPush.out) && /publication pending: could not read origin\/main/.test(failedPush.out), failedPush.out);
-  check('stop: no network is no stop on purpose', !fs.existsSync(stopFile(ws)));
+  check('stop: no network is no stop on purpose, and one failure gives no reason', stop(ws) && stop(ws).why === undefined, JSON.stringify(stop(ws)));
   check('retry: local commit remains visible and pending', sha !== oldRemote &&
     g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md') === 'pending push' && ledger(ws).some((r) => r.sha === sha && !r.pushed), failedPush.out);
   check('retry: failed publication changes no remote', g(remote, 'rev-parse', 'main') === oldRemote);
@@ -944,11 +946,162 @@ for (const recorded of [true, false]) {
   g(ws, 'remote', 'set-url', '--push', 'origin', path.join(remote, 'gone'));
   put(path.join(ws, 'content/tasks/T-0001-first.md'), 'no rights\n');
   const away = run(ws, ['--machine', '--push']);
-  check('stop: a push that could not be sent is no stop on purpose', /push failed/.test(away.out) && !fs.existsSync(stopFile(ws)), away.out + why());
+  check('stop: a push that could not be sent is no stop on purpose', /push failed/.test(away.out) && stop(ws) && stop(ws).why === undefined, away.out + why());
 
   fs.symlinkSync(remote, path.join(ws, 'content', 'elsewhere'), process.platform === 'win32' ? 'junction' : 'dir');
   run(ws, ['--machine', '--push']);
   check('stop: a link among the content is remembered', stop(ws)?.why === 'link', why());
+}
+
+// 16. Why a push failed: one word, found by Git's own, and nothing else of what it said. The login is made up here.
+const LOGIN = ['mia', 'pa55' + 'phrase'].join(':');
+{
+  const url = `https://${LOGIN}@git.example.com/mia/notes.git/`, refused = '!\tabc:refs/heads/main\t[remote rejected] ';
+  const fails = [
+    ['fetch', 'network', `fatal: unable to access '${url}': Could not resolve host: git.example.com`],
+    ['fetch', 'network', `fatal: unable to access '${url}': Failed to connect to git.example.com port 443 after 21 ms: Could not connect to server`],
+    ['push', 'network', `fatal: unable to access '${url}': Recv failure: Connection reset by peer`],
+    ['fetch', 'network', 'ssh: connect to host git.example.com port 22: Connection timed out\r\nfatal: Could not read from remote repository.'],
+    ['fetch', 'sign-in', `fatal: Authentication failed for '${url}'`],
+    ['fetch', 'sign-in', `fatal: could not read Password for '${url}': terminal prompts disabled`],
+    ['fetch', 'sign-in', 'git' + '@git.example.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', `remote: Permission to mia/notes.git denied to ${LOGIN}.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', 'ERROR: Permission to mia/notes.git denied to ben.\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', "remote: error: cannot lock ref 'refs/heads/main': Unable to create '/srv/notes.git/refs/heads/main.lock': Permission denied        ", `${refused}(failed to update refs)`],
+    ['fetch', 'rights', `remote: Write access to repository not granted.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', 'ERROR: The key you are authenticating with has been marked as read only.\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', 'remote: error: insufficient permission for adding an object to repository database ./objects', `${refused}(unpacker error)`],
+    ['push', 'other', `remote: GitLab is in maintenance mode.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['fetch', 'other', `fatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `remote: The repository is temporarily read-only. Please try again later.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `remote: You can't push code to a read-only GitLab instance.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', `remote: Permission to mia/maintenance.git denied to mia.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `fatal: unable to access '${url}': The requested URL returned error: 503`],
+    ['push', 'other', 'error: remote unpack failed: unable to create temporary object directory', `${refused}(unpacker error)`], // also a full disk
+    ['fetch', 'other', `fatal: repository '${url}' not found`],
+    ['fetch', 'other', `Schwerwiegender Fehler: ${url}`],
+    ['push', 'newer', '', '!\tabc:refs/heads/main\t[rejected] (fetch first)'],
+  ];
+  for (const [step, why, stderr, stdout = ''] of fails) {
+    const r = { status: 128, stdout, stderr }, note = failureNote(step, r);
+    check(`failure: ${why} for ${stderr.replaceAll(LOGIN, '...').slice(0, 60)}`, whyFailed(step, r) === why, whyFailed(step, r));
+    check('failure: the note for the log has nothing of what Git said', !/mia|pa55|example|notes|srv/.test(note), note);
+  }
+  const late = { status: null, stdout: '', stderr: '', error: { code: 'ETIMEDOUT' } };
+  check('failure: no answer at all is the network, a push that takes too long is not', whyFailed('fetch', late) === 'network' && whyFailed('push', late) === 'other');
+  check('failure: the number of an answer that is not known is in the log', / code 128, HTTP 503$/.test(failureNote('push', { status: 128, stderr: fails.find(([, , said]) => said.endsWith('503'))[2] })));
+}
+
+// 17. A push that failed is remembered for the same notice: what somebody has to repair at once, what can pass only when it lasts.
+{
+  const { ws, remote } = setup();
+  const why = () => JSON.stringify(stop(ws)), file = 'content/tasks/T-0001-first.md';
+  const quiet = () => Boolean(stop(ws)) && stop(ws).why === undefined;
+  const private_ = (r) => !/mia|pa55|127\.0\.0\.1|fatal/.test(r.out + (fs.existsSync(stopFile(ws)) ? fs.readFileSync(stopFile(ws), 'utf8') : ''));
+  const earlier = (hours) => put(stopFile(ws), JSON.stringify({ ...stop(ws), since: new Date(Date.now() - hours * 3_600_000).toISOString() }));
+  const nobody = `git://${LOGIN}@127.0.0.1:1/notes.git`;
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: with nothing to send, nothing is remembered', !fs.existsSync(stopFile(ws)), why());
+  put(path.join(ws, file), 'one\n');
+  const first = run(ws, ['--machine', '--push']);
+  check('failed: one failure of the network gives no reason to show, only its time', first.status === 0 && stop(ws)?.since === stop(ws)?.at && quiet() && /no connection to the remote/.test(first.out), first.out + why());
+  check('failed: no login and no word of Git in the output or the record', private_(first), first.out + why());
+  const since = stop(ws)?.since;
+  run(ws, ['--machine', '--push']);
+  check('failed: another one soon after keeps the first time and stays quiet', stop(ws)?.since === since && quiet(), why());
+  earlier(4);
+  const lasting = run(ws, ['--machine', '--push']);
+  check('failed: one that lasts is shown', stop(ws)?.why === 'network' && private_(lasting), lasting.out + why());
+
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  run(ws, ['--machine', '--push']);
+  check('failed: the next good push forgets it', !fs.existsSync(stopFile(ws)) && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), why());
+
+  put(path.join(ws, file), 'two\n');
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  put(stopFile(ws), JSON.stringify({ ...stop(ws), at: new Date(Date.now() - 5 * 3_600_000).toISOString(), since: new Date(Date.now() - 6 * 3_600_000).toISOString() }));
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(ws, 'push', '-q', 'origin', 'main');
+  put(path.join(ws, file), 'three\n');
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: after a good push by hand the count begins again', stop(ws)?.why === undefined && Date.now() - Date.parse(stop(ws)?.since) < 60_000, why());
+  for (const damaged of ['{broken', 'null', '[]', '{"at":"soon","since":7}', JSON.stringify({ at: new Date().toISOString(), since: '2999-01-01T00:00:00Z' })]) {
+    put(stopFile(ws), damaged);
+    const r = run(ws, ['--machine', '--push']);
+    check(`failed: a damaged record (${damaged.slice(0, 12)}) is no obstacle and no alarm`, r.status === 0 && stop(ws)?.since === stop(ws)?.at && quiet(), r.out + why());
+  }
+
+  // A push that goes to another address than the fetch can meet something newer every time.
+  const other = path.join(path.dirname(remote), 'other.git');
+  fs.rmSync(stopFile(ws), { force: true });
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(path.dirname(remote), 'clone', '-q', '--bare', remote, other);
+  g(other, 'update-ref', 'refs/heads/main', g(other, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit-tree', '-p', 'main', '-m', 'newer', 'main^{tree}'));
+  g(ws, 'remote', 'set-url', '--push', 'origin', other);
+  const once = run(ws, ['--machine', '--push']);
+  check('failed: something newer at the remote once is quiet', /has something newer/.test(once.out) && quiet(), once.out + why());
+  earlier(4);
+  run(ws, ['--machine', '--push']);
+  check('failed: ... and is shown when it lasts', stop(ws)?.why === 'other', why());
+
+  // The remote answers a push with a status of its own.
+  let status = 403;
+  const server = http.createServer((_, res) => { res.writeHead(status, status === 401 ? { 'WWW-Authenticate': 'Basic realm="x"' } : {}); res.end(); });
+  await new Promise((go) => server.listen(0, '127.0.0.1', go));
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(ws, 'remote', 'set-url', '--push', 'origin', `http://${LOGIN}@127.0.0.1:${server.address().port}/notes.git`);
+  const push = () => runAsync(ws, ['--machine', '--push'], { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', LANG: 'de_DE.UTF-8', LANGUAGE: 'de' });
+  const rights = await push();
+  check('failed: no right to write is shown at the first failure', stop(ws)?.why === 'rights' && private_(rights) && /no right to write/.test(rights.out), rights.out + why());
+  status = 503;
+  await push();
+  check('failed: what can pass does not take its place', stop(ws)?.why === 'rights', why());
+  status = 401;
+  const signIn = await push();
+  check('failed: a refused sign-in is shown at the first failure', stop(ws)?.why === 'sign-in' && private_(signIn), signIn.out + why());
+
+  // One notice: a stop on purpose first, until a run has looked at what it was about.
+  const held = (files) => put(stopFile(ws), JSON.stringify({ at: new Date().toISOString(), why: 'key', files, more: 0, selection: ['content', 'profiles'] }));
+  held([file]);
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: a stop on purpose stays when the network fails', stop(ws)?.why === 'key', why());
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  put(path.join(ws, 'content/tasks/T-0002-other.md'), 'other\n');
+  await runAsync(ws, ['--paths', 'content/tasks', '--push'], { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' });
+  check('failed: ... and when a run over other files is refused', stop(ws)?.why === 'key', why());
+  status = 503;
+  await push();
+  check('failed: a stop on purpose stays when the push fails for what can pass', stop(ws)?.why === 'key', why());
+  status = 401;
+  g(ws, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/notes.git`);
+  await push();
+  check('failed: a stop on purpose stays when the fetch is refused, as nothing was looked at', stop(ws)?.why === 'key', why());
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  await push();
+  check('failed: once the key is gone and the remote refuses, that is said', stop(ws)?.why === 'sign-in', why());
+  put(path.join(ws, 'content/tasks/leaky.md'), `token: ${'gh' + 'p_' + 'A1b2C3d4'.repeat(5)}\n`);
+  await push();
+  check('failed: a stop on purpose takes the place of a failure', stop(ws)?.why === 'key', why());
+  await new Promise((go) => server.close(go));
+}
+
+// 18. The reason is found by Git's own words, so fetch and push run in the C locale, also where no translation is installed to show it.
+{
+  const { ws } = setup();
+  const seen = (name) => path.join(ws, '.dodd', name).replaceAll('\\', '/');
+  const read = (name) => (fs.existsSync(seen(name)) ? fs.readFileSync(seen(name), 'utf8').trim() : 'not run');
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'locale\n');
+  put(path.join(ws, '.git/hooks/pre-push'), `#!/bin/sh\necho "$LC_ALL" > '${seen('lc-push')}'\n`);
+  fs.chmodSync(path.join(ws, '.git/hooks/pre-push'), 0o755);
+  run(ws, ['--machine', '--push'], { LC_ALL: '' });
+  check('failed: the push runs in the C locale', read('lc-push') === 'C', read('lc-push'));
+  g(ws, 'remote', 'set-url', 'origin', 'ssh://git.invalid/notes.git');
+  run(ws, ['--machine', '--push'], { LC_ALL: '', GIT_SSH_VARIANT: 'ssh', GIT_SSH_COMMAND: `echo "$LC_ALL" > '${seen('lc-fetch')}'; false` });
+  check('failed: the fetch runs in the C locale', read('lc-fetch') === 'C', read('lc-fetch'));
 }
 }
 
