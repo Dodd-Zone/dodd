@@ -7,7 +7,7 @@
 // holder's own limit a long job would lose the lock mid-run, exactly when
 // serialization matters.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "@dodd/core-lib/child-process";
 import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";

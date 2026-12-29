@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { conflictingDashboardPort, inspectDashboardOwner, listenerPids, terminateOwnedDashboard, forceOwnedDashboard } from '../../ops/scripts/lib/dashboard-ownership.mjs';
 

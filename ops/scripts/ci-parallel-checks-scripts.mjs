@@ -22,6 +22,7 @@ export const SUITES = [
   'ci-summary.selftest.mjs',
   'ci-tests.selftest.mjs',
   'attach.selftest.mjs',
+  'child-needs.selftest.mjs', 'child-process.selftest.mjs',
   'agent-integration-fixture.selftest.mjs',
   'state-inventory.selftest.mjs',
   'agent-integration-shim.selftest.mjs',

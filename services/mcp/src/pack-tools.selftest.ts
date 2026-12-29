@@ -75,7 +75,7 @@ function createFixtureWorkspace() {
   }
   pack("fx-tools", [["echo", "fx_echo"], ["slow", "fx_slow", { timeoutMs: 3000 }], ["orphan", "fx_orphan", { timeoutMs: 20000 }], ["crash", "fx_crash"], ["clash", "task_get"], ["land", "wt_land"],
     ["bad", "fx_bad", { inputSchema: { type: "object", properties: { o: { type: "object" } } } }], ["dup", "fx_dup"],
-    ["plain", "fx_plain", { grants: [] }], ["nogrant", "fx_nogrant"]], undefined, ["FX_DECLARED", "DODD_MCP_BRIDGE_TOKEN"]);
+    ["plain", "fx_plain", { grants: [] }], ["nogrant", "fx_nogrant"]], undefined, ["FX_DECLARED", "FX_API_TOKEN", "DODD_MCP_BRIDGE_TOKEN"]);
   pack("fx-other", [["dup", "fx_dup"], ["other", "fx_other"]]);
   pack("fx-off", [["offtool", "fx_offtool"]]);
   pack("fx-held", [["heldtool", "fx_heldtool"]], ">=99.0.0");
@@ -111,7 +111,7 @@ function createFixtureWorkspace() {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "DODD_HOME") env[k] = v;
   Object.assign(env, { DODD_HOME: ws, DODD_NO_BROWSER: "1", DODD_MCP_BRIDGE_TOKEN: "fixture-not-for-tools",
-    FIXTURE_SECRET_TOKEN: "fixture-secret", ANTHROPIC_AUTH_TOKEN: "fixture-not-a-key", FX_DECLARED: "declared" });
+    FIXTURE_SECRET_TOKEN: "fixture-secret", ANTHROPIC_AUTH_TOKEN: "fixture-not-a-key", FX_DECLARED: "declared", FX_API_TOKEN: "declared" });
 
   return { ws, packDir, config, grant, revoke, grantTool, revokeTool, machine, env };
 }
@@ -145,7 +145,7 @@ async function exercise(c: Client, fx: Fixture, label: string, full: boolean) {
     echo.request.arguments.text === "hi" && JSON.stringify(echo.request.grant) === JSON.stringify({ actions: ["task.get"], projects: ["ORBIT"] }) &&
     basename(echo.pack) === "fx-tools" && basename(echo.cwd) === "fx-tools" && echo.bridge.length === 0, JSON.stringify(echo));
   const keys = new Set((echo?.keys ?? []).map((k: string) => k.toUpperCase()));
-  check(`${label}: the handler gets a minimal environment and its declared names, never secrets or core's own (even declared)`, keys.has("PATH") && keys.has("FX_DECLARED") && keys.has("DODD_PACK_ROOT") &&
+  check(`${label}: the handler gets a minimal environment and its declared names, never secrets or core's own (even declared)`, keys.has("PATH") && keys.has("FX_DECLARED") && keys.has("FX_API_TOKEN") && keys.has("DODD_PACK_ROOT") &&
     !["FIXTURE_SECRET_TOKEN", "ANTHROPIC_AUTH_TOKEN", "DODD_MCP_BRIDGE_TOKEN", "DODD_NO_BROWSER"].some((k) => keys.has(k)), [...keys].join(","));
   const bad = await call(c, "fx_echo", { text: "x".repeat(30) });
   check(`${label}: invalid arguments are refused before the handler runs`, bad.isError === true && json(bad)?.error === "invalid arguments");

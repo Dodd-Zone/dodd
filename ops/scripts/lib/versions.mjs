@@ -28,7 +28,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
 import { REPAIRABLE_NATIVE, isRuntimeExtra } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';

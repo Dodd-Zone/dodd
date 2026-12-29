@@ -8,9 +8,11 @@
 // The refusal leaves one distinct record (RUN_LOCK_BUSY: outcome "refused", once per
 // scheduled slot) that failure streaks and the sweep ignore, so the slot is still retried.
 
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
-import type { JobConfig } from "@dodd/job-config";
+import { andNames, moduleNeeds, reserved, WITHHELD, type Needs } from "@dodd/core-lib/child-process";
+import { loadWorkspaceConfig, MODULE_MANIFEST_FILE, type JobConfig } from "@dodd/job-config";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, INTERRUPTED_SCHEDULED_RUN, type RunStore, type Trigger } from "@dodd/run-state";
 import {
   CANCELLED_AT_SHUTDOWN,
@@ -97,6 +99,33 @@ function stopReason(deps: ExecuteDeps, result: RunResult): string | null {
   return null;
 }
 
+/**
+ * The names of variables this job needs, and those that other modules declare (docs/jobs.md, "What a job gets
+ * from the environment"): what its module's files, its script and its settings name, and `jobs.<job>.secrets`.
+ */
+function jobSecrets(cfg: JobConfig, deps: ExecuteDeps, moduleConfig: string): { needs: Needs; secret: string[] } {
+  const moduleDir = dirname(dirname(cfg.defDir));
+  const base = cfg.exec?.base === "job" ? cfg.defDir : deps.repoRoot;
+  const cwd = join(base, cfg.exec?.cwd ?? "");
+  const { promptFile } = cfg as JobConfig & { promptFile?: string };
+  const workspace = deps.render ? loadWorkspaceConfig(deps.render.workspaceRoot, deps.render.workspaceConfigPath) : null;
+  const secret = (deps.render?.modules ?? []).filter((m) => m.name !== cfg.module).flatMap((m) => m.manifest.requires?.secrets ?? []);
+  const needs = moduleNeeds(existsSync(join(moduleDir, MODULE_MANIFEST_FILE)) ? moduleDir : cfg.defDir, {
+    names: [...secret, ...(process.env[WITHHELD] ?? "").split(",").filter(Boolean)],
+    files: (cfg.exec?.args ?? []).map((arg) => resolve(cwd, arg)).filter((file) => existsSync(file) && statSync(file).isFile()),
+    // The workspace's own prompt in place of the job's (`agent.promptFile`).
+    prompts: promptFile ? [join(deps.render?.workspaceRoot ?? deps.workspaceRoot ?? deps.repoRoot, promptFile)] : [],
+    // Where the programs that the job calls look for their settings.
+    cwds: [...new Set([cwd, deps.workspaceRoot ?? deps.repoRoot])],
+    // The release check and its like call git in the core and in the packs.
+    repositories: [...new Set([deps.repoRoot, ...(deps.render?.modules ?? []).map((m) => dirname(m.dir))])],
+    unsure: workspace?.error ? [`${workspace.path} can't be read, and it can list this job's secrets`] : [],
+    texts: [moduleConfig, ...(cfg.exec ? [[cfg.exec.command, ...cfg.exec.args].map((a) => JSON.stringify(a)).join(" ")] : [])],
+  });
+  const listed = workspace?.config.jobs?.[cfg.name]?.secrets ?? [];
+  return { needs: { ...andNames(needs, listed.filter((name) => !reserved(name))), refused: listed.filter(reserved) }, secret };
+}
+
 /** The error prefix of a run whose preparation refused before anything was spawned (outcome "refused"). */
 export const REFUSED_PREFIX = "refused: ";
 
@@ -133,6 +162,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     // Node jobs learn where they live instead of guessing a path: their own
     // definition folder (scripts, data files like a watchlist), their module,
     // and every job's folder (e.g. the digest maps report folders to names).
+    const moduleConfig = JSON.stringify(deps.render ? moduleConfigFor(cfg, deps.render) : {});
     const env =
       cfg.runner === "node"
         ? {
@@ -149,7 +179,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
             DODD_JOB_DIRS: JSON.stringify(deps.jobDirs ?? { [cfg.name]: cfg.defDir }),
             // The module's config (manifest defaults + dodd.config.yaml), for
             // scripts that need workspace data such as a watchlist path.
-            DODD_MODULE_CONFIG: JSON.stringify(deps.render ? moduleConfigFor(cfg, deps.render) : {}),
+            DODD_MODULE_CONFIG: moduleConfig,
           }
         : undefined;
     // Claude jobs: map capabilities to this machine's tool IDs and fill prompt
@@ -197,7 +227,7 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
     const result = await runner(
       cfg,
       { repoRoot: deps.repoRoot, workspaceRoot: deps.workspaceRoot, date, promptPath, extraAllowedTools },
-      { logPath, env, signal: deps.signal, onSpawn: (pid) => noteChild(deps.lockPath, pid) },
+      { logPath, env, signal: deps.signal, onSpawn: (pid) => noteChild(deps.lockPath, pid), ...jobSecrets(cfg, deps, moduleConfig) },
     );
     if (result.status === "success" && (cfg as JobConfig & { agentHarness?: string }).agentHarness === "codex") {
       try {

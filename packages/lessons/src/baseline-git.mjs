@@ -7,7 +7,7 @@
 // the hooks: it runs git.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "../../core-lib/src/child-process.mjs";
 import { APPROVAL_TEXT_MAX, ActivationError, activationRecord, createBaseline, currentLesson, readActivationState, recordDigest } from "./activation.mjs";
 import { ID_RE, LESSONS_DIR, parseFrontmatter, validateLesson } from "./store.mjs";
 

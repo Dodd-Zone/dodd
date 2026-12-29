@@ -1,5 +1,5 @@
 // Reading git's answers whole. A failed or cut answer is not an empty one: "couldn't be read" is never "no changes".
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 
 /** The longest answer taken from git. Without a limit of its own Node stops at 1 MB, with an error that reads like any other failure. */
 export const GIT_MAX_BUFFER = 64 * 1024 * 1024;

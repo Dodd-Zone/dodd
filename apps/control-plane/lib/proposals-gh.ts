@@ -8,9 +8,8 @@
 // refused with a message naming it, never made as gh's active (work) account.
 // docs/shipping.md, "Ideas from sessions".
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "@dodd/core-lib/child-process";
 import { ghEnvStrict, proposalsGhUser } from "@dodd/core-lib/gh-accounts";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 
 export interface ProposalsGhResult {
   status: number | null;
@@ -32,7 +31,7 @@ export interface ProposalsGhOptions {
  * stderr and gh is not run at all.
  */
 export function runProposalsGh(args: string[], opts: ProposalsGhOptions = {}): ProposalsGhResult {
-  const base = withoutMcpBridgeCredentials(opts.env ?? process.env);
+  const base = { ...(opts.env ?? process.env) };
   let env: NodeJS.ProcessEnv;
   try {
     const user = proposalsGhUser(opts.config as Parameters<typeof proposalsGhUser>[0], base);

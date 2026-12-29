@@ -874,7 +874,7 @@ async function crash() {
   fs.rmSync(updates, { recursive: true, force: true });
 
   // The runner logs "dashboard ready" and then writes its claim: damaged in between, the claim would be whole again.
-  await until(() => { const r = backgroundRecord(a.ws); return r?.ready && !r.restarting; });
+  assert.ok(await until(() => { const r = backgroundRecord(a.ws); return r?.ready && !r.restarting; }), 'the claim says that the restart is over');
   const claim = fs.readFileSync(backgroundFile(a.ws), 'utf8');
   fs.writeFileSync(backgroundFile(a.ws), '{');
   r = await a.run(['status']);

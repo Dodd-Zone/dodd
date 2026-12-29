@@ -13,7 +13,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import type { DatabaseSync } from "node:sqlite";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 

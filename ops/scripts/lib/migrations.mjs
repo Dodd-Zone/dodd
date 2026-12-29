@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';

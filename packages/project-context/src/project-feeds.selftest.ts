@@ -93,6 +93,11 @@ try {
     machine({ btc: feed("/ok", { headers: { Authorization: { env: "DODD_FIXTURE_UNSET_VARIABLE" } } }) });
     assert.deepEqual(await refreshFeed(root, "ATLAS", "btc", { force: true }), { state: "error", reason: "credential-missing" });
     assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "error", reason: "credential-missing" });
+    // Named by an entry that was added after the start: this Dodd kept the variable back and says what helps.
+    process.env.DODD_WITHHELD_NAMES = "OTHER_TOKEN,DODD_FIXTURE_UNSET_VARIABLE";
+    try {
+      assert.deepEqual(await refreshFeed(root, "ATLAS", "btc", { force: true }), { state: "error", reason: "restart-dodd-for-credential" });
+    } finally { delete process.env.DODD_WITHHELD_NAMES; }
     // It belongs to the address that failed, holds nobody back from asking again, and goes with the next good answer.
     machine({ btc: feed("/ok?v=3") });
     assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "pending" });

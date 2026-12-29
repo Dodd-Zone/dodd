@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 

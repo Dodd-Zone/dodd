@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, moduleNeeds } from "../../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { configFileOf } from "./legacy-names.mjs";
 import { yamlLib } from "./migrations.mjs";
-import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-bridge-env.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -30,9 +29,9 @@ try {
   fallbackHeldRoots = null;
 }
 
-const runPowerShell = (entry, workspace) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", entry, "-Workspace", workspace], {
+const runPowerShell = (entry, workspace, moduleDir) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", entry, "-Workspace", workspace], {
   windowsHide: true, stdio: "ignore", timeout: 10_000,
-  env: withoutMcpBridgeCredentials({ ...process.env, DODD_HOME: workspace }),
+  env: { ...process.env, DODD_HOME: workspace }, needs: moduleNeeds(moduleDir),
 });
 
 /**
@@ -92,7 +91,7 @@ export function stopDashboardExtensions(workspace, yaml, report, { core = CORE, 
       }
       const entry = fs.realpathSync(path.resolve(c.dir, declaration.stopEntry));
       if (!entry.startsWith(c.dir + path.sep) || path.extname(entry) !== ".ps1") return;
-      run(entry, workspace);
+      run(entry, workspace, c.dir);
       report(`Stopped dashboard extension ${c.name}.`);
     } catch (error) {
       if (Number.isInteger(error?.status) && error.status !== 0) {

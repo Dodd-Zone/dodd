@@ -9,10 +9,10 @@
 //   GET .../commits/<sha>/status               the combined status (newest status of each context)
 //   POST .../statuses/<sha>                    recorded in state.posts, put first in state.statuses[sha] with
 //                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "council-app[bot]", 5001);
-//                                              refused with 403 unless GH_TOKEN equals STUB_TOKEN (when that is set);
+//                                              refused with 403 unless GH_TOKEN equals STUB_EXPECTS (when that is set);
 //                                              posts record `token: true|false` (the fake token matched), never the token
 //   GET apps/<slug>                            state.apps[slug] = { id } (default: council-app = 9001)
-//   GET users/<login>                          (403 when STUB_USERS_NEED_TOKEN is set and GH_TOKEN is not STUB_TOKEN) state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
+//   GET users/<login>                          (403 when STUB_USERS_NEED_APP is set and GH_TOKEN is not STUB_EXPECTS) state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
 //   graphql (the one question of a run: council-round.mjs) the merge queue and the open pull requests below with their details: from state.prs and state.statuses,
 //                                              the CI runs from state.suites[<head>] (default: one that succeeded), the retargets from the pull request's `moves`, the tip of stage from state.refs.
 //                                              state.drop = ["a.b.0.c", ...] leaves these fields out of the answer, state.set = { "a.b.0.c": value } replaces them; state.pullPages pages the open pull requests as queuePages does;
@@ -158,8 +158,8 @@ if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint)
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
-  if (process.env.STUB_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: Resource not accessible by integration\n'); process.exit(1); }
-  st.posts.push({ sha: m[1], method: args[args.indexOf('--method') + 1], token: !!process.env.STUB_TOKEN && process.env.GH_TOKEN === process.env.STUB_TOKEN, ...f });
+  if (process.env.STUB_EXPECTS && process.env.GH_TOKEN !== process.env.STUB_EXPECTS) { process.stderr.write('HTTP 403: Resource not accessible by integration\n'); process.exit(1); }
+  st.posts.push({ sha: m[1], method: args[args.indexOf('--method') + 1], token: !!process.env.STUB_EXPECTS && process.env.GH_TOKEN === process.env.STUB_EXPECTS, ...f });
   st.statuses[m[1]] = [{ id: 1000 + st.posts.length, hidden: st.lag ?? 0, context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'council-app[bot]', id: Number(process.env.STUB_CREATOR_ID || 5001) } }, ...(st.statuses[m[1]] ?? [])];
   fs.writeFileSync(file, JSON.stringify(st)); out({ id: 1 });
 }
@@ -184,7 +184,7 @@ if ((m = /^apps\/([^/]+)$/.exec(endpoint))) {
   out({ id: a.id, slug });
 }
 if ((m = /^users\/([^/]+)$/.exec(endpoint))) {
-  if (process.env.STUB_TOKEN && process.env.STUB_USERS_NEED_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: not the app token\n'); process.exit(1); }
+  if (process.env.STUB_EXPECTS && process.env.STUB_USERS_NEED_APP && process.env.GH_TOKEN !== process.env.STUB_EXPECTS) { process.stderr.write('HTTP 403: not the app token\n'); process.exit(1); }
   const login = decodeURIComponent(m[1]);
   const u = st.users?.[login] ?? (login === 'council-app[bot]' ? { id: 5001, type: 'Bot' } : null);
   if (!u) { process.stderr.write('HTTP 404\n'); process.exit(1); }

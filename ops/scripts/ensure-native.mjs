@@ -11,14 +11,13 @@
 // Exit 0 when the module loads (already, or after installing), 1 otherwise.
 
 import { createRequire } from "node:module";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { detachSharedFiles } from "./lib/native-binary.mjs";
 import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 import { NATIVE_SUMS } from "./lib/native-sums.mjs";
@@ -27,7 +26,7 @@ import { readTar } from "./lib/release-artifact.mjs";
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), "..", "..");
 const fromRunState = createRequire(path.join(root, "packages", "run-state", "package.json"));
-const childEnv = withoutMcpBridgeCredentials(process.env);
+const childEnv = { ...process.env };
 const BINARY = "better_sqlite3.node";
 
 function loads() {

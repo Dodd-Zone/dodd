@@ -14,7 +14,7 @@
 //
 // Nothing here sends anything or prints a token. Selftest: node packages/core-lib/src/outward-action.selftest.mjs
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child-process.mjs";
 import { ghEnvFor } from "./gh-accounts.mjs";
 import { checkOutwardTarget } from "./inbound-contract.mjs";
 import { withoutMcpBridgeCredentials } from "./mcp-bridge-env.mjs";

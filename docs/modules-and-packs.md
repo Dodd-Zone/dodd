@@ -114,7 +114,7 @@ config:                            # set in dodd.config.yaml, modules.inbound.co
   jiraSite: { required: true, description: "Jira cloud host" }
   calendarDays: { description: "Days ahead", default: 7 }
 requires:
-  secrets: [JIRA_EMAIL]            # information only: the .env keys its scripts read
+  secrets: [JIRA_EMAIL]            # secrets its scripts read, from .env or the environment; its jobs and services get no other module's
   capabilities: [slack.read_channel]   # every capability a job here may use
   core: ">=0.60.0"
 contributes:

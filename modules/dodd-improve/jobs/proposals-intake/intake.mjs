@@ -9,7 +9,7 @@
 // ops/scripts/proposals.mjs intake --backfill.
 
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "../../../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { findWorkspace, openProposalIssues, readProposals, repoFromRemote, runProposalsIntake } from "../../../../packages/lessons/src/index.mjs";
 import { runGh } from "../../../../ops/scripts/lib/gh.mjs";

@@ -21,11 +21,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile, restartEnv, spawn } from "@dodd/core-lib/child-process";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { PORT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { runningJob } from "@/lib/data/running-job";
 import { recordNotStarted } from "@/lib/data/update-history";
@@ -49,7 +48,7 @@ const TOOK_TOO_LONG = "Looking at what an update would do took more than 60 seco
 const NOT_THAT_PLAN = "The answer is not a plan for this pack alone, so nothing was started. The installed core can't update one pack: use Update now.";
 
 async function preflight(only?: string) {
-  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) })
+  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: restartEnv(WORKSPACE_ROOT, ROOT) }) // it fetches the core and the packs, as the update does
     // What a killed call says is only its command line.
     .catch((e: Error & { killed?: boolean }) => { throw e.killed ? new Error(TOOK_TOO_LONG) : e; });
   return JSON.parse(stdout) as { plan: { upToDate?: boolean; only?: string; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
@@ -115,7 +114,8 @@ export async function POST(req: Request) {
   const args = [copy, "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), "--attempt-id", attempt,
     ...(planId ? ["--expected-plan", planId] : []), ...(restartOnly ? ["--restart-only"] : []), ...(stopMcp ? ["--stop-mcp"] : []), ...(only ? ["--only", only] : []),
   ];
-  const env = withoutMcpBridgeCredentials(process.env);
+  // The updater starts Dodd again, so it gets what the installed modules need, as this dashboard did.
+  const env = restartEnv(WORKSPACE_ROOT, ROOT);
   try {
     if (process.platform === "win32") {
       // WMI starts it as a child of WmiPrvSE, not of this dashboard, so stopping the dashboard's tree leaves it running.

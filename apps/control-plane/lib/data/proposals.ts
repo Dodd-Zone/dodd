@@ -6,8 +6,7 @@ import "server-only";
 // GitHub runner and the leak scan of the issue text. docs/shipping.md, "Ideas from
 // sessions".
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import { execFileSync, spawnSync } from "@dodd/core-lib/child-process";
 import path from "node:path";
 import { readProposals, repoFromRemote, type GhResult, type ProposalItem } from "@dodd/lessons";
 import { loadWorkspaceConfig } from "@dodd/jobs";
@@ -38,7 +37,7 @@ export function proposalsRepo(): string | null {
   if (typeof set === "string" && /^[\w.-]+\/[\w.-]+$/.test(set)) return set;
   if (remoteRepo === undefined) {
     try {
-      remoteRepo = repoFromRemote(execFileSync("git", ["remote", "get-url", "origin"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env: withoutMcpBridgeCredentials(process.env) }));
+      remoteRepo = repoFromRemote(execFileSync("git", ["remote", "get-url", "origin"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }));
     } catch {
       remoteRepo = null;
     }
@@ -70,7 +69,7 @@ export function runGh(args: string[]): GhResult {
 
 /** The leak scan's --text rules over the issue text (ops/scripts/leak-scan.mjs), so there is one rule set. */
 export function scanText(text: string): { findings: number; lines: string[] } {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "ops", "scripts", "leak-scan.mjs"), "--text", "-"], { input: text, encoding: "utf8", windowsHide: true, env: withoutMcpBridgeCredentials(process.env) });
+  const r = spawnSync(process.execPath, [path.join(ROOT, "ops", "scripts", "leak-scan.mjs"), "--text", "-"], { input: text, encoding: "utf8", windowsHide: true });
   if (r.status !== 0 && r.status !== 1) throw new Error(`the leak scan did not run: ${(r.stderr || r.stdout || "").trim().split("\n")[0]}`);
   const lines = (r.stdout || "").split("\n").filter((l) => /^\s+line \d+/.test(l)).map((l) => l.trim());
   return { findings: r.status === 1 ? Math.max(lines.length, 1) : 0, lines };

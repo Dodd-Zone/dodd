@@ -30,7 +30,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { configFileOf } from './lib/legacy-names.mjs';
 import { yamlLib } from './lib/migrations.mjs';

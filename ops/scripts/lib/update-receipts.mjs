@@ -2,7 +2,7 @@
 // particular, a nested upgrade must never hide a later dashboard restart failure.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { samePath } from './versions.mjs';
 
 // Plain JS twin of core-lib's durable write, so upgrade has no build dependency.

@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
@@ -48,7 +49,7 @@ export async function startMcpBridge(opts: {
     if (stopping) return;
     const started = Date.now();
     const proc = spawn(process.execPath, [plan.script], {
-      cwd: opts.workspace, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
+      program: "mcp-bridge", needs: ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS"], cwd: opts.workspace, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
       env: { ...env, DODD_MCP_BRIDGE_PARENT_PID: String(process.pid), DODD_HOME: opts.workspace },
     });
     child = proc;

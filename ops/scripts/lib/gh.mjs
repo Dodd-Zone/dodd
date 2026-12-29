@@ -2,7 +2,7 @@
 // run instead of gh (self-tests use a fake one, so they never reach GitHub).
 // DODD_GH_ACCOUNTS picks the account per target owner (packages/core-lib/src/gh-accounts.mjs).
 // gh starts from the core's folder, not the caller's: name files by their full path.
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../../packages/core-lib/src/gh-accounts.mjs';

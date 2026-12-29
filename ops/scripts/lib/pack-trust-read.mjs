@@ -11,7 +11,7 @@
 //
 // Selftest: node ops/scripts/pack-trust.selftest.mjs
 
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ghEnvFor } from '../../../packages/core-lib/src/gh-accounts.mjs';

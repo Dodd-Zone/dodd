@@ -70,6 +70,7 @@ export const SUITES = [
   'dashboard-extension-stop.selftest.mjs',
   '../../packages/core-lib/src/pack-commands.selftest.mjs',
   { name: '@dodd/jobs pack fire selftest', cwd: '../../services/jobs', args: ['--import', 'tsx', 'src/pack-fire.selftest.ts'] },
+  { name: '@dodd/jobs settings selftest', cwd: '../../services/jobs', args: ['--import', 'tsx', 'src/job-settings.selftest.ts'] },
   'state-backup-safety.selftest.mjs',
   'hostile-harness.selftest.mjs',
   'entry-smoke.selftest.mjs',

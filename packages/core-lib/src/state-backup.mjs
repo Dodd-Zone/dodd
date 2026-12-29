@@ -20,7 +20,7 @@
 // Plain ESM with hand-written types (state-backup.d.mts) so ops scripts and
 // Doctor can import it under bare node.
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child-process.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync,

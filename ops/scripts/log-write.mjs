@@ -1,7 +1,7 @@
 // `dodd log write`: save a session log without the MCP server, by the rules of its tool session_log_write.
 // The maintenance dispatcher runs under bare Node; the MCP package's loader runs the shared code, as in task-get.
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp, usageProblem } from './lib/command-options.mjs';
 

@@ -16,8 +16,8 @@ import "server-only";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import { isMachinePath, readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
@@ -73,7 +73,7 @@ function sessionHome(agent: SessionAgentId, workspaceScoped: boolean): string {
 }
 
 function providerEnvironment(agent: SessionAgentId, home: string, workspaceScoped: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...withoutMcpBridgeCredentials(process.env) };
+  const env: NodeJS.ProcessEnv = { ...process.env };
   if (workspaceScoped) {
     for (const key of [...Object.values(HOME_VARIABLE), "ANTIGRAVITY_HOME"]) delete env[key];
   }
@@ -371,7 +371,7 @@ function runReader(script: string, args: string[], timeoutMs: number, env: NodeJ
     let child: ChildProcessWithoutNullStreams;
     try {
       if (!fs.existsSync(script)) throw new Error(`session reader not found at ${script}`);
-      child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
+      child = spawn(process.execPath, [script, ...args], { program: "session-reader", windowsHide: true, env });
     } catch (err) {
       gone?.();
       return reject(err);
