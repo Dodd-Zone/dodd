@@ -40,10 +40,11 @@ for (const [file, want] of Object.entries({
   'apps/control-plane/app/page.tsx': 'packages scripts dashboard',
   'migrations/0001-x.mjs': 'scripts dashboard',
   'ops/scripts/x.mjs': everyGroup, 'packages/tasks/src/x.ts': everyGroup, 'plugins/dodd/hooks/x.mjs': everyGroup, 'services/jobs/src/x.ts': everyGroup,
+  '.env.example': 'scripts', 'CLAUDE.core.md': 'scripts', 'Codex.core.md': 'scripts', 'CLAUDE.md': everyGroup, 'AGENTS.md': everyGroup, 'packages/x/CLAUDE.core.md': everyGroup,
   'docs-extra/x.md': everyGroup, 'packages.json': everyGroup, 'apps/other/README.md': everyGroup, // no rule names them
 })) check(`${file} selects: ${want || 'nothing'}`, selectGroups([file]).groups.join(' ') === want, selectGroups([file]));
 // Every tracked file selects what its place selects: a narrower rule put before the rule of its place would leave tests out unseen.
-const placeOf = (f) => (/^(docs|changelog)\/|^(CHANGELOG|README)\.md$/.test(f) ? '' : f.startsWith('migrations/') ? 'scripts dashboard' : f.startsWith('apps/control-plane/') ? 'packages scripts dashboard' : everyGroup);
+const placeOf = (f) => (/^(docs|changelog)\/|^(CHANGELOG|README)\.md$/.test(f) ? '' : /^(\.env\.example|(CLAUDE|Codex)\.core\.md)$/.test(f) ? 'scripts' : f.startsWith('migrations/') ? 'scripts dashboard' : f.startsWith('apps/control-plane/') ? 'packages scripts dashboard' : everyGroup);
 // The files of the dashboard that decide which tests run select every group: a mistake in them would leave tests out unseen.
 const DECIDES = ['apps/control-plane/scripts/run-by-name.mjs', 'apps/control-plane/e2e/part.mjs', 'apps/control-plane/e2e/lib/chosen.mjs', 'apps/control-plane/e2e/lib/shard.mjs', 'apps/control-plane/e2e/lib/pieces.mjs'];
 check('the dashboard files that decide which tests run select every group, and are there', DECIDES.every((f) => tracked.includes(f) && selectGroups([f]).groups.join(' ') === everyGroup));

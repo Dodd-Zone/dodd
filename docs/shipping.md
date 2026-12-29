@@ -330,7 +330,7 @@ git -C <dev clone> worktree add --no-track -b feat/<slug> <worktrees>/<repo>/<sl
 ```
 
 - A repository without `stage` uses `origin/main`.
-- Run `pnpm install` in each worktree. The first push is `git push -u origin feat/<slug>`.
+- Run `pnpm install` and `node ops/scripts/ensure-native.mjs` (core only) in each worktree. The first push is `git push -u origin feat/<slug>`.
 - Keep the agent's session in the workspace and let it use the worktree's full path.
 - Remove the worktree after the merge with `dodd wt cleanup --yes` ([worktrees.md](worktrees.md)). It takes every finished worktree that
   `dodd wt create` made and that is old enough, and keeps unsaved work. One made with plain `git worktree add` it only lists: remove that

@@ -44,8 +44,8 @@ function hasOwnStep(graph, file) {
   }
   return false;
 }
-/** Text for people. A test that lists or names such a file still runs; one that nobody names touches no test. */
-const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$/;
+/** Text for people, with all that lies in docs/ (the sources of its pictures). A test that lists or names such a file still runs; one that nobody names touches no test. */
+const PROSE = /\.(?:md|png|jpg|jpeg|gif|webp|svg)$|^docs\/|^\.env\.example$/;
 
 export const isEverything = (file) => EVERYTHING.some((re) => re.test(file)) && !PROSE.test(file);
 
@@ -74,6 +74,8 @@ const STEPS = [
   { name: 'relocated-build-smoke', entry: `${OPS}/relocated-build-smoke.mjs`, also: [`${APP}/next.config.mjs`, `${APP}/runtime-import-meta.mjs`] },
 ];
 const ALSO = {
+  // It builds AGENTS.md from the real texts of this checkout, whose names only the scripts behind it know.
+  'agy-sync.selftest.mjs': () => ['CLAUDE.core.md', 'Codex.core.md'],
   // It serves the built dashboard and asks its pack pages.
   'scripts/pack-routes.selftest.mjs': (files) => files.filter((f) => f.startsWith(`${APP}/app/packs/`) || f.startsWith(`${APP}/app/api/packs/`)),
 };

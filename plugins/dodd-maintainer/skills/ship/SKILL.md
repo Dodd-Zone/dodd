@@ -72,7 +72,7 @@ git -C <dev clone> worktree add --no-track -b feat/<slug> <wtRoot>/<repo>/<slug>
 - The dev clone itself stays clean on `main`: it is the base clone every worktree is made from. Releases are prepared in a `stage` worktree ("Releasing").
 - Never edit the prod checkouts (`<org>/dodd-core`, `<org>/packages/<pack>`): the dashboard runs from them and they take only releases.
 - Never make a core or pack change in a Desktop worktree of the workspace. The session stays in the workspace with the Desktop Worktree toggle off, and works in the `.wt` worktree through absolute paths (`git -C <worktree>`, file tools on `<worktree>/...`).
-- Worktrees do not share `node_modules`: run `pnpm install` in the worktree before its checks.
+- Worktrees do not share `node_modules`: run `pnpm install`, and in the core `node ops/scripts/ensure-native.mjs`, in the worktree before its checks.
 - `--no-track` keeps the branch from tracking `origin/stage`; the first push is `git push -u origin feat/<slug>`.
 - Remove the worktree only after its PR is merged, with `dodd wt cleanup --yes` (`docs/worktrees.md`). It takes every finished worktree that
   `dodd wt create` made and that is old enough, and keeps unsaved work. One made with plain `git worktree add` it only lists: remove that
