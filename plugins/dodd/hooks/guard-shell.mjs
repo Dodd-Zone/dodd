@@ -1300,7 +1300,12 @@ function findMeans(tests, from) {
 export function findHands(words, run = ["rm"]) {
   const takes = ["-exec", ...run, "{}", "+"];
   const tests = words.map((w) => (/^-print0?$/.test(w) ? takes : [w])).flat();
-  if (tests.length === words.length) tests.push(...takes);
+  if (tests.length === words.length) {
+    // Without an action `find` lists what any of its alternatives finds, not only the last one.
+    const first = tests.findIndex((w, at) => at > 0 && /^(?:-(?![HLP]$)|\\?[(!])/.test(w));
+    if (first > 0 && tests.some((w) => /^(?:-o|-or|,)$/.test(w)) && !tests.some((w) => /^-(?:exec|execdir|ok|okdir|delete|f?ls|f?printf|fprint0?|quit)$/.test(w))) tests.splice(first, tests.length, "(", ...tests.slice(first), ")");
+    tests.push(...takes);
+  }
   const found = writtenWords(tests);
   return found.map((w) => [w.word, /[*?[]/.test(w.word) ? "write" : w.how]);
 }

@@ -265,11 +265,15 @@ try {
     "find -type f | xargs rm",
     "find . -type f ! -name .dodd | grep -v node_modules | xargs rm",
     "find . ! -name .dodd | head -50 | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 -type d -o -name '*.log' ! -name .dodd | xargs rm -rf",
+    "find . -mindepth 1 -maxdepth 1 ! -name content -o -name '*.log' | xargs rm -rf",
   ]);
   rows("... and one that leaves it out", "pass", [
     "find . -mindepth 1 -maxdepth 1 ! -name content ! -name .dodd -print0 | xargs -0 rm -rf",
     "find . -mindepth 1 -maxdepth 1 -name '*.log' -print0 | xargs -0 rm -rf",
     "find . -mindepth 1 -maxdepth 1 ! -name .dodd | grep -v content | xargs rm -rf",
+    "find . -name '*.log' -o -name '*.tmp' | xargs rm -f",
+    "find . -type d -name node_modules -o -name dist | xargs rm -rf",
     "find dist -mindepth 1 -maxdepth 1 ! -name keep -print0 | xargs -0 rm -rf",
     "find . -mindepth 1 -maxdepth 1 -type d ! -name content -print0 | xargs -0 rmdir",
     "find . -mindepth 1 -maxdepth 1 ! -name content -print0 | xargs -0 ls",
