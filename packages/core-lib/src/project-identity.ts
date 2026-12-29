@@ -7,6 +7,7 @@ import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
 import { z } from "zod";
 import { folderMemory } from "./file-memory.mjs";
 import { writeFileAtomic } from "./fs-atomic.mjs";
+import { ELSEWHERE, installHolderGone, thisHolder } from "./lock-owner.mjs";
 import { releaseLock, takeLock } from "./locks.mjs";
 import { patchYamlText, type YamlPatch } from "./yaml-patch.ts";
 
@@ -303,14 +304,13 @@ export function withProjectRegistryLock<T>(workspaceRoot: string, operation: () 
   const root = fs.realpathSync(workspaceRoot);
   const lock = path.join(root, ".dodd", "locks", "project-identity.lock");
   inspect(root, ".dodd/locks/project-identity.lock");
-  const acquired = takeLock(lock, { pid: process.pid }, {
-    isStale: (holder) => {
-      if (!("pid" in holder) || typeof holder.pid !== "number" || !Number.isSafeInteger(holder.pid) || holder.pid <= 0) return false;
-      try { process.kill(holder.pid, 0); return false; }
-      catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
-    },
+  const acquired = takeLock(lock, thisHolder(), {
+    isStale: (holder) => "pid" in holder && Number.isSafeInteger(holder.pid) && (holder.pid as number) > 0 && installHolderGone(holder),
   });
-  if (!acquired.ok) throw new ProjectRegistryError("busy", "Another writer holds the project registry lock.");
+  if (acquired.ok === false) {
+    const pid = (acquired.holder as { pid?: unknown } | null)?.pid;
+    throw new ProjectRegistryError("busy", `Another writer holds the lock of the project files (${Number.isSafeInteger(pid) ? `process ${pid}` : "its process can't be told"}). Try again. If it stays and ${Number.isSafeInteger(pid) ? "that process isn't Dodd, and no Dodd runs" : "no Dodd runs here,"} ${ELSEWHERE}, it is safe to delete .dodd/locks/project-identity.lock.`);
+  }
   try { return operation(); } finally { releaseLock(lock); }
 }
 

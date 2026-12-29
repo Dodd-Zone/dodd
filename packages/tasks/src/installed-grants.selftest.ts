@@ -8,10 +8,12 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { place } from "@dodd/core-lib/lock-owner";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { createStateBackup, restoreState, verifyStateBackup } from "@dodd/core-lib/state-backup";
 import { bindInstalledTaskGet, installedTaskSubject, type InstalledTaskGrant } from "./installed-actions.ts";
 import { InstalledGrantStoreError, openInstalledTaskGrantStore } from "./installed-grants.ts";
+import { grantsBusy } from "./private-store.ts";
 import { openTaskStore } from "./store.ts";
 
 const script = fileURLToPath(import.meta.url);
@@ -160,6 +162,23 @@ async function main() {
     const reissued = write(grant, store.snapshot().revision);
     assert.notEqual(reissued.revision, first.revision, "returning to the same grants cannot reuse a revision");
     assert.equal(handle.invoke(request).value.id, task.id);
+    // The lock of a writer that was killed: gone for certain only by a number of this very system.
+    const grantLock = join(stateDir, "locks", "pack-grants.lock");
+    const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+    const again = () => write(grant, store.snapshot().revision);
+    for (const [who, holder] of [
+      ["a living process", { pid: process.pid, at: place() }],
+      ["another system's", { pid: ended, at: "linux elsewhere pid:[1]" }],
+      ["an older Dodd's", { pid: ended }],
+    ] as const) {
+      writeFileSync(grantLock, JSON.stringify(holder));
+      assert.throws(again, code("busy"), who);
+      assert.deepEqual(JSON.parse(readFileSync(grantLock, "utf8")), holder, `${who} lock stays`);
+    }
+    writeFileSync(grantLock, JSON.stringify({ pid: ended, at: place() }));
+    again();
+    assert.equal(existsSync(grantLock), false, "a dead writer's lock is taken over and given back");
+    assert.match(grantsBusy("pack-grants.json"), /on another computer or in another container that shares the folder, it is safe to delete \.dodd\/locks\/pack-grants\.lock/);
     console.log("Private grant CAS admits one of two processes and rejects the stale revision.");
 
     writeFileSync(entry, "export default 2;\n");

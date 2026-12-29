@@ -59,7 +59,8 @@ export function productionMcpPlan({ env, coreRoot, workspace, port, exists = fs.
   if (!runsMcpServer(port, env)) return { run: false, quiet: true, reason: `port ${port} is not the prod dashboard (${DASHBOARD_PORT}) or an install moved with dodd start --port; the shared MCP server stays with it` };
   // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
   const mcpPort = mcpPortFor(env, port);
-  if (mcpPort === null || !isManagedMcpPort(mcpPort) || mcpPort === port) return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
+  if (mcpPort === port) return { run: false, reason: `the MCP server and the dashboard want the same port ${port}: unset DODD_MCP_PORT or set it to a free port` };
+  if (mcpPort === null || !isManagedMcpPort(mcpPort)) return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
   if (!exists(path.join(workspace, "content"))) return { run: false, reason: "workspace has no content/ folder" };
   if (!exists(path.join(coreRoot, "services", "mcp", "bin", "dodd-mcp.mjs"))) return { run: false, reason: "the MCP server script is missing" };
   return { run: true, port: mcpPort };
@@ -207,6 +208,6 @@ export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port,
     if (stopWhy) return await stoppedResult();
     detach();
     await supervisor?.stop().catch(() => {});
-    return { mode: "fallback", reason: e?.code === "supervisor-already-running" ? "another supervisor runs this workspace" : `supervisor failed: ${e?.message ?? e}` };
+    return { mode: "fallback", reason: e?.code === "supervisor-already-running" ? e.message : `supervisor failed: ${e?.message ?? e}` };
   }
 }

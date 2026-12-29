@@ -10,8 +10,13 @@ import {
 import { basename, dirname, join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { stateDirOf } from "@dodd/core-lib/legacy-names";
+import { dead, ELSEWHERE, place } from "@dodd/core-lib/lock-owner";
 import { releaseLock, takeLock } from "@dodd/core-lib/locks";
 import { installedTaskWorkspace } from "./installed-actions.ts";
+
+/** What a person reads when the lock of `file` is held. */
+export const grantsBusy = (file: string) =>
+  `another change of ${file} is being saved, or one was interrupted. Try again. If it stays and no Dodd runs here, ${ELSEWHERE}, it is safe to delete .dodd/locks/${file.replace(/\.json$/, "")}.lock`;
 
 export class PrivateStoreError extends Error {
   constructor(readonly code: "invalid" | "conflict" | "busy") {
@@ -134,7 +139,8 @@ export function openPrivateJsonStore(workspaceRoot: string, file: string, limit:
       const lock = join(lockDir, lockName);
       const existingLock = inspect(lock);
       if (existingLock && !existingLock.isFile()) throw new PrivateStoreError("invalid");
-      if (!takeLock(lock, { pid: process.pid }).ok) throw new PrivateStoreError("busy");
+      // Grants: only a holder of this very system that no longer runs is taken over, as for knowledge updates.
+      if (!takeLock(lock, { pid: process.pid, at: place() }, { isStale: dead }).ok) throw new PrivateStoreError("busy");
       try {
         const bytes = readBytes(join(stateDir, file), limit);
         try { validate(bytes, key); } catch { throw new PrivateStoreError("invalid"); }

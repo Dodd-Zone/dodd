@@ -14,6 +14,7 @@ import {
 import { linkTarget, readState, writeState } from './lib/versions.mjs';
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { classifyPackFolder, gatePacks, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+import { place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const win = process.platform === 'win32';
@@ -187,6 +188,13 @@ try {
 
   // ---------------------------------------------------------------- T6: two updaters at once
   {
+    const f = fixture(), lock = updateLockFile(f);
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, birth: 'born-1', startedAt: '2026-01-02T03:04:05.000Z', workspace: 'elsewhere', journal: 'x' }));
+    const held = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: snapOf({ [process.pid]: 'born-1' }) });
+    check('T6 a held update lock: the message names its process, workspace and file, and the lock stays',
+      !held.ok && held.code === 'txn-pending' && held.message.includes(`pid ${process.pid}, workspace elsewhere, since 2026-01-02`) && held.message.includes(`no Dodd runs on another computer or in another container that shares the folder, it is safe to delete ${lock}`) && fs.existsSync(lock), held.message);
+  }
+  {
     const f = fixture();
     const live = snapOf({ [process.pid]: 'born-1' });
     const a = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live });
@@ -259,6 +267,12 @@ try {
     check('T7 same pid and birth: live', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: snapOf({ [P]: 'b1' }) }));
     const broken = () => { throw new Error('no process listing'); };
     check('T7 no OS identity and the pid exists: live (not stolen)', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: broken }));
+    // Another container on the folder can have a living holder with this number; process 1 is Dodd in a container without an init.
+    const here = place(), away = here.replace(os.hostname(), 'another-host'), again = here.replace(/\d+\]$/, '1]');
+    const at = (where, pid = P) => lockHolderGone({ pid, birth: 'b1', at: where }, { snapshot: snapOf({ [pid]: 'b2' }) });
+    check('T7 a number in use here says nothing about a holder on another computer or in another container', !at(away) && at(here) && at(again));
+    check('T7 a free number of a holder elsewhere: stale, as before', at(away, DEAD_A));
+    if (process.platform !== 'win32') check('T7 process 1: live, and stale only with another start', !lockHolderGone({ pid: 1, birth: 'b1' }, { snapshot: snapOf({ 1: 'b1' }) }) && at(here, 1));
     check('T7 a lock record with no valid pid: stale', lockHolderGone({ pid: 'x' }, { snapshot: broken }));
     check('T7 no OS identity and the pid is free: stale', lockHolderGone({ pid: DEAD_A, birth: 'b1' }, { snapshot: broken }));
     check('T7 the PID disappeared after a snapshot captured the lock holder',

@@ -10,7 +10,8 @@ import { z } from "zod";
 import { createProjectContextService, ProjectContextError } from "./index.ts";
 import { destinationOf, providerFor, readFeed, sendTrigger } from "./project-feeds.ts";
 import { dropUnfinished, ignoredByGit, projectFolder, ProjectFileError, readProjectFile, writeProjectFile } from "./project-files.ts";
-import { dead, giveBack, holds, place } from "./update-lock.ts";
+import { dead, place } from "@dodd/core-lib/lock-owner";
+import { giveBack, holds } from "./update-lock.ts";
 
 /**
  * What a host passes for a granted view. `view` is the effective capability set the host

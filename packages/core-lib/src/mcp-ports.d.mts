@@ -2,6 +2,7 @@ export const DEFAULT_MCP_PORT: number;
 export function parseMcpPort(raw: string | undefined): number;
 export function isManagedMcpPort(port: number): boolean;
 export function resolveMcpBridgePort(env: NodeJS.ProcessEnv): number | undefined;
+export function mcpBridgePortSentence(env: NodeJS.ProcessEnv): string;
 export function derivedMcpPort(dashboardPort: number): number | null;
 export function runsMcpServer(dashboardPort: number, env: NodeJS.ProcessEnv): boolean;
 export function mcpPortFor(env: NodeJS.ProcessEnv, dashboardPort?: number): number | null;
@@ -10,4 +11,4 @@ export function plannedMcpPort(env: NodeJS.ProcessEnv, dashboardPort: number): n
 export type McpPortProblem = "invalid-port" | "dashboard-port" | "reserved-port";
 export const MCP_PORT_PROBLEMS: readonly McpPortProblem[];
 export function mcpPortProblem(env: NodeJS.ProcessEnv, dashboardPort: number): McpPortProblem | null;
-export function mcpPortSentence(code: McpPortProblem | "port-in-use" | "other-workspace", port?: number | null): string;
+export function mcpPortSentence(code: McpPortProblem | "port-in-use" | "other-workspace" | "other-dashboard", port?: number | null): string;

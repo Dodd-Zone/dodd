@@ -14,7 +14,9 @@ const run = async (
   $: Parameters<Parameters<typeof test>[1]>[0],
   on: Parameters<Parameters<typeof test>[1]>[1],
   answer: () => unknown,
+  port?: string,
 ) => {
+  on('env.get', (_, e) => ({ value: e.name === 'DODD_DASHBOARD_PORT' ? port : undefined }))
   on('session.id', () => ({ value: 'me' }))
   on('http.fetch', answer as never)
   on('clock.every', () => ({ value: undefined }))
@@ -72,6 +74,50 @@ test('the session lookup asks for this session only, junk sessions included', as
   expect(await ui.find({ type: 'Text', text: /unknown/ })).toBeTruthy()
   expect(asked).toContain('all=1')
   expect(asked).toContain('id=me')
+  await ui.unmount()
+})
+
+test('the band asks the configured port', async ($, on) => {
+  const asked: string[] = []
+  const answer = ((_: unknown, e: { url?: string }) => {
+    asked.push(new URL(String(e.url)).host)
+
+    return sessions([])()
+  }) as never
+
+  await run($, on, answer, '40100')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect(await ui.find({ type: 'Text', text: /unknown/ })).toBeTruthy()
+  expect([...new Set(asked)]).toEqual(['localhost:40100'])
+  await ui.unmount()
+})
+
+test('without a configured port the band asks 38472', async ($, on) => {
+  const asked: string[] = []
+  await run($, on, ((_: unknown, e: { url?: string }) => {
+    asked.push(new URL(String(e.url)).host)
+
+    return sessions([])()
+  }) as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect(await ui.find({ type: 'Text', text: /unknown/ })).toBeTruthy()
+  expect([...new Set(asked)]).toEqual(['localhost:38472'])
+  await ui.unmount()
+})
+
+test('with a value that is no port the band asks nobody', async ($, on) => {
+  const asked: string[] = []
+  await run($, on, ((_: unknown, e: { url?: string }) => {
+    asked.push(String(e.url))
+
+    return sessions([])()
+  }) as never, '40100/x')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect(await ui.find({ type: 'Text', text: /unknown/ })).toBeTruthy()
+  expect(asked).toEqual([])
   await ui.unmount()
 })
 

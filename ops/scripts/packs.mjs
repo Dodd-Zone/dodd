@@ -44,6 +44,7 @@ import { stateDirOf } from './lib/legacy-names.mjs';
 import { writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { lockHolderGone, pendingNotice, pendingTransaction } from './lib/update-transaction.mjs';
 import { conflictingDashboardPort, processSnapshot } from './lib/dashboard-ownership.mjs';
+import { ELSEWHERE, place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, discardPlan, planAdd, planInstall } from './lib/pack-install.mjs';
@@ -138,8 +139,8 @@ function underWriteLock(ws, snapshot, work) {
   const lockFile = writeLockFile(ws);
   let birth = null;
   try { birth = snapshot().get(process.pid)?.birth ?? null; } catch { /* stale only once the pid is free */ }
-  const taken = takeLock(lockFile, { pid: process.pid, birth, startedAt: new Date().toISOString() }, { isStale: (h) => lockHolderGone(h, { snapshot }) });
-  if (!taken.ok) return refuse('write-running', `another lock write is running (pid ${taken.holder?.pid ?? 'unknown'}); run the preview again when it has finished`);
+  const taken = takeLock(lockFile, { pid: process.pid, birth, at: place(), startedAt: new Date().toISOString() }, { isStale: (h) => lockHolderGone(h, { snapshot }) });
+  if (!taken.ok) return refuse('write-running', `another lock write is running (pid ${taken.holder?.pid ?? 'unknown'}); run the preview again when it has finished. If that process isn't Dodd, and no Dodd runs ${ELSEWHERE}, it is safe to delete ${lockFile}`);
   try {
     return work();
   } finally {

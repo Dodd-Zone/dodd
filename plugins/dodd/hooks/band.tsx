@@ -7,14 +7,14 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Tracked } from '../types'
 
 // The dashboard's API port, always local: the band works with or without a custom domain.
-// package.json fixes the dashboard at this port (the staging copy on 38473 is not looked at).
+// DODD_DASHBOARD_PORT moves it, as for `dodd start`; a `--port` given to one start isn't saved, so the band can't know it.
 // all=1 asks for the full list: the default one hides sessions whose first prompt is
 // short (under 30 characters) or missing, which would read as "unknown" here.
 // id= asks for this session's row only; a dashboard older than that filter ignores it and
 // sends the whole list, which the find below still handles.
-const DASHBOARD = 'http://localhost:38472'
-const sessionsUrl = (id: string) =>
-  `${DASHBOARD}/api/sessions?since=1d&limit=300&all=1&id=${encodeURIComponent(id)}`
+const DEFAULT_PORT = '38472'
+const sessionsUrl = (port: string, id: string) =>
+  `http://localhost:${port}/api/sessions?since=1d&limit=300&all=1&id=${encodeURIComponent(id)}`
 // The state changes only when a summary is written, and Summary rechecks on its own:
 // every open session polls, so once in five minutes is enough.
 const CHECK_EVERY_MS = 5 * 60_000
@@ -29,7 +29,7 @@ const STATE = { yes: '#3ddc84', no: '#ffb224', unknown: '#6b7385' } as const
 
 // The two skill buttons run the skill as a command (`$.command.run`), as if its slash
 // command were typed: the skill already says where its files go and what it does (the
-// summary skill also commits and pushes its three files to main), so a paragraph
+// summary skill also commits its file), so a paragraph
 // repeating that only adds noise to the chat. A prompt starting with "/" is not an
 // option: the host refuses `$.prompt.submit` for it. If the command cannot be run, the
 // fallback is a plain sentence asking for the skill.
@@ -73,7 +73,10 @@ const refresh = async ($: EngineInterface) => {
 
   try {
     const id = await $.session.id()
-    const res = await $.http.fetch(sessionsUrl(id))
+    const port = (await $.env.get('DODD_DASHBOARD_PORT')) ?? DEFAULT_PORT
+    // `dodd start` refuses such a value too: no dashboard to ask, so the state stays unknown
+    if (!/^\d+$/.test(port)) throw new Error('invalid port')
+    const res = await $.http.fetch(sessionsUrl(port, id))
 
     if (res.ok) {
       const row = (JSON.parse(res.text) as SessionRow[]).find(r => r.sessionId === id)

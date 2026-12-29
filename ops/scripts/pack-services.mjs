@@ -52,6 +52,16 @@ function validPid(pid) {
   return Number.isInteger(pid) && pid > 0;
 }
 
+/** Linux: ended, but its parent hasn't asked for it; in a container whose first program never does, it stays so. */
+function isZombie(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+  } catch {
+    return false;
+  }
+}
+
 export function isPidAlive(pid) {
   if (!validPid(pid)) return false;
   try {
@@ -60,7 +70,8 @@ export function isPidAlive(pid) {
     return e?.code === "EPERM";
   }
   if (process.platform !== "win32") {
-    const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (r.error || r.stderr?.trim()) return !isZombie(pid); // no ps, or one without -p (a small container)
     const stat = (r.stdout || "").trim();
     if (!stat || stat.startsWith("Z")) return false;
   }

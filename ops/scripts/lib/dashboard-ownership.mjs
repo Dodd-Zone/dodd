@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
+import { elsewhere } from '../../../packages/core-lib/src/lock-owner.mjs';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 
@@ -22,6 +23,8 @@ export const sameProcess = (a, b) => !!a && !!b && validPid(a.pid) && a.pid === 
 
 /** Linux: the id of this start of the computer. */
 const bootId = () => fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+
+let own; // of this process; it never changes
 
 /** OS identities, never inferred from command lines. Failure refuses a stop. `pgid`, the process group, only on macOS and Linux. */
 export function processSnapshot() {
@@ -51,7 +54,13 @@ export function processSnapshot() {
       if (Number.isFinite(born)) rows.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), birth: String(born), born });
     }
   }
+  own ??= rows.get(process.pid)?.birth;
   return rows;
+}
+
+/** The start of this process, or null. A listing that this process took before is enough: on Windows a new one takes a while. */
+export function ownBirth() {
+  try { return own ?? processSnapshot().get(process.pid)?.birth ?? null; } catch { return null; }
 }
 
 /** When the process with this row of processSnapshot was started, in ms since 1970. */
@@ -165,15 +174,17 @@ function definitelyGone({ pid, birth }) {
 /**
  * True only when the holder of a lock, or of the dashboard's claim, is proven gone: its pid is free, or it
  * belongs to a process born at another time (a reused pid) or to a thread (definitelyGone). A live pid whose
- * identity cannot be read keeps the lock: missing OS metadata is not evidence that the holder went away.
+ * identity cannot be read keeps the lock: missing OS metadata is not evidence that the holder went away. So does a
+ * live pid when the holder's `at` names another computer or container: there it can be the holder's too.
  *
  * A pid can answer although the listing doesn't know it, or has no birth for it: the system gave the
  * number to a new process since the listing. So one fresh listing is asked for: `snapshot({ fresh: true })`,
  * where a caller that keeps its listing must take a new one.
  */
 export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
-  if (!validPid(holder?.pid)) return true;
-  const reused = (row) => typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth;
+  if (!validPid(holder?.pid) && holder?.pid !== 1) return true; // 1: Dodd as the first program of a container
+  const away = elsewhere(holder);
+  const reused = (row) => !away && typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth;
   let row;
   try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder); }
   if (reused(row)) return true;

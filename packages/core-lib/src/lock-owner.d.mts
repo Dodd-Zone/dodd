@@ -1,0 +1,10 @@
+import type { LockHolder } from "./locks.mjs";
+type Holder = LockHolder | Record<string, unknown>;
+export function processBirth(pid: number): string | null;
+export function thisHolder(): { pid: number; at: string | null; started: number; birth?: string };
+export function installHolderGone(holder: Holder, options?: { birthOf?: (pid: number) => string | null }): boolean;
+export const ELSEWHERE: string;
+export function place(): string | null;
+export function elsewhere(holder: Holder | null): boolean;
+export function pidHere(holder: Holder | null): number | null;
+export function dead(holder: Holder): boolean;

@@ -3,7 +3,7 @@ import { spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
+import { mcpBridgePortSentence, resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
 
 export function mcpBridgePlan(input: {
   env: NodeJS.ProcessEnv; coreRoot: string; workspace: string; dashboardPort: number;
@@ -16,7 +16,7 @@ export function mcpBridgePlan(input: {
   const script = path.join(coreRoot, "services", "mcp", "bin", "mcp-bridge.mjs");
   if (!workspace || !exists(path.join(workspace, "content")) || !exists(script)) return { run: false, reason: "workspace or bridge launcher is missing" };
   const port = resolveMcpBridgePort(env);
-  if (port === undefined) return { run: false, reason: "invalid or reserved bridge port" };
+  if (port === undefined) return { run: false, reason: mcpBridgePortSentence(env) };
   if (!env.DODD_MCP_BRIDGE_URL?.trim() || !env.DODD_MCP_BRIDGE_TOKEN?.trim() || !env.DODD_MCP_BRIDGE_HEADERS?.trim()) return { run: false, reason: "bridge URL, token or authentication headers are missing" };
   return { run: true, script, port };
 }

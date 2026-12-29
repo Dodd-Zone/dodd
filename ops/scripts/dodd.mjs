@@ -16,7 +16,7 @@ import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
 import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
-import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
+import { alreadyRunning, askDashboard, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
 import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem, valueProblem } from './lib/command-options.mjs';
@@ -77,7 +77,9 @@ async function mcpTrouble(ws, port) {
   if (at === null || !(await listening(at))) return null;
   const found = await probeMcp(at, ws, { timeoutMs: 2000 }); // one that already serves this workspace is used
   // Asked again: a server that was just ending has left the port by now.
-  return found.live || !(await listening(at)) ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
+  if (found.live || !(await listening(at))) return null;
+  if (found.state === 'foreign') return mcpPortSentence('other-workspace', at);
+  return mcpPortSentence((await askDashboard(ws, at))?.pid ? 'other-dashboard' : 'port-in-use', at);
 }
 /** What is wrong with what was typed, or null; asked before anything else is read or started. */
 function typedWrong(name, argv) {

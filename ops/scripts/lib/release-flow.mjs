@@ -9,6 +9,7 @@ import path from 'node:path';
 import { runGh } from './gh.mjs';
 import { readManifest, validateManifest } from './release-artifact.mjs';
 import { folderKind, inspectArtifactFolder, readReceipt, samePath, versionInfo } from './versions.mjs';
+import { ELSEWHERE } from '../../../packages/core-lib/src/lock-owner.mjs';
 
 /** The release PR title, and the subject of the release commit on stage. */
 export const RELEASE_TITLE = /^Release (\d+\.\d+\.\d+)$/;
@@ -126,7 +127,7 @@ export function releaseLockVerdict(holder, version, ctx) {
   // The same session rerunning the same version resumes, even when Windows has
   // already handed the old run's pid to another process.
   if (holder.version === version && holder.session && ctx.session && holder.session === ctx.session) return { stale: true, why: `a rerun of ${version} by the same session` };
-  if (holder.pid && holder.pid !== ctx.selfPid && ctx.alive(holder.pid)) return { stale: false, why: `${desc} is running now` };
+  if (holder.pid && holder.pid !== ctx.selfPid && ctx.alive(holder.pid)) return { stale: false, why: `${desc} is running now. If process ${holder.pid} isn't a release, and none runs ${ELSEWHERE}, it is safe to delete the lock file` };
   if (holder.version === version) return { stale: true, why: `a rerun of ${version} (its last --prepare stopped in phase ${holder.phase ?? '?'})` };
   if (holder.phase !== 'pr-open') return { stale: true, why: `${desc} stopped before its PR opened` };
   if (ctx.tagExists(holder.version)) return { stale: true, why: `release ${holder.version} is finished (tag v${holder.version})` };

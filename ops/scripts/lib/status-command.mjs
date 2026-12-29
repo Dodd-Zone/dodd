@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { mcpPortSentence, plannedMcpPort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
-import { backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
+import { askDashboard, backgroundFile, backgroundRecord, claimUnread, dashboardState, endedFile, endedNote, liveBackground } from './background.mjs';
 import { processSnapshot, startedAtMs } from './dashboard-ownership.mjs';
 
 export { startedAtMs };
@@ -76,6 +76,7 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   const status = { schema: 'dodd.status/1', workspace: ws, state: running ? 'running' : ['starting', 'running'].includes(found.state) ? 'not-answering' : found.state === 'silent' ? 'unknown' : 'stopped',
     running, healthy: false, url: `http://localhost:${at}`, port: at, strategy, mode: null, components: [], note: null };
   if (found.state === 'other') status.note = `Port ${at} serves the dashboard of another workspace.`;
+  if (found.state === 'mcp') status.note = `Port ${at} serves a Dodd MCP server, not a dashboard.`;
   if (found.state === 'foreign') status.note = `Port ${at} is used by another program.`;
   if (found.state === 'silent') status.note = 'It can be a Dodd dashboard that is busy or still starting, or another program.';
   if (['stopped', 'unknown'].includes(status.state)) {
@@ -118,7 +119,10 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   // Why the MCP server is not there: the dashboard knows the DODD_MCP_PORT it was started with, this shell may not.
   const mcp = health?.mcp;
   const taken = roles.mcp?.refused?.code === 'port-in-use' || mcp?.reason === 'not-dodd-mcp' || (mcp?.reason === 'http-error' && !roles.mcp) ? 'port-in-use' : mcp?.state === 'foreign' ? 'other-workspace' : null;
-  if (strategy === 'standard' && !mcp?.live && (mcp?.portProblem || taken)) status.note = mcpPortSentence(mcp?.portProblem ?? taken, int(roles.mcp?.port));
+  if (strategy === 'standard' && !mcp?.live && (mcp?.portProblem || taken)) {
+    const other = !mcp?.portProblem && taken === 'port-in-use' && (int(roles.mcp?.port) ?? mcpPort) && await askDashboard(ws, int(roles.mcp?.port) ?? mcpPort);
+    status.note = mcpPortSentence(mcp?.portProblem ?? (other?.pid ? 'other-dashboard' : taken), int(roles.mcp?.port));
+  }
   let background = null;
   try { background = liveBackground(ws); } catch { /* unproven: not reported */ }
   const unread = claimUnread(ws);

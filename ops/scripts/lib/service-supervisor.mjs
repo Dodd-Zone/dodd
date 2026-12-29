@@ -31,8 +31,10 @@ import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-
 import { redactLocal } from "../../../packages/core-lib/src/redact-local.mjs";
 import { maskSecrets } from "../../../packages/core-lib/src/mask-secrets.mjs";
 import { replaceTokens } from "../../../packages/core-lib/src/token-shapes.mjs";
-import { takeLock } from "../../../packages/core-lib/src/locks.mjs";
+import { ELSEWHERE, pidHere, place } from "../../../packages/core-lib/src/lock-owner.mjs";
+import { readLock, takeLock, timeBeside } from "../../../packages/core-lib/src/locks.mjs";
 import { isPidAlive } from "../pack-services.mjs";
+import { lockHolderGone, ownBirth } from "./dashboard-ownership.mjs";
 
 /** Ports the real installation uses (dashboard, staging, MCP, MCP bridge). */
 export const RESERVED_PORTS = Object.freeze([38472, 38473, 38474, 38475]);
@@ -47,6 +49,15 @@ function isSupervisorLockRecord(owner) {
     typeof owner.instanceId === "string" && owner.instanceId.trim() !== "" &&
     [owner.startedAt, owner.heartbeatAt].every((at) => typeof at === "string" && new Date(at).toJSON() === at);
 }
+
+/** A supervisor that lives writes its heartbeat once a second. */
+const SILENT_MS = 5000;
+
+/** What gives a role another port. */
+const PORT_SETTING = {
+  web: ". Another port: dodd start --port <n>, or DODD_DASHBOARD_PORT",
+  mcp: ". Another port: DODD_MCP_PORT",
+};
 
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -481,7 +492,7 @@ export function createSupervisor(options) {
         await sleep(100); // our own previous child may still be releasing the port
         free = await portIsFree(r.spec.port);
       }
-      if (!free) return refuse(r, "port-in-use", `port ${r.spec.port} is held by a process this supervisor did not start; left alone`);
+      if (!free) return refuse(r, "port-in-use", `port ${r.spec.port}, which ${r.spec.name} needs, ${portUser(r)}; left alone${PORT_SETTING[r.spec.kind] ?? ""}`);
     }
     const token = crypto.randomBytes(16).toString("hex");
     r.token = token;
@@ -543,6 +554,12 @@ export function createSupervisor(options) {
       await terminate(r, child);
     }
     publish();
+  }
+
+  /** Who has the port that role `r` wants: another role of this supervisor, or a stranger. */
+  function portUser(r) {
+    const other = [...roles.values()].find((o) => o !== r && o.child && o.spec.port === r.spec.port);
+    return other ? `is the port of ${other.spec.name} too` : "is held by a process this supervisor did not start";
   }
 
   function refuse(r, code, message) {
@@ -684,22 +701,50 @@ export function createSupervisor(options) {
     healthTimer.unref?.();
   }
 
+  /**
+   * Whether somebody still writes the heartbeat into the lock, once a second: then its holder lives, in another container or on
+   * another computer. Five silent seconds since the last beat count as no; that is also the longest this takes.
+   */
+  function stillBeats() {
+    try {
+      // readLock tries again when a file that is just being replaced can't be read (Windows): that isn't a lock given back.
+      const last = readLock(lockFile)?.heartbeatAt;
+      const until = Date.now() + SILENT_MS - Math.abs(timeBeside(lockFile) - fs.statSync(lockFile).mtimeMs);
+      while (Date.now() < until) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+        const now = readLock(lockFile);
+        if (now?.heartbeatAt !== last) return !!now; // no lock any more: it was given back
+      }
+      return false;
+    } catch (e) {
+      return e?.code !== "ENOENT";
+    }
+  }
+
+  /** A number that is free in the very place of the holder settles it; in every other case a heartbeat keeps the lock. */
+  function holderEnded(owner) {
+    if (isPidAlive(owner.pid)) return lockHolderGone(owner) && !stillBeats();
+    return pidHere(owner) !== null || !stillBeats();
+  }
+
   function acquireLock() {
     fs.mkdirSync(runDir, { recursive: true });
-    const record = { pid: process.pid, instanceId, startedAt, heartbeatAt: startedAt };
+    // The start of this process tells it from a later one with its number (a container starts again with the same ones).
+    const record = { pid: process.pid, birth: ownBirth(), at: place(), instanceId, startedAt, heartbeatAt: startedAt };
     const result = takeLock(lockFile, record, {
       // A live process remains the owner even when its heartbeat is old. The
-      // heartbeat is diagnostic, not permission to run a second supervisor.
+      // heartbeat can only keep a lock, never give permission for a second supervisor.
       // Structural validation is required before a missing or invalid PID can
       // be interpreted as a dead owner.
-      isStale: (owner) => isSupervisorLockRecord(owner) && !isPidAlive(owner.pid),
+      isStale: (owner) => isSupervisorLockRecord(owner) && holderEnded(owner),
     });
     if (result.ok) return;
-    const owner = result.holder;
+    // Read again: another start can have taken the lock while this one waited for a heartbeat, and the advice is about that one.
+    const owner = readLock(lockFile) ?? result.holder;
     const pid = owner && !owner.unreadable ? owner.pid : "unknown";
     const err = new Error(owner?.unreadable || !isSupervisorLockRecord(owner)
-      ? "supervisor lock is unreadable or invalid; refusing to replace it"
-      : `another supervisor (pid ${pid}) owns this workspace`);
+      ? `the lock of the supervisor can't be read, so it can't be told whether one runs. If no Dodd runs here, ${ELSEWHERE}, it is safe to delete ${lockFile}`
+      : `another supervisor (pid ${pid}, since ${owner.startedAt}) owns this workspace. If that process isn't Dodd, and no Dodd runs ${ELSEWHERE}, it is safe to delete ${lockFile}`);
     err.code = "supervisor-already-running";
     throw err;
   }
