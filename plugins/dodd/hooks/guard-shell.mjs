@@ -751,7 +751,8 @@ function listed(step) {
   if (!/^(?:get-childitem|gci|ls|dir|get-item|gi)$/.test(program)) return /["']/.test(step) && !/-\w+/.test(words[0] ?? "") ? words : [];
   const at = words.findIndex((w) => /^-filter$/i.test(w));
   const filter = at > 0 ? words[at + 1] : "*";
-  const paths = words.filter((w, i) => i > 0 && !/^-/.test(w) && !(at > 0 && i === at + 1));
+  // The value of `-Depth` or `-Attributes` is no folder.
+  const paths = words.filter((w, i) => i > 0 && !/^-/.test(w) && !(at > 0 && i === at + 1) && !/^-(?:dep\w*|at\w*)$/i.test(words[i - 1]));
   return /item$|^gi$/.test(program) && program !== "get-childitem" ? paths : (paths.length ? paths : ["."]).map((p) => (/[*?]/.test(p) ? p : `${p.replace(/\/+$/, "")}/${filter}`));
 }
 
@@ -762,7 +763,7 @@ function listedOf(step, said) {
   const option = (re) => allWords(re.exec(said)?.[1].replaceAll(",", " ") ?? "");
   const [include, exclude] = [option(/-include[\s:]+((?:(?!\s-)[^])*)/i), option(/-exclude[\s:]+((?:(?!\s-)[^])*)/i)];
   // PowerShell also takes the beginning of an option.
-  const deep = /\s-(?:r(?:e\w*)?|s|d(?:e\w*)?)\b/i.test(step);
+  const deep = /\s-(?:r|re|rec\w*|s|d|de|dep\w*)\b/i.test(step);
   return listed(step).flatMap((p) => {
     if (!p.endsWith("/*")) return [p];
     if (include.length) return include.map((name) => p.slice(0, -1) + name);
@@ -1053,7 +1054,12 @@ function findMeans(tests, from) {
   // Only what stands in the folder itself is taken, and not the folder: there the name says it.
   const flat = tests.some((w, at) => w === "-maxdepth" && tests[at + 1] === "1") && tests.some((w, at) => w === "-mindepth" && tests[at + 1] === "1");
   // With `-depth`, wherever it stands, a folder comes after what it holds, so a prune leaves nothing out.
-  const late = tests.some((w) => /^-d(?:epth)?$/.test(w));
+  // A `-d` behind `-exec` belongs to the program there.
+  let runs = false;
+  const late = tests.some((w) => {
+    runs = runs ? !/^(?:\+|\\?;|\\)$/.test(w) : /^-(?:exec|execdir|ok|okdir)$/.test(w);
+    return !runs && /^-d(?:epth)?$/.test(w);
+  });
   const value = () => String(tests[i++] ?? "");
   const act = (told, files) => {
     changes = true;
@@ -1092,8 +1098,11 @@ function findMeans(tests, from) {
         // A name that is turned round is one that stays.
         const state = findMatches(name, ".dodd");
         if (!not) names.push(name);
-        else if (state && flat) says = around = true;
-        else if (state) dropped.push(name);
+        else if (state) {
+          if (flat) says = around = true;
+          // It counts again where something is taken that no test says.
+          dropped.push(name);
+        }
         heldByName ||= !not && state;
         one = true;
       } else if (/^-i?(?:path|wholename|regex)$/.test(w)) {
