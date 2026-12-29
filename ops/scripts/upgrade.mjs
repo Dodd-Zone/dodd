@@ -555,10 +555,22 @@ if (flag('--expected-plan') && (!selection || opt('--expected-plan') !== selecti
   problem('plan-changed', 'The upgrade plan changed after preflight. Run the update again to review the new plan.');
 }
 
+// A consent the plan doesn't use names a pack that needs none, or none at all: a misspelt id. The gate names every installed
+// pack, also one outside a git checkout, which has no row. If it can't tell, no id is called wrong.
+const unused = ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id));
+let noPack = [];
+if (unused.length && WS) {
+  const installed = new Set(packRows.map((r) => r.id));
+  try {
+    await checkTargetPackRanges(WS, { core: { name: 'core', dir: CORE, current }, packs: [] }, { allowStopped: unused, onFolder: (f) => installed.add(f.id) });
+    noPack = unused.filter((id) => !installed.has(id));
+  } catch { /* the packs can't be read: the plan's own checks say so */ }
+}
+
 const warnings = [
   ...(coreMoves && !WS ? ['no workspace: pack ranges not checked (pass --ws <workspace>)'] : []),
   ...unprotected.map((name) => `${name} is unprotected: it has no dodd.pack.yaml host.core range, so nothing checks it against core v${target}`),
-  ...ALLOW_STOPPED.filter((id) => !stoppedIds.includes(id)).map((id) => `--allow-stopped ${id}: not needed, the plan does not stop that pack`),
+  ...unused.map((id) => `--allow-stopped ${id}: ${noPack.includes(id) ? `no pack '${id}' is installed here` : 'not needed, the plan does not stop that pack'}`),
   // The versions layout moves to a new folder, so an edit in this one stops working, and gc removes it with the folder at a later update.
   ...(VINFO ? packMoves : [])
     .map((p) => ({ p, own: ownFiles(p.dir) })).filter(({ own }) => !own || own.length)

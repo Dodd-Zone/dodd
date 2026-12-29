@@ -332,23 +332,26 @@ try {
   // command belongs in the project's folder: elsewhere it can update another project's entry and still say it worked.
   {
     const coreVersion = JSON.parse(fs.readFileSync(path.join(core, 'plugins', 'dodd', '.claude-plugin', 'plugin.json'), 'utf8')).version;
-    const advice = async (name, scopes, { source, version = '0.16.0' } = {}) => {
+    const advice = async (name, scopes, { source, version = '0.16.0', hooks = false } = {}) => {
       const fx = makeFixture(`plugin-advice-${name}`);
       setupPluginsBase(fx);
       const plugins = path.join(fx.claudeDir, 'plugins');
       const installPath = path.join(plugins, 'cache', 'dodd');
       jsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'), { name: 'dodd', version });
+      if (hooks) for (const name of ['hooks', 'run-hook.mjs']) fs.cpSync(path.join(core, 'plugins', 'dodd', name), path.join(installPath, name), { recursive: true });
       if (source) jsonFile(path.join(plugins, 'known_marketplaces.json'), { dodd: { source } });
       jsonFile(path.join(plugins, 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': scopes.map((scope) => ({ scope, installPath, version, ...(scope === 'user' ? {} : { projectPath: fx.ws }) })) } });
       const rows = (await doctorReport(fx)).rows.filter((r) => r.check === 'dodd plugin version');
       return { rows: rows.map((r) => r.detail), results: rows.map((r) => r.result), folder: `run from this project's folder (${fx.ws})`, command: (scope) => `claude plugin update dodd@dodd --scope ${scope} with CLAUDE_CONFIG_DIR set to ${fx.claudeDir}` };
     };
     const here = { source: 'directory', path: core };
-    const [both, user, project, local, inPlace, drifted, elsewhere, github] = await Promise.all([
+    const [both, user, project, local, inPlace, drifted, elsewhere, github, fine] = await Promise.all([
       advice('both', ['user', 'project']), advice('user', ['user']), advice('project', ['project']), advice('local', ['local']),
       advice('in-place', ['user', 'project'], { source: here }), advice('in-place-drift', ['user'], { source: here, version: coreVersion }),
       advice('elsewhere', ['user'], { source: { source: 'directory', path: tmp } }), advice('github', ['user'], { source: { source: 'github', repo: 'o/r' } }),
+      advice('fine', ['user', 'project'], { version: coreVersion, hooks: true }),
     ]);
+    assert.deepEqual([fine.rows, fine.results], [[`user and project scope: ${coreVersion}, hooks match this core`], ['ok']], 'one shared copy with nothing to do: one line');
     assert.equal(both.rows.length, 2, 'one line per installed copy');
     assert.ok(both.rows[0].startsWith('user scope: ') && both.rows[0].includes(both.command('user')) && !both.rows[0].includes(both.folder), both.rows[0]);
     assert.ok(both.rows[1].startsWith('project scope: ') && both.rows[1].includes(`${both.command('project')}, ${both.folder}`), both.rows[1]);

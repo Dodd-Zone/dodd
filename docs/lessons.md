@@ -198,6 +198,7 @@ facts. It never writes a lesson. In [Review](dashboard/review.md) you:
 - **Ideas for Dodd have the same limit,** with a number of their own: `maxNewProposalsPerWeek`, also 5 ([shipping.md](shipping.md#ideas-from-sessions)). Review has no list of the held back ones.
 - **The same title and category from another session** adds evidence instead of a second item. After a rejection it stays rejected; after an acceptance it counts as a
   recurrence.
+- **Two with one title in the same log** are two items. When the log is edited, the changed text replaces an item with its title, as a rule the one it is most like; an edited version of a rejected one is offered again.
 - **A memory** that you accept leaves `MEMORY.md`, which every session loads; a pointer stays in its file.
 - `dodd:improve` can leave a suggestion with a better draft. It decides nothing.
 

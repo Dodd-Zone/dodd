@@ -26,7 +26,7 @@ export function dashboardRequestError(req: Request): string | undefined {
   if (!trustedHosts().has(hostnameOf(host).toLowerCase())) {
     return safe
       ? "The dashboard only answers on localhost. Add this host to DODD_TRUSTED_HOSTS to allow it."
-      : "Writes are only accepted on localhost. Add this host to DODD_TRUSTED_HOSTS (or set DODD_ALLOW_REMOTE_WRITES=1) to allow them from other hosts.";
+      : "Writes are only accepted on localhost. Open the dashboard on the computer it runs on. If this is a name you gave that computer yourself, add it to DODD_TRUSTED_HOSTS and restart Dodd; never add the address of a tunnel.";
   }
   if (safe) return;
 

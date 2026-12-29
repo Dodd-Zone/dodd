@@ -62,7 +62,7 @@ try {
   const file = join(contentDir, "tasks", readdirSync(join(contentDir, "tasks")).find((f) => f.startsWith("T-0001-"))!);
   writeFileSync(file, readFileSync(file, "utf8").replace(/^---\n/, '---\nlinks:\n  - "[[2026-11-16-review-x]]"\n'));
 
-  for (const [n, task] of [[1, "T-0001"], [2, "ATLAS-1"], [3, "  atlas-1 "]] as const) {
+  for (const [n, task] of [[1, "T-0001"], [2, "ATLAS-1"], [3, "  atlas-1 "], [10, "t-0001"]] as const) {
     const set = await call("presence_set", { session_id: sid(n), task });
     check(`presence_set with ${JSON.stringify(task)} stores the id`, !set.err && set.v.task === "T-0001" && record(n)?.task === "T-0001", JSON.stringify(set.v));
     const folder = await logFolder(n);
@@ -100,6 +100,10 @@ try {
   check("a key that two tasks carry is refused, naming both ids", r.err && /2 tasks carry the key ATLAS-1 \(T-0001, T-0002\).*pass the id/i.test(r.v.error) && record(9) === null, JSON.stringify(r.v));
   r = await call("presence_set", { session_id: sid(9), task: "T-0001" });
   check("the id still works then", !r.err && record(9)?.task === "T-0001", JSON.stringify(r.v));
+  // One id in two files: naming the id twice would help nobody, so the files are named.
+  for (const name of ["a", "b"]) writeFileSync(join(contentDir, "tasks", `T-0032-${name}.md`), `---\nid: T-0032\nkey: ATLAS-32\ntitle: ${name}\n---\n`);
+  r = await call("presence_set", { session_id: sid(11), task: "ATLAS-32" });
+  check("one id in two files: the refusal names the files", r.err && r.v.error.includes("(content/tasks/T-0032-a.md, content/tasks/T-0032-b.md)") && !r.v.error.includes("T-0032, T-0032") && record(11) === null, JSON.stringify(r.v));
 } finally {
   await client.close();
   rmSync(ws, { recursive: true, force: true });

@@ -215,7 +215,8 @@ export function resolveSessionHome(ws, { sessionId, home = null, task = null, de
   const existing = findSessionFolder(contentDir, sessionId);
   if (existing) return { kind: existing.parent.kind, home: existing.parent.home, sessions: existing.parent.sessions, folder: existing, why: "a folder already records this session" };
   const presence = ID_RE.test(String(sessionId ?? "")) ? readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) : null;
-  const taskId = [task, presence?.task, taskListing(contentDir, sessionId)].find((t) => TASK_RE.test(String(t ?? "")));
+  // The files are named T-0001: an id in small letters (an older presence record, a call) means the same task.
+  const taskId = [task, presence?.task, taskListing(contentDir, sessionId)].map((t) => String(t ?? "").trim().toUpperCase()).find((t) => TASK_RE.test(t));
   if (taskId) {
     const h = homeOfTask(contentDir, taskId);
     if (h) return h;

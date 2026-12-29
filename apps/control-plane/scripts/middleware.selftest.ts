@@ -6,6 +6,7 @@
 
 import { NextRequest } from "next/server";
 import { config, middleware } from "../middleware";
+import { dashboardRequestError } from "../lib/dashboard-request";
 import { cspMode, DEFAULT_CSP_MODE } from "../lib/csp";
 
 let pass = 0;
@@ -46,6 +47,8 @@ check("GET with the gateway's Host (127.0.0.1:port) and no Origin passes", statu
 
 // Writes behave as before.
 check("POST with a foreign Host is refused", status("POST", "evil.test") === 403);
+const refused = dashboardRequestError(new Request("http://127.0.0.1:38472/api/sessions", { method: "POST", headers: { host: "evil.test" } })) ?? "";
+check("the refusal of a write says where to open the dashboard, and never to turn the check off", /Open the dashboard on the computer it runs on/.test(refused) && !refused.includes("REMOTE_WRITES"), refused);
 check("POST with Host localhost and no Origin passes", status("POST", "localhost:38472") === 200);
 check("POST with a matching Origin passes", status("POST", "localhost:38472", { origin: "http://localhost:38472" }) === 200);
 check("POST with a cross-origin Origin is refused", status("POST", "localhost:38472", { origin: "http://evil.test" }) === 403);

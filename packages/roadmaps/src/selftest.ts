@@ -329,6 +329,12 @@ phases:
     writeFileSync(streamA, asWritten.replace(`task: ${closedLinked.key!.toLowerCase()}`, "task: T-9998"));
     assert.deepEqual(missing(), ["T-9998"], "and still names one that is missing");
     writeFileSync(streamA, asWritten);
+    const twin = join(contentDir, "tasks", "T-9002-twin.md");
+    writeFileSync(twin, `---\nid: T-9002\nkey: ${closedLinked.key}\ntitle: Same key\nstatus: todo\nowner: me\n---\n`);
+    assert.equal(step("2.7").linkedTask, undefined, "a key that two tasks carry is neither's");
+    const said = auditRoadmaps(contentDir, stateDir).find((p) => p.slug === "2026-review-rm" && p.kind === "missing-task")?.message ?? "";
+    assert.ok(said.includes(`2 tasks have that key (${closedLinked.id}, T-9002)`), `Health names both tasks: ${said}`);
+    rmSync(twin);
 
     // Round 2: a query stream that lists a closed task does not make that task's blocker ambiguous, and a
     // step id with a colon resolves as written unless a different <stream>:<step> also matches.

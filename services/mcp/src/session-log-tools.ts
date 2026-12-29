@@ -172,7 +172,7 @@ export function writeSessionLog(workspaceRoot: string, given: SessionLogArgs, no
 }
 
 function saveLog(workspaceRoot: string, given: SessionLogArgs, now: Date, notes: string[] = []): CallToolResult {
-  const a = { ...given, content: (given.content ?? "").replace(/^\uFEFF/, "") };
+  const a = { ...given, content: (given.content ?? "").replace(/^\uFEFF/, ""), task: given.task?.toUpperCase() };
   if (!isSessionId(a.session_id)) return fail("session_id is not a session id (CLAUDE_CODE_SESSION_ID, the Codex thread id or the Antigravity conversation id)");
   const kind = LOG_KINDS[a.kind];
   if (!kind) return fail(`kind must be one of ${Object.keys(LOG_KINDS).join(", ")}`);
@@ -339,7 +339,7 @@ export const SESSION_LOG_INPUT = {
   content: z.string().describe("The whole file, frontmatter included."),
   home: z.string().optional().describe("missions/<mission>, when the session has no folder yet. Refused when the session already has a folder in another mission."),
   slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
-  task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
+  task: z.string().regex(/^[Tt]-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),
   dry_run: z.boolean().optional().describe("Say where it would write and what the checks found, and write nothing."),
   if_version: z.string().optional().describe("To replace a log: the `version` from your last save, or from the refusal after you have read the file."),

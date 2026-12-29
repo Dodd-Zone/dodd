@@ -604,7 +604,10 @@ section = 'Claude Code';
     if (typeof entry.installPath !== 'string' || !path.isAbsolute(entry.installPath)
       || readJson(path.join(entry.installPath, '.claude-plugin', 'plugin.json'))?.name !== 'dodd') continue;
     const cmp = comparePlugin({ corePluginDir: path.join(CORE, 'plugins', 'dodd'), installPath: entry.installPath, registeredVersion: entry.version });
-    const where = `${entry.scope} scope`;
+    // Entries that share one copy get one line when there is nothing to do for either; an update is asked for per scope.
+    const same = ['unknown', 'current'].includes(cmp.state) ? scoped.filter((other) => other.installPath === entry.installPath && other.version === entry.version) : [entry];
+    if (same[0] !== entry) continue;
+    const where = `${same.map(({ scope }) => scope).join(' and ')} scope`;
     if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
     // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
     const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
