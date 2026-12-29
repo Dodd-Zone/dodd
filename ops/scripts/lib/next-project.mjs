@@ -47,6 +47,12 @@ export function nextWebCommand(dashboard, env, port, dist = 'source') {
   };
 }
 
+/**
+ * What makes the web server end with its launcher, also with one that is killed (supervisor-roles/web-end.mjs): `args` go before
+ * its own, `env` beside its settings. The launcher starts it with an IPC channel.
+ */
+export const WEB_END = { args: ['--import', new URL('./supervisor-roles/web-end.mjs', import.meta.url).href], env: { DODD_ENDS_WITH_LAUNCHER: '1' } };
+
 // The end of a folder's path, whatever stands before it: a junction reads as an absolute path,
 // at times with \\?\ before it or a backslash after it.
 const linkTail = (p) => p.split(/[\\/]+/).filter(Boolean).slice(-3).join('/').toLowerCase();

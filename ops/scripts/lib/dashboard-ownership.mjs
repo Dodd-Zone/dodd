@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
-import { elsewhere } from '../../../packages/core-lib/src/lock-owner.mjs';
+import { elsewhere, place } from '../../../packages/core-lib/src/lock-owner.mjs';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 
@@ -159,14 +159,17 @@ const ownerRecord = (record, workspace, port) => record?.schema === 1 && record.
  * system's form, the holder can live in another namespace (a container, Windows beside WSL): that proves nothing.
  * Not seen: a holder that lives on another computer, or in a container with a start id of its own, and shares the
  * folder. It counts as gone here, as it always did when its number is free or another process's.
+ * A killed process keeps answering too until its parent asks for it; in a container whose first program never does, for good.
  */
 function definitelyGone({ pid, birth }) {
   try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; }
   if (process.platform !== 'linux') return false;
   try {
+    const status = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
+    if (/^State:\s*Z/m.test(status)) return true;
     const born = /^([0-9a-f-]{36}):\d+$/.exec(birth), boot = bootId();
     if (!born || boot.length !== 36 || born[1] === boot) return false;
-    const tgid = /^Tgid:\s*(\d+)$/m.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
+    const tgid = /^Tgid:\s*(\d+)$/m.exec(status);
     return !!tgid && Number(tgid[1]) !== pid;
   } catch { return false; }
 }
@@ -285,6 +288,40 @@ export function inspectDashboardOwner(workspace, port) {
   const listeners = listenerPids(port);
   if (!listeners.length) return null;
   return proveDashboardOwner({ record, workspace: ws, port, listeners, rows: processSnapshot() });
+}
+
+const webFile = (workspace) => path.join(workspace, '.dodd', 'run', 'role-web.json');
+
+/** What the supervisor adds to the record of the web server that it started, for proveLeftWeb. Windows has no process groups to prove it with. */
+export function leftWebRecord(workspace, pid) {
+  if (process.platform === 'win32') return {};
+  try {
+    const birth = processSnapshot().get(pid)?.birth;
+    return birth ? { birth, at: place(), workspace: canonical(workspace) } : {};
+  } catch { return {}; }
+}
+
+/**
+ * Pure proof that a killed launcher left this web server of this workspace. Everything has to fit, or it is somebody else's:
+ * the very process that the supervisor started (number and start, in the same place), for this workspace and port; no longer a
+ * child of that supervisor; leader of its process group; and the port held by that group alone. Only the group is ended, as
+ * by a normal stop, and never when this command runs inside it.
+ */
+export function proveLeftWeb({ record, workspace, port, at = place(), listeners, rows, callerPid = process.pid }) {
+  if (record?.kind !== 'web' || record.workspace !== workspace || record.port !== port || at === null || record.at !== at) return null;
+  const web = rows.get(record.pid);
+  if (!sameProcess(record, web) || !validPid(record.supervisorPid) || web.ppid === record.supervisorPid || web.pgid !== web.pid) return null;
+  const targets = [...rows.values()].filter((row) => row.pgid === web.pid);
+  const inside = (pid) => targets.some((row) => row.pid === pid);
+  if (!listeners.length || !listeners.every(inside) || inside(callerPid) || chainTo(callerPid, web.pid, rows)) return null;
+  return { root: web.pid, targets, listeners: listeners.map((pid) => rows.get(pid)), left: true };
+}
+
+export function inspectLeftWeb(workspace, port) {
+  const ws = canonical(workspace);
+  const record = readJson(webFile(ws));
+  if (record?.port !== port || typeof record.birth !== 'string') return null;
+  return proveLeftWeb({ record, workspace: ws, port, listeners: listenerPids(port), rows: processSnapshot() });
 }
 
 /** Refuse a changed receipt, listener or root immediately at the action boundary. */

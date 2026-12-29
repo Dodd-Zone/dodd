@@ -20,6 +20,7 @@ import { freePorts } from "./lib/free-port.mjs";
 import { childEnv, createSupervisor, httpJson, readJson, runDirOf, sleep } from "./lib/service-supervisor.mjs";
 import { SCHEDULER_BOOTSTRAP, schedulerRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles.mjs";
 import { DASHBOARD_PORT, productionRoles, startSupervised, supervisedStartBlocked } from "./lib/supervised-start.mjs";
+import { WEB_END } from "./lib/next-project.mjs";
 import { disabledSchedulerStatus, publicSchedulerState } from "../../packages/core-lib/src/embedded-scheduler.mjs";
 import { loadSqlite } from "../../packages/core-lib/src/scheduler-lease.mjs";
 import { buildHealthReport } from "../../packages/core-lib/src/service-health.mjs";
@@ -114,7 +115,8 @@ try {
     const helperEnv = { DODD_HOME: "/w", PATH: "p", FX_PROVIDER: "x" };
     const [web, sched, extra] = productionRoles({ coreRoot: CORE, workspace: "/w", dashboardEnv, helperEnv });
     const wp = web.build({});
-    check("web plan: next dev on loopback at the dashboard port", wp.args.slice(1).join(" ") === `dev -H 127.0.0.1 -p ${DASHBOARD_PORT}` && web.port === DASHBOARD_PORT, wp.args.join(" "));
+    check("web plan: next dev on loopback at the dashboard port", wp.args.slice(WEB_END.args.length + 1).join(" ") === `dev -H 127.0.0.1 -p ${DASHBOARD_PORT}` && web.port === DASHBOARD_PORT, wp.args.join(" "));
+    check("web plan: the web server ends with its launcher", wp.args.slice(0, 2).join() === WEB_END.args.join() && wp.env.DODD_ENDS_WITH_LAUNCHER === "1", wp.args.join(" "));
     check("web plan: the dashboard runs no scheduler of its own", wp.env.DODD_SCHEDULER === "0");
     check("web plan: starts from the full launcher environment, bridge credentials included", wp.baseEnv === dashboardEnv);
     check("web role: a cold `next dev` gets minutes to become ready and is never reclaimed by pid", web.readyTimeoutMs >= 120000 && web.verifiable === false);

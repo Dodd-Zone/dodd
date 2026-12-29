@@ -227,6 +227,13 @@ try {
   r = await result(launch(process.execPath, [standalone, '--ws', b, '--core', core, '--port', String(pb), '--restart-only'], b)); await ready(b, pb);
   check('standalone restart-only carries the selected port through the shim', r.status === 0 && readJson(trace(b)).pid !== restartOnlyPid && readJson(trace(b)).port === pb, r.output);
   r = await stop(b, pb); check('standalone restart owner remains stoppable', r.status === 0, r.output);
+  // A start without supervisor whose own process is killed: its web server ends too, and the next start works.
+  const direct = cli(b, ['start', '--port', String(pb)], { DODD_SUPERVISOR: '0' }); await ready(b, pb, direct);
+  const directWeb = processSnapshot().get(readJson(trace(b)).pid); process.kill(readJson(receipt(b)).owner.pid, 'SIGKILL');
+  check('a direct start that is killed takes its web server with it', await until(async () => !await listening(pb) && !sameProcess(directWeb, processSnapshot().get(directWeb.pid)), 10000), diagnostic(direct));
+  await until(() => !alive(direct));
+  const again = cli(b, ['start', '--port', String(pb)], { DODD_SUPERVISOR: '0' }); await ready(b, pb, again);
+  r = await stop(b, pb); check('... and a new start runs and stops', r.status === 0 && !await listening(pb), r.output);
 
   const foreignWs = workspace('foreign'), foreignPort = await freePort();
   const foreignFile = path.join(tmp, 'foreign-next.mjs'); write(foreignFile, `import net from 'node:net';net.createServer().listen(${foreignPort},'127.0.0.1');`);

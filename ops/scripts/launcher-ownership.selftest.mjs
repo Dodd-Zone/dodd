@@ -69,6 +69,7 @@ async function cleanup(child) {
   }
   await until(() => !alive(child), 5000);
 }
+const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function result(child) { await until(() => !alive(child)); return { status: child.exitCode, output: child.output }; }
 async function stop(ws, port, { ps1 = false } = {}) {
   const file = path.join(CORE, 'apps/control-plane/stop-running.mjs');
@@ -84,7 +85,7 @@ async function stop(ws, port, { ps1 = false } = {}) {
 }
 function copyOwnership(root) {
   for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/lock-owner.mjs', 'packages/core-lib/src/mask-secrets.mjs', 'packages/core-lib/src/token-shapes.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/program-paths.mjs', 'packages/core-lib/src/child-needs.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/write-whole.mjs']) write(path.join(root, file), source(file));
-  for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
+  for (const name of ['launch-port', 'next-project', 'supervisor-roles/web-end']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
   for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
 }
 async function fixture(name) {
@@ -242,6 +243,16 @@ try {
         claimOf({ ...before, birth: `${boot}:${ticks}` });
         check('a thread has the number, but the owner is from this start and can live in a container: the claim stays', liveDashboardClaim(fx.ws)?.owner.pid === thread);
         check('...and dodd start refuses', await start0(fx.port) === 2);
+        // A killed owner that its parent never asks for (as in a container whose first program doesn't): the shell became a sleep.
+        const parent = spawn('sh', ['-c', 'sleep 1 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] }); children.push(parent);
+        parent.output = ''; parent.stdout.on('data', (data) => { parent.output += data; });
+        await until(() => /\d+/.test(parent.output));
+        const ended = Number(parent.output), living = processSnapshot().get(ended);
+        claimOf(living);
+        check('a living owner keeps its claim', liveDashboardClaim(fx.ws)?.owner.pid === ended);
+        check('an owner that ended and that nobody asked for: it still answers, but has no claim', await until(() => !processSnapshot().get(ended)) && alivePid(ended) && liveDashboardClaim(fx.ws) === null);
+        check('...and dodd start goes on', await start0(fx.port) === null);
+        parent.kill('SIGKILL');
       }
       await cleanup(other);
       claimOf(holder);

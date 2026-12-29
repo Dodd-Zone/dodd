@@ -76,6 +76,7 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   const status = { schema: 'dodd.status/1', workspace: ws, state: running ? 'running' : ['starting', 'running'].includes(found.state) ? 'not-answering' : found.state === 'silent' ? 'unknown' : 'stopped',
     running, healthy: false, url: `http://localhost:${at}`, port: at, strategy, mode: null, components: [], note: null };
   if (found.state === 'other') status.note = `Port ${at} serves the dashboard of another workspace.`;
+  if (found.state === 'left') status.note = `Its main process was killed, and its web server (pid ${found.pid}) still holds the port. It ends by itself within a few seconds; if it stays: dodd stop --port ${at}`;
   if (found.state === 'mcp') status.note = `Port ${at} serves a Dodd MCP server, not a dashboard.`;
   if (found.state === 'foreign') status.note = `Port ${at} is used by another program.`;
   if (found.state === 'silent') status.note = 'It can be a Dodd dashboard that is busy or still starting, or another program.';
