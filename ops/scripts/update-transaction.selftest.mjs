@@ -591,6 +591,10 @@ try {
 
 // ------------------------------------------------------------------ whether a dashboard shows its pages (lib/page-check.mjs)
 {
+  // Installed versions ask the next release for this address and these words, so neither may ever change. Written out here on purpose.
+  const pageFile = new URL('../../apps/control-plane/app/update-check/page.tsx', import.meta.url);
+  check('pages: the dashboard still has the page that installed versions ask for', CHECK_PATH === '/update-check' && CHECK_MARK === 'data-update-check="ok"'
+    && fs.existsSync(pageFile) && fs.readFileSync(pageFile, 'utf8').includes('<p data-update-check="ok">'));
   let answer;
   const asked = [];
   const server = http.createServer((req, res) => { asked.push(req.url); answer(res); });
@@ -614,8 +618,14 @@ try {
   check('pages: no answer ends at the time limit', !none.ok && /no page came/.test(none.why) && Date.now() - from >= 1400 && Date.now() - from < 6000, JSON.stringify([none, Date.now() - from]));
   const cut = await look(() => {}, { timeoutMs: 100, stop: () => true });
   check('pages: asked to stop, it does', !cut.ok && asked.length === 0, JSON.stringify(cut));
+  let stopped = false;
+  let cutFrom = Infinity;
+  const during = await look(() => { cutFrom = Date.now(); stopped = true; }, { timeoutMs: 20_000, stop: () => stopped }); // the request has arrived, and gets no answer
+  check('pages: asked to stop while a request hangs, it does at once', !during.ok && stopped && Date.now() - cutFrom < 5000, JSON.stringify([during, asked, Date.now() - cutFrom]));
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
+  const gone = await pagesShown(port, { timeoutMs: 60_000, pauseMs: 20 });
+  check('pages: a server that has ended is not waited for to the time limit', !gone.ok && /nothing answers on its port/.test(gone.why), JSON.stringify(gone));
 }
 
 console.log(`update-transaction selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);

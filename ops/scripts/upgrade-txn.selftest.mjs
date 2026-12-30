@@ -634,14 +634,14 @@ try {
   fs.writeFileSync(lockFile, lockStart);
 
   // The button's path: update.mjs, with a made-up dashboard that does not start while the pack has a file "broken", and
-  // starts but answers its pages with an error while it has a file "no-pages" (or the workspace has one: then always).
+  // starts but answers its pages with an error while it has a file "no-pages" (or the workspace has one: then always), and never answers while it has a file "silent".
   put(ws, 'fake.mjs', [
     "import fs from 'node:fs'; import http from 'node:http';",
     `if (fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'broken'))})) process.exit(1);`,
     `fs.writeFileSync(${JSON.stringify(path.join(TMP, 'pid'))}, String(process.pid));`,
     `fs.writeFileSync(${JSON.stringify(path.join(ws, 'fake.pid'))}, String(process.pid));`,
     `const noPages = fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'no-pages'))}) || fs.existsSync(${JSON.stringify(path.join(ws, 'no-pages'))});`,
-    `http.createServer((q, r) => { r.statusCode = noPages ? 500 : 200; r.end('<p data-update-check="ok">'); }).listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 600000);`,
+    `http.createServer((q, r) => { if (fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'silent'))})) return; r.statusCode = noPages ? 500 : 200; r.end('<p data-update-check="ok">'); }).listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 600000);`,
   ].join('\n'));
   const win = process.platform === 'win32';
   put(ws, win ? 'start.bat' : 'start.sh', win ? `@echo off\r\n"${process.execPath}" "%~dp0fake.mjs"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs"\n`);
@@ -685,11 +685,26 @@ try {
   put(ws, 'no-pages', 'x\n');
   const neither = update(['--only', 'fixture-pack']);
   check('...and when the previous one shows none either: said, asked once, not rolled round',
-    neither.status === 1 && /the previous dashboard did not show its pages either/.test(neither.stdout) && (neither.stdout.match(/previous dashboard/g) ?? []).length === 1 && untouched() && last(ws).state === 'rolled-back', tail(neither));
+    neither.status === 1 && /the previous dashboard did not show its pages either .*It is left running: .*dodd stop --port/.test(neither.stdout) && (neither.stdout.match(/previous dashboard/g) ?? []).length === 1 && untouched() && last(ws).state === 'rolled-back', tail(neither));
   await stopFake();
   fs.rmSync(path.join(ws, 'no-pages'));
   fs.rmSync(path.join(packSrc, 'no-pages'));
-  release(packSrc, '0.6.3', { 'dodd.pack.yaml': manifest('0.6.3') });
+  let next = '0.6.3';
+  if (!win) {
+    // Ctrl+C while the update waits for the page of a dashboard that never answers: back at once, and the pages aren't blamed.
+    release(packSrc, '0.6.3', { silent: 'x\n', 'dodd.pack.yaml': manifest('0.6.3') });
+    const child = spawn(process.execPath, [path.join(repos['dodd-core'].link, 'ops', 'scripts', 'update.mjs'), '--ws', ws, '--core', repos['dodd-core'].link, '--port', port, '--only', 'fixture-pack'], { env: { ...env, DODD_UPDATE_START_WAIT_MS: '20000' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let sent = 0;
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => { out += d; if (!sent && out.includes('Asking the dashboard')) { sent = Date.now(); setTimeout(() => child.kill('SIGINT'), 500); } });
+    const code = await new Promise((r) => child.once('close', r));
+    check('Ctrl+C while an update waits for a page: the previous version runs again soon, and the message says interrupted',
+      code === 1 && sent > 0 && Date.now() - sent < 60_000 && /rolled back: interrupted \(SIGINT\), so the previous version runs again/.test(out) && !/did not show its pages/.test(out) && untouched() && await isListening(port), out.slice(-1500));
+    await stopFake();
+    fs.rmSync(path.join(packSrc, 'silent'));
+    next = '0.6.4';
+  }
+  release(packSrc, next, { 'dodd.pack.yaml': manifest(next) });
 
   const secondOnly = up(['--only', 'fixture-two', '--yes']);
   release(twoSrc, '0.3.0', two('0.3.0', { host: { core: '>=1.4.0 <2.0.0' } }));

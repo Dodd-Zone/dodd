@@ -413,7 +413,7 @@ node ops/scripts/fetch-release.mjs --org <org> [--tag v<version>] [--from <folde
 | finalize | runs | Saves the result and removes releases nothing uses |
 
 If the new dashboard does not start in time, or does not show its pages, the update goes back by itself. After the start it asks
-for one page (`/update-check`), which needs the page frame and reads nothing itself, and waits for it up to three minutes. The
+for one page (`/update-check`), which needs the page frame and reads nothing itself, and waits for it up to three minutes, or a minute and a half when the server has ended. The
 version before is asked the same after the way back; if it shows no page either, the update says so and ends there. What fails
 only in the browser is not seen, and neither is a restart of your own (`upgrade.mjs` by hand starts no dashboard). Ctrl+C or a closed terminal ends it in order:
 before the switch nothing was stopped, after it the version before comes back and its dashboard starts. (On Windows the running step ends first.)

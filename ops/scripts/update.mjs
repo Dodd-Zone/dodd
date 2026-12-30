@@ -691,14 +691,14 @@ async function buildAndStart() {
   // A port that listens says nothing about the pages: ask for one. The same for the previous release after a rollback.
   // Committed: this is the new release. Else it is the previous one, and a Ctrl+C that led here must not cut its check short.
   const newRelease = committed;
+  say(`Asking the dashboard for a page (up to ${Math.max(1, Math.round(START_WAIT_MS * 6 / 60_000))} minutes).`);
   const seen = await pageCheck.pagesShown(PORT, { timeoutMs: START_WAIT_MS * 6, stop: () => newRelease && !!signal });
-  if (!seen.ok) {
-    const where = inBackground ? 'dodd logs' : restartLog;
-    throw Object.assign(new Error(`${(newRelease && signal && `interrupted (${signal})`) || seen.why}; its output is in ${where}`), { pages: true });
-  }
+  if (seen.ok) return;
+  if (newRelease && signal) throw Object.assign(new Error(`interrupted (${signal})`), { cut: true });
+  throw Object.assign(new Error(`${seen.why}; its output is in ${inBackground ? 'dodd logs' : restartLog}`), { pages: true });
 }
 /** What the new release did not do, for the lines of a way back. */
-const newFailed = (e) => (e.pages ? 'the new dashboard did not show its pages' : 'the new release did not start');
+const newFailed = (e) => (e.cut ? 'the update was stopped before the new dashboard showed a page' : e.pages ? 'the new dashboard did not show its pages' : 'the new release did not start');
 let startError = null;
 if (!noStart) {
   if (stopped) status('starting', { what, txn });
@@ -706,12 +706,14 @@ if (!noStart) {
 }
 if (committed && startError) {
   // V4: the new release does not build or start. It never becomes the working selection.
-  log(`${startError.pages ? 'The new dashboard did not show its pages' : 'The new release did not start'} (${startError.message}); rolling back.`);
+  log(`Rolling back: ${newFailed(startError)} (${startError.message}).`);
   status('rolling-back', { what, txn, error: startError.message });
   let blocked = null;
-  if (await listening(PORT)) {
+  // It started: its launcher may live on although the port is closed at this moment, and would start the server again.
+  const listens = await listening(PORT);
+  if (listens || startError.pages || startError.cut) {
     const s2 = stopDashboard(); // only with the launcher's ownership proof
-    if (!s2.ok) blocked = s2.why;
+    if (!s2.ok) blocked = listens ? s2.why : null;
     else for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
     if (!blocked && await listening(PORT)) blocked = `something still listens on port ${PORT}`;
   }
@@ -748,10 +750,12 @@ if (committed && startError) {
     try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; oldPages = e.pages === true; }
     // No further round: the previous release is started and asked once, and stays as it is.
     result = oldPages
-      ? { state: 'failed', what, upgradeState, error: `${newFailed(startError)} (${startError.message}); after the rollback the previous dashboard did not show its pages either (${oldError}). The files on disk are the previous release${incomplete}.` }
+      ? { state: 'failed', what, upgradeState, error: `${newFailed(startError)} (${startError.message}); after the rollback the previous dashboard did not show its pages either (${oldError}). The files on disk are the previous release${incomplete}. It is left running: its output says why; after the repair run dodd stop${portHint}, then dodd start${portHint}.` }
       : oldError
       ? { state: 'failed', what, upgradeState, error: `${newFailed(startError)} (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release${incomplete}.` }
-      : { state: upgradeState, what, error: startError.pages
+      : { state: upgradeState, what, error: startError.cut
+        ? `interrupted (${signal}), so the previous version runs again${incomplete}`
+        : startError.pages
         ? `the new dashboard did not show its pages, so the previous version runs again (${startError.message})${incomplete}`
         : `the new release did not start: ${startError.message}${incomplete}` };
   }
