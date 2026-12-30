@@ -182,12 +182,11 @@ export function loadedTwice(ws, core, { home = os.homedir() } = {}) {
     if (mine) return `${there} ${own}. Take one of them away, with its line in CLAUDE.md`;
     const copyFile = canonical(path.join(ws, CORE_RULES_FILE));
     const brings = (file) => reached(file, home).find((s) => s.file !== copyFile && (isCores(s.file, core) || holdsCoreRules(s.text)));
-    // An import of the core's file right in CLAUDE.md is the update's to change.
     let claudeMd = '';
     try { claudeMd = fs.readFileSync(path.join(ws, 'CLAUDE.md'), 'utf8'); } catch { /* none, or not readable */ }
     for (const { target } of importsIn(claudeMd)) {
       const file = path.resolve(ws, target.replace(/^~(?=[\\/])/, home));
-      if (path.basename(file).toLowerCase() !== CORE_RULES_SOURCE.toLowerCase() && brings(file)) return `${there} CLAUDE.md imports ${target}, which brings the rules, too. Take them out of that file, or its line out of CLAUDE.md`;
+      if (brings(file)) return `${there} CLAUDE.md imports ${target}, which brings the rules, too. Take them out of that file, or its line out of CLAUDE.md`;
     }
     const inside = canonical(ws) + path.sep;
     for (const { file, users } of otherFiles(ws, home)) {

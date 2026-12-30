@@ -25,7 +25,8 @@ function gitStep(ws, files) {
     if (ignored.length && changed.length) return `Git ignores ${ignored.join(' and ')}: git add -f ${ignored.join(' ')}, then commit together with CLAUDE.md, or another computer has no rules until its own update`;
     const fresh = files.filter((f) => changed.some((l) => l.startsWith('??') && l.endsWith(f)));
     if (fresh.length) return `git add ${fresh.join(' ')}, then commit${files.includes('CLAUDE.md') && !fresh.includes('CLAUDE.md') ? ' together with CLAUDE.md' : ''}`;
-    return changed.length ? `commit ${files.join(' and ')}` : null;
+    const names = files.filter((f) => changed.some((l) => l.endsWith(f)));
+    return names.length ? `commit ${names.join(' and ')}` : null;
   } catch (e) {
     return /not a git repository/.test(String(e.stderr)) ? null : `if this workspace is in Git, git add ${CORE_RULES_FILE}, then commit`;
   }
@@ -48,7 +49,9 @@ export function rulesWritten(ws, run) {
   const moved = own.find((e) => e.op === 'move');
   const what = [wrote('CLAUDE.md') && `CLAUDE.md was changed${wrote(CORE_RULES_FILE) ? '' : `: it imports ${CORE_RULES_FILE} now`}`, wrote(CORE_RULES_FILE) && `${CORE_RULES_FILE} ${wrote('CLAUDE.md') ? '' : 'was '}written`,
     moved && `your own file of that name is ${moved.viaTo ?? moved.to} now`].filter(Boolean);
-  const steps = [gitStep(ws, [...files, ...(moved ? [moved.viaTo ?? moved.to] : [])]), syncStep(ws)].filter(Boolean);
+  // CLAUDE.md now leads to the copy, so one that was there before has to be in Git, too.
+  const kept = !wrote(CORE_RULES_FILE) && fs.existsSync(path.join(ws, CORE_RULES_FILE)) ? [CORE_RULES_FILE] : [];
+  const steps = [gitStep(ws, [...kept, ...files, ...(moved ? [moved.viaTo ?? moved.to] : [])]), syncStep(ws)].filter(Boolean);
   return [`Dodd's rules: ${what.join(' and ')}.`, ...(steps.length ? [`Dodd's rules, by hand: ${steps.join('; ')}.`] : [])];
 }
 

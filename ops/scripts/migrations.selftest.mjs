@@ -376,6 +376,10 @@ try {
     check('said: git add for the new file, and the sync of whoever uses it', lines(r)[1] === `Dodd's rules, by hand: git add ${COPY}, then commit together with CLAUDE.md; if you use Codex, dodd sync codex; if you use Antigravity, dodd sync antigravity.` && lines(r).length === 2, said(r));
     r = run(`# W\n@${coreFile}\n`, null, (ws) => { put(path.join(ws, '.gitignore'), '.claude/\n'); inGit(ws); });
     check('said: a file that Git ignores needs git add -f', lines(r)[1]?.includes(`git add -f ${COPY}, then commit`), said(r));
+    r = run(`# W\n@${coreFile}\n`, cutDown, (ws) => { git(ws, 'init', '-q'); git(ws, 'add', 'CLAUDE.md'); git(ws, 'commit', '-qm', 'x'); });
+    check('said: a one-line file that was there before goes into Git with CLAUDE.md, or another computer writes the rules', r.copy === cutDown && lines(r)[1] === `Dodd's rules, by hand: git add ${COPY}, then commit together with CLAUDE.md.`, said(r));
+    r = run(`# W\n@${coreFile}\n`, cutDown, inGit);
+    check('said: one that is in Git already is not named again', lines(r)[1] === "Dodd's rules, by hand: commit CLAUDE.md.", said(r));
     r = run('# W\n', old, inGit);
     check('said: a later copy is only to be committed', lines(r).join('|') === `Dodd's rules: ${COPY} was written.|Dodd's rules, by hand: commit ${COPY}.`, said(r));
     r = run('# W\n', '# My notes\n', inGit);

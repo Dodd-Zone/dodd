@@ -137,8 +137,8 @@ function templateFiles(dir, base = dir) {
   }).sort();
 }
 
-/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }], and `newer`, whose text
- *  is the sentence about it. Never reads past `ws`. */
+/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }], and `newer` or `waiting`,
+ *  whose text is the sentence about it. Never reads past `ws`. */
 export function planWorkspace({ core, ws, marketplace, name, home }) {
   const tpl = path.join(core, 'templates', 'workspace');
   const wanted = templateFiles(tpl).filter((rel) => rel !== 'README.md')
@@ -153,6 +153,7 @@ export function planWorkspace({ core, ws, marketplace, name, home }) {
   // in CLAUDE.md, another file of that name) is migration 0021's, which can be undone.
   const rules = planCoreRules(ws, core, { home });
   if (rules.file && !rules.moved && !rules.claudeMd) files.push({ rel: CORE_RULES_FILE, text: rules.file, state: 'create' });
+  else if (rules.file) files.push({ rel: CORE_RULES_FILE, state: 'waiting', text: `this workspace doesn't have the ones of this Dodd yet, and setup doesn't change your ${rules.moved ? 'own file' : 'CLAUDE.md'}. Run this once: node "${path.join(core, 'ops', 'scripts', 'migrate.mjs')}" --ws "${ws}" --apply` });
   if (rules.newer) files.push({ rel: CORE_RULES_FILE, text: rules.newer, state: 'newer' });
   return files;
 }
@@ -357,7 +358,7 @@ export async function setup(o, io) {
     out(`Workspace ${L.ws}: ${create.length} file(s) created${placeholder ? ', core path filled in .claude/settings.json' : ''}.`);
   } else out(`Workspace ${L.ws}: already complete.`);
   if (kept.length) out(`Kept your version of: ${kept.map((f) => f.rel).join(', ')}`);
-  for (const f of files) if (f.state === 'newer') out(`Dodd's rules: ${f.text}.`);
+  for (const f of files) if (f.state === 'newer' || f.state === 'waiting') out(`Dodd's rules: ${f.text}${f.state === 'newer' ? '.' : ''}`);
 
   // 4. git init for the workspace (its own history; .gitignore keeps secrets and state out).
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;

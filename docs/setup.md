@@ -117,8 +117,8 @@ dependencies on: `esbuild` needs them. The scripts check the pnpm version agains
 The npm tool runs this for you. From a clone:
 
 ```bash
-node ops/scripts/dodd.mjs setup              # asks you as it goes
-node ops/scripts/dodd.mjs setup --yes        # default answers
+node ops/scripts/dodd.mjs setup                  # asks you as it goes
+node ops/scripts/dodd.mjs setup --yes --org ..   # default answers; `..` is the org folder of the clone
 ```
 
 | Step | Options |
@@ -270,6 +270,8 @@ The first line of the file names the Dodd that wrote it. What happens to a file 
 | Edited, or with a Git merge conflict | leave it; doctor and Health say so. Move your text to `CLAUDE.md`, delete the file, run `migrate.mjs --apply` |
 | This Dodd's rules, with a damaged or missing first line | repair the line |
 
+`dodd setup` changes no file of yours: when `CLAUDE.md` still has the old import, or you have a file of your own named `.claude/rules/dodd-core.md`, it writes no rules and prints the `migrate.mjs` command that does.
+
 If a file from a newer Dodd is wrong, or you want the older rules after a rollback: delete it and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
 
 What the first update does with the line in `CLAUDE.md` that imported the rules (`@../dodd-core/CLAUDE.core.md`):
@@ -294,7 +296,7 @@ Put a `.claude/rules/dodd-core.md` into the workspace that holds only this line,
 <!-- Dodd's own rules -->
 ```
 
-If the file is there already, delete everything below its first line. No update, `dodd setup`, `migrate.mjs` or sync writes over such a file. A line in `CLAUDE.md` that imports Dodd's `CLAUDE.core.md` is changed to the file by the update, so no rules load through it; the rest of `CLAUDE.md` stays. Your own version of the rules in `CLAUDE.md` still loads. To have the rules again, delete the file and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
+It has to be the first line. If the file is there already, delete everything below it. No update, `dodd setup`, `migrate.mjs` or sync writes over such a file. A line in `CLAUDE.md` that imports Dodd's `CLAUDE.core.md` is changed to the file by the update, so no rules load through it; the rest of `CLAUDE.md` stays. Rules that come from another place still load: your own version in `CLAUDE.md`, a file that it imports, `~/.claude` or a folder above. Save the file as UTF-8 (in Windows PowerShell 5 a plain `>` writes UTF-16, and Dodd then takes it for a file of yours). To have the rules again, delete the file and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the
