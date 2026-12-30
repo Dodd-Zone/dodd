@@ -134,7 +134,7 @@ const WHOLE_TITLE = 4000;
 
 /** A line that holds only the sign of a line that goes on, and a break inside a long word, as a terminal makes it. In a title both are none, the break only behind a value that is hidden. */
 const ONLY_A_SIGN = /(?<=\n)[ \t]*[\\^][ \t]*\r?\n/g;
-const BREAK_IN_WORD = /(?<=^.{40,}[\w+/=.-]{20})\r?\n[ \t]*(?!-{0,2}[A-Za-z_][\w.-]*=(?!=))(?=[\w+/=.-]*[\d=][\w+/=.-]*[ \t]*(?:\r?\n|$))/gm;
+const BREAK_IN_WORD = /(?<=^.{40,}[\w+/=.-]{20})\r?\n[ \t]*(?!-{0,2}[A-Za-z_][\w.-]*=(?!=))(?![\w./-]*\.[a-z][a-z0-9]{0,4}[ \t]*(?:\r?\n|$))(?=[\w+/=.-]*[\d=][\w+/=.-]*[ \t]*(?:\r?\n|$))/gm;
 const joined = (lineBreak, at, text) => (/•••$/.test(maskSecrets(text.slice(text.lastIndexOf('\n', at - 1) + 1, at))) ? '' : lineBreak);
 
 function maskedTitle(text) {

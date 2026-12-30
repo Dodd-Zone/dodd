@@ -287,6 +287,9 @@ function closingBelow(text, end, quote) {
 
 /** A line with a name of its own, as in a list of settings: it is no piece of the value above it. */
 const OWN_NAME = /^-{0,2}([A-Za-z_][\w.-]*)=(?!=)(.?)/;
+/** Alone in its line, and yet no piece of a broken value: a date, an empty setting, a file or a path. */
+const NO_PIECE = /^\d{4}-\d\d-\d\d|^[A-Z]{2,}(?:_[A-Z0-9]+)+=$/;
+const isNoPiece = (word) => NO_PIECE.test(word) || FILE_NAME.test(word) || (/^(?:\.{0,2}\/)?[a-z-]{3,}\/.*[^=]$/.test(word) && isWords(word));
 const WRAPPED = /\r?\n[ \t]{0,40}([\w+/=.-]{2,400})[ \t]*(?=\r?\n|$)/y;
 /** The end of a long value that goes on, alone in the next lines, because a terminal or a file breaks its lines at some width. */
 function wrappedEnd(text, from, end) {
@@ -298,7 +301,7 @@ function wrappedEnd(text, from, end) {
     const m = WRAPPED.exec(text);
     const own = OWN_NAME.exec(m?.[1] ?? "");
     if (own && (own[2] || isSecretName(own[1]))) break;
-    if (!m || !/\d|[a-z][A-Z]|=$/.test(m[1]) || TASK_ID.test(m[1]) || VERSION.test(m[1]) || COUNT.test(m[1])) break;
+    if (!m || isNoPiece(m[1]) || !/\d|[a-z][A-Z]|=$/.test(m[1]) || TASK_ID.test(m[1]) || VERSION.test(m[1]) || COUNT.test(m[1])) break;
     end = m.index + m[0].length;
     if (m[1].length < 40) break;
   }

@@ -178,6 +178,12 @@ async function unit() {
   const settings = [], ofSettings = lineMasker((l) => settings.push(l));
   ofSettings.push(Buffer.from(`SESSION_SECRET=${'t5Yb'.repeat(16)}\nPORT=3000\nLOG_LEVEL=2\n`));
   check('the settings below a long value are kept', !settings.join().includes('t5Yb') && settings.slice(1).join() === 'PORT=3000,LOG_LEVEL=2', settings);
+  for (const line of ['src/components/Button2.tsx', 'README2.md', '/var/log/app2', '2026-12-30', 'FEATURE_X=']) {
+    const seen = [], below = lineMasker((l) => seen.push(l));
+    below.push(Buffer.from(`API_TOKEN=${'t5Yb'.repeat(15)}\n${line}\nafter\n`));
+    below.end();
+    check(`a line below a long value is kept: ${line}`, !seen.join().includes('t5Yb') && seen.slice(1).join() === `${line},after`, seen);
+  }
   const usual = ['token refresh done', 'server ready on port 38472', '- GET /tasks 200', '- job backup ok', '1. start', '2. stop v0.66.3'], same = [];
   const daily = lineMasker((l) => same.push(l));
   daily.push(Buffer.from(`${usual.join('\n')}\n`));
