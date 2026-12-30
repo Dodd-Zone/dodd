@@ -117,7 +117,7 @@ function fmList(fm, key) {
 }
 
 /** The task file for an id (content/tasks/T-NNNN-*.md), or null. */
-function taskFile(contentDir, taskId) {
+export function taskFile(contentDir, taskId) {
   try {
     const name = fs.readdirSync(path.join(contentDir, "tasks")).find((f) => f.startsWith(`${taskId}-`) && f.endsWith(".md"));
     return name ? path.join(contentDir, "tasks", name) : null;
@@ -126,7 +126,7 @@ function taskFile(contentDir, taskId) {
   }
 }
 
-/** The task that lists this session in `sessions:`, or null (its id). Of several the newest that isn't finished, else the newest. */
+/** The task that lists this session in `sessions:`, or null (its id). Of several the one with the highest number. */
 export function taskListing(contentDir, sessionId) {
   let names = [];
   try {
@@ -134,15 +134,11 @@ export function taskListing(contentDir, sessionId) {
   } catch {
     return null;
   }
-  let finished = null;
   for (const f of names.sort().reverse()) {
     const fm = frontmatterOf(logHead(path.join(contentDir, "tasks", f)));
-    if (!fmList(fm, "sessions").includes(sessionId)) continue;
-    const id = f.replace(/^(T-\d{4,}).*$/, "$1");
-    if (!/^(done|dropped)$/.test(fmList(fm, "status")[0] ?? "")) return id;
-    finished ??= id;
+    if (fmList(fm, "sessions").includes(sessionId)) return f.replace(/^(T-\d{4,}).*$/, "$1");
   }
-  return finished;
+  return null;
 }
 
 /** The mission a link writes as a path, or "": missions/x, x/README#part, content/missions/x/README.md. It reads a link as

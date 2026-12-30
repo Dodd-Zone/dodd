@@ -17,7 +17,7 @@ import { stateDirOf } from "./names.mjs";
 import { readJson } from "./small.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
-import { checkpointFile, resolveSessionHome, taskListing } from "./session-home.mjs";
+import { checkpointFile, resolveSessionHome, taskFile, taskListing } from "./session-home.mjs";
 import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
@@ -132,11 +132,14 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const count = Number(/^compactions:\s*(\d+)/m.exec(prev)?.[1] ?? 0) + 1;
     const presence = readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) ?? {};
     const touches = transcriptPath ? transcriptTouches(transcriptPath) : { files: [], tasks: [], prs: [] };
-    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one. Once taken
-    // it stays, or a later number would move the session's home.
+    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one that names
+    // a task. Once taken it stays while its task is there, or a later number would move the session's home.
+    const content = path.join(ws, "content");
     const id = (text) => /^T-\d{4,}$/.exec(String(text ?? "").trim().toUpperCase())?.[0];
     const before = /^task: (.*)$/m.exec(/^---\n[\s\S]*?\n---/.exec(prev.replace(/\r\n/g, "\n"))?.[0] ?? "")?.[1];
-    const task = id(presence.task) ?? taskListing(path.join(ws, "content"), sessionId) ?? id(before) ?? (touches.tasks.length === 1 ? touches.tasks[0] : null);
+    const [guess, ...more] = touches.tasks.filter((t) => taskFile(content, t));
+    const earlier = id(before) && taskFile(content, id(before)) ? id(before) : null;
+    const task = id(presence.task) ?? taskListing(content, sessionId) ?? earlier ?? (more.length ? null : guess);
     let home = null;
     try {
       home = resolveSessionHome(ws, { sessionId, task });
