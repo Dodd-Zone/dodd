@@ -161,6 +161,33 @@ async function unit() {
   const asks = lineMasker((l) => next.push(l));
   asks.push(Buffer.from(`password:\n  ${V}\n[web] [out] "clientSecret": "\n[mcp] [out] other role\n[web] [out] ${V}\napi_key: |\n\n  ${V}\nafter\n`));
   check('masked: a value on the next line of the same process', !next.join('\n').includes(V) && next.includes('[mcp] [out] other role') && next.at(-1) === 'after' && next[1] === '<redacted>', next);
+  for (const [what, text, ...gone] of [
+    ['an option', `run --token\n${V}`, V],
+    ['a line that goes on', 'login --token \\\n  zorblat x', 'zorblat'],
+    ['a list of one process among lines of another', '[web] tokens:\n[mcp] ready\n[web] - zorb1\n[mcp] ready\n[web] - zorb2', 'zorb1', 'zorb2'],
+    ['a list with numbers and a comment', 'tokens: # home\n1. zorb1\n# work\n2. zorb2', 'zorb1', 'zorb2'],
+    ['a name below a name that has no value yet', 'DB_PASSWORD :=\nAPI_TOKEN := zorblat', 'zorblat'],
+    ['a long value on four lines', `API_TOKEN=${'t5Yb'.repeat(15)}\n${'q7Rm'.repeat(15)}\n${'k2Wd'.repeat(15)}\nmZ7wQ2x==`, 't5Yb', 'q7Rm', 'k2Wd', 'mZ7wQ2x'],
+    ['a value cut by a line end', 'password: "violet\n  harbour lantern"', 'harbour', 'lantern'],
+  ]) {
+    const seen = [], masker = lineMasker((l) => seen.push(l));
+    masker.push(Buffer.from(`${text}\nafter\n`));
+    masker.end();
+    check(`masked over several lines: ${what}`, !gone.some((v) => seen.join('\n').includes(v)) && seen.at(-1) === 'after' && seen.length === text.split('\n').length + 1, seen);
+  }
+  const settings = [], ofSettings = lineMasker((l) => settings.push(l));
+  ofSettings.push(Buffer.from(`SESSION_SECRET=${'t5Yb'.repeat(16)}\nPORT=3000\nLOG_LEVEL=2\n`));
+  check('the settings below a long value are kept', !settings.join().includes('t5Yb') && settings.slice(1).join() === 'PORT=3000,LOG_LEVEL=2', settings);
+  for (const line of ['src/components/Button2.tsx', 'README2.md', '/var/log/app2', '2026-12-30', 'FEATURE_X=']) {
+    const seen = [], below = lineMasker((l) => seen.push(l));
+    below.push(Buffer.from(`API_TOKEN=${'t5Yb'.repeat(15)}\n${line}\nafter\n`));
+    below.end();
+    check(`a line below a long value is kept: ${line}`, !seen.join().includes('t5Yb') && seen.slice(1).join() === `${line},after`, seen);
+  }
+  const usual = ['token refresh done', 'server ready on port 38472', '- GET /tasks 200', '- job backup ok', '1. start', '2. stop v0.66.3'], same = [];
+  const daily = lineMasker((l) => same.push(l));
+  daily.push(Buffer.from(`${usual.join('\n')}\n`));
+  check('ordinary lines below such a name are kept', same.join('\n') === usual.join('\n'), same);
   const kept = ['[web] [out]  GET /api/health?scope=web 200 in 16ms', '[web] [out] [dodd] MCP HTTP server not started: DODD_MCP_HTTP=0', '[dodd-mcp] HTTP serving <workspace> at http://127.0.0.1:27462/mcp',
     'SyntaxError: Unexpected token } in JSON at position 5', 'port 27460, strategy standard, runner pid 28404, node 26.15.0', 'GET /missions?status=active&page=2 200'];
   check('ordinary lines are kept', kept.every((l) => maskLine(l) === l), kept.map((l) => maskLine(l)));

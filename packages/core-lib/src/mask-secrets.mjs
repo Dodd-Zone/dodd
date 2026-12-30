@@ -18,8 +18,8 @@
 // and what stays; fixtures/former-masks.mjs compares it with the maskers it took the place of.
 //
 // Most texts hold no secret, so each step first looks for what it needs (a piece of a name, a known beginning, 32 signs
-// in a row) and starts there. The cost grows with the text and not faster: every repeat in a pattern is bounded or runs once to where the
-// search goes on, and what is looked at without being taken is at most AHEAD characters.
+// in a row) and starts there. The cost grows with the text and not faster: every repeat in a
+// pattern is bounded or runs once to where the search goes on, and what is looked at without being taken is at most AHEAD characters.
 
 import { isRedactionMark, TOKEN_START, tokenSpans } from "./token-shapes.mjs";
 
@@ -100,21 +100,21 @@ const B = "\\s{0,200}";
  * and the line of a table count only for a value that is made like a secret.
  */
 const NAMED = new RegExp(
-  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|[\\\\^](?:\\r?\\n|[ \\t])[ \\t]{0,40}|\`\\r?\\n[ \\t]{0,40})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
+  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|\\\\{3,40}(?:r\\\\{1,20})?n[ \\t]{0,40}|(?:[\\\\^](?:[ \\t]{0,20}\\r?\\n|[ \\t])[ \\t]{0,40}){1,3}|\`(?:[ \\t]{0,20}\\r?\\n[ \\t]{0,40}|[ \\t]{1,40}(?=["'$])))?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
   "iy",
 );
 const IN_NAME = signs(/[\w.-]/);
-/** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the sign. */
-const READS_ON = /(?:[\\`^]\r?\n|[\\^][ \t])[ \t]*$/;
+/** A shell reads on in the next line behind such a sign. A page may show both lines in one: then only a blank follows the sign. */
+const READS_ON = /(?:[\\`^](?:[ \t]*\r?\n|[ \t])[ \t]*)+$/;
 /** Only behind a variable of PowerShell, a place in a table or a key of one: elsewhere a backtick at the end of a line closes code in a text, or opens a text in JavaScript. */
-const BACKTICK = /`\r?\n[ \t]*$/;
+const BACKTICK = /`(?:[ \t]*\r?\n|[ \t])[ \t]*$/;
 const POWERSHELL = /(?:\$\{?(?:\w{1,10}:)?|\$[\w.:]{1,40}\[["']|@\{[^}]{0,60})$/;
-/** One line of a list: its sign, behind lines that hold only a comment, the first word, the rest. And the same when all lines stand in one. */
-const ITEM = /((?:[ \t\r\n]{0,40}#[^\n]{0,300}\n){0,20}[ \t\r\n]{0,40}[-*+][ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
-const ITEM_IN_LINE = /([ \t]{0,40}(?:#[ \t][^\n]{0,80}?[ \t])?[-*+][ \t]{1,9})(\S{1,300})/y;
+/** One line of a list: its sign or number, behind lines that hold only a comment, the first word, the rest. And the same when all lines stand in one. */
+const ITEM = /((?:[ \t\r\n]{0,40}#[^\n]{0,300}\n){0,20}[ \t\r\n]{0,40}(?:[-*+]|\d{1,3}[.)])[ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
+const ITEM_IN_LINE = /([ \t]{0,40}(?:#[ \t][^\n]{0,80}?[ \t])?(?:[-*+]|\d{1,3}[.)])[ \t]{1,9})(\S{1,300})/y;
 /** Where a list begins, or a comment above its first line. */
-const LIST = /^(?:#[^\n]{0,300}\n[ \t\r\n]{0,40}){0,20}[-*+][ \t]/;
-const LIST_IN_LINE = /^(?:#[ \t][^\n]{0,80}?[ \t])?[-*+][ \t]/;
+const LIST = /^(?:#[^\n]{0,300}\n[ \t\r\n]{0,40}){0,20}(?:[-*+]|\d{1,3}[.)])[ \t]/;
+const LIST_IN_LINE = /^(?:#[ \t][^\n]{0,80}?[ \t])?(?:[-*+]|\d{1,3}[.)])[ \t]/;
 
 /** Whether all parts of a run are words or numbers, as in a path or a long name. Random text changes between letters and digits, small and capital, far more often. */
 function isWords(run) {
@@ -155,10 +155,14 @@ const isQuote = (c) => c === '"' || c === "'" || c === "`";
 let line = [0, -1];
 let double = [0, -1];
 const unclosed = new Map();
+/** So many more lines without a value are read on in all lists of a text together. */
+const SPARE_LINES = 2000;
+let spare = SPARE_LINES;
 function newText() {
   line = [0, -1];
   double = [0, -1];
   unclosed.clear();
+  spare = SPARE_LINES;
 }
 
 /** Where a value in quotes ends (the place of its closing quote), or -1. The quote closes with as many backslashes as it opened with. */
@@ -227,7 +231,7 @@ function wordEnd(text, from, inQuery, limit = text.length) {
   return i;
 }
 
-/** So many lines without a value are read on in a list. Else many names above one long list would each walk through all of it. */
+/** So many lines without a value are read on in each list, and then the spare ones. Else many names above one long list would each walk through all of it. */
 const HARMLESS_LINES = 20;
 /** Another secret name with a sign, or another option for a secret: it stands for a value of its own and is none itself. */
 const NEXT_NAME = /^(?:\$?\{?env:|\$\{?|\$[\w.:]{1,40}\[)?["'`]?([\w.-]{1,80})["'`]?[\]})]{0,2}[ \t]{0,20}[:=]/;
@@ -236,6 +240,8 @@ function startsWithName(text, at) {
   const ahead = text.slice(at, at + 200);
   return isSecretName(NEXT_NAME.exec(ahead)?.[1] ?? "") || SECRET_NAME.test(NEXT_FLAG.exec(ahead)?.[0] ?? "");
 }
+/** In one line only a name that goes on itself: its value stands behind it. */
+const NAME_GOES_ON = /^\S{1,90}[ \t]{0,20}[:=]?[ \t]{0,20}[\\^][ \t]/;
 /** The name of a variable, a version or a path: no value, also when it holds a digit. */
 const NO_ITEM = /^["'`]?(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|v\d+(?:\.\d+)+|[\w.~-]*\/[\w./~-]*)["'`,.;]*$/;
 /**
@@ -246,7 +252,7 @@ function listAt(text, at, item = ITEM) {
   const spans = [];
   let harmless = 0;
   item.lastIndex = at;
-  for (let m = item.exec(text); m && harmless < HARMLESS_LINES; m = item.exec(text)) {
+  for (let m = item.exec(text); m && (harmless < HARMLESS_LINES || spare-- > 0); m = item.exec(text)) {
     const [all, lead, word, rest = ""] = m;
     const alone = /^\s*(?:#|$)/.test(rest) && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word) && !NO_ITEM.test(word);
     const from = m.index + lead.length + (isQuote(word[0]) ? 1 : 0);
@@ -258,6 +264,48 @@ function listAt(text, at, item = ITEM) {
     else harmless++;
   }
   return spans.length ? [spans[0][0], spans.at(-1)[1], spans] : null;
+}
+
+/**
+ * Where a value in quotes ends that a line end cut in two: at the first such quote in the next three lines, when it closes
+ * something there. -1 when it opens a text of its own.
+ */
+function closingBelow(text, end, quote) {
+  if (quote !== '"' && quote !== "'") return -1;
+  const below = text.slice(end, end + AHEAD);
+  for (let i = below.indexOf(quote); i !== -1; i = below.indexOf(quote, i + 1)) {
+    const lines = below.slice(0, i).split("\n");
+    if (lines.length > 4) return -1;
+    if (/\w/.test(below[i + 1] ?? "") && quote === "'" && /\w/.test(below[i - 1])) continue;
+    const behind = below.slice(i + 1, i + 40);
+    // Alone at the beginning of a line it closes only when nothing but signs follow.
+    const closes = lines.at(-1).trim() ? /[^\s=:([{,]/.test(below[i - 1]) && /^(?:[\s,;:.)\]}|&]|$)/.test(behind) : /^[,;)\]}]{0,8}[ \t]*(?:\r?\n|$)/.test(behind);
+    return closes ? end + i : -1;
+  }
+  return -1;
+}
+
+/** A line with a name of its own, as in a list of settings: it is no piece of the value above it. */
+const OWN_NAME = /^-{0,2}([A-Za-z_][\w.-]*)=(?!=)(.?)/;
+/** Alone in its line, and yet no piece of a broken value: a date, an empty setting, a file or a path. */
+const NO_PIECE = /^\d{4}-\d\d-\d\d|^[A-Z]{2,}(?:_[A-Z0-9]+)+=$/;
+const isNoPiece = (word) => NO_PIECE.test(word) || FILE_NAME.test(word) || (/^(?:\.{0,2}\/)?[a-z-]{3,}\/.*[^=]$/.test(word) && isWords(word));
+const WRAPPED = /\r?\n[ \t]{0,40}([\w+/=.-]{2,400})[ \t]*(?=\r?\n|$)/y;
+/** The end of a long value that goes on, alone in the next lines, because a terminal or a file breaks its lines at some width. */
+function wrappedEnd(text, from, end) {
+  if (end < text.length && !/^\r?\n/.test(text.slice(end, end + 2))) return end;
+  const last = text.slice(Math.max(from, end - 60), end);
+  if (/\n/.test(text.slice(Math.max(0, end - 60), end)) || end < 60 || !isOpaque(/[\w+/=.-]{20,}$/.exec(last)?.[0] ?? "")) return end;
+  for (let i = 0; i < 40; i++) {
+    WRAPPED.lastIndex = end;
+    const m = WRAPPED.exec(text);
+    const own = OWN_NAME.exec(m?.[1] ?? "");
+    if (own && (own[2] || isSecretName(own[1]))) break;
+    if (!m || isNoPiece(m[1]) || !/\d|[a-z][A-Z]|=$/.test(m[1]) || TASK_ID.test(m[1]) || VERSION.test(m[1]) || COUNT.test(m[1])) break;
+    end = m.index + m[0].length;
+    if (m[1].length < 40) break;
+  }
+  return end;
 }
 
 /** What is hidden behind a name: [start, end], for a list also the places of its values, or null when nothing there is a secret. */
@@ -295,7 +343,8 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
       const end = text.slice(from, from + 5000).indexOf(triple);
       return [from, end === -1 ? lineEnd(text, from) : from + end];
     }
-    const found = closing(text, from, quote);
+    let found = closing(text, from, quote);
+    if (found === -1) found = closingBelow(text, lineEnd(text, from), quote);
     let end = found === -1 ? lineEnd(text, from) : found;
     const inside = text.slice(from, Math.min(end, from + AHEAD));
     const goesOn = found !== -1 && /[\w$@#%+=/~^*!"'-]/.test(text[end + quote.length] ?? "");
@@ -328,13 +377,13 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
   else if (fallback && !isOpaque(fallback[2])) past = fallback[0].length;
   if (past > none) return valueAt(text, { name, start, quoteAfter: undefined, sign: "=", at: at + past });
   if (none || AWAITED.test(ahead) || SECURE_STRING.test(ahead) || /^\{\s|^\{["'`]|^\{$|^(?:\(\)|=>?|[<(])(?=\s|$)/.test(ahead)) return null;
-  if (COUNT_NAME.test(name) ? COUNT.test(ahead) : COOKIE_NAME.test(name) && COUNT.exec(ahead)?.[0].length <= 5) return null;
+  if (COUNT_NAME.test(name) ? COUNT.test(ahead) && !LIST.test(ahead) : COOKIE_NAME.test(name) && COUNT.exec(ahead)?.[0].length <= 5) return null;
   if (/^(?:OLD)?PWD$/.test(name) && FOLDER.test(ahead) && !hasOpaque(FOLDER.exec(ahead)[0])) return null;
   // A function: tokenWords = (n) => …
   if (!quoteAfter && /^\([^()\n]{0,200}\)\s{0,3}(?::[^=\n]{1,60})?=>/.test(ahead)) return null;
 
   // "tokens: # home" with the list below it.
-  if (/:[ \t]*$/.test(sign) && /^#[^\n]*\n/.test(ahead) && LIST.test(ahead)) {
+  if (/[:=][ \t]*$/.test(sign) && /^#[^\n]*\n/.test(ahead) && LIST.test(ahead)) {
     const list = listAt(text, at);
     if (list) return list;
   }
@@ -371,7 +420,8 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
       // Behind "Basic " the next word belongs to it, whatever it looks like.
       const past = scheme ? wordEnd(text, at + scheme, false) : at;
       const more = sign.includes(":") ? null : GOES_ON.exec(text.slice(past, Math.min(stop, past + AHEAD)));
-      return [at, restEnd(text, at, quoteBefore, more ? past + more.index : stop)];
+      const end = restEnd(text, at, quoteBefore, more ? past + more.index : stop);
+      return [at, end === stop ? wrappedEnd(text, at, end) : end];
     }
     if (sentence && !scheme) return null;
   }
@@ -380,7 +430,7 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
   const end = wordEnd(text, from, inQuery);
   if (file && end - from < 6 && PLAIN_WORD.test(text.slice(from, end))) return null;
   if (end === from || (end - from < AHEAD && isRedactionMark(text.slice(from, end)))) return null;
-  return [from, end];
+  return [from, wrappedEnd(text, from, end)];
 }
 
 const isSecretName = (name) => SECRET_NAME.test(name) || ENV_KEY.test(name);
@@ -403,7 +453,8 @@ function* named(text, _ids, inLists = false, late = false) {
     NAMED.lastIndex = first;
     const m = NAMED.exec(text);
     if (!m) continue;
-    const [all, found, quoteAfter, sign] = m;
+    const [, found, quoteAfter] = m;
+    let [all, , , sign] = m;
     // "x[32mpass=": the end of a colour code is no part of the name.
     const before = text[m.index - 1] ?? "";
     let name = /[[;]/.test(before) ? found.replace(/^\d{1,3}m(?=.)/, "") : found;
@@ -411,18 +462,24 @@ function* named(text, _ids, inLists = false, late = false) {
     if (before === "\\" && /^[nrt]./.test(name) && isSecretName(name.slice(1))) name = name.slice(1);
     const secret = isSecretName(name) || (SESSION_COOKIE.test(name) && /^\s*[:=]\s*$/.test(sign) && (name !== "sessionid" || (sign === "=" && !UUID.test(text.slice(m.index + all.length, m.index + all.length + 40))))) || (KEY_WORD.test(name) && BEFORE_KEY.test(text.slice(Math.max(0, m.index - 16), m.index)));
     if (!secret) continue;
+    const goesOn = BACKTICK.exec(sign)?.[0];
+    if (goesOn && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) {
+      if (goesOn.includes("\n")) continue;
+      // In one line it opens a quote.
+      all = all.slice(0, -goesOn.length);
+      sign = sign.slice(0, -goesOn.length);
+    }
     const at = m.index + all.length;
     const file = FILE_NAME.test(name) && sign.includes(":");
     if (sign === ":" && file && isPlace(text.slice(at, at + AHEAD))) continue;
     if (sign === ">" && text[m.index - 1] !== "<") continue;
-    if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
     // A line that goes on is read last (namedLate): the next one may be a command or a name with a value of its own.
-    if (READS_ON.test(sign) !== late || (late && sign.includes("\n") && !HEADER_NAME.test(name) && startsWithName(text, at))) continue;
-    if (inLists) {
-      const ahead = text.slice(at, at + AHEAD);
-      if (!LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
-    }
-    const span = valueAt(text, { name, start: m.index, quoteAfter, sign: sign.replace(READS_ON, ""), at, file });
+    if (!inLists && READS_ON.test(sign) !== late) continue;
+    if (late && !HEADER_NAME.test(name) && (sign.includes("\n") || (!PHRASE_NAME.test(name) && NAME_GOES_ON.test(text.slice(at, at + 200)))) && startsWithName(text, at)) continue;
+    const ahead = text.slice(at, at + AHEAD);
+    if (inLists && !LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
+    const plainSign = sign.replace(READS_ON, sign.includes("\n") && LIST.test(ahead) && listAt(text, at) ? "\n" : "");
+    const span = valueAt(text, { name, start: m.index, quoteAfter, sign: plainSign, at, file });
     if (!span || span[1] <= span[0] || inLists !== !!span[2]) continue;
     for (const [from, to] of span[2] ?? [span]) yield [from, to, null];
     after = Math.max(span[1], m.index + all.length);
@@ -438,7 +495,7 @@ function* named(text, _ids, inLists = false, late = false) {
 
 // ---- values without a sign -----------------------------------------------------------------
 // A value may begin with "-" itself: then it is long enough and holds more than small letters, as no flag after it does.
-const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]{0,80})((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
+const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]{0,80})((?:(?:[ \t]{0,20}[\\^]|[ \t]{1,20}`)[ \t]{0,20}\r?\n[ \t]{0,40}){1,3}|[ \t]{0,20}\\{3,40}(?:r\\{1,20})?n[ \t]{0,40}|[ \t]{0,20}\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
 const QUOTED_LINE = /^(["'`])[^\n]{0,280}?\1[,;)\]}]{0,4}[ \t]{0,9}(?:\r?\n|$)/;
 /** A bracket, the end of a block in a shell, a version, a task or an address, alone in a line below an option. */
 const NO_BELOW = /^(?:[^A-Za-z0-9]+|done|fi|esac|else|then|end|exit|EOF|v?\d+(?:\.\d+)+\W?|[A-Z]{1,6}-\d{1,6}\W?|[a-z]{2,10}:\/\/[^\s@]*)$/;
@@ -478,10 +535,13 @@ function* flags(text, _ids, late = false) {
   }
 }
 
+/** Blanks, and the sign of a line that goes on. */
+const GAP = "(?:\\s|[\\\\^`](?=\\s)|\\\\{3,40}(?:r\\\\{1,20})?n[ \\t]{0,40})";
+const SECURE = `ConvertTo-SecureString${GAP}{1,60}(?:-(?:String|AsPlainText|Force)${GAP}{1,60}){0,3}`;
 /** Commands and statements in which the password has no name of its own. */
-const COMMAND = /\bConvertTo-SecureString\s{1,9}(?:-(?:String|AsPlainText|Force)\s{1,9}){0,3}(?=["'])|\bsshpass\s{1,9}-p\s{0,9}(?=\S)|\b(?:mysql|mariadb)[\w-]{0,10}(?:\.exe)?\s(?:[^\n|;&]{0,200}?\s)??-p(?=[^\s-])|\bIDENTIFIED\s{1,9}(?:WITH\s{1,9}\S{1,40}\s{1,9})?(?:BY|AS)\s{1,9}(?:PASSWORD\s{1,9})?(?=["'])/gi;
+const COMMAND = new RegExp(`\\b${SECURE}(?=["'])|\\bsshpass${GAP}{1,60}-p${GAP}{0,60}(?=\\S)|\\b(?:mysql|mariadb)[\\w-]{0,10}(?:\\.exe)?\\s(?:(?:[^\\n|;&]|(?<=[\\\\^\`][ \\t\\r]{0,9})\\n){0,200}?\\s)??-p(?=[^\\s-])|\\bIDENTIFIED\\s{1,9}(?:WITH\\s{1,9}\\S{1,40}\\s{1,9})?(?:BY|AS)\\s{1,9}(?:PASSWORD\\s{1,9})?(?=["'])`, "gi");
 /** The value of $pw or -Password is what this command makes, and commands() hides the text in quotes. */
-const SECURE_STRING = /^\(?\s?ConvertTo-SecureString\s{1,9}(?:-(?:String|AsPlainText|Force)\s{1,9}){0,3}["']/i;
+const SECURE_STRING = new RegExp(`^\\(?\\s?${SECURE}["']`, "i");
 /** The Windows registry, and a table of environment variables. */
 const REGISTRY = /(?<![\w.-])([\w.-]{1,80})[ \t]{1,40}REG_(?:EXPAND_|MULTI_)?SZ[ \t]{1,40}(?=\S)/g;
 const TABLE_ROW = /^([ \t]{0,20}([A-Z][A-Z0-9_]{2,60})[ \t]{2,200})(\S+)[ \t\r]*$/gm;
@@ -494,7 +554,8 @@ function* commands(text) {
     if (m[0].endsWith("-P")) continue;
     const quote = /["']/.test(text[at]) ? text[at] : "";
     const from = at + quote.length;
-    const found = quote ? closing(text, from, quote) : wordEnd(text, from, false);
+    let found = quote ? closing(text, from, quote) : wordEnd(text, from, false);
+    if (found === -1) found = closingBelow(text, lineEnd(text, from), quote);
     const end = found === -1 ? lineEnd(text, from) : found;
     if (end === from || placeholder(text.slice(from, Math.min(end, from + AHEAD))) === end - from) continue;
     yield [from, end, null];
@@ -751,7 +812,7 @@ const shapes = (text) => tokenSpans(text, { also: SHAPES.filter((s) => isThere(s
 
 const namedLate = (text) => named(text, false, false, true);
 const flagsLate = (text) => flags(text, false, true);
-const PASSES = [huge, privateKeys, addresses, lists, named, flags, commands, registry, rows, credentials, said, spoken, shapes, hyphenated, runs, namedLate, flagsLate];
+const PASSES = [huge, privateKeys, addresses, lists, named, flags, commands, flagsLate, namedLate, registry, rows, credentials, said, spoken, shapes, hyphenated, runs];
 
 /**
  * The text with every secret replaced by mark(id), and all else as it was written. One that is too much for the patterns

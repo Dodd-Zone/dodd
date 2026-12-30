@@ -13,7 +13,7 @@ const shared = require('./sessions-shared.cjs');
 const { codexTyped, messageText } = require('./sessions-said.cjs');
 const { linesFrom, recordOn, textOr, numberIn, wordFinder, newCalls, addCall, addFailure, summaryOf, addToRun, Refusal, run } = require('./sessions-calls.cjs');
 
-const { maskSecrets, maskedLines, oneLine, withoutT3Note } = shared;
+const { maskSecrets, maskedData, maskedLines, oneLine, withoutT3Note } = shared;
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const SESSIONS = path.join(HOME, 'sessions');
@@ -115,7 +115,7 @@ function take(session, record) {
 const starterOf = (session) => (isSubagent(session) || session.meta.thread_source === 'subagent' ? 'agent' : shared.startedBy(session.opening));
 
 function labelOf(session, name) {
-  const given = withoutT3Note(oneLine((name ?? '').replace(/<\/?[\w-]+>/g, ' '))).trim();
+  const given = withoutT3Note(shared.maskedWithoutTags(name ?? '', /<\/?[\w-]+>/g)).trim();
   if (given) return shared.titleOf(given);
   const texts = session.typed.map(({ text }) => withoutT3Note(text).trim()).filter(Boolean);
   const good = texts.filter((text) => text.length >= 4).slice(0, 5).filter((text) => text.length >= 30 && /\s/.test(text));
@@ -355,7 +355,7 @@ function isRefused(text) {
 function failureIn(text) {
   const isNotRun = NOT_RUN.test(text);
   if (!isNotRun && exitCode(text) === '0') return null;
-  return { blocked: isNotRun && isRefused(text), result: maskedLines(text).slice(0, RESULT_CHARS) };
+  return { blocked: isNotRun && isRefused(text), result: maskedLines(maskedData(text)).slice(0, RESULT_CHARS) };
 }
 
 // ---- A whole file, for the search and --detail ----
@@ -397,7 +397,7 @@ async function readWhole(file, { tree }, each, isNeeded = () => true) {
     if (CALLS.has(payload.type)) {
       const id = textOr(payload.call_id, textOr(payload.id, `call-${calls.count + 1}`));
       const raw = rawInput(payload);
-      const input = isNeeded(raw) ? maskedLines(raw).slice(0, INPUT_CHARS) : '';
+      const input = isNeeded(raw) ? maskedLines(maskedData(raw)).slice(0, INPUT_CHARS) : '';
       const one = addCall(calls, toolName(payload), { id, input, timestamp });
       if (textOr(payload.call_id, '')) open.set(payload.call_id, one);
       return { call: one.call, timestamp };
@@ -490,7 +490,7 @@ function addToTimeline(timeline, { typed, said, call, added, compacted, interrup
   if (interrupted) timeline.push({ role: 'event', kind: 'interrupted', timestamp });
   const notice = /^\s*<subagent_notification>([\s\S]*?)(?:<\/subagent_notification>|$)/i.exec(added ?? '');
   if (notice) {
-    const summary = maskedLines(notice[1].replace(/<[^<>]*>/g, ' ')).slice(0, EVENT_CHARS);
+    const summary = shared.maskedWithoutTags(notice[1], /<[^<>]*>/g).slice(0, EVENT_CHARS);
     timeline.push({ role: 'event', kind: 'task', timestamp, taskType: 'subagent', summary });
   }
 }

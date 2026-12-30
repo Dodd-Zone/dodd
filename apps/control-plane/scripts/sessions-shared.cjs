@@ -32,6 +32,30 @@ function maskedByLine(text) {
 }
 const maskedLines = (text) => oneLine(maskedByLine(text));
 
+/** The same data with every text in it masked. In JSON a line break is written out, and the masker would not see it as one. */
+function maskedIn(value, depth = 0) {
+  if (typeof value === 'string') return maskedByLine(maskedData(value));
+  // Nobody reads so deep, and each level takes room on the stack.
+  if (depth > 200) return '…';
+  if (Array.isArray(value)) return value.map((inside) => maskedIn(inside, depth + 1));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([name, inside]) => [name, maskedIn(inside, depth + 1)]));
+}
+/** A text that may be JSON: then the texts in it are masked. The names in it still have to be looked at. */
+function maskedData(text) {
+  if (!/^\s*[{[]/.test(text)) return text;
+  try {
+    const data = JSON.parse(text);
+    const masked = JSON.stringify(maskedIn(data));
+    return masked === JSON.stringify(data) ? text : masked;
+  } catch {
+    return text;
+  }
+}
+
+/** Masks a text that is shown without its tags: as it was written, and again as it is shown. */
+const maskedWithoutTags = (text, tag) => maskedLines(maskedByLine(maskedData(text)).replace(tag, ' '));
+
 /** Masks pieces that are shown side by side as if they were one line, and then each by itself. Between them stands a line break. */
 function maskedTogether(pieces) {
   const masked = maskSecrets(pieces.join(GLUE));
@@ -105,10 +129,17 @@ const ranIn = (program) => (typeof program === 'string' && program ? PLACES.get(
 // ---- Titles and topics ----
 
 const TITLE_CHARS = 240;
+/** So much of a text is looked at for broken lines: far more than a title shows. */
+const WHOLE_TITLE = 4000;
+
+/** A line that holds only the sign of a line that goes on, and a break inside a long word, as a terminal makes it. In a title both are none, the break only behind a value that is hidden. */
+const ONLY_A_SIGN = /(?<=\n)[ \t]*[\\^][ \t]*\r?\n/g;
+const BREAK_IN_WORD = /(?<=^.{40,}[\w+/=.-]{20})\r?\n[ \t]*(?!-{0,2}[A-Za-z_][\w.-]*=(?!=))(?![\w./-]*\.[a-z][a-z0-9]{0,4}[ \t]*(?:\r?\n|$))(?=[\w+/=.-]*[\d=][\w+/=.-]*[ \t]*(?:\r?\n|$))/gm;
+const joined = (lineBreak, at, text) => (/•••$/.test(maskSecrets(text.slice(text.lastIndexOf('\n', at - 1) + 1, at))) ? '' : lineBreak);
 
 function maskedTitle(text) {
   const plain = text.replace(/<\/?pasted_content\b[^<>]*>/g, '').trim() || text;
-  return maskedTogether(plain.split(/\r?\n/));
+  return maskedTogether(plain.slice(0, WHOLE_TITLE).replace(ONLY_A_SIGN, '').replace(BREAK_IN_WORD, joined).concat(plain.slice(WHOLE_TITLE)).split(/\r?\n/));
 }
 /** A title with the line breaks of its text. */
 const titleOf = (text) => maskedTitle(text).slice(0, TITLE_CHARS);
@@ -156,7 +187,8 @@ const buildSnippet = (text, terms, around = SNIPPET_CHARS) => snippetOf(maskSecr
 /** A search through the texts of one session: searchChunk takes them one by one, searchResult gives the answer. */
 const newSearch = (terms) => ({ hits: new Map(terms.map((t) => [t, 0])), score: 0, best: null, bestScore: 0 });
 
-function searchChunk(search, source, text) {
+/** `safe` gives the text to show, when it has to be masked before it became this one. */
+function searchChunk(search, source, text, safe = () => text) {
   if (!text) return;
   const lower = text.toLowerCase();
   let found = 0;
@@ -170,7 +202,7 @@ function searchChunk(search, source, text) {
   search.score += score;
   if (score <= search.bestScore) return;
   search.bestScore = score;
-  search.best = { source, snippet: snippetOf(lineOf(maskSecrets(text)), [...search.hits.keys()], SNIPPET_CHARS) };
+  search.best = { source, snippet: snippetOf(lineOf(maskSecrets(safe())), [...search.hits.keys()], SNIPPET_CHARS) };
 }
 
 function searchResult(search) {
@@ -408,7 +440,7 @@ function finishList(rows, options, searched) {
 }
 
 module.exports = {
-  parseArgs, maskSecrets, maskedByLine, maskedLines, maskedTogether, oneLine, startedBy, wantedBy, withoutT3Note, ranIn, titleOf, titleInOneLine, topWords,
+  parseArgs, maskSecrets, maskedByLine, maskedData, maskedIn, maskedLines, maskedTogether, maskedWithoutTags, oneLine, startedBy, wantedBy, withoutT3Note, ranIn, titleOf, titleInOneLine, topWords,
   buildSnippet, newSearch, searchChunk, searchResult, cut, spokenPart, intoRun, capTimeline, wentWrong,
   linesOf, linesAfter, readHead, readTail, newestOf, unreadable, processInChunks, treeRow, finishList,
 };

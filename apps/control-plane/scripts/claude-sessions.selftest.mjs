@@ -173,6 +173,18 @@ function examples() {
   check('reply', answer.messages[0].parts.at(-1).text, 'Set TOKEN=\n\n•••');
   check('snippet', run('--filter', 'look here').answer.find((row) => row.sessionId === id(0)).matchSnippet, '**Look** **here** password: •••');
 
+  write(id(53), 53, [user(1, 'Look at the shop'), reply(2, [call('a', 'store gannet\ntokens:\n1. zorb1\n2. zorb2')])]);
+  const [{ matchSnippet }] = run('--all', '--filter', 'gannet').answer;
+  check('snippet of a call with a list', [matchSnippet.includes('**gannet**'), /zorb\d/.test(matchSnippet)], [true, false]);
+
+  const address = `https://example.org/${'heron/'.repeat(9)}overview`;
+  for (const [below, shown] of [['pin=481516', 'pin=•••'], ['2026-12-30', '2026-12-30']]) {
+    write(id(54), 54, [user(1, `${address}\n${below}`)]);
+    check('a line below a long address in a title', run('--detail', id(54)).answer.label.replace(/\s+/g, ' '), `${address} ${shown}`);
+  }
+  write(id(54), 54, [user(1, `See https://example.org/heron?access_token=${'t5Yb'.repeat(10)}\nnotes/heron2/result-b.md`)]);
+  check('a file below a hidden value in a title', run('--detail', id(54)).answer.label.replace(/\s+/g, ' '), 'See https://example.org/heron?access_token=••• notes/heron2/result-b.md');
+
   const inLines = LINES.map(([lines]) => lines);
   write(id(51), 51, [reply(1, inLines.map((lines, n) => call(n, lines))), ...inLines.map((lines) => user(2, lines)), ...inLines.map((lines) => user(3, `<ci-monitor-event>${lines}</ci-monitor-event>`))]);
   const several = run('--detail', id(51), '--tree', '--filter', 'pelican').answer;

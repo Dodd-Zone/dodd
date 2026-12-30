@@ -522,7 +522,7 @@ function inputText(input) {
   if (!input || typeof input !== 'object') return '';
   const main = MAIN_INPUTS.map((name) => input[name]).find((value) => value && String(value));
   const text = String(main ?? Object.values(input).find((value) => textOr(value, '')) ?? '');
-  return maskedLines(text).slice(0, INPUT_CHARS);
+  return maskedLines(shared.maskedData(text)).slice(0, INPUT_CHARS);
 }
 
 const REFUSED = [
@@ -588,7 +588,7 @@ function searchRecord(search, record) {
   if (record.type !== 'assistant' || !Array.isArray(record.message?.content)) return;
   for (const block of record.message.content) {
     if (block?.type === 'text') shared.searchChunk(search, 'claude', textOr(block.text, ''));
-    if (block?.type === 'tool_use') shared.searchChunk(search, 'tool input', JSON.stringify(block.input));
+    if (block?.type === 'tool_use') shared.searchChunk(search, 'tool input', JSON.stringify(block.input), () => JSON.stringify(shared.maskedIn(block.input)));
   }
 }
 
@@ -628,7 +628,7 @@ function eventsIn(text, timestamp) {
     });
   }
   for (const [, taskType, inside] of text.matchAll(/<(ci-monitor-event|side-sessions-event)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)/g)) {
-    const summary = maskedLines(inside.replace(/<[^<>]*>/g, ' ')).slice(0, EVENT_CHARS);
+    const summary = shared.maskedWithoutTags(inside, /<[^<>]*>/g).slice(0, EVENT_CHARS);
     events.push({ role: 'event', kind: 'notice', timestamp, taskType, summary });
   }
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text.replace(INJECTED_BLOCKS, '').trim())) events.push({ role: 'event', kind: 'interrupted', timestamp });
