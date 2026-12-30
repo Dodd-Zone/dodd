@@ -10,4 +10,4 @@ summary: "The `dodd:admin` agent now finds Dodd's skills — it gets no new perm
 - The text no longer offers skills that the agent can't carry out. It names them in its answer instead.
 
 ## Upgrade steps
-- **After:** if you use Antigravity, run `agy-sync` again so that its `dodd-admin` agent gets the new text.
+- **After:** if you use Antigravity, run `dodd sync antigravity` once, so that its agent gets the new text.
