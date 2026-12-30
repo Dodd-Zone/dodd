@@ -22,7 +22,7 @@ import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
 import { listening } from './action-runtime.mjs';
-import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess, unseenOwnerHint } from './dashboard-ownership.mjs';
+import { chainTo, inspectDashboardOwner, inspectLeftWeb, liveDashboardClaim, processSnapshot, sameProcess, unseenOwnerHint } from './dashboard-ownership.mjs';
 import { logDirOf, startLogs, tailLines } from './start-log.mjs';
 
 export const backgroundFile = (ws) => path.join(ws, '.dodd', 'run', 'background.json');
@@ -196,6 +196,7 @@ export async function askDashboard(ws, port, { timeoutMs = 5000 } = {}) {
  *   running    it answers on `port` (`answers`), or its launcher provably owns a listener there that does not
  *   elsewhere  its launcher runs on another port
  *   starting   its launcher runs, but nothing answers yet
+ *   left       its launcher was killed, and its web server still has the port
  *   silent     what has the port did not answer in time: a busy dashboard, or another program
  *   other      another workspace's dashboard has the port; foreign: another program has it
  *   mcp        a Dodd MCP server has it, of this workspace or another one
@@ -211,6 +212,12 @@ export async function dashboardState(ws, port) {
     return liveDashboardClaim(ws);
   };
   if (await listening(port)) {
+    let left = null;
+    try { left = inspectLeftWeb(ws, port); } catch { /* unproven: not ours */ }
+    if (left) {
+      const runner = claims()?.runner; // it ends that web server and starts again
+      return runner ? { state: 'starting', port, pid: runner.pid, background: true } : { state: 'left', port, pid: left.root };
+    }
     const answer = await askDashboard(ws, port);
     if (answer?.ours) return { state: 'running', port, pid: answer.pid, answers: true };
     let proof = null;
@@ -232,19 +239,20 @@ export async function dashboardState(ws, port) {
 /**
  * Before any start: null to go on, or the exit code after saying why nothing was started.
  * 0: this workspace's dashboard already runs on that port; 2: something is in the way.
- * A launcher that is on its way out (an update stops, then starts at once) gets `graceMs` to finish.
+ * A launcher that is on its way out (an update stops, then starts at once) gets `graceMs` to finish, and so does what a killed one left.
  */
 export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console.log, warn = console.error } = {}) {
   const url = (p) => `http://localhost:${p}`;
   const end = Date.now() + graceMs;
   let found = await dashboardState(ws, port);
-  while (found.state === 'starting' && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
+  while (['starting', 'left'].includes(found.state) && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
   const hint = () => (found.background ? '' : unseenOwnerHint(ws));
   switch (found.state) {
     case 'free': clearLeftovers(ws); return null;
     case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
     case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}${hint()}`); return 2;
     case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}${hint()}`); return 2;
+    case 'left': warn(`The main process of this workspace's Dodd was killed, and its web server (pid ${found.pid}) still holds port ${port}. Nothing was started. End it, then start again: dodd stop --port ${port}`); return 2;
     case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>, or DODD_DASHBOARD_PORT`); return 2;
     case 'silent': warn(`Port ${port} is in use, but what has it did not answer in time. It can be a Dodd dashboard that is busy or still starting, or another program. Nothing was started. Wait a moment and try again, or pick another port: dodd start --port <n>`); return 2;
     case 'mcp': warn(`Port ${port} serves a Dodd MCP server, so the dashboard can't have it. Nothing was started. Pick another port for the dashboard: dodd start --port <n>, or DODD_DASHBOARD_PORT. DODD_MCP_PORT moves an MCP server`); return 2;

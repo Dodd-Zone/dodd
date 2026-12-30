@@ -36,7 +36,7 @@ import { andNames, installedNeeds } from "../../../packages/core-lib/src/child-p
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';
-import { nextWebCommand } from './next-project.mjs';
+import { WEB_END, nextWebCommand } from './next-project.mjs';
 
 export const DASHBOARD_PORT = 38472;
 /** `next dev` compiles on first request; the first /api/health can take minutes on a cold cache. */
@@ -89,6 +89,11 @@ const BRIDGE_NAMES = ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS"];
  */
 export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port = DASHBOARD_PORT, dist = "source", webReadyTimeoutMs = WEB_READY_TIMEOUT_MS, webCommand = null, services = [], rediscover = null, mcp = null }) {
   const dashboard = path.join(coreRoot, "apps", "control-plane");
+  const started = () => {
+    // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
+    const command = webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist);
+    return { ...command, args: [...WEB_END.args, ...command.args] };
+  };
   const web = {
     name: "web",
     kind: "web",
@@ -97,12 +102,11 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
     verifiable: false, // an HTTP answer cannot prove which pid owns the listener
     readyTimeoutMs: webReadyTimeoutMs,
     build: () => ({
-      // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
-      ...(webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist)),
+      ...started(),
       baseEnv: dashboardEnv,
       needs: () => andNames(installedNeeds(workspace, coreRoot, { env: dashboardEnv }), BRIDGE_NAMES),
       // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
-      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}) },
+      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}), ...WEB_END.env },
     }),
     probe: () => probeWebHealth(port),
   };

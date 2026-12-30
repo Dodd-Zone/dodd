@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareStartup } from './start-dashboard.mjs';
 import { dashboardEnvironment, nextDashboardArgs } from './lib/launch-port.mjs';
-import { CONFIG_FILES, closeNextProject, linkFolder, nextBin, nextProject, nextWebCommand } from './lib/next-project.mjs';
+import { CONFIG_FILES, WEB_END, closeNextProject, linkFolder, nextBin, nextProject, nextWebCommand } from './lib/next-project.mjs';
 import { productionRoles, startSupervised } from './lib/supervised-start.mjs';
 import { artifactStartProblem } from './lib/doctor-artifact.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, sha256File } from './lib/release-artifact.mjs';
@@ -425,12 +425,14 @@ try {
   check('two starts: the other one made the new link first', made.why === null && made.to === WIN, made);
 
   // The supervised web role, both modes.
+  // Node's arguments that end it with its launcher stand first; the rest is Next's.
+  const next = (role) => (role && WEB_END.args.every((arg, i) => role.args[i] === arg) && role.env.DODD_ENDS_WITH_LAUNCHER === '1' ? role.args.slice(WEB_END.args.length) : []);
   const roleOf = (dist, coreRoot) => productionRoles({ coreRoot, workspace: path.join(tmp, 'ws'), dashboardEnv: { DODD_SCHEDULER: '0', DODD_DIST_DIR: '.next-custom' }, helperEnv: {}, port: 4000, dist })[0].build();
   const artRole = roleOf('artifact', artifact);
-  check('supervised artifact: web runs next start', artRole.args[1] === 'start' && artRole.cwd === artDash, artRole.args);
+  check('supervised artifact: web runs next start', next(artRole)[1] === 'start' && artRole.cwd === artDash, artRole.args);
   check('supervised artifact: web serves the shipped .next', artRole.env.DODD_DIST_DIR === '.next' && artRole.env.DODD_SCHEDULER === '0' && artRole.env.PORT === '4000');
   const srcRole = productionRoles({ coreRoot: source, workspace: path.join(tmp, 'ws'), dashboardEnv: { DODD_SCHEDULER: '0' }, helperEnv: {}, port: 38472 })[0].build();
-  check('supervised source: web runs next dev by default', srcRole.args[1] === 'dev' && srcRole.cwd === path.join(source, 'apps', 'control-plane'), srcRole.args);
+  check('supervised source: web runs next dev by default', next(srcRole)[1] === 'dev' && srcRole.cwd === path.join(source, 'apps', 'control-plane'), srcRole.args);
   // startSupervised decides the mode from the core folder and hands it to the web role.
   const startedRoles = async (coreRoot) => {
     let roles = null;
@@ -439,9 +441,9 @@ try {
     return roles?.find((r) => r.name === 'web')?.build();
   };
   const supArt = await startedRoles(artifact);
-  check('startSupervised on an artifact core: web runs next start on .next', supArt?.args[1] === 'start' && supArt?.env.DODD_DIST_DIR === '.next' && supArt?.env.DODD_CORE_DIST === 'artifact', supArt?.args);
+  check('startSupervised on an artifact core: web runs next start on .next', next(supArt)[1] === 'start' && supArt?.env.DODD_DIST_DIR === '.next' && supArt?.env.DODD_CORE_DIST === 'artifact', supArt?.args);
   const supSrc = await startedRoles(source);
-  check('startSupervised on a source core: web runs next dev', supSrc?.args[1] === 'dev' && supSrc?.env.DODD_CORE_DIST === 'source', supSrc?.args);
+  check('startSupervised on a source core: web runs next dev', next(supSrc)[1] === 'dev' && supSrc?.env.DODD_CORE_DIST === 'source', supSrc?.args);
 
   // /api/health reports how the core was delivered.
   const self = { pid: 1, uptimeMs: 1 };

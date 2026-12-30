@@ -34,7 +34,7 @@ import { replaceTokens } from "../../../packages/core-lib/src/token-shapes.mjs";
 import { ELSEWHERE, pidHere, place } from "../../../packages/core-lib/src/lock-owner.mjs";
 import { readLock, takeLock, timeBeside } from "../../../packages/core-lib/src/locks.mjs";
 import { isPidAlive } from "../pack-services.mjs";
-import { lockHolderGone, ownBirth } from "./dashboard-ownership.mjs";
+import { leftWebRecord, lockHolderGone, ownBirth } from "./dashboard-ownership.mjs";
 
 /** Ports the real installation uses (dashboard, staging, MCP, MCP bridge). */
 export const RESERVED_PORTS = Object.freeze([38472, 38473, 38474, 38475]);
@@ -539,6 +539,7 @@ export function createSupervisor(options) {
         startedAt: r.startedAt,
         supervisorPid: process.pid,
         verifiable: r.spec.verifiable !== false,
+        ...(r.spec.kind === "web" && leftWebRecord(workspace, child.pid)),
       });
     }
     note(r, `[supervisor] started pid ${child.pid}`);

@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
-import { conflictingDashboardPort, inspectDashboardOwner, listenerPids, terminateOwnedDashboard, forceOwnedDashboard } from '../../ops/scripts/lib/dashboard-ownership.mjs';
+import { conflictingDashboardPort, inspectDashboardOwner, inspectLeftWeb, listenerPids, terminateOwnedDashboard, forceOwnedDashboard } from '../../ops/scripts/lib/dashboard-ownership.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
@@ -74,10 +74,11 @@ async function main() {
     console.error(`Port ${PORT}: Dodd ownership for this workspace and current listener could not be verified. Left alone; stop the owning application explicitly, then retry.`);
     return 2;
   };
-  const inspect = () => WS ? inspectDashboardOwner(WS, PORT) : null;
+  const inspect = () => WS ? inspectDashboardOwner(WS, PORT) ?? inspectLeftWeb(WS, PORT) : null;
   const proof = inspect();
   if (!proof) return refuse();
-  console.log(`Stopping the owned Dodd dashboard on port ${PORT} (launcher pid ${proof.root}).`);
+  console.log(proof.left ? `Stopping the web server on port ${PORT} (pid ${proof.root}): the main process of this Dodd was killed and left it.`
+    : `Stopping the owned Dodd dashboard on port ${PORT} (launcher pid ${proof.root}).`);
   // The stop primitive repeats the receipt, process and listener checks at action.
   if (!terminateOwnedDashboard(proof, inspect)) return refuse();
   const waitForFree = async (budgetMs) => {

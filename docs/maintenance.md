@@ -187,6 +187,9 @@ not help: only this script fetches the file, and only one whose SHA-256 is in `o
 
 - `dodd status` shows what runs for this workspace, `dodd logs` what a background start printed.
 - Another Dodd: `dodd stop`, or use another port with `dodd start --port <n>`.
+- Dodd's main process was killed: the dashboard ends by itself within a few seconds, then `dodd start` works. If it stays, `dodd stop` ends it on macOS
+  and Linux after a normal start. On Windows, after a start with `DODD_SUPERVISOR=0`, or when `dodd stop` refuses, end the process that holds the port
+  (`netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere).
 - Another program: find it with `netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere.
 - A Dodd MCP server: Dodd's own services want the same port. `DODD_DASHBOARD_PORT` moves the dashboard, `DODD_MCP_PORT` the MCP server, `DODD_MCP_BRIDGE_PORT` the bridge. The message names the two.
 

@@ -26,7 +26,7 @@ import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 import { runPnpm } from "./lib/pnpm.mjs";
 import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
 import { dashboardEnvironment, parseLaunchPort } from "./lib/launch-port.mjs";
-import { closeNextProject, nextWebCommand } from './lib/next-project.mjs';
+import { WEB_END, closeNextProject, nextWebCommand } from './lib/next-project.mjs';
 
 const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardRoot = path.join(coreRoot, "apps", "control-plane");
@@ -109,7 +109,7 @@ async function main() {
         const found = workspace ? installedNeeds(workspace, coreRoot, { env: dashboardEnv }) : { names: [], open: [], why: [] };
         const made = childEnv({ env: dashboardEnv, needs: andNames(found, ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS']), inherited: process.env });
         for (const line of settingsNotes('the dashboard', made, 'nothing installed names them')) console.log(`[dodd] ${line}`);
-        const child = spawn(web.command, web.args, { cwd: project, env: withWithheld(made.env, made.removed), stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
+        const child = spawn(web.command, [...WEB_END.args, ...web.args], { cwd: project, env: Object.assign(withWithheld(made.env, made.removed), WEB_END.env), stdio: ['inherit', 'pipe', 'pipe', 'ipc'], windowsHide: true });
         // Nobody reads it any more (a closed window, a full disk): the dashboard goes on, and a stop still tidies up.
         for (const to of [process.stdout, process.stderr]) to.on('error', () => {});
         const said = Promise.all([passOn(child.stdout, process.stdout), passOn(child.stderr, process.stderr)]);
