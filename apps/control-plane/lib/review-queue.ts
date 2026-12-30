@@ -403,7 +403,8 @@ const candidate: Adapter<CandidateRecord> = {
     reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
-      : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
+      : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" }
+      : !Date.parse(item.expiresAt ?? "") ? { word: "Never expires", role: "muted" } : WAITING,
   }),
   actions: ({ item, expected, held, exists, target, edits, advised, valid, always, guard, prompts, staging, lessonsOn }) => {
     const call = (action: string) => post("/api/lessons/candidates", { cid: item.cid, action, expected });

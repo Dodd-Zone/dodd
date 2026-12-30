@@ -24,10 +24,13 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
   expected: "unanswered", shown: D("1"), requestId: "r-1", askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, jobsUnread: false, project: "AA",
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
-  item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s", triggers: { prompt: ["deploy"] } }, why: "", created: DAY(1), ...item }),
+  item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s", triggers: { prompt: ["deploy"] } }, why: "", created: DAY(1), expiresAt: DAY(31), ...item }),
   expected: D("2"), held: false, exists: false, target: null, edits: [], advised: null, valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
 } });
 const ALPHA = { id: "alpha", title: "Alpha", expected: D("3") };
+check("a waiting candidate without an expiry date says that it never expires", () => {
+  assert.deepEqual([undefined, "soon", DAY(31)].map((expiresAt) => reviewItem(candidate({ expiresAt })).state.word), ["Never expires", "Never expires", "Waiting"]);
+});
 const lesson = (more: object = {}): ReviewRecord => ({ kind: "lesson", record: { changedAt: DAY(4), review: as({
   id: "alpha", kind: "change", title: "Alpha", current: { always: false, guard: null }, approved: { always: false, guard: null }, changed: ["summary"], currentDigest: D("a"), approvedDigest: D("b"), approvedAt: DAY(1), errors: [], ...more,
 }) } });
