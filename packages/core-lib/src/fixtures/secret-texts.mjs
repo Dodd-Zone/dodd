@@ -51,6 +51,15 @@ export const SECRET_TEXTS = [
   ["a list of names and values in YAML", `- name: DB_PASSWORD\n  value: ${V}`, V],
   ["an XML element", `<password>${WORDS}</password>`, "violet", "harbour", "lantern"],
   ["the next line", `password:\n  ${V}\nafter`, V],
+  ["a list", `password:\n  - ${V}\nafter`, V],
+  ["a list of two", `tokens:\n- ${SHORT}\n- ${V}\nafter`, SHORT, V],
+  ["a line that goes on", `DB_PASSWORD=\\\n  ${V}\nafter`, V],
+  ["a line that goes on, in quotes", `password = \\\n  "${WORDS}"\nafter`, "violet", "harbour", "lantern"],
+  ["an option and the next line", `login --password\n${V}\nafter`, V],
+  ["an option and a short next line", `login --password\n  ${SHORT}\nafter`, SHORT],
+  ["an option and a line that goes on", `login --token \\\n  zorblat --port 80`, "zorblat"],
+  ["an option and a line that goes on in PowerShell", `login --token \`\n  zorblat --port 80`, "zorblat"],
+  ["a user and a line that goes on", `curl -u \\\n  me:${V} https://example.org`, V],
   ["a YAML block", `password: |\n  ${WORDS}\nafter`, "violet", "harbour", "lantern"],
   ["a list", `"tokens": ["${V}", "${V}2"]`, V],
   ["a full-width colon", `password：${V}`, V],
@@ -257,6 +266,11 @@ export const PLAIN_TEXTS = [
   "Authorization: Bearer <token>",
   "docker run -u 1000:1000 image",
   "login --password -v --verbose --token --port 80",
+  "login --password\n  --verbose --token \\\n  --port 80",
+  "It takes --password\nand nothing else.",
+  "Use `--token`\nNext comes the port.",
+  "tokens:\n- are read once\n- T-0477\n- 0.66.0",
+  "secrets:\n  - NPM_TOKEN\n  - name: one2",
   '["user", "password", "token"]',
   "pass: 12, fail: 0",
   // --- paths and addresses
@@ -317,7 +331,7 @@ export const changedTexts = (mask, texts = PLAIN_TEXTS) => texts.map((t) => [t, 
 
 /** [name, make(n)]: texts of about n characters that a careless pattern would look at again and again. */
 export const HOSTILE_TEXTS = [
-  ...["token", "token=", "token:", "a.b", "password ", "passwords: a b ", "cookie: a b ", "auth: a b ", "--token ", "-key", "-u a:", "a://", "a://b:c", "a@", '"password":"', '\\"password\\":\\"', '"token",', "\\", " ", "\n", "key: '", "'", '"', "`", "eyJ-", "sk-", "xoxb-", "Bearer ", "Basic a", "password is ", "a1", "a1-", "aB3-", "a_1/", "<token>", "token: [", "[", "password: |\n", "token %3D", "value", "token value ", join("-----BEGIN ", "PRIVATE KEY-----"), "-----BEGIN ", "process.env.", "${", "commit ", "\u200b", "："]
+  ...["token", "token=", "token:", "a.b", "password ", "passwords: a b ", "cookie: a b ", "auth: a b ", "--token ", "-key", "-u a:", "a://", "a://b:c", "a@", '"password":"', '\\"password\\":\\"', '"token",', "\\", " ", "\n", "key: '", "'", '"', "`", "eyJ-", "sk-", "xoxb-", "Bearer ", "Basic a", "password is ", "a1", "a1-", "aB3-", "a_1/", "<token>", "token: [", "[", "password: |\n", "password: \\\n", "--token\n", "--token \\\n", "token:\n- ", "- a1\n", "token %3D", "value", "token value ", join("-----BEGIN ", "PRIVATE KEY-----"), "-----BEGIN ", "process.env.", "${", "commit ", "\u200b", "："]
     .map((piece) => [JSON.stringify(piece), (n) => piece.repeat(Math.ceil(n / piece.length))]),
   ["one name and a word, in one line", (n) => "password=a ".repeat(n / 11)],
   ["a quote that never closes, many times", (n) => "\"token\",'a ".repeat(n / 11)],
@@ -325,6 +339,7 @@ export const HOSTILE_TEXTS = [
   ["a cell behind a name, many times", (n) => "token|".repeat(n / 6)],
   ["one name and many blanks", (n) => `token${" ".repeat(n)}`],
   ["one name and many line breaks", (n) => `token:${"\n".repeat(n)}`],
+  ["one name and a long list", (n) => `token:\n${"- a1b2\n".repeat(n / 7)}`],
   ["one long name", (n) => `${"a".repeat(n)}token`],
   ["one long value", (n) => `token=${"a1".repeat(n / 2)}`],
   ["one long quote", (n) => `password="${"a ".repeat(n / 2)}`],
@@ -349,6 +364,8 @@ export const EXACT_TEXTS = [
   ["token:\n  zorblat\nafter", "token:\n  •••\nafter"],
   ["token:\nthe next line is a sentence", "token:\nthe next line is a sentence"],
   ["token:\n  user: me", "token:\n  user: me"],
+  [`token:\n- ${SHORT}\n- the second`, "token:\n- •••\n- the second"],
+  [`run --token \\\r\n  ${SHORT} --port 80`, "run --token \\\r\n  ••• --port 80"],
   ["if (token === other) return;", "if (token === other) return;"],
   ["token == null", "token == null"],
   ["token: Bearer [redacted] and more", "token: Bearer [redacted] and more"],
