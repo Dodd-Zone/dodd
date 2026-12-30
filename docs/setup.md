@@ -44,6 +44,7 @@ a clone.
 
 **`dodd` as a command.** `npx` doesn't put it on your PATH: run `npm install -g @dodd-zone/dodd` once, or type
 `npx @dodd-zone/dodd@latest <command>`. It works on the org you are in, or on `--org`.
+The last lines of setup say how to stop and start Dodd without the short command; from a clone they name its script instead.
 
 **Offline.** Download the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`
 ([Verify a release by hand](shipping.md#verify-a-release-by-hand)) and pass their folder with `--from <folder>`.

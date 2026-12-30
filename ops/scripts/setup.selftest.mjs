@@ -139,6 +139,7 @@ async function main() {
   assert.deepEqual({ ...installs.installs[0], at: null }, { org: R(org), workspace: R(ws), kind: fs.existsSync(path.join(core, '.git')) ? 'git' : 'source', version: JSON.parse(read(core, 'package.json')).version, at: null });
   assert.match(first.text, /DODD_NO_BROWSER is set, so nothing was started/);
   assert.equal(first.calls.length, 0, 'no packs, sync or start under --yes without --packs/--sync and DODD_NO_BROWSER');
+  assert.match(first.lines.slice(-3).join('\n'), /^To stop Dodd: .+\nTo start it again: .+ start --background\b/, 'the last lines under DODD_NO_BROWSER, too');
   step('--yes makes the org, the workspace and the install record; launchers pass launch-strategy');
 
   // The branch commit-content needs, whatever Git's own default is; a repository that is there keeps its branch.
@@ -437,8 +438,23 @@ async function main() {
     assert.deepEqual(started.calls.at(-1), { script: 'dodd.mjs', args: ['open', '--ws', path.join(org6, 'dodd'), '--core', path.join(org6, 'dodd-core')] });
     const skipped = await runSetup(['--yes', '--org', org6, '--no-start'], { home: home6, env, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
     assert.ok(!skipped.calls.some((c) => c.script === 'dodd.mjs'));
+
+    // The last lines: how to run Dodd where there is no command `dodd`. A clone is run by its script.
+    const last = (r) => r.lines.slice(-3);
+    const byScript = (action) => `node "${path.join(org6, 'dodd-core', 'ops', 'scripts', 'dodd.mjs')}" ${action} --ws "${path.join(org6, 'dodd')}"`;
+    for (const r of [started, skipped]) assert.deepEqual(last(r), [`To stop Dodd: ${byScript('stop')}`, `To start it again: ${byScript('start --background')}`, 'Where Dodd\'s texts write "dodd <command>", type it like these two lines.']);
+    const failed = await runSetup(['--yes', '--org', org6], { home: home6, env, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+    assert.deepEqual([failed.code, failed.lines.at(-1)], [1, 'Starting the dashboard (http://localhost:38472).'], 'after a failed start its own message is the last one');
+    // An installed release: npx, which works without the command.
+    const orgN = path.join(tmp, 'npx org'), release = path.join(orgN, 'dodd-core');
+    fakeCore(release);
+    fs.writeFileSync(path.join(release, 'dodd-release.json'), '{}');
+    const byNpx = await runSetup(['--yes', '--org', orgN], { home: path.join(tmp, 'home-npx'), env, core: release, runner: () => ({ status: 0, stdout: '', stderr: '' }) });
+    assert.match(byNpx.lines[0], /\(artifact\)/);
+    assert.deepEqual(last(byNpx).slice(0, 2), ['To stop Dodd: npx @dodd-zone/dodd@latest stop', 'To start it again: npx @dodd-zone/dodd@latest start --background']);
+    assert.match(last(byNpx)[2], /npm install -g @dodd-zone\/dodd/);
   } finally { if (saved !== undefined) process.env.DODD_NO_BROWSER = saved; }
-  step('start runs dodd open, never under DODD_NO_BROWSER or --no-start');
+  step('start runs dodd open, never under DODD_NO_BROWSER or --no-start; the last lines say how to run Dodd without the command dodd');
 
   // 13. Node and platform gates; a broken installs.json is replaced.
   await assert.rejects(setup(parseArgs(['--yes']), { home: home6, nodeVersion: '22.11.0', out() {} }), (e) => e.code === 'node-too-old');
