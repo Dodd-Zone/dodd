@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeRules } from "./core-rules.mjs";
 
 const [mode, rawDir, ...scenarios] = process.argv.slice(2);
 if (!["full", "empty", "examples", "lab"].includes(mode) || !rawDir || (scenarios.length && mode !== "lab")) throw new Error("usage: e2e-workspace.ts <full|empty|examples|lab> <dir> [<scenario of lab>...]");
@@ -147,6 +148,7 @@ exports.createDashboardProvider = () => ({
     html: "<style>body{font-family:sans-serif}</style><h2>Notes digest</h2><p>Three notes were summarised overnight.</p><ul><li>Atlas export checksum plan</li><li>Orbit offline cache</li><li>Ledger audit trail</li></ul>", summary: "3 notes summarised overnight",
   }));
   put(".dodd/machine.yaml", "version: 1\n");
+  writeRules(root);
   put("dodd.config.yaml", "moduleRoots: [packs/fx-notes-pack/modules]\nidentity:\n  name: Fixture Owner\njobs:\n  notes-digest: { enabled: true }\n");
 
   // ---- projects + tasks -----------------------------------------------------------------------------
