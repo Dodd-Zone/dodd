@@ -108,8 +108,7 @@ const TITLE_CHARS = 240;
 
 function maskedTitle(text) {
   const plain = text.replace(/<\/?pasted_content\b[^<>]*>/g, '').trim() || text;
-  // First with its line breaks: joined, the sign of a list or of a line that goes on would stand in the value's place.
-  return maskedTogether(maskSecrets(plain).split('\n'));
+  return maskedTogether(plain.split('\n'));
 }
 /** A title with the line breaks of its text. */
 const titleOf = (text) => maskedTitle(text).slice(0, TITLE_CHARS);

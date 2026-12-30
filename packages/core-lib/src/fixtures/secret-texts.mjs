@@ -58,8 +58,10 @@ export const SECRET_TEXTS = [
   ["an option and the next line", `login --password\n${V}\nafter`, V],
   ["an option and a short next line", `login --password\n  ${SHORT}\nafter`, SHORT],
   ["an option and a line that goes on", `login --token \\\n  zorblat --port 80`, "zorblat"],
-  ["an option and a line that goes on in PowerShell", `login --token \`\n  zorblat --port 80`, "zorblat"],
+  ["an option and a line that goes on in another shell", `login --token \`\n  zorblat --port 80`, "zorblat"],
   ["a user and a line that goes on", `curl -u \\\n  me:${V} https://example.org`, V],
+  ["a list in one line", `tokens: - ${SHORT} - ${V} after`, SHORT, V],
+  ["lines that go on, in one line", `DB_PASSWORD=\\ ${V} login --token \\ zorblat`, V, "zorblat"],
   ["a YAML block", `password: |\n  ${WORDS}\nafter`, "violet", "harbour", "lantern"],
   ["a list", `"tokens": ["${V}", "${V}2"]`, V],
   ["a full-width colon", `password：${V}`, V],
@@ -270,6 +272,7 @@ export const PLAIN_TEXTS = [
   "It takes --password\nand nothing else.",
   "Use `--token`\nNext comes the port.",
   "tokens:\n- are read once\n- T-0477\n- 0.66.0",
+  "tokens: - are read once - T-0477",
   "secrets:\n  - NPM_TOKEN\n  - name: one2",
   '["user", "password", "token"]',
   "pass: 12, fail: 0",
@@ -331,7 +334,7 @@ export const changedTexts = (mask, texts = PLAIN_TEXTS) => texts.map((t) => [t, 
 
 /** [name, make(n)]: texts of about n characters that a careless pattern would look at again and again. */
 export const HOSTILE_TEXTS = [
-  ...["token", "token=", "token:", "a.b", "password ", "passwords: a b ", "cookie: a b ", "auth: a b ", "--token ", "-key", "-u a:", "a://", "a://b:c", "a@", '"password":"', '\\"password\\":\\"', '"token",', "\\", " ", "\n", "key: '", "'", '"', "`", "eyJ-", "sk-", "xoxb-", "Bearer ", "Basic a", "password is ", "a1", "a1-", "aB3-", "a_1/", "<token>", "token: [", "[", "password: |\n", "password: \\\n", "--token\n", "--token \\\n", "token:\n- ", "- a1\n", "token %3D", "value", "token value ", join("-----BEGIN ", "PRIVATE KEY-----"), "-----BEGIN ", "process.env.", "${", "commit ", "\u200b", "："]
+  ...["token", "token=", "token:", "a.b", "password ", "passwords: a b ", "cookie: a b ", "auth: a b ", "--token ", "-key", "-u a:", "a://", "a://b:c", "a@", '"password":"', '\\"password\\":\\"', '"token",', "\\", " ", "\n", "key: '", "'", '"', "`", "eyJ-", "sk-", "xoxb-", "Bearer ", "Basic a", "password is ", "a1", "a1-", "aB3-", "a_1/", "<token>", "token: [", "[", "password: |\n", "password: \\\n", "--token\n", "--token \\\n", "--token \\ ", "token: - a1 ", "token:\n- ", "- a1\n", "token %3D", "value", "token value ", join("-----BEGIN ", "PRIVATE KEY-----"), "-----BEGIN ", "process.env.", "${", "commit ", "\u200b", "："]
     .map((piece) => [JSON.stringify(piece), (n) => piece.repeat(Math.ceil(n / piece.length))]),
   ["one name and a word, in one line", (n) => "password=a ".repeat(n / 11)],
   ["a quote that never closes, many times", (n) => "\"token\",'a ".repeat(n / 11)],

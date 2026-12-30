@@ -100,14 +100,15 @@ const B = "\\s{0,200}";
  * and the line of a table count only for a value that is made like a secret.
  */
 const NAMED = new RegExp(
-  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|\\\\\\r?\\n[ \\t]{0,40})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
+  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|\\\\(?:\\r?\\n|[ \\t])[ \\t]{0,40})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
   "iy",
 );
 const IN_NAME = signs(/[\w.-]/);
-/** A shell reads on in the next line behind such a sign. */
-const READS_ON = /[\\`^]\r?\n[ \t]*$/;
-/** One line of a list: its sign, the first word, the rest. */
+/** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the backslash. */
+const READS_ON = /(?:[\\`^]\r?\n|\\[ \t])[ \t]*$/;
+/** One line of a list: its sign, the first word, the rest. And the same when all lines stand in one. */
 const ITEM = /([ \t\r\n]{0,40}[-*+][ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
+const ITEM_IN_LINE = /([ \t]{0,40}[-*+][ \t]{1,9})(\S{1,300})/y;
 
 /** Whether all parts of a run are words or numbers, as in a path or a long name. Random text changes between letters and digits, small and capital, far more often. */
 function isWords(run) {
@@ -221,16 +222,16 @@ function wordEnd(text, from, inQuery, limit = text.length) {
 }
 
 /** The values in a list, from the first to the last one: words made like a secret, or alone in their line and with a digit. */
-function listAt(text, at) {
+function listAt(text, at, item = ITEM) {
   let span = null;
-  ITEM.lastIndex = at;
-  for (let m = ITEM.exec(text); m; m = ITEM.exec(text)) {
-    const [all, lead, word, rest] = m;
+  item.lastIndex = at;
+  for (let m = item.exec(text); m; m = item.exec(text)) {
+    const [all, lead, word, rest = ""] = m;
     const alone = !rest.trim() && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word);
     if (/:$/.test(word) || placeholder(word) || !(alone || isOpaque(word))) break;
     const from = m.index + lead.length;
     span = [span ? span[0] : from, wordEnd(text, from, false)];
-    ITEM.lastIndex = Math.max(m.index + all.length, span[1]);
+    item.lastIndex = Math.max(m.index + all.length, span[1]);
   }
   return span;
 }
@@ -345,6 +346,7 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
     }
     if (sentence && !scheme) return null;
   }
+  if (/^[-*+][ \t]/.test(ahead)) return listAt(text, at, ITEM_IN_LINE);
   const from = at + scheme;
   const end = wordEnd(text, from, inQuery);
   if (file && end - from < 6 && PLAIN_WORD.test(text.slice(from, end))) return null;
@@ -398,7 +400,7 @@ function* named(text) {
 
 // ---- values without a sign -----------------------------------------------------------------
 // A value may begin with "-" itself: then it is long enough and holds more than small letters, as no flag after it does.
-const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]*)((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}(?![\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
+const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]*)((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}\\[ \t]{1,40}|[ \t]{1,20}(?!\\[ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
 function* flags(text) {
   newText();
   FLAG.lastIndex = 0;
