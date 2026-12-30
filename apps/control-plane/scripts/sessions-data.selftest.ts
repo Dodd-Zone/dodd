@@ -81,6 +81,30 @@ async function main() {
       assert.deepEqual(await ids(query + "&all=true"), [localId]);
       assert.equal((await (await get(query + "&detail=" + localId)).json()).sessionId, localId);
     }
+    if (process.platform !== "win32") {
+      // Two slashes at the beginning say that a folder is on another computer. On Linux and macOS this one is here, so a look finds it.
+      const cwd = "/" + path.join(workspace, "share");
+      const write = {
+        antigravity: (id: string) => writeTranscript(path.join(native, "gemini", "antigravity", "brain", id, ".system_generated", "logs", "transcript.jsonl"),
+          { type: "USER_INPUT", created_at: timestamp, content: "Look at @[" + cwd + "]" }),
+        codex: (id: string) => writeTranscript(path.join(native, "codex", "sessions", "2026", "12", "06", "rollout-2026-12-06T00-00-00-" + id + ".jsonl"),
+          { type: "session_meta", timestamp, payload: { id, cwd, timestamp, originator: "codex-tui", source: "cli" } },
+          { type: "response_item", timestamp, payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] } }),
+        claude: (id: string) => fs.writeFileSync(path.join(nativeProjects, id + ".jsonl"), row(id, cwd)),
+      };
+      const opened = async (agent: string, id: string) => {
+        const detail = await (await get("?agent=" + agent + "&detail=" + id)).json();
+        return [detail.cwd, detail.cwdExists];
+      };
+      for (const [agent, id, looks] of [["antigravity", "a6170000-0000-4000-8000-000000000003", false], ["codex", "01a0aaaa-0000-7000-8000-000000000003", true], ["claude", "c1aude00-0000-4000-8000-000000000024", true]] as const) {
+        fs.mkdirSync(cwd);
+        write[agent](id);
+        assert.deepEqual(await opened(agent, id), [cwd, looks], agent + ": only a folder that a text names is not looked up");
+        assert.deepEqual(await opened(agent, id), [cwd, looks], agent + ": the same from the cache");
+        fs.rmdirSync(cwd);
+        assert.deepEqual(await opened(agent, id), [cwd, false], agent + ": a folder that is gone is not there, also from the cache");
+      }
+    }
     {
       // A machine where the agent never ran has no transcript folder: no sessions, not an error.
       const empty = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-empty-"));
