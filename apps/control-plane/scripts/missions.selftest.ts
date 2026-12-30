@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -155,6 +155,42 @@ check("a folder name with a space or in another alphabet, and an open step witho
   } finally {
     for (const file of [...slugs.map((slug) => `missions/${slug}`), "roadmaps/odd"]) fs.rmSync(at(file), { recursive: true });
   }
+});
+
+check("what another program saved too late and couldn't be put back is named, for a mission and a note", async () => {
+  put("inbox/late.md", "---\ntitle: Late\n---\n\nCall Ann.\n");
+  const { PATCH } = await import("../app/api/inbox/note/route");
+  await import("../app/api/missions/move/route"); // loaded before `wait` is another one: the loader waits, too
+  const note = async () => {
+    const res = await PATCH(new Request("http://localhost/api/inbox/note", { method: "PATCH", body: JSON.stringify({ id: "inbox/late.md", title: "Later" }) }));
+    return [res.status, (await res.json()).error];
+  };
+  const { renameSync } = fs, { wait } = Atomics;
+  for (const [file, change] of [["missions/webhooks/README.md", () => move({ toStatus: "complete" })], ["inbox/late.md", note]] as const) {
+    const before = fs.readFileSync(at(file)), day = fs.statSync(at(file)).mtime;
+    let n = 0;
+    Atomics.wait = (() => "timed-out") as typeof wait;
+    fs.renameSync = (from, to) => {
+      if (String(to) === at(file) && n++) throw Object.assign(new Error("busy"), { code: "EPERM" });
+      if (String(to) === at(file)) fs.appendFileSync(at(file), "Late.\n");
+      renameSync(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      const [status, said] = await change();
+      assert.equal(status, 500);
+      assert.match(said, /what it saved is in (README|late)\.md\..*\.old\.tmp/);
+    } finally {
+      Object.assign(fs, { renameSync });
+      Atomics.wait = wait;
+      syncBuiltinESMExports();
+      const dir = path.dirname(at(file));
+      for (const left of fs.readdirSync(dir)) if (left.endsWith(".old.tmp")) fs.rmSync(path.join(dir, left));
+      fs.writeFileSync(at(file), before);
+      fs.utimesSync(at(file), day, day);
+    }
+  }
+  fs.rmSync(at("inbox/late.md"));
 });
 
 check("search, filters and sort", async () => {
