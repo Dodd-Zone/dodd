@@ -106,6 +106,9 @@ const NAMED = new RegExp(
 const IN_NAME = signs(/[\w.-]/);
 /** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the sign. */
 const READS_ON = /(?:[\\`^]\r?\n|[\\^][ \t])[ \t]*$/;
+/** Only behind a variable of PowerShell: elsewhere a backtick at the end of a line closes code in a text, or opens a text in JavaScript. */
+const BACKTICK = /`\r?\n[ \t]*$/;
+const POWERSHELL = /\$\{?(?:\w{1,10}:)?$/;
 /** One line of a list: its sign, behind lines that hold only a comment, the first word, the rest. And the same when all lines stand in one. */
 const ITEM = /((?:[ \t\r\n]{0,40}#[^\n]{0,300}\n){0,20}[ \t\r\n]{0,40}[-*+][ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
 const ITEM_IN_LINE = /([ \t]{0,40}(?:#[ \t][^\n]{0,80}?[ \t])?[-*+][ \t]{1,9})(\S{1,300})/y;
@@ -226,6 +229,9 @@ function wordEnd(text, from, inQuery, limit = text.length) {
 
 /** So many lines without a value are read on in a list. Else many names above one long list would each walk through all of it. */
 const HARMLESS_LINES = 20;
+/** password2="two words", or "DB_PASSWORD=" before its value: found by its own name, so the name has to stay. */
+const OWN_PAIR = /^["'`]?([\w.-]{1,80})["'`]?[=:](?=["'`]|$)/;
+const isOwnPair = (word) => isSecretName(OWN_PAIR.exec(word)?.[1] ?? "");
 /** The name of a variable, a version or a path: no value, also when it holds a digit. */
 const NO_ITEM = /^["'`]?(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|v\d+(?:\.\d+)+|[\w.~-]*\/[\w./~-]*)["'`,.;]*$/;
 /**
@@ -240,7 +246,7 @@ function listAt(text, at, item = ITEM) {
     const [all, lead, word, rest = ""] = m;
     const alone = /^\s*(?:#|$)/.test(rest) && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word) && !NO_ITEM.test(word);
     const from = m.index + lead.length + (isQuote(word[0]) ? 1 : 0);
-    if (!/:$/.test(word) && !placeholder(word) && (alone || isOpaque(word))) {
+    if (!/:$/.test(word) && !isOwnPair(word) && !placeholder(word) && (alone || isOpaque(word))) {
       spans.push([from, wordEnd(text, from, false)]);
       item.lastIndex = Math.max(m.index + all.length, spans.at(-1)[1]);
     } else if (/^--?[A-Za-z]/.test(word) || /[:=]/.test((word + rest).split(/\s#/)[0])) break;
@@ -322,6 +328,11 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
   // A function: tokenWords = (n) => …
   if (!quoteAfter && /^\([^()\n]{0,200}\)\s{0,3}(?::[^=\n]{1,60})?=>/.test(ahead)) return null;
 
+  // "tokens: # home" with the list below it.
+  if (/:\s*$/.test(sign) && /^#[ \t][^\n]*\n/.test(ahead) && LIST.test(ahead)) {
+    const list = listAt(text, at);
+    if (list) return list;
+  }
   if (/\n/.test(sign)) {
     if (/[|>]/.test(sign)) return [at, lineEnd(text, at)];
     // On the next line the value stands alone, or it is no plain word. The name of the next pair and a sign of a list are none.
@@ -399,6 +410,7 @@ function* named(text, _ids, inLists = false) {
     const file = FILE_NAME.test(name) && sign.includes(":");
     if (sign === ":" && file && isPlace(text.slice(at, at + AHEAD))) continue;
     if (sign === ">" && text[m.index - 1] !== "<") continue;
+    if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 13), m.index))) continue;
     if (inLists) {
       const ahead = text.slice(at, at + AHEAD);
       if (!LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
@@ -422,7 +434,7 @@ function* named(text, _ids, inLists = false) {
 const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]{0,80})((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
 const QUOTED_LINE = /^(["'`])[^\n]{0,280}?\1[,;)\]}]{0,4}[ \t]{0,9}(?:\r?\n|$)/;
 /** A bracket, the end of a block in a shell, a version, a task or an address, alone in a line below an option. */
-const NO_BELOW = /^(?:[^A-Za-z0-9]+|done|fi|esac|else|then|v?\d+(?:\.\d+)+\W?|[A-Z]{1,6}-\d{1,6}\W?|[a-z]{2,10}:\/\/[^\s@]*)$/;
+const NO_BELOW = /^(?:[^A-Za-z0-9]+|done|fi|esac|else|then|end|exit|EOF|v?\d+(?:\.\d+)+\W?|[A-Z]{1,6}-\d{1,6}\W?|[a-z]{2,10}:\/\/[^\s@]*)$/;
 /** Whether the line below an option is its value: one word or a text in quotes alone in the line, or a word made like a secret. No block of code. */
 function isBelow(ahead) {
   if (ahead.startsWith("```")) return false;
