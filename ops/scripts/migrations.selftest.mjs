@@ -15,7 +15,7 @@ import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
 import { coreRulesState, coreRulesText, holdsCoreRules } from '../../packages/core-lib/src/core-rules.mjs';
 import { loadedTwice, planCoreRules } from './lib/core-rules.mjs';
 import { buildAgentsMd } from './lib/codex-agents-md.mjs';
-import { rulesNews } from './lib/core-rules-said.mjs';
+import { gitStep, rulesNews } from './lib/core-rules-said.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
@@ -380,6 +380,13 @@ try {
     check('said: a one-line file that was there before goes into Git with CLAUDE.md, or another computer writes the rules', r.copy === cutDown && lines(r)[1] === `Dodd's rules, by hand: git add ${COPY}, then commit together with CLAUDE.md.`, said(r));
     r = run(`# W\n@${coreFile}\n`, cutDown, inGit);
     check('said: one that is in Git already is not named again', lines(r)[1] === "Dodd's rules, by hand: commit CLAUDE.md.", said(r));
+    // The workspace is a folder of a larger repository, with a name that Git would put in quotes.
+    const parts = path.join(TMP, 'parts'), inside = path.join(parts, 'my wörk');
+    put(path.join(inside, 'CLAUDE.md'), '# W\n');
+    git(parts, 'init', '-q'); git(parts, 'add', '.'); git(parts, 'commit', '-qm', 'x');
+    fs.writeFileSync(path.join(inside, 'CLAUDE.md'), '# W\nmine\n');
+    put(path.join(inside, COPY), 'x\n');
+    check('said: Git knows the files also in a folder with a blank and an umlaut', gitStep(inside, [COPY, 'CLAUDE.md']) === `git add ${COPY}, then commit together with CLAUDE.md` && gitStep(inside, ['CLAUDE.md']) === 'commit CLAUDE.md', [gitStep(inside, [COPY, 'CLAUDE.md']), gitStep(inside, ['CLAUDE.md'])]);
     r = run('# W\n', old, inGit);
     check('said: a later copy is only to be committed', lines(r).join('|') === `Dodd's rules: ${COPY} was written.|Dodd's rules, by hand: commit ${COPY}.`, said(r));
     r = run('# W\n', '# My notes\n', inGit);

@@ -210,6 +210,12 @@ async function main() {
   const old = await runSetup(['--yes', '--org', org], { home });
   assert.ok(!fs.existsSync(copy) && read(ws, 'CLAUDE.md') === '@../dodd-core/CLAUDE.core.md\n', 'with the old import the rules would load twice: left to the migration');
   assert.equal(waits.exec(old.text)?.[1], 'CLAUDE.md', 'setup says so, with the command');
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  for (const there of [good, "<!-- Dodd's own rules -->\n"]) {
+    fs.writeFileSync(copy, there);
+    assert.match((await runSetup(['--yes', '--org', org], { home })).text, /^Dodd's rules: CLAUDE\.md still imports the ones in the folder of Dodd, and setup doesn't change your CLAUDE\.md\. Run this once: node ".+migrate\.mjs" --ws ".+" --apply$/m, 'the old import beside a copy is named, too');
+    assert.equal(read(copy), there);
+  }
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
   fs.writeFileSync(copy, 'My own notes.\n');
   const foreign = await runSetup(['--yes', '--org', org], { home });

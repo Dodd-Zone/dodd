@@ -16,11 +16,11 @@ const MIGRATION = '0021-core-rules-copy';
 const LINE = /^Dodd's rules(?:, by hand)?: /;
 
 /** What Git has to be told about the files: null when the workspace is not in Git, or Git ignores them. */
-function gitStep(ws, files) {
+export function gitStep(ws, files) {
   try {
-    const out = execFileSync('git', ['--no-optional-locks', '-C', ws, 'status', '--porcelain', '--untracked-files=all', '--', ...files],
+    const out = execFileSync('git', ['--no-optional-locks', '-C', ws, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...files],
       { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', windowsHide: true, timeout: 10000, env: { ...process.env, LC_ALL: 'C' } });
-    const changed = out.split('\n').filter(Boolean);
+    const changed = out.split('\0').filter(Boolean); // with -z Git puts no quotes around a path with a space or an é
     const ignored = files.filter((f) => spawnSync('git', ['-C', ws, 'check-ignore', '-q', '--', f], { stdio: 'ignore', windowsHide: true, timeout: 10000 }).status === 0);
     if (ignored.length && changed.length) return `Git ignores ${ignored.join(' and ')}: git add -f ${ignored.join(' ')}, then commit together with CLAUDE.md, or another computer has no rules until its own update`;
     const fresh = files.filter((f) => changed.some((l) => l.startsWith('??') && l.endsWith(f)));

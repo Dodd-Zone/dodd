@@ -186,7 +186,9 @@ export function loadedTwice(ws, core, { home = os.homedir() } = {}) {
     try { claudeMd = fs.readFileSync(path.join(ws, 'CLAUDE.md'), 'utf8'); } catch { /* none, or not readable */ }
     for (const { target } of importsIn(claudeMd)) {
       const file = path.resolve(ws, target.replace(/^~(?=[\\/])/, home));
-      if (brings(file)) return `${there} CLAUDE.md imports ${target}, which brings the rules, too. Take them out of that file, or its line out of CLAUDE.md`;
+      if (!brings(file)) continue;
+      const out = isCores(canonical(file), core) ? 'The next update changes that line, or take it out of CLAUDE.md yourself' : 'Take them out of that file, or its line out of CLAUDE.md';
+      return `${there} CLAUDE.md imports ${target}, which brings the rules, too. ${out}`;
     }
     const inside = canonical(ws) + path.sep;
     for (const { file, users } of otherFiles(ws, home)) {

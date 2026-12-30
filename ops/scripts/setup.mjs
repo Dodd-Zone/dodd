@@ -153,7 +153,11 @@ export function planWorkspace({ core, ws, marketplace, name, home }) {
   // in CLAUDE.md, another file of that name) is migration 0021's, which can be undone.
   const rules = planCoreRules(ws, core, { home });
   if (rules.file && !rules.moved && !rules.claudeMd) files.push({ rel: CORE_RULES_FILE, text: rules.file, state: 'create' });
-  else if (rules.file) files.push({ rel: CORE_RULES_FILE, state: 'waiting', text: `this workspace doesn't have the ones of this Dodd yet, and setup doesn't change your ${rules.moved ? 'own file' : 'CLAUDE.md'}. Run this once: node "${path.join(core, 'ops', 'scripts', 'migrate.mjs')}" --ws "${ws}" --apply` });
+  else if (rules.file || rules.claudeMd) {
+    const why = rules.file ? "this workspace doesn't have the ones of this Dodd yet" : 'CLAUDE.md still imports the ones in the folder of Dodd';
+    const quoted = (arg) => quoteCommandArg(arg, { quotes: 'double' });
+    files.push({ rel: CORE_RULES_FILE, state: 'waiting', text: `${why}, and setup doesn't change your ${rules.moved ? 'own file' : 'CLAUDE.md'}. Run this once: node ${quoted(path.join(core, 'ops', 'scripts', 'migrate.mjs'))} --ws ${quoted(ws)} --apply` });
+  }
   if (rules.newer) files.push({ rel: CORE_RULES_FILE, text: rules.newer, state: 'newer' });
   return files;
 }
