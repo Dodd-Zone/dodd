@@ -3,8 +3,8 @@
 // (--filter), all sessions with their subagents (--tree) or one in full (--detail <id>). The home is CLAUDE_CONFIG_DIR
 // or ~/.claude. It only reads, and keeps nothing. lib/data/sessions.ts starts it.
 //
-// List and tree read the beginning of each file, so that they stay quick with a thousand sessions; the search and
-// --detail go through a file line by line.
+// List and tree read the beginning of each file, and its end for a new name, so that they stay quick with a thousand
+// sessions; the search and --detail go through a file line by line.
 
 const fs = require('fs');
 const os = require('os');
@@ -16,8 +16,10 @@ const { maskSecrets, maskedByLine, maskedLines, maskedTogether, oneLine, without
 
 const PROJECTS = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
 const HEAD_BYTES = 65_536;
-/** For a session that begins with much text of the harness. */
+/** For a session that begins with much text of the harness, or with a long first message. */
 const LONG_HEAD_BYTES = 262_144;
+/** The most that the list reads of a beginning: room for a first message with a large picture. */
+const MOST_HEAD_BYTES = 8 * 1024 * 1024;
 const NO_TITLE = '(empty session)';
 
 /** An error that is an answer: one line on stderr and an exit code. */
@@ -113,8 +115,47 @@ function* recordsFrom(file, size, goOn) {
 
 // ---- What the records say ----
 
-const PASSED_OVER = new Set(['progress', 'queue-operation', 'last-prompt', 'pr-link', 'file-history-snapshot']);
+const PASSED_OVER = new Set(['progress', 'queue-operation', 'last-prompt', 'pr-link', 'file-history-snapshot', 'custom-title']);
 const PASSED_OVER_SYSTEM = new Set(['stop_hook_summary', 'turn_duration']);
+
+/**
+ * The name that a record gives the session; '' when it gives none. Claude Code writes a `custom-title` record, again and
+ * again; an older one wrote a `system` record. Whichever stands last counts.
+ */
+function renamedTo(record) {
+  if (record?.type === 'custom-title') return textOr(record.customTitle, '').trim();
+  return (record?.type === 'system' && /Session renamed to:\s*([^<\r\n]*)/i.exec(textOr(record.content, ''))?.[1].trim()) || '';
+}
+
+/** What the line of such a record holds, as written. The end of a file is searched as bytes, which costs little for each of many sessions. */
+const NAME_MARKS = ['Title":', 'Session renamed to:'];
+const END = Buffer.allocUnsafe(HEAD_BYTES);
+/** The last new name in the end of a file, which the beginning that list and tree read may not reach; '' without one. */
+function nameAtEnd(fd, size) {
+  if (size <= END.length) return '';
+  const end = END.subarray(0, fs.readSync(fd, END, 0, END.length, size - END.length));
+  const marks = NAME_MARKS.filter((mark) => end.includes(mark));
+  // From the last place backwards, and only that line is read: a tool result may hold the same words.
+  for (let before = end.length; marks.length && before > 0; ) {
+    const at = Math.max(...marks.map((mark) => end.lastIndexOf(mark, before - 1)));
+    if (at < 0) break;
+    before = end.lastIndexOf('\n', at) + 1;
+    const to = end.indexOf('\n', at);
+    const name = renamedTo(recordOn(end.toString('utf8', before, to < 0 ? end.length : to)));
+    if (name) return name;
+  }
+  return '';
+}
+
+/** Opens a file once for all that is read of it: with many files, opening is a large part of the time. */
+function withFile(file, read) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    return read(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 const isCompaction = (record) => record.type === 'system' && !!(record.compactMetadata || record.microcompactMetadata);
 
@@ -156,8 +197,8 @@ function newSession({ tree, whole }) {
 
 /** Takes in one record. False for one that is passed over. */
 function take(session, record) {
+  session.newName = renamedTo(record) || session.newName;
   if (record.type === 'system') {
-    session.newName ||= /Session renamed to:\s*([^<\r\n]*)/i.exec(textOr(record.content, ''))?.[1].trim() ?? '';
     if (PASSED_OVER_SYSTEM.has(record.subtype || record.system_subtype)) return false;
     if (session.whole && isCompaction(record)) return false;
   }
@@ -240,10 +281,23 @@ function readBeginning(file, bytes) {
   return session;
 }
 
-function listRow(file, options) {
+/** The beginning of a file up to its first message, read in larger pieces while there is none. */
+function readToOpening(file, size) {
+  let session;
+  for (const bytes of [HEAD_BYTES, LONG_HEAD_BYTES, MOST_HEAD_BYTES]) {
+    session = readBeginning(file, Math.min(bytes, size));
+    if (opening(session) || bytes >= size) break;
+  }
+  return session;
+}
+
+function listRow(file) {
   const stat = fs.statSync(file);
-  let session = readBeginning(file, HEAD_BYTES);
-  if (!opening(session) && stat.size > HEAD_BYTES && (options.by || options.all)) session = readBeginning(file, LONG_HEAD_BYTES);
+  const session = withFile(file, (fd) => {
+    const beginning = readToOpening(fd, stat.size);
+    if (beginning.sessionId) beginning.newName = nameAtEnd(fd, stat.size) || beginning.newName;
+    return beginning;
+  });
   if (!session.sessionId) return null;
   const job = jobOf(session);
   return {
@@ -292,6 +346,7 @@ function sessionInTree({ id, file }, children, count) {
   }
   if (!isReadable && stat.size) count.broken++;
   if (!hasBegun && !children.length) return null;
+  session.newName = withFile(file, (fd) => nameAtEnd(fd, stat.size)) || session.newName;
   const row = {
     label: labelOf(session), job: jobOf(session), startedBy: starterOf(session), ranIn: shared.ranIn(session.program),
     startTime: session.startTime, mtime: stat.mtime.toISOString(),
@@ -330,7 +385,7 @@ function subagentInTree(file, count) {
   let isReadable = false;
   for (const record of recordsFrom(file, stat.size, () => !task && !isAnswered)) {
     isReadable = true;
-    startedAt ??= textOr(record.timestamp, null);
+    if (record.type !== 'custom-title') startedAt ??= textOr(record.timestamp, null);
     if (record.type === 'user' && !record.isMeta && record.message) task ??= userMessage(record, true);
     isAnswered ||= record.type === 'assistant';
   }
@@ -373,7 +428,7 @@ async function readWhole(file, options, each) {
   const counts = {
     totalLines: 0, userMessageCount: 0, assistantMessageCount: 0, turnCount: 0, toolUseCount: 0, errorCount: 0, sidechainCount: 0, compactionCount: 0,
   };
-  const tokens = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0, total: 0 };
+  const replies = new Map();
   let costUSD = 0;
   for await (const line of shared.linesOf(file)) {
     if (!/\S/.test(line)) continue;
@@ -390,25 +445,41 @@ async function readWhole(file, options, each) {
     if (record.type === 'assistant' && record.message) {
       counts.assistantMessageCount++;
       counts.toolUseCount += blocksOf(record, 'tool_use').length;
-      addUsage(tokens, record.message.usage);
+      noteUsage(replies, record);
     }
     if (each(record, session) === false) break;
   }
-  return { session, counts, tokens, costUSD };
+  return { session, counts, tokens: tokensOf(replies), costUSD };
 }
 
 const blocksOf = (record, type) => (Array.isArray(record.message?.content) ? record.message.content.filter((block) => block?.type === type) : []);
 
-function addUsage(tokens, usage) {
-  const add = (name, value) => {
-    if (typeof value !== 'number') return;
-    tokens[name] += value;
-    tokens.total += value;
-  };
-  add('input', usage?.input_tokens);
-  add('output', usage?.output_tokens);
-  add('cacheCreation', usage?.cache_creation_input_tokens);
-  add('cacheRead', usage?.cache_read_input_tokens);
+/**
+ * Keeps the token use of a reply. Claude Code writes one record for each block of a reply, all with the id of the
+ * message (else of the request), and a later one holds the newer counts. A record with neither id counts by itself.
+ */
+function noteUsage(replies, record) {
+  const id = record.message.id || record.requestId || Symbol('no id');
+  let use = replies.get(id);
+  if (!use) replies.set(id, (use = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 }));
+  const usage = record.message.usage;
+  if (!usage) return;
+  if (typeof usage.input_tokens === 'number') use.input = usage.input_tokens;
+  if (typeof usage.output_tokens === 'number') use.output = usage.output_tokens;
+  if (typeof usage.cache_creation_input_tokens === 'number') use.cacheCreation = usage.cache_creation_input_tokens;
+  if (typeof usage.cache_read_input_tokens === 'number') use.cacheRead = usage.cache_read_input_tokens;
+}
+
+function tokensOf(replies) {
+  const tokens = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0, total: 0 };
+  for (const { input, output, cacheCreation, cacheRead } of replies.values()) {
+    tokens.input += input;
+    tokens.output += output;
+    tokens.cacheCreation += cacheCreation;
+    tokens.cacheRead += cacheRead;
+    tokens.total += input + output + cacheCreation + cacheRead;
+  }
+  return tokens;
 }
 
 /** The fields that a row of the search and --detail share. `calls`: toolCalls and toolSummary, for --detail. */
@@ -664,7 +735,7 @@ async function answer(options) {
   const isSearch = options.filterTerms.length > 0;
   const rows = isSearch
     ? await shared.processInChunks(files, options.concurrency, (file) => searchRow(file, options))
-    : await shared.processInChunks(files, 1, async (file) => listRow(file, options));
+    : await shared.processInChunks(files, 1, async (file) => listRow(file));
   return shared.finishList(rows, options, isSearch);
 }
 

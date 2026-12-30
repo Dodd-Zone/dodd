@@ -289,16 +289,19 @@ function* linesAfter(file, skip) {
   }
 }
 
-/** The bytes of a file from `from` on, at most `length`. */
+/** For the pieces that the lists read of each of many files: a new one for every file costs more than the reading. */
+const PIECE = Buffer.allocUnsafe(PIECE_BYTES);
+
+/** The bytes of a file from `from` on, at most `length`. `file`: its path, or a number that openSync gave for it. */
 function readPiece(file, from, length) {
-  const fd = fs.openSync(file, 'r');
+  const fd = typeof file === 'number' ? file : fs.openSync(file, 'r');
   try {
-    const buffer = Buffer.allocUnsafe(length);
+    const buffer = length <= PIECE.length ? PIECE : Buffer.allocUnsafe(length);
     let filled = 0;
     for (let n; filled < length && (n = fs.readSync(fd, buffer, filled, length - filled, from + filled)); ) filled += n;
     return buffer.toString('utf8', 0, filled);
   } finally {
-    fs.closeSync(fd);
+    if (fd !== file) fs.closeSync(fd);
   }
 }
 
