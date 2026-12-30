@@ -42,6 +42,7 @@ import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
+import { rulesTwice } from './lib/core-rules-said.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
@@ -444,6 +445,8 @@ async function selectionRollback(state, sel) {
     if (run) {
       const r = revertMigrationRun(WS, run);
       say(r.state === 'reverted' ? `Migration run ${run} reverted.` : `Migration run ${run} is partial; changed since, left alone: ${r.conflicts.join(', ')}`);
+      const twice = r.state === 'reverted' ? null : rulesTwice(WS, SCRIPT_CORE);
+      if (twice) say(twice);
       if (r.state !== 'reverted') process.exitCode = 1;
     } else say('That transaction ran no migrations.');
   }

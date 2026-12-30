@@ -490,3 +490,10 @@ test("after an update the page says which of Codex's settings no longer fit", ()
   assert.deepEqual(after({ codex: ["MCP server: url is unset"] }).map((a) => a.sources), [[{ name: "Codex", reason: "MCP server: url is unset" }]]);
   assert.deepEqual(after({}), []);
 });
+
+test("after an update the page says what became of Dodd's rules, and only then", () => {
+  const after = (over: object) => installAlerts(install({ lastUpdate: { state: "updated", at: ago(1), what: [], ...over } as InstallStatus["lastUpdate"] })).filter((a) => a.key === "rules").map((a) => a.text);
+  const rules = ["Dodd's rules: CLAUDE.md was changed.", "Dodd's rules, by hand: git add it."];
+  assert.deepEqual(after({ rules }), [rules.join(" ")]);
+  assert.deepEqual([...after({}), ...after({ rules, state: "rolled-back" })], []);
+});

@@ -11,7 +11,7 @@ Dodd server.
 | **Workspace** (`DODD_HOME`) | `content/` (your Markdown), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state), `CLAUDE.md` | Every day |
 | **Packs** (optional) | Extra jobs, pages, skills and tools | You install or update one |
 
-The workspace names the other two: `start.bat` has the core's path, `moduleRoots` in `dodd.config.yaml` the packs, `CLAUDE.md` imports their
+The workspace names the other two: `start.bat` has the core's path, `moduleRoots` in `dodd.config.yaml` the packs, `CLAUDE.md` imports the packs'
 instructions, and `.claude/settings.json` registers their plugins. These load only in sessions started in the workspace. [attach.md](attach.md) brings a
 short version to other folders.
 

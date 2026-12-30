@@ -151,7 +151,7 @@ export async function migrationStatus(ctx, migrations) {
       ctx.current = null;
     }
     let state = 'done';
-    let detail = rec.applied[m.id] ? `applied ${rec.applied[m.id].at.slice(0, 10)}` : '';
+    let detail = d.note || (rec.applied[m.id] ? `applied ${rec.applied[m.id].at.slice(0, 10)}` : '');
     if (d.manual) {
       state = rec.skipped[m.id] ? 'skipped' : 'manual';
       detail = d.manual;

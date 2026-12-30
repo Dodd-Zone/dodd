@@ -458,11 +458,11 @@ node ops/scripts/migrate.mjs --ws <workspace> --skip <id>
 node ops/scripts/migrate.mjs --ws <workspace> --revert <run>
 ```
 
-If one fails, everything the run wrote is put back. **Writing one:** `migrations/NNNN-<slug>.mjs`, the next free number, 0021 or higher:
+If one fails, everything the run wrote is put back. **Writing one:** `migrations/NNNN-<slug>.mjs`, the next free number, 0022 or higher:
 
 - It exports `id`, `title`, `detect(ctx)` and `apply(ctx)`, and `consent: true` when it changes something outside the workspace or a person must read
   a dry run first.
-- `detect` only reads. It returns `{ needed: false }`, `{ needed: true, plan, writes }` or `{ manual }`. It is the truth: a workspace that was changed by hand
+- `detect` only reads. It returns `{ needed: false }` (with a `note` when something was left alone on purpose), `{ needed: true, plan, writes }` or `{ manual }`. It is the truth: a workspace that was changed by hand
   must come out as not needed.
 - `apply` writes only what `writes` declares, and only through `ctx` (`writeDoc`, `writeFile`, `remove`, `move`, `mkdir`), which keeps YAML comments and can undo.
 - Test it in `migrations.selftest.mjs`: a workspace that needs it, one that has it, and a second run that changes nothing.

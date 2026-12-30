@@ -27,7 +27,7 @@ Then start Codex, run `/hooks` and **trust the Dodd hooks**: Codex runs none of 
 
 ## AGENTS.md
 
-Codex knows no `@import`, so `codex-sync` writes one file: a header with hashes, `Codex.core.md`, then the workspace's `CLAUDE.md` with each import put in its place (at
+Codex knows no `@import`, so `codex-sync` writes one file: a header with hashes, `Codex.core.md`, then Dodd's rules (`.claude/rules/dodd-core.md`), then the workspace's `CLAUDE.md` with each import put in its place (at
 most 5 levels; a cycle or a missing file is a failure), then `CLAUDE.attach.md` when the workspace has one.
 
 **Edit the sources, never `AGENTS.md`,** and run the sync again. `--check` says `stale`, `hand-edited` or `missing`. An `AGENTS.md` without the header is never

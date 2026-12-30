@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { coreRulesText } from '../../packages/core-lib/src/core-rules.mjs';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
@@ -57,6 +58,7 @@ function fakeCore(dir) {
   fs.cpSync(path.join(core, 'templates', 'workspace'), path.join(dir, 'templates', 'workspace'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
   fs.copyFileSync(path.join(core, 'packages/core-lib/src/pack-catalog.json'), path.join(dir, 'packages/core-lib/src/pack-catalog.json'));
+  fs.copyFileSync(path.join(core, 'CLAUDE.core.md'), path.join(dir, 'CLAUDE.core.md'));
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"fixture","version":"0.0.0"}\n');
   return dir;
 }
@@ -127,7 +129,8 @@ async function main() {
   assert.equal(read(ws, '.gitignore'), GITIGNORE.join('\n') + '\n');
   assert.equal(yaml.parse(read(ws, 'dodd.config.yaml')).identity.name, 'Test User');
   assert.equal(JSON.parse(read(ws, '.claude/settings.json')).extraKnownMarketplaces.dodd.source.path, path.join(org, 'dodd-core').split(path.sep).join('/'));
-  assert.match(read(ws, 'CLAUDE.md'), /^@\.\.\/dodd-core\/CLAUDE\.core\.md$/m);
+  assert.deepEqual(read(ws, 'CLAUDE.md').match(/^@.*$/gm), ['@.claude/rules/dodd-core.md'], "Dodd's rules are the only import: an older Dodd's Codex sync finds them only through one, and nothing outside the workspace is imported");
+  assert.equal(read(ws, '.claude/rules/dodd-core.md'), coreRulesText(read(core, 'CLAUDE.core.md'), JSON.parse(read(core, 'package.json')).version), "Dodd's rules are in the workspace");
   assert.ok(!fs.existsSync(path.join(ws, '.dodd')), 'no state folder yet');
   if (spawnSync('git', ['--version']).status === 0) assert.ok(fs.existsSync(path.join(ws, '.git')), 'git init ran');
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(ws, 'start.sh')).mode & 0o111, 0o111, 'start.sh is executable');
@@ -188,6 +191,29 @@ async function main() {
   assert.match(again.text, /1 file\(s\) created/);
   assert.match(again.text, /Kept your version of: \.claude\/rules\/content\.md, start\.sh/);
   assert.doesNotMatch(again.text, /Kept[^\n]*dodd\.config\.yaml/, 'the config is the user\'s to edit: no notice');
+  // Dodd's rules: an older copy is written again, an edited one stays, and with the old import the update does it.
+  const copy = path.join(ws, '.claude/rules/dodd-core.md'), good = read(copy), mine = read(ws, 'CLAUDE.md');
+  fs.writeFileSync(copy, coreRulesText('older rules\n'));
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), good, 'an older copy is written again');
+  const newer = coreRulesText('newer rules\n', '99.0.0');
+  fs.writeFileSync(copy, newer);
+  const left = await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), newer, "a newer Dodd's copy stays");
+  assert.match(left.text, /^Dodd's rules: \.claude\/rules\/dodd-core\.md is from Dodd 99\.0\.0, newer than this Dodd \(.+\), so it stays as it is\.$/m);
+  fs.writeFileSync(copy, `${good}mine\n`);
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), `${good}mine\n`, 'an edited copy stays');
+  fs.rmSync(copy);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@../dodd-core/CLAUDE.core.md\n');
+  await runSetup(['--yes', '--org', org], { home });
+  assert.ok(!fs.existsSync(copy) && read(ws, 'CLAUDE.md') === '@../dodd-core/CLAUDE.core.md\n', 'with the old import the rules would load twice: left to the migration');
+  fs.writeFileSync(path.join(home, 'between.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@~/between.md\n');
+  await runSetup(['--yes', '--org', org], { home });
+  assert.ok(!fs.existsSync(copy), 'the same when they come through a file in the home folder');
+  fs.writeFileSync(copy, good);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
   const third = await runSetup(['--yes', '--org', org], { home });
   assert.match(third.text, /already complete/);
   assert.equal(JSON.parse(read(home, '.dodd', 'installs.json')).installs.length, 1, 'a re-run replaces its own record');
@@ -207,6 +233,17 @@ async function main() {
   assert.equal(rec.default, R(org2));
   assert.deepEqual(rec.installs.map((i) => i.org), [R(org), R(org2)], 'other orgs stay recorded');
   step('the marketplace placeholder is filled in an existing workspace; other installs stay');
+
+  // The template's CLAUDE.md imports the copy, so a new workspace has it even when a folder above brings the rules.
+  const orgRules = path.join(tmp, 'org with rules');
+  fs.mkdirSync(orgRules, { recursive: true });
+  fs.writeFileSync(path.join(orgRules, 'CLAUDE.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
+  const homeRules = path.join(tmp, 'home of rules');
+  fs.mkdirSync(path.join(homeRules, '.claude'), { recursive: true });
+  fs.copyFileSync(path.join(orgRules, 'CLAUDE.md'), path.join(homeRules, '.claude', 'CLAUDE.md'));
+  const above = await runSetup(['--yes', '--org', orgRules], { home: homeRules });
+  assert.equal(above.code, 0, above.text);
+  assert.ok(fs.existsSync(path.join(orgRules, 'dodd', '.claude/rules/dodd-core.md')), 'the import leads to a file');
 
   // 8. Refusals: a non-Dodd default folder under --yes, another core in the org, a cancelled prompt.
   const home3 = path.join(tmp, 'home three');

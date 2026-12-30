@@ -730,6 +730,8 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
     if (process.env.NODE_ENV === 'production') throw new Error('maintenance install inherited production-only mode');
     fs.appendFileSync(${asJS(trace)}, 'upgrade\\n');
     flipLink(${asJS(coreLink)}, ${asJS(newCore)});
+    console.log('Checking the install:\\n  warn  Dodd\\'s rules: a row of doctor');
+    console.log('Dodd\\'s rules: a made-up line.\\nDodd\\'s rules, by hand: a made-up step.');
   } else if (process.argv.includes('rollback')) {
     // The rollback's outcomes update.mjs must tell apart (the marker names one). verified: #40's refusal, another
     // installer holds versions/.install.lock; nothing moved. rolling-back: it stopped part-way. rollback-incomplete:
@@ -874,6 +876,7 @@ assert.match(readStatus().error, /the new release did not start: Launch adapter 
 // `dodd update` says what happened: the state, the plan and where the log is.
 assert.match(buildFailure.stdout, /Not updated: the update was rolled back: the new release did not start/);
 assert.match(buildFailure.stdout, /planned: core 1\.0\.0 -> 2\.0\.0/);
+assert.ok(!buildFailure.stdout.includes('made-up') && !readStatus().rules, "an update that went back claims nothing about Dodd's rules");
 assert.ok(buildFailure.stdout.includes(`log: ${readStatus().log}`), buildFailure.stdout);
 assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
 
@@ -966,6 +969,8 @@ assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.
 assert.equal(readStatus().state, 'updated');
 assert.match(buildSuccess.stdout, /^Dodd update: workspace .*, port \d+\. Log: /m);
 assert.match(buildSuccess.stdout, /\nUpdated\.\n  changed: core 1\.0\.0 -> 2\.0\.0\n/);
+assert.match(buildSuccess.stdout, /\n  Dodd's rules: a made-up line\.\n  Dodd's rules, by hand: a made-up step\.\n  log: /);
+assert.deepEqual(readStatus().rules, ["Dodd's rules: a made-up line.", "Dodd's rules, by hand: a made-up step."], 'for the dashboard, without the row of doctor');
 assert.ok(buildSuccess.stdout.includes(`core folder: ${fs.realpathSync.native(newCore)} (was ${fs.realpathSync.native(oldCore)})`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`log: ${readStatus().log}`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`roll back: dodd stop --port ${port}, then dodd rollback --yes --port ${port}, then dodd start --port ${port}`), buildSuccess.stdout);

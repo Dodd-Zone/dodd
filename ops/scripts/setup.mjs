@@ -22,6 +22,8 @@ import { spawnSync, wholeEnv } from '../../packages/core-lib/src/child-process.m
 import { fileURLToPath } from 'node:url';
 import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
+import { planCoreRules } from './lib/core-rules.mjs';
+import { CORE_RULES_FILE } from '../../packages/core-lib/src/core-rules.mjs';
 import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
@@ -135,17 +137,24 @@ function templateFiles(dir, base = dir) {
   }).sort();
 }
 
-/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }]. Never reads past `ws`. */
-export function planWorkspace({ core, ws, marketplace, name }) {
+/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }], and `newer`, whose text
+ *  is the sentence about it. Never reads past `ws`. */
+export function planWorkspace({ core, ws, marketplace, name, home }) {
   const tpl = path.join(core, 'templates', 'workspace');
   const wanted = templateFiles(tpl).filter((rel) => rel !== 'README.md')
     .map((rel) => ({ rel, text: fillTemplate(rel, fs.readFileSync(path.join(tpl, rel), 'utf8'), { marketplace, name }) }));
   wanted.push({ rel: 'README.md', text: WORKSPACE_README }, { rel: '.gitignore', text: GITIGNORE.join('\n') + '\n' });
-  return wanted.map((f) => {
+  const files = wanted.map((f) => {
     const at = path.join(ws, ...f.rel.split('/'));
     if (!fs.existsSync(at)) return { ...f, state: 'create' };
     return { ...f, state: lf(fs.readFileSync(at, 'utf8')) === lf(f.text) ? 'same' : 'kept' };
   });
+  // Dodd's rules: written when missing, and written again when older. What touches a file of the owner's (an import
+  // in CLAUDE.md, another file of that name) is migration 0021's, which can be undone.
+  const rules = planCoreRules(ws, core, { home, template: true });
+  if (rules.file && !rules.moved && !rules.claudeMd) files.push({ rel: CORE_RULES_FILE, text: rules.file, state: 'create' });
+  if (rules.newer) files.push({ rel: CORE_RULES_FILE, text: rules.newer, state: 'newer' });
+  return files;
 }
 
 function writeAtomic(file, text, mode) {
@@ -333,7 +342,7 @@ export async function setup(o, io) {
     try { fallback = os.userInfo().username || fallback; } catch { /* no user name */ }
     name = o.yes ? fallback : String(await io.ask('Your name (for dodd.config.yaml)', fallback)).trim() || fallback;
   }
-  const files = planWorkspace({ core, ws: L.ws, marketplace: L.marketplace, name });
+  const files = planWorkspace({ core, ws: L.ws, marketplace: L.marketplace, name, home });
   const create = files.filter((f) => f.state === 'create');
   // Files the user is expected to edit are not worth a notice; a changed launcher or template is.
   const kept = files.filter((f) => f.state === 'kept' && !USER_FILES.has(f.rel));
@@ -348,6 +357,7 @@ export async function setup(o, io) {
     out(`Workspace ${L.ws}: ${create.length} file(s) created${placeholder ? ', core path filled in .claude/settings.json' : ''}.`);
   } else out(`Workspace ${L.ws}: already complete.`);
   if (kept.length) out(`Kept your version of: ${kept.map((f) => f.rel).join(', ')}`);
+  for (const f of files) if (f.state === 'newer') out(`Dodd's rules: ${f.text}.`);
 
   // 4. git init for the workspace (its own history; .gitignore keeps secrets and state out).
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;

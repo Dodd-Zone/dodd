@@ -48,7 +48,7 @@ At the end it starts the dashboard at <http://localhost:38472> without asking. R
 
 **Then:**
 
-1. Open the workspace folder in Claude Code. It asks "Allow external CLAUDE.md imports?" and has **No** chosen: choose **Yes**, or it will not know Dodd's rules.
+1. Open the workspace folder in Claude Code. With a pack that brings rules of its own it asks "Allow external CLAUDE.md file imports?" and has **No** chosen: choose **Yes**, or it will not know the pack's rules.
 2. Type: *"Add my project at `<folder>` to Dodd and make a task for what I want to do next."* You see both on the dashboard.
 3. At the end type `/dodd:handoff`. In your next session, in any agent, say *"go on where the last session stopped"*.
 

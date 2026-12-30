@@ -925,6 +925,45 @@ try {
       /requires pnpm 10\.33\.2/.test(refused.stderr) && (phase === 'commit' ? refused.status === 2 && installs() === log && !/run pnpm install/i.test(refused.stderr) :
         refused.status === 0 && installs() !== log && /run pnpm install/i.test(refused.stderr)), `journal ${last(ws).state}, ${tail(refused)}`);
   }
+
+  // Migration 0021 (Dodd's rules in the workspace): said at the end, and only when it stays.
+  const real = (...f) => Object.fromEntries(f.map((x) => [x, fs.readFileSync(path.join(CORE, x), 'utf8')]));
+  const failing = "if (process.env.FIXTURE_VERIFY_FAIL && !process.argv.includes('--what-if')) process.exit(1);\n";
+  const gate = real('ops/scripts/packs.mjs')['ops/scripts/packs.mjs'], top = gate.startsWith('#!') ? gate.indexOf('\n') + 1 : 0;
+  publish('1.5.0', { ...real('ops/scripts/migrate.mjs', 'migrations/0021-core-rules-copy.mjs'), 'ops/scripts/packs.mjs': gate.slice(0, top) + failing + gate.slice(top), 'CLAUDE.core.md': 'rules one\n' });
+  const mine = '# Mine\n@../dodd-core/CLAUDE.core.md\n', copy = path.join(sWs, '.claude/rules/dodd-core.md');
+  put(sWs, 'CLAUDE.md', mine);
+  sEnv.FIXTURE_VERIFY_FAIL = '1';
+  const undone = sUp(['--yes']);
+  delete sEnv.FIXTURE_VERIFY_FAIL;
+  check("an update that goes back after the migration doesn't say that Dodd's rules were written; every byte is as before",
+    undone.status === 2 && last(sWs).state === 'rolled-back' && !!last(sWs).migrationRun && !/^Dodd's rules/m.test(undone.stdout + undone.stderr) && fs.readFileSync(path.join(sWs, 'CLAUDE.md'), 'utf8') === mine && !fs.existsSync(copy), tail(undone));
+  const told = sUp(['--yes']);
+  const saidLines = (x) => x.stdout.split('\n').filter((l) => l.startsWith("Dodd's rules"));
+  check('an update that changed CLAUDE.md and wrote the rules says so once, after everything else is done',
+    told.status === 0 && saidLines(told).join('|') === "Dodd's rules: CLAUDE.md was changed and .claude/rules/dodd-core.md written." && told.stdout.indexOf("\nDodd's rules") > told.stdout.indexOf('Checking the install') && !/nothing to do by hand/.test(told.stdout), tail(told));
+  const newer = fs.readFileSync(copy, 'utf8').replace('Dodd 1.5.0', 'Dodd 9.0.0');
+  fs.writeFileSync(copy, newer);
+  publish('1.6.0', { 'CLAUDE.core.md': 'rules two\n' });
+  const left = sUp(['--yes']);
+  check('an update that leaves a newer copy alone says so', left.status === 0 && fs.readFileSync(copy, 'utf8') === newer && saidLines(left).length === 1 && /is from Dodd 9\.0\.0, newer than this Dodd \(1\.6\.0\)/.test(saidLines(left)[0]), tail(left));
+  fs.writeFileSync(copy, newer.replace('Dodd 9.0.0', 'Dodd 1.5.0'));
+  publish('1.7.0', { 'CLAUDE.core.md': 'rules two\n\n' });
+  const again = sUp(['--yes']);
+  put(sWs, 'mine.md', '# Dodd — AI Operations Center\n');
+  fs.appendFileSync(path.join(sWs, 'CLAUDE.md'), '@mine.md\n');
+  publish('1.7.1', { 'CLAUDE.core.md': '# Dodd — AI Operations Center\n' });
+  put(sWs, '.claude/rules/dodd-core.md', '# Dodd — AI Operations Center\n');
+  const twice = sUp(['--yes']);
+  check('an update names rules that load twice, and leaves both', twice.status === 0 && saidLines(twice).join('|').startsWith("Dodd's rules: loaded twice: ") && saidLines(twice).length === 1 && fs.existsSync(path.join(sWs, 'mine.md')), tail(twice));
+  fs.rmSync(path.join(sWs, 'mine.md'));
+  fs.rmSync(copy);
+  put(sWs, 'CLAUDE.md', '# Mine\n');
+  publish('1.7.2');
+  sUp(['--yes']);
+  publish('1.8.0');
+  const quiet = sUp(['--yes']);
+  check('an update that changed nothing of the rules says nothing', again.status === 0 && saidLines(again).length === 1 && quiet.status === 0 && !saidLines(quiet).length, tail(quiet));
   }
 
   // ---------- release artifacts: update-acceptance.mjs --artifacts (fixture cores, offline) ----------

@@ -230,6 +230,9 @@ export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[
   if (last?.state === "updated" && last.codex?.length) {
     out.push({ key: "codex", tone: "warning", clear: true, text: "Codex's settings no longer fit this version of Dodd. Details says what to change.", sources: last.codex.map((reason) => ({ name: "Codex", reason })) });
   }
+  // What update.mjs wrote down from lib/core-rules-said.mjs, as `dodd update` prints it.
+  const rules = last?.state === "updated" ? (last as { rules?: string[] }).rules : undefined;
+  if (rules?.length) out.push({ key: "rules", tone: "info", clear: true, text: rules.join(" ") });
   if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) {
     const { end, sources } = whyFailed(s.lastCliUpgrade.error, "Upgrade");
     out.push({ key: "command-line", tone: "error", text: `The last command-line upgrade failed${end} The log is under Update history.`, sources });

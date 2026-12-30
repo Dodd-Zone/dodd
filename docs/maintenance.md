@@ -38,7 +38,7 @@ dodd start --background
 
 - **A mistyped option or command does nothing:** `dodd` says what it doesn't know, prints the help and ends with exit code 2.
   `dodd <command> --help` lists a command's options.
-- **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
+- **A rollback leaves migrations applied,** unless you add `--revert-migrations`. Without it the workspace keeps the newer copy of [Dodd's rules](setup.md#dodds-rules-and-updates).
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.

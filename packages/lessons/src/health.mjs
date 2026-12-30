@@ -7,10 +7,12 @@
 //   logs          v2 interaction logs that fail the schema; how many are still v1
 //   vaultSources  `sources:` on vault items that no longer resolve
 //   instructions  what loads into every session: CLAUDE.md and its @-imports (and
-//                 whether external ones are approved), and MEMORY.md against its limit
+//                 whether external ones are approved), the workspace's copy of Dodd's rules
+//                 compared with the core's file, and MEMORY.md against its limit
 
 import fs from "node:fs";
 import path from "node:path";
+import { CORE_RULES_FILE, CORE_RULES_SOURCE, holdsCoreRules, readCoreRules } from "../../core-lib/src/core-rules.mjs";
 import { listLogs, parseLog, validateLog } from "./logs.mjs";
 import { memoryDirFor } from "./memory.mjs";
 import { parseSources, resolveSource } from "./sources.mjs";
@@ -80,14 +82,36 @@ export function instructionFiles(ws) {
     }
   };
   visit(path.join(ws, "CLAUDE.md"), 0);
+  // Loaded without an import, as every rules file without `paths`.
+  const rules = path.join(ws, CORE_RULES_FILE);
+  if (fs.existsSync(rules)) visit(rules, 1);
   return files;
+}
+
+/**
+ * Dodd's rules in this workspace: "ok", "twice" (CLAUDE.md brings them too), "stale" (not this Dodd's), "newer" (written by a newer Dodd, so this one leaves them), "edited" (by the owner, so no update
+ * replaces them) or "missing"; null when they can't be compared. An import of the core's file counts as ok here:
+ * whether Claude Code may follow it is `importsUnapproved`.
+ */
+function coreRules(ws, core, files) {
+  if (!core) return null;
+  try {
+    const { state } = readCoreRules(ws, core);
+    const holding = files.filter((f) => !f.missing && holdsCoreRules(fs.readFileSync(f.file, "utf8"))).length;
+    if (holding > 1) return "twice";
+    if (["stale", "newer", "edited"].includes(state)) return state;
+    if (state === "current" || holding || files.some((f) => !f.missing && path.basename(f.file) === CORE_RULES_SOURCE)) return "ok";
+    return "missing";
+  } catch {
+    return null;
+  }
 }
 
 /** The parsed logs of the last report, until a log's dates, size, rights or number change: the dashboard asks again after every change of any note. */
 const parsedLogs = new Map();
 
-/** The whole report. `memDir` defaults to Claude Code's memory folder for the workspace. */
-export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws), linkExists = null, staleDays = STALE_DAYS, readText } = {}) {
+/** The whole report. `core` is the core's folder, for the comparison of Dodd's rules. `memDir` defaults to Claude Code's memory folder for the workspace. */
+export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws), linkExists = null, staleDays = STALE_DAYS, readText, core = null } = {}) {
   // Without the caller's texts, listLogs() reads only the beginning of a log.
   const headText = readText && ((file) => { try { return readText(file); } catch { return ""; } });
   readText ??= (file) => fs.readFileSync(file, "utf8");
@@ -195,6 +219,7 @@ export function knowledgeHealth(ws, { now = Date.now(), memDir = memoryDirFor(ws
     files,
     missingImports: files.filter((f) => f.missing).map((f) => f.file),
     importsUnapproved: externalImportsUnapproved(ws),
+    coreRules: coreRules(ws, core, files),
     claudeBytes: files.reduce((s, f) => s + f.bytes, 0),
     memoryIndex,
     alwaysLoadedBytes: files.reduce((s, f) => s + f.bytes, 0) + (memoryIndex ? Math.min(memoryIndex.bytes, MEMORY_INDEX_LIMITS.bytes) : 0),
@@ -224,6 +249,7 @@ export function healthProblemCount(r) {
     r.vaultSources.length +
     r.instructions.missingImports.length +
     (r.instructions.importsUnapproved ? 1 : 0) +
+    (r.instructions.coreRules && r.instructions.coreRules !== "ok" ? 1 : 0) +
     (r.instructions.memoryIndex?.overLimit ? 1 : 0)
   );
 }

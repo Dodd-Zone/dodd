@@ -460,6 +460,7 @@ function outcome(r) {
   if (r.state === 'updated') out.push(`  core folder: ${now}${now !== FROM ? ` (was ${FROM})` : ''}`);
   if (r.unfinalized) out.push(`  not finalized: ${r.unfinalized}; with the dashboard running, finish it: ${recoverCommand()}`);
   if (r.state === 'updated' && r.codex) out.push('  Codex\'s settings no longer fit this version:', ...r.codex.map((row) => `  - ${row}`));
+  if (r.state === 'updated' && r.rules) out.push(...r.rules.map((line) => `  ${line}`));
   out.push(`  log: ${logFile}`);
   if (lostWrites) out.push(`  ${dir} could not be written (${lostWrites}): free some space or make it writable. The log is not complete.`);
   if (restartLog) out.push(`  dashboard output: ${restartLog}`);
@@ -628,6 +629,8 @@ try {
       // The log alone would have them: they go with the result, to the closing lines and to the dashboard.
       const said = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'codex-doctor-rows.mjs')).href).then((m) => m.codexSaid?.(up.output)).catch(() => null);
       if (said?.length) result = { ...result, codex: said };
+      const rules = await import(pathToFileURL(path.join(FROM, 'ops', 'scripts', 'lib', 'core-rules-said.mjs')).href).then((m) => m.rulesSaid(up.output)).catch(() => []);
+      if (rules.length) result = { ...result, rules };
     }
     else result = { state: failedState(up.output), what, error: [await interrupted(), upgradeError(up.output)].filter(Boolean).join(': ') || `upgrade.mjs --phase commit exited ${up.status}` };
   }

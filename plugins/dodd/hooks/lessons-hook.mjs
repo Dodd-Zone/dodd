@@ -201,7 +201,7 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
     if (harness === "claude-code" && externalImportsUnapproved(ws, { claudeJson })) {
       // First: the end is what falls out when the room is short.
       extra.unshift(
-        "Warning: this workspace's CLAUDE.md imports files from outside the project, and Claude Code has not been allowed to load them, so the core Dodd instructions are missing from this session. Tell the user: start `claude` here interactively, accept the external-imports prompt, and check with /memory.",
+        "Warning: CLAUDE.md here imports files from outside the workspace that Claude Code may not load, so what they say (a pack's rules, or Dodd's own if one leads there) is missing from this session. Tell the user: start `claude` here and accept the external-imports prompt. After a No it doesn't come again: turn on \"External CLAUDE.md includes\" in /config and start a new session. Check with /memory.",
       );
     }
   } else if (mode === "prompt") {
