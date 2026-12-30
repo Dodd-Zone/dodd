@@ -96,9 +96,10 @@ export function instructionFiles(ws) {
 function coreRules(ws, core, files) {
   if (!core) return null;
   try {
-    const { state } = readCoreRules(ws, core);
+    const { state, cut } = readCoreRules(ws, core);
     const holding = files.filter((f) => !f.missing && holdsCoreRules(fs.readFileSync(f.file, "utf8"))).length;
     if (holding > 1) return "twice";
+    if (cut) return "ok"; // the owner does without them: nothing to mend
     if (["stale", "newer", "edited"].includes(state)) return state;
     if (state === "current" || holding || files.some((f) => !f.missing && path.basename(f.file) === CORE_RULES_SOURCE)) return "ok";
     return "missing";

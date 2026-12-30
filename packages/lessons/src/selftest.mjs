@@ -1257,6 +1257,8 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.writeFileSync(mdFile, md);
   check("health: the owner's own version beside the copy is one problem", twice.instructions.coreRules === "twice" && healthProblemCount(twice) === healthProblemCount(r) + 1, twice.instructions.coreRules);
   check("health: the owner's own version alone is not \"missing\"", theirs.instructions.coreRules === "ok", theirs.instructions.coreRules);
+  const cut = at("<!-- Dodd's own rules -->\n");
+  check("health: a copy with only its first line keeps the rules out, and is no problem", cut.instructions.coreRules === "ok" && healthProblemCount(cut) === healthProblemCount(r), cut.instructions.coreRules);
   const states = [coreRulesText("# older\n", "0.9.0"), coreRulesText("# newer\n", "1.1.0"), `${good}mine\n`, null].map((text) => at(text));
   check("health: an older, a newer, an edited and a missing copy are each one problem", states.map((s) => s.instructions.coreRules).join() === "stale,newer,edited,missing" && states.every((s) => healthProblemCount(s) === healthProblemCount(r) + 1), states.map((s) => s.instructions.coreRules).join());
 }

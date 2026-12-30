@@ -206,12 +206,31 @@ async function main() {
   assert.equal(read(copy), `${good}mine\n`, 'an edited copy stays');
   fs.rmSync(copy);
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@../dodd-core/CLAUDE.core.md\n');
-  await runSetup(['--yes', '--org', org], { home });
+  const waits = /^Dodd's rules: this workspace doesn't have the ones of this Dodd yet, and setup doesn't change your (CLAUDE\.md|own file)\. Run this once: node ".+migrate\.mjs" --ws ".+" --apply$/m;
+  const old = await runSetup(['--yes', '--org', org], { home });
   assert.ok(!fs.existsSync(copy) && read(ws, 'CLAUDE.md') === '@../dodd-core/CLAUDE.core.md\n', 'with the old import the rules would load twice: left to the migration');
+  assert.equal(waits.exec(old.text)?.[1], 'CLAUDE.md', 'setup says so, with the command');
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  for (const there of [good, "<!-- Dodd's own rules -->\n"]) {
+    fs.writeFileSync(copy, there);
+    assert.match((await runSetup(['--yes', '--org', org], { home })).text, /^Dodd's rules: CLAUDE\.md still imports the ones in the folder of Dodd, and setup doesn't change your CLAUDE\.md\. Run this once: node ".+migrate\.mjs" --ws ".+" --apply$/m, 'the old import beside a copy is named, too');
+    assert.equal(read(copy), there);
+  }
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
+  fs.writeFileSync(copy, 'My own notes.\n');
+  const foreign = await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), 'My own notes.\n', "the owner's own file of that name is left to the migration, too");
+  assert.equal(waits.exec(foreign.text)?.[1], 'own file', 'and setup says so');
+  fs.rmSync(copy);
+  assert.doesNotMatch((await runSetup(['--yes', '--org', org], { home })).text, /Dodd's rules:/, 'nothing is said when setup writes them itself');
+  fs.rmSync(copy);
   fs.writeFileSync(path.join(home, 'between.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@~/between.md\n');
   await runSetup(['--yes', '--org', org], { home });
-  assert.ok(!fs.existsSync(copy), 'the same when they come through a file in the home folder');
+  assert.equal(read(copy), good, 'rules that come through a file in the home folder do not keep the copy away');
+  fs.writeFileSync(copy, `${good.split('\n')[0]}\n`);
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), `${good.split('\n')[0]}\n`, 'a copy cut down to its first line stays');
   fs.writeFileSync(copy, good);
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
   const third = await runSetup(['--yes', '--org', org], { home });

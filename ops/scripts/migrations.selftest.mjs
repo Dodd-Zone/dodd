@@ -12,9 +12,10 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
-import { coreRulesState, coreRulesText } from '../../packages/core-lib/src/core-rules.mjs';
-import { planCoreRules } from './lib/core-rules.mjs';
-import { rulesNews } from './lib/core-rules-said.mjs';
+import { coreRulesState, coreRulesText, holdsCoreRules } from '../../packages/core-lib/src/core-rules.mjs';
+import { loadedTwice, planCoreRules } from './lib/core-rules.mjs';
+import { buildAgentsMd } from './lib/codex-agents-md.mjs';
+import { gitStep, rulesNews } from './lib/core-rules-said.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
@@ -172,7 +173,7 @@ try {
     check('current workspace: the config is untouched', read(path.join(ws, 'dodd.config.yaml')) === before);
   }
 
-  // ---- 0021: Dodd's rules are in the workspace exactly once, and no text of the owner's is lost
+  // ---- 0021: the copy of Dodd's rules is always written, and no text of the owner's is lost
   {
     const COPY = '.claude/rules/dodd-core.md', IMPORT = `@${COPY}`, ID = '0021-core-rules-copy';
     const source = read(path.join(CORE, 'CLAUDE.core.md'));
@@ -196,6 +197,47 @@ try {
       return after;
     };
     const said = (r) => `${r.first.out}\n${r.md}`;
+    // Keeping the rules out goes on working: a file with only its first line, put there before the update that brings it.
+    function keptOut() {
+      const line = "<!-- Dodd's own rules -->";
+      for (const [what, text] of [['the line by hand', `${line}\n`], ['with no newline', line], ['the first line of a copy', `${good.split('\n')[0]}\n`],
+        ['with Windows line ends and a byte order mark', `\uFEFF${line}\r\n`], ['a line whose hash is that of no text', `${coreRulesText('').split('\n')[0]}\n`]]) for (const oldImport of [false, true]) {
+        // With the old import of the core's file, the first update points it to the copy; then nothing changes any more.
+        const was = oldImport ? `# W\n@${coreFile}\n` : '# W\n', then = oldImport ? `# W\n${IMPORT}\n` : was;
+        const { ws, home } = newWorkspace(`kept-out-${++n}`);
+        const md = path.join(ws, 'CLAUDE.md'), file = path.join(ws, COPY);
+        fs.writeFileSync(md, was);
+        fs.writeFileSync(file, text);
+        const unchanged = () => read(file) === text && read(md) === then;
+        const bad = [];
+        const step = (name, ok, out = '') => { if (!ok || !unchanged()) bad.push(`${name}: ${out}`); };
+        const first = script('migrate.mjs', ['--ws', ws, '--home', home, '--apply', '--yes']);
+        step('first update', first.status === 0, first.out);
+        for (const version of ['98.0.0', '99.0.0']) {
+          const later = path.join(TMP, `later-core-${version}`);
+          put(path.join(later, 'CLAUDE.core.md'), `${source}\nA rule of Dodd ${version}.\n`);
+          put(path.join(later, 'package.json'), JSON.stringify({ version }));
+          const p = planCoreRules(ws, later, { home });
+          step(`update to ${version}`, !p.file && !p.moved && !p.claudeMd && loadedTwice(ws, later, { home }) === null, JSON.stringify(p));
+        }
+        // Its own HOME: setup records the install there.
+        const setup = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'setup.mjs'), '--yes', '--no-start', '--org', path.dirname(ws), '--ws', ws],
+          { encoding: 'utf8', input: '', env: { ...process.env, HOME: home, USERPROFILE: home, DODD_HOME: '', JARVIS_HOME: '', CLAUDE_CONFIG_DIR: '', CODEX_HOME: '', DODD_NO_BROWSER: '1' } });
+        step('setup', setup.status === 0, `${setup.stdout}${setup.stderr}`);
+        const doctor = script('doctor.mjs', ['--ws', ws, '--quick', '--home', home]).out;
+        step('doctor', /Dodd's rules: .*holds only its first line/.test(doctor) && !/(warn|✗|!)[^\n]*Dodd's rules/i.test(doctor), doctor);
+        const agents = buildAgentsMd(ws, CORE, { home }).text;
+        step('AGENTS.md', !holdsCoreRules(agents), agents);
+        const applied = path.join(ws, '.dodd', 'migrations.json');
+        if (oldImport && !fs.existsSync(applied)) bad.push('way back: the update applied nothing');
+        else if (oldImport) {
+          const run = Object.values(JSON.parse(read(applied)).applied)[0].run;
+          const back = script('migrate.mjs', ['--ws', ws, '--home', home, '--revert', run, '--yes']);
+          if (back.status !== 0 || read(md) !== was || read(file) !== text || /load twice/.test(back.out)) bad.push(`way back: ${back.out}`);
+        }
+        check(`0021: rules kept out stay out (${what}${oldImport ? ', with the old import' : ''})`, !bad.length, bad.join('\n'));
+      }
+    }
     const lead = 'The Dodd core instructions are imported below (edit the path to point at your\ncore checkout). Add more.\n\n';
 
     let r = run(`# W\n\n${lead}@${coreFile}\n\n## Mine\n`, null);
@@ -226,46 +268,28 @@ try {
     check("0021: so does the owner's version under another name", r.ok && r.copy === null && r.md === '# W\n@./mine.md\n', said(r));
     r = run(`# W\n\n${source}`, null);
     check('0021: rules that stand in CLAUDE.md itself are not loaded a second time', r.ok && r.copy === null && r.md === `# W\n\n${source}`, said(r));
-    r = run('# W\n', `${good.split('\n')[0]}\n`);
-    check("0021: a copy cut down to its first line stays: that is how an owner does without Dodd's rules", r.ok && r.copy === `${good.split('\n')[0]}\n`, said(r));
-    r = run('# W\n@./between.md\n', null, (ws) => put(path.join(ws, 'between.md'), `@${coreFile}\n`));
-    check('0021: rules that come through a file between are not loaded a second time', r.ok && r.copy === null && r.md === '# W\n@./between.md\n', said(r));
-    r = run('# W\nsee @./between.md first\n', null, (ws) => put(path.join(ws, 'between.md'), `@${coreFile}\n`));
-    check('0021: also when the file between is imported inside a sentence', r.ok && r.copy === null, said(r));
-    for (const [where, at] of [['CLAUDE.local.md', 'CLAUDE.local.md'], ['.claude/CLAUDE.md', '.claude/CLAUDE.md'], ["the org folder's CLAUDE.md", '../CLAUDE.md']]) {
-      const beside = (ws, yes = true) => {
-        put(path.join(ws, at), `@${coreFile}\n`);
-        put(path.join(ws, '..', 'home', '.claude.json'), JSON.stringify({ projects: { [ws]: { hasClaudeMdExternalIncludesApproved: yes } } }));
-      };
-      r = run(`# W\n@${coreFile}\n`, null, beside);
-      check(`0021: rules that ${where} imports, too, are not loaded a second time`, r.ok && r.copy === null && r.md === `# W\n@${coreFile}\n`, said(r));
-      r = run('# W\n', good, beside);
-      const names = script('doctor.mjs', ['--ws', r.ws, '--quick', '--home', r.home]).out;
-      check(`doctor: ${where} beside the copy is named`, r.ok && r.copy === good && /Dodd's rules: loaded twice/.test(names), names);
-      r = run(`# W\n@${coreFile}\n`, null, (ws) => beside(ws, false));
-      check(`0021: after a No ${where} doesn't bring them, so the copy is written`, r.ok && r.copy === good && r.md === `# W\n${IMPORT}\n`, said(r));
+    const cutDown = `${good.split('\n')[0]}\n`;
+    keptOut();
+    const bringers = (ws, home) => script('doctor.mjs', ['--ws', ws, '--quick', '--home', home]).out;
+    for (const md of ['# W\n@./between.md\n', '# W\nsee @./between.md first\n']) {
+      r = run(md, null, (ws) => put(path.join(ws, 'between.md'), `@${coreFile}\n`));
+      const out = bringers(r.ws, r.home);
+      check(`0021: rules that come through a file between: the copy is written all the same, and doctor names the file (${md.split('\n')[1]})`, r.ok && r.copy === good && r.md === md && /loaded twice.*CLAUDE\.md imports \.\/between\.md/.test(out), out);
+    }
+    r = run('# W\n@./between.md\n', null, (ws) => put(path.join(ws, 'between.md'), `@../own/CLAUDE.core.md\n`) || put(path.join(ws, '..', 'own', 'CLAUDE.core.md'), source.replace('## What this is', '## Mine')));
+    check("0021: the owner's own version behind a file between stays the only one", r.ok && r.copy === null, said(r));
+    for (const [where, at] of [['CLAUDE.local.md', 'CLAUDE.local.md'], ['.claude/CLAUDE.md', '.claude/CLAUDE.md'], ["the org folder's CLAUDE.md", '../CLAUDE.md'], ["the user's own CLAUDE.md", '../home/.claude/CLAUDE.md']]) {
+      r = run(`# W\n@${coreFile}\n`, null, (ws) => put(path.join(ws, at), `Read @${coreFile} first.\n`));
+      const out = bringers(r.ws, r.home);
+      check(`0021: rules that ${where} imports, too: the copy is written, and doctor names the file`, r.ok && r.copy === good && r.md === `# W\n${IMPORT}\n` && /Dodd's rules: loaded twice.*brings the rules, too.*Take them out of that file/.test(out), out);
       fs.rmSync(path.join(r.ws, at));
     }
-    r = run(`# W\n${IMPORT}\n`, null, (ws) => put(path.join(ws, '..', 'home', '.claude', 'CLAUDE.md'), `@${coreFile}\n`));
-    check('0021: a line for the copy is never left without the copy; that the rules load twice then is said', r.ok && r.copy === good && /loaded twice.*Take them out of that file/.test(script('doctor.mjs', ['--ws', r.ws, '--quick', '--home', r.home]).out), said(r));
-    r = run(`# W\n@${coreFile}\n`, null, (ws) => put(path.join(ws, '.claude', 'rules', 'mine.md'), source));
-    check("0021: the owner's own rules file with Dodd's rules counts, too", r.ok && r.copy === null, said(r));
-    const users = (text) => (ws) => put(path.join(ws, '..', 'home', '.claude', 'CLAUDE.md'), text);
-    r = run(null, null, users(`@${coreFile}\n`));
-    check('0021: a workspace without CLAUDE.md, whose rules come from elsewhere, gets no second ones', r.ok && r.copy === null && r.md === null, said(r));
-    r = run(`# W\n@${coreFile}\n`, null, users(`Read @${coreFile} first.\n`));
-    check('0021: an import inside a sentence of another file counts, too', r.ok && r.copy === null, said(r));
-    r = run(`# W\n@${coreFile}\n`, null, (ws) => put(path.join(ws, '.claude', 'rules', 'team', 'mine.md'), source));
-    check('0021: so does a rules file in a subfolder', r.ok && r.copy === null, said(r));
+    r = run(null, null, (ws) => put(path.join(ws, '..', 'home', '.claude', 'CLAUDE.md'), `@${coreFile}\n`));
+    check('0021: a workspace without CLAUDE.md gets the copy, too', r.ok && r.copy === good && r.md === null, said(r));
+    r = run('# W\n', null, (ws) => put(path.join(ws, '.claude', 'rules', 'team', 'mine.md'), source));
+    check("0021: beside the owner's own rules file the copy is written, and doctor names that file", r.ok && r.copy === good && /loaded twice.*mine\.md brings the rules/.test(bringers(r.ws, r.home)), said(r));
     r = run('# W\n', null, (ws) => put(path.join(ws, '.claude', 'rules', 'mine.md'), `---\npaths:\n  - "x/**"\n---\n${source}`));
-    check('0021: a rules file for some paths only does not stand in for the rules', r.ok && r.copy === good, said(r));
-    r = run(`# W\n@${coreFile}\n`, null, (ws) => {
-      const org = path.dirname(ws);
-      put(path.join(org, 'CLAUDE.md'), `@${coreFile}\n`);
-      fs.mkdirSync(path.join(org, '.git'));
-      put(path.join(org, 'home', '.claude.json'), JSON.stringify({ projects: { [org]: { hasClaudeMdExternalIncludesApproved: true } } }));
-    });
-    check('0021: a Yes that Claude Code keeps for the Git folder above counts', r.ok && r.copy === null, said(r));
+    check('doctor: a rules file for some paths only is not named', r.ok && r.copy === good && !/loaded twice/.test(bringers(r.ws, r.home)), said(r));
     {
       const { ws, home } = newWorkspace('rules-config-dir'), config = path.join(home, 'other');
       fs.rmSync(path.join(ws, COPY));
@@ -275,7 +299,8 @@ try {
       process.env.CLAUDE_CONFIG_DIR = config;
       try {
         const [mine, another] = [planCoreRules(ws, CORE), planCoreRules(ws, CORE, { home })];
-        check("0021: with CLAUDE_CONFIG_DIR the user's own file is the one in that folder", mine.own?.includes(config) && !mine.file && !!another.file, JSON.stringify([mine.own, another.own]));
+        check("0021: with CLAUDE_CONFIG_DIR the user's own file is the one in that folder", !!mine.file && !!another.file && (put(path.join(ws, COPY), mine.file), loadedTwice(ws, CORE)?.includes(config)) && loadedTwice(ws, CORE, { home }) === null, JSON.stringify([mine.own, another.own]));
+        fs.rmSync(path.join(ws, COPY));
       } finally { if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before; }
       fs.mkdirSync(path.join(ws, COPY));
       check("said: a copy that can't be read", /can't be read \(E\w+\), so nothing was changed/.test(rulesNews(ws, CORE, null).join()), rulesNews(ws, CORE, null).join());
@@ -309,9 +334,7 @@ try {
       check('0021: links in the rules folder that lead back to it come to an end', ended.status === 0, `${ended.signal ?? ''} ${ended.stderr}`);
       const linkedRules = (to) => (ws) => { put(path.join(ws, '.claude', 'rules', to), source); fs.symlinkSync(to, path.join(ws, '.claude', 'rules', 'mine.md')); };
       r = run(`# W\n@${coreFile}\n`, null, linkedRules('../../own/mine.md'));
-      check('0021: a rules file linked inside the workspace counts like any other', r.ok && r.copy === null, said(r));
-      r = run('# W\n', null, linkedRules('../../../dots/mine.md'));
-      check("0021: one linked out of it doesn't load without a Yes, so the copy is written", r.ok && r.copy !== null, said(r));
+      check('0021: beside a linked rules file the copy is written', r.ok && r.copy === good, said(r));
       r = run('# W\n', null, (ws) => { fs.rmSync(path.join(ws, '.claude', 'rules'), { recursive: true }); fs.symlinkSync('../../not-there', path.join(ws, '.claude', 'rules')); });
       check('0021: a rules folder linked to nothing is left alone and does not stop an update', r.ok && r.copy === null, said(r));
     }
@@ -353,6 +376,17 @@ try {
     check('said: git add for the new file, and the sync of whoever uses it', lines(r)[1] === `Dodd's rules, by hand: git add ${COPY}, then commit together with CLAUDE.md; if you use Codex, dodd sync codex; if you use Antigravity, dodd sync antigravity.` && lines(r).length === 2, said(r));
     r = run(`# W\n@${coreFile}\n`, null, (ws) => { put(path.join(ws, '.gitignore'), '.claude/\n'); inGit(ws); });
     check('said: a file that Git ignores needs git add -f', lines(r)[1]?.includes(`git add -f ${COPY}, then commit`), said(r));
+    r = run(`# W\n@${coreFile}\n`, cutDown, (ws) => { git(ws, 'init', '-q'); git(ws, 'add', 'CLAUDE.md'); git(ws, 'commit', '-qm', 'x'); });
+    check('said: a one-line file that was there before goes into Git with CLAUDE.md, or another computer writes the rules', r.copy === cutDown && lines(r)[1] === `Dodd's rules, by hand: git add ${COPY}, then commit together with CLAUDE.md.`, said(r));
+    r = run(`# W\n@${coreFile}\n`, cutDown, inGit);
+    check('said: one that is in Git already is not named again', lines(r)[1] === "Dodd's rules, by hand: commit CLAUDE.md.", said(r));
+    // The workspace is a folder of a larger repository, with a name that Git would put in quotes.
+    const parts = path.join(TMP, 'parts'), inside = path.join(parts, 'my wörk');
+    put(path.join(inside, 'CLAUDE.md'), '# W\n');
+    git(parts, 'init', '-q'); git(parts, 'add', '.'); git(parts, 'commit', '-qm', 'x');
+    fs.writeFileSync(path.join(inside, 'CLAUDE.md'), '# W\nmine\n');
+    put(path.join(inside, COPY), 'x\n');
+    check('said: Git knows the files also in a folder with a blank and an umlaut', gitStep(inside, [COPY, 'CLAUDE.md']) === `git add ${COPY}, then commit together with CLAUDE.md` && gitStep(inside, ['CLAUDE.md']) === 'commit CLAUDE.md', [gitStep(inside, [COPY, 'CLAUDE.md']), gitStep(inside, ['CLAUDE.md'])]);
     r = run('# W\n', old, inGit);
     check('said: a later copy is only to be committed', lines(r).join('|') === `Dodd's rules: ${COPY} was written.|Dodd's rules, by hand: commit ${COPY}.`, said(r));
     r = run('# W\n', '# My notes\n', inGit);

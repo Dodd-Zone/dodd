@@ -49,6 +49,8 @@ export function coreRulesText(source, version = null) {
  *   newer    Dodd's file, written by a newer Dodd, or by one of a known version when `own` is not known: is left alone
  *   edited   Dodd's rules, changed by the owner, or with a Git merge conflict: is left alone, and loads as it is
  *   foreign  a file of the owner's that has nothing to do with Dodd's
+ * A file that holds only a first line is "edited", whatever that line says, and `cut` is true: that is how an owner
+ * keeps the rules out of a workspace, for good.
  * `version` is that of the Dodd that wrote the text, or null: a first line that doesn't belong to the text says nothing.
  * `damaged`: the text is Dodd's, and its first line is missing, unreadable or there twice.
  */
@@ -61,6 +63,7 @@ export function coreRulesState(text, source, own = null) {
   const version = matching.filter((l) => l.endsWith('-->')).map((l) => /\(Dodd ([^\s,()]+), /.exec(l)?.[1]).filter((v) => VERSION.test(v ?? ''))
     .reduce((a, b) => (a && !isNewer(b, a) ? a : b), null);
   const damaged = lines.length !== 1 || !version;
+  if (lines.length === 1 && !body.trim()) return { state: 'edited', version, damaged, cut: true };
   if (body.trim() === norm(source).trim()) return { state: 'current', version, damaged };
   if (matching.length) return { state: version && (!own || isNewer(version, own)) ? 'newer' : 'stale', version, damaged };
   return { state: lines.length || TITLE.test(body) ? 'edited' : 'foreign', version, damaged };
