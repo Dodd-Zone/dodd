@@ -140,6 +140,230 @@ test("what is saved while the rename waits for a busy file stays", () => {
   assert.match(read(FILE), /status: doing[^]*While it waited\./);
 });
 
+/** Runs `go`; `save` runs once in the very moment before the first rename onto the file, when Dodd has looked at it for the last time. */
+function rightBeforeRename<T>(id: string, save: () => void, go: () => T): T {
+  const { renameSync } = fs;
+  let n = 0;
+  try {
+    return withFs({ renameSync: (from, to) => {
+      if (String(to) === at(id) && !n++) save();
+      renameSync(from, to);
+    } }, go);
+  } finally {
+    assert.ok(n, "the editor had its turn");
+  }
+}
+
+test("a save into the file after the last look stays, with the change or with a refusal", () => {
+  const task = store.create({ title: "Late" }, "One.\n");
+  const next = rightBeforeRename(task.path, adds(task.path, "From the editor."), () => store.update(task.id, { status: "doing" }));
+  assert.equal(next.status, "doing");
+  assert.match(read(task.path), /status: doing[^]*One\.\nFrom the editor\.\n$/);
+  // Whole new notes would replace the editor's: refused, and its very file is back, with its rights and its date.
+  fs.chmodSync(at(task.path), 0o600);
+  let saved: fs.Stats | undefined;
+  assert.throws(() => rightBeforeRename(task.path, () => { adds(task.path, "Once more.")(); saved = fs.statSync(at(task.path)); }, () => store.update(task.id, { body: "Only mine.\n" })), TaskConflictError);
+  assert.match(read(task.path), /From the editor\.\nOnce more\.\n$/);
+  const after = fs.statSync(at(task.path));
+  assert.deepEqual([after.ino, after.mode, after.mtimeMs, after.nlink], [saved!.ino, saved!.mode, saved!.mtimeMs, 1]);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("an editor that has only begun to save at the rename goes on in the same file", () => {
+  const task = store.create({ title: "Begun" }, "One.\n"), whole = read(task.path);
+  let fd = -1;
+  assert.throws(() => rightBeforeRename(task.path, () => { fd = fs.openSync(at(task.path), "w"); fs.writeSync(fd, whole.slice(0, 20)); }, () => store.update(task.id, { status: "doing" })), /can't be read/);
+  fs.writeSync(fd, `${whole.slice(20)}From the editor.\n`);
+  fs.closeSync(fd);
+  assert.equal(read(task.path), `${whole}From the editor.\n`);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("a file that is replaced, moved or deleted right after its text was read for the last time stays so", () => {
+  /** `outside` runs right after the last read before the rename: a first save, of a task like it, counts the reads. */
+  const afterLastRead = (outside: (file: string) => void, title: string) => {
+    const { readFileSync, renameSync } = fs;
+    let last = Infinity;
+    const save = (id: string, file: string) => {
+      let reads = 0, renamed = false;
+      withFs({
+        readFileSync: ((...args: Parameters<typeof readFileSync>) => {
+          const got = readFileSync(...args);
+          if (String(args[0]).startsWith(file) && !renamed && ++reads === last) outside(file);
+          return got;
+        }) as typeof readFileSync,
+        renameSync: (from, to) => { renamed ||= String(to) === file; renameSync(from, to); },
+      }, () => store.update(id, { status: "doing" }));
+      return reads;
+    };
+    const twin = store.create({ title }, "One.\n"), task = store.create({ title }, "One.\n");
+    last = save(twin.id, at(twin.path));
+    return { task, go: () => save(task.id, at(task.path)) };
+  };
+  const over = afterLastRead((file) => { fs.writeFileSync(`${file}~`, `${fs.readFileSync(file, "utf8")}From the editor.\n`); fs.renameSync(`${file}~`, file); }, "Over");
+  over.go();
+  assert.match(read(over.task.path), /status: doing[^]*From the editor\.\n$/);
+  const moved = afterLastRead((file) => fs.renameSync(file, file.replace("-moves.md", "-moved.md")), "Moves");
+  moved.go();
+  assert.equal(fs.existsSync(at(moved.task.path)), false);
+  assert.match(read(moved.task.path.replace("-moves.md", "-moved.md")), /status: doing/);
+  const gone = afterLastRead((file) => fs.rmSync(file), "Goes");
+  assert.throws(gone.go, /no task T-/);
+  assert.equal(fs.existsSync(at(gone.task.path)), false);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("a newer file that is put in place right after the rename stays", () => {
+  const task = store.create({ title: "Newer" }, "One.\n"), whole = read(task.path);
+  const { renameSync } = fs;
+  let n = 0;
+  withFs({ renameSync: (from, to) => {
+    if (String(to) !== at(task.path) || n++) return renameSync(from, to);
+    adds(task.path, "Too late.")();
+    renameSync(from, to);
+    put("newer.md", `${whole}The newest.\n`);
+    renameSync(at("newer.md"), at(task.path));
+  } }, () => store.update(task.id, { status: "doing" }));
+  assert.match(read(task.path), /status: doing[^]*One\.\nThe newest\.\n$/);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("a late save goes back also when that is refused for a moment", () => {
+  const task = store.create({ title: "Moment" }, "One.\n"), { renameSync } = fs;
+  let n = 0;
+  withFs({ renameSync: (from, to) => {
+    if (String(to) === at(task.path) && ++n === 1) adds(task.path, "From the editor.")();
+    else if (String(to) === at(task.path) && n === 2) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+    renameSync(from, to);
+  } }, () => store.update(task.id, { status: "doing" }));
+  assert.match(read(task.path), /status: doing[^]*One\.\nFrom the editor\.\n$/);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("a second save right before the first one goes back in place stays", () => {
+  const task = store.create({ title: "Twice" }, "One.\n"), whole = read(task.path), { renameSync } = fs;
+  let n = 0;
+  withFs({ renameSync: (from, to) => {
+    if (String(to) === at(task.path) && ++n < 3) put(task.path, `${whole}${n === 1 ? "The first" : "The second"}.\n`);
+    renameSync(from, to);
+  } }, () => store.update(task.id, { status: "doing" }));
+  assert.match(read(task.path), /status: doing[^]*One\.\nThe second\.\n$/);
+  assert.deepEqual(leftovers(), []);
+});
+
+test("when neither of two late saves can go back, the error names the file that has the newer one", () => {
+  const task = store.create({ title: "Both" }, "One.\n"), whole = read(task.path), { renameSync } = fs, { wait } = Atomics;
+  let n = 0;
+  Atomics.wait = (() => "timed-out") as typeof wait;
+  let said = "";
+  try {
+    withFs({ renameSync: (from, to) => {
+      if (String(to) === at(task.path) && ++n > 2) throw Object.assign(new Error("busy"), { code: "EPERM" });
+      if (String(to) === at(task.path)) put(task.path, `${whole}${n === 1 ? "The first" : "The second"}.\n`);
+      renameSync(from, to);
+    } }, () => store.update(task.id, { status: "doing" }));
+  } catch (e) {
+    said = (e as Error).message;
+  } finally {
+    Atomics.wait = wait;
+  }
+  const [kept, ...more] = leftovers();
+  assert.deepEqual(more, []);
+  assert.ok(said.includes(path.basename(kept)), said);
+  assert.match(read(kept.split(path.sep).join("/")), /The second\.\n$/);
+  fs.rmSync(at(kept));
+});
+
+test("a save works without links and with file numbers that differ by name, and an old leftover goes", () => {
+  const task = store.create({ title: "Drive" }, "One.\n"), { statSync } = fs;
+  const none = () => { throw Object.assign(new Error("no links here"), { code: "EPERM" }); };
+  withFs({ linkSync: none }, () => whileSaving(adds(task.path, "From the editor."), () => store.update(task.id, { status: "doing" })));
+  assert.match(read(task.path), /status: doing[^]*From the editor\./);
+  let number = 1n;
+  withFs({ statSync: ((...args: Parameters<typeof statSync>) => {
+    const s = statSync(...args);
+    if (s && typeof s.ino === "bigint") (s as unknown as fs.BigIntStats).ino = number++;
+    return s;
+  }) as typeof statSync }, () => store.update(task.id, { status: "todo" }));
+  assert.match(read(task.path), /status: todo/);
+  const left = (age: number, end: string) => `${task.path}.4711.${Date.now() - age}${end}`;
+  const [young, ...old] = [left(1000, ".old.tmp"), left(90_000_000, ".old.tmp"), left(90_000_000, ".tmp")];
+  const others = [`${task.path}.mine.tmp`, `${task.path}.4711.tmp`];
+  const kept = left(90_000_000, ".old.tmp").replace(".4711.", ".4712."); // another program saved into this one
+  for (const id of [young, ...old, ...others, kept]) put(id, "x");
+  const second = (Date.now() - 90_001_000) / 1000; // a drive whose clock is a second behind
+  fs.utimesSync(at(kept), second, second);
+  fs.utimesSync(at(old[0]), 1e9, 1e9);
+  const [same, twice] = [left(90_000_000, ".old.tmp").replace(".4711.", ".4713."), left(90_000_000, ".old.old.tmp")];
+  fs.linkSync(at(task.path), at(same)); // the task itself, saved just now: nothing is only in it
+  put(twice, "x");
+  fs.utimesSync(at(twice), 1e9, 1e9);
+  old.push(same, twice);
+  store.update(task.id, { status: "doing" });
+  assert.deepEqual([young, ...old, ...others].map((id) => fs.existsSync(at(id))), [true, false, false, false, false, true, true]);
+  assert.equal(read(kept), "x");
+  for (const id of [young, ...others, kept]) fs.rmSync(at(id));
+});
+
+test("a file that another program holds: no second file stays, a save of the same length stays, a read-only one is not written", () => {
+  const task = store.create({ title: "Busy" }, "One.\n"), { renameSync, rmSync } = fs;
+  const busy = () => Object.assign(new Error("busy"), { code: "EBUSY" });
+  let tries = 0;
+  withFs({
+    // Held at the first try: neither replaced nor one of its names removed. The holder writes right before the second.
+    renameSync: (from, to) => {
+      if (String(to) === at(task.path) && ++tries === 1) throw busy();
+      if (String(to) === at(task.path) && tries === 2) put(task.path, read(task.path).replace("One.", "Two."));
+      renameSync(from, to);
+    },
+    rmSync: (file, o) => { if (tries === 1 && String(file).endsWith(".old.tmp")) throw busy(); rmSync(file, o); },
+  }, () => store.update(task.id, { status: "doing" }));
+  assert.match(read(task.path), /status: doing[^]*Two\.\n$/);
+  assert.deepEqual(leftovers(), []);
+  let marked = true;
+  const { accessSync } = fs, { wait } = Atomics;
+  Atomics.wait = (() => "timed-out") as typeof wait;
+  try {
+    assert.throws(() => withFs({
+      accessSync: (file, mode) => { if (marked && String(file) === at(task.path)) throw busy(); accessSync(file, mode); },
+      renameSync: (from, to) => { if (marked && String(to) === at(task.path)) throw busy(); renameSync(from, to); },
+      rmSync: (file, o) => { if (String(file).endsWith(".old.tmp")) marked = false; rmSync(file, o); },
+    }, () => store.update(task.id, { status: "todo" })), /busy/);
+  } finally {
+    Atomics.wait = wait;
+  }
+  assert.match(read(task.path), /status: doing/);
+});
+
+test("what can't be put back is kept beside the file, and the error names it", () => {
+  const task = store.create({ title: "Held" }, "One.\n"), { renameSync } = fs, { wait } = Atomics;
+  let n = 0;
+  Atomics.wait = (() => "timed-out") as typeof wait;
+  try {
+    assert.throws(() => withFs({ renameSync: (from, to) => {
+      if (String(to) === at(task.path) && n++) throw Object.assign(new Error("busy"), { code: "EPERM" });
+      if (String(to) === at(task.path)) {
+        adds(task.path, "From the editor.")();
+        fs.utimesSync(at(task.path), 1e9, 1e9); // as cp -p and rsync do
+      }
+      renameSync(from, to);
+    } }, () => store.update(task.id, { status: "doing" })), /what it saved is in T-.*\.old\.tmp/);
+  } finally {
+    Atomics.wait = wait;
+  }
+  const { now } = Date;
+  Date.now = () => now() + 172_800_000;
+  try {
+    store.update(task.id, { status: "todo" }); // two days later it is still there
+  } finally {
+    Date.now = now;
+  }
+  const [kept, ...more] = leftovers();
+  assert.deepEqual(more, []);
+  assert.match(read(kept.split(path.sep).join("/")), /One\.\nFrom the editor\.\n$/);
+  fs.rmSync(at(kept));
+});
+
 test("what is saved between two reads of the same change stays", () => {
   const { readFileSync, statSync } = fs;
   /** Saves right after the first look at the file, whichever of the two it is. */

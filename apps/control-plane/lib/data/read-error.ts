@@ -1,5 +1,6 @@
 // Why a content file can't be read, in words for a page.
 
+import { SavedBesideError } from "@dodd/core-lib/fs-atomic";
 import { HeaderTooLargeError } from "@dodd/core-lib/frontmatter";
 import { NotUtf8Error } from "@dodd/core-lib/read-to-write";
 import { invalidInWords, NO_JSON } from "@/lib/format/invalid-file";
@@ -17,7 +18,7 @@ export const ofSystem = (err: unknown) => /^(E[A-Z0-9]+|UNKNOWN)$/.test(codeOf(e
 /** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 export function why(err: unknown): string {
   if (ofSystem(err)) return `the system says ${codeOf(err)}`;
-  if (err instanceof HeaderTooLargeError || err instanceof NotUtf8Error) return err.message;
+  if (err instanceof HeaderTooLargeError || err instanceof NotUtf8Error || err instanceof SavedBesideError) return err.message;
   const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
   const line = linePos?.[0]?.line;
   const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"

@@ -4,6 +4,8 @@ export function writeFileAtomic(file: string, data: string | Uint8Array, encodin
 export function renameRetrying(from: string, to: string, check?: () => void): void;
 /** Another program saved the file between Dodd's read and its write. Nothing was written. */
 export class FileChangedError extends Error {}
+/** What another program saved too late is in the file that the message names. */
+export class SavedBesideError extends Error {}
 /** Whether the file still holds exactly the text `before` (readToWrite). */
 export function stillHolds(file: string, before: string): boolean;
 /** writeFileAtomic that throws FileChangedError when the file no longer holds `before`. */
