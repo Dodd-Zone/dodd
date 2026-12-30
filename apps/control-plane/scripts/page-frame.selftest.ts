@@ -101,6 +101,8 @@ void (async () => {
 
   check("44px tabs and Back, a 48px tab bar on a phone", () => {
     assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
+    // A short word is narrower than a finger: its press area reaches 44px without moving the tabs.
+    assert.match(bar, /\.dodd-tabs > a::before \{ content: ''; position: absolute; inset: 0 min\(0px, calc\(50% - var\(--dodd-size-control-phone\) \/ 2\)\); \}/);
     const [wide, narrow] = phoneShell.split("@media (max-width: 760px)");
     assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
     assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
