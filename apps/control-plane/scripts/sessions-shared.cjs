@@ -108,7 +108,7 @@ const TITLE_CHARS = 240;
 
 function maskedTitle(text) {
   const plain = text.replace(/<\/?pasted_content\b[^<>]*>/g, '').trim() || text;
-  return maskedTogether(plain.split('\n'));
+  return maskedTogether(plain.split(/\r?\n/));
 }
 /** A title with the line breaks of its text. */
 const titleOf = (text) => maskedTitle(text).slice(0, TITLE_CHARS);

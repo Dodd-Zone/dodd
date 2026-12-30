@@ -100,12 +100,12 @@ const B = "\\s{0,200}";
  * and the line of a table count only for a value that is made like a secret.
  */
 const NAMED = new RegExp(
-  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|\\\\(?:\\r?\\n|[ \\t])[ \\t]{0,40})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
+  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|[\\\\^](?:\\r?\\n|[ \\t])[ \\t]{0,40})?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
   "iy",
 );
 const IN_NAME = signs(/[\w.-]/);
-/** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the backslash. */
-const READS_ON = /(?:[\\`^]\r?\n|\\[ \t])[ \t]*$/;
+/** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the sign. */
+const READS_ON = /(?:[\\`^]\r?\n|[\\^][ \t])[ \t]*$/;
 /** One line of a list: its sign, the first word, the rest. And the same when all lines stand in one. */
 const ITEM = /([ \t\r\n]{0,40}[-*+][ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
 const ITEM_IN_LINE = /([ \t]{0,40}[-*+][ \t]{1,9})(\S{1,300})/y;
@@ -221,19 +221,20 @@ function wordEnd(text, from, inQuery, limit = text.length) {
   return i;
 }
 
-/** The values in a list, from the first to the last one: words made like a secret, or alone in their line and with a digit. */
+/** The values in a list: words made like a secret, or alone in their line and with a digit. A line with a name in it ends the list. */
 function listAt(text, at, item = ITEM) {
-  let span = null;
+  const spans = [];
   item.lastIndex = at;
   for (let m = item.exec(text); m; m = item.exec(text)) {
     const [all, lead, word, rest = ""] = m;
-    const alone = !rest.trim() && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word);
-    if (/:$/.test(word) || placeholder(word) || !(alone || isOpaque(word))) break;
-    const from = m.index + lead.length;
-    span = [span ? span[0] : from, wordEnd(text, from, false)];
-    item.lastIndex = Math.max(m.index + all.length, span[1]);
+    const alone = /^\s*(?:#|$)/.test(rest) && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word);
+    const from = m.index + lead.length + (isQuote(word[0]) ? 1 : 0);
+    if (!/:$/.test(word) && !placeholder(word) && (alone || isOpaque(word))) {
+      spans.push([from, wordEnd(text, from, false)]);
+      item.lastIndex = Math.max(m.index + all.length, spans.at(-1)[1]);
+    } else if (/[:=]/.test(word + rest)) break;
   }
-  return span;
+  return spans.length ? [spans[0][0], spans.at(-1)[1], spans] : null;
 }
 
 /** What is hidden behind a name: [start, end], or null when nothing there is a secret. */
@@ -386,7 +387,7 @@ function* named(text) {
     if (sign === ">" && text[m.index - 1] !== "<") continue;
     const span = valueAt(text, { name, start: m.index, quoteAfter, sign: sign.replace(READS_ON, ""), at, file });
     if (!span || span[1] <= span[0]) continue;
-    yield [span[0], span[1], null];
+    for (const [from, to] of span[2] ?? [span]) yield [from, to, null];
     after = Math.max(span[1], m.index + all.length);
     const other = span[0] === at && FALLBACK.exec(text.slice(after, after + 20))?.[0];
     const next = other && valueAt(text, { name, start: m.index, quoteAfter: undefined, sign: "=", at: after + other.length });
@@ -400,7 +401,9 @@ function* named(text) {
 
 // ---- values without a sign -----------------------------------------------------------------
 // A value may begin with "-" itself: then it is long enough and holds more than small letters, as no flag after it does.
-const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]*)((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}\\[ \t]{1,40}|[ \t]{1,20}(?!\\[ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
+const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]*)((?:[ \t]{1,20}[\\`^]|[ \t]{0,20})\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
+/** Whether the line below an option is its value: one word alone, a text in quotes, or a word made like a secret. No block of code. */
+const isBelow = (ahead) => !ahead.startsWith("```") && (isQuote(ahead[0]) || /^\S+[ \t]*(?:\r?\n|$)/.test(ahead) || isOpaque(/^\S+/.exec(ahead)[0]));
 function* flags(text) {
   newText();
   FLAG.lastIndex = 0;
@@ -409,6 +412,7 @@ function* flags(text) {
     const at = m.index + all.length;
     // Without a sign that the shell reads on, the next line is a value only when it looks like one.
     const below = gap.includes("\n") && !READS_ON.test(gap);
+    if (below && !isBelow(text.slice(at, at + AHEAD))) continue;
     const user = !below && (name === "-u" || /^--(?:proxy-)?user$/.test(name));
     // curl -b "name=value" sends cookies.
     const cookies = name === "-b" && /^(["'])[^"'\n]{0,200}=/.test(text.slice(at, at + AHEAD));
@@ -424,7 +428,7 @@ function* flags(text) {
       if (span && COUNT_NAME.test(name) && COUNT.test(text.slice(at, at + AHEAD))) span = null;
     }
     if (!span || span[1] <= span[0]) continue;
-    yield [span[0], span[1], null];
+    for (const [from, to] of span[2] ?? [span]) yield [from, to, null];
     FLAG.lastIndex = span[1];
   }
 }

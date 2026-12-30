@@ -593,6 +593,10 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
     const bad = shownSecrets(mask);
     check(`${name}: ${SECRET_TEXTS.length} spellings leave no value`, bad.length === 0, bad);
   }
+  {
+    const bad = shownSecrets((t) => titleOf(t.replaceAll("\n", "\r\n")));
+    check("title: the same with Windows line ends", bad.length === 0, bad);
+  }
   check("mask: ordinary texts stay as they are", changedTexts(maskSecrets).length === 0, changedTexts(maskSecrets));
   for (const piece of ["aZ3_x-9Qk7", "a.b", "token"]) {
     const started = performance.now(), title = titleOf(`Look at this: ${piece.repeat(1_000_000 / piece.length)}`), ms = performance.now() - started;
