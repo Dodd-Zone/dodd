@@ -19,6 +19,7 @@ The workspace is an operational hub, not a code project: **missions** (research 
 
 ## Working in a session
 
+- **No Dodd MCP** (no `dodd` server or tool listed): don't search for its tools; say so once, edit the files in `content/` by the workspace's rules (a task's `updated`: real UTC time). A new task goes to `content/inbox/` as a note; comments and projects wait.
 - **Start from the brief:** in a session about the user's work, call the Dodd MCP `dodd_brief` first instead of scanning the workspace (today's tasks, Needs you, job health, active missions, in at most 3000 characters).
 - **Tasks:** personal work that is not a Jira ticket is a task, through the Dodd MCP (`task_list`, `task_get`, `task_create`, `task_update` with `if_updated`: read before you write). Link this session with `task_link_session` (`CLAUDE_CODE_SESSION_ID`) and report with `task_comment`. Unsorted notes: `inbox_capture`. Questions that can wait: `decision_ask`. Details: `docs/tasks-and-mcp.md`.
 - **A new project** ("Add my project at `<folder>`"): add it with the Dodd MCP `project_add`; don't write its files by hand.
