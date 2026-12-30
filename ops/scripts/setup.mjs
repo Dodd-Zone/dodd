@@ -392,10 +392,29 @@ export async function setup(o, io) {
 
   // 8. Start the dashboard. DODD_NO_BROWSER=1 never opens a browser or starts a dashboard: print the URL.
   const launcher = platform === 'win32' ? path.join(L.ws, 'start.bat') : path.join(L.ws, 'start.sh');
-  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return done; }
-  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return done; }
+  const later = () => { for (const line of commandLines({ kind, L })) out(line); };
+  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); later(); return done; }
+  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); later(); return done; }
   out(`Starting the dashboard (${PROD_URL}).`);
-  return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status || done;
+  const started = run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status;
+  // After a start that failed its own message is the last thing to read.
+  if (!started) later();
+  return started || done;
+}
+
+/** The last lines: how to stop and start Dodd. After npx there is no command `dodd` yet, and Dodd's own texts use it. A clone is run by its
+ *  script: npm's `dodd` is for installed releases. */
+function commandLines({ kind, L }) {
+  const npx = kind === 'artifact';
+  // In double quotes always: Git Bash drops the backslashes of a bare Windows path.
+  const [script, ws] = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { quotes: 'double' }));
+  const command = (action) => (npx ? `npx @dodd-zone/dodd@latest ${action}` : `node ${script} ${action} --ws ${ws}`);
+  return [
+    `To stop Dodd: ${command('stop')}`,
+    `To start it again: ${command('start --background')}`,
+    npx ? 'Dodd\'s texts write "dodd" for "npx @dodd-zone/dodd@latest". To type it that way: npm install -g @dodd-zone/dodd (not needed; it can be refused where Node.js belongs to the system).'
+      : 'Where Dodd\'s texts write "dodd <command>", type it like these two lines.',
+  ];
 }
 
 /** What helps when a chosen pack is missing, by the reason. One that doesn't run on this system leaves nothing to do, so a person who
