@@ -1,6 +1,6 @@
 // What the session readers have in common: the command line, reading files piece by piece, titles, the search, the
-// timeline and the finished list. claude-sessions.cjs, codex-sessions.cjs, agy-sessions.cjs and sessions-said.cjs load
-// it, so it can't load any of them.
+// timeline and the finished list. claude-sessions.cjs, codex-sessions.cjs, agy-sessions.cjs, sessions-said.cjs and
+// sessions-calls.cjs load it, so it can't load any of them.
 //
 // maskSecrets hides some values up to the end of their line, so a text is masked with its line breaks, and only then put
 // in one line or cut. Titles and snippets are masked once more in one line: there a value may stand on the next line.
