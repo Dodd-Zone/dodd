@@ -1,6 +1,6 @@
 "use client";
 
-// Overview, the page at "/" (frame 0033, phone 0034): how the work and the workspace are doing, and where to look. It changes nothing;
+// Overview, the page at "/" (frame 0033, phone 0034): how the work and the workspace are doing, and where to look. Only the first steps of a new workspace change something;
 // every number, row and failure leads to its own page. The numbers are lib/pages/overview.ts.
 // Pinned by scripts/overview-page.selftest.ts and e2e/specs/36-overview.spec.mjs.
 
@@ -20,6 +20,7 @@ import { pushStopWords } from "@/lib/content-push";
 import type { OverviewNumber, OverviewPage, OverviewPart } from "@/lib/pages/overview";
 import { counted, eachOnce, firstNames, rowNumbers } from "@/lib/pages/words";
 import { OverviewUpdated } from "./OverviewUpdated";
+import { FirstSteps } from "./FirstSteps";
 import { useLinkFocus } from "./use-link-focus";
 import { useNewMarks } from "./use-new-marks";
 
@@ -40,7 +41,7 @@ const DONE_LAYOUT: RowLayout = { key: 48, cells: [{ width: 56, end: true }] };
 const NOTHING: OverviewNumber = { value: null, partial: false, note: "", days: [] };
 const blank: OverviewPage = {
   timeZone: "UTC", waiting: NOTHING, overdue: NOTHING, dueToday: NOTHING, failing: { ...NOTHING, latest: null }, projects: null, coming: null, flow: null,
-  health: { jobs: null, packs: null, backup: null, push: null }, done: null, missing: {},
+  health: { jobs: null, packs: null, backup: null, push: null }, done: null, start: null, missing: {},
 };
 
 interface Clock { now: number; timeZone: string }
@@ -151,6 +152,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
           {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error, ...unread]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
             : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames(unread.map((s) => s.name))}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}
           {v?.health.push ? <InlineAlert tone="warning" text={pushStopWords(v.health.push)} focusAfter={list} /> : null}
+          {good?.start ? <FirstSteps steps={good.start} onChanged={refresh} /> : null}
           <div data-part="numbers">
             <Metric {...metric(v?.waiting, "down")} label="Decisions waiting" href="/review" tone={v?.waiting.value ? "amber" : "neutral"} />
             <Metric {...metric(v?.overdue, "down")} label="Overdue tasks" href="/tasks?due=overdue" />

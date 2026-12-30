@@ -28,6 +28,18 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview [data-part='projects'] > .dodd-link { display: flex; align-items: center; justify-content: space-between; min-height: var(--dodd-size-control-phone); padding-inline: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-secondary); }
 .dodd-overview .dodd-flow-chart { box-sizing: border-box; max-width: none; }
 
+/* The first steps of a new workspace, above the numbers. */
+.dodd-overview [data-part='start'] { margin-block-end: var(--dodd-space-xl); }
+.dodd-overview [data-part='start'] > ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--dodd-space-md); margin: 0; padding: 0; list-style: none; }
+.dodd-overview [data-part='start'] li { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; justify-content: space-between; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); }
+.dodd-overview [data-part='start'] h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-overview [data-part='start'] [data-done] h3 { color: var(--dodd-color-text-secondary); }
+.dodd-overview [data-part='how'] { display: flex; flex: 1 0 100%; flex-direction: column; align-items: start; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-overview [data-part='how'] > p { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-overview [data-part='how'] > .dodd-code { width: 100%; }
+/* One line that is typed or copied whole: all of it is seen. */
+.dodd-overview [data-part='how'] .dodd-code :is(code, [data-part='line']) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* What was finished: a line each also in the narrow column, where a Row list would draw cards. The lines share the columns of the list, so
    the titles begin on one line, also that of an entry without a project. A long project label wraps and leaves them their room. */
 .dodd-overview [data-part='done'] .dodd-rows { --row-title-lines: 3; grid-template-columns: auto fit-content(max(80px, 13%)) minmax(0, 1fr) auto; column-gap: var(--dodd-space-sm); }
@@ -71,6 +83,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 /* With less room their names would break. */
 @media (width < 1280px) { .dodd-overview [data-part='numbers'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1240px) {
+  .dodd-overview [data-part='start'] > ol { grid-template-columns: minmax(0, 1fr); }
   .dodd-overview { grid-template: none / minmax(0, 1fr); min-height: 0; padding-block-end: var(--dodd-space-xxl); }
   .dodd-overview [data-part='numbers'] { gap: var(--dodd-space-lg); }
   .dodd-overview :is([data-part='coming'], [data-part='done']) { flex: none; }
