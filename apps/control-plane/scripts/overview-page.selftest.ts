@@ -19,7 +19,7 @@ const dots: RunDot[] = ["ok", "failed", "degraded"];
 const QUIET: OverviewPage = {
   timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
   projects: { rows: [], more: 0, quiet: 3, unsure: false }, coming: [], flow: [{ date: "2026-12-15", opened: 1, closed: 2 }],
-  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" }, push: null }, done: [], missing: {},
+  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" }, push: null }, done: [], start: null, missing: {},
 };
 
 test("Overview", async () => {
@@ -55,6 +55,18 @@ test("Overview", async () => {
   for (const card of cards.slice(1, 3)) assert.doesNotMatch(card, /\b0\b/, "a number that can't be read is no zero");
   assert.match(cards[3]!, /1\+.*Nightly review failed 03:00 · The last run of 1 job isn't known/);
   assert.doesNotMatch(mixed.html, /dodd-alert/, "what only makes a number uncertain is said at that number");
+
+  // The first steps: only while the loader has some, a check only for what is done, and what can't be read is said and not checked.
+  assert.doesNotMatch(quiet.html, /First steps/);
+  const start = (connected: boolean | null, project: string | null = null) => draw({ start: { agent: { connected, command: "npx made-up sync codex" }, project, workspace: "/ws" } }).html;
+  const states = (html: string) => [...(html.split('data-part="start"')[1]!.split("</ol>")[0]!).matchAll(/dodd-status" data-kind="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(states(start(false)), ["todo", "todo", "todo"]);
+  assert.ok(start(false).includes("npx made-up sync codex") && start(false).includes("Add my project at &lt;folder&gt; to Dodd and make a task for what I want to do next."));
+  assert.deepEqual(states(start(null)), ["todo", "todo", "todo"], "not known is not done");
+  assert.match(start(null).replaceAll("&#x27;", "'"), /Whether an agent is connected can't be read/);
+  assert.deepEqual(states(start(true, "Sample ledger")), ["done", "done", "todo"]);
+  assert.match(start(true, "Sample ledger"), /Make a task in Dodd for what I want to do next in Sample ledger\./);
+  assert.doesNotMatch(start(true, "Sample ledger"), /npx made-up|Add project/, "a step that is done says no more what to do");
 
   const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
   const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
