@@ -51,10 +51,12 @@ const HELD = "A running program or another installer was in the way.";
  *  their libraries in ops/scripts; the codes are Node's). The most serious comes first and the first match counts.
  *  The self-test fails when no writer says a part any more. */
 export const REASONS: readonly (readonly [string, ...string[]])[] = [
+  ["The update failed, and the previous version's dashboard doesn't show its pages either.", "previous dashboard did not show its pages either"],
   ["The update failed, and the way back did not finish. Its record says how to recover.",
     "rollback did not finish", "its rollback was refused", "recovery did not finish", "previous release did not start either", "nothing was rolled back"],
   ["The rollback left files that a migration had changed. They have to be restored or kept.", "changed since the migration ran", "left files a migration changed"],
   ["An unfinished update is left over and has to be recovered.", "could not be abandoned", " --recover --ws "],
+  ["The new dashboard didn't show its pages, so the previous version runs again.", "so the previous version runs again"],
   ["The dashboard did not start again.", "restart failed: "],
   ["The new release did not start, so the previous one runs again.", "the new release did not start: "],
   ["The workspace's migrations failed.", "workspace migrations exited"],

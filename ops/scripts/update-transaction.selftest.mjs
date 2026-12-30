@@ -16,6 +16,8 @@ import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { classifyPackFolder, gatePacks, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 import { place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
+import http from 'node:http';
+import { CHECK_MARK, CHECK_PATH, pagesShown } from './lib/page-check.mjs';
 
 const win = process.platform === 'win32';
 const DEAD_A = 0x7ffffff0; // fake owner pids: valid, and free on any test machine
@@ -585,6 +587,35 @@ try {
   for (const l of links) fs.rmSync(l, { force: true }); // links first, never followed
   for (const l of links) fs.rmSync(`${l}.txn-flip`, { force: true });
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+}
+
+// ------------------------------------------------------------------ whether a dashboard shows its pages (lib/page-check.mjs)
+{
+  let answer;
+  const asked = [];
+  const server = http.createServer((req, res) => { asked.push(req.url); answer(res); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const look = (handler, more = {}) => { answer = handler; asked.length = 0; return pagesShown(port, { timeoutMs: 1500, pauseMs: 20, ...more }); };
+  const status = (code, body = '') => (res) => { res.statusCode = code; res.end(body); };
+  const sound = await look(status(200, `<main><p ${CHECK_MARK}>x</p></main>`));
+  check('pages: a page with its content passes, asked once', sound.ok && asked.join() === CHECK_PATH, JSON.stringify([sound, asked]));
+  const error = await look(status(500, 'This page could not be shown'));
+  check('pages: an error answer is not the page, after ten of them', !error.ok && /error 500/.test(error.why) && asked.length === 10, JSON.stringify([error, asked]));
+  const data = await look(status(200, '<script>self.__next_f.push([1,"{\\"data-update-check\\":\\"ok\\"}"])</script>'));
+  check('pages: the words in the data that goes with a page do not count', !data.ok && /without its content/.test(data.why), JSON.stringify(data));
+  let n = 0;
+  const later = await look((res) => status(++n < 10 ? 500 : 200, n < 10 ? '' : CHECK_MARK)(res));
+  check('pages: nine errors and then the page pass', later.ok, JSON.stringify(later));
+  const open = await look((res) => { res.write(`<p ${CHECK_MARK}>`); }); // the rest of the page never comes
+  check('pages: the content is enough, the end of the page is not waited for', open.ok, JSON.stringify(open));
+  const from = Date.now();
+  const none = await look(() => {});
+  check('pages: no answer ends at the time limit', !none.ok && /no page came/.test(none.why) && Date.now() - from >= 1400 && Date.now() - from < 6000, JSON.stringify([none, Date.now() - from]));
+  const cut = await look(() => {}, { timeoutMs: 100, stop: () => true });
+  check('pages: asked to stop, it does', !cut.ok && asked.length === 0, JSON.stringify(cut));
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
 }
 
 console.log(`update-transaction selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);

@@ -777,7 +777,9 @@ write(path.join(module, 'adapter.mjs'), fixtureContext + `
     console.log(built === version ? 'ready' : 'receipt-stale');
     process.exitCode = built === version ? 0 : 1;
   } else if (args[0] === 'start') {
-    const server = net.createServer(socket => socket.end());
+    // Answers the page an update asks for after the start (lib/page-check.mjs).
+    const { createServer } = await import('node:http');
+    const server = createServer((q, r) => r.end('<p data-update-check="ok">'));
     server.listen(Number(opt('--port')), '127.0.0.1', () => {
       setTimeout(() => server.close(), 2000);
     });

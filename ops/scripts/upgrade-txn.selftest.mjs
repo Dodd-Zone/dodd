@@ -109,7 +109,8 @@ function coreFixture(dir) {
   fs.cpSync(path.join(CORE, 'packages', 'core-lib', 'src'), path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
   fs.copyFileSync(path.join(CORE, 'packages', 'core-lib', 'package.json'), path.join(dir, 'packages', 'core-lib', 'package.json'));
   put(dir, 'ops/scripts/migrate.mjs', migrateStub(0));
-  put(dir, 'apps/control-plane/stop-running.mjs', 'process.exit(0);\n');
+  // Ends the made-up dashboard that wrote its number into the workspace; with none, there is nothing to stop.
+  put(dir, 'apps/control-plane/stop-running.mjs', "import fs from 'node:fs';\ntry { process.kill(Number(fs.readFileSync(process.argv[process.argv.indexOf('--ws') + 1] + '/fake.pid', 'utf8'))); } catch { /* none */ }\n");
   put(dir, 'ops/scripts/doctor.mjs', "console.log('0 failed, 0 warning(s), 1 ok');\n");
   put(dir, 'services/mcp/bin/dodd-mcp.mjs', MCP_OK);
   put(dir, 'packages/job-config/package.json', '{}');
@@ -632,12 +633,15 @@ try {
   check('a damaged lock is a blocker of the plan, not an empty one', damaged.problems?.some((p) => p.code === 'lock-invalid') && damaged.upToDate === false, JSON.stringify(damaged.blockers ?? damaged));
   fs.writeFileSync(lockFile, lockStart);
 
-  // The button's path: update.mjs, with a made-up dashboard that does not start while the pack has a file "broken".
+  // The button's path: update.mjs, with a made-up dashboard that does not start while the pack has a file "broken", and
+  // starts but answers its pages with an error while it has a file "no-pages" (or the workspace has one: then always).
   put(ws, 'fake.mjs', [
-    "import fs from 'node:fs'; import net from 'node:net';",
+    "import fs from 'node:fs'; import http from 'node:http';",
     `if (fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'broken'))})) process.exit(1);`,
     `fs.writeFileSync(${JSON.stringify(path.join(TMP, 'pid'))}, String(process.pid));`,
-    `net.createServer((s) => s.end()).listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 600000);`,
+    `fs.writeFileSync(${JSON.stringify(path.join(ws, 'fake.pid'))}, String(process.pid));`,
+    `const noPages = fs.existsSync(${JSON.stringify(path.join(repos.p.link, 'no-pages'))}) || fs.existsSync(${JSON.stringify(path.join(ws, 'no-pages'))});`,
+    `http.createServer((q, r) => { r.statusCode = noPages ? 500 : 200; r.end('<p data-update-check="ok">'); }).listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 600000);`,
   ].join('\n'));
   const win = process.platform === 'win32';
   put(ws, win ? 'start.bat' : 'start.sh', win ? `@echo off\r\n"${process.execPath}" "%~dp0fake.mjs"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs"\n`);
@@ -673,7 +677,19 @@ try {
     buttonBack.status === 0 && failing.status === 1 && /rolled.back/i.test(failing.stdout) && untouched() && await isListening(port), tail(buttonBack) + tail(failing));
   await stopFake();
   fs.rmSync(path.join(packSrc, 'broken'));
-  release(packSrc, '0.6.2', { 'dodd.pack.yaml': manifest('0.6.2') });
+  release(packSrc, '0.6.2', { 'no-pages': 'x\n', 'dodd.pack.yaml': manifest('0.6.2') });
+  const blank = update(['--only', 'fixture-pack']);
+  check('update.mjs with a release whose dashboard starts and shows no page: back on the old one, running, and it says so',
+    blank.status === 1 && /rolled back: the new dashboard did not show its pages, so the previous version runs again \(the page answered with error 500; its output is in /.test(blank.stdout) && untouched() && await isListening(port), tail(blank));
+  await stopFake();
+  put(ws, 'no-pages', 'x\n');
+  const neither = update(['--only', 'fixture-pack']);
+  check('...and when the previous one shows none either: said, asked once, not rolled round',
+    neither.status === 1 && /the previous dashboard did not show its pages either/.test(neither.stdout) && (neither.stdout.match(/previous dashboard/g) ?? []).length === 1 && untouched() && last(ws).state === 'rolled-back', tail(neither));
+  await stopFake();
+  fs.rmSync(path.join(ws, 'no-pages'));
+  fs.rmSync(path.join(packSrc, 'no-pages'));
+  release(packSrc, '0.6.3', { 'dodd.pack.yaml': manifest('0.6.3') });
 
   const secondOnly = up(['--only', 'fixture-two', '--yes']);
   release(twoSrc, '0.3.0', two('0.3.0', { host: { core: '>=1.4.0 <2.0.0' } }));
