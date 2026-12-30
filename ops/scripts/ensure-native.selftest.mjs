@@ -99,7 +99,7 @@ try {
   async function installed(tag, { words = "new", known = true } = {}) {
     const core = path.join(root, tag);
     const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(core, rel)), { recursive: true }); fs.writeFileSync(path.join(core, rel), text); };
-    for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", ...["child-process", "child-needs", "module-roots"].map((f) => `packages/core-lib/src/${f}.mjs`)]) put(rel, fs.readFileSync(path.join(source, rel)));
+    for (const rel of ["ops/scripts/ensure-native.mjs", "ops/scripts/lib/native-binary.mjs", "ops/scripts/lib/native-repair.mjs", "ops/scripts/lib/release-artifact.mjs", ...["child-process", "child-needs", "module-roots", "program-paths"].map((f) => `packages/core-lib/src/${f}.mjs`)]) put(rel, fs.readFileSync(path.join(source, rel)));
     put("packages/run-state/package.json", "{}");
     put("node_modules/better-sqlite3/package.json", '{"name":"better-sqlite3","version":"9.9.9","main":"index.js"}');
     // It also notes each load, so that a test can see that a refused file was never one of them.
