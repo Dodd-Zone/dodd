@@ -9,7 +9,7 @@ const path = require('path');
 const shared = require('./sessions-shared.cjs');
 const { linesFrom, recordOn, textOr, numberIn, wordFinder, newCalls, addCall, addFailure, summaryOf, addToRun, Refusal, run } = require('./sessions-calls.cjs');
 
-const { maskSecrets, maskedLines } = shared;
+const { maskSecrets, maskedIn, maskedLines } = shared;
 
 const HOME = process.env.AGY_HOME || process.env.ANTIGRAVITY_HOME || path.join(os.homedir(), '.gemini');
 const BRAIN = path.join(HOME, 'antigravity', 'brain');
@@ -141,7 +141,7 @@ const nameOf = (call) => String(call?.name || '').replace(/^default_api:/, '') |
 
 const first = (...values) => values.find(Boolean) ?? '';
 
-/** What a call was asked to do, before it is masked. */
+/** What a call was asked to do. The arguments that are shown go in masked (inputOf). */
 function rawInput(name, args) {
   const text = (value) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
   switch (name) {
@@ -223,7 +223,7 @@ function searchRow(session, terms) {
     for (const { name, args } of toolCalls) {
       const raw = rawInput(name, args);
       if (!raw || !mayHold(`${name} ${raw}`)) continue;
-      const input = shownInput(raw);
+      const input = inputOf(name, args);
       if (input) shared.searchChunk(search, 'tool input', `${maskSecrets(name)} ${input}`);
     }
     look('tool output', answer);
@@ -232,7 +232,7 @@ function searchRow(session, terms) {
   return result ? { ...row, search: result } : null;
 }
 
-const shownInput = (raw) => clipped(maskedLines(raw), INPUT_CHARS);
+const inputOf = (name, args) => clipped(maskedLines(rawInput(name, maskedIn(args))), INPUT_CHARS);
 
 // ---- One session in full ----
 
@@ -269,7 +269,7 @@ function detail(detailId) {
       sums.cacheRead += numberIn(record.cache_read_tokens) ?? 0;
       const parts = said ? [{ type: 'text', ...spoken(said, cutFields.includes('content')) }] : [];
       open = toolCalls.map(({ name, args }, place) => {
-        const about = { id: `${record.step_index || calls.count + 1}-${place}`, input: shownInput(rawInput(name, args)), timestamp };
+        const about = { id: `${record.step_index || calls.count + 1}-${place}`, input: inputOf(name, args), timestamp };
         const one = addCall(calls, name, about);
         addToRun(parts, one.call);
         return one;

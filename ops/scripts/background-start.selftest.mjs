@@ -161,6 +161,22 @@ async function unit() {
   const asks = lineMasker((l) => next.push(l));
   asks.push(Buffer.from(`password:\n  ${V}\n[web] [out] "clientSecret": "\n[mcp] [out] other role\n[web] [out] ${V}\napi_key: |\n\n  ${V}\nafter\n`));
   check('masked: a value on the next line of the same process', !next.join('\n').includes(V) && next.includes('[mcp] [out] other role') && next.at(-1) === 'after' && next[1] === '<redacted>', next);
+  for (const [what, text, ...gone] of [
+    ['an option', `run --token\n${V}`, V],
+    ['a line that goes on', 'login --token \\\n  zorblat x', 'zorblat'],
+    ['a list of one process among lines of another', '[web] tokens:\n[mcp] ready\n[web] - zorb1\n[mcp] ready\n[web] - zorb2', 'zorb1', 'zorb2'],
+    ['a list with numbers and a comment', 'tokens: # home\n1. zorb1\n# work\n2. zorb2', 'zorb1', 'zorb2'],
+    ['a value cut by a line end', 'password: "violet\n  harbour lantern"', 'harbour', 'lantern'],
+  ]) {
+    const seen = [], masker = lineMasker((l) => seen.push(l));
+    masker.push(Buffer.from(`${text}\nafter\n`));
+    masker.end();
+    check(`masked over several lines: ${what}`, !gone.some((v) => seen.join('\n').includes(v)) && seen.at(-1) === 'after' && seen.length === text.split('\n').length + 1, seen);
+  }
+  const usual = ['token refresh done', 'server ready on port 38472', '- GET /tasks 200', '- job backup ok', '1. start', '2. stop v0.66.3'], same = [];
+  const daily = lineMasker((l) => same.push(l));
+  daily.push(Buffer.from(`${usual.join('\n')}\n`));
+  check('ordinary lines below such a name are kept', same.join('\n') === usual.join('\n'), same);
   const kept = ['[web] [out]  GET /api/health?scope=web 200 in 16ms', '[web] [out] [dodd] MCP HTTP server not started: DODD_MCP_HTTP=0', '[dodd-mcp] HTTP serving <workspace> at http://127.0.0.1:27462/mcp',
     'SyntaxError: Unexpected token } in JSON at position 5', 'port 27460, strategy standard, runner pid 28404, node 26.15.0', 'GET /missions?status=active&page=2 200'];
   check('ordinary lines are kept', kept.every((l) => maskLine(l) === l), kept.map((l) => maskLine(l)));

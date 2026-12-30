@@ -42,6 +42,14 @@ export const SHAPES = [
 const ASKS = new RegExp(`${NAME}${SEPARATOR}(?:${QUOTE}|[|>][+-]?)?\\s{0,8}$`, 'i');
 // The supervisor's prefix. Lines of several processes mix, so a value belongs to the line before it of the same one.
 const PREFIX = /^(?:\d{4}-\d\d-\d\dT[\d:.]{8,16}Z )?((?:\[[\w-]{1,40}\] ){0,3})/;
+// A value can also stand further down: in a list, behind a sign that a shell reads on after, or cut by a line end. So a
+// line is read together with those since the last one that holds a piece of such a name, or a command with a password.
+const PIECE = /token|secret|pass|pwd|cookie|key|auth|credential|phrase|bearer|\bpin\b|otp|mysql|mariadb|SecureString|IDENTIFIED|(?:^|\s)-[ub]\b/i;
+const GOES_ON = /^\s*(?:#|(?:[-*+]|\d{1,3}[.)])\s)|[\\^`]\s*$/;
+const MAX_LINES = 40;
+const MAX_CHARS = 4096;
+// A quote that opens behind a name and does not close in its line.
+const CUT = new RegExp(`(?:${NAME}${SEPARATOR}|-${NAME}\\s{1,8})(["'])(?:(?!\\1).)*$`, 'i');
 const SECRET_NAME = /TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|BRIDGE_HEADERS|API_?KEY|PRIVATE_?KEY|_KEY$/i;
 
 /** Values of secret-looking variables in `env`: masked wherever they appear, whatever their shape. */
@@ -61,6 +69,31 @@ export function maskLine(line, { secrets = [], roots = [] } = {}) {
   return out;
 }
 
+/** Reads the lines of one prefix, and gives what a line shows when the ones before it are known too. */
+function together() {
+  let before = [];
+  let others = 0; // lines since the last one with a piece of a name, without those of a list
+  return (body) => {
+    let shown = body;
+    if (before.length) {
+      const lines = maskSecrets([...before, body].join('\n'), () => MASK).split('\n');
+      // Fewer lines: a value reaches from a line above into this one, and ends here.
+      if (lines.length <= before.length) {
+        before = [];
+        return MASK;
+      }
+      shown = lines.at(-1);
+      if (CUT.test(before.at(-1)) && /^\s*\S+\s*$/.test(body)) shown = MASK;
+    }
+    if (PIECE.test(body)) others = 0;
+    else if (!before.length) return shown;
+    else if (!GOES_ON.test(body)) others++;
+    before.push(body);
+    if (others > 3 || before.length > MAX_LINES || before.reduce((sum, { length }) => sum + length, 0) > MAX_CHARS) before = PIECE.test(body) ? [body] : [];
+    return shown;
+  };
+}
+
 export const MAX_BUFFER = 8 * 1024;
 
 /** Feed it the chunks of one stream; it calls `emit` with each complete, masked line. */
@@ -69,6 +102,7 @@ export function lineMasker(emit, options = {}) {
   let buf = '';
   let cutting = false; // inside a line that was too long: the rest of it is dropped
   const asked = new Set(); // prefixes whose last line ended with a secret's name
+  const readers = new Map(); // for each prefix, its lines read together
   let key = 0; // lines left of a private key block (bounded: a block that never ends must not end the log)
   const line = (raw) => {
     const ends = /-----END [A-Z ]{0,40}PRIVATE KEY-----/.test(raw);
@@ -76,7 +110,9 @@ export function lineMasker(emit, options = {}) {
     if (/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/.test(raw)) { key = ends ? 0 : 120; emit('<redacted private key>'); return; }
     const text = plain(raw), [head, prefix] = PREFIX.exec(text), body = text.slice(head.length);
     if (!body.trim()) return;
-    emit(asked.delete(prefix) ? head + MASK : maskLine(raw, options));
+    if (!readers.has(prefix) && readers.size < 50) readers.set(prefix, together());
+    const shown = readers.get(prefix)?.(body) ?? body;
+    emit(asked.delete(prefix) ? head + MASK : maskLine(shown === body ? raw : head + shown, options));
     if (asked.size < 50 && ASKS.test(body.slice(-200))) asked.add(prefix);
   };
   const push = (text) => {

@@ -553,7 +553,7 @@ function eventsIn(text, timestamp) {
     });
   }
   for (const [, taskType, inside] of text.matchAll(/<(ci-monitor-event|side-sessions-event)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)/g)) {
-    const summary = maskedLines(inside.replace(/<[^<>]*>/g, ' ')).slice(0, EVENT_CHARS);
+    const summary = shared.maskedWithoutTags(inside, /<[^<>]*>/g).slice(0, EVENT_CHARS);
     events.push({ role: 'event', kind: 'notice', timestamp, taskType, summary });
   }
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text.replace(INJECTED_BLOCKS, '').trim())) events.push({ role: 'event', kind: 'interrupted', timestamp });

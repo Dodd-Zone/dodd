@@ -32,10 +32,32 @@ function maskedByLine(text) {
 }
 const maskedLines = (text) => oneLine(maskedByLine(text));
 
-/** Masks pieces that are shown side by side as if they were one line, and then each by itself. Between them stands a line break. */
+/** The same data with every text in it masked. In JSON a line break is written out, and the masker would not see it as one. */
+function maskedIn(value) {
+  if (typeof value === 'string') return maskedByLine(value);
+  if (Array.isArray(value)) return value.map(maskedIn);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([name, inside]) => [name, maskedIn(inside)]));
+}
+/** A text that may be JSON: then the texts in it are masked. The names in it still have to be looked at. */
+function maskedData(text) {
+  if (!/^\s*[{[]/.test(text)) return text;
+  try {
+    const data = JSON.parse(text);
+    const masked = JSON.stringify(maskedIn(data));
+    return masked === JSON.stringify(data) ? text : masked;
+  } catch {
+    return text;
+  }
+}
+
+/** Masks a text that is shown without its tags: as it was written, and again as it is shown. */
+const maskedWithoutTags = (text, tag) => maskedLines(maskedByLine(maskedData(text)).replace(tag, ' '));
+
+/** Masks pieces that are shown side by side: as lines, then as if they were one line, and as lines again. Between them stands a line break. */
 function maskedTogether(pieces) {
-  const masked = maskSecrets(pieces.join(GLUE));
-  return pieces.length > 1 ? maskSecrets(masked.replaceAll(GLUE, '\n')) : masked;
+  const masked = maskSecrets(pieces.join('\n'));
+  return pieces.length > 1 ? maskSecrets(maskSecrets(masked.replaceAll('\n', GLUE)).replaceAll(GLUE, '\n')) : masked;
 }
 
 // ---- The command line ----
@@ -405,7 +427,7 @@ function finishList(rows, options, searched) {
 }
 
 module.exports = {
-  parseArgs, maskSecrets, maskedByLine, maskedLines, maskedTogether, oneLine, startedBy, wantedBy, withoutT3Note, ranIn, titleOf, titleInOneLine, topWords,
+  parseArgs, maskSecrets, maskedByLine, maskedData, maskedIn, maskedLines, maskedTogether, maskedWithoutTags, oneLine, startedBy, wantedBy, withoutT3Note, ranIn, titleOf, titleInOneLine, topWords,
   buildSnippet, newSearch, searchChunk, searchResult, cut, spokenPart, intoRun, capTimeline, wentWrong,
   linesOf, linesAfter, readHead, readTail, newestOf, unreadable, processInChunks, treeRow, finishList,
 };
