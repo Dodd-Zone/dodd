@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { mock } from "node:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
@@ -17,11 +17,11 @@ import { discoverJobDefinitions, jobSources } from "./discover.ts";
 import { renderPrompt } from "./render.ts";
 import { resolveCapabilities } from "./capabilities.ts";
 import { openRunStore, RUN_LOCK_BUSY } from "@dodd/run-state";
-import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunResult } from "@dodd/claude-runner";
+import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunContext, type RunJobOptions, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
 import { planRuns, plannerCron, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
 import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
-import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
+import { buildNodeInvocation, interpretNodeResult, runNodeJob } from "./run-node.ts";
 import {
   openJobsService,
   listedJobs,
@@ -879,6 +879,29 @@ check("interpretNodeResult: cancellation after exit 0 still fails", interpretNod
 const nodeOk = { ...pulse, name: "node-ok-test", exec: { command: process.execPath, args: ["-e", "process.exit(0)"] } } as JobConfig;
 const okN = await executeJob(nodeOk, "manual", { store, repoRoot, logDir, lockPath });
 check("executeJob runs a REAL node command and records success", okN?.status === "success" && store.getLastRun("node-ok-test")?.status === "success");
+
+// A job can call pnpm: what its script starts finds its programs as without Dodd, so Dodd's own setting for Windows stays out.
+{
+  const only = "NoDefaultCurrentDirectoryInExePath";
+  const bin = mkdtempSync(join(tmpdir(), "dodd-job-pnpm-"));
+  const before = process.env[only];
+  try {
+    const pnpm = join(bin, process.platform === "win32" ? "pnpm.exe" : "pnpm");
+    if (process.platform === "win32") cpSync(process.execPath, pnpm);
+    else symlinkSync(process.execPath, pnpm);
+    const ends = async (value: string) => {
+      process.env[only] = value;
+      const job = { ...pulse, name: "node-pnpm-test", exec: { command: pnpm, args: ["-e", `process.exit({ dodd: 4, 1: 5 }[process.env.${only}] ?? 0)`] } } as JobConfig;
+      return (await runNodeJob(job, { repoRoot } as RunContext, {} as RunJobOptions)).exitCode;
+    };
+    const codes = [await ends("dodd"), await ends("1")];
+    check("a job that calls pnpm doesn't get Dodd's setting for Windows, but the person's own", codes.join() === "0,5", codes.join());
+  } finally {
+    if (before === undefined) delete process.env[only];
+    else process.env[only] = before;
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
 
 // A log that can't be written (here a file is in the place of the job's folder) says nothing about the work of the job:
 // recorded as failed, the job would do it all once more at the next start.

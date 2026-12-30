@@ -1,6 +1,6 @@
 import { spawn } from "@dodd/core-lib/child-process";
 import { statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, resolve } from "node:path";
 import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 
 // Keep the job handle in a separate process so it can terminate the job even
@@ -184,18 +184,20 @@ const encodedScript = Buffer.from(script, "utf16le").toString("base64");
 
 const quote = (arg: string) => '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, "$&$&") + '"';
 
-function findExecutable(bin: string, cwd: string, env: NodeJS.ProcessEnv): string {
+/** A name alone comes from PATH's absolute folders, never from `cwd`: that can be somebody else's repository. A path counts from `cwd`. */
+export function findExecutable(bin: string, cwd: string, env: NodeJS.ProcessEnv): string {
+  const isPath = /[\\/:]/.test(bin);
   const pathKey = Object.keys(env).sort().find((key) => key.toLowerCase() === "path");
   const searchPath = (pathKey ? env[pathKey] : process.env.PATH) ?? "";
-  const dirs = /[\\/:]/.test(bin) ? [cwd] : [cwd, ...searchPath.split(delimiter)];
+  const dirs = isPath ? [cwd] : searchPath.split(delimiter).map((dir) => dir.replace(/^"(.*)"$/, "$1")).filter((dir) => isAbsolute(dir));
   for (const dir of dirs) {
-    const file = resolve(cwd, dir.replace(/^"(.*)"$/, "$1"), bin);
+    const file = resolve(cwd, dir, bin);
     const candidates = /\.[^\\/]+$/.test(file) ? [file, file + ".com", file + ".exe"] : [file + ".com", file + ".exe"];
     for (const candidate of candidates) {
       if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
     }
   }
-  return resolve(cwd, bin); // CreateProcess reports the usual spawn error.
+  return resolve(isPath ? cwd : dirname(process.execPath), bin); // CreateProcess reports the usual spawn error.
 }
 
 export function spawnWindowsJob(bin: string, args: string[], cwd: string | undefined, env: NodeJS.ProcessEnv) {

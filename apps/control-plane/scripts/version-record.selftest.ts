@@ -10,9 +10,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { InstallStatus } from "../lib/data/install";
 import type { loadVersion as Load } from "../lib/pages/version";
 import type { loadVersionsPage as LoadPage } from "../lib/pages/versions";
@@ -238,16 +239,53 @@ test("the origin of the core: as the installer wrote it down, and nothing better
     if (receipt !== undefined) fs.writeFileSync(path.join(dir, ".dodd-release-receipt.json"), receipt);
     return proofText(releaseProof(dir));
   };
-  const said = (result: unknown, source = "github") => read(JSON.stringify({ source, attestation: { policy: "advisory", result } }));
+  const said = (result: unknown, source = "github", reason?: unknown) => read(JSON.stringify({ source, attestation: { policy: "advisory", result, reason } }));
   assert.equal(said("verified"), "Checked: Dodd's release workflow built it");
   assert.equal(said("listed"), "On GitHub's list of Dodd's builds. The signature was not checked");
   assert.equal(said("not-checked"), "Not checked");
-  assert.equal(said("not-checked", "folder"), "Not checked: installed from files on this computer");
+  assert.equal(said("not-checked", "folder", "offline source (--from)"), "Not checked: installed from files on this computer");
+  const gh = "gh is not signed in (gh auth login)";
+  assert.equal(said("not-checked", "github", gh), "Not checked: the GitHub CLI (gh) was missing, too old or not signed in");
+  assert.equal(said("not-checked", "github", `${gh}; GitHub lists its attestations in a form not known here`), "Not checked: GitHub answered in a form that this version does not know");
+  for (const other of ["<b>words of a later version</b>", 5, null]) assert.equal(said("not-checked", "github", other), "Not checked", "a reason that is not known is not shown");
+  assert.equal(said("verified", "github", gh), "Checked: Dodd's release workflow built it");
+  // The reasons stand in another file: these are its words.
+  const fetcher = fs.readFileSync(new URL("../../../ops/scripts/lib/release-fetch.mjs", import.meta.url), "utf8");
+  const reasons = [...fetcher.matchAll(/result: 'not-checked', reason: '([^']+)'/g)].map((m) => m[1]!);
+  assert.ok(reasons.length >= 5);
+  for (const reason of reasons) assert.notEqual(said("not-checked", reason.startsWith("offline") ? "folder" : "github", reason), "Not checked", reason);
   for (const text of [read(), read("{"), read("null"), read("{}"), said("Verified"), said("failed"), said(["verified"])]) assert.equal(text, "Not known");
   const s = { version: "0.67.0", layout: "versions", uncommitted: 0, packs: [], atTag: "0.67.0", lastCheck: null, staging: false } as unknown as InstallStatus;
   const origin = (over: Partial<InstallStatus>) => coreRelease(placedRows(s, [])[0]!.row, { ...s, ...over }).find((f) => f.label === "Origin")?.value;
   assert.equal(origin({ proof: { result: "listed" } }), "On GitHub's list of Dodd's builds. The signature was not checked");
   assert.equal(origin({}), null, "a checkout came through git, so there is nothing to say");
+});
+
+test("the origin comes from the receipt in the folder of the installed core", async () => {
+  const { coreRelease } = await import("../lib/pages/version");
+  const { placedRows } = await import("../lib/version-rows");
+  // The same code, with the folder of a made-up release for its core.
+  const root = path.join(ws, "installed-core");
+  put("installed-core/package.json", '{ "name": "dodd", "version": "0.67.0", "private": true }\n');
+  put("installed-core/dodd-release.json", "{}\n");
+  const config = createRequire(import.meta.url).cache[fileURLToPath(new URL("../lib/config.ts", import.meta.url))]!;
+  const own = config.exports as object;
+  config.exports = { ...own, ROOT: root };
+  try {
+    const { getInstallStatus }: typeof import("../lib/data/install") = await import("../lib/data/install" + ".ts?installed-core");
+    const origin = async (receipt?: object) => {
+      if (receipt) put("installed-core/.dodd-release-receipt.json", JSON.stringify(receipt));
+      const s = await getInstallStatus({ withMigrations: false });
+      assert.equal(s.version, "0.67.0");
+      return coreRelease(placedRows(s, [])[0]!.row, s).find((f) => f.label === "Origin")?.value;
+    };
+    assert.equal(await origin(), "Not known", "a release without a receipt");
+    assert.equal(await origin({ source: "github", attestation: { result: "verified" } }), "Checked: Dodd's release workflow built it");
+    put("installed-core/.git", "gitdir: somewhere\n");
+    assert.equal(await origin(), null, "a folder with git is no release artifact");
+  } finally {
+    config.exports = own;
+  }
 });
 
 test("two packs with one name: each address opens its own folder", async () => {

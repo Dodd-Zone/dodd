@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRootFrom } from "@dodd/core-lib";
@@ -17,6 +17,7 @@ import { discoverModules } from "@dodd/job-config";
 import { NIGHTS, atMoment, inZone } from "../../core-lib/src/night-clock.mjs";
 import { buildClaudeInvocation } from "./build-args.ts";
 import { spawnCapture, parseClaudeJson, interpretSpawnResult } from "./run.ts";
+import { findExecutable } from "./windows-job.ts";
 import { acquireLock, releaseLock, isHeld, readLock, clearStaleLock } from "./lock.ts";
 
 const repoRoot = repoRootFrom(import.meta.url);
@@ -370,6 +371,26 @@ const claudeBin = process.env.DODD_CLAUDE_BIN || "claude";
 const cv = await spawnCapture(claudeBin, ["--version"], { timeoutMs: 30_000, logPath: join(smokeDir, "claude-version.log") });
 if (cv.exitCode === null && !cv.timedOut && !cv.stdout.trim()) console.log(`SKIP spawnCapture ran claude --version  (no '${claudeBin}' on this machine)`);
 else check("spawnCapture ran claude --version (exit 0)", cv.exitCode === 0, `exit=${cv.exitCode}`);
+
+// A job can work in somebody else's repository: a program that lies there under the name of a known one doesn't run.
+if (process.platform === "win32") {
+  const [foreign, installed] = ["foreign", "installed"].map((name) => join(smokeDir, name));
+  for (const dir of [foreign, installed]) mkdirSync(dir);
+  const program = (dir: string, name: string, source: string) => { copyFileSync(join(process.env.SystemRoot!, "System32", source), join(dir, name)); return join(dir, name); };
+  const theirs = program(foreign, "made-up.exe", "whoami.exe");
+  const ours = program(installed, "made-up.exe", "hostname.exe");
+  const only = program(foreign, "only-there.exe", "whoami.exe");
+  const env = { ...process.env, Path: undefined, PATH: `${installed};${process.env.PATH}` };
+  const here = { ...env, PATH: `.;;${env.PATH}` };
+  check("a job's program comes from PATH, not from the folder it works in", [env, here].every((e) => findExecutable("made-up", foreign, e) === ours));
+  check("a job's program that lies only in that folder is not found", findExecutable("only-there", foreign, env) !== only && !existsSync(findExecutable("only-there", foreign, env)));
+  check("a job's program that is named with a path counts from that folder", findExecutable("./made-up", foreign, env) === theirs && findExecutable(theirs, installed, env) === theirs);
+  const host = await spawnCapture(ours, [], { timeoutMs: 30_000 });
+  const ran = await spawnCapture("made-up", [], { cwd: foreign, env, timeoutMs: 30_000 });
+  check("and that is the one that runs", ran.exitCode === 0 && ran.stdout.trim() !== "" && ran.stdout === host.stdout);
+  const none = await spawnCapture("only-there", [], { cwd: foreign, env, timeoutMs: 30_000 });
+  check("a program that is not installed fails to start", none.exitCode !== 0 && none.stdout.trim() === "");
+}
 
 if (process.platform === "win32") {
   const marker = join(smokeDir, "invocations.txt");

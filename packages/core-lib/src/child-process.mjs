@@ -13,16 +13,25 @@
 // caller picked out of its own environment on purpose belongs in `needs`.
 // Names count the same in upper and lower case, as on Windows.
 //
+// On Windows a program that is started by its name alone comes from PATH and never from the current folder, which can
+// be somebody else's repository. git, gh, pnpm, the agents and Dodd's own scripts hand that on; a job's own command, a
+// pack's program and a typed command don't get it from Dodd. `foreign: true` says so where the name would mislead: a job
+// can call pnpm, and a pack's tool runs with Dodd's Node.
+//
 // Plain ESM without dependencies: scripts load it before an install. child-process.selftest.mjs in ops/scripts
 // fails for a file that starts programs another way.
 import * as cp from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { BRIDGE, holdsSecret, installedNeeds, programNeeds, reserved, shortReasons, TOOLS } from "./child-needs.mjs";
+import { asWithoutDodd, onlyFromPath } from "./program-paths.mjs";
 
 export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, reserved, RESERVED_PREFIXES } from "./child-needs.mjs";
 /** Set for the dashboard and the scheduler: the names that were taken out when Dodd started, for a run's log. */
 export const WITHHELD = "DODD_WITHHELD_NAMES";
+
+// Windows reads it from the process that starts the program, so it has to stand here and not only in the child's environment.
+onlyFromPath();
 
 /** Dodd's own scripts: they call git, gh and pnpm in turn. */
 const DODD_SCRIPT = ["git", "gh", "npm"];
@@ -46,8 +55,9 @@ const upper = (names) => new Set([...names].map((n) => n.toUpperCase()));
  * have named them can't be read.
  * `secret`: names that hold a secret although they don't look like it, such as another module's declared ones.
  * `inherited`: a value that differs from it was set by the caller and stays; without it everything counts as inherited.
+ * `foreign`: a job or a pack chose the program, so what it starts in turn finds its programs as without Dodd.
  */
-export function childEnv({ env = process.env, program = "", needs = [], secret = [], cwd = process.cwd(), inherited = null } = {}) {
+export function childEnv({ env = process.env, program = "", needs = [], secret = [], cwd = process.cwd(), inherited = null, foreign = false } = {}) {
   const own = inherited && Object.fromEntries(Object.entries(inherited).map(([k, v]) => [k.toUpperCase(), v]));
   const given = Symbol.iterator in needs ? { names: [...needs], open: [], why: [] } : needs;
   const needed = upper(given.names);
@@ -73,6 +83,8 @@ export function childEnv({ env = process.env, program = "", needs = [], secret =
     if (named.has(key)) out[name] = env[name];
     else if (open.has(key) && !reserved(key)) { out[name] = env[name]; opened.push(name); } else if (!reserved(key)) removed.push(name);
   }
+  if (programs.length && !foreign) onlyFromPath(out, env);
+  else asWithoutDodd(out);
   finished.add(out);
   return { env: out, removed: removed.sort(), opened: opened.sort(), why: opened.length ? [...new Set([...given.why, ...wanted.why])] : [] };
 }
@@ -90,7 +102,7 @@ export function settingsNotes(who, { removed = [], opened = [], why = [] }, beca
  * hands on what its own children need), and a command that a person typed in a shell of their own.
  */
 export function wholeEnv(env = process.env) {
-  const out = { ...env };
+  const out = asWithoutDodd({ ...env });
   finished.add(out);
   return out;
 }
@@ -102,9 +114,9 @@ export function withWithheld(env, removed) {
   return env;
 }
 
-/** For a program that starts Dodd (the updater, a pack's launcher): its own calls, and what that Dodd needs. */
+/** For a program that starts Dodd (the updater, a pack's launcher): its own calls, and what that Dodd needs. Dodd sets its Windows setting itself once it runs. */
 export function restartEnv(workspace, coreRoot, env = process.env) {
-  const made = childEnv({ env, program: "dodd", needs: installedNeeds(workspace, coreRoot, { env }) });
+  const made = childEnv({ env, program: "dodd", needs: installedNeeds(workspace, coreRoot, { env }), foreign: true });
   for (const line of settingsNotes("what starts Dodd", { ...made, removed: [] })) say(line);
   return withWithheld(made.env, made.removed);
 }
@@ -130,11 +142,11 @@ function gitFolder(args, cwd) {
 
 /** The options for node, and `failed`, which names what was kept back once the program has failed; undefined when there is nothing to say. */
 function prepared(command, args, options) {
-  const { program, needs, ...rest } = options ?? {};
+  const { program, needs, foreign, ...rest } = options ?? {};
   if (rest.env && finished.has(rest.env)) return { options: rest };
   const name = program ?? (command === process.execPath ? "dodd" : programOf(command));
   const cwd = name === "git" ? gitFolder(args, rest.cwd) : rest.cwd;
-  const made = childEnv({ env: rest.env ?? process.env, program: name, needs, cwd, inherited: process.env });
+  const made = childEnv({ env: rest.env ?? process.env, program: name, needs, cwd, foreign, inherited: process.env });
   const who = name === "dodd" ? "a script of Dodd" : name;
   for (const line of settingsNotes(who, { ...made, removed: [] })) say(line);
   // Only for programs that sign in somewhere: for `ps` it would say nothing.

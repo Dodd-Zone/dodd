@@ -53,6 +53,9 @@ import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+/** On Windows git, node and the like come from PATH, never from the current folder: as in core-lib's program-paths.mjs. */
+if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath ??= 'dodd';
+
 // Self-contained twin of lib/no-background-compile.mjs, which says why: without V8's background compile threads
 // this command always ends. It starts itself again in place, before anything has run.
 const V8_OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];

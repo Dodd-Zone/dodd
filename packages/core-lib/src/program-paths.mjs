@@ -1,9 +1,31 @@
 // Where a program is that Dodd starts by one fixed way: Windows PowerShell by its full path, and gh as PATH names it.
+// Every other program that is started by its name alone, such as git, comes from PATH too (onlyFromPath).
 // Plain ESM with only Node's own modules: scripts load it before an install. Two files keep a copy of their own, and
-// child-process.selftest.mjs compares them: update.mjs (windowsPowerShell) also runs as a lone file, and
+// child-process.selftest.mjs compares them: update.mjs (windowsPowerShell, onlyFromPath) also runs as a lone file, and
 // release-fetch.mjs (findGh) is copied as one file. Types: program-paths.d.mts.
 import fs from "node:fs";
 import path from "node:path";
+
+/**
+ * Windows looks for a program in the current folder before PATH, unless this variable is there. Node and cmd.exe read
+ * it too. Any value counts, so Dodd's own says who set it.
+ */
+const ONLY_PATH = "NoDefaultCurrentDirectoryInExePath";
+const BY_DODD = "dodd";
+const nameIn = (env) => Object.keys(env).find((k) => k.toUpperCase() === ONLY_PATH.toUpperCase());
+
+/** Has a program that is started by its name alone looked for in PATH only. What `given` says about it already stays, also an undefined value. */
+export function onlyFromPath(env = process.env, given = env, platform = process.platform) {
+  if (platform === "win32" && nameIn(given) === undefined) env[ONLY_PATH] = BY_DODD;
+  return env;
+}
+
+/** Takes out what onlyFromPath set: a job, a pack's program or a typed command finds its programs as it does without Dodd. */
+export function asWithoutDodd(env) {
+  const name = nameIn(env);
+  if (name !== undefined && env[name] === BY_DODD) delete env[name];
+  return env;
+}
 
 /** The full path of Windows PowerShell. Without SystemRoot and WINDIR it is the usual folder. */
 export const windowsPowerShell = () =>

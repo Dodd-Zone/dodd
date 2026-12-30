@@ -425,6 +425,18 @@ for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true]
   const answer = run(`git push ${address} HEAD:main`, { cwd: realRepo });
   check(`hook: the git guard reads the address of a push (${i + 1} of 3)`, stopped ? denied(answer) : allowed(answer), answer.stdout);
 }
+if (process.platform === "win32") {
+  // Windows looks for a program in the current folder first. The stand-ins leave no answer, so the guard would let the push through.
+  const foreign = mk("wt", "foreign");
+  for (const name of ["git.exe", "gh.exe"]) fs.copyFileSync(path.join(process.env.SystemRoot, "System32", "whoami.exe"), path.join(foreign, name));
+  const open = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^NoDefaultCurrentDirectoryInExePath$/i.test(k)));
+  const inFolder = (script) => spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: foreign, env: open, encoding: "utf8", timeout: 60_000 }).stdout.trim();
+  const START = `import { spawnSync } from "node:child_process"; const said = () => ["git", "gh"].map((p) => /^(git|gh) version/.test(spawnSync(p, ["--version"], { encoding: "utf8" }).stdout ?? "")).join();`;
+  check("hook: the stand-ins for git and gh work", inFolder(`${START} console.log(said())`) === "false,false");
+  const lib = JSON.stringify(new URL("./git-guard-lib.mjs", import.meta.url).href);
+  check("hook: in a folder with a git of its own, the installed git answers", inFolder(`import { protectedPush } from ${lib}; console.log(protectedPush({ sub: "push", args: ["origin", "main"], dir: ${JSON.stringify(realRepo)} }, [{ repo: "dodd-zone/dodd", branch: "main" }]) !== null)`) === "true"
+    && inFolder(`import ${lib}; ${START} console.log(said())`).startsWith("true"));
+}
 gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
 check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
 
