@@ -412,11 +412,14 @@ node ops/scripts/fetch-release.mjs --org <org> [--tag v<version>] [--from <folde
 | commit | stopped | Switches the links and the pack lock, runs migrations, checks. Any failure undoes all of it |
 | finalize | runs | Saves the result and removes releases nothing uses |
 
-If the new dashboard does not start in time, the update goes back by itself. Ctrl+C or a closed terminal ends it in order:
+If the new dashboard does not start in time, or does not show its pages, the update goes back by itself. After the start it asks
+for one page (`/update-check`), which needs the page frame and reads nothing itself, and waits for it up to three minutes, or a minute and a half when the server has ended. The
+version before is asked the same after the way back; if it shows no page either, the update says so and ends there. What fails
+only in the browser is not seen, and neither is a restart of your own (`upgrade.mjs` by hand starts no dashboard). Ctrl+C or a closed terminal ends it in order:
 before the switch nothing was stopped, after it the version before comes back and its dashboard starts. (On Windows the running step ends first.)
 
 After a crash or a power cut the next update says `txn-pending` and prints the command that finishes it. `dodd doctor` prints it too, and it works from
-any folder. Run `dodd stop` first: recovery refuses while the dashboard runs, and names its port. (Only when the new version already runs and is good, leave it running: recovery then keeps the update.)
+any folder. Run `dodd stop` first: recovery refuses while the dashboard runs, and names its port. (Only when the new version already runs and is good, leave it running: recovery asks it for the same page and then keeps the update.)
 
 ```sh
 node <org>/dodd-core/ops/scripts/upgrade.mjs --recover --ws <workspace>          # what it would do

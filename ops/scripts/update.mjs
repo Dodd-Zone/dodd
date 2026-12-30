@@ -36,8 +36,8 @@
 //    back (status "rolled-back", or "rollback-incomplete" when a migrated file changed since).
 // 4. let the selected adapter prepare the build, then start the dashboard via that adapter
 //    or the workspace restart script. When the new release does not build or listen in
-//    time (V4): status "rolling-back", --phase rollback, and the previous release is built
-//    and started again. Then --phase finalize records the commit.
+//    time (V4), or does not show a page then (lib/page-check.mjs): status "rolling-back",
+//    --phase rollback, and the previous release is built, started again and asked the same. Then --phase finalize records the commit.
 //    Every phase runs from the from-core's real folder (--owner-pid holds the update lock).
 // Each step is written to <workspace>/.dodd/updates/status.json, which the Install
 // tab reads when the dashboard is back, and to a log beside it. The outcome is also
@@ -602,10 +602,15 @@ if (!flag('--restart-only')) {
 }
 let stopped = false;
 let committed = false;
+// Asks a started dashboard for a page. Read before the switch: what runs here is the from-core's own.
+let pageCheck = null;
 status('stopping', { what, txn });
 try {
   const cut = txn && await interrupted();
   if (cut) throw new Error(cut);
+  // A core without this file has no such page either (--core can name an older one): nothing to ask then.
+  const checkFile = path.join(FROM, 'ops', 'scripts', 'lib', 'page-check.mjs');
+  if (txn && fs.existsSync(checkFile)) pageCheck = await import(pathToFileURL(checkFile).href);
   // Repeat the workspace/port check at the shutdown boundary, before even pack
   // services are touched. The standalone copy asks the installed core for proof.
   inBackground = selectLaunchAdapter() === true;
@@ -680,8 +685,20 @@ async function buildAndStart() {
     if (prep.status !== 0) throw new Error('Launch adapter could not prepare the dashboard build. See the update log.');
   }
   // Refused/unverified stop is not permission to launch another dashboard.
-  if (stopped) await startDashboard();
+  if (!stopped) return;
+  await startDashboard();
+  if (!pageCheck) return;
+  // A port that listens says nothing about the pages: ask for one. The same for the previous release after a rollback.
+  // Committed: this is the new release. Else it is the previous one, and a Ctrl+C that led here must not cut its check short.
+  const newRelease = committed;
+  say(`Asking the dashboard for a page (up to ${Math.max(1, Math.round(START_WAIT_MS * 6 / 60_000))} minutes).`);
+  const seen = await pageCheck.pagesShown(PORT, { timeoutMs: START_WAIT_MS * 6, stop: () => newRelease && !!signal });
+  if (seen.ok) return;
+  if (newRelease && signal) throw Object.assign(new Error(`interrupted (${signal})`), { cut: true });
+  throw Object.assign(new Error(`${seen.why}; its output is in ${inBackground ? 'dodd logs' : restartLog}`), { pages: true });
 }
+/** What the new release did not do, for the lines of a way back. */
+const newFailed = (e) => (e.cut ? 'the update was stopped before the new dashboard showed a page' : e.pages ? 'the new dashboard did not show its pages' : 'the new release did not start');
 let startError = null;
 if (!noStart) {
   if (stopped) status('starting', { what, txn });
@@ -689,19 +706,21 @@ if (!noStart) {
 }
 if (committed && startError) {
   // V4: the new release does not build or start. It never becomes the working selection.
-  log(`The new release did not start (${startError.message}); rolling back.`);
+  log(`Rolling back: ${newFailed(startError)} (${startError.message}).`);
   status('rolling-back', { what, txn, error: startError.message });
   let blocked = null;
-  if (await listening(PORT)) {
+  // It started: its launcher may live on although the port is closed at this moment, and would start the server again.
+  const listens = await listening(PORT);
+  if (listens || startError.pages || startError.cut) {
     const s2 = stopDashboard(); // only with the launcher's ownership proof
-    if (!s2.ok) blocked = s2.why;
+    if (!s2.ok) blocked = listens ? s2.why : null;
     else for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);
     if (!blocked && await listening(PORT)) blocked = `something still listens on port ${PORT}`;
   }
   if (blocked) {
     // Moving links under a live process would mix two releases, and the old dashboard could not take the port.
     committed = false;
-    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and what holds port ${PORT} could not be stopped (${blocked}): nothing was rolled back. Stop it, then run ${recoverCommand()}` };
+    result = { state: 'failed', what, txn, error: `${newFailed(startError)} (${startError.message}), and what holds port ${PORT} could not be stopped (${blocked}): nothing was rolled back. Stop it, then run ${recoverCommand()}` };
     status(result.state, result);
     say(`\n${result.state}: ${result.error}`);
     process.exit(1);
@@ -718,22 +737,30 @@ if (committed && startError) {
   const left = back.status !== 0 ? unfinished(txn) : null;
   const reason = upgradeError(back.output) || `upgrade.mjs --phase rollback exited ${back.status}`;
   if (left === 'verified') {
-    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and its rollback was refused (${reason}): nothing was rolled back and the dashboard was not started. ${busyOutput(back.output) ? 'Once the other installer finishes, run' : 'Run'} ${recoverCommand()}, then dodd start${portHint}` };
+    result = { state: 'failed', what, txn, error: `${newFailed(startError)} (${startError.message}), and its rollback was refused (${reason}): nothing was rolled back and the dashboard was not started. ${busyOutput(back.output) ? 'Once the other installer finishes, run' : 'Run'} ${recoverCommand()}, then dodd start${portHint}` };
   } else if (left === 'rolling-back' || left === 'unreadable') {
-    result = { state: 'failed', what, txn, error: `the new release did not start (${startError.message}), and its rollback did not finish (${reason}; transaction ${txn} is ${left}): the dashboard was not started. Run ${recoverCommand()}, then dodd start${portHint}` };
+    result = { state: 'failed', what, txn, error: `${newFailed(startError)} (${startError.message}), and its rollback did not finish (${reason}; transaction ${txn} is ${left}): the dashboard was not started. Run ${recoverCommand()}, then dodd start${portHint}` };
   } else {
     const upgradeState = back.status === 0 ? 'rolled-back' : failedState(back.output);
     const incomplete = upgradeState === 'rollback-incomplete' || left === 'rollback-incomplete'
       ? `; the rollback left files a migration changed (${reason}): restore them and run ${recoverCommand()}, or keep them: ${recoverCommand()} --keep-changes` : '';
     let oldError = null;
+    let oldPages = false;
     restartLabel = 'restart-previous';
-    try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; }
-    result = oldError
-      ? { state: 'failed', what, upgradeState, error: `the new release did not start (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release${incomplete}.` }
-      : { state: upgradeState, what, error: `the new release did not start: ${startError.message}${incomplete}` };
+    try { selectLaunchAdapter(); await buildAndStart(); } catch (e) { oldError = e.message; oldPages = e.pages === true; }
+    // No further round: the previous release is started and asked once, and stays as it is.
+    result = oldPages
+      ? { state: 'failed', what, upgradeState, error: `${newFailed(startError)} (${startError.message}); after the rollback the previous dashboard did not show its pages either (${oldError}). The files on disk are the previous release${incomplete}. It is left running: its output says why; after the repair run dodd stop${portHint}, then dodd start${portHint}.` }
+      : oldError
+      ? { state: 'failed', what, upgradeState, error: `${newFailed(startError)} (${startError.message}); after the rollback the previous release did not start either (${oldError}). The files on disk are the previous release${incomplete}.` }
+      : { state: upgradeState, what, error: startError.cut
+        ? `interrupted (${signal}), so the previous version runs again${incomplete}`
+        : startError.pages
+        ? `the new dashboard did not show its pages, so the previous version runs again (${startError.message})${incomplete}`
+        : `the new release did not start: ${startError.message}${incomplete}` };
   }
 } else if (startError) {
-  result = { ...result, upgradeState: result.state, state: 'failed', error: [result.error, `restart failed: ${startError.message}`].filter(Boolean).join('; ') };
+  result = { ...result, upgradeState: result.state, state: 'failed', error: [result.error, `restart failed: ${startError.pages ? 'the dashboard did not show its pages: ' : ''}${startError.message}`].filter(Boolean).join('; ') };
 }
 if (committed) {
   const fin = phase(['--phase', 'finalize', '--txn', txn]);

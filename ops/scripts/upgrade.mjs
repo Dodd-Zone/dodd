@@ -96,7 +96,8 @@ import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersio
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { checkPinsStay, checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
-import { pendingNotice, pendingTransaction, recoverCommand } from './lib/update-transaction.mjs';
+import { pagesShown } from './lib/page-check.mjs';
+import { pendingNotice, pendingTransaction, recoverCommand, stillRun } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
 import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
 import { commit, dashboardOnTo, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
@@ -374,6 +375,13 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
       // No --port and no claim: the default port may be another program's, or another workspace's. That must not block this for good.
       if (!claim && !opt('--port')) fail(`something answers on port ${port}. If it is this workspace's dashboard, it runs from the folders this moves: stop it first (dodd stop), then run this again. If it is something else, run this again with --port and the port this workspace's dashboard uses, or any free one. Nothing was changed.`);
       fail(`the dashboard runs on port ${port}, from the folders this moves. Stop it first (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again. Nothing was changed.`);
+    }
+    // A driver that died may not have asked the new dashboard for a page. Recovery asks before it records the update as done.
+    // One that still runs asks by itself, and the recovery below refuses.
+    if (pending?.state === 'verified' && !stillRun(pending) && !opt('--owner-pid') && dashboardOnTo(WS, port)(pending)) {
+      say('Asking the dashboard for a page (up to 3 minutes).');
+      const seen = await pagesShown(port, { timeoutMs: 180_000 });
+      if (!seen.ok) fail(`the dashboard on port ${port} does not show its pages (${seen.why}). Stop it (dodd stop${port === 38472 ? '' : ` --port ${port}`}), then run this again${port === 38472 ? '' : ` with --port ${port}`}: that goes back to the previous version. Nothing was changed.`);
     }
     const r = recoverWs(WS, { port, restoreSingle, fault, keepChanges: flag('--keep-changes'), ownerPid: Number(opt('--owner-pid')) || process.pid });
     if (!r.ok) fail(`${r.code}: ${r.message}`);

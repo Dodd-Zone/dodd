@@ -134,7 +134,8 @@ try {
     import {collectHealth} from ${JSON.stringify(pathToFileURL(path.join(CORE, 'packages/core-lib/src/service-health.mjs')).href)};
     const args=process.argv.slice(2),port=Number(args[args.indexOf('-p')+1]); if(!port||port!==Number(process.env.PORT)||[38472,38473,38474,38475].includes(port)) throw new Error('unsafe or mismatched port');
     fs.mkdirSync(path.join(process.env.DODD_HOME,'.dodd'),{recursive:true}); fs.writeFileSync(path.join(process.env.DODD_HOME,'.dodd/fixture-next.json'),JSON.stringify({pid:process.pid,args,port,envPort:process.env.PORT,dist:process.env.DODD_DIST_DIR}));
-    const server=http.createServer(async (req,res)=>{res.setHeader('content-type','application/json');
+    const server=http.createServer(async (req,res)=>{if(req.url==='/update-check')return res.end('<p data-update-check="ok">'); // what an update asks for
+      res.setHeader('content-type','application/json');
       const full=req.url==='/api/health'?await collectHealth({workspace:process.env.DODD_HOME,dashboardDir:process.env.DODD_HOME,version:'0.50.1',embedded:null,mcpPort:Number(process.env.DODD_MCP_PORT),mcpEnabled:process.env.DODD_MCP_HTTP!=='0'}):null;
       res.end(JSON.stringify(full??{schema:'dodd.health/1',roles:{web:{pid:process.pid}},path:path.join(process.env.DODD_HOME,'dodd.config.yaml')}));}); server.listen(port,'127.0.0.1'); process.on('SIGTERM',()=>server.close(()=>process.exit(0)));`);
   // Keep real broker argv/port selection, but execute hidden and record browser
