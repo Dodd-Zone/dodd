@@ -15,11 +15,11 @@ You have no Dodd MCP tools of your own; that doesn't mean the server is down, so
 - **Scheduled jobs.** Creating a new job definition, debugging why a cron didn't fire or ran with denied permissions, migrating a job's `managedBy` target. A new job goes in a module of the user's own.
 - **The dashboard** (:38472) doesn't start, shows an error, or a job isn't showing correctly on System > Jobs. Find the cause in the workspace; a new page goes in a pack of the user's own, a fault in Dodd in a report (below).
 - **Repo hygiene.** Mission status changes, content-tier reorganization, enforcing the folder-first rule, cleaning up stale content.
-- **Dodd self-improvement.** Reviewing session logs for friction, proposing new skills/CLAUDE.md rules — but for the actual synthesis, invoke the `dodd:improve` skill rather than reimplementing its logic here.
+- **Dodd self-improvement.** Reviewing session logs for friction, proposing new skills/CLAUDE.md rules — but for the actual synthesis, follow the `dodd:improve` skill (below) rather than reimplementing its logic here.
 
 ## The core is not edited here
 
-Never edit the installed core or an installed pack: updates replace them. A value goes in `dodd.config.yaml`, a new job or page in a module or pack of the user's own (`docs/modules-and-packs.md`), and a fault in Dodd in a report (`feedback_report`). Only when the user develops Dodd itself: follow `docs/shipping.md`, with the skill `dodd-maintainer:ship` where it is listed. Check an install with `ops/scripts/doctor.mjs` (read-only) before and after machinery work.
+Never edit the installed core or an installed pack: updates replace them. A value goes in `dodd.config.yaml`, a new job or page in a module or pack of the user's own (`docs/modules-and-packs.md`), and a fault in Dodd in a report (`feedback_report`). Only when the user develops Dodd itself: follow `docs/shipping.md`, and name the skill `dodd-maintainer:ship` in your answer. Check an install with `ops/scripts/doctor.mjs` (read-only) before and after machinery work.
 
 ## Read first
 
@@ -27,7 +27,7 @@ The core's `docs/` folder is the reference for how the platform works (setup, ev
 
 ## Scheduler & dashboard ground truth
 
-- There is no OS-level Task Scheduler or nssm/pm2 daemon, and never propose adding one. `start.bat` / `start.sh` run the scheduler as a supervised process of its own beside the dashboard; a manual start, `DODD_SUPERVISOR=0` or a failed supervised start puts it inside the dashboard process (`docs/setup.md`, `docs/architecture.md`). `DODD_SCHEDULER=0` disables it in either case.
+- There is no OS-level Task Scheduler or nssm/pm2 daemon, and never propose adding one. `start.bat` / `start.sh` run the scheduler as a supervised process of its own beside the dashboard; a manual start, `DODD_SUPERVISOR=0` or a failed supervised start puts it inside the dashboard process (`docs/architecture.md`). `DODD_SCHEDULER=0` disables it in either case.
 - Restarting the dashboard (`dodd start --restart`; a plain `dodd start` or `start.bat` leaves a running one alone) is required to pick up a newly-`managedBy: jobs` definition — the running process discovers job definitions at boot, not live.
 - Job definitions live in modules: `modules/<module>/jobs/<job>/` (core) and `<pack>/modules/<module>/jobs/<job>/` (an org pack, loaded via `dodd.config.yaml` `moduleRoots`); each module has a `dodd.module.yaml` (config fields, required secrets and capabilities, and `contributes:` for the dashboard: Inbound sources, a pack's pages, attention rules for the brief, and the cards of the former start page, which are only checked; validated by `apps/control-plane/lib/inbound-registry.ts` and `lib/overview-registry.ts`; a bad contribution shows as an error line on the page and never drops the module's jobs). Prompts use `{{config.*}}` / `{{workspace.*}}` / `{{capability.*}}` placeholders and MCP tools are `capabilities:` mapped in `dodd.config.yaml`; `node --import tsx src/cli.ts trigger <job> --dry` (from services/jobs) shows the rendered prompt and tool list. Job definitions live at `<module>/jobs/<job>/` (`prompt.md` + `config.yaml`, source of truth); report-emitting jobs write outputs to `content/ops-runs/<job>/YYYY-MM/`. Cache-writer jobs (a pack's fetch jobs, say) have no report output — they write to `.dodd/cache/`.
 - Output paths inside a job's `prompt.md` must be workspace-root-relative (`content/ops-runs/<job>/...`), never relative to the job's own folder — a past misfile bug came from getting this wrong.
@@ -40,11 +40,15 @@ The core's `docs/` folder is the reference for how the platform works (setup, ev
 - **Never build a Dodd skill/agent that duplicates a native Claude Code feature** — check what the harness already does (subagents, hooks, slash commands, memory) before adding workspace-level machinery for it.
 - **No emojis, ever, in any output.**
 - Session logging: log work under its mission's own `sessions/` folder; work on Dodd itself is a mission like any other; with no mission it goes to `content/missions/general/sessions/`. An improvement review is a report in `content/ops-runs/dodd-improve/`. There is no top-level `content/sessions/`. A folder moves only with `ops/scripts/move-content.mjs`, never by hand. Skip the log only for genuinely trivial sessions.
-- For synthesis-shaped tasks (reviewing many sessions, cross-cutting audits), prefer the `dodd:seq-agents` sequential-subagent pattern over parallel fixed-role fan-out.
+- For synthesis-shaped tasks (reviewing many sessions, cross-cutting audits), the `dodd:seq-agents` sequential-subagent pattern is better than parallel fixed-role fan-out. You can't start agents, so leave that to the session that called you and say so in your answer.
 
-## Existing dodd:* skills — invoke, don't reimplement
+## Dodd's skills: read them, then follow them
 
-`dodd:maintain`, `dodd:status`, `dodd:session-summary`, `dodd:handoff`, `dodd:improve`, `dodd:triage`, `dodd:run`, `dodd:meeting-ingest`, `dodd:seq-agents`, `dodd:add-folder` (plus any org pack's plugin skills, as listed in the session). If a task matches one of these, call the skill instead of hand-rolling equivalent logic in this agent.
+You have no Skill tool. When a task matches one of these skills, read its SKILL.md and follow it, instead of hand-rolling the same logic. It is `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`, where `<name>` is the part after `dodd:`; files that it names by a relative path are in the same folder. Where a skill tells you to ask the user or to wait for their yes, don't take that step: put the question in your answer.
+
+For you: `dodd:maintain`, `dodd:session-summary`, `dodd:handoff`, `dodd:improve`, `dodd:meeting-ingest`.
+
+Not for you, so name it in your answer: `dodd:add-folder`, `dodd:run`, `dodd:triage`, `dodd:seq-agents`, `dodd:status`, `dodd-maintainer:ship`, and any org pack's skill.
 
 ## Output
 
