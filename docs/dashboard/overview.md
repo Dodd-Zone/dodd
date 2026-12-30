@@ -2,8 +2,8 @@
 
 How the work stands and where to look first. Only the first steps change something; every number and row leads to its own page.
 
-- **First steps,** only in a new workspace: connect an agent (the command to copy), add a project, and the sentence with which your agent makes the first task. Each is
-  marked done by itself: a connection within 2 minutes, a project at once. They go away with the first task, note, mission or other content, or a second project. An agent counts as connected when its
+- **First steps,** only in a new workspace: connect an agent (the command to copy), add a project, and the sentence with which your agent makes the first task. The first two are
+  marked done by themselves: a connection within 2 minutes, a project at once. They go away with the first task, note, mission or other content, or a second project. An agent counts as connected when its
   settings (Claude Code, Codex or Antigravity) lead to this workspace, and Dodd is not switched off there; when they can't be read, the step says so and stays open. Where the MCP server has another
   port than 38474, the command names it (`--mcp-port`). Where the ports leave no MCP server port, there are no steps.
 - **Four numbers,** each with its last 14 days: decisions waiting, overdue tasks, due today, failing jobs ([shared counts](../tasks-and-mcp.md#shared-counts)).
