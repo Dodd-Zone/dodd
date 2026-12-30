@@ -49,6 +49,7 @@
 .dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='title'] {
   flex: 1 1 7em;
   min-width: min(7em, 100%);
+  margin: 0;
   color: var(--dodd-color-text);
   font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
   overflow-wrap: anywhere;

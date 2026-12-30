@@ -95,7 +95,7 @@ test('names: the option, else what it was called before, else "Loading…" while
 test('Sheet: a dialog with its title as its name, closed until a browser shows it', () => {
   const html = render(h(Sheet, { title: 'Status', done: 'Done', onClose: () => {}, className: 'mine' }, 'Text'));
   const id = attr(html, /<dialog[^>]*>/, 'aria-labelledby');
-  assert.ok(id && html.includes(`<span id="${id}" data-part="title" dir="auto">Status</span>`));
+  assert.ok(id && html.includes(`<h2 id="${id}" data-part="title" dir="auto">Status</h2>`));
   assert.match(html, /^<dialog [^>]*class="dodd-sheet mine"/);
   assert.doesNotMatch(html, /<dialog[^>]* open/);
   const cross = render(h(Sheet, { title: 'Capture', cross: true, onClose: () => {} }));
