@@ -132,8 +132,11 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const count = Number(/^compactions:\s*(\d+)/m.exec(prev)?.[1] ?? 0) + 1;
     const presence = readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) ?? {};
     const touches = transcriptPath ? transcriptTouches(transcriptPath) : { files: [], tasks: [], prs: [] };
-    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one.
-    const task = presence.task || taskListing(path.join(ws, "content"), sessionId) || (touches.tasks.length === 1 ? touches.tasks[0] : null);
+    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one. Once taken
+    // it stays, or a later number would move the session's home.
+    const id = (text) => /^T-\d{4,}$/.exec(String(text ?? "").trim().toUpperCase())?.[0];
+    const before = /^task: (.*)$/m.exec(/^---\n[\s\S]*?\n---/.exec(prev.replace(/\r\n/g, "\n"))?.[0] ?? "")?.[1];
+    const task = id(presence.task) ?? taskListing(path.join(ws, "content"), sessionId) ?? id(before) ?? (touches.tasks.length === 1 ? touches.tasks[0] : null);
     let home = null;
     try {
       home = resolveSessionHome(ws, { sessionId, task });

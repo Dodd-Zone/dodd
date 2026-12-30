@@ -1477,6 +1477,15 @@ await import("./proposal-limit.selftest.mjs");
     return [/^task: (.*)$/m.exec(text)?.[1] ?? "none", /^home: content\/missions\/([^/]*)/m.exec(text)?.[1]].join();
   };
   const got = [taken("single-number", "cat T-0001", "grep T-0001"), taken("two-numbers", "cat T-0001", "cat T-0002"), taken("linked-session", "cat T-0001")];
+  // Taken once, the number stays; a presence wins over a task that lists the session; and that is an open one before a finished one.
+  const later = [taken("single-number", "cat T-0002"), taken("two-numbers", "cat T-0002")];
+  put(".dodd/presence/with-presence.json", '{"task":"t-0001"}');
+  put(".dodd/presence/odd-presence.json", '{"task":"ABC-12"}');
+  put("content/tasks/T-0003-c.md", "---\nlinks: [alpha]\nstatus: todo\nsessions: [with-presence, odd-presence, two-tasks]\n---\n");
+  put("content/tasks/T-0004-d.md", "---\nlinks: [beta]\nstatus: done\nsessions: [with-presence, two-tasks, finished-task]\n---\n");
+  const listed = ["with-presence", "odd-presence", "two-tasks", "finished-task"].map((session) => taken(session, "cat T-0002"));
+  check("the checkpoint keeps the number it took before", later.join(" ") === "T-0001,alpha T-0002,beta", later.join(" "));
+  check("the checkpoint: presence, then an open task that lists the session, then a finished one", listed.join(" ") === "T-0001,alpha T-0003,alpha T-0003,alpha T-0004,beta", listed.join(" "));
   check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
   fs.rmSync(ws, { recursive: true, force: true });
 }
