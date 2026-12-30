@@ -132,13 +132,14 @@ const TITLE_CHARS = 240;
 /** So much of a text is looked at for broken lines: far more than a title shows. */
 const WHOLE_TITLE = 4000;
 
-/** A line that holds only the sign of a line that goes on, and a break inside a long word, as a terminal makes it. In a title both are none. */
+/** A line that holds only the sign of a line that goes on, and a break inside a long word, as a terminal makes it. In a title both are none, the break only behind a value that is hidden. */
 const ONLY_A_SIGN = /(?<=\n)[ \t]*[\\^][ \t]*\r?\n/g;
-const BREAK_IN_WORD = /(?<=^.{40,}[\w+/=.-]{20})\r?\n[ \t]*(?=[\w+/=.-]*[\d=][\w+/=.-]*[ \t]*(?:\r?\n|$))/gm;
+const BREAK_IN_WORD = /(?<=^.{40,}[\w+/=.-]{20})\r?\n[ \t]*(?!-{0,2}[A-Za-z_][\w.-]*=(?!=))(?=[\w+/=.-]*[\d=][\w+/=.-]*[ \t]*(?:\r?\n|$))/gm;
+const joined = (lineBreak, at, text) => (/•••$/.test(maskSecrets(text.slice(text.lastIndexOf('\n', at - 1) + 1, at))) ? '' : lineBreak);
 
 function maskedTitle(text) {
   const plain = text.replace(/<\/?pasted_content\b[^<>]*>/g, '').trim() || text;
-  return maskedTogether(plain.slice(0, WHOLE_TITLE).replace(ONLY_A_SIGN, '').replace(BREAK_IN_WORD, '').concat(plain.slice(WHOLE_TITLE)).split(/\r?\n/));
+  return maskedTogether(plain.slice(0, WHOLE_TITLE).replace(ONLY_A_SIGN, '').replace(BREAK_IN_WORD, joined).concat(plain.slice(WHOLE_TITLE)).split(/\r?\n/));
 }
 /** A title with the line breaks of its text. */
 const titleOf = (text) => maskedTitle(text).slice(0, TITLE_CHARS);

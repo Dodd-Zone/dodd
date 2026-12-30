@@ -285,6 +285,8 @@ function closingBelow(text, end, quote) {
   return -1;
 }
 
+/** A line with a name of its own, as in a list of settings: it is no piece of the value above it. */
+const OWN_NAME = /^-{0,2}([A-Za-z_][\w.-]*)=(?!=)(.?)/;
 const WRAPPED = /\r?\n[ \t]{0,40}([\w+/=.-]{2,400})[ \t]*(?=\r?\n|$)/y;
 /** The end of a long value that goes on, alone in the next lines, because a terminal or a file breaks its lines at some width. */
 function wrappedEnd(text, from, end) {
@@ -294,6 +296,8 @@ function wrappedEnd(text, from, end) {
   for (let i = 0; i < 40; i++) {
     WRAPPED.lastIndex = end;
     const m = WRAPPED.exec(text);
+    const own = OWN_NAME.exec(m?.[1] ?? "");
+    if (own && (own[2] || isSecretName(own[1]))) break;
     if (!m || !/\d|[a-z][A-Z]|=$/.test(m[1]) || TASK_ID.test(m[1]) || VERSION.test(m[1]) || COUNT.test(m[1])) break;
     end = m.index + m[0].length;
     if (m[1].length < 40) break;

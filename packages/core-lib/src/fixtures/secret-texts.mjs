@@ -86,6 +86,7 @@ export const SECRET_TEXTS = [
   ["quotes below an option", `login --password\n"${WORDS}"\nafter`, "violet", "harbour", "lantern"],
   ["quoted words behind a backtick", `DB_PASSWORD=\` "${WORDS}" after`, "violet", "harbour", "lantern"],
   ["a line that goes on, written out", `run "login --password \\\\\\n zorblat"`, "zorblat"],
+  ["a long value above an empty name", `API_TOKEN=${run(60)}\nsecret=\nzorblat`, run(12), "zorblat"],
   ["a list in one line", `tokens: - ${SHORT} - ${V} after`, SHORT, V],
   ["two names that go on", `API_TOKEN= \\\n --password \\\n ${SHORT}`, SHORT],
   ["a header and an option that go on", `Cookie: \\\n --password \\\n ${SHORT}`, SHORT],

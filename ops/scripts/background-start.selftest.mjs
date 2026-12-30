@@ -175,6 +175,9 @@ async function unit() {
     masker.end();
     check(`masked over several lines: ${what}`, !gone.some((v) => seen.join('\n').includes(v)) && seen.at(-1) === 'after' && seen.length === text.split('\n').length + 1, seen);
   }
+  const settings = [], ofSettings = lineMasker((l) => settings.push(l));
+  ofSettings.push(Buffer.from(`SESSION_SECRET=${'t5Yb'.repeat(16)}\nPORT=3000\nLOG_LEVEL=2\n`));
+  check('the settings below a long value are kept', !settings.join().includes('t5Yb') && settings.slice(1).join() === 'PORT=3000,LOG_LEVEL=2', settings);
   const usual = ['token refresh done', 'server ready on port 38472', '- GET /tasks 200', '- job backup ok', '1. start', '2. stop v0.66.3'], same = [];
   const daily = lineMasker((l) => same.push(l));
   daily.push(Buffer.from(`${usual.join('\n')}\n`));
