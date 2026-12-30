@@ -6,6 +6,8 @@ export interface ChildSettings {
   program?: string;
   /** Names of variables the program needs besides its own. */
   needs?: Iterable<string> | Needs;
+  /** A job or a pack chose the program: what it starts in turn finds its programs as without Dodd. */
+  foreign?: boolean;
 }
 
 /** `names` were found; `open` are handed on too, because of `why`: a place that could name them can't be read. */
@@ -57,6 +59,7 @@ export interface ChildEnvOptions {
   secret?: Iterable<string>;
   cwd?: string;
   inherited?: NodeJS.ProcessEnv | null;
+  foreign?: boolean;
 }
 export interface ChildEnv {
   env: NodeJS.ProcessEnv;

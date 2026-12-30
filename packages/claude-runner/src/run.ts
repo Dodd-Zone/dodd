@@ -113,6 +113,8 @@ export interface SpawnOptions {
   /** Names of variables the program needs besides its own, and names that belong to others (docs/jobs.md, "What a job gets from the environment"). */
   needs?: string[] | Needs;
   secret?: string[];
+  /** The job chose the program itself, so what it starts in turn finds its programs as without Dodd. */
+  foreign?: boolean;
   /** Written to the log above the output. */
   note?: string;
   /** Gets the number of the started process on macOS and Linux, where it leads a group of its own and outlives this process. */
@@ -191,7 +193,7 @@ export async function spawnCapture(bin: string, args: string[], options: SpawnOp
   const t0 = Date.now();
   const windows = process.platform === "win32";
   const made = childEnv({
-    env: options.env, program: options.program ?? programOf(bin), needs: options.needs, secret: options.secret, cwd: options.cwd, inherited: process.env,
+    env: options.env, program: options.program ?? programOf(bin), needs: options.needs, secret: options.secret, cwd: options.cwd, foreign: options.foreign, inherited: process.env,
   });
   const { env } = made;
   delete env[WITHHELD];

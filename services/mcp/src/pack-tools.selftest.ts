@@ -147,6 +147,7 @@ async function exercise(c: Client, fx: Fixture, label: string, full: boolean) {
   const keys = new Set((echo?.keys ?? []).map((k: string) => k.toUpperCase()));
   check(`${label}: the handler gets a minimal environment and its declared names, never secrets or core's own (even declared)`, keys.has("PATH") && keys.has("FX_DECLARED") && keys.has("FX_API_TOKEN") && keys.has("DODD_PACK_ROOT") &&
     !["FIXTURE_SECRET_TOKEN", "ANTHROPIC_AUTH_TOKEN", "DODD_MCP_BRIDGE_TOKEN", "DODD_NO_BROWSER"].some((k) => keys.has(k)), [...keys].join(","));
+  check(`${label}: what the handler starts finds its programs as without Dodd`, keys.size > 0 && !keys.has("NODEFAULTCURRENTDIRECTORYINEXEPATH"));
   const bad = await call(c, "fx_echo", { text: "x".repeat(30) });
   check(`${label}: invalid arguments are refused before the handler runs`, bad.isError === true && json(bad)?.error === "invalid arguments");
   for (const n of ["fx_other", "fx_nogrant", "fx_offtool", "fx_heldtool", "fx_dup", "fx_bad", "wt_land"]) check(`${label}: ${n} is refused like a missing tool`, await missing(c, n));

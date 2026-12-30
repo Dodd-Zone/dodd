@@ -157,7 +157,7 @@ export function runPackTool(host: PackToolHost, { tool, projects }: Exposed, arg
   const request = JSON.stringify({ protocol: TOOL_CALL_PROTOCOL, tool: tool.name, arguments: args, grant: { actions: tool.descriptor.grants, projects } });
   return new Promise((resolveCall) => {
     // POSIX: its own process group, so a stop reaches the processes it started.
-    const child = spawn(process.execPath, [tool.handlerFile], { cwd: tool.packDir, env, needs, stdio: ["pipe", "pipe", "ignore"], windowsHide: true, detached: process.platform !== "win32" });
+    const child = spawn(process.execPath, [tool.handlerFile], { cwd: tool.packDir, env, needs, foreign: true, stdio: ["pipe", "pipe", "ignore"], windowsHide: true, detached: process.platform !== "win32" });
     const chunks: Buffer[] = [];
     let size = 0;
     let outcome: CallToolResult | null = null;

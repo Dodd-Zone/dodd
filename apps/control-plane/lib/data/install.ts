@@ -330,7 +330,7 @@ export function releaseProof(root: string): ReleaseProof {
   if (result !== "not-checked") return { result };
   // The words of release-fetch.mjs. One without gh names both, and the last question decided. Its text itself is not shown.
   const reason = typeof receipt?.attestation?.reason === "string" ? receipt.attestation.reason : "";
-  const why = receipt?.source === "folder" ? "folder" : reason.endsWith("in a form not known here") ? "form" : reason.startsWith("gh ") ? "gh" : null;
+  const why = receipt?.source === "folder" ? "folder" : reason.endsWith("in a form not known here") ? "form" : /^gh (?:was not found on PATH|is too old|is not signed in)/.test(reason) ? "gh" : null;
   return { result, ...(why ? { why } : {}) };
 }
 

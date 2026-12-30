@@ -180,7 +180,9 @@ A program that Dodd starts gets the environment without the secrets that are not
 - Dodd's own names (`DODD_SERVICE_...`, `DODD_MCP_...` and the like) never go to a job, a module or a pack's tool, also when they are declared or listed.
 - The role's log in `.dodd/logs` names what was kept back, and so does the window when git, gh or a script of Dodd fails.
 - A command that you type yourself (`dodd <pack command>`, a wrapped status line) runs in the environment of your shell.
-- On Windows a program that Dodd starts by its name (git, gh, pnpm, an agent, a job's `command`) comes from `PATH`, never from the folder it works in.
+- On Windows a program that Dodd starts by its name (git, gh, pnpm, an agent, a job's `command`) comes from `PATH`, never from the folder it works in. For that Dodd sets
+  `NoDefaultCurrentDirectoryInExePath` to `dodd`, also in an agent's session. A value that you set yourself stays. A command that you type, a pack's service, tool or launcher, and
+  what a job's command starts in turn don't get it from Dodd.
 
 In the core, programs start through `packages/core-lib/src/child-process.mjs`; `ops/scripts/child-process.selftest.mjs` fails for a file that starts them another way.
 

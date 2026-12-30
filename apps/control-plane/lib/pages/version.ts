@@ -59,12 +59,12 @@ const updates = (row: VersionRow, answered: boolean): string =>
   row.only ? "Alone, or with the core and every other pack" : row.repo ? "With the core and every other pack" : answered ? "Not by Dodd: its folder is not a release checkout" : "Not known";
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
-/** Who built the installed release, and how surely that is known. */
 const NOT_CHECKED_WHY = {
   folder: "installed from files on this computer",
   form: "GitHub answered in a form that this version does not know",
   gh: "the GitHub CLI (gh) was missing, too old or not signed in",
 };
+/** Who built the installed release, and how surely that is known. */
 export const proofText = ({ result, why }: ReleaseProof): string =>
   ({
     verified: "Checked: Dodd's release workflow built it",

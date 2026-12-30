@@ -312,6 +312,10 @@ try {
     check('Windows is told to look in PATH only, other systems need nothing', !!set[ONLY] && !Object.keys(onlyFromPath({}, undefined, 'linux')).length);
     check("the person's own setting stays, also an undefined one", onlyFromPath({ nodefaultcurrentdirectoryinexepath: '1' }, undefined, 'win32')[ONLY] === undefined && onlyFromPath({ [ONLY]: undefined }, undefined, 'win32')[ONLY] === undefined
       && asWithoutDodd({ [ONLY]: '1' })[ONLY] === '1' && !(ONLY in asWithoutDodd({ ...set })));
+    const handsOn = (more, value = set[ONLY]) => childEnv({ env: { PATH: '/bin', [ONLY]: value }, ...more }).env[ONLY];
+    check("pnpm, an agent and a script of Dodd hand it on, a program that a job or a pack chose does not", ['pnpm', 'claude', 'dodd'].every((program) => handsOn({ program }) === set[ONLY] && handsOn({ program, foreign: true }) === undefined)
+      && handsOn({ program: 'pnpm', foreign: true }, '1') === '1');
+    check("nor does a pack's launcher, which starts Dodd", !(ONLY in restartEnv(path.join(tmp, 'no workspace'), ROOT, { PATH: '/bin', [ONLY]: set[ONLY] })));
     const updater = fs.readFileSync(path.join(ROOT, 'ops/scripts/update.mjs'), 'utf8');
     const line = `if (process.platform === 'win32') process.env.${ONLY} ??= '${set[ONLY]}';`;
     check('update.mjs says the same, before it starts anything', updater.includes(line) && !/\b(?:run|spawn|spawnSync|execFileSync)\(/.test(updater.slice(0, updater.indexOf(line)).replace(/^\s*\/\/.*$/gm, '')));
