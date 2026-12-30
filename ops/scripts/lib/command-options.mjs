@@ -52,9 +52,9 @@ export const COMMANDS = {
   versions: { about: 'The release folders side by side: status, adopt, undo, rollback or gc; all but status only show, unless --yes', usage: '<status|adopt|undo|rollback|gc>', words: 1, options: { ...PORT,
     '--yes': 'do it', '--json': 'with status: as JSON', '--org <folder>': 'the org folder', '--revert-migrations': 'with rollback', '--reextract': 'with rollback', '--include-legacy': 'with gc: the old single checkouts too' } },
   release: { about: 'Release the core (maintainers)', usage: '<version> --prepare | --finish', words: 1, options: {
-    '--prepare': 'commit the release on stage, push it and open the pull request', '--finish': 'after its merge: tag it and publish the release', '--dry-run': 'check everything and show the plan; change nothing',
+    '--prepare': 'commit the release on stage, push it and open the pull request', '--finish': 'after its merge: tag it, and wait until the release is built and published', '--dry-run': 'check everything and show the plan; change nothing',
     '--gh-user <login>': 'the GitHub account', '--candidate-ref <ref>': 'with --prepare', '--no-smoke': "no check of the staging dashboard", '--no-publish': 'with --finish: no snapshot repositories',
-    '--bundle <folder>': 'with --finish: also write a bundle', '--ci-timeout <minutes>': 'how long to wait for CI', '--session <id>': 'the name in the release lock',
+    '--bundle <folder>': 'with --finish: also write a bundle', '--ci-timeout <minutes>': 'how long to wait for CI', '--release-timeout <minutes>': 'with --finish: how long to wait for the published release (default 60)', '--session <id>': 'the name in the release lock',
     '--installed-core <folder>': 'with --prepare: the installed core, when it is not beside the workspace', '--staging <folder>': 'with --prepare: the staging copy, when it is not <org>/dev/<workspace>',
     '--accept-skipped <check,...>': 'with --finish: go on without these checks: doctor, upgrade-plan, smoke, packs',
     '--dir <checkout>': 'another checkout', '--remote <name>': 'default origin', '--repo <owner/name>': "default: the remote's" }, inner: ['--no-push', '--skip-ci'] },

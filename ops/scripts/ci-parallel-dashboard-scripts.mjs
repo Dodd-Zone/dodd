@@ -19,6 +19,7 @@ export const SUITES = [
   'launcher-ownership.selftest.mjs',
   ...partEntries('release.selftest.mjs', [1, 2, 3, 4, 5]),
   ...partEntries('publish-release.selftest.mjs', [1, 2, 3]),
+  'release-workflow.selftest.mjs',
   'next-project.selftest.mjs',
   'scheduler-lease.selftest.mjs',
   'doctor-install.selftest.mjs',
