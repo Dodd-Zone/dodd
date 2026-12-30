@@ -271,6 +271,8 @@ function givenNames() {
   for (const [records, name] of sessions.slice(0, 6)) sessions.push([[ask, ...long, ...records], name]);
   sessions.push([[ask, ...long, given('Egret'), result(150, 'a', '{"customTitle":"Quoted"} Session renamed to: Quoted', false)], 'Egret']);
   sessions.push([[ask, given('Heron'), ...long, { type: 'ai-title', aiTitle: 'Guessed' }], 'Heron']);
+  sessions.push([[ask, { type: 'system', content: '<local-command-stdout>Session renamed to: Heron</local-command-stdout>' }], 'Heron']);
+  sessions.push([[ask, given('Heron'), { type: 'system', subtype: 'away_summary', content: 'We read "Session renamed to: Quoted" records.' }], 'Heron']);
   sessions.forEach(([records], n) => write(id(n), n, records));
 
   const list = run('--limit', '100').answer;
@@ -281,6 +283,14 @@ function givenNames() {
     assert.deepEqual([...shown, run('--detail', id(n)).answer.label], [name, name, name, name], `session ${n}`);
   });
   assert.deepEqual(run('--filter', 'egret').answer, [], 'the search reads what was said, not the name');
+
+  // A name across the end of the first 64 KB, in a file of nearly twice that size.
+  const size = (records) => Buffer.byteLength(records.map((r) => `${JSON.stringify({ sessionId: id(49), cwd: home, entrypoint: 'cli', ...r })}\n`).join(''));
+  const fill = (bytes) => { const one = (n) => reply(20, [text('w'.repeat(n))]); return one(bytes - size([one(0)])); };
+  const across = [ask, fill(65_450 - size([ask])), given('Heron')];
+  write(id(49), 49, [...across, fill(131_040 - size(across))]);
+  assert.equal(fs.statSync(path.join(home, 'projects', '-work', `${id(49)}.jsonl`)).size, 131_040);
+  assert.deepEqual([run('--limit', '100').answer, run('--tree').answer.rows].map((all) => all.find((row) => row.sessionId === id(49)).label), ['Heron', 'Heron']);
 
   // Between the first and the last 64 KB: list and tree miss it, search and the opened session show it.
   write(id(50), 50, [ask, given('Early'), ...long, given('Middle'), ...long]);

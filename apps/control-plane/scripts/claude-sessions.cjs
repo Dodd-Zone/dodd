@@ -120,20 +120,24 @@ const PASSED_OVER_SYSTEM = new Set(['stop_hook_summary', 'turn_duration']);
 
 /**
  * The name that a record gives the session; '' when it gives none. Claude Code writes a `custom-title` record, again and
- * again; an older one wrote a `system` record. Whichever stands last counts.
+ * again; an older one wrote a `system` record that begins with these words. Whichever stands last counts.
  */
 function renamedTo(record) {
   if (record?.type === 'custom-title') return textOr(record.customTitle, '').trim();
-  return (record?.type === 'system' && /Session renamed to:\s*([^<\r\n]*)/i.exec(textOr(record.content, ''))?.[1].trim()) || '';
+  return (record?.type === 'system' && /^\s*(?:<local-command-stdout>\s*)?Session renamed to:\s*([^<\r\n]*)/i.exec(textOr(record.content, ''))?.[1].trim()) || '';
 }
 
 /** What the line of such a record holds, as written. The end of a file is searched as bytes, which costs little for each of many sessions. */
 const NAME_MARKS = ['Title":', 'Session renamed to:'];
-const END = Buffer.allocUnsafe(HEAD_BYTES);
+/** Longer than the beginning, so that a line across the middle of a file of twice that size is whole in one of them. */
+const END = Buffer.allocUnsafe(HEAD_BYTES + 4096);
 /** The last new name in the end of a file, which the beginning that list and tree read may not reach; '' without one. */
 function nameAtEnd(fd, size) {
-  if (size <= END.length) return '';
-  const end = END.subarray(0, fs.readSync(fd, END, 0, END.length, size - END.length));
+  if (size <= HEAD_BYTES) return '';
+  const from = Math.max(0, size - END.length);
+  let filled = 0;
+  for (let n; filled < END.length && (n = fs.readSync(fd, END, filled, END.length - filled, from + filled)); ) filled += n;
+  const end = END.subarray(0, filled);
   const marks = NAME_MARKS.filter((mark) => end.includes(mark));
   // From the last place backwards, and only that line is read: a tool result may hold the same words.
   for (let before = end.length; marks.length && before > 0; ) {
