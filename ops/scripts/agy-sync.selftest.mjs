@@ -124,6 +124,27 @@ try {
     );
   }
 
+  // 3b. The admin agent has no Skill tool: it reads Dodd's skills, so its tools stay and every skill it names exists.
+  {
+    const source = fs.readFileSync(path.join(CORE, "plugins", "dodd", "agents", "admin.md"), "utf8");
+    const converted = fs.readFileSync(path.join(agyHome, "config", "plugins", "dodd", "agents", "admin.md"), "utf8");
+    const tools = /^tools: (\[.*\])\r?$/m.exec(source)?.[1];
+    check(
+      "admin agent: tools are unchanged, without Skill",
+      tools === '["Read", "Write", "Edit", "Bash", "PowerShell", "Grep", "Glob"]',
+      tools,
+    );
+    const named = [...source.matchAll(/\b(dodd|dodd-maintainer):([a-z][a-z-]*)/g)].filter(([all]) => all !== "dodd:admin");
+    const missing = named.filter(([, plugin, name]) => !fs.existsSync(path.join(CORE, "plugins", plugin, "skills", name, "SKILL.md"))).map(([all]) => all);
+    check("admin agent: every skill its text names exists", named.length > 0 && missing.length === 0, missing.join(", "));
+    const place = /`([^`\n]*)<name>([^`\n]*SKILL\.md)`/.exec(converted);
+    check(
+      "admin agent for Antigravity: the skill path is filled in and leads to a skill",
+      !converted.includes("${CLAUDE_") && !!place && fs.existsSync(`${place[1]}maintain${place[2]}`),
+      place?.[0] ?? "no path",
+    );
+  }
+
   // 4. --check after sync exits 0 (idempotent)
   {
     const r = run(["--ws", ws, "--core", CORE, "--agy-home", agyHome, "--check", "--json"]);

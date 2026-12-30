@@ -289,7 +289,8 @@ export function buildAgyPluginFiles({
         "  - search_web",
         "---",
         "",
-        body.trimStart(),
+        // Antigravity fills in no plugin placeholder: the core's own agent reads the skills in the core.
+        (catalogManaged ? body.replaceAll("${CLAUDE_PLUGIN_ROOT}", () => path.join(core, "plugins", "dodd")) : body).trimStart(),
       ].join("\n");
       files.set(`agents/${ent.name}`, agyMd.endsWith("\n") ? agyMd : `${agyMd}\n`);
       agentCount++;
