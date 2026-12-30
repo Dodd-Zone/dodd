@@ -575,7 +575,7 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   check("claude: --by agents finds the worker's, and only it", farOf("agents") === [claude.id(1), "agent", ask].join(), farOf("agents"));
   check("claude: --by me finds the owner's, and only it", farOf("me") === [claude.id(2), "me", ask].join(), farOf("me"));
   check("claude: --all says who started each", farRows("--all").map((r) => r.startedBy).sort().join() === "agent,me", farRows("--all"));
-  check("claude: the plain list is the one of before", farRows().length === 0, farRows());
+  check("claude: the plain list shows both, too", farRows().map((r) => r.startedBy).sort().join() === "agent,me", farRows());
 }
 
 {

@@ -200,6 +200,130 @@ function examples() {
   assert.deepEqual(found, wanted);
 }
 
+/** A new name far into a file, a long beginning, and one reply in several records. */
+function longAndRepeated() {
+  fs.rmSync(path.join(home, 'projects'), { recursive: true });
+  const rename = (name) => ({ type: 'system', content: `Session renamed to: ${name}` });
+  const filler = (letters) => 'w '.repeat(letters / 2);
+  const ask = user(1, 'Please count the storks in the north field');
+  const long = Array.from({ length: 80 }, (_, n) => reply(n + 2, [text(filler(2000))]));
+
+  write(id(1), 1, [ask, rename('Early'), rename('Later')]);
+  write(id(2), 2, [ask, rename('Early'), ...long, rename('Latest'), reply(90, [text('Done.')]),
+    result(91, 'q', 'Session renamed to: Quoted', false)]);
+  write(id(3), 3, [ask, rename('Early'), ...long, rename('Middle'), ...long]);
+  write(id(4), 4, [user(1, filler(300_000), { isMeta: true }), ask]);
+  write(id(5), 5, [user(1, `Count the herons in this list ${filler(600_000)}`), reply(2, [text('None.')])]);
+  write(id(6), 6, [user(1, filler(9_000_000), { isMeta: true }), ask]);
+
+  const list = new Map(run().answer.map((row) => [row.sessionId, row.label]));
+  assert.deepEqual([...list.keys()], [id(5), id(4), id(3), id(2), id(1)], 'the plain list shows long beginnings, up to its limit');
+  assert.deepEqual(run().answer, run('--by', 'all').answer);
+  assert.match(list.get(id(5)), /^Count the herons/);
+  const tree = new Map(run('--tree').answer.rows.map((row) => [row.sessionId, row.label]));
+  const found = new Map(run('--filter', 'storks').answer.map((row) => [row.sessionId, row.label]));
+  for (const [n, name] of [[1, 'Later'], [2, 'Latest']]) {
+    assert.deepEqual([list.get(id(n)), tree.get(id(n)), found.get(id(n)), run('--detail', id(n)).answer.label], [name, name, name, name]);
+  }
+  // Between the two ends of a large file, list and tree don't look.
+  assert.deepEqual([list.get(id(3)), tree.get(id(3)), found.get(id(3)), run('--detail', id(3)).answer.label], ['Early', 'Early', 'Middle', 'Middle']);
+
+  const used = (n, messageId, usage, more = {}) => ({ type: 'assistant', timestamp: at(n), message: { id: messageId, role: 'assistant', content: [text('storks')], usage }, ...more });
+  const usage = (input, output) => ({ input_tokens: input, output_tokens: output, cache_creation_input_tokens: 2, cache_read_input_tokens: 3 });
+  write(id(7), 7, [
+    ask,
+    used(2, 'msg_a', usage(10, 1)),
+    result(3, 'a', 'between two records of one reply', false),
+    used(4, 'msg_a', usage(10, 50)),
+    used(5, 'msg_a', undefined),
+    used(6, undefined, usage(100, 7), { requestId: 'req_b' }),
+    used(7, undefined, usage(100, 7), { requestId: 'req_b' }),
+    used(8, undefined, usage(1000, 9)),
+    used(9, undefined, usage(1000, 9)),
+  ]);
+  const wanted = { input: 2110, output: 75, cacheCreation: 8, cacheRead: 12, total: 2205 };
+  assert.deepEqual(run('--detail', id(7)).answer.tokens, wanted);
+  assert.deepEqual(run('--filter', 'storks').answer.find((row) => row.sessionId === id(7)).tokens, wanted);
+
+  write(path.join(id(7), 'subagents', 'agent-two'), 1, [used(1, 'msg_c', usage(5, 1), { isSidechain: true }), used(2, 'msg_c', usage(5, 4), { isSidechain: true })]);
+  assert.deepEqual(run('--detail', 'agent-two', '--tree').answer.tokens, { input: 5, output: 4, cacheCreation: 2, cacheRead: 3, total: 14 });
+}
+
+/** The name Claude Code gave, in its own record and in the old one. */
+function givenNames() {
+  fs.rmSync(path.join(home, 'projects'), { recursive: true });
+  const given = (customTitle, more = {}) => ({ type: 'custom-title', customTitle, ...more });
+  const old = (name) => ({ type: 'system', content: `Session renamed to: ${name}` });
+  const ask = user(10, 'Please count the storks in the north field');
+  const long = Array.from({ length: 80 }, (_, n) => reply(n + 20, [text('w '.repeat(1000))]));
+  const sessions = [
+    [[ask, old('Heron')], 'Heron'],
+    [[ask, given('Heron')], 'Heron'],
+    [[ask, old('Heron'), given('Egret')], 'Egret'],
+    [[ask, given('Heron'), old('Egret')], 'Egret'],
+    [[given('Heron'), ask, given('Heron'), given('Egret'), given('Egret')], 'Egret'],
+    [[ask, given('Heron'), given(''), given('  '), given(7), given(null)], 'Heron'],
+    [[ask, given(`Camera ${KEY}`)], 'Camera •••'],
+    [[ask, given('[T3 Code: scheduled task "x" sent this prompt] Heron')], 'Heron'],
+    [[ask, given('x'.repeat(300))], 'x'.repeat(240)],
+  ];
+  // The same far into a large file, where list and tree find the name at the end.
+  for (const [records, name] of sessions.slice(0, 6)) sessions.push([[ask, ...long, ...records], name]);
+  sessions.push([[ask, ...long, given('Egret'), result(150, 'a', '{"customTitle":"Quoted"} Session renamed to: Quoted', false)], 'Egret']);
+  sessions.push([[ask, given('Heron'), ...long, { type: 'ai-title', aiTitle: 'Guessed' }], 'Heron']);
+  sessions.push([[ask, { type: 'system', content: '<local-command-stdout>Session renamed to: Heron</local-command-stdout>' }], 'Heron']);
+  sessions.push([[ask, given('Heron'), { type: 'system', subtype: 'away_summary', content: 'We read "Session renamed to: Quoted" records.' }], 'Heron']);
+  sessions.forEach(([records], n) => write(id(n), n, records));
+
+  const list = run('--limit', '100').answer;
+  const tree = run('--tree').answer.rows;
+  const found = run('--filter', 'storks', '--limit', '100').answer;
+  sessions.forEach(([, name], n) => {
+    const shown = [list, tree, found].map((rows) => rows.find((row) => row.sessionId === id(n))?.label);
+    assert.deepEqual([...shown, run('--detail', id(n)).answer.label], [name, name, name, name], `session ${n}`);
+  });
+  assert.deepEqual(run('--filter', 'egret').answer, [], 'the search reads what was said, not the name');
+
+  // A name across the end of the first 64 KB, in a file of nearly twice that size.
+  const size = (records) => Buffer.byteLength(records.map((r) => `${JSON.stringify({ sessionId: id(49), cwd: home, entrypoint: 'cli', ...r })}\n`).join(''));
+  const fill = (bytes) => { const one = (n) => reply(20, [text('w'.repeat(n))]); return one(bytes - size([one(0)])); };
+  const across = [ask, fill(65_450 - size([ask])), given('Heron')];
+  write(id(49), 49, [...across, fill(131_040 - size(across))]);
+  assert.equal(fs.statSync(path.join(home, 'projects', '-work', `${id(49)}.jsonl`)).size, 131_040);
+  assert.deepEqual([run('--limit', '100').answer, run('--tree').answer.rows].map((all) => all.find((row) => row.sessionId === id(49)).label), ['Heron', 'Heron']);
+
+  // Between the first and the last 64 KB: list and tree miss it, search and the opened session show it.
+  write(id(50), 50, [ask, given('Early'), ...long, given('Middle'), ...long]);
+  write(id(51), 51, [ask, ...long, given('Middle'), ...long]);
+  const rows = (args, n) => { const all = run(...args).answer; return (all.rows ?? all).find((row) => row.sessionId === id(n))?.label; };
+  for (const [n, atEnds] of [[50, 'Early'], [51, ask.message.content]]) {
+    const labels = [[], ['--tree'], ['--filter', 'storks']].map((args) => rows(args, n));
+    assert.deepEqual([...labels, run('--detail', id(n)).answer.label], [atEnds, atEnds, 'Middle', 'Middle']);
+  }
+
+  // Nothing but the name comes from such a record.
+  fs.rmSync(path.join(home, 'projects'), { recursive: true });
+  const facts = () => {
+    const { label, mtime, sizeBytes, totalLines, ...row } = run('--detail', id(1)).answer;
+    return { ...row, treeStart: run('--tree').answer.rows[0].startTime, subagentStart: run('--tree').answer.rows[0].children[0].startedAt };
+  };
+  const session = [ask, reply(11, [text('Two.')])];
+  const task = [user(12, 'Measure the ledge', { isSidechain: true })];
+  write(id(1), 1, session);
+  write(path.join(id(1), 'subagents', 'agent-one'), 1, task);
+  const without = facts();
+  const stamped = (n) => given('Heron', { timestamp: at(n), uuid: 'u', cwd: '/elsewhere' });
+  write(id(1), 1, [stamped(1), ...session, stamped(99)]);
+  write(path.join(id(1), 'subagents', 'agent-one'), 1, [stamped(1), ...task]);
+  assert.deepEqual(facts(), without);
+
+  // A file with nothing but such records is no session.
+  fs.rmSync(path.join(home, 'projects'), { recursive: true });
+  write(id(2), 2, [stamped(1), stamped(2)]);
+  assert.deepEqual([run().answer, run('--all').answer, run('--tree').answer], [[], [], { rows: [], unreadable: 0, broken: 0 }]);
+  assert.equal(run('--detail', id(2)).status, 2);
+}
+
 /** What codex-sessions.cjs and agy-sessions.cjs rely on. */
 async function forTheOthers() {
   const file = path.join(home, 'lines.txt');
@@ -246,6 +370,8 @@ async function forTheOthers() {
 try {
   await program();
   examples();
+  longAndRepeated();
+  givenNames();
   await forTheOthers();
   console.log('claude-sessions selftest: ok');
 } finally {
