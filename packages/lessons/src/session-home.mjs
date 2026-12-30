@@ -127,7 +127,7 @@ function taskFile(contentDir, taskId) {
 }
 
 /** The task that lists this session in `sessions:`, or null (its id). */
-function taskListing(contentDir, sessionId) {
+export function taskListing(contentDir, sessionId) {
   let names = [];
   try {
     names = fs.readdirSync(path.join(contentDir, "tasks")).filter((f) => /^T-\d{4,}.*\.md$/.test(f));

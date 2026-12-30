@@ -17,7 +17,7 @@ import { stateDirOf } from "./names.mjs";
 import { readJson } from "./small.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
-import { checkpointFile, resolveSessionHome } from "./session-home.mjs";
+import { checkpointFile, resolveSessionHome, taskListing } from "./session-home.mjs";
 import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
@@ -132,9 +132,11 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const count = Number(/^compactions:\s*(\d+)/m.exec(prev)?.[1] ?? 0) + 1;
     const presence = readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) ?? {};
     const touches = transcriptPath ? transcriptTouches(transcriptPath) : { files: [], tasks: [], prs: [] };
+    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one.
+    const task = presence.task || taskListing(path.join(ws, "content"), sessionId) || (touches.tasks.length === 1 ? touches.tasks[0] : null);
     let home = null;
     try {
-      home = resolveSessionHome(ws, { sessionId, task: presence.task ?? touches.tasks[0] ?? null });
+      home = resolveSessionHome(ws, { sessionId, task });
     } catch {
       home = null;
     }
@@ -157,7 +159,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
       `session_id: ${sessionId}`,
       `harness: ${harness}`,
       presence.app_id ? `app_session: ${presence.app_id}` : null,
-      presence.task || touches.tasks[0] ? `task: ${presence.task ?? touches.tasks[0]}` : null,
+      task ? `task: ${task}` : null,
       home ? `home: ${home.folder ? `content/${home.folder.rel}` : `content/${home.sessions}`}` : null,
       `updated: ${at}`,
       `compactions: ${count}`,

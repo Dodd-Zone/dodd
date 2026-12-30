@@ -1464,6 +1464,23 @@ await import("./proposal-limit.selftest.mjs");
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
+// ---- the checkpoint's task: a number from the tool calls is taken only when it is clear
+{
+  const ws = makeWorkspace("checkpoint-task"), transcriptPath = path.join(ws, "transcript.jsonl");
+  const put = (file, text) => (fs.mkdirSync(path.dirname(path.join(ws, file)), { recursive: true }), fs.writeFileSync(path.join(ws, file), text));
+  for (const m of ["alpha", "beta"]) put(`content/missions/${m}/README.md`, "---\ntype: mission\n---\n");
+  put("content/tasks/T-0001-a.md", "---\nlinks: [alpha]\n---\n");
+  put("content/tasks/T-0002-b.md", "---\nlinks: [beta]\nsessions: [linked-session]\n---\n");
+  const taken = (sessionId, ...commands) => {
+    put("transcript.jsonl", commands.map((command) => JSON.stringify({ message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } })).join("\n"));
+    const text = fs.readFileSync(writeCheckpoint(ws, { sessionId, transcriptPath }).file, "utf8");
+    return [/^task: (.*)$/m.exec(text)?.[1] ?? "none", /^home: content\/missions\/([^/]*)/m.exec(text)?.[1]].join();
+  };
+  const got = [taken("single-number", "cat T-0001", "grep T-0001"), taken("two-numbers", "cat T-0001", "cat T-0002"), taken("linked-session", "cat T-0001")];
+  check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
+  fs.rmSync(ws, { recursive: true, force: true });
+}
+
 // ---- the stores of the lessons flush, try a busy file again and leave no temp file behind
 {
   const ws = makeWorkspace("durable");
