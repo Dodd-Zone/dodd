@@ -275,6 +275,7 @@ as soon as it is on `main`: it needs no files.
 | What happened | What to do |
 | --- | --- |
 | A runner failed, or a Mac never came | **Re-run failed jobs** on that run, within 7 days. The jobs that passed are not built again |
+| A build failed while a Mac's job still waits | That run can't publish any more. **Cancel workflow**, and when it has ended **Re-run failed jobs** |
 | The run is older than 7 days, so its files are gone | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish`. It builds all again |
 | No Mac comes at all | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish without Mac`. The release text then says so |
 | The code or the scripts failed | Delete the draft and release the next patch. The tag stays |

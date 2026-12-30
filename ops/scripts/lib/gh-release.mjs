@@ -115,16 +115,21 @@ function parsed(text) {
   }
 }
 
+const isRed = (job) => ['failure', 'cancelled', 'timed_out'].includes(job.state);
+
 /**
  * Wait until the release workflow has published v<version>.
  * Returns { state, url, run, jobs, mac, error }:
  *   published  the release is out with its files; `mac`: it has files for Macs
  *   bare       it is public without files (an older release.mjs made it)
  *   failed     every run for the tag has ended and the release is still a draft; `jobs`: the red ones
+ *   stuck      a run still goes, but a job of it is red, so it can't publish any more; `jobs` as for timeout.
+ *              Said as soon as nothing of it runs, only waits: a Mac can wait for a day
  *   timeout    a run still goes; `jobs`: those that have not passed yet
  *   norun      no run started within `startMs`
  *   nodraft    the tag has no release and no draft, `tries` times in a row (a new one can take a moment to show)
  *   error      gh failed `tries` times in a row
+ * `red`, with stuck and timeout: a newer run that has ended red, as { run, jobs }, else null.
  * The runs are read before the release: a run that ended has published by then, or never will.
  */
 export function waitForRelease({ repo, version, env = process.env, timeoutMs = 60 * 60_000, startMs = 5 * 60_000, intervalMs = 20_000, tries = 5, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
@@ -163,7 +168,15 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
       const lookAgain = runs.length && !going && runs[0].conclusion === 'success' && !ended;
       ended = runs.length > 0 && !going;
       if (ended && !lookAgain) return { ...base, state: 'failed', run: runs[0], jobs: jobsOf(runs[0].databaseId) };
-      if (going && waited >= timeoutMs) return { ...base, state: 'timeout', run: going, jobs: jobsOf(going.databaseId) };
+      if (going) {
+        const jobs = jobsOf(going.databaseId);
+        const dead = jobs.some(isRed);
+        const onlyWaits = runs.filter((r) => r.status !== 'completed').length === 1 && !jobs.some((j) => j.state === 'in_progress');
+        if ((dead && onlyWaits) || waited >= timeoutMs) {
+          const red = runs[0].status === 'completed' && runs[0].conclusion !== 'success' ? { run: runs[0], jobs: jobsOf(runs[0].databaseId) } : null;
+          return { ...base, state: dead ? 'stuck' : 'timeout', run: going, jobs, red };
+        }
+      }
       if (!going && waited >= Math.min(startMs, timeoutMs)) return { ...base, state: 'norun' };
       const line = lookAgain ? said : going ? `  ${RELEASE_WORKFLOW_FILE} builds and tests the files (${going.url}); waiting...` : `  waiting for ${RELEASE_WORKFLOW_FILE} to start on ${tag}...`;
       if (line !== said) log(line);
@@ -179,7 +192,7 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
  */
 export function releaseStandLines({ result, repo, version, commit, resume, gh = 'gh' }) {
   const tag = `v${version}`;
-  const { state, run, jobs } = result;
+  const { state, run, jobs, red } = result;
   const on = `--repo ${repo}`;
   const byHand = (what) => `${gh} workflow run ${RELEASE_WORKFLOW_FILE} ${on} --ref ${tag} -f "what=${what}"`;
   const jobText = jobs.map((j) => `${j.name}: ${j.state}`).join(', ');
@@ -204,17 +217,24 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
     state === 'nodraft' ? '  - no draft of the GitHub release' : `  - the release as a draft, which only maintainers see${result.url ? `: ${result.url}` : ''}`,
   ];
   if (state === 'failed') lines.push(`  - the run ${run.url} ended ${run.conclusion === 'success' ? 'without publishing (a dry run?)' : `red${jobText ? `: ${jobText}` : ''}`}`);
-  if (state === 'timeout') lines.push(`  - the run ${run.url} still goes${jobText ? `: ${jobText}` : ''}`);
+  if (state === 'timeout' || state === 'stuck') lines.push(`  - the run ${run.url} still goes${state === 'stuck' ? ", but it can't publish any more" : ''}${jobText ? `: ${jobText}` : ''}`);
+  if (red) lines.push(`  - the newer run ${red.run.url} ended red${red.jobs.length ? `: ${red.jobs.map((j) => `${j.name}: ${j.state}`).join(', ')}` : ''}`);
   if (state === 'norun') lines.push(`  - no run of ${RELEASE_WORKFLOW_FILE} for the tag`);
   if (state === 'error') lines.push(`  - the build: not known, gh did not answer (${result.error})`);
   lines.push('How to go on:');
-  if (state === 'timeout') lines.push('  - wait: the run publishes the release by itself when all of its jobs have passed');
+  if (red) lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${red.run.databaseId} --failed ${on}`);
+  if (state === 'timeout') lines.push(`  - ${red ? 'or wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed`);
+  if (state === 'stuck') {
+    lines.push(`  - end the run, because only the jobs of an ended run can be repeated: ${gh} run cancel ${run.databaseId} ${on}`);
+    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}`);
+    if (!macOnly) lines.push(`  - the code is at fault: end the run, delete the draft (${gh} release delete ${tag} ${on}) and release the next patch: this version can't be repaired, since tags never move`);
+  }
   if (state === 'failed' && run.conclusion !== 'success') {
     lines.push(`  - ${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}`);
     lines.push(`  - the run is older than 7 days, so its files are gone: build all again: ${byHand('publish')}`);
     if (!macOnly && !lastOnly) lines.push(`  - the code is at fault: this version can't be repaired, since tags never move. Delete the draft (${gh} release delete ${tag} ${on}) and release the next patch`);
   } else if (state === 'norun' || state === 'failed') lines.push(`  - start the build by hand: ${byHand('publish')}`);
-  if (macOnly) lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (the release text then says so)`);
+  if (macOnly && !red) lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (the release text then says so)`);
   lines.push(`  Then run this again; it goes on from here: ${resume}`);
   return lines;
 }

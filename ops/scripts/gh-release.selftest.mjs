@@ -153,6 +153,14 @@ check('wait: a passed run that published nothing (a dry run on the tag) is found
 check('wait: a second run that still goes is waited for, though the first is red', wait([{ runs: [{ ...going, databaseId: 9, event: 'workflow_dispatch' }, red] }, { runs: [red], release: isOut() }]).state === 'published');
 w = wait([{ runs: [going], jobs: [WIN, { ...MAC, status: 'queued', conclusion: '' }] }], { timeoutMs: 60_000 });
 check('wait: the time limit names what still waits', w.state === 'timeout' && w.jobs.length === 1 && w.jobs[0].state === 'queued', w);
+const queuedMac = { ...MAC, status: 'queued', conclusion: '' };
+const redWin = { ...WIN, conclusion: 'failure' };
+w = wait([{ runs: [going], jobs: [redWin, queuedMac] }]);
+check('wait: Windows red while a Mac waits: said at once, not after an hour', w.state === 'stuck' && w.looks === 1 && w.jobs.length === 2 && !w.red, w);
+w = wait([{ runs: [going], jobs: [redWin, { ...MAC, status: 'in_progress', conclusion: '' }] }, { runs: [red] }]);
+check('wait: a red run in which a job still works ends by itself soon', w.state === 'failed' && w.looks === 2, w);
+w = wait([{ runs: [{ ...red, databaseId: 9, event: 'workflow_dispatch' }, going], jobs: [WIN, queuedMac] }], { timeoutMs: 60_000 });
+check('wait: a newer run that ended red is named beside the one that waits', w.state === 'timeout' && w.run.databaseId === going.databaseId && w.red?.run.databaseId === 9, w);
 w = wait([{ runs: [{ ...RUN, headBranch: 'main', event: 'workflow_dispatch' }] }]);
 check('wait: a dry run on a branch is no run of the tag; without one it ends after 5 minutes, not 60', w.state === 'norun' && w.looks <= 17, w);
 check('wait: no draft and no release', wait([{ release: null }]).state === 'nodraft');
@@ -177,6 +185,12 @@ t = stand({ state: 'timeout', run: going, jobs: [{ name: 'build (win32-x64)', st
 check('what stands: a run that still goes needs only time', t.includes('wait: the run publishes the release by itself') && !t.includes('without Mac') && !t.includes('rerun'), t);
 t = stand({ state: 'timeout', run: going, jobs: [{ name: MAC.name, state: 'queued' }] });
 check('what stands: a Mac that waits can be left out, nothing is called red', t.includes('still goes: mac (darwin-arm64): queued') && t.includes('publish without Mac') && !t.includes('rerun') && !/red/.test(t), t);
+t = stand({ state: 'stuck', run: going, jobs: [{ name: WIN.name, state: 'failure' }, { name: MAC.name, state: 'queued' }] });
+check('what stands: a run that can not publish any more is ended first, then repeated', t.includes("can't publish any more") && t.indexOf('gh run cancel 7 --repo o/r') > 0 && t.indexOf('gh run cancel 7') < t.indexOf('gh run rerun 7 --failed') && t.includes('next patch') && !t.includes('by itself') && !t.includes('without Mac'), t);
+t = stand({ state: 'stuck', run: going, jobs: [{ name: MAC.name, state: 'failure' }, { name: 'mac (darwin-x64)', state: 'queued' }] });
+check('what stands: with only Macs left, without them is a way too, and the version stays', t.includes('gh run cancel 7') && t.includes('what=publish without Mac') && !t.includes('release delete'), t);
+t = stand({ state: 'timeout', run: going, jobs: [{ name: MAC.name, state: 'queued' }], red: { run: { ...red, databaseId: 9, url: 'https://x/runs/9' }, jobs: [{ name: WIN.name, state: 'failure' }] } });
+check('what stands: the newer red run is named and repeated, not started once more', t.includes('https://x/runs/9 ended red: ' + WIN.name + ': failure') && t.includes('gh run rerun 9 --failed') && t.includes('or wait') && !t.includes('without Mac'), t);
 t = stand({ state: 'bare' });
 check('what stands: public without files is said first, with the way back to a draft', /^v1\.2\.3 is PUBLIC, but without its files/.test(t) && t.includes('gh release edit v1.2.3 --repo o/r --draft=true') && t.includes('what=publish"'), t);
 t = stand({ state: 'norun' });
