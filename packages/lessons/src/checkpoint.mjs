@@ -17,7 +17,7 @@ import { stateDirOf } from "./names.mjs";
 import { readJson } from "./small.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
-import { checkpointFile, resolveSessionHome } from "./session-home.mjs";
+import { checkpointFile, resolveSessionHome, taskFile, taskListing } from "./session-home.mjs";
 import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
@@ -94,7 +94,7 @@ export function transcriptTouches(transcriptPath) {
       for (const m of text.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g)) prs.add(m[0]);
     }
   }
-  return { files: files.slice(-30), tasks: [...tasks].slice(-10), prs: [...prs].slice(-10) };
+  return { files: files.slice(-30), tasks: [...tasks], prs: [...prs].slice(-10) };
 }
 
 /** The summary of a Codex rollout's latest compaction (its `compacted` record's message),
@@ -132,9 +132,17 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const count = Number(/^compactions:\s*(\d+)/m.exec(prev)?.[1] ?? 0) + 1;
     const presence = readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) ?? {};
     const touches = transcriptPath ? transcriptTouches(transcriptPath) : { files: [], tasks: [], prs: [] };
+    // A number from the tool calls is only a guess: taken when nothing links the session and it is the only one that names
+    // a task. Once taken it stays while its task is there, or a later number would move the session's home.
+    const content = path.join(ws, "content");
+    const id = (text) => /^T-\d{4,}$/.exec(String(text ?? "").trim().toUpperCase())?.[0];
+    const before = /^task: (.*)$/m.exec(/^---\n[\s\S]*?\n---/.exec(prev.replace(/\r\n/g, "\n"))?.[0] ?? "")?.[1];
+    const [guess, ...more] = touches.tasks.filter((t) => taskFile(content, t));
+    const earlier = id(before) && taskFile(content, id(before)) ? id(before) : null;
+    const task = id(presence.task) ?? taskListing(content, sessionId) ?? earlier ?? (more.length ? null : guess);
     let home = null;
     try {
-      home = resolveSessionHome(ws, { sessionId, task: presence.task ?? touches.tasks[0] ?? null });
+      home = resolveSessionHome(ws, { sessionId, task });
     } catch {
       home = null;
     }
@@ -144,7 +152,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     lines.push("### Touched");
     if (touches.files.length) lines.push(`- files: ${touches.files.map((f) => redactForCheckpoint(f)).join(", ")}`);
     const ids = [
-      touches.tasks.length ? `tasks: ${touches.tasks.join(", ")}` : null,
+      touches.tasks.length ? `tasks: ${touches.tasks.slice(-10).join(", ")}` : null,
       touches.prs.length ? `PRs: ${touches.prs.join(", ")}` : null,
       presence.branch ? `branch: ${presence.branch}` : null,
       presence.worktree ? `worktree: ${presence.worktree}` : null,
@@ -157,7 +165,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
       `session_id: ${sessionId}`,
       `harness: ${harness}`,
       presence.app_id ? `app_session: ${presence.app_id}` : null,
-      presence.task || touches.tasks[0] ? `task: ${presence.task ?? touches.tasks[0]}` : null,
+      task ? `task: ${task}` : null,
       home ? `home: ${home.folder ? `content/${home.folder.rel}` : `content/${home.sessions}`}` : null,
       `updated: ${at}`,
       `compactions: ${count}`,

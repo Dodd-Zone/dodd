@@ -1466,6 +1466,38 @@ await import("./proposal-limit.selftest.mjs");
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
+// ---- the checkpoint's task: a number from the tool calls is taken only when it is clear
+{
+  const ws = makeWorkspace("checkpoint-task"), transcriptPath = path.join(ws, "transcript.jsonl");
+  const put = (file, text) => (fs.mkdirSync(path.dirname(path.join(ws, file)), { recursive: true }), fs.writeFileSync(path.join(ws, file), text));
+  for (const m of ["alpha", "beta"]) put(`content/missions/${m}/README.md`, "---\ntype: mission\n---\n");
+  put("content/tasks/T-0001-a.md", "---\nlinks: [alpha]\n---\n");
+  put("content/tasks/T-0002-b.md", "---\nlinks: [beta]\nsessions: [linked-session]\n---\n");
+  const taken = (sessionId, ...commands) => {
+    put("transcript.jsonl", commands.map((command) => JSON.stringify({ message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } })).join("\n"));
+    const text = fs.readFileSync(writeCheckpoint(ws, { sessionId, transcriptPath }).file, "utf8");
+    return [/^task: (.*)$/m.exec(text)?.[1] ?? "none", /^home: content\/missions\/([^/]*)/m.exec(text)?.[1]].join();
+  };
+  const got = [taken("single-number", "cat T-0001", "grep T-0001"), taken("two-numbers", "cat T-0001", "cat T-0002"), taken("linked-session", "cat T-0001")];
+  // Taken once, the number stays while its task is there, and until something links the session. A number without a task never counts.
+  const later = [taken("single-number", "cat T-0002"), taken("two-numbers", "cat T-0002")];
+  put(".dodd/presence/with-presence.json", '{"task":"t-0001"}');
+  put(".dodd/presence/odd-presence.json", '{"task":"ABC-12"}');
+  put("content/tasks/T-0003-c.md", "---\nlinks: [beta]\nsessions: [with-presence, odd-presence, single-number]\n---\n");
+  const listed = ["with-presence", "odd-presence", "single-number"].map((session) => taken(session, "cat T-0002"));
+  put("content/tasks/T-0005-e.md", "---\nlinks: [beta]\n---\n");
+  const unreal = [taken("no-such-task", "cat T-0900"), taken("no-such-task", "cat T-0900", "cat T-0001"), taken("task-deleted", "cat T-0005")];
+  fs.rmSync(path.join(ws, "content", "tasks", "T-0005-e.md"));
+  unreal.push(taken("task-deleted", "cat T-0001"));
+  const ten = Array.from({ length: 10 }, (_, i) => `T-90${10 + i}`).join(" ");
+  unreal.push(taken("ten-between", "cat T-0001", `echo ${ten}`, "cat T-0002"), taken("ten-behind", "cat T-0001", `echo ${ten}`));
+  check("the checkpoint keeps the number it took before", later.join(" ") === "T-0001,alpha T-0002,beta", later.join(" "));
+  check("the checkpoint: presence, then the task that lists the session, before a number it took", listed.join(" ") === "T-0001,alpha T-0003,beta T-0003,beta", listed.join(" "));
+  check("the checkpoint takes and keeps no number without a task", unreal.join(" ") === "none,general T-0001,alpha T-0005,beta T-0001,alpha none,general T-0001,alpha", unreal.join(" "));
+  check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
+  fs.rmSync(ws, { recursive: true, force: true });
+}
+
 // ---- the stores of the lessons flush, try a busy file again and leave no temp file behind
 {
   const ws = makeWorkspace("durable");

@@ -117,7 +117,7 @@ function fmList(fm, key) {
 }
 
 /** The task file for an id (content/tasks/T-NNNN-*.md), or null. */
-function taskFile(contentDir, taskId) {
+export function taskFile(contentDir, taskId) {
   try {
     const name = fs.readdirSync(path.join(contentDir, "tasks")).find((f) => f.startsWith(`${taskId}-`) && f.endsWith(".md"));
     return name ? path.join(contentDir, "tasks", name) : null;
@@ -126,8 +126,8 @@ function taskFile(contentDir, taskId) {
   }
 }
 
-/** The task that lists this session in `sessions:`, or null (its id). */
-function taskListing(contentDir, sessionId) {
+/** The task that lists this session in `sessions:`, or null (its id). Of several the one with the highest number. */
+export function taskListing(contentDir, sessionId) {
   let names = [];
   try {
     names = fs.readdirSync(path.join(contentDir, "tasks")).filter((f) => /^T-\d{4,}.*\.md$/.test(f));
