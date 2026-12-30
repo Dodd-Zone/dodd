@@ -94,7 +94,7 @@ export function transcriptTouches(transcriptPath) {
       for (const m of text.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g)) prs.add(m[0]);
     }
   }
-  return { files: files.slice(-30), tasks: [...tasks].slice(-10), prs: [...prs].slice(-10) };
+  return { files: files.slice(-30), tasks: [...tasks], prs: [...prs].slice(-10) };
 }
 
 /** The summary of a Codex rollout's latest compaction (its `compacted` record's message),
@@ -152,7 +152,7 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     lines.push("### Touched");
     if (touches.files.length) lines.push(`- files: ${touches.files.map((f) => redactForCheckpoint(f)).join(", ")}`);
     const ids = [
-      touches.tasks.length ? `tasks: ${touches.tasks.join(", ")}` : null,
+      touches.tasks.length ? `tasks: ${touches.tasks.slice(-10).join(", ")}` : null,
       touches.prs.length ? `PRs: ${touches.prs.join(", ")}` : null,
       presence.branch ? `branch: ${presence.branch}` : null,
       presence.worktree ? `worktree: ${presence.worktree}` : null,

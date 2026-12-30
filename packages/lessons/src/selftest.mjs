@@ -1487,9 +1487,11 @@ await import("./proposal-limit.selftest.mjs");
   const unreal = [taken("no-such-task", "cat T-0900"), taken("no-such-task", "cat T-0900", "cat T-0001"), taken("task-deleted", "cat T-0005")];
   fs.rmSync(path.join(ws, "content", "tasks", "T-0005-e.md"));
   unreal.push(taken("task-deleted", "cat T-0001"));
+  const ten = Array.from({ length: 10 }, (_, i) => `T-90${10 + i}`).join(" ");
+  unreal.push(taken("ten-between", "cat T-0001", `echo ${ten}`, "cat T-0002"), taken("ten-behind", "cat T-0001", `echo ${ten}`));
   check("the checkpoint keeps the number it took before", later.join(" ") === "T-0001,alpha T-0002,beta", later.join(" "));
   check("the checkpoint: presence, then the task that lists the session, before a number it took", listed.join(" ") === "T-0001,alpha T-0003,beta T-0003,beta", listed.join(" "));
-  check("the checkpoint takes and keeps no number without a task", unreal.join(" ") === "none,general T-0001,alpha T-0005,beta T-0001,alpha", unreal.join(" "));
+  check("the checkpoint takes and keeps no number without a task", unreal.join(" ") === "none,general T-0001,alpha T-0005,beta T-0001,alpha none,general T-0001,alpha", unreal.join(" "));
   check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
   fs.rmSync(ws, { recursive: true, force: true });
 }

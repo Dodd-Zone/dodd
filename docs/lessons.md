@@ -167,7 +167,7 @@ One line at a time in `.dodd/sessions/<session>/facts.jsonl`, with keys and path
 
 Before Claude Code compacts a long session, the hook asks it to keep decisions, files, branches, open items and your last instruction. Afterwards it saves the
 summary in `.dodd/sessions/<session>/checkpoint.md`, without keys and addresses, and the session gets a line that names it. The session log uses it later.
-Its `task` is the one the session works on by its presence, else the task that lists the session (of several the one with the highest number). Without either it is a task number from the tool calls, and only when they name just one task that exists; it then stays until something links the session.
+Its `task` is the one the session works on by its presence, else the task that lists the session (of several the one with the highest number). Without either it is a task number from the tool calls, and only when they name just one task that exists; it then stays until something links the session. A task that was linked before stays too, also when the link is gone.
 
 ## Session logs
 
