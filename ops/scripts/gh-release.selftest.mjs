@@ -170,6 +170,11 @@ check('what stands: tag, draft, the red job, repeat, without the Mac, and the wa
   !t.includes('release delete') && t.trimEnd().endsWith('node release.mjs 1.2.3 --finish'), t);
 t = stand({ state: 'failed', run: red, jobs: [{ name: WIN.name, state: 'failure' }, { name: MAC.name, state: 'failure' }] });
 check('what stands: with Windows red there is no way without the Mac, but the next patch', !t.includes('without Mac') && t.includes('gh release delete v1.2.3') && t.includes('next patch'), t);
+t = stand({ state: 'failed', run: red, jobs: [{ name: 'publish', state: 'failure' }] });
+check('what stands: only the last job is red: repeat it, and never drop the version', t.includes('only the last step stopped') && t.includes('gh run rerun 7 --failed') && !t.includes('release delete') && !t.includes('without Mac'), t);
+check('what stands: a run whose files are gone is built again, with all systems', t.includes('older than 7 days') && t.includes('--ref v1.2.3 -f "what=publish"'), t);
+t = stand({ state: 'timeout', run: going, jobs: [{ name: 'build (win32-x64)', state: 'queued' }] });
+check('what stands: a run that still goes needs only time', t.includes('wait: the run publishes the release by itself') && !t.includes('without Mac') && !t.includes('rerun'), t);
 t = stand({ state: 'timeout', run: going, jobs: [{ name: MAC.name, state: 'queued' }] });
 check('what stands: a Mac that waits can be left out, nothing is called red', t.includes('still goes: mac (darwin-arm64): queued') && t.includes('publish without Mac') && !t.includes('rerun') && !/red/.test(t), t);
 t = stand({ state: 'bare' });

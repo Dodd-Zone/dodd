@@ -1028,7 +1028,8 @@ async function finish() {
 
 /** The command that goes on where this --finish stopped. */
 function resumeCommand() {
-  const more = [accepted.length ? ` --accept-skipped ${accepted.join(',')}` : '', flag('--no-publish') ? ' --no-publish' : ''].join('');
+  const kept = ['--dir', '--remote', '--repo', '--release-timeout', '--ci-timeout', '--bundle'].filter(opt).map((n) => ` ${n} ${/\s/.test(opt(n)) ? `"${opt(n)}"` : opt(n)}`);
+  const more = [accepted.length ? ` --accept-skipped ${accepted.join(',')}` : '', flag('--no-publish') ? ' --no-publish' : '', ...kept].join('');
   return `node ops/scripts/release.mjs ${version} --finish${ghUserArg}${more}`;
 }
 

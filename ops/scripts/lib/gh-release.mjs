@@ -184,6 +184,8 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   const byHand = (what) => `${gh} workflow run ${RELEASE_WORKFLOW_FILE} ${on} --ref ${tag} -f "what=${what}"`;
   const jobText = jobs.map((j) => `${j.name}: ${j.state}`).join(', ');
   const isMac = (j) => /^mac\b/.test(j.name);
+  // The files are built; only the last job stopped, for example because there was no draft yet.
+  const lastOnly = jobs.length > 0 && jobs.every((j) => j.name === 'publish');
   const macOnly = jobs.length > 0 && jobs.every((j) => isMac(j) || ['sums', 'publish'].includes(j.name)) && jobs.some(isMac);
   if (state === 'bare') {
     return [
@@ -206,9 +208,11 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   if (state === 'norun') lines.push(`  - no run of ${RELEASE_WORKFLOW_FILE} for the tag`);
   if (state === 'error') lines.push(`  - the build: not known, gh did not answer (${result.error})`);
   lines.push('How to go on:');
+  if (state === 'timeout') lines.push('  - wait: the run publishes the release by itself when all of its jobs have passed');
   if (state === 'failed' && run.conclusion !== 'success') {
-    lines.push(`  - the runner or the network was at fault: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}`);
-    if (!macOnly) lines.push(`  - the code is at fault: this version can't be repaired, since tags never move. Delete the draft (${gh} release delete ${tag} ${on}) and release the next patch`);
+    lines.push(`  - ${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}`);
+    lines.push(`  - the run is older than 7 days, so its files are gone: build all again: ${byHand('publish')}`);
+    if (!macOnly && !lastOnly) lines.push(`  - the code is at fault: this version can't be repaired, since tags never move. Delete the draft (${gh} release delete ${tag} ${on}) and release the next patch`);
   } else if (state === 'norun' || state === 'failed') lines.push(`  - start the build by hand: ${byHand('publish')}`);
   if (macOnly) lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (the release text then says so)`);
   lines.push(`  Then run this again; it goes on from here: ${resume}`);

@@ -42,7 +42,7 @@ dodd start --background
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
-- **A release without a build for your system is not offered.** `dodd update` then says "Up to date". The builds for Macs are optional, so a release can lack one.
+- **A release without a build for your system is not offered.** `dodd update` then says "Up to date". A release lacks the builds for Macs only when it was published without them; its text on GitHub then says so.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
 - **The plugin:** Claude Code reads it from the core's folder when that folder is its marketplace: start a new session after an update. If
   `claude plugin list` shows no "Read from" line for it, Claude Code uses a copy: run `claude plugin update dodd@dodd --scope <scope>` for new skills,

@@ -1036,7 +1036,7 @@ try {
   check('--finish with a red Mac: no snapshot goes out', timing(r, 'Publication: failed (tag reused, release not published, snapshots waiting for the release) (0.125 s)') && !/Publish to the release repo/.test(r.out), r.out);
   r = release(['1.1.0', '--finish', '--accept-skipped', 'smoke', '--release-timeout', '0.000001'], { STUB_BUILD: 'going' });
   check('--finish past its time limit: says that the run still goes, and the command to go on keeps its options',
-    r.status === 1 && /run\/77 still goes/.test(r.out) && /--finish --gh-user tester --accept-skipped smoke/.test(r.out), r.out);
+    r.status === 1 && /run\/77 still goes/.test(r.out) && /--finish --gh-user tester --accept-skipped smoke --release-timeout 0\.000001/.test(r.out), r.out);
   r = release(['1.1.0', '--finish', '--release-timeout', '0.000001'], { STUB_BUILD: 'none' });
   check('--finish without a run: says how to start one', r.status === 1 && /no run of release-artifacts\.yml/.test(r.out) && /what=publish"/.test(r.out), r.out);
   r = release(['1.1.0', '--finish']);
